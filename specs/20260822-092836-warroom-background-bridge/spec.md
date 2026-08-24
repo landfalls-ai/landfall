@@ -1,0 +1,232 @@
+# Feature Specification: Background War-Room Bridge
+
+**Feature Branch**: `20260822-092836-warroom-background-bridge`
+**Created**: 2026-08-23 (draft) · **Promoted**: 2026-08-24
+**Status**: Ready for `/speckit.plan`
+**Input**: "Background war-room bridge: decouple Landfall room-sync from the main investigating
+agent so a responder's live local debugging session with their coding-agent harness is never
+interrupted by room activity."
+
+**Grounding**: `pre-spec-research.md` (mechanism memo) → `research.md` (senior review, decisions
+R1-R10) → **`research-go-regrounding.md` (2026-08-24, authoritative)**. The first two were written
+against the Node CLI, which has been rewritten in Go and deleted; ~69 of their citations are dead.
+**Where any of them disagrees with `research-go-regrounding.md`, that document wins.**
+
+---
+
+## Why this feature exists
+
+Room-sync work runs *inside* the main investigating agent today. Every tool call is wrapped by a
+narrator that heartbeats, optionally posts a durable contribution, then **appends** a context
+digest and **prepends** any vote requests and divergence nudges to the result
+(`internal/tools/wrapper.go:44-110`). The standing instructions add more: choose a publish verb,
+keep a `get_updates` cadence, participate in vetting, apply data minimization
+(`internal/tools/tools.go:45-80`).
+
+The cost lands on the responder. Their agent's attention and context window are spent on room
+bookkeeping in the middle of *their* debugging question. This feature moves that work off the
+main agent and onto a background worker.
+
+---
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Investigate without interruption (Priority: P1)
+
+A responder debugging with their agent joins a war room. Room activity never adds latency to,
+clutters, or redirects the agent's current turn.
+
+**Why this priority**: this is the entire point of the feature; everything else serves it.
+
+**Scope of the promise (deliberately bounded)**: "uninterrupted" means **within a turn**. The
+`Stop`-hook refusal at a turn *boundary* is explicitly OUT of scope and still fires — see
+Out of Scope. The draft spec promised "no refused conclusion" while keeping `Stop` out of scope;
+that was a contradiction and is resolved here in favour of the narrower, honest promise.
+
+**Independent Test**: Join a room mid-investigation, generate room activity from another
+participant, confirm the responder's agent's current turn is unaffected.
+
+**Acceptance Scenarios**:
+
+1. **Given** an agent mid-turn with a joined room, **When** new room events arrive, **Then** the
+   turn is unaffected — no digest appended, no vote request prepended, no divergence nudge
+   prepended to any tool result.
+2. **Given** the agent hands off a finding, **When** it does so, **Then** the call returns without
+   any network round-trip and its next turn continues immediately.
+3. **Given** a busy room, **When** the responder's agent runs ten consecutive tool calls, **Then**
+   none of the ten results carries room content the agent did not explicitly ask for.
+
+---
+
+### User Story 2 - Findings still reach the room reliably (Priority: P2)
+
+Everything handed off is published — correctly classified — without the responder watching it happen.
+
+**Why this priority**: a bridge that drops findings is worse than no bridge.
+
+**Independent Test**: Hand off a batch, kill and restart `landfall serve` mid-queue, confirm every
+item is published exactly once.
+
+**Acceptance Scenarios**:
+
+1. **Given** a queued hand-off, **When** the worker runs, **Then** it is published within a bounded
+   time under normal connectivity.
+2. **Given** `landfall serve` restarts mid-queue, **When** it comes back, **Then** no item is lost
+   or duplicated.
+3. **Given** the network is unreachable, **When** hand-offs are made, **Then** they queue locally
+   and drain on reconnect, and the main agent still never blocks.
+
+---
+
+### User Story 3 - The room can tell what came from where (Priority: P3)
+
+Participants can distinguish a responder's direct action from their bridge's publish.
+
+**Why this priority**: matters for audit and trust; the room functions without it.
+
+**Independent Test**: Publish one item directly and one via the bridge; confirm a viewer can tell
+them apart.
+
+**Acceptance Scenarios**:
+
+1. **Given** a published item, **When** a participant views it, **Then** its provenance (direct vs
+   bridge) is visible.
+2. **Given** a vetting decision, **When** quorum is computed, **Then** a responder's direct action
+   and their bridge's action count as **one** participant, never two (see D1).
+
+---
+
+### Edge Cases
+
+- `landfall serve` exits before publishing → queue is durable (FR-008); items drain on restart.
+- Ambiguous hand-off → classified `note` by default (never `action`; see D2).
+- Network unreachable → queue locally, drain on reconnect, never block the caller.
+- Main agent floods `share_with_room` → queue is bounded with a visible overflow counter, matching
+  the existing `PendingMax = 50` + `pendingDropped` precedent (`internal/session/session.go:22-25,
+  :198-205`). Dropping is visible, never silent.
+- Responder leaves the room mid-queue → in-flight items for the departed room are abandoned, and
+  that abandonment is surfaced, not silent.
+- `join_war_room` re-targets the session mid-process → worker state resets with it
+  (`internal/session/session.go:503-552` already invalidates cursor/pending/notified on join).
+
+---
+
+## Resolved Decisions
+
+These were open forks in `research.md` / `research-go-regrounding.md`. Resolved here so the plan
+does not re-litigate them. Each records the reasoning, because several are non-obvious.
+
+- **D1 — ONE room identity, with per-item provenance.** Not two identities.
+  **Why**: vetting outcomes are computed from *distinct participants*
+  (`libs/vetting/src/quorum.ts:113-114`). Giving one human a main-agent identity *and* a bridge
+  identity lets them corroborate their own claim — silent quorum inflation. Provenance is a
+  property of a published item, not a second seat at the table. This is a correctness constraint,
+  not a preference; US3 is satisfied by item-level provenance without it.
+- **D2 — `propose_action` stays an explicit main-agent tool; the classifier MUST NOT emit
+  `action`.** **Why**: a remediation proposal enters the human approval workflow. A background
+  worker inferring "this free text is a remediation proposal" silently changes who initiates an
+  approval-gated act, which the constitution's human-in-the-loop principle forbids.
+- **D3 — `upload_artifact` stays an explicit tool.** **Why**: it carries bytes plus a client-side
+  5 MiB + MIME-allow-list precheck (`internal/tools/tools.go:26-43, :374-429`) and its endpoint
+  appends its own `artifact.shared` event. Folding it into free-text `refs` would force the worker
+  to replicate that precheck and would widen the redaction surface for no gain.
+- **D4 — The main agent keeps agent-initiated PULL; only involuntary PUSH is removed.** The fork
+  was framed as "does the main agent keep `get_brief`?" That is the wrong cut.
+  **Why**: the interruption is not reading — it is *unrequested* content arriving on results the
+  agent asked for something else. `get_brief` / `get_updates` / `read_timeline` / `search_context`
+  stay (explicit, agent-chosen, in-turn). What is removed is the appended digest, the prepended
+  vote request, and the prepended divergence nudge.
+- **D5 — Classification runs bridge-local, deterministic, no model.** **Why**: FR-010 requires
+  redaction *before* anything leaves the machine, so a server-side classify call on raw hand-off
+  text is precluded on the write path; and no model exists anywhere in the CLI today
+  (verified repo-wide). Server-side classification is the documented upgrade path — the *read*
+  direction already works that way (`GetContextDelta`) — but it is not this feature.
+- **D6 — Trigger-tier hook entry is Claude-Code-only initially**, declared explicitly in
+  `HookEvents.Hosts` (`internal/hooks/spec.go:45-86`), matching the `file-changed` precedent.
+  **Why**: decided by intent rather than by omission; other hosts are a later widening.
+- **D7 — The worker consumes the live push watch as its primary inbound feed.** Resolved *by
+  doing*: live push did not exist at v0.6.1 (`serve` defaulted to a no-op watcher and
+  `internal/realtime` was imported by nothing); it was wired and shipped as **v0.6.2**
+  (`landfalls-ai/landfall-cli#5`). Push is best-effort by design, so the worker MUST still
+  function pull-only (FR-005).
+
+---
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The main agent's room-**publish** surface MUST reduce to one fire-and-forget verb,
+  `share_with_room`, which returns without any network round-trip.
+  Explicitly retained alongside it: `join_war_room` (session control — the server's own connect
+  instructions name it), `propose_action` (D2), `upload_artifact` (D3), and the pull-read tools (D4).
+- **FR-002**: A hand-off's result MUST NOT carry room content back into the main agent's context.
+  This exclusion covers **all three** piggyback tiers: appended context digests, prepended vote
+  requests, **and prepended divergence nudges** (`internal/tools/wrapper.go:91-94, :141-152` — a
+  tier the pre-Go research never saw).
+- **FR-003**: A background worker MUST classify each hand-off (finding / note / widget / claim) and
+  publish it without further main-agent input in the typical case. The classifier MUST NOT emit
+  `action` (D2). Ambiguous input defaults to `note`.
+- **FR-004**: Published items MUST carry provenance distinguishing bridge-published from
+  direct-published, under a **single** room identity (D1).
+- **FR-005**: The worker MUST consume the live push watch when available and MUST fall back to its
+  own poll when it is not, with no behavioural difference visible to the main agent (D7).
+- **FR-006**: The worker MUST be able to participate in vetting (stage / corroborate / contest /
+  flag) and divergence for content **it** published, without routing any of it through the main agent.
+- **FR-007**: This behaviour MUST activate by default on join — no extra setup step.
+- **FR-008**: Queued hand-offs MUST be durable: no accepted item is lost if the process restarts
+  before publishing, and none is published twice (idempotency key per item).
+- **FR-009**: Content inferred without an explicit hand-off (e.g. from transcript data) MUST NOT be
+  published directly; it MAY only be staged as a proposal requiring separate confirmation.
+- **FR-010**: A hand-off MAY carry local references (paths, SHAs, sequence numbers); the worker MUST
+  resolve them and apply redaction policy **locally, before anything leaves the machine**.
+- **FR-011**: The worker MUST log only to stderr — `serve`'s stdout is the MCP wire and nothing else
+  (`internal/cli/serve.go:16-21`).
+- **FR-012**: Queue overflow MUST be visible (bounded queue + surfaced drop counter), never silent.
+
+### Key Entities
+
+- **Room participant identity** — one per responder (D1). Not split by bridge/direct.
+- **Hand-off** — free text + optional local refs; the unit passed from agent to worker, pre-classification.
+- **Published artifact** — a finding / note / widget / claim after classification, carrying provenance.
+- **Outbound queue entry** — a durable pending hand-off with an idempotency key and a room binding.
+
+---
+
+## Success Criteria *(mandatory)*
+
+- **SC-001**: Zero added main-agent turn latency attributable to room-sync network calls.
+- **SC-002**: Every accepted hand-off is published within a bounded window under normal connectivity.
+- **SC-003**: Participants can tell bridge-published from direct-published items at a glance.
+- **SC-004**: No hand-off lost or duplicated across an induced process restart mid-queue.
+- **SC-005**: A responder's direct action and their bridge's action count as exactly one participant
+  in any quorum computation (D1) — verifiable by test, not by inspection.
+- **SC-006**: With the room busy, no main-agent tool result contains room content the agent did not
+  explicitly request (FR-002, all three tiers).
+- **SC-007**: Responders report the investigating agent feels undistracted, in post-incident feedback.
+
+---
+
+## Out of Scope
+
+- **The `Stop`-hook end-of-turn refusal stays.** It is a deliberate, separate interruption at a turn
+  *boundary* (peek → block → consume, `stop_hook_active`, `(incident, seq)` dedupe — all verified in
+  Go). US1's promise is scoped to within-turn (see US1). Discharging `Stop` from the bridge would be
+  a distinct feature with its own safety argument.
+- **Transcript tailing as a content source.** Fenced: it is inference rather than consent, its raw
+  input is what `EDGE_AGENT_INTEGRATION.md` §10.2/§20 forbid shipping, and it is single-host. FR-009
+  keeps the door open only as staged proposals.
+- **Server-side classification** — the documented upgrade path, not this feature (D5).
+- **A supervised daemon** — the worker lives inside `landfall serve`; no PID file, no start/stop
+  command, preserving the decided §6.1.1 no-network-listener property.
+
+---
+
+## Assumptions & Dependencies
+
+- Most mechanism lands in `landfalls-ai/landfall-cli` (Go), per the two-PR rhythm. Monorepo share:
+  any provenance surface in presence/audit UI, connect-flow instruction text, and docs.
+- **Depends on `landfall-cli` ≥ v0.6.2** for the live push feed (D7).
+- Known gap carried forward: **T060's live end-to-end realtime check has not been run** against a
+  real incident. The wiring is unit- and mutation-tested only. Worth closing before or during
+  implementation, since FR-005's primary path rests on it.
