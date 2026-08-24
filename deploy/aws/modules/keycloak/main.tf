@@ -97,7 +97,9 @@ locals {
   ssm_prefix = "/landfall-keycloak/${var.environment}"
 
   # jdbc:, not postgresql: — this is Keycloak's KC_DB_URL, consumed by the JDBC driver.
-  db_jdbc_url = "jdbc:postgresql://${var.app_instance_private_ip}:5432/${var.db_name}"
+  # var.db_endpoint is already `host:port` (RDS's `endpoint` output shape; a containerized
+  # environment passes `<app private ip>:5432` explicitly — see the variable's own comment).
+  db_jdbc_url = "jdbc:postgresql://${var.db_endpoint}/${var.db_name}"
 
   user_data_rendered = templatefile("${path.module}/templates/user_data.sh.tftpl", {
     aws_region     = var.aws_region
