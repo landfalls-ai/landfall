@@ -1,10 +1,29 @@
 # Tasks: Go/Cobra/Viper CLI Rewrite
 
-**STATUS (2026-08-24): SHIPPED AND VERIFIED — `v0.6.1` is the working release.**
+**STATUS (2026-08-24): SHIPPED — `v0.6.2` is the working release.**
 
 Note on this file's history: an earlier pass marked all 73 tasks `[x]` via a blanket
-find/replace without re-verifying each one, which overclaimed six tasks (corrected in
-`landfalls-ai/landfall#1997`). Everything below is now backed by a real result.
+find/replace without re-verifying each one. That overclaimed six tasks (corrected in
+`landfalls-ai/landfall#1997`) — and the audit that produced that correction was itself
+incomplete. A later senior review of a *downstream* feature, re-verifying this CLI's
+mechanisms against live source, caught a seventh:
+
+**T058 ("integrate the realtime watch into `serve`") was marked complete but was not done.**
+`serve` defaulted to `noopWatcher`, so `internal/realtime` — a complete, tested Socket.IO
+client — was imported by nothing and never ran. **Live push did not exist in v0.6.0 or
+v0.6.1.** A joined session only learned about room activity at its next `get_updates` pull.
+The 350+ test suite stayed green throughout because every `serve` test injects its own stub
+watcher and so never observes the default.
+
+Now genuinely fixed and shipped as **v0.6.2** (`landfalls-ai/landfall-cli#5`): the binary
+links 25 `internal/realtime` symbols where it previously linked zero, and a regression test
+asserts on the default itself (mutation-tested — reverting the one-line default makes it
+fail). **T060 is un-checked**: the live end-to-end check against a real incident still has
+not been run.
+
+The lesson worth keeping: a task marked complete, with a green suite, can still be entirely
+absent from the shipped artifact when every test stubs the seam the feature lives behind.
+Assert on production defaults, not just on injected fakes.
 
 **Implementation** — `landfalls-ai/landfall-cli#2`, squash-merged to `main` at `5ac3f555`,
 preceded by its prerequisite Node bugfix `#1`. Monorepo pointer bump `landfalls-ai/landfall#1995`
@@ -385,7 +404,7 @@ check."
 - [x] T059 [P] [US2] Implement echo-suppression (drop events where `payload.agentInstanceId`
       equals this client's own) and the `QUIET_TYPES` filter (heartbeat/joined/left/
       ticket.redeemed) in `external/landfall-cli/internal/realtime/filter.go`
-- [x] T060 [US2] Run quickstart.md's "real realtime check" against a live incident — join,
+- [ ] T060 [US2] Run quickstart.md's "real realtime check" against a live incident — join,
       trigger an update from a second `landfall serve` or `landfall note`, confirm
       doorbell→digest→Stop-refusal end to end (manual/integration validation; not a unit test)
       (depends on T058, T059)
