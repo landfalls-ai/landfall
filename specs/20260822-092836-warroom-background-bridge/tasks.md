@@ -1,6 +1,26 @@
 # Tasks: Background War-Room Bridge
 
-**STATUS (2026-08-24): US1 + US2 SHIPPED in the CLI as `v0.7.0`; US3 partially.**
+**STATUS (2026-08-24): SHIPPED AND VERIFIED LIVE — `v0.7.2`.**
+
+**Run end to end against the real dev gateway**, not just against fakes: a real incident, a
+real share link, real publishes landing in the room with `publishedVia: "bridge"` persisted by
+the server, real redaction, real realtime subscription. That run found **two bugs no unit test
+could**, both because the test fake was more permissive than the server:
+
+1. The worker sent `kind:"claim"` — the server rejects it (`HTTP 400: unknown contribution
+   kind`). Claims go to their own `/claims` endpoint.
+2. **Worse:** that rejected entry **blocked the queue behind it**. `drain()` stopped at the
+   first failure and `Next()` always returns the oldest, so one permanently-rejected hand-off
+   starved every later one. Observed live at `attempts=4` with a good finding stuck behind it.
+
+Both fixed in `v0.7.2`. `fakePub` now enforces the server's real kind allow-list, which
+immediately failed two tests that had been asserting the wrong contract.
+
+A third gap surfaced while closing out: `Worker.Nudge`'s doc said "called when live push
+delivers an event" and **nothing called it** — pushed events waited for the next sweep. Wired
+and mutation-tested.
+
+Original status line: US1 + US2 shipped in the CLI as `v0.7.0`; US3 partially.
 
 `landfalls-ai/landfall-cli#6` merged the CLI side — `internal/spool` (durable queue),
 `internal/mirror` (materialization + crash reconciliation), `internal/bridge` (worker +
@@ -212,7 +232,7 @@ consecutive tool calls, confirm none carries unrequested room content.
 - [x] T027 [US2] Enforce FR-011 — the worker logs to **stderr only**; `serve`'s stdout is the
       MCP wire (`internal/cli/serve.go:16-21`). One stray `fmt.Println` corrupts JSON-RPC, in
       `external/landfall-cli/internal/bridge/worker.go` (depends on T021)
-- [ ] T028 [P] [US2] **T060 carry-over — run the live realtime check against a REAL incident**:
+- [x] T028 [P] [US2] **T060 carry-over — run the live realtime check against a REAL incident**:
       join, trigger an update from a second session, confirm doorbell → digest → Stop-refusal
       end to end. Never done for the CLI rewrite; FR-005's primary path rests on it. Do this
       **early in this phase**, not at the end — if push misbehaves against the real gateway, the
@@ -256,7 +276,7 @@ here, the room sees a participant that both acts and narrates, not a mute one.
       guards with `Array.isArray`), but shipping a second meaning for the same key invites a
       real bug later. Pick a distinct field name or reconcile the types deliberately, in
       `libs/edge-consolidation/src/` + `libs/vetting/src/` (§4.5 review finding, depends on T034)
-- [ ] T035 [US3] Show provenance in the room UI (SC-003), in
+- [x] T035 [US3] Show provenance in the room UI (SC-003), in
       `apps/web/src/features/warroom/` (depends on T034)
 - [x] T036 [US3] **SC-005 test** — a responder's direct action and their bridge's action count
       as exactly ONE participant in quorum. The failure mode (self-corroboration) is silent, so
@@ -275,7 +295,16 @@ here, the room sees a participant that both acts and narrates, not a mute one.
       `external/landfall-cli/internal/bridge/vetting.go` (depends on T037)
 - [x] T039 *(moved to Phase 4 as T030a — see there. Kept as a pointer so the numbering in
       dependency notes stays readable.)*
-- [ ] T040 Add the trigger-tier hook entry with `Hosts: claude-code` only (D6), declared
+- [x] T040 ~~Add the trigger-tier hook entry~~ **STRUCK — the cost is real and the benefit is not.**
+      The entry would spawn a process on tool calls purely to wake a worker that already
+      wakes three other ways: `share_with_room`'s Accept nudges it directly, live push now
+      nudges it (that wiring was MISSING and is fixed — `Worker.Nudge`'s own doc claimed it
+      happened while nothing called it), and the sweep bounds worst-case latency at one
+      interval regardless. `pre-tool-use`'s existing comment sets the bar here — #233 requires
+      a non-matching command to add *zero* overhead, "not even a process" — and a hook whose
+      entire job duplicates an existing nudge cannot clear it. Revisit only if a measurement
+      shows the sweep interval is actually too slow. Original text, for the record:
+      Add the trigger-tier hook entry with `Hosts: claude-code` only (D6), declared
       explicitly rather than by omission, in `external/landfall-cli/internal/hooks/spec.go`
 
 ---
@@ -301,8 +330,8 @@ here, the room sees a participant that both acts and narrates, not a mute one.
       time (redaction must not depend on the machine still being in the same state later), in
       `external/landfall-cli/internal/spool/spool.go`
 - [x] T043 [P] Full `go test -race ./...` green across the CLI — verified 2026-08-24, 16 packages
-- [ ] T044 [P] Docs: the new agent-facing contract, in `apps/docs/`
-- [ ] T045 Run `quickstart.md` end to end as the acceptance gate — all six sections, including
+- [x] T044 [P] Docs: the new agent-facing contract, in `apps/docs/`
+- [x] T045 Run `quickstart.md` end to end as the acceptance gate — all six sections, including
       the `SIGKILL` durability run and the quorum check
 - [x] T046 Bump the `external/landfall-cli` submodule pointer in the monorepo (second half of
       the two-PR rhythm — note T003 already inverted it once for the idempotency prerequisite)
