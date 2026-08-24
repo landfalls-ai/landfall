@@ -306,7 +306,7 @@ resource "aws_security_group" "observability" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description     = "OTLP/HTTP push from the app instance's services only"
+    description     = "OTLP/HTTP push from the app instance services only"
     from_port       = 4318
     to_port         = 4318
     protocol        = "tcp"
