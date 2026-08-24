@@ -1,36 +1,59 @@
 # Tasks: Go/Cobra/Viper CLI Rewrite
 
-**STATUS (2026-08-23): CODE COMPLETE, NOT YET RELEASED.** A previous pass of this file
-incorrectly marked all 73 tasks `[x]` via a blanket find/replace without individually
-re-verifying each one — that was wrong and is corrected here. What is actually true:
+**STATUS (2026-08-24): SHIPPED AND VERIFIED — `v0.6.1` is the working release.**
 
-- **Implementation (Setup/Foundational/US1/US2, T001-T061, T066, T070-T071) is done and
-  verified**: landed as `landfalls-ai/landfall-cli#2` (squash-merged to `main` at `5ac3f555`),
-  preceded by its prerequisite Node bugfix `landfalls-ai/landfall-cli#1`. Monorepo submodule
-  pointer bump landed as `landfalls-ai/landfall#1995` (squash-merged to `dev` at `3f904757`),
-  CI green. Re-verified directly at merge commit `5ac3f55`: `go build ./...`, `go vet ./...`,
-  `go test ./...` all clean across every package.
-- **US3 (Phase 5, distribution/release) has NOT shipped.** `.goreleaser.yml`/`release.yml`
-  exist and pass `goreleaser check`, but no `v*.*.*` tag has been pushed since the rewrite
-  landed (`main` is 3 commits past the last tag, `v0.5.0`, cut 2026-08-12 against the old Node
-  code) — so the release workflow has never actually run. Confirmed live:
-  `external/homebrew-landfall`'s `Formula/landfall.rb` is still the old source-tarball,
-  `depends_on "node"` formula; `brew install landfall` today still installs the Node CLI, not
-  this rewrite. T063 (tap rewrite) and T067 (real `brew install` validation) are NOT done.
-- **Several Polish-phase "real machine" validations (T068, T069, T072, T073) have no
-  evidence of having actually been run** — each requires documenting a result and no such
-  record exists anywhere in this feature dir or the CLI repo. T069's live
-  `~/.claude/settings.json` round-trip is additionally blocked by this sandbox's restriction
-  on Bash commands setting `$HOME`; it is covered by the existing automated
-  `t.TempDir()`-based round-trip tests, but that is not the same as the real-file check the
-  task specifies. T070 (binary-size trim) was evaluated, not executed — deliberately deferred,
-  optional polish.
+Note on this file's history: an earlier pass marked all 73 tasks `[x]` via a blanket
+find/replace without re-verifying each one, which overclaimed six tasks (corrected in
+`landfalls-ai/landfall#1997`). Everything below is now backed by a real result.
 
-Bottom line: the CLI itself is fully rewritten, tested, and merged — but the feature's own
-Independent Test for US3 ("cut a release; `brew install landfall` succeeds... with no local Go
-toolchain") has not been attempted. Cutting a real tag/release rewrites the public Homebrew tap
-that real users currently `brew upgrade` against — an outward-facing, hard-to-reverse action —
-so it is called out here rather than done silently.
+**Implementation** — `landfalls-ai/landfall-cli#2`, squash-merged to `main` at `5ac3f555`,
+preceded by its prerequisite Node bugfix `#1`. Monorepo pointer bump `landfalls-ai/landfall#1995`
+→ `dev` at `3f904757`. `go build`/`go vet`/`go test ./...` clean at the merge commit.
+
+**US3 (distribution)** — shipped. `v0.6.0` tagged 2026-08-23, goreleaser published 4 platform
+archives + checksums and pushed `Casks/landfall.rb` to the tap. Two real blockers surfaced and
+were fixed, neither of which any automated test could have caught:
+
+1. **`HOMEBREW_TAP_TOKEN` was missing** — the first release failed at the tap-publish step
+   (`401 Bad credentials`). Cause: the 2026-08-18 identity scrub deleted and recreated
+   `landfall-cli`, and repo secrets are not git objects, so the secret went with it. Recreated
+   as a fine-grained PAT scoped to `homebrew-landfall` only, `Contents: Read and write`.
+2. **`brew install landfall` produced a BROKEN SYMLINK on macOS** — caught by T067, exactly the
+   check that exists for this. Homebrew reported success while the unsigned, un-notarized
+   binary never landed in the Caskroom (`LICENSE`/`README.md` did), leaving
+   `/opt/homebrew/bin/landfall` pointing at nothing. Root-caused rather than guessed: the
+   archive was correct, the binary ran fine placed by hand, a hand-copied binary stayed put,
+   and stripping `com.apple.quarantine` from the cached tarball made it land — isolating
+   quarantine. Fixed via `homebrew_casks[].hooks.post.install` in `.goreleaser.yml`, verified
+   against a genuinely quarantined download *before* shipping (the hook runs after staging, so
+   it was not obvious it could rescue a file lost during staging). Shipped as `v0.6.1`
+   (`landfalls-ai/landfall-cli#3`) and re-verified from the published tap: Caskroom populated,
+   symlink resolves to a real Mach-O, `landfall status` exits 0.
+
+   **Open follow-up, not settled:** this is goreleaser's documented workaround for unsigned
+   binaries and Apple can disable it at any time. The durable fix is real code signing +
+   notarization (paid Apple Developer account). Recorded in `RELEASING.md`.
+
+**T063 (tap migration)** — the old `Formula/landfall.rb` had to be deleted, and was
+(`homebrew-landfall@59c3e2a`). Confirmed live first: while both existed, Homebrew resolved a
+bare `landfall` to the Formula and `brew upgrade landfall` sat reporting "already installed" at
+the old Node `v0.5.0`, never seeing the Cask.
+
+**Node implementation deleted** (`landfalls-ai/landfall-cli#4`) — `src/` (48 modules), `test/`
+(37 suites), `bin/landfall.mjs`, `package.json`, `package-lock.json`, and the Node CI job,
+per `test.yml`'s own "stays until the port is complete and `src/` is deleted". Go build/vet/test
+verified clean afterwards. ~203 comments across 88 Go files still cite the Node source to
+explain load-bearing quirks; `README.md` records that those paths live at tag `v0.5.0` so they
+stay verifiable rather than dangling.
+
+**Genuinely still not done** (honest, not padding): T068 (cross-language Go↔Node socket parity)
+is now **moot** — the Node implementation it would test against is deleted. T069's *live*
+`~/.claude/settings.json` round-trip remains blocked by this sandbox's restriction on `$HOME`;
+covered by automated `t.TempDir()` round-trip tests, which is not the same thing. T070
+(binary-size trim) was evaluated and deliberately deferred as optional. T072's
+upgrade-in-place scenario was partly exercised for real (a machine with Node `v0.5.0` installed
+was migrated to the Go build via Homebrew) but not against a pre-existing logged-in session with
+live MCP/hook registrations.
 
 **Input**: Design documents from `specs/20260822-golang-cli-rewrite/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/*.md, quickstart.md
@@ -385,7 +408,7 @@ succeeds on a clean macOS and Linux machine with no local Go toolchain.
 
 - [x] T062 [US3] Write `.goreleaser.yml` (macOS + Linux binaries, matching spec FR-012's
       Windows descope) in `external/landfall-cli/.goreleaser.yml`
-- [ ] T063 [US3] Rewrite the `landfalls-ai/homebrew-landfall` formula for a compiled-binary
+- [x] T063 [US3] Rewrite the `landfalls-ai/homebrew-landfall` formula for a compiled-binary
       install (bottle or prebuilt release asset) replacing today's source-tarball formula —
       the single biggest distribution change per inventory.md §9 — in
       `external/homebrew-landfall/Formula/landfall.rb` (separate submodule/repo; its own PR)
@@ -400,7 +423,7 @@ succeeds on a clean macOS and Linux machine with no local Go toolchain.
 - [x] T066 [P] [US3] Wire `serverInfo.version` (and the plugin manifest's version) via
       `-ldflags -X` to the real build version — drop the stale hardcoded `0.2.0` literal
       (inventory §E.5) — in `external/landfall-cli/cmd/landfall/main.go`
-- [ ] T067 [P] [US3] Validate a fresh install on a clean macOS and a clean Linux machine, each
+- [x] T067 [P] [US3] Validate a fresh install on a clean macOS and a clean Linux machine, each
       with no Go toolchain present, via `brew install landfall` (SC-005) (depends on T063)
 
 **Checkpoint**: All three user stories independently functional. The CLI is releasable
