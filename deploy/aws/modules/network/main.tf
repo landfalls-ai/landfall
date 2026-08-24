@@ -153,6 +153,25 @@ resource "aws_security_group" "database" {
     security_groups = [aws_security_group.app_instance.id]
   }
 
+  # Feature 044 on a managed-RDS environment: Keycloak's database lives HERE,
+  # not in a container on the app instance (which no longer runs one after the
+  # 2026-08-21 cutover — `app_instance` has a precondition refusing
+  # `expose_postgres_port` when `containerized_db = false`, and this rule is
+  # the path that precondition's error message points at). Inline `dynamic`
+  # rather than a standalone rule resource because this SG already declares
+  # its rules inline, and mixing the two styles makes the provider fight over
+  # rule ownership on every apply.
+  dynamic "ingress" {
+    for_each = var.enable_keycloak_instance && var.keycloak_uses_managed_db ? [1] : []
+    content {
+      description     = "Postgres from the Keycloak instance (feature 044 on managed RDS)"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [aws_security_group.keycloak[0].id]
+    }
+  }
+
   tags = {
     Name        = "landfall-${var.environment}-database-sg"
     environment = var.environment
@@ -240,8 +259,12 @@ resource "aws_security_group" "keycloak" {
 # instance reach the containerized Postgres that runs on the app instance —
 # reusing that database rather than running a second Postgres is the single
 # biggest memory saving available on a 1 GB box.
+#
+# Inert on a managed-RDS environment (`keycloak_uses_managed_db = true`): there
+# is no Postgres on the app instance to reach, and Keycloak's 5432 path is the
+# database SG's own dynamic ingress above instead.
 resource "aws_security_group" "keycloak_db_access" {
-  count       = var.enable_keycloak_instance ? 1 : 0
+  count       = var.enable_keycloak_instance && !var.keycloak_uses_managed_db ? 1 : 0
   name        = "landfall-${var.environment}-keycloak-db-access"
   description = "Postgres on the app instance, reachable from the Keycloak instance only"
   vpc_id      = aws_vpc.main.id

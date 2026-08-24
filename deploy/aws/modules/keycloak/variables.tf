@@ -83,18 +83,28 @@ variable "keycloak_realm" {
   default     = "landfall"
 }
 
-variable "app_instance_private_ip" {
+variable "db_endpoint" {
   description = <<-EOT
-    From module.app_instance.private_ip. Keycloak's database is the Postgres
-    CONTAINER already running on the app instance, reached over the VPC — see
-    main.tf's memory budget for why a second Postgres is not an option on a 1 GB
-    box.
+    Postgres endpoint for Keycloak's database, as `host:port`.
+
+    On an environment with managed RDS (`use_managed_db = true` — dev since the
+    2026-08-21 cutover), pass `module.database.endpoint` (already `host:port`)
+    and open the database security group to this module's SG (network module's
+    `keycloak_uses_managed_db`). On an environment still running the Postgres
+    CONTAINER on the app instance, pass the app instance's private IP with
+    `:5432` appended
+    together with `expose_postgres_port = true` — the original feature-044
+    shape, kept for that case only (`app_instance` has a precondition refusing
+    `expose_postgres_port` on RDS environments; this variable is the RDS path
+    it points at). Either way this module runs no Postgres of its own — see
+    main.tf's memory budget for why a second Postgres is not an option on a
+    1 GB box.
   EOT
   type        = string
 }
 
 variable "db_name" {
-  description = "Dedicated database inside the app instance's Postgres. Created by the operator (README runbook)."
+  description = "Dedicated database inside the Postgres behind db_endpoint. Created by the operator (README runbook)."
   type        = string
   default     = "keycloak"
 }
