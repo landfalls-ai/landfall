@@ -35,6 +35,29 @@ func (w *Worker) stop()   // idempotent; called by shutdown AND by the next join
   sets `ui.Out = io.Discard`). A worker with progress output is one careless `fmt.Println` away
   from corrupting the JSON-RPC stream.
 
+## What the worker is FOR (D8)
+
+**It is a consumer that keeps the queue drained, not a wall that stops it draining.**
+
+That distinction is the whole feature after the §4.5 review. The rejected design blocked the
+delivery channels; blocking them stops `session.pending` from draining, and the prompt/Stop tiers
+then fire instead (`internal/hooks/userpromptsubmit.go:25-30`). The worker must therefore be
+*more* eager than the old design, not less.
+
+Per-item disposition, using the classification the server already computes
+(`libs/context-frame/src/delta.ts:76-83`):
+
+| Class | Who handles it |
+|---|---|
+| `routine` | Already dropped server-side (`delta.ts:104-111`). Nothing to do. |
+| `substantive` | **The worker.** Absorb it: publish, vet, answer divergence on the responder's behalf. It must not sit in the queue waiting for `flushPending` to render it to the agent. |
+| `addressed` | **The main agent**, in band, as today. A vote awaited on the responder's own claim or a flag on their context is exactly what they need to see. Suppressing it is a defect. |
+
+**FR-002c — drain while idle.** The worker MUST keep consuming even when the main agent makes no
+tool calls. If it only works when the agent is active, an idle session's queue fills and the
+prompt-submit and `Stop` tiers silently become the delivery path, which is the failure mode this
+whole redesign exists to avoid.
+
 ## Inbound feed (FR-005)
 
 **Primary: the live push watch.** Available since v0.6.2 —

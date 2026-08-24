@@ -81,26 +81,34 @@ exceptions D2/D3), which is the reduction FR-001 asks for. Its *read* surface is
 
 ---
 
-## The suppression point (FR-002)
+## Delivery under D8 — the channels stay open
 
-All three piggyback tiers are applied in **one** place — `(*bridge).narrated`,
-`internal/tools/wrapper.go:44-110`:
+**This section was rewritten.** It previously specified suppressing all three piggyback tiers.
+The §4.5 review rejected that: the tiers all drain one queue, and the wrapper's in-band drain is
+what keeps the prompt and Stop tiers quiet (`internal/hooks/userpromptsubmit.go:25-30`).
+Suppressing it would have moved the interruptions rather than removed them.
 
-| Tier | Where | Disposition on the main-agent path |
+| Tier | Where | Disposition |
 |---|---|---|
-| appended context digest | `:83, :98-100` (`flushPending`) | **suppressed** |
-| prepended vote request | `:89, :105-107` (`flushVoteRequests`) | **suppressed** |
-| prepended divergence nudge | `:91-94, :101-103, :141-152` | **suppressed** |
-| presence heartbeat | `:53-55` | **kept** — no context cost, keeps the tile alive |
-| durable contribution | `:59-71` | **kept** for retained tools; it is how the room sees the agent acted |
+| appended context digest | `wrapper.go:83, :98-100` (`flushPending`) | **KEPT, drains as today.** Its *content* narrows to `addressed` only. |
+| prepended vote request | `wrapper.go:89, :105-107` | **KEPT** — a vote awaited on the responder's own claim is `addressed` by definition. |
+| prepended divergence nudge | `wrapper.go:91-94, :101-103, :141-152` | **KEPT** for the responder's own reasoning; the worker answers divergence on content *it* published (FR-006). |
+| presence heartbeat | `wrapper.go:53-55` | kept |
+| durable contribution | `wrapper.go:59-71` | kept |
 
-Because it is one wrapper, suppression is a path flag, not a rewrite. The worker's own calls
-still narrate normally — the room must still see activity (FR-004, US3).
+**Nothing in `wrapper.go` is suppressed.** The change is upstream of it: the worker consumes
+`substantive` items so they never sit in the queue for `flushPending` to render, and the server
+already drops `routine` (`libs/context-frame/src/delta.ts:104-111`). What survives to the agent
+is the `addressed` tier, which is what it should have been carrying all along.
 
-**Test obligation (SC-006):** with the room busy, ten consecutive main-agent tool calls must
-carry zero unrequested room content. Assert on the *rendered result string*, not on internal
-state — the earlier T058 failure is precisely what happens when tests only exercise injected
-seams and never the production path.
+This makes the CLI-side change **much smaller** than the rejected design: no wrapper surgery, no
+per-path flag, no risk of a missed tier.
+
+**Test obligation (SC-006):** measure **end-to-end interruptions across all channels** (tool
+results, prompt-tier `additionalContext`, Stop blocks) with the room busy — not per-channel. The
+rejected design would have scored perfectly per-channel while making the real number worse.
+Assert on the *rendered result string*, not internal state: the T058 failure in the CLI rewrite
+is exactly what happens when tests only exercise injected seams and never the production path.
 
 ---
 

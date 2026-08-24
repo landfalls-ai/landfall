@@ -13,7 +13,7 @@
 |---|---|
 | **Language** | Go 1.24 (`external/landfall-cli`), TypeScript/NestJS (monorepo share) |
 | **Primary deps** | Existing only — Cobra, Viper, `zishang520/socket.io-client-go`. **No new runtime dep is proposed.** |
-| **Storage** | New: a durable on-disk outbound queue under the CLI's existing state dir (`$XDG_STATE_HOME/landfall/…`, the same root the hook socket already uses). No DB, no server-side queue. |
+| **Storage** | New: a durable on-disk outbound queue. **NOT under `$XDG_RUNTIME_DIR`** — that is where the hook socket lives (`internal/hooks/socket.go:151-162`) and it is tmpfs on Linux, **wiped on reboot**, which would build FR-008's exact failure mode. `$XDG_STATE_HOME` is **not read anywhere in this codebase** (verified: zero matches), so it cannot be described as "the existing state dir" either. **The implementer must choose and justify a genuinely durable path** (`$XDG_STATE_HOME` with an explicit `~/.local/state` fallback is the conventional answer) and prove durability survives a reboot, not just a process restart. Caught by the §4.5 review. No DB, no server-side queue. |
 | **Testing** | `go test ./...` + `-race`; the queue's crash-recovery path gets an induced-restart test (SC-004). Existing suites must stay green. |
 | **Target platform** | macOS + Linux (Windows out of scope, matching the CLI's own FR-012) |
 | **Scale** | One responder, one room, one process. Queue bounded (FR-012). Not a multi-tenant server component. |
@@ -87,8 +87,11 @@ internal/tools/
   tools.go                  MODIFY — add share_with_room; keep join_war_room, propose_action,
                             upload_artifact, pull-reads (D3, D4); rewrite EdgeAgentInstructions
                             (:45-80) to stop asking the agent to do room bookkeeping
-  wrapper.go                MODIFY — suppress all three piggyback tiers on the main-agent path
-                            (FR-002); the worker's own path still narrates
+  wrapper.go                UNCHANGED under D8. The rejected design suppressed its three
+                            piggyback tiers here; the §4.5 review showed that moves the
+                            interruptions to the prompt/Stop tiers rather than removing them.
+                            The channels stay open and the WORKER narrows what is in the queue.
+                            This deletes the riskiest edit in the original plan.
 internal/cli/
   serve.go                  MODIFY — start/stop the worker alongside liveSession (:118-175)
 internal/hooks/
@@ -119,10 +122,11 @@ logs to stderr only (FR-011). Drains the spool, publishing with existing tools.
 *Checkpoint*: a hand-off written directly to the spool reaches the room; `join_war_room`
 re-targeting resets worker state cleanly.
 
-**Phase 3 — `share_with_room` + suppression.** Add the tool (returns without network I/O);
-suppress all three tiers on the main-agent path (FR-002).
-*Checkpoint*: US1 acceptance scenarios 1-3 pass — ten consecutive tool calls in a busy room
-carry zero unrequested room content.
+**Phase 3 — `share_with_room` + the surface split.** Add the tool (returns without network I/O)
+and move the publish/vetting verbs to the worker. **No wrapper suppression** (D8).
+*Checkpoint*: US1 scenarios 1-5 pass, measured **end-to-end across all channels** — with the room
+busy with `substantive` activity nothing reaches the agent, while genuinely `addressed` content
+still does, and an idle session's queue keeps draining (FR-002c).
 
 **Phase 4 — Classification + provenance.** D5 classifier (never `action`), FR-004 provenance.
 *Checkpoint*: US2 + US3; SC-005's one-participant quorum test passes.
