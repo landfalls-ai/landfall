@@ -132,19 +132,24 @@ variable "deploy_keycloak_instance" {
     **Defaults to false, so applying this change creates nothing by itself.**
 
     When true, `dev` additionally gets:
-      * a `t3.micro` Keycloak instance in the public subnet, reachable ONLY from
-        the app instance's security group (deploy/aws/modules/keycloak);
-      * two security groups pairing it with the app instance;
-      * Caddy's `/auth/*` route on api-dev.landfalls.ai pointed at it;
-      * Postgres published on the app instance's PRIVATE address for it to use;
+      * a `t3.small` Keycloak instance in the public subnet, reachable ONLY from
+        the app instance's security group (deploy/aws/modules/keycloak; the
+        module defaults to the free-tier t3.micro — dev deliberately sizes up,
+        see the module block's own comment);
+      * its security group, plus a database-SG ingress admitting it to RDS
+        (network module's `keycloak_uses_managed_db`) — since the 2026-08-21
+        cutover Keycloak's database is a dedicated database ON RDS, not a
+        container on the app instance;
+      * Caddy's Keycloak paths on api-dev.landfalls.ai pointed at it;
       * the KEYCLOAK_* configuration core-api needs for the personnel branch.
 
-    ⚠️ Flipping this to true REPLACES the app instance — enabling
-    `expose_postgres_port` changes the rendered `user_data`. Read the
-    "Keycloak for Landfall staff" runbook in deploy/aws/README.md before
-    applying; there is a required one-time database bootstrap step in it.
+    The app instance is NOT replaced on enablement any more: the original
+    shape's `expose_postgres_port` user_data change is gone along with the
+    Postgres container it exposed. Read the "Keycloak for Landfall staff"
+    runbook in deploy/aws/README.md before applying; there is a required
+    one-time database bootstrap step in it (now against RDS).
 
-    ⚠️ It also adds a SECOND billable public IPv4 address (~$3.60/month since
+    ⚠️ It adds a SECOND billable public IPv4 address (~$3.60/month since
     February 2024). The Keycloak instance needs one for EGRESS only — this VPC
     has no NAT Gateway (035 research.md Decision 2), so a private-subnet
     instance could not pull its own container image.

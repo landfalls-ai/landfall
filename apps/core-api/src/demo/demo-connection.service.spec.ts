@@ -6,7 +6,7 @@
 // (used by the real service) are exercised faithfully.
 import { DemoConnectionService, LOCALSTACK_CONFIRMED_EVENT } from './demo-connection.service';
 import type { IncidentsService } from '../incidents/incidents.service';
-import type { DiagnosisService } from '../diagnosis/diagnosis.service';
+import type { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
 
 interface FakeEvent {
   seq: number;
@@ -38,7 +38,7 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
   it('does NOT start the investigator when only LocalStack is confirmed', async () => {
     const { incidents } = makeFakeIncidents();
     const startRun = jest.fn();
-    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const diagnosis = { launch: startRun } as unknown as DiagnosisLauncher;
     const svc = new DemoConnectionService(incidents, diagnosis);
 
     await svc.confirmLocalstack('acme', 'incident-1', 'user-1');
@@ -50,7 +50,7 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
     const { incidents, events } = makeFakeIncidents();
     events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });
     const startRun = jest.fn();
-    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const diagnosis = { launch: startRun } as unknown as DiagnosisLauncher;
     const svc = new DemoConnectionService(incidents, diagnosis);
 
     const status = await svc.checkAndMaybeStart('acme', 'incident-1', 'user-1');
@@ -64,7 +64,7 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
     const { incidents, events } = makeFakeIncidents();
     events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });
     const startRun = jest.fn().mockResolvedValue({ status: 'started' });
-    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const diagnosis = { launch: startRun } as unknown as DiagnosisLauncher;
     const svc = new DemoConnectionService(incidents, diagnosis);
 
     await svc.confirmLocalstack('acme', 'incident-1', 'user-1');
@@ -84,7 +84,7 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
     events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });
     events.push({ seq: 1, type: 'status.changed', payload: { status: 'archived', reason: 'skipped' } });
     const startRun = jest.fn();
-    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const diagnosis = { launch: startRun } as unknown as DiagnosisLauncher;
     const svc = new DemoConnectionService(incidents, diagnosis);
 
     const status = await svc.confirmLocalstack('acme', 'incident-1', 'user-1');
@@ -99,7 +99,7 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
     events.push({ seq: 1, type: 'status.changed', payload: { status: 'archived', reason: 'skipped' } });
     events.push({ seq: 2, type: 'status.changed', payload: { status: 'investigating' } });
     const startRun = jest.fn().mockResolvedValue({});
-    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const diagnosis = { launch: startRun } as unknown as DiagnosisLauncher;
     const svc = new DemoConnectionService(incidents, diagnosis);
 
     const status = await svc.confirmLocalstack('acme', 'incident-1', 'user-1');
@@ -111,7 +111,7 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
   it('reports investigationStarted true once started', async () => {
     const { incidents, events } = makeFakeIncidents();
     events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });
-    const diagnosis = { startRun: jest.fn().mockResolvedValue({}) } as unknown as DiagnosisService;
+    const diagnosis = { launch: jest.fn().mockResolvedValue({}) } as unknown as DiagnosisLauncher;
     const svc = new DemoConnectionService(incidents, diagnosis);
 
     const status = await svc.confirmLocalstack('acme', 'incident-1', 'user-1');

@@ -8,6 +8,7 @@ import { AppConfigService } from '@landfall/config';
 import { AppModule } from './app.module';
 import { setupOpenApi } from './openapi';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
+import { RealtimePublisher } from './realtime/realtime.publisher';
 import { buildAllowedOrigins, buildCorsOriginCheck } from './cors/cors-allow-list';
 import { mcpOAuthCors } from './cors/mcp-oauth-cors';
 import {
@@ -130,11 +131,27 @@ async function bootstrap() {
   // `openapi.ts` for why that is the default rather than a guard.
   setupOpenApi(app);
 
-  // Attach the Socket.IO Redis adapter so realtime room broadcasts fan out
-  // across every replica (US8, FR-034). Must be wired before the app listens.
-  const redisIoAdapter = new RedisIoAdapter(app);
-  await redisIoAdapter.connectToRedis();
-  app.useWebSocketAdapter(redisIoAdapter);
+  // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
+  //  - local (default): attach the Socket.IO Redis adapter so this process's
+  //    gateway fans room broadcasts out across every replica (US8, FR-034) —
+  //    byte-identical to pre-extraction behavior. Wired before listen.
+  //  - remote: this process mounts NO gateway (RealtimeModule.register()) —
+  //    bind RealtimePublisher to the Socket.IO Redis EMITTER instead, so
+  //    every appendEvent broadcast reaches the realtime-gateway service's
+  //    connected rooms. `.of('/realtime')` is load-bearing (the namespace
+  //    lesson cxi-grpc-server.main.ts recorded from a failing test).
+  if (appConfig.realtimeMode === 'remote') {
+    const { Redis } = await import('ioredis');
+    const { Emitter } = await import('@socket.io/redis-emitter');
+    const redisClient = new Redis(appConfig.redisUrl, { lazyConnect: true });
+    await redisClient.connect();
+    const emitter = new Emitter(redisClient).of('/realtime');
+    app.get(RealtimePublisher).bind(emitter as unknown as import('socket.io').Namespace);
+  } else {
+    const redisIoAdapter = new RedisIoAdapter(app);
+    await redisIoAdapter.connectToRedis();
+    app.useWebSocketAdapter(redisIoAdapter);
+  }
 
   // Dispatch Nest's lifecycle shutdown events on SIGTERM/SIGINT (issue #160).
   // Without this every `OnModuleDestroy` in the process is dead code on a real

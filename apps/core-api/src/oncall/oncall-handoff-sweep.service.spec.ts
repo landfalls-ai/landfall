@@ -4,6 +4,7 @@
 // The Testcontainers suite proves the real-Postgres discovery query; what
 // belongs here is the boundary-passed/still-open/duplicate-tick/multi-boundary
 // decisions.
+import type { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import type { IntegrationsService } from '../integrations/integrations.service';
 import type { OnCallService } from './oncall.service';
@@ -60,7 +61,7 @@ function makeSweep(oncallOverrides: Partial<OnCallService> = {}) {
     pagerDutyDefaultEscalationPolicyIds: jest.fn().mockResolvedValue(['POLICY1']),
   } as unknown as IntegrationsService;
 
-  return { sweep: new OnCallHandoffSweepService(prisma, integrations, oncall), oncall, prisma, integrations, appendHandoffIfAbsent };
+  return { sweep: new OnCallHandoffSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma, integrations, oncall), oncall, prisma, integrations, appendHandoffIfAbsent };
 }
 
 function callSweepIncident(sweep: OnCallHandoffSweepService, slug: string, incident: string, now: Date): Promise<void> {

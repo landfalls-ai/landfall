@@ -21,6 +21,7 @@
 // seq or, on its retry, re-reads the timeline and finds the incident already
 // archived. Same documented posture as `selfmon-reconcile.service.ts` and
 // `slo-evaluator.service.ts`.
+import { AppConfigService } from '@landfall/config';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService, withTenant } from '@landfall/persistence';
@@ -43,6 +44,7 @@ export class ProvisionalSweepService {
   private readonly logger = new Logger(ProvisionalSweepService.name);
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
   ) {}
@@ -67,6 +69,10 @@ export class ProvisionalSweepService {
    */
   @Cron(CronExpression.EVERY_10_MINUTES)
   async sweep(now: Date = new Date()): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     let orgs: Array<{ id: string; slug: string }>;
     try {
       // Organization-first discovery, deliberately: `timeline_events` is

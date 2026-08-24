@@ -16,6 +16,7 @@
 // test, because "sweep the old ones" quietly deleting a client a manager is
 // actively using would break a working connection with no visible cause.
 
+import { AppConfigService } from '@landfall/config';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '@landfall/persistence';
@@ -24,10 +25,17 @@ import { PrismaService } from '@landfall/persistence';
 export class McpSweepService {
   private readonly logger = new Logger(McpSweepService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async sweep(): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     const now = new Date();
 
     // A client is swept only when it EXPIRED and was NEVER USED. `lastUsedAt`

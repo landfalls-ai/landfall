@@ -1,0 +1,48 @@
+#!/bin/bash
+# Observability instance first boot — 20260825-service-extraction-roadmap US7.
+# Mirrors the app instance's bootstrap shape: install Docker + compose, fetch this instance's
+# rendered config from its OWN SSM namespace (/landfall-obs/*), start the stack. Everything
+# fetched here is re-fetched by the module's redeploy provisioner in steady state, so a config
+# change is an in-place rollout — only genuine instance-shaped changes (AMI, type, this file)
+# replace the box (user_data_replace_on_change = true, stated loudly in main.tf's header).
+set -euxo pipefail
+
+# ---- Docker ----
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user || true
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -sSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# ---- Config directory ----
+mkdir -p /opt/landfall-obs
+cd /opt/landfall-obs
+
+# ---- Fetch rendered config from THIS instance's own SSM namespace ----
+# The compose body is gzip+base64 (same ceiling, same fix as the app instance's parameter);
+# the config files are plain comment-stripped text.
+aws ssm get-parameter --name "${ssm_prefix}/docker-compose-yml" \
+  --query Parameter.Value --output text --region "${aws_region}" | base64 -d | gunzip > docker-compose.yml
+
+for pair in \
+  otel-collector-config-yaml:otel-collector-config.yaml \
+  prometheus-yml:prometheus.yml \
+  prometheus-rules-yml:prometheus-rules.yml \
+  alertmanager-yml:alertmanager.yml \
+  loki-config-yaml:loki-config.yaml \
+  loki-rules-yml:loki-rules.yml \
+  grafana-datasources-yaml:grafana-datasources.yaml \
+  grafana-alerting-yaml:grafana-alerting.yaml; do
+  aws ssm get-parameter --name "${ssm_prefix}/$${pair%%:*}" \
+    --query Parameter.Value --output text --region "${aws_region}" > "$${pair##*:}"
+done
+
+# Grafana's admin credential — the only secret on this box, in its own tiny .env (compose
+# interpolation, matching the shape the grafana stanza always used).
+echo "GRAFANA_ADMIN_PASSWORD=$(aws ssm get-parameter --name "${ssm_prefix}/GRAFANA_ADMIN_PASSWORD" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}")" > .env
+
+docker compose up -d

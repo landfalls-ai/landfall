@@ -13,7 +13,7 @@
 import { ConflictException } from '@nestjs/common';
 import { DiagnosisController } from './diagnosis.controller';
 import type { IncidentsService } from '../incidents/incidents.service';
-import type { DiagnosisService } from './diagnosis.service';
+import type { DiagnosisLauncher } from './diagnosis-launcher';
 
 type TL = Array<{ seq: number; type: string }>;
 
@@ -23,8 +23,8 @@ function buildController(timeline: TL, state: { status?: string } = {}) {
     getState: jest.fn().mockResolvedValue({ state }),
   } as unknown as IncidentsService;
   const diagnosis = {
-    startRun: jest.fn().mockResolvedValue({ status: 'started', incidentId: 'inc-1' }),
-  } as unknown as DiagnosisService;
+    launch: jest.fn().mockResolvedValue({ status: 'started', incidentId: 'inc-1' }),
+  } as unknown as DiagnosisLauncher;
   const controller = new DiagnosisController(diagnosis, incidents);
   return { controller, incidents, diagnosis };
 }
@@ -37,7 +37,7 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline);
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.startRun).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
   });
 
   it('refuses a premature manual start on a demo incident with neither LocalStack nor an agent connected', async () => {
@@ -45,7 +45,7 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline, { status: 'open' });
 
     await expect(controller.diagnose('org', 'inc-1', req)).rejects.toThrow(ConflictException);
-    expect(diagnosis.startRun).not.toHaveBeenCalled();
+    expect(diagnosis.launch).not.toHaveBeenCalled();
   });
 
   it('is unaffected by a demo incident that has already been archived', async () => {
@@ -53,7 +53,7 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline, { status: 'archived' });
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.startRun).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
   });
 });
 
@@ -71,6 +71,6 @@ describe('DiagnosisController.diagnose — no controller-level "already running"
     const { controller, diagnosis } = buildController(timeline);
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.startRun).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
   });
 });

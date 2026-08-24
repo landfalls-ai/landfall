@@ -40,7 +40,17 @@ ${api_domains} {
 	# Baseline bot/traffic-abuse mitigation (research.md Decision 12, Tier A): per-IP rate limit.
 	# 60 requests / 10s per client IP is generous for real usage, tight enough to blunt a single
 	# abusive script/bot before it drives up data-transfer cost or degrades the instance.
-	rate_limit {
+	#
+	# Keycloak's STATIC assets are exempt (2026-08-24): the admin/account consoles are SPAs that
+	# load several dozen JS/CSS/i18n resources in their first seconds, and counting those against
+	# this zone (or the old blanket Keycloak zone below) made the consoles 429 themselves to death
+	# on first paint — reproduced live as Keycloak's untranslated "somethingWentWrong" screen,
+	# with 10 of a 30-request burst 429'd. Static assets are not an abuse surface worth metering:
+	# the credential-guessing endpoints keep their own strict zone below.
+	@rate_limited {
+		not path /auth/resources/* /auth/js/*
+	}
+	rate_limit @rate_limited {
 		zone dynamic_api {
 			key {remote_host}
 			events 60
@@ -68,6 +78,40 @@ ${api_domains} {
 		reverse_proxy core-api:3001
 	}
 
+	# ── 20260825-service-extraction-roadmap US2: public webhook intake cutover ──
+	# contracts/ingest-routing.md. UNCOMMENTING these handles moves the PUBLIC
+	# webhook surface to the trigger-ingest service (same code, isolated
+	# process); re-commenting them is the whole rollback (config-only, spec
+	# FR-013/SC-008). Both processes keep the routes mounted, so the cutover is
+	# purely a routing decision. The authenticated `/o/*/triggers/*` admin
+	# routes are deliberately NOT here — they stay on core-api.
+	#
+	# Cutover verification MUST include one signed delivery per provider
+	# against the live route — the /socket.io block below records what happens
+	# when a routed upstream is never exercised (FR-009).
+	# ACTIVE (PR #2008 review, blocking finding 5 — FR-009: no unrouted
+	# service may exist; the deployed template IS the cutover). Rollback:
+	# point these back at core-api:3001 (both processes keep the routes
+	# mounted) and redeploy_compose — config-only.
+	handle /triggers/pagerduty/* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/opsgenie* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/github* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/alertmanager* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/aws-sns* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers {
+		reverse_proxy trigger-ingest:3012
+	}
+
 	# core-api (REST + magic-link + org/incident APIs)
 	handle /api/* {
 		reverse_proxy core-api:3001
@@ -90,7 +134,20 @@ ${api_domains} {
 	# Nothing caught it: the route was never exercised by a test, and the polling
 	# fallback made the failure look like ordinary latency.
 	handle /socket.io/* {
-		reverse_proxy core-api:3001
+		# 20260825-service-extraction-roadmap US3: the realtime cutover
+		# (contracts/realtime-emitter.md). To move war-room sockets to the
+		# dedicated gateway: swap the upstream below to
+		# `realtime-gateway:3013` AND set REALTIME_MODE=remote on core-api's
+		# env (SSM + redeploy_compose) IN THE SAME change — the gateway
+		# service already runs with REALTIME_MODE=remote. Rollback is the
+		# reverse pair. Per the history above and FR-009, the cutover is NOT
+		# done until a live WebSocket round-trip (connect, subscribe, receive
+		# a published event) has been exercised against this route.
+		#
+		# ACTIVE since PR #2008 (paired with core-api's REALTIME_MODE=remote
+		# in the compose template). Rollback = swap back to core-api:3001 AND
+		# flip that env in the same redeploy — the reverse pair, config-only.
+		reverse_proxy realtime-gateway:3013
 	}
 
 	# sandbox-worker (dashboard widget codegen/execution)
@@ -141,8 +198,16 @@ ${api_domains} {
 	#
 	# If a future Keycloak feature adds a top-level path, add it HERE. Do not widen this back
 	# to /auth/*.
-	@keycloak path /auth/realms/* /auth/admin/* /auth/resources/* /auth/js/*
-	handle @keycloak {
+	#
+	# ⚠️ THE STRICT ZONE IS SCOPED TO THE CREDENTIAL ENDPOINTS ONLY (2026-08-24). The original
+	# shape metered ALL Keycloak paths at 20/10s, which broke the admin/account consoles on
+	# first paint (they load dozens of resources — see the dynamic_api comment above for the
+	# live repro). Sign-in IS a credential-guessing surface, but that surface is exactly the
+	# token/login-actions/auth endpoints — everything else under Keycloak is either static
+	# (exempted above) or an authenticated console/API call that the site-wide 60/10s zone
+	# already covers. Two handle blocks, first match wins, both proxy identically.
+	@keycloak_credentials path /auth/realms/*/protocol/openid-connect/token /auth/realms/*/login-actions/* /auth/realms/*/protocol/openid-connect/auth
+	handle @keycloak_credentials {
 		rate_limit {
 			zone keycloak {
 				key {remote_host}
@@ -154,6 +219,16 @@ ${api_domains} {
 			# Keycloak runs with KC_PROXY_HEADERS=xforwarded and builds absolute URLs from these.
 			# Without them it would issue http:// URLs on its private address — which is exactly
 			# how a proxied Keycloak usually breaks.
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	@keycloak path /auth/realms/* /auth/admin/* /auth/resources/* /auth/js/*
+	handle @keycloak {
+		reverse_proxy ${keycloak_upstream} {
+			# Same three headers as the credentials handle above, for the same reason.
 			header_up X-Forwarded-Proto {scheme}
 			header_up X-Forwarded-Host {host}
 			header_up X-Forwarded-For {remote_host}

@@ -6,6 +6,7 @@
 // consumes evaluation history in this slice). Any instance can run this tick
 // independently and safely (FR-006/SC-004) — a duplicate concurrent tick just
 // recomputes the same answer.
+import { AppConfigService } from '@landfall/config';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PluginRegistry } from '@landfall/signals';
@@ -29,6 +30,7 @@ export class SloEvaluatorService {
   private readonly logger = new Logger(SloEvaluatorService.name);
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly definitions: SloDefinitionsService,
     private readonly registry: PluginRegistry,
     private readonly cache: SloBurnRateCache,
@@ -45,6 +47,10 @@ export class SloEvaluatorService {
    * on the widget without over-polling the read proxy (spec.md Assumptions). */
   @Cron(CronExpression.EVERY_5_MINUTES)
   async evaluateAll(): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     // Cluster-wide single-flight: without this, every replica performs the same
     // external reads on the same schedule for identical results.
     const token = await this.cache.acquireTick();

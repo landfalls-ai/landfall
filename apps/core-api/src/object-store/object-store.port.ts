@@ -26,4 +26,19 @@ export abstract class ObjectStore {
   abstract exists(key: string): Promise<boolean>;
   /** Idempotent: deleting an already-absent key is success, not an error. */
   abstract delete(key: string): Promise<void>;
+  /**
+   * 20260825-service-extraction-roadmap US5: a short-lived presigned PUT URL
+   * for `key`, pinned to `contentType`, the exact `contentLength`, and the client-declared sha256
+   * (base64 digest, signed in as `x-amz-checksum-sha256` so a store that
+   * enforces checksums rejects mismatched bytes at upload time). The server
+   * still re-verifies the digest at finalize — the signature is enforcement,
+   * not the only line (contracts/artifact-grants.md).
+   */
+  abstract presignPut(
+    key: string,
+    contentType: string,
+    checksumSha256Base64: string,
+    contentLength: number,
+    expiresSeconds: number,
+  ): Promise<string>;
 }

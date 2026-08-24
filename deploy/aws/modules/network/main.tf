@@ -153,6 +153,25 @@ resource "aws_security_group" "database" {
     security_groups = [aws_security_group.app_instance.id]
   }
 
+  # Feature 044 on a managed-RDS environment: Keycloak's database lives HERE,
+  # not in a container on the app instance (which no longer runs one after the
+  # 2026-08-21 cutover — `app_instance` has a precondition refusing
+  # `expose_postgres_port` when `containerized_db = false`, and this rule is
+  # the path that precondition's error message points at). Inline `dynamic`
+  # rather than a standalone rule resource because this SG already declares
+  # its rules inline, and mixing the two styles makes the provider fight over
+  # rule ownership on every apply.
+  dynamic "ingress" {
+    for_each = var.enable_keycloak_instance && var.keycloak_uses_managed_db ? [1] : []
+    content {
+      description     = "Postgres from the Keycloak instance (feature 044 on managed RDS)"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [aws_security_group.keycloak[0].id]
+    }
+  }
+
   tags = {
     Name        = "landfall-${var.environment}-database-sg"
     environment = var.environment
@@ -240,8 +259,12 @@ resource "aws_security_group" "keycloak" {
 # instance reach the containerized Postgres that runs on the app instance —
 # reusing that database rather than running a second Postgres is the single
 # biggest memory saving available on a 1 GB box.
+#
+# Inert on a managed-RDS environment (`keycloak_uses_managed_db = true`): there
+# is no Postgres on the app instance to reach, and Keycloak's 5432 path is the
+# database SG's own dynamic ingress above instead.
 resource "aws_security_group" "keycloak_db_access" {
-  count       = var.enable_keycloak_instance ? 1 : 0
+  count       = var.enable_keycloak_instance && !var.keycloak_uses_managed_db ? 1 : 0
   name        = "landfall-${var.environment}-keycloak-db-access"
   description = "Postgres on the app instance, reachable from the Keycloak instance only"
   vpc_id      = aws_vpc.main.id
@@ -256,6 +279,82 @@ resource "aws_security_group" "keycloak_db_access" {
 
   tags = {
     Name        = "landfall-${var.environment}-keycloak-db-access-sg"
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+
+# ---- 20260825-service-extraction-roadmap US7: the observability instance's pairing ----
+# Mirrors the keycloak pairing above, decision for decision — narrow, symmetric,
+# security-group-referenced, never a CIDR:
+#
+#   observability             ingress 4318 (OTLP push) + 3100 (promtail push)  <- app_instance SG
+#   observability_scrape      ingress 9464-9467 (direct Prometheus exporters)  <- observability SG
+#                             (attached to the APP instance)
+#
+# Gated by enable_observability_instance (default false) so environments without
+# the dedicated instance have no diff at all. The observability instance is NEVER
+# internet-reachable; its public IP is egress-only (image pulls, SSM), same as
+# Keycloak's. Grafana access is an SSM port-forward, exactly the posture the
+# stack had when it lived inside the app instance's compose network.
+
+resource "aws_security_group" "observability" {
+  count       = var.enable_observability_instance ? 1 : 0
+  name        = "landfall-${var.environment}-observability"
+  description = "Landfall observability stack - reachable only from the app instance, never the internet"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "OTLP/HTTP push from the app instance services only"
+    from_port       = 4318
+    to_port         = 4318
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_instance.id]
+  }
+
+  ingress {
+    description     = "Loki push from promtail on the app instance only"
+    from_port       = 3100
+    to_port         = 3100
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_instance.id]
+  }
+
+  egress {
+    description = "All outbound (image pulls, SSM, scrapes back to the app instance)"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name        = "landfall-${var.environment}-observability-sg"
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# Attached to the APP instance as an additional group: lets Prometheus on the
+# observability instance scrape the published direct-exporter ports (core-api
+# :9464, the three extracted-service entrypoints :9465-:9467) and nothing else.
+resource "aws_security_group" "observability_scrape" {
+  count       = var.enable_observability_instance ? 1 : 0
+  name        = "landfall-${var.environment}-observability-scrape"
+  description = "Prometheus exporters on the app instance, reachable from the observability instance only"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "Direct Prometheus exporters from the observability instance only"
+    from_port       = 9464
+    to_port         = 9467
+    protocol        = "tcp"
+    security_groups = [aws_security_group.observability[0].id]
+  }
+
+  tags = {
+    Name        = "landfall-${var.environment}-observability-scrape-sg"
     environment = var.environment
     project     = "landfall"
   }

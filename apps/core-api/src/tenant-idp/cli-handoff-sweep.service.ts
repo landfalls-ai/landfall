@@ -18,6 +18,7 @@
 // module is the standard, documented-safe NestJS pattern for a `@Global()`
 // dynamic module (the same way `ConfigModule.forRoot()` is imported from
 // wherever it's needed without every caller coordinating).
+import { AppConfigService } from '@landfall/config';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '@landfall/persistence';
@@ -26,10 +27,17 @@ import { PrismaService } from '@landfall/persistence';
 export class CliHandoffSweepService {
   private readonly logger = new Logger(CliHandoffSweepService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async sweep(): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     const now = new Date();
 
     const grants = await this.prisma.cliHandoffGrant.deleteMany({

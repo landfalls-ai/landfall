@@ -980,18 +980,24 @@ JVM does not fit in that, so Keycloak gets its **own `t3.micro`** — x86_64, be
   reachable from the internet.
 * No SSH, encrypted 8 GB root, IMDSv2 required, its own SSM namespace
   (`/landfall-keycloak/dev/*`) that does **not** include the application's secrets.
-* Its database is the **existing Postgres container on the app instance**, over the VPC. A second
-  Postgres does not fit in 1 GB alongside a JVM.
+* Its database is a **dedicated database on the managed RDS instance** (2026-08-24 update — the
+  Postgres container this section originally pointed at was removed in the 2026-08-21 RDS
+  cutover, and `app_instance` now has a precondition refusing `expose_postgres_port` on RDS
+  environments). The database security group admits 5432 from the Keycloak SG (network module's
+  `keycloak_uses_managed_db`); either way this box runs no Postgres of its own.
 
 **Memory budget and its honest risk** are documented in
 `deploy/aws/modules/keycloak/main.tf`'s header. Short version: `-Xmx384m` plus non-heap plus the
 operating system lands around **830–910 MB of ~950 MB usable**. It is tight. If Keycloak
 crash-loops on first login, the fix is `instance_type = "t3.small"` (2 GB, ~$15/mo, outside the
-free tier) — not more JVM flags.
+free tier) — not more JVM flags. **`dev` already passes `instance_type = "t3.small"`** (operator
+decision 2026-08-24, taken up front rather than after the first crash-loop — this environment is
+the one customers use); the t3.micro math above remains the module's default posture.
 
 **Cost:** ~**$3.60/month** for the second public IPv4 address (billed per address since Feb 2024),
 plus ~**$0.80/month** of EBS beyond the 30 GB free-tier allowance the app instance already
-exhausts. Compute is free-tier while the 750 h/month `t3.micro` allowance lasts. **≈ $4.40/month.**
+exhausts. At the module's default `t3.micro`, compute is free-tier while the 750 h/month allowance
+lasts (**≈ $4.40/month**); at `dev`'s chosen `t3.small`, add ~**$15/month** (**≈ $19/month**).
 
 ### The route
 
@@ -1017,21 +1023,32 @@ Everything below is off by default; applying the commit that introduced it creat
 #      deploy_keycloak_instance = true
 #      keycloak_client_secret   = "<the secret from landfall-realm.json>"
 
-# 2. Apply. ⚠️ This REPLACES the app instance — enabling expose_postgres_port
-#    changes the rendered user_data. The Elastic IP and the Caddy certificate
-#    volume both survive; the containerized Postgres volume does too.
+# 2. Apply. Since the RDS cutover this does NOT replace the app instance (the
+#    original shape's expose_postgres_port user_data change is gone along with
+#    the Postgres container it exposed) — it creates the Keycloak instance, its
+#    security group, and the database-SG ingress, and updates the app
+#    instance's Caddy route + KEYCLOAK_* env. Prefer a targeted plan first, as
+#    for any dev apply (see "never build/push images locally" above):
+cd deploy/aws/envs/dev && terraform plan   # inspect: no app_instance replacement expected
 cd deploy/aws/envs/dev && terraform apply
 
-# 3. ONE-TIME database bootstrap, on the APP instance, over SSM (no SSH).
-#    Terraform deliberately does NOT do this: it would require handing the
-#    Keycloak instance the application database's superuser credentials, and the
-#    whole point of a dedicated role is that it never has them.
+# 3. ONE-TIME database bootstrap, against RDS, run FROM the app instance over
+#    SSM (the RDS security group admits only the app instance and the Keycloak
+#    instance — your laptop cannot reach it). Terraform deliberately does NOT
+#    do this: it would require handing the Keycloak instance the application
+#    database's master credentials, and the whole point of a dedicated role is
+#    that it never has them. The one-off psql container is needed because the
+#    app instance no longer runs a Postgres container to `exec` into.
 aws ssm start-session --target "$(terraform output -raw instance_id)"
 #   then, in the session:
-#     sudo -i && cd /opt/landfall
+#     sudo -i
+#     REGION=us-east-1
 #     KCPW=$(aws ssm get-parameter --name /landfall-keycloak/dev/KC_DB_PASSWORD \
-#       --with-decryption --query Parameter.Value --output text --region us-east-1)
-#     docker compose exec -T postgres psql -U landfall -d landfall <<SQL
+#       --with-decryption --query Parameter.Value --output text --region $REGION)
+#     # Master URL: the same value core-api's migrations use (host:port/db + creds).
+#     MASTER_URL=$(aws ssm get-parameter --name /landfall/dev/MIGRATION_DATABASE_URL \
+#       --with-decryption --query Parameter.Value --output text --region $REGION)
+#     docker run --rm -i postgres:17-alpine psql "$MASTER_URL" <<SQL
 #       CREATE ROLE keycloak LOGIN PASSWORD '$KCPW';
 #       CREATE DATABASE keycloak OWNER keycloak;
 #     SQL

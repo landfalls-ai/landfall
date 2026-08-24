@@ -46,6 +46,12 @@ module "network" {
   source                   = "../../modules/network"
   environment              = "dev"
   enable_keycloak_instance = var.deploy_keycloak_instance # feature 044
+  # 20260825-service-extraction-roadmap US7: the dedicated observability instance's SG pairing.
+  enable_observability_instance = true
+  # dev is on managed RDS (cutover 2026-08-21), so Keycloak's 5432 path is the
+  # database SG, not an app-instance-attached group. Unconditionally true here:
+  # inert while deploy_keycloak_instance is false.
+  keycloak_uses_managed_db = true
 }
 
 # ---- Feature 044: Keycloak for LANDFALL STAFF ONLY ----
@@ -62,10 +68,15 @@ module "network" {
 # The fixed private address is what keeps the module graph acyclic:
 #   network -> app_instance -> keycloak
 # The app instance names this address as its Caddy upstream WITHOUT depending on the Keycloak
-# module, which in turn depends on the app instance's private IP for its database. See
-# modules/keycloak/variables.tf's `private_ip`.
+# module. (Keycloak's database was originally the app instance's Postgres container — the other
+# half of the original cycle-avoidance story — but since the 2026-08-21 RDS cutover it is a
+# dedicated database on module.database instead, so that edge of the graph is gone entirely.)
+# See modules/keycloak/variables.tf's `private_ip`.
 locals {
   keycloak_private_ip = "10.0.1.50"
+  # 20260825 US7: fixed on purpose (the keycloak cycle-breaking pattern) — the app instance
+  # names this address (OTLP endpoint, promtail's Loki push) without a module dependency.
+  observability_private_ip = "10.0.1.60"
 
   # MUST include the /auth path. Keycloak 26 treats a full-URL KC_HOSTNAME as authoritative and
   # derives the issuer from it, OVERRIDING the KC_HTTP_RELATIVE_PATH=/auth baked into the image.
@@ -74,7 +85,15 @@ locals {
   # KEYCLOAK_URL (`https://api-dev.landfalls.ai/auth`) — a silent mismatch in which Keycloak works
   # perfectly, tokens are issued fine, and every single one is refused by verification.
   # Observed on the first real boot, 2026-08-01.
-  keycloak_origin = "https://api-dev.landfalls.ai/auth"
+  #
+  # `api.` not `api-dev.` (2026-08-24, re-enablement): both names alias the same Caddy site
+  # block, but Keycloak treats THIS one as its only hostname — its consoles hard-fail when
+  # visited via any other alias, and the issuer this value derives is pinned into
+  # `user_identities.issuer` for every personnel link. The operator's standard is the stable
+  # `api.landfalls.ai` (feature 092), so the canonical Keycloak origin follows it. Changing
+  # this later means updating KC_HOSTNAME + KEYCLOAK_URL (both flow from here) AND every
+  # personnel identity row's issuer, in one coordinated pass — do not drift it casually.
+  keycloak_origin = "https://api.landfalls.ai/auth"
 }
 
 resource "random_password" "keycloak_db" {
@@ -102,13 +121,21 @@ module "keycloak" {
   keycloak_realm    = var.keycloak_realm
   aws_region        = var.aws_region
 
-  # Keycloak's database is the Postgres CONTAINER on the app instance, reached over the VPC —
-  # not a second Postgres. On a 1 GB box that reuse is the single biggest memory saving
-  # available (modules/keycloak/main.tf's memory budget). The dedicated role and database are
-  # created ONCE by the operator; see deploy/aws/README.md.
-  app_instance_private_ip = module.app_instance.private_ip
-  db_password             = random_password.keycloak_db[0].result
-  admin_password          = random_password.keycloak_admin[0].result
+  # t3.small (2 GB), not the module's free-tier t3.micro default — operator decision
+  # 2026-08-24. The module's own memory budget documents ~830–910 MB of ~950 MB usable on a
+  # micro: it "works" until the first realm import or login spike, and this environment is
+  # the one customers actually use ("dev is prod", same reasoning as the RDS cutover below).
+  # ~$15/month, outside the free tier, chosen over a crash-looping identity provider.
+  instance_type = "t3.small"
+
+  # Keycloak's database is a dedicated database on the managed RDS instance (post-2026-08-21
+  # cutover; the Postgres CONTAINER this module originally pointed at no longer exists on
+  # dev's app instance — app_instance's own precondition refuses expose_postgres_port on RDS
+  # environments). `module.database.endpoint` is already host:port. The dedicated role and
+  # database are created ONCE by the operator; see deploy/aws/README.md.
+  db_endpoint    = module.database.endpoint
+  db_password    = random_password.keycloak_db[0].result
+  admin_password = random_password.keycloak_admin[0].result
 }
 
 # ---- Database: RDS (encrypted, automated backups — mirrors envs/prod/main.tf) ----
@@ -451,6 +478,11 @@ module "logging" {
     "loki", "promtail",
     # 20260822-124217-grafana (T010, research.md R9) — same non-negotiable requirement.
     "grafana",
+    # 20260825-service-extraction-roadmap (T014/T023/T028): the three extracted
+    # services. Same non-negotiable requirement as the entries above —
+    # `awslogs-create-group: "false"` means a missing group is a container that
+    # never starts, not a cosmetic gap.
+    "background-worker", "trigger-ingest", "realtime-gateway",
   ]
   retention_days = {
     default = 7 # application tier — 035 Decision 5 already treats dev as disposable
@@ -601,16 +633,28 @@ module "app_instance" {
 
   # 20260824-otel-collector (US3, FR-008b) — see envs/dev/variables.tf's own comment on this
   # variable for the two-step bootstrap (issue the secret via the API, then set this and re-apply).
-  alertmanager_webhook_secret = var.alertmanager_webhook_secret
+  # 20260825 US7: alertmanager (and its webhook secret) live on the observability
+  # instance now — see module "observability" below. These two literals are the
+  # app side of that split, built from local.observability_private_ip so no
+  # module cycle forms (the observability module depends on THIS module's
+  # computed private_ip for its scrape targets).
+  otel_collector_endpoint = "http://${local.observability_private_ip}:4318"
+  loki_push_url           = "http://${local.observability_private_ip}:3100"
 
   # Feature 044. `deploy_keycloak` stays FALSE — dev's app instance is a t4g.small with roughly
   # 426 MB free across ten containers, which is why Keycloak got its own box in the first place.
   # `keycloak_upstream` is the separate instance's fixed private address; the two are mutually
   # exclusive and modules/app_instance fails the plan if both are set.
-  deploy_keycloak          = false
-  keycloak_upstream        = var.deploy_keycloak_instance ? "${local.keycloak_private_ip}:8080" : ""
-  keycloak_hostname        = var.deploy_keycloak_instance ? local.keycloak_origin : ""
-  expose_postgres_port     = var.deploy_keycloak_instance
+  deploy_keycloak   = false
+  keycloak_upstream = var.deploy_keycloak_instance ? "${local.keycloak_private_ip}:8080" : ""
+  keycloak_hostname = var.deploy_keycloak_instance ? local.keycloak_origin : ""
+  # Hard false since the RDS cutover: there is no Postgres container on this instance to
+  # expose, and the module's own precondition fails the plan if this is set while
+  # containerized_db = false. Keycloak reaches its database on RDS directly (see
+  # module "keycloak" above), so enabling Keycloak no longer touches this instance's
+  # user_data at all — i.e. no instance replacement on enablement, unlike the original
+  # feature-044 shape.
+  expose_postgres_port     = false
   extra_security_group_ids = module.network.app_extra_security_group_ids
 
   secrets_read_policy_json = module.secrets.read_only_policy_json
@@ -795,4 +839,36 @@ module "budget_action" {
   # than removing it, and FR-016 requires that the breaker not be ABLE to stop
   # production silently, not merely that it be less likely to.
   approval_model = "MANUAL"
+}
+
+
+# ---- 20260825-service-extraction-roadmap US7: the dedicated observability instance ----
+# The otel-collector/prometheus/alertmanager/loki/grafana stack, moved off the app instance
+# (operator directive; modules/observability's header carries the full rationale). promtail
+# stays on the app instance and pushes here. The five services keep their module.logging
+# groups — only the writing instance changed.
+module "observability" {
+  source = "../../modules/observability"
+
+  environment       = "dev"
+  subnet_id         = module.network.public_subnet_id
+  private_ip        = local.observability_private_ip
+  security_group_id = module.network.observability_security_group_id
+  aws_region        = var.aws_region
+
+  # One dependency direction only: this module consumes the app instance's
+  # computed private IP (Prometheus scrape targets); the app instance names
+  # OUR address via local.observability_private_ip, never via this module.
+  app_private_ip = module.app_instance.private_ip
+
+  # Operator directive 2026-08-25: `api.`, never `api-dev.` — both alias the
+  # same Caddy site (feature 092's api_domain_aliases), api. is canonical
+  # (same reasoning as local.keycloak_origin above).
+  api_origin                  = "https://api.landfalls.ai"
+  alertmanager_webhook_secret = var.alertmanager_webhook_secret
+
+  grafana_admin_password = random_password.grafana_admin.result
+
+  log_group_prefix       = module.logging.log_group_prefix
+  logs_write_policy_json = module.logging.write_policy_json
 }

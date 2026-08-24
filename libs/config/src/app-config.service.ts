@@ -634,6 +634,46 @@ export class AppConfigService {
       appSlug: this.get('GITHUB_APP_SLUG').trim(),
     };
   }
+
+  // ── 20260825-service-extraction-roadmap accessors ─────────────────────────
+
+  /**
+   * Whether THIS process runs the given background role (research R2).
+   *
+   * Three-valued semantics, and the unset case is load-bearing: an UNSET
+   * `BACKGROUND_ROLES` means legacy mode — every role runs in-process wherever
+   * its module is loaded, which is exactly the pre-extraction behavior and the
+   * documented kill-switch position (spec FR-013). `'none'` runs nothing;
+   * a comma list runs exactly the named roles. Whitespace and empty entries
+   * are tolerated ('relay, sweeps' works); an empty STRING is treated as
+   * unset rather than as 'none', because render-env templating can produce
+   * `BACKGROUND_ROLES=` for an unconfigured environment and that must not
+   * silently disable in-process sweeps.
+   */
+  runsBackgroundRole(role: 'diagnosis' | 'relay' | 'sweeps' | 'reactors'): boolean {
+    const raw = (this.get('BACKGROUND_ROLES') ?? '').trim();
+    if (raw === '') return true; // unset/empty ⇒ legacy: everything in-process
+    if (raw === 'none') return false;
+    return raw
+      .split(',')
+      .map((r) => r.trim())
+      .includes(role);
+  }
+
+  /** US1: 'inline' (default, byte-identical to today) or 'queue' — see DiagnosisLauncher. */
+  get diagnosisExecution(): 'inline' | 'queue' {
+    return this.get('DIAGNOSIS_EXECUTION');
+  }
+
+  /** US3: 'local' (default, in-process gateway) or 'remote' (emitter + gateway entrypoint). */
+  get realtimeMode(): 'local' | 'remote' {
+    return this.get('REALTIME_MODE');
+  }
+
+  /** US5: whether the artifact grant/finalize routes exist at all. */
+  get artifactDirectUploadEnabled(): boolean {
+    return this.get('ARTIFACT_DIRECT_UPLOAD_ENABLED') === 'true';
+  }
 }
 
 /**

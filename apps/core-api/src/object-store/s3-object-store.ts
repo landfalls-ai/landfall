@@ -15,6 +15,7 @@ import {
   HeadObjectCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AppConfigService } from '@landfall/config';
 import { ObjectStore, type StoredObject } from './object-store.port';
 
@@ -89,6 +90,52 @@ export class S3ObjectStore extends ObjectStore {
     await this.ensureBucket();
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes, ContentType: contentType }),
+    );
+  }
+
+  async presignPut(
+    key: string,
+    contentType: string,
+    checksumSha256Base64: string,
+    contentLength: number,
+    expiresSeconds: number,
+  ): Promise<string> {
+    await this.ensureBucket();
+    // ChecksumSHA256 AND ContentLength are signed INTO the request (PR #2008
+    // review, blocking finding 3): the checksum pins the bytes' identity and
+    // the signed content-length pins their SIZE at transfer time on a
+    // signature-enforcing store — the declared-size policy gate at grant
+    // issuance is otherwise just a client's claim. LocalStack enforces both
+    // loosely, which is why finalize independently re-verifies digest and
+    // size server-side before anything becomes visible
+    // (contracts/artifact-grants.md).
+    // The cast bridges a pnpm-duplicated @smithy/types (client-s3 resolves
+    // 4.16.x, the presigner 4.17.x) — structurally identical Client shapes
+    // that TypeScript treats as foreign. Same contained-cast convention as
+    // the realtime emitter's `as unknown as Namespace`.
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ContentType: contentType,
+      ContentLength: contentLength,
+      ChecksumSHA256: checksumSha256Base64,
+    });
+    return getSignedUrl(
+      this.client as unknown as Parameters<typeof getSignedUrl>[0],
+      command as unknown as Parameters<typeof getSignedUrl>[1],
+      {
+        expiresIn: expiresSeconds,
+        signableHeaders: new Set(['content-length', 'content-type', 'x-amz-checksum-sha256']),
+        // PR #2008 review round 2, blocking finding 2: without this, the
+        // presigner HOISTS every x-amz-* header into the query string, so a
+        // client sending the checksum as the literal header issueGrant tells
+        // it to send would present a header absent from X-Amz-SignedHeaders —
+        // which real S3 rejects (403 AccessDenied; aws-sdk-js-v3#3906) even
+        // though LocalStack shrugs. Unhoisted, the header stays in the
+        // canonical request: the client MUST send it, byte-exact, and the
+        // store enforces the digest as the code above claims.
+        unhoistableHeaders: new Set(['x-amz-checksum-sha256']),
+      },
     );
   }
 

@@ -30,6 +30,24 @@
         "command": "ts-node --project apps/core-api/tsconfig.app.json -r tsconfig-paths/register apps/core-api/src/edge/cxi-grpc-server.main.ts"
       }
     },
+    "serve-background-worker": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/core-api/tsconfig.app.json -r tsconfig-paths/register apps/core-api/src/worker.main.ts"
+      }
+    },
+    "serve-trigger-ingest": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/core-api/tsconfig.app.json -r tsconfig-paths/register apps/core-api/src/trigger-ingest.main.ts"
+      }
+    },
+    "serve-realtime-gateway": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/core-api/tsconfig.app.json -r tsconfig-paths/register apps/core-api/src/realtime-gateway.main.ts"
+      }
+    },
     "lint": {
       "executor": "nx:run-commands",
       "options": {

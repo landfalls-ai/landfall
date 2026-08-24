@@ -5,17 +5,33 @@
 // into a shared ObjectStoreModule (both this module and VoiceModule import
 // it) rather than each providing its own — so exactly one adapter is bound
 // across the whole application (SC-011).
-import { Module } from '@nestjs/common';
+//
+// 20260825-service-extraction-roadmap US5: now a dynamic `register()` (the
+// selfmon/tenant-idp pattern, evaluated AFTER AppConfigModule.forRoot() in
+// AppModule's imports array — never an import-time flag read) so the
+// presigned-grant controller exists ONLY when ARTIFACT_DIRECT_UPLOAD_ENABLED
+// is 'true'. The base64 ArtifactsController is unconditional, as always.
+import { Module, type DynamicModule } from '@nestjs/common';
+import { validatedFlag } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { ObjectStoreModule } from '../object-store/object-store.module';
+import { ArtifactGrantsController } from './artifact-grants.controller';
 import { ArtifactsController } from './artifacts.controller';
 import { ArtifactsService } from './artifacts.service';
 
-@Module({
-  imports: [IncidentsModule, ObjectStoreModule],
-  controllers: [ArtifactsController],
-  providers: [ArtifactsService, SessionAuthGuard],
-  exports: [ArtifactsService],
-})
-export class ArtifactsModule {}
+@Module({})
+export class ArtifactsModule {
+  static register(): DynamicModule {
+    const directUpload = validatedFlag('ARTIFACT_DIRECT_UPLOAD_ENABLED');
+    return {
+      module: ArtifactsModule,
+      imports: [IncidentsModule, ObjectStoreModule],
+      controllers: directUpload
+        ? [ArtifactsController, ArtifactGrantsController]
+        : [ArtifactsController],
+      providers: [ArtifactsService, SessionAuthGuard],
+      exports: [ArtifactsService],
+    };
+  }
+}

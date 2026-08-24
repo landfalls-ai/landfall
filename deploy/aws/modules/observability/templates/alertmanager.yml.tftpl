@@ -32,7 +32,7 @@ route:
 receivers:
   - name: landfall
     webhook_configs:
-      - url: https://${api_domain}/triggers/alertmanager
+      - url: ${api_origin}/triggers/alertmanager
         send_resolved: true
         http_config:
           # A static custom header — the one shape Alertmanager's http_config can actually

@@ -40,6 +40,26 @@ variable "enable_keycloak_instance" {
   default     = false
 }
 
+variable "keycloak_uses_managed_db" {
+  description = <<-EOT
+    Feature 044 on a managed-RDS environment (dev since the 2026-08-21
+    cutover). When true (and `enable_keycloak_instance` is true):
+
+      * the DATABASE security group additionally admits 5432 from the Keycloak
+        instance's SG — Keycloak's database is a dedicated database on the RDS
+        instance, not a container on the app instance;
+      * `keycloak_db_access` (the app-instance-attached group for the
+        containerized-Postgres path) is NOT created — there is no Postgres on
+        the app instance to reach.
+
+    Default false, preserving the original containerized shape byte-for-byte
+    for any environment still on it. Meaningless unless
+    `enable_keycloak_instance` is also true.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "private_subnet_cidrs" {
   description = <<-EOT
     CIDRs for the private (database) subnets. RDS DB Subnet Groups require subnets spanning at
@@ -48,4 +68,16 @@ variable "private_subnet_cidrs" {
   EOT
   type        = list(string)
   default     = ["10.0.10.0/24", "10.0.11.0/24"]
+}
+
+
+variable "enable_observability_instance" {
+  description = <<-EOT
+    20260825-service-extraction-roadmap US7: emit the observability instance's
+    SG pairing (observability + observability_scrape). Default false, so an
+    environment without the dedicated instance has no diff — the same gating
+    convention enable_keycloak_instance established.
+  EOT
+  type        = bool
+  default     = false
 }
