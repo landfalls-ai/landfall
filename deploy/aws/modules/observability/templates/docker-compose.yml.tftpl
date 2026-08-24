@@ -18,6 +18,17 @@ services:
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
       - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    # 20260825-service-extraction-roadmap hotfix: on the single-host compose
+    # this ran on before the offload, every service reached it over the
+    # Docker bridge network alone — no publish needed. Cross-INSTANCE (the
+    # whole point of this module), the app instance is a different host and
+    # can only reach a container port that is actually bound on this host's
+    # interface. Bound to the observability SG's own address space only
+    # (ingress is SG-scoped to the app instance's SG — network/main.tf), not
+    # 0.0.0.0 in the sense of public exposure.
+    ports:
+      - "4317:4317"
+      - "4318:4318"
     restart: unless-stopped
     logging:
       driver: awslogs
@@ -81,6 +92,10 @@ services:
       - ./loki-config.yaml:/etc/loki/loki-config.yaml:ro
       - ./loki-rules.yml:/etc/loki/rules/fake/rules.yml:ro
       - loki-data:/loki
+    # Same cross-instance publish requirement as otel-collector above:
+    # promtail on the APP instance pushes here over the VPC now.
+    ports:
+      - "3100:3100"
     restart: unless-stopped
     depends_on:
       - alertmanager
