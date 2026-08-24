@@ -37,7 +37,13 @@ import { AnalyticsService } from '../analytics/analytics.service';
 import { incidentResolvedEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
-import { projectState, type ProjectableEvent } from './incident-events';
+import {
+  foldTileFields,
+  projectState,
+  TILE_MARKER_EVENT_TYPES,
+  type IncidentTileFields,
+  type ProjectableEvent,
+} from './incident-events';
 import { formatIncidentDisplayId } from './incident-display-id';
 import { encodeCursor } from './incident-cursor';
 import {
@@ -95,6 +101,19 @@ export interface IncidentView {
   title: string | null;
   status: string | null;
   severity: string | null;
+  /**
+   * The incident-tile fields ({@link IncidentTileFields}), present on LIST
+   * responses only: `listIncidents` folds them from the page's creation-time
+   * marker events so the org dashboard renders its per-row badges without a
+   * `GET .../state` per row (which used to fire 50 concurrent requests per
+   * page load and trip the deployed per-IP edge rate limit). Absent from
+   * create/single reads — the war-room surfaces keep reading `/state`, which
+   * remains the authoritative full projection.
+   */
+  selfMonitoring?: boolean;
+  alertSource?: string | null;
+  alertContext?: string | null;
+  alertEntity?: { kind: string; id: string } | null;
 }
 
 /**
@@ -615,14 +634,23 @@ export class IncidentsService {
    * Fetches `limit + 1` rows as an "is there a next page?" probe, then slices
    * it off — `nextCursor` is emitted only when the probe row came back, so
    * its absence is an exact end-of-list signal (FR-018), not a heuristic.
+   *
+   * The incident-tile fields (self-monitoring badge + alert source/context/
+   * entity) ride on each item, folded from ONE batched read of the page's
+   * marker events (`TILE_MARKER_EVENT_TYPES` — a few creation-time rows per
+   * incident, not a timeline replay). Before this, the dashboard fetched
+   * `GET .../:id/state` once per visible row for exactly these fields: 50
+   * concurrent requests per page load, which alone tripped the deployed
+   * per-IP edge rate limit (60 req/10s) and surfaced in the browser as
+   * spurious CORS/429 failures that also took down the realtime socket.
    */
   async listIncidents(
     slug: string,
     opts: { limit: number; cursorNumber?: number },
   ): Promise<{ items: IncidentView[]; nextCursor: string | null }> {
     const org = await this.resolveOrg(slug);
-    const rows = await withTenant(this.prisma, org.id, (tx) =>
-      tx.incident.findMany({
+    const { rows, markerRows } = await withTenant(this.prisma, org.id, async (tx) => {
+      const rows = await tx.incident.findMany({
         // The explicit tenantId predicate is not redundant with RLS: dev's
         // DATABASE_URL is a Postgres superuser, exempt from RLS, so on the
         // only environment this is verified against, this filter IS the
@@ -642,15 +670,42 @@ export class IncidentsService {
         },
         orderBy: { number: 'desc' },
         take: opts.limit + 1,
-      }),
-    );
+      });
+      // Marker events for the PAGE only (the probe row never renders, so its
+      // tile is never needed). `seq asc` keeps per-incident fold order right.
+      const pageIds = rows.slice(0, opts.limit).map((r) => r.id);
+      const markerRows =
+        pageIds.length === 0
+          ? []
+          : await tx.timelineEvent.findMany({
+              where: {
+                tenantId: org.id,
+                incidentId: { in: pageIds },
+                type: { in: [...TILE_MARKER_EVENT_TYPES] },
+              },
+              select: { incidentId: true, type: true, payload: true },
+              orderBy: { seq: 'asc' },
+            });
+      return { rows, markerRows };
+    });
+
+    const markersByIncident = new Map<string, ProjectableEvent[]>();
+    for (const row of markerRows) {
+      const events = markersByIncident.get(row.incidentId) ?? [];
+      events.push({ type: row.type, payload: (row.payload ?? {}) as Record<string, unknown> });
+      markersByIncident.set(row.incidentId, events);
+    }
+    const tileFor = (id: string): IncidentTileFields | undefined => {
+      const events = markersByIncident.get(id);
+      return events ? foldTileFields(events) : undefined;
+    };
 
     const hasMore = rows.length > opts.limit;
     const page = hasMore ? rows.slice(0, opts.limit) : rows;
     const nextCursor = hasMore ? encodeCursor(page[page.length - 1]!.number) : null;
 
     return {
-      items: page.map((r) => this.toIncidentView(r, org.name)),
+      items: page.map((r) => ({ ...this.toIncidentView(r, org.name), ...tileFor(r.id) })),
       nextCursor,
     };
   }

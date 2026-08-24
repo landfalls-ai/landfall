@@ -317,6 +317,44 @@ export function projectState(events: ProjectableEvent[]): IncidentState {
 }
 
 /**
+ * The incident-tile fields the org dashboard renders per list row: the
+ * self-monitoring badge plus the alert source/context/entity line.
+ *
+ * Exists because the dashboard used to issue one `GET .../incidents/:id/state`
+ * per visible row to obtain exactly these four fields — 50 concurrent requests
+ * per page load, enough on its own to trip the deployed per-IP edge rate limit
+ * (60 req/10s) and surface in the browser as spurious CORS/429 failures.
+ * `listIncidents` now folds them server-side from the page's marker events in
+ * one query and carries them on the list response instead.
+ */
+export type IncidentTileFields = Pick<
+  IncidentState,
+  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity'
+>;
+
+/**
+ * The only event types that can set an {@link IncidentTileFields} field — both
+ * appended at most once, at creation time (`incident.triggered` by the trigger
+ * gateway at seq 0; `selfmon.marked` right after the verified SNS ingest path
+ * creates the incident). Restricting the list read to these types keeps the
+ * batch query a few rows per incident instead of a timeline replay.
+ */
+export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
+  'incident.triggered',
+  'selfmon.marked',
+];
+
+/**
+ * Folds the tile fields from an incident's marker events (`seq` ascending) —
+ * the same `applyEvent` reducer the full state projection uses, so the list
+ * can never disagree with `GET .../state` about these fields.
+ */
+export function foldTileFields(events: ProjectableEvent[]): IncidentTileFields {
+  const { selfMonitoring, alertSource, alertContext, alertEntity } = projectState(events);
+  return { selfMonitoring, alertSource, alertContext, alertEntity };
+}
+
+/**
  * The terminal lifecycle statuses — an incident carrying one of these is over.
  *
  * Lower-cased for comparison. This is the SAME set the on-call surfaces

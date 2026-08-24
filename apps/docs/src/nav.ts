@@ -145,7 +145,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect GitHub to Landfall · Landfall Docs',
     description:
-      'Install one platform-level GitHub App on your organization so Beacon, the investigator agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
+      'Install one platform-level GitHub App on your organization so Beacon, the diagnosis agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
   },
   {
     path: '/integrations/sentry',

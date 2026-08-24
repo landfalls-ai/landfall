@@ -14,7 +14,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
 
       <h2 id="why-one-page">Why this is one page, not one per integration</h2>
       <p>
-        A connected system the investigator agent can't dynamically see, or that can't itself
+        A connected system the diagnosis agent can't dynamically see, or that can't itself
         raise an incident, is a second-class integration: it undermines both the "agent crew
         investigates in the conversation" premise and the "any signal can start a war room"
         premise the platform is built on. So every integration is held to the same four
@@ -82,7 +82,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
 
       <h2 id="agent-access">Dynamic agent access: no per-provider agent code</h2>
       <p>
-        The investigator agent doesn't have a hardcoded list of "sources it knows about." It reads
+        The diagnosis agent doesn't have a hardcoded list of "sources it knows about." It reads
         one thing: <span className="mono">ctx.scope.capabilities</span>, built fresh for every
         investigation from the tenant's actually-configured connections. The moment a connection
         exists, GitHub or otherwise, three things happen automatically, with zero source-specific
@@ -208,7 +208,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         either. Its "Alertmanager" contact point pushes fired alerts directly into the same
         already-running Alertmanager's ingestion API, the identical entry point Prometheus and
         Loki's ruler already use. This is also the mechanism behind Grafana's read side: a
-        connected Grafana lets the investigator agent query through it to any datasource Grafana
+        connected Grafana lets the diagnosis agent query through it to any datasource Grafana
         itself has configured, not only Prometheus or Loki. See{' '}
         <a href="/triggering/grafana">Triggering Integrations: Grafana</a> for its own setup and
         worked example.
@@ -277,7 +277,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             automatic agent access, per this page's own "the moment a connection exists" claim
             above — not true even for PagerDuty here. The Agent-readable column makes that honest
             for every row, not only the six added below. */}
-        "Agent-readable" means the investigator agent can query this source today, through the
+        "Agent-readable" means the diagnosis agent can query this source today, through the
         dynamic discovery mechanism described above; not every configurable integration is wired
         into it yet.
       </p>

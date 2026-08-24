@@ -16,6 +16,18 @@ export interface Incident {
   title: string | null;
   status: string | null;
   severity: string | null;
+  /**
+   * The incident-tile fields, present on LIST responses only: the server
+   * folds them from each page's creation-time marker events so the dashboard
+   * renders its per-row badges without a `GET .../state` per row. (That
+   * per-row read used to fire ~50 concurrent requests per page load —
+   * enough alone to trip the deployed per-IP edge rate limit and surface as
+   * CORS/429 failures in the console.) Absent on create responses.
+   */
+  selfMonitoring?: boolean;
+  alertSource?: string | null;
+  alertContext?: string | null;
+  alertEntity?: { kind: string; id: string } | null;
 }
 
 /** A single appended timeline event. */
@@ -102,8 +114,20 @@ export async function listIncidents(
   return fetchJson(`${orgPath(slug)}/incidents${qs ? `?${qs}` : ''}`);
 }
 
-export async function getIncidentEvents(slug: string, id: string): Promise<IncidentEvent[]> {
-  return fetchJson(`${incidentPath(slug, id)}/events`);
+/**
+ * Reads the incident timeline. `sinceSeq`, when given, asks the server for
+ * only the events with `seq` strictly greater (the same delta-read the edge
+ * bridge's durable cursor uses) — the war room's reconciliation poll passes
+ * its highest cached seq so a steady-state poll transfers nothing instead of
+ * re-downloading a multi-thousand-event timeline every tick.
+ */
+export async function getIncidentEvents(
+  slug: string,
+  id: string,
+  sinceSeq?: number,
+): Promise<IncidentEvent[]> {
+  const qs = sinceSeq !== undefined ? `?sinceSeq=${encodeURIComponent(String(sinceSeq))}` : '';
+  return fetchJson(`${incidentPath(slug, id)}/events${qs}`);
 }
 
 export async function appendIncidentEvent(

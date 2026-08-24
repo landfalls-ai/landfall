@@ -8,7 +8,7 @@ export function SentryDoc(): React.ReactElement {
       <p className="lead">
         Sentry is usually the first system to know an incident exists: most real incidents start
         life as an application exception, not an infrastructure alarm. This guide covers three
-        things: creating a scoped auth token and pasting it in, what the investigator agent can
+        things: creating a scoped auth token and pasting it in, what the diagnosis agent can
         read once connected, and, under its own section below, wiring Sentry's issue-alert
         webhook so it opens a Landfall war room automatically.
       </p>
@@ -133,7 +133,7 @@ export function SentryDoc(): React.ReactElement {
 
       <h2 id="triggering-heading">3. Triggering Landfall from Sentry</h2>
       <p>
-        Connecting Sentry (above) lets the investigator agent read your issues and events during
+        Connecting Sentry (above) lets the diagnosis agent read your issues and events during
         an investigation. It's a separate step to have a Sentry issue-alert{' '}
         <em>open</em> that investigation in the first place; see{' '}
         <a href="/triggering/sentry">Triggering Integrations → Sentry</a> for the webhook setup,

@@ -8,7 +8,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
       <p className="lead">
         <strong>Grandbo</strong> is Landfall's institutional memory: a per-organization lake of
         what's been learned across past incidents, extracted only from corroborated findings
-        (never raw chatter), plus whatever an admin adds by hand. Beacon, the investigator agent,
+        (never raw chatter), plus whatever an admin adds by hand. Beacon, the diagnosis agent,
         delegates to it before raising a hypothesis, the same way it delegates metric and log
         queries to a telemetry connector rather than reasoning about storage itself. This page
         describes that memory lake's shape and the hybrid retrieval mechanism behind how it
