@@ -52,7 +52,25 @@ that can make a network publish exactly-once, and claiming otherwise would be fa
 - A crash between server-confirm and local ack **replays** the entry. The duplicate is absorbed
   server-side, not prevented client-side.
 
-### 🔴 The server does not support this today (verified 2026-08-24)
+### ✅ Resolved by D9 — reconcile locally instead of deduping remotely
+
+**Exactly-once is now achieved as: at-least-once delivery + LOCAL reconciliation on restart.**
+
+On restart, for every entry still in `publishing`, the worker asks the local mirror (D9) whether
+a matching event authored by this `agentInstanceId` landed after the crash point.
+
+- **Found** → the publish succeeded before the crash; `Ack` it. No duplicate.
+- **Not found** → republish.
+
+Matching is exact if the entry id rides a payload passthrough field (one line in
+`libs/edge-consolidation/src/events.ts` — *not* the idempotency infrastructure below), or
+heuristic on `agentInstanceId` + text + time window if not, whose only false positive is the
+responder sharing identical text twice inside the crash window.
+
+**Consequence for sequencing:** the two-PR order no longer inverts. CLI-side work can proceed
+first, as it normally does.
+
+### The original finding (still true, no longer blocking)
 
 This was flagged UNVERIFIED, then checked. **The assumption is false.**
 
@@ -66,18 +84,16 @@ And `POST .../contributions` (`edge.controller.ts:52-56`) destructures
 The bridge worker **is** that outer retry. As designed, a crash mid-publish yields a duplicate
 item in the room, and **SC-004 fails**.
 
-### Required resolution (decide before implementing)
+### Resolution — superseded by D9
 
-- **(a) RECOMMENDED — accept a client idempotency key on the edge write endpoints.** A
-  monorepo-side prerequisite that must land **before** the CLI work, inverting the usual two-PR
-  order. Only option that makes the promise true.
-- **(b)** Weaken SC-004 to "no hand-off lost; duplicates possible on crash-during-publish", and
-  say so plainly in the spec and the room UI.
-- **(c)** Narrow the ack window by reconciling against the timeline on restart. Reduces but does
-  **not** eliminate duplicates — must not then be described as exactly-once.
+Options (a) server-side idempotency keys, (b) weaken SC-004, and (c) narrow the ack window are
+all **withdrawn**. D9's local mirror resolves this without a server-side idempotency mechanism
+and without inverting the two-PR order.
 
-Until this is resolved, **SC-004 is not achievable** and the queue contract's exactly-once claim
-is aspirational, not implemented.
+Worth noting why (c) was previously dismissed and is now effectively adopted: as a bare
+"reconcile against the timeline" it only narrowed the window, because the worker had no timeline
+to reconcile *against* and would have needed a special remote query per entry. D9 gives it one
+for independent reasons, which turns a partial mitigation into an actual answer.
 
 ## Overflow (FR-012)
 

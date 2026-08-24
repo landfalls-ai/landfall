@@ -12,11 +12,11 @@
 
 ## 🔴 Two gates before implementation starts
 
-**GATE A — MUST-FIX 1 (blocking, has a decided fix path).** SC-004's "no duplicates" is
-unachievable today: the edge write endpoints accept no client idempotency key
-(`apps/core-api/src/edge/edge.controller.ts:52-56`) and the service's key is scoped to the
-driver's own internal retries (`edge.service.ts:12-15, :369-377`). T001-T003 resolve this and
-**invert the usual two-PR order** — monorepo lands first.
+**GATE A — CLOSED by D9.** The finding stands (the edge endpoints accept no client idempotency
+key — `edge.controller.ts:52-56`, `edge.service.ts:12-15, :369-377`) but is **no longer
+blocking**: D9's durable local mirror lets the worker reconcile on restart instead of
+republishing blind. **The two-PR order no longer inverts** — CLI-side work proceeds first as
+usual. T001-T003 are struck; the mirror work is T007a/T026c.
 
 **GATE B — CLOSED.** The independent §4.5 review ran (`plan-senior-review-independent.md`) and
 returned **REJECT**. Its findings are absorbed throughout this file:
@@ -33,16 +33,15 @@ returned **REJECT**. Its findings are absorbed throughout this file:
 
 ## Phase 0: Gates
 
-- [ ] T001 Decide MUST-FIX 1's resolution — (a) client idempotency key server-side, (b) weaken
-      SC-004, or (c) timeline reconciliation — and record the decision in `spec.md` SC-004 +
-      `contracts/queue.md`. **(a) is recommended;** it is the only option under which SC-004 is
-      true as written.
-- [ ] T002 [US2] If (a): accept and honour a client-supplied idempotency key on the edge write
-      endpoints, in `apps/core-api/src/edge/edge.controller.ts` + `edge.service.ts`, with a
-      dedupe test proving a replayed key yields ONE timeline event (depends on T001)
-- [ ] T003 [US2] Land T002 in the monorepo and release it **before** any CLI work — this
-      inverts the normal two-PR rhythm and is the one place in this feature where it does
-      (depends on T002)
+- [x] T001-T003 ~~Server-side idempotency prerequisite~~ **STRUCK — superseded by D9.** Options
+      (a)/(b)/(c) are withdrawn; see `contracts/queue.md`. Local reconciliation replaces remote
+      dedupe, and the two-PR order no longer inverts.
+- [ ] T003a [P] [US2] **Optional, small, makes reconciliation EXACT rather than heuristic**: add
+      one passthrough field carrying the spool entry id, alongside the existing `provenance`
+      passthrough, in `libs/edge-consolidation/src/events.ts:71, :76` (+ widgets at `:89-97`,
+      which today pass nothing through — see T034). Without it, reconciliation falls back to
+      matching on `agentInstanceId` + text + time window, whose only false positive is the
+      responder sharing identical text twice inside the crash window.
 - [x] T004 ~~Run the independent §4.5 review~~ **DONE** — `plan-senior-review-independent.md`,
       verdict REJECT, findings absorbed above. Gate B is closed.
 - [ ] T004a **Unresolved review finding**: the startup join path
@@ -91,13 +90,24 @@ anything shipped.
       responder's earliest work**. Prefer refusing new accepts (with a clear message) over
       discarding accepted ones, or justify otherwise. Either way the count must be surfaced.
       (§4.5 review finding), in `external/landfall-cli/internal/spool/spool.go` (depends on T009)
+- [ ] T007a **(D9)** Implement the durable local mirror: timeline + findings ranked by the
+      server's existing confidence/quorum data + current context frame. Must survive process
+      restart (restart reconciliation depends on it) and must **rank, not reason** — there is no
+      model anywhere in the CLI and D5 keeps it that way, in
+      `external/landfall-cli/internal/mirror/mirror.go`
+- [ ] T007b [P] **(D9)** Restart reconciliation: for each entry still `publishing`, look up the
+      mirror for a matching event by this `agentInstanceId` after the crash point — found → Ack,
+      not found → republish. **This is what unblocks SC-004.** Exact if T003a landed; otherwise
+      heuristic on `agentInstanceId` + text + time window, in
+      `external/landfall-cli/internal/bridge/reconcile.go` (depends on T007a)
 - [ ] T011 [P] Crash-recovery: discard a torn trailing line, reset `publishing`→`queued`,
       compact `published`, in `external/landfall-cli/internal/spool/recover.go` (depends on T009)
-- [ ] T012 [P] **SC-004 test** — accept N entries, `SIGKILL` the process (a graceful stop proves
+- [ ] T012 [P] **SC-004 test** — accept N entries, `SIGKILL` mid-publish (a graceful stop proves
       nothing about durability), restart, assert all N publish **exactly once** against a stub
-      endpoint that records ids so a duplicate is *detected*, not assumed absent, in
-      `external/landfall-cli/internal/spool/spool_test.go` (depends on T011, and on T001-T003 for
-      the no-duplicate half to be achievable at all)
+      endpoint that records what it received so a duplicate is *detected*, not assumed absent.
+      **Must cover the nasty window specifically**: kill AFTER the server confirms but BEFORE the
+      local ack — that is the case D9's reconciliation exists for, and the one a naive test
+      misses, in `external/landfall-cli/internal/spool/spool_test.go` (depends on T011, T007b)
 - [ ] T013 [P] Overflow + abandon tests, incl. that both are *surfaced* and never silent, in
       `external/landfall-cli/internal/spool/spool_test.go` (depends on T010)
 - [ ] T014 [P] Run the whole spool package under `-race` (depends on T012, T013)
@@ -168,6 +178,10 @@ consecutive tool calls, confirm none carries unrequested room content.
       (depends on T024)
 - [ ] T026 [US2] Drain loop: `Next` → publish → `Ack`, with exponential backoff + cap on
       `Fail`, in `external/landfall-cli/internal/bridge/publish.go` (depends on T009, T021)
+- [ ] T026c [US2] **(D9)** Push absorbed items into the local mirror as they arrive, so the
+      harness reads local rather than pulling remote. This is the same act as "absorbing the
+      `substantive` tier" (T026a) seen from the mirror's side, not extra work, in
+      `external/landfall-cli/internal/bridge/worker.go` (depends on T007a, T026a)
 - [ ] T026a [US2] **(FR-002a — the core of D8)** Absorb the `substantive` tier: the worker
       consumes those items so they never sit in the queue for `flushPending` to render, while
       `addressed` items pass through to the main agent untouched. Use the classification the

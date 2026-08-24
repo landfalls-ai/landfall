@@ -72,6 +72,42 @@ schedule, and the main agent MUST NOT be able to tell which path is active.
 **Not negotiable:** the worker must work with the watcher disabled. `noopWatcher` still exists
 precisely as the explicit pull-only mode, and a test should run the worker against it.
 
+## The local mirror (D9)
+
+The worker maintains a **durable local materialization** of the incident: timeline, findings
+ranked by the server's own confidence/quorum data, and the current context frame. The worker
+pushes into it as activity arrives; the coding agent reads from it.
+
+This is not additional work bolted onto D8 — it is what "absorbing the `substantive` tier"
+concretely means. The worker has to consume those items anyway; the mirror is where they land.
+
+**Two properties it must have, for two different reasons:**
+
+1. **Durable across restart** — because restart reconciliation depends on it (below). A mirror
+   that is rebuilt from scratch on every start cannot answer "did my entry land before the
+   crash?"
+2. **Ranked, not reasoned** — sort on the server's existing confidence/quorum data. **No model.**
+   There is none anywhere in the CLI (verified repo-wide) and D5 keeps it that way; local
+   inference would be a separate decision.
+
+### Restart reconciliation (this is what unblocks SC-004)
+
+For every spool entry still in `publishing` at startup:
+
+```
+look up the mirror for an event authored by this agentInstanceId, after the crash point,
+matching this entry
+  ├─ found     → the publish landed before the crash. Ack. No duplicate.
+  └─ not found → republish.
+```
+
+Exact if the entry id rides a payload passthrough field; heuristic on
+`agentInstanceId` + text + time window otherwise (`libs/edge-consolidation/src/events.ts:19-30`
+shows what payloads currently carry — no client id today).
+
+**Do not describe this as server-side idempotency.** It is at-least-once delivery plus local
+reconciliation, and the distinction matters if anyone later changes the mirror's durability.
+
 ## Room-state reads
 
 Use `snapshot[T]` (`internal/session/snapshot.go:43-226`), not a parallel cache.

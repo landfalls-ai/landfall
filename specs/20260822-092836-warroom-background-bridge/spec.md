@@ -194,6 +194,47 @@ does not re-litigate them. Each records the reasoning, because several are non-o
 
   **Supersedes** the parts of D4 and FR-002 that spoke of suppressing tiers wholesale.
 
+- **D9 — `serve` maintains a durable LOCAL MIRROR of the incident; the harness reads local.**
+  (Operator decision, 2026-08-24. **Supersedes Gate A's options (a)/(b)/(c) entirely.**)
+
+  **The shape.** `landfall serve` keeps a locally materialized view of the incident — timeline,
+  findings ranked by the server's own confidence/quorum data, and the current context frame. The
+  worker *pushes* into it as room activity arrives; the coding agent *reads* from it. Local is
+  the harness's read path; the network is the mirror's problem, not the agent's.
+
+  **Why this resolves Gate A, where a server change was thought necessary.** SC-004's duplicate
+  arises in one narrow window: publish → server confirms → process dies before the local ack →
+  restart republishes. It was unfixable only because the worker had no view of the timeline, so
+  it could not ask *"did my entry already land?"* and had to republish blind.
+
+  With the mirror that question is a **local lookup**: for each entry still in `publishing`,
+  look for a matching event authored by this `agentInstanceId` after the crash point. Found →
+  ack. Not found → republish. This is not "narrow the window" (the previously-dismissed option
+  c); it is an actual answer, because the mirror exists for independent reasons.
+
+  **Matching an event back to its entry** — payloads carry `humanActorId`, `agentInstanceId`,
+  `kind`, `at` (`libs/edge-consolidation/src/events.ts:19-30`) but no client-supplied id:
+  - **Preferred**: one passthrough field carrying the spool entry id — a one-line change in
+    `events.ts`, *not* the idempotency infrastructure Gate A option (a) implied. Reconciliation
+    becomes exact.
+  - **Fallback, needs no server change at all**: match on `agentInstanceId` + text + time window.
+    Robust in practice; the only false positive is the responder sharing identical text twice
+    inside the crash window.
+
+  **The two-PR order no longer has to invert.** That was the main cost of option (a).
+
+  **This is not separate work from D8.** The worker must already consume `substantive` items so
+  they never reach the agent; maintaining a local view is what "consuming" means. Push-to-local /
+  read-from-local is the same architecture seen from the harness's side.
+
+  **It also strengthens FR-005**: with a mirror, push-vs-poll becomes a *freshness* question
+  rather than a *correctness* one.
+
+  **Explicitly NOT in scope: local inference.** Ranking by confidence is fine — the server
+  already computes vetting confidence and quorum, so the mirror sorts on real data. But there is
+  **no model anywhere in the CLI** (verified repo-wide) and D5 keeps it that way. A local
+  reasoning step would be its own decision, not a fold-in here.
+
 ---
 
 ## Requirements *(mandatory)*
@@ -254,14 +295,13 @@ does not re-litigate them. Each records the reasoning, because several are non-o
 - **SC-002**: Every accepted hand-off is published within a bounded window under normal connectivity.
 - **SC-003**: Participants can tell bridge-published from direct-published items at a glance.
 - **SC-004**: No hand-off lost or duplicated across an induced process restart mid-queue.
-  🔴 **BLOCKED — needs a server change first.** Verified 2026-08-24: the edge write endpoints do
-  **not** accept a client-supplied idempotency key (`apps/core-api/src/edge/edge.controller.ts:52-56`),
-  and the service generates a fresh key per call whose dedupe scope is the driver's *own internal*
-  retries only (`edge.service.ts:12-15, :369-377` — explicitly "there is no outer retry here that
-  would need the SAME key reused across attempts"). The bridge worker is exactly that outer retry.
-  As designed, a crash mid-publish duplicates the item. Resolve per `contracts/queue.md`
-  (recommended: accept a client idempotency key server-side, landing **before** the CLI work)
-  or weaken this criterion honestly. **The "no duplicates" half is currently unachievable.**
+  ✅ **UNBLOCKED by D9.** The finding that blocked it stands and is still true: the edge write
+  endpoints accept no client idempotency key (`apps/core-api/src/edge/edge.controller.ts:52-56`)
+  and the service's key is scoped to the driver's own internal retries
+  (`edge.service.ts:12-15, :369-377`). What changed is that **the fix no longer has to be
+  server-side idempotency.** With D9's local mirror, the worker reconciles on restart by looking
+  up whether its entry already landed, rather than republishing blind. Verified by test against a
+  `SIGKILL`, not a graceful stop.
 - **SC-005**: A responder's direct action and their bridge's action count as exactly one participant
   in any quorum computation (D1) — verifiable by test, not by inspection.
 - **SC-006** *(rewritten under D8)*: With the room busy with `substantive` but not `addressed`

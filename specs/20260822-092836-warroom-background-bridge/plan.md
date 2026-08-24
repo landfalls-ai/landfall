@@ -23,12 +23,14 @@
 
 Every claim below was read in the Go source at submodule HEAD (v0.6.2):
 
-- **The three piggyback tiers FR-002 must suppress** all live in one wrapper,
+- **The three piggyback tiers** (NOT suppressed — D8 leaves them draining; only their *content*
+  narrows) all live in one wrapper,
   `internal/tools/wrapper.go:44-110` (`(*bridge).narrated`): heartbeat (`:53-55`), optional
   durable contribution (`:59-71`), handler (`:74`), **appended** `flushPending` (`:83, :98-100`),
   **prepended** `flushVoteRequests` (`:89, :105-107`), **prepended divergence nudge**
-  (`:91-94, :101-103, :141-152`). One wrapper is the single suppression point — this is why
-  FR-002 is cheap.
+  (`:91-94, :101-103, :141-152`). Recorded because the §4.5 review proved the coupling matters:
+  these tiers drain the same queue as the prompt/`Stop` tiers, so blocking them here would have
+  moved the interruptions rather than removed them.
 - **Reusable coalesced-read primitive**: `internal/session/snapshot.go:43-226` — generic
   `snapshot[T]` with a generation counter (superseded reads discard their answers),
   `begin`/`refresh`/`refreshAsync`/`refreshIfStale`/`settle`/`invalidate`/`markDirty`.
@@ -61,7 +63,7 @@ Every claim below was read in the Go source at submodule HEAD (v0.6.2):
 | Embedded KV (bbolt, Badger, SQLite) | A new runtime dependency in a **distributed single binary** that currently has none for storage. Binary size and cross-compile surface both grow for a queue whose steady state is "a handful of small JSON items, usually empty". |
 | NATS JetStream (CNCF, already used server-side) | Requires a broker reachable from the responder's laptop. The whole point is to survive offline; adding a network dependency to the offline-durability mechanism is self-defeating. |
 | Server-side queue | Contradicts FR-010 — redaction must happen locally *before* anything leaves. |
-| **Chosen: append-only JSON-lines spool + fsync, on the local filesystem** | Smallest thing that satisfies FR-008. Crash recovery is "re-read the file"; idempotency is a per-item key; the CLI already owns a state dir with the right permissions. |
+| **Chosen: append-only JSON-lines spool + fsync, on the local filesystem** | Smallest thing that satisfies FR-008. Crash recovery is "re-read the file", and duplicate suppression is D9's local reconciliation rather than a per-item remote key. **The path must be chosen deliberately** — see Storage above; the CLI's existing state dir is `XDG_RUNTIME_DIR`, which is tmpfs and wrong for this. |
 
 This is a genuine deviation from buy-over-build and is recorded as such. The justification is
 that every "buy" option imports a dependency or a network hop that the offline requirement
@@ -75,7 +77,11 @@ append/read/ack.
 ### `landfalls-ai/landfall-cli` (Go — the bulk; own PR, lands first)
 
 ```
+internal/mirror/            NEW (D9) — the durable local materialization
+  mirror.go                 timeline + confidence-ranked findings + context frame; survives
+                            restart (reconciliation depends on it); RANKS, never reasons
 internal/bridge/            NEW — the worker
+  reconcile.go              D9 restart reconciliation — what unblocks SC-004
   worker.go                 lifecycle inside serve, mirroring liveSession's mutex pattern
   classify.go               D5: deterministic, model-free; MUST NOT emit `action` (D2)
   publish.go                classified publish + provenance (FR-004)
@@ -113,8 +119,10 @@ apps/docs/                  document the new agent-facing contract
 
 ## Phases
 
-**Phase 1 — Spool (no behaviour change).** `internal/spool` + tests. Nothing wired.
-*Checkpoint*: crash-recovery and exactly-once tests pass under `-race`; SC-004 provable in isolation.
+**Phase 1 — Spool + local mirror (no behaviour change).** `internal/spool`, `internal/mirror`,
+and D9 restart reconciliation. Nothing wired to `serve` yet.
+*Checkpoint*: SC-004 provable in isolation under `-race`, **including a `SIGKILL` placed after
+server-confirm but before local ack** — the window reconciliation exists for.
 
 **Phase 2 — Worker skeleton.** `internal/bridge.Worker` started/stopped by `serve` on join,
 following `liveSession`'s pattern; consumes the push feed (D7) with poll fallback (FR-005);
