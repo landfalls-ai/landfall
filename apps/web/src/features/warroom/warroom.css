@@ -584,6 +584,17 @@
 .wr-msg--edge .wr-msg-meta b {
   color: var(--gn);
 }
+
+/* "via bridge" — published by an investigator's background bridge rather than
+   by a direct action of their agent (war-room bridge, SC-003).
+
+   Intentionally the quietest thing in the meta line. It is the SAME person
+   either way, so it has to read as a qualifier on the item; styling it like a
+   participant would imply two people where there is one. */
+.wr-via-bridge {
+  opacity: 0.65;
+  font-style: italic;
+}
 .wr-bubble {
   background: var(--wl);
   border: 1px solid var(--hair);

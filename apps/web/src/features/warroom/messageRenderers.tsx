@@ -73,6 +73,16 @@ export function AgentBubble({
   );
 }
 
+/** Was this item published by the investigator's background bridge?
+ *
+ * The bridge publishes under the SAME room identity as its investigator
+ * (war-room bridge spec D1) — a second identity would let one human corroborate
+ * their own claim and silently inflate vetting quorum. So provenance rides the
+ * ITEM, and this field is the only thing distinguishing the two. */
+function publishedViaBridge(payload: Record<string, unknown>): boolean {
+  return payload['publishedVia'] === 'bridge';
+}
+
 /** Edge-agent contribution, attributed to the member + their agent (◆), in that
  * participant's color so investigators are visually distinct. */
 function EdgeBubble({
@@ -80,12 +90,16 @@ function EdgeBubble({
   label,
   time,
   color,
+  viaBridge,
   children,
 }: {
   who: string;
   label: string;
   time?: string;
   color: string;
+  /** Published by this investigator's background bridge rather than by a direct
+   * action of their agent (war-room bridge, FR-004 / SC-003). */
+  viaBridge?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -94,6 +108,19 @@ function EdgeBubble({
       <div className="wr-msg-main">
         <div className="wr-msg-meta">
           <b style={{ color }}>{who}</b> · {label}
+          {viaBridge ? (
+            // Deliberately quiet. It is the SAME person either way, so this has
+            // to read as a qualifier on the item and not as a second
+            // participant — anything louder would imply two people where there
+            // is one, which is the exact confusion spec D1 avoids by keeping a
+            // single room identity.
+            <span
+              className="wr-via-bridge"
+              title="Published by this investigator's background bridge, not by a direct action of their agent"
+            >
+              {' · via bridge'}
+            </span>
+          ) : null}
           {time ? ` · ${time}` : ''}
         </div>
         <div className="wr-bubble" style={{ borderLeft: `3px solid ${color}` }}>{children}</div>
@@ -772,7 +799,14 @@ export function renderMessage(
       // Feature 20260817-095429 (FR-020): a note is a note, not a finding.
       const note = isNote(p as Record<string, unknown>);
       return (
-        <EdgeBubble key={key} who={who} label={note ? 'note' : 'finding'} time={time} color={color}>
+        <EdgeBubble
+          key={key}
+          who={who}
+          label={note ? 'note' : 'finding'}
+          time={time}
+          color={color}
+          viaBridge={publishedViaBridge(p as Record<string, unknown>)}
+        >
           {String(p.text)}
         </EdgeBubble>
       );
