@@ -16,6 +16,25 @@ export interface BuiltEdgeEvent {
   payload: Record<string, unknown>;
 }
 
+/**
+ * `publishedVia` distinguishes an item the responder published DIRECTLY from
+ * one their background bridge published on their behalf (war-room bridge
+ * feature, FR-004/SC-003).
+ *
+ * Deliberately NOT called `provenance`: that key already means
+ * `ProvenanceRef[]` in the vetting domain (evidence references — sourceType /
+ * sourceSeq / quote). A string there would be a second meaning for one key,
+ * inert today only because readers guard with `Array.isArray`, and a bug
+ * waiting for whoever removes that guard.
+ *
+ * Closed to two values. Anything else becomes undefined rather than being
+ * echoed back: this rides the same event payloads the room renders, so an
+ * arbitrary client string has no business reaching a reader.
+ */
+function sanitizePublishedVia(v: unknown): 'bridge' | 'direct' | undefined {
+  return v === 'bridge' || v === 'direct' ? v : undefined;
+}
+
 function base(actor: ActorRef, at: string): Record<string, unknown> {
   // feature 024: stamp the resolved human name + kind so every reader (presence,
   // chat, CLI, postmortem) shows a name — never the raw humanActorId/UUID.
@@ -68,12 +87,12 @@ export function contributionEvent(
       // snippet text directly rather than the server re-fetching it from
       // GitHub. Optional: a codeRef with no snippet still lands as a normal
       // finding, just without a codeFinding widget (core-api's edge.service.ts).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef, snippet: body.snippet } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet } };
     case 'note':
       // Same event type as a finding (readers unchanged) plus the note marker.
       // Deliberately NOT `payload.kind`, which base() already uses for the
       // participant kind (member/guest/agent).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef, snippet: body.snippet, contributionKind: 'note' } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, contributionKind: 'note' } };
     case 'query':
       return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
     case 'hypothesis':
@@ -93,6 +112,12 @@ export function contributionEvent(
           widgetType: sanitizeWidgetType(body.widgetType),
           title: String(body.title ?? 'Untitled widget'),
           data: isPlainObject(body.data) ? body.data : {},
+          // Explicitly allowlisted, like widgetType and title above — NOT a
+          // reopening of the closed payload. Without it FR-004 was
+          // unsatisfiable for widgets specifically, while findings and notes
+          // carried it: one of the four publishable kinds could never be
+          // attributed. Found by the feature's senior design review.
+          publishedVia: sanitizePublishedVia(body.publishedVia),
         },
       };
   }
