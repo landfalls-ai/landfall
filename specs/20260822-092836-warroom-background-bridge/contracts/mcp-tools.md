@@ -67,7 +67,7 @@ shared — the room will have this shortly.
 |---|---|
 | `post_finding`, `note`, `post_widget` | The worker emits these after classification (FR-003). `share_with_room` replaces all three on the agent's surface. |
 | `stage_claim`, `corroborate_claim`, `contest_claim`, `flag_context` | Worker-only (FR-006), for content **it** published. |
-| `record_activity` | Subsumed: the worker owns the descriptive activity lane. Bare liveness is already covered by the existing 15s `beat()` (`internal/cli/serve.go:180-193`), so presence does not go dark. |
+| `record_activity` | Moves to the worker, which **must** then own the descriptive activity lane — this is real work, not a free removal. The existing 15s `beat()` (`internal/cli/serve.go:180-193`) keeps the tile *alive*, so presence never goes dark; what it does **not** provide is the per-action descriptive line. If the worker does not narrate its own publishes, the room sees a live-but-mute participant. See `contracts/worker.md` § Activity lane. |
 
 **Net: 15 tools today + 1 new = 16, split 8 / 8.**
 

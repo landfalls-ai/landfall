@@ -199,6 +199,14 @@ does not re-litigate them. Each records the reasoning, because several are non-o
 - **SC-002**: Every accepted hand-off is published within a bounded window under normal connectivity.
 - **SC-003**: Participants can tell bridge-published from direct-published items at a glance.
 - **SC-004**: No hand-off lost or duplicated across an induced process restart mid-queue.
+  🔴 **BLOCKED — needs a server change first.** Verified 2026-08-24: the edge write endpoints do
+  **not** accept a client-supplied idempotency key (`apps/core-api/src/edge/edge.controller.ts:52-56`),
+  and the service generates a fresh key per call whose dedupe scope is the driver's *own internal*
+  retries only (`edge.service.ts:12-15, :369-377` — explicitly "there is no outer retry here that
+  would need the SAME key reused across attempts"). The bridge worker is exactly that outer retry.
+  As designed, a crash mid-publish duplicates the item. Resolve per `contracts/queue.md`
+  (recommended: accept a client idempotency key server-side, landing **before** the CLI work)
+  or weaken this criterion honestly. **The "no duplicates" half is currently unachievable.**
 - **SC-005**: A responder's direct action and their bridge's action count as exactly one participant
   in any quorum computation (D1) — verifiable by test, not by inspection.
 - **SC-006**: With the room busy, no main-agent tool result contains room content the agent did not

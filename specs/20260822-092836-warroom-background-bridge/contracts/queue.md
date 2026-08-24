@@ -42,21 +42,42 @@ func (s *Spool) Abandon(incidentID string) (n int, err error)
 | Survives power loss | Same. A partially-written trailing line is discarded on read — a torn line is by definition not an accepted entry. |
 | No loss on room change | Entries are per-incident files; leaving a room `Abandon`s rather than deletes, and the count is surfaced. |
 
-## Exactly-once — stated honestly
+## Exactly-once — VERIFIED BLOCKED, needs a server change first
 
 **This is at-least-once delivery plus server-side idempotency.** There is no local mechanism
-that can make a network publish exactly-once, and claiming otherwise in a contract would be
-false.
+that can make a network publish exactly-once, and claiming otherwise would be false.
 
 - Every entry carries a UUIDv4 `id`, generated at accept time.
 - The publish call sends that `id`; the server dedupes on it.
 - A crash between server-confirm and local ack **replays** the entry. The duplicate is absorbed
   server-side, not prevented client-side.
 
-**Dependency this creates:** the publish endpoints must actually honour an idempotency key.
-**UNVERIFIED** — implementation must confirm against `apps/core-api/` before relying on it. If
-they do not, this becomes a monorepo-side prerequisite and Phase 1 cannot claim SC-004.
-That check belongs at the *start* of implementation, not the end.
+### 🔴 The server does not support this today (verified 2026-08-24)
+
+This was flagged UNVERIFIED, then checked. **The assumption is false.**
+
+`apps/core-api/src/edge/edge.service.ts:12-15` — the service generates **a fresh idempotency key
+per operation**, which the driver reuses only across *its own internal* retries.
+`edge.service.ts:369-377` is explicit that this is safe precisely because
+*"there is no outer retry here that would need the SAME key reused across attempts."*
+And `POST .../contributions` (`edge.controller.ts:52-56`) destructures
+`{ agentInstanceId, kind, ...rest }` — **no client-supplied key is accepted at all.**
+
+The bridge worker **is** that outer retry. As designed, a crash mid-publish yields a duplicate
+item in the room, and **SC-004 fails**.
+
+### Required resolution (decide before implementing)
+
+- **(a) RECOMMENDED — accept a client idempotency key on the edge write endpoints.** A
+  monorepo-side prerequisite that must land **before** the CLI work, inverting the usual two-PR
+  order. Only option that makes the promise true.
+- **(b)** Weaken SC-004 to "no hand-off lost; duplicates possible on crash-during-publish", and
+  say so plainly in the spec and the room UI.
+- **(c)** Narrow the ack window by reconciling against the timeline on restart. Reduces but does
+  **not** eliminate duplicates — must not then be described as exactly-once.
+
+Until this is resolved, **SC-004 is not achievable** and the queue contract's exactly-once claim
+is aspirational, not implemented.
 
 ## Overflow (FR-012)
 
