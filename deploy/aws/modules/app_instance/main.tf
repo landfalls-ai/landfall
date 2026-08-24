@@ -215,7 +215,17 @@ resource "aws_ssm_parameter" "docker_compose" {
   name  = "/landfall-compose/${var.environment}/docker-compose-yml"
   type  = "String"
   tier  = "Advanced"
-  value = local.docker_compose_rendered
+  # 20260825-service-extraction-roadmap: gzip+base64, because comment-stripping
+  # alone stopped being enough — the three extracted services pushed the
+  # stripped template to ~9.2KB against Advanced tier's HARD 8192-char ceiling
+  # (there is no larger tier). ~9KB of YAML gzips to ~2KB, which also restores
+  # permanent headroom for the next service instead of re-fighting this
+  # ceiling per feature. BOTH consumers decode symmetrically (the
+  # redeploy_compose provisioner below and user_data's first-boot fetch);
+  # user_data.sh.tftpl's hash change means the NEXT UNTARGETED apply replaces
+  # the dev instance — deliberate and called out in the feature's rollout
+  # notes; the cutover's own targeted applies never touch the instance.
+  value = base64gzip(local.docker_compose_rendered)
 
   tags = {
     environment = var.environment
@@ -479,7 +489,7 @@ locals {
       "cloud-init status --wait >/dev/null 2>&1 || true",
       "mkdir -p /opt/landfall && cd /opt/landfall",
       "echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > docker-compose.yml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} | base64 -d | gunzip > docker-compose.yml",
       # Hash the Caddyfile BEFORE the fetch so the restart below only fires when it actually
       # changed. `compose up -d` does not recreate a container whose definition is unchanged, a
       # bind-mounted file edit does not reload Caddy on its own, and this Caddyfile runs

@@ -104,8 +104,11 @@ for p in params:
 # Deliberately a SEPARATE /landfall-compose/${environment}/* namespace, not under
 # /landfall/${environment}/* — that path is recursively fetched above into KEY=VALUE .env lines,
 # and these two values are neither KEY=VALUE-shaped nor small enough to belong there.
+# 20260825-service-extraction-roadmap: the compose parameter is stored
+# gzip+base64 (it outgrew the 8192-char Advanced-tier ceiling); decode matches
+# the redeploy_compose provisioner's fetch exactly.
 aws ssm get-parameter --name "/landfall-compose/${environment}/docker-compose-yml" \
-  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > docker-compose.yml
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" | base64 -d | gunzip > docker-compose.yml
 
 aws ssm get-parameter --name "/landfall-compose/${environment}/caddyfile" \
   --with-decryption --query Parameter.Value --output text --region "${aws_region}" > Caddyfile

@@ -24,7 +24,15 @@ Every switch defaults OFF and the legacy suite passing IS the drill's other half
 ## Not exercised here (deliberate, recorded)
 
 - The full interactive UI tour (`pnpm dev:up` + browser + Ollama investigation) — the container-level specs above cover every extracted seam the tour would; the Ollama single-invocation constraint makes it a poor fit for this automated pass.
-- AWS dev deploy + cutover: post-merge step per the repo's deploy flow. Checklist for the operator: merge → `deploy-aws-dev.yml` builds/starts the three new compose services (log groups already declared) → verify `/health/ready` on 3011/3012/3013 via SSM → flip switches one story at a time (SSM + `redeploy_compose`; Caddy uncomment for US2/US3) → run one signed webhook per provider and one live WS round-trip (FR-009).
+- AWS dev deploy + cutover — VALIDATED against the actual deploy mechanics (2026-08-25, pre-PR): `deploy-aws-dev.yml` is a lightweight redeploy that explicitly re-renders NOTHING (its own comment: "no .env, no docker-compose.yml/Caddyfile fetch") — so the merge alone ships the new image but does NOT start the three services. Two pre-existing blockers were found and fixed during this validation:
+  1. The rendered compose SSM parameter would have exceeded its HARD 8192-char Advanced-tier ceiling (9216 stripped chars) — the cutover apply would have failed outright. Fixed permanently: the parameter is now stored gzip+base64 (9216 → 2752 chars) with symmetric decode in both consumers (`redeploy_compose` provisioner + `user_data` first-boot fetch); `terraform validate` green.
+  2. Because `user_data_replace_on_change = true`, the user_data decode change marks the dev INSTANCE for replacement on the next UNTARGETED apply — deliberate, survivable post-RDS (DB/cache managed), but the plan must be read before any full apply; the cutover below never touches the instance.
+
+  Operator checklist, in order:
+  1. Merge → `deploy-aws-dev.yml` builds/pushes the core-api image (4 bundles) and restarts the EXISTING services.
+  2. One targeted apply (never untargeted here): `terraform apply -target=module.logging -target='module.app_instance.aws_ssm_parameter.docker_compose' -target='module.app_instance.null_resource.redeploy_compose'` — creates the 3 log groups, writes the gzipped compose, re-renders on the box, `compose up -d` starts background-worker/trigger-ingest/realtime-gateway (switches still OFF; core-api behavior unchanged).
+  3. Verify `/health/ready` on 3011/3012/3013 via SSM.
+  4. Flip switches one story at a time (SSM + the same redeploy target; Caddy uncomment for US2/US3), with one signed webhook per provider and one live WS round-trip (FR-009).
 - Fly/K8s: three best-effort Fly tomls added (non-gating per Clarifications); the Helm chart is single-service-shaped and was left untouched (recorded, non-gating).
 
 ## Fresh-base rebuild (2026-08-25, second pass)
@@ -34,3 +42,8 @@ Every switch defaults OFF and the legacy suite passing IS the drill's other half
 - Ten commits re-applied; one conflict (`.specify/feature.json`), four textual overlaps merged clean (Caddyfile, dev `main.tf`, lockfile).
 - One semantic drift found and fixed (design-review F17): dev's new `IncidentResolveRevocationListener` live reactor, inside the worker's module graph via `EdgeModule → SignalsProxyGrantModule`, now carries the `reactors` role gate like its four siblings.
 - Re-verified on the new base: full workspace gate green (lint+typecheck+test, 39 projects — `apps/landing` no longer exists); `core-api:build` emits all four entrypoint bundles; integration battery 28/28 — diagnosis-queue-mode 2/2, background-roles 3/3, trigger-ingest-app 4/4, realtime-split 3/3, artifact-grants 5/5, legacy realtime 3/3, diagnosis-autostart 1/1, base64 artifacts 7/7.
+
+
+## Observability-offload cross-check (2026-08-25, pre-PR, operator question)
+
+Asked whether the observability stack (otel-collector, prometheus, alertmanager, loki, promtail, grafana) was already offloaded to a dedicated EC2 by the keycloak-on-rds session: **no trace of it exists in git anywhere** — not on `origin/dev`, not on `origin/keycloak-on-rds` (its only delta is the already-merged #2004 Keycloak enablement), and the local keycloak-on-rds worktree is clean with no relevant stash. The observability containers are still services of the app-instance compose template on every branch. If that session changed live AWS without committing, the next `redeploy_compose` would REVERT it (the SSM-rendered compose is authoritative); verifying live AWS state needs the operator-gated AWS CLI. An actual offload would also relieve the compose-size ceiling permanently — it composes well with this feature but is its own spec.
