@@ -13,14 +13,14 @@ Prereqs: `pnpm install && pnpm dev:up && pnpm nx run persistence:db:generate` (u
 BACKGROUND_ROLES=none REALTIME_MODE=remote DIAGNOSIS_EXECUTION=queue \
 ARTIFACT_DIRECT_UPLOAD_ENABLED=true pnpm nx serve core-api
 
-# terminal 2 — worker owning diagnosis + relay + sweeps
-BACKGROUND_ROLES=diagnosis,relay,sweeps pnpm nx serve background-worker
+# terminal 2 — worker owning diagnosis + relay + sweeps (core-api entrypoint, F13)
+BACKGROUND_ROLES=diagnosis,relay,sweeps pnpm nx run core-api:serve-background-worker
 
 # terminal 3 — public webhook surface
-pnpm nx serve trigger-ingest
+pnpm nx run core-api:serve-trigger-ingest
 
 # terminal 4 — realtime gateway
-REALTIME_MODE=remote pnpm nx serve realtime-gateway
+REALTIME_MODE=remote pnpm nx run core-api:serve-realtime-gateway
 ```
 
 Verification tour:

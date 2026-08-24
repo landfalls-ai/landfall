@@ -57,13 +57,23 @@ specs/20260825-service-extraction-roadmap/
 ### Source Code (repository root)
 
 ```text
+# REVISED at task-generation time (recorded as design-review.md F13): the three
+# deployables are ADDITIONAL ENTRYPOINTS of the core-api project, not separate
+# apps/ directories. Rationale: their modules (RealtimeModule, IncidentsModule,
+# TriggersModule, the sweep modules) live in apps/core-api/src and a separate
+# Nx app cannot import another app's source; core-api already ships a second
+# entrypoint this exact way (apps/core-api/src/edge/cxi-grpc-server.main.ts +
+# project.json serve target). Same compiled artifact, different command per
+# compose service — still three independently deployed, routed, health-checked
+# services (the Clarification's "3 new apps" as deployables), and zero new
+# container images.
 apps/
-├── background-worker/           # NEW — roles: diagnosis, relay, sweeps (BACKGROUND_ROLES)
-│   └── src/{main.ts (binds realtime Redis emitter, F5), worker.module.ts, health/, diagnosis-consumer/}
-├── trigger-ingest/              # NEW — public webhook surface, same pipeline
-│   └── src/{main.ts (binds realtime Redis emitter, F5), ingest.module.ts, health/}
-├── realtime-gateway/            # NEW — Socket.IO namespace + Redis adapter; imports IncidentsModule
-│   └── src/{main.ts, gateway.module.ts, health/}   # readiness: Postgres + Redis (F8)
+├── core-api/src/worker.main.ts                   # NEW entrypoint — background-worker
+│   └── worker/{worker-app.module.ts, worker-health.controller.ts, diagnosis-consumer.service.ts}
+├── core-api/src/trigger-ingest.main.ts           # NEW entrypoint — public webhook surface
+│   └── ingest/{ingest-app.module.ts, ingest-health.controller.ts}
+├── core-api/src/realtime-gateway.main.ts         # NEW entrypoint — Socket.IO gateway
+│   └── realtime/{gateway-app.module.ts}          # readiness: Postgres + Redis (F8)
 ├── core-api/
 │   └── src/
 │       ├── diagnosis/diagnosis-launcher.ts       # NEW seam (inline|queue)
@@ -80,12 +90,11 @@ libs/
 │                                                 #   DIAGNOSIS_EXECUTION, ARTIFACT_DIRECT_UPLOAD_ENABLED
 ├── events/src/{outbox-relay.worker.ts,nats-event-bus.ts,index.ts}  # role gate; NEW subscribeDurable (durable pull consumer, F1)
 └── persistence/prisma/schema.prisma              # + artifact_upload_grants
-deploy/
-├── docker/{background-worker,trigger-ingest,realtime-gateway}.Dockerfile   # NEW
-└── aws/modules/app_instance/
-    ├── images.tf                                  # + 3 images/ECR repos
-    ├── templates/docker-compose.yml.tftpl         # + 3 service stanzas
+deploy/aws/modules/app_instance/
+    ├── templates/docker-compose.yml.tftpl         # + 3 service stanzas (core-api image, command
+    │                                              #   override per entrypoint, explicit healthcheck — F12/F13)
     └── templates/Caddyfile.tftpl                  # /socket.io + public webhook route cutover
+                                                   # images.tf UNCHANGED (no new images — F13)
 apps/web/src/...                                   # artifact upload grant path (US5)
 ```
 
