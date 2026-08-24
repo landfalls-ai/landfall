@@ -155,7 +155,9 @@ import { WorkflowsModule } from './workflows/workflows.module';
     // context boundaries + the room feed (hide-not-delete, reversible).
     VettingModule,
     // Feature 025 — shared artifacts (MCP upload → sandboxed viewer).
-    ArtifactsModule,
+    // 20260825-service-extraction-roadmap US5: register() mounts the
+    // presigned-grant routes only when ARTIFACT_DIRECT_UPLOAD_ENABLED='true'.
+    ArtifactsModule.register(),
     RemediationModule,
     ScribeModule,
     CommsModule,

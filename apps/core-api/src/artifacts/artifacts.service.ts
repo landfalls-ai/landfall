@@ -9,14 +9,18 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
   HttpException,
   Injectable,
   NotFoundException,
+  type OnModuleDestroy,
   PayloadTooLargeException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { Redis } from 'ioredis';
 import {
   artifactSharedEvent,
   checkUploadPolicy,
@@ -66,14 +70,46 @@ export interface OpenArtifact {
   safeRenderMode: SharedArtifact['safeRenderMode'];
 }
 
+/** Grant TTL (contracts/artifact-grants.md): 5 minutes, single object, single use. */
+const GRANT_TTL_SECONDS = 300;
+
+/** Redis key for one grant — tenant scoping baked into the key itself. */
+const grantKey = (tenantId: string, grantId: string): string =>
+  `artifact-grant:${tenantId}:${grantId}`;
+
+/** What a stored grant carries (20260825-service-extraction-roadmap US5). */
+interface UploadGrantRecord {
+  incidentId: string;
+  storageKey: string;
+  filename: string;
+  contentType: string;
+  sha256: string;
+  maxBytes: number;
+  createdBy: string;
+}
+
 @Injectable()
-export class ArtifactsService {
+export class ArtifactsService implements OnModuleDestroy {
+  private redisClient?: Redis;
+
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly objectStore: ObjectStore,
     private readonly config: AppConfigService,
   ) {}
+
+  /** Lazy, single shared connection for grant state (the voice-retention lock pattern). */
+  private get grantRedis(): Redis {
+    if (!this.redisClient) {
+      this.redisClient = new Redis(this.config.redisUrl);
+    }
+    return this.redisClient;
+  }
+
+  onModuleDestroy(): void {
+    this.redisClient?.disconnect();
+  }
 
   /**
    * Share an artifact into the incident (US1/US3). Decodes the base64 body,
@@ -89,6 +125,24 @@ export class ArtifactsService {
   ): Promise<SharedArtifactResult> {
     // Decode + validate the transport. Bad/missing base64 shares nothing (400).
     const bytes = this.decodeBase64(body.dataBase64);
+    return this.shareValidatedBytes(slug, incidentId, humanActorId, body, bytes);
+  }
+
+  /**
+   * The post-transport half of {@link share}, shared verbatim with the
+   * grant-finalize path (20260825-service-extraction-roadmap US5): policy
+   * gate, content addressing, store write (idempotent for identical bytes —
+   * the key IS the hash), sharer resolution, `artifact.shared` append. Every
+   * invariant the base64 path enforces holds for direct uploads because this
+   * IS the same code.
+   */
+  private async shareValidatedBytes(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: Pick<UploadArtifactInput, 'filename' | 'edgeAgentLabel' | 'agentInstanceId' | 'contentType'>,
+    bytes: Buffer,
+  ): Promise<SharedArtifactResult> {
     const contentType = String(body.contentType ?? '').split(';')[0].trim().toLowerCase();
     const size = bytes.length;
 
@@ -146,6 +200,140 @@ export class ArtifactsService {
       sharer: { displayName: sharer.displayName, initials: sharer.initials, kind: sharer.kind },
       sharedAt: artifact.sharedAt,
     };
+  }
+
+  // ── 20260825-service-extraction-roadmap US5: presigned upload grants ─────
+  // Grants are 5-minute OPERATIONAL state, deliberately in Redis rather than
+  // a new FORCE-RLS table (design-review F15): the timeline stays the durable
+  // truth (nothing is recorded until finalize appends `artifact.shared`),
+  // TTL expiry is native, and single-use is one atomic GETDEL. Tenant scoping
+  // is baked into the key, and the objectKey a grant carries was derived
+  // server-side from the resolved tenant, never from client input.
+
+  /**
+   * Issue a single-use direct-upload grant (contracts/artifact-grants.md).
+   * The declared sha256 makes the object key content-addressed BEFORE the
+   * bytes exist server-side, and is signed into the PUT as
+   * `x-amz-checksum-sha256`; finalize re-verifies it regardless.
+   */
+  async issueGrant(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    input: { filename?: unknown; contentType?: unknown; sizeBytes?: unknown; sha256?: unknown },
+  ): Promise<{
+    grantId: string;
+    uploadUrl: string;
+    method: 'PUT';
+    headers: Record<string, string>;
+    expiresAt: string;
+    maxBytes: number;
+  }> {
+    const contentType = String(input.contentType ?? '').split(';')[0].trim().toLowerCase();
+    const sizeBytes = Number(input.sizeBytes);
+    const sha256 = String(input.sha256 ?? '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(sha256)) {
+      throw new BadRequestException({ reason: 'sha256 (hex digest of the bytes) is required' });
+    }
+    const policy = checkUploadPolicy({ contentType, size: sizeBytes }, this.config.artifacts.maxBytes);
+    if (!policy.ok) {
+      if (policy.code === 'too_large') throw new PayloadTooLargeException({ reason: policy.reason });
+      if (policy.code === 'unsupported_type') throw new UnsupportedMediaTypeException({ reason: policy.reason });
+      throw new BadRequestException({ reason: policy.reason });
+    }
+    // Membership/incident scope: same effective check the share path gets via
+    // its timeline append — done here up front so no grant exists for an
+    // incident the caller cannot read.
+    await this.timeline(slug, incidentId);
+    const tenantId = await this.resolveTenantId(slug);
+
+    const ext = extForContentType(contentType);
+    const storageKey = objectKey(tenantId, incidentId, sha256, ext);
+    const checksumBase64 = Buffer.from(sha256, 'hex').toString('base64');
+    const uploadUrl = await this.objectStore.presignPut(
+      storageKey,
+      contentType,
+      checksumBase64,
+      GRANT_TTL_SECONDS,
+    );
+
+    const grantId = randomUUID();
+    const record: UploadGrantRecord = {
+      incidentId,
+      storageKey,
+      filename: sanitizeFilename(input.filename),
+      contentType,
+      sha256,
+      maxBytes: this.config.artifacts.maxBytes,
+      createdBy: humanActorId,
+    };
+    await this.grantRedis.set(
+      grantKey(tenantId, grantId),
+      JSON.stringify(record),
+      'EX',
+      GRANT_TTL_SECONDS,
+      'NX',
+    );
+
+    return {
+      grantId,
+      uploadUrl,
+      method: 'PUT',
+      headers: { 'content-type': contentType, 'x-amz-checksum-sha256': checksumBase64 },
+      expiresAt: new Date(Date.now() + GRANT_TTL_SECONDS * 1000).toISOString(),
+      maxBytes: this.config.artifacts.maxBytes,
+    };
+  }
+
+  /**
+   * Finalize a grant: atomically consume it (GETDEL — reuse and expiry both
+   * read as ABSENT and refuse 410), fetch the uploaded bytes, verify size +
+   * digest + type server-side (mismatch deletes the object, 422), then run
+   * the EXACT share path on the verified bytes.
+   */
+  async finalizeGrant(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    grantId: unknown,
+  ): Promise<SharedArtifactResult> {
+    const id = String(grantId ?? '');
+    if (!/^[0-9a-f-]{36}$/.test(id)) {
+      throw new BadRequestException({ reason: 'grantId is required' });
+    }
+    const tenantId = await this.resolveTenantId(slug);
+    const raw = await this.grantRedis.getdel(grantKey(tenantId, id));
+    if (!raw) {
+      throw new GoneException({ reason: 'grant expired or already used' });
+    }
+    const grant = JSON.parse(raw) as UploadGrantRecord;
+    if (grant.incidentId !== incidentId) {
+      // A grant is incident-pinned; presenting it elsewhere is a 404-shaped
+      // refusal (never confirms the other incident's existence).
+      throw new NotFoundException('grant not found');
+    }
+
+    const stored = await this.objectStore.get(grant.storageKey);
+    if (!stored) {
+      throw new BadRequestException({ reason: 'nothing was uploaded for this grant' });
+    }
+    if (stored.bytes.length > grant.maxBytes || contentAddress(stored.bytes) !== grant.sha256) {
+      // The store-side checksum signature already blocks this on real S3;
+      // LocalStack is laxer, and the server's own verification is the
+      // authority either way. The mismatched object is removed so an
+      // unverifiable blob never lingers at a content-addressed key it does
+      // not match.
+      await this.objectStore.delete(grant.storageKey);
+      throw new UnprocessableEntityException({ reason: 'uploaded bytes do not match the grant' });
+    }
+
+    return this.shareValidatedBytes(
+      slug,
+      incidentId,
+      humanActorId,
+      { filename: grant.filename, contentType: grant.contentType },
+      stored.bytes,
+    );
   }
 
   /** List shared artifacts (US1), optionally narrowed to one participant. */

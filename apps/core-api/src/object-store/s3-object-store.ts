@@ -15,6 +15,7 @@ import {
   HeadObjectCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AppConfigService } from '@landfall/config';
 import { ObjectStore, type StoredObject } from './object-store.port';
 
@@ -89,6 +90,34 @@ export class S3ObjectStore extends ObjectStore {
     await this.ensureBucket();
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes, ContentType: contentType }),
+    );
+  }
+
+  async presignPut(
+    key: string,
+    contentType: string,
+    checksumSha256Base64: string,
+    expiresSeconds: number,
+  ): Promise<string> {
+    await this.ensureBucket();
+    // ChecksumSHA256 is signed INTO the URL: a client whose bytes do not hash
+    // to the declared digest gets a store-side rejection on real S3 (LocalStack
+    // is laxer — which is why finalize re-verifies the digest server-side,
+    // contracts/artifact-grants.md).
+    // The cast bridges a pnpm-duplicated @smithy/types (client-s3 resolves
+    // 4.16.x, the presigner 4.17.x) — structurally identical Client shapes
+    // that TypeScript treats as foreign. Same contained-cast convention as
+    // the realtime emitter's `as unknown as Namespace`.
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ContentType: contentType,
+      ChecksumSHA256: checksumSha256Base64,
+    });
+    return getSignedUrl(
+      this.client as unknown as Parameters<typeof getSignedUrl>[0],
+      command as unknown as Parameters<typeof getSignedUrl>[1],
+      { expiresIn: expiresSeconds },
     );
   }
 

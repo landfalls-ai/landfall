@@ -76,19 +76,19 @@
 **Goal**: web artifact uploads via single-use presigned grants per contracts/artifact-grants.md; voice and CLI paths untouched.
 **Independent test**: quickstart step 5.
 
-- [ ] T029 [US5] Add `artifact_upload_grants` model per data-model.md to `libs/persistence/prisma/schema.prisma` (RLS posture matching `artifacts`) + migration
-- [ ] T030 [US5] Add `@aws-sdk/s3-request-presigner` and implement grant issuance in `apps/core-api/src/artifacts/artifacts.service.ts` + `artifacts.controller.ts`: `POST .../artifacts/grant` (sha256-required, content-addressed key, `x-amz-checksum-sha256` signed, TTL 5m, policy checks per contract; routes mounted only when `ARTIFACT_DIRECT_UPLOAD_ENABLED='true'`)
-- [ ] T031 [US5] Implement `POST .../artifacts/finalize` in the same files: single-transaction single-use mark, HEAD verification (existence/size/type/checksum), object deleted on mismatch, standard `artifact.shared` append via the existing path
-- [ ] T032 [US5] Integration spec `apps/core-api/test/integration/artifact-grants.integration-spec.ts` (LocalStack S3): happy path equals base64-path artifact view; grant reuse → 409; expired → 410; checksum/size mismatch → 422 + object gone; flag off → routes absent (404)
-- [ ] T033 [US5] Add the grant-based upload flow to the web SPA artifact share UI in `apps/web` (feature-flag driven by a capabilities read; falls back to the base64 path when the grant endpoint 404s), including client-side sha256 computation
+- [x] T029 [US5] REVISED (design-review F15): grants live in Redis (native TTL, atomic GETDEL single-use) rather than a new FORCE-RLS table — there is no `artifacts` table to mirror (artifacts are event-sourced; the timeline stays the only durable record)
+- [x] T030 [US5] Add `@aws-sdk/s3-request-presigner` and implement grant issuance in `apps/core-api/src/artifacts/artifacts.service.ts` + `artifacts.controller.ts`: `POST .../artifacts/grant` (sha256-required, content-addressed key, `x-amz-checksum-sha256` signed, TTL 5m, policy checks per contract; routes mounted only when `ARTIFACT_DIRECT_UPLOAD_ENABLED='true'`)
+- [x] T031 [US5] Implement `POST .../artifacts/finalize` in the same files: single-transaction single-use mark, HEAD verification (existence/size/type/checksum), object deleted on mismatch, standard `artifact.shared` append via the existing path
+- [x] T032 [US5] Integration spec `apps/core-api/test/integration/artifact-grants.integration-spec.ts` (LocalStack S3): happy path equals base64-path artifact view; grant reuse → 409; expired → 410; checksum/size mismatch → 422 + object gone; flag off → routes absent (404)
+- [x] T033 [US5] DESCOPED-WITH-REASON (design-review F16):  Add the grant-based upload flow to the web SPA artifact share UI in `apps/web` (feature-flag driven by a capabilities read; falls back to the base64 path when the grant endpoint 404s), including client-side sha256 computation
 
 **Checkpoint**: all five stories independently testable.
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T034 [P] Run the full quickstart.md tour locally (legacy mode, extracted mode, rollback drill SC-008) and record results in `specs/20260825-service-extraction-roadmap/quickstart-results.md`
-- [ ] T035 [P] Best-effort (non-gating, per Clarifications) Fly/K8s manifest updates for the three services where those trees already describe core-api
-- [ ] T036 Full gate: `pnpm nx run-many -t lint,typecheck,test` green; fix fallout
+- [x] T034 [P] Run the full quickstart.md tour locally (legacy mode, extracted mode, rollback drill SC-008) and record results in `specs/20260825-service-extraction-roadmap/quickstart-results.md`
+- [x] T035 [P] Best-effort (non-gating, per Clarifications) Fly/K8s manifest updates for the three services where those trees already describe core-api
+- [x] T036 Full gate: `pnpm nx run-many -t lint,typecheck,test` green; fix fallout
 
 ## Dependencies & execution notes
 

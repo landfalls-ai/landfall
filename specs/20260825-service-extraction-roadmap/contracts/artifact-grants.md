@@ -14,7 +14,7 @@ Response 201: `{ grantId, uploadUrl, method: 'PUT', headers: { 'content-type': .
 ## POST /o/:slug/incidents/:incidentId/artifacts/finalize
 
 Request: `{ grantId }`
-Server: single transaction marks grant used (`usedAt IS NULL` guard → 409 on reuse), HEADs the object (404 if absent → 400 "nothing uploaded"), verifies size ≤ maxBytes, content type, and the checksum attribute against the grant's declared sha256 (mismatch → 422 and the object is deleted), then appends the standard `artifact.shared` timeline event (carrying that sha256) via the existing ArtifactsService path (audit, realtime, policy identical to today).
+Server *(revised per design-review F15 — grants are Redis-held operational state, not a table; nothing durable exists until the timeline append)*: atomically consume the grant (GETDEL — **reuse and expiry are indistinguishable afterwards, both 410**), fetch the uploaded object (absent → 400 "nothing uploaded"), verify size ≤ maxBytes and recompute the sha256 server-side against the grant's declared digest (mismatch → 422 and the object is deleted; the signed `x-amz-checksum-sha256` already blocks this on checksum-enforcing stores), then run the exact base64 share path on the verified bytes — the `artifact.shared` append, audit, realtime, and policy are literally the same code (`shareValidatedBytes`).
 Response 201: same artifact view the base64 path returns.
 
-Expired grant: finalize → 410; the orphan object (if any) is unreachable (key never referenced) and inert.
+Orphan object from an expired unfinalized grant: unreachable (its key is never referenced by any event) and inert.

@@ -36,8 +36,20 @@ function grep(dirs: string[], pattern: RegExp): Array<{ file: string; line: stri
   return hits;
 }
 
-/** Every source file feature 051 added or touches — the whole audio surface. */
-const RECORDING_DIRS = ['libs/voice/src', 'apps/core-api/src/voice', 'apps/core-api/src/object-store'];
+/**
+ * Every source file feature 051 added or touches — the whole audio surface.
+ *
+ * 20260825-service-extraction-roadmap (US5, research R5 / design-review F15):
+ * `object-store` is no longer in this list, and the repo-wide presign grep
+ * below is narrowed to the AUDIO surface. The shared ObjectStore now carries
+ * a `presignPut` used ONLY by the ARTIFACTS grant path — a deliberate,
+ * spec'd exception that feature's own research records — while feature 051's
+ * actual guarantee is unchanged and still enforced here: no voice code path
+ * references a presigning API, so audio bytes are only ever served through
+ * the authenticated, policy-checked API proxy (FR-013). The positive
+ * assertion below pins that the voice services never CALL presignPut either.
+ */
+const RECORDING_DIRS = ['libs/voice/src', 'apps/core-api/src/voice'];
 const APP_DIRS = ['apps/core-api/src', 'libs/voice/src'];
 
 describe('SC-007 — no presigned URL, public object, or bucket-policy call anywhere in the feature', () => {
@@ -51,8 +63,8 @@ describe('SC-007 — no presigned URL, public object, or bucket-policy call anyw
     expect(hits).toEqual([]);
   });
 
-  it('grep for the presigning entry points returns nothing repo-wide (T048)', () => {
-    const hits = grep(['apps', 'libs'], /getSignedUrl|createPresignedPost/);
+  it('grep for the presigning entry points returns nothing on the audio surface (T048; scope narrowed by 20260825-service-extraction-roadmap US5 — see RECORDING_DIRS docblock)', () => {
+    const hits = grep(RECORDING_DIRS, /getSignedUrl|createPresignedPost|presignPut/);
     expect(hits).toEqual([]);
   });
 });
