@@ -188,6 +188,17 @@ resource "random_password" "widget_token_secret" {
   special = false
 }
 
+# 20260822-124217-grafana (research.md R11) — Grafana's own admin credential, generated for the
+# same reason as widget_token_secret/mcp_token_secret above: a self-hosted third-party container's
+# admin password should never be a hand-typed value that ends up in shell history or a chat log.
+# Referenced by module.app_instance's docker-compose.yml.tftpl via $${GRAFANA_ADMIN_PASSWORD}
+# compose interpolation from .env — deliberately NOT env_file, which would hand every OTHER
+# Landfall secret in .env to a third-party container.
+resource "random_password" "grafana_admin" {
+  length  = 32
+  special = false
+}
+
 # The connector's token-signing key (feature 042). Generated rather than required as a
 # tfvar: `var.mcp_token_secret` defaults to "", so enabling the gateway without separately
 # remembering to set it makes core-api refuse to boot — the guard is correct, but it turns
@@ -398,6 +409,11 @@ module "secrets" {
     MCP_TOKEN_SECRET = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     # Feature 046 — signs the short-lived tokens widgets present to /widget-data.
     WIDGET_TOKEN_SECRET = random_password.widget_token_secret.result
+    # 20260822-124217-grafana (research.md R11) — Grafana's own admin password, read by
+    # docker-compose.yml.tftpl's grafana service via $${GRAFANA_ADMIN_PASSWORD} compose
+    # interpolation. This is Grafana's OWN credential, not a Landfall one — it never leaves this
+    # single environment variable read by that one service block.
+    GRAFANA_ADMIN_PASSWORD = random_password.grafana_admin.result
     # Issue #306 / PR #352's dev-only service-login token — see random_password.dev_service_login_token
     # above for why this is generated rather than a plain tfvar.
     DEV_SERVICE_LOGIN_TOKEN = var.dev_service_login_token != "" ? var.dev_service_login_token : random_password.dev_service_login_token.result
@@ -429,6 +445,12 @@ module "logging" {
     # Terraform-managed groups before the containers can start at all — an omission here is not
     # cosmetic, it is a container that never comes up. "alertmanager" joins in US3 (T051/T052).
     "otel-collector", "prometheus", "alertmanager",
+    # 20260821-160438-loki (T010, research.md R9 — corrected from the plan's original "no new
+    # variables expected"): same non-negotiable requirement. Omitting these means loki/promtail
+    # crash-loop on startup and the whole feature is inert.
+    "loki", "promtail",
+    # 20260822-124217-grafana (T010, research.md R9) — same non-negotiable requirement.
+    "grafana",
   ]
   retention_days = {
     default = 7 # application tier — 035 Decision 5 already treats dev as disposable
@@ -440,6 +462,14 @@ module "logging" {
     "otel-collector" = 3
     prometheus       = 3
     alertmanager     = 3
+    # 20260821-160438-loki (T010, research.md R9/R12) — same "volume, not value" tier; doubles
+    # CloudWatch cost for telemetry-about-telemetry if left at the 7-day default.
+    loki     = 3
+    promtail = 3
+    # 20260822-124217-grafana (T010, research.md R9) — same "volume, not value" tier; the senior
+    # design review caught this as a real gap (services entry alone is not enough — the 7-day
+    # default still applies without a matching retention_days entry).
+    grafana = 3
   }
   daily_ingest_alarm_bytes = 35651584 # 34 MB/day — 1 GB/month allocation (research.md Decision 6)
   sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn

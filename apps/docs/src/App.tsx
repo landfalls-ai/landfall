@@ -15,14 +15,18 @@ import { SlackDoc } from './pages/integrations/Slack';
 import { TeamsDoc } from './pages/integrations/Teams';
 import { TelegramDoc } from './pages/integrations/Telegram';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
-import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
 import { PrometheusDoc } from './pages/integrations/Prometheus';
+import { LokiDoc } from './pages/integrations/Loki';
+import { GrafanaDoc } from './pages/integrations/Grafana';
 import { AlertmanagerTriggeringDoc } from './pages/triggering/Alertmanager';
+import { PrometheusTriggeringDoc } from './pages/triggering/Prometheus';
+import { LokiTriggeringDoc } from './pages/triggering/Loki';
+import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { Privacy } from './pages/Privacy';
@@ -51,14 +55,18 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/teams': () => <TeamsDoc />,
   '/integrations/telegram': () => <TelegramDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
-  '/integrations/alert-webhooks': () => <AlertWebhooksDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
   '/integrations/github': () => <GithubDoc />,
   '/triggering/github': () => <GithubTriggeringDoc />,
   '/integrations/sentry': () => <SentryDoc />,
   '/triggering/sentry': () => <SentryTriggeringDoc />,
   '/integrations/prometheus': () => <PrometheusDoc />,
+  '/integrations/loki': () => <LokiDoc />,
+  '/integrations/grafana': () => <GrafanaDoc />,
   '/triggering/alertmanager': () => <AlertmanagerTriggeringDoc />,
+  '/triggering/prometheus': () => <PrometheusTriggeringDoc />,
+  '/triggering/loki': () => <LokiTriggeringDoc />,
+  '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,

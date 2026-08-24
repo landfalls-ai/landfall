@@ -81,7 +81,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Coralogix to Landfall · Landfall Docs',
     description:
-      'Connect Landfall to Coralogix in two steps, creating one API key scoped for the job and pasting it in, so Beacon, the Landfall diagnosis agent, can read your telemetry during an incident.',
+      'Connect Coralogix in two independent directions: as a source Beacon, the diagnosis agent, queries for logs, and as a trigger that opens a Landfall incident the moment an alert fires.',
   },
   {
     path: '/integrations/datadog',
@@ -168,6 +168,25 @@ export const PAGES: DocPage[] = [
       'Connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
   },
   {
+    // 20260821-160438-loki (FR-006).
+    path: '/integrations/loki',
+    label: 'Loki',
+    section: 'Integrations',
+    title: 'Connect Loki to Landfall · Landfall Docs',
+    description:
+      'Connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
+  },
+  {
+    // 20260822-124217-grafana (FR-005). Fourth and final feature in the self-hosted observability
+    // sequence, reaching not just Grafana itself but every datasource it already has configured.
+    path: '/integrations/grafana',
+    label: 'Grafana',
+    section: 'Integrations',
+    title: 'Connect Grafana to Landfall · Landfall Docs',
+    description:
+      "Connect your own Grafana as a source Beacon, the diagnosis agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.",
+  },
+  {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
     // always described a trigger mechanism, it just predates the
     // 'Triggering integrations' section (added by the concurrent GitHub
@@ -179,16 +198,6 @@ export const PAGES: DocPage[] = [
     title: 'CloudWatch alerts into Landfall incidents · Landfall Docs',
     description:
       'Open Landfall incidents automatically the moment a CloudWatch alarm fires, by forwarding the alarm’s SNS notification through a small Lambda to Landfall’s trigger webhook.',
-  },
-  {
-    // Feature 20260818 (US2): moved here from 'Integrations', same reason as
-    // CloudWatch alerts above.
-    path: '/integrations/alert-webhooks',
-    label: 'Datadog & Coralogix alerts',
-    section: 'Triggering integrations',
-    title: 'Datadog and Coralogix alert webhooks · Landfall Docs',
-    description:
-      'Open Landfall incidents automatically the moment a Datadog monitor or a Coralogix alert fires, independent of whether the agent can also query that tool’s telemetry.',
   },
   {
     path: '/triggering/github',
@@ -207,14 +216,41 @@ export const PAGES: DocPage[] = [
       'Open a Landfall incident automatically the moment a Sentry issue-alert fires, using the same shared trigger endpoint and ingest token as Datadog and Coralogix.',
   },
   {
-    // 20260824-otel-collector (FR-009a, constitution v1.2.0 item 3 — its own subsection, not
-    // folded into the setup page).
+    // 20260824-otel-collector (FR-009a, constitution v1.2.0 item 3, its own subsection, not
+    // folded into the setup page). 20260822-124217-grafana split the original combined page: this
+    // is now the shared webhook mechanics only, with Prometheus/Loki/Grafana each getting their
+    // own dedicated triggering page below, per operator directive 2026-08-23 (each integration
+    // gets its own doc, not shared).
     path: '/triggering/alertmanager',
-    label: 'Alertmanager',
+    label: 'Alertmanager (shared setup)',
     section: 'Triggering integrations',
-    title: 'Alertmanager opens a war room · Landfall Docs',
+    title: 'The shared Alertmanager webhook · Landfall Docs',
     description:
-      'Open a Landfall incident automatically the moment Prometheus’s Alertmanager fires, using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
+      'Issue a per-organization webhook secret and point Alertmanager at Landfall once. Every rule engine that delivers through Alertmanager (Prometheus, Loki, Grafana) reuses this exact setup.',
+  },
+  {
+    path: '/triggering/prometheus',
+    label: 'Prometheus',
+    section: 'Triggering integrations',
+    title: 'Prometheus opens a war room · Landfall Docs',
+    description:
+      'Open a Landfall incident automatically the moment a Prometheus alerting rule fires, through the shared Alertmanager webhook.',
+  },
+  {
+    path: '/triggering/loki',
+    label: 'Loki',
+    section: 'Triggering integrations',
+    title: 'Loki opens a war room · Landfall Docs',
+    description:
+      'Open a Landfall incident automatically the moment a log-pattern condition fires in Loki’s own bundled ruler, through the shared Alertmanager webhook.',
+  },
+  {
+    path: '/triggering/grafana',
+    label: 'Grafana',
+    section: 'Triggering integrations',
+    title: 'Grafana opens a war room · Landfall Docs',
+    description:
+      'Open a Landfall incident automatically the moment a Grafana Unified Alerting rule fires, through the shared Alertmanager webhook.',
   },
   {
     path: '/architecture/integrations',

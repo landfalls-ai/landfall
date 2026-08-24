@@ -1,0 +1,60 @@
+# Loki config — local dev (20260821-160438-loki, T011).
+#
+# Mirrors loki-config.yaml.tftpl exactly (same auth_enabled/compactor/log_level/ruler settings —
+# see that file's own comments for the research.md findings behind each one). No `$${...}`-style
+# interpolation exists in either file, so there is nothing environment-specific to diverge here.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules-cache
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 24h
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+# Local parity with the AWS ruler config — points at the SAME alertmanager compose service this
+# profile already runs (deploy/observability/alertmanager.yml).
+ruler:
+  alertmanager_url: http://alertmanager:9093
+  enable_alertmanager_v2: true
+  storage:
+    type: local
+    local:
+      # Rule group file mounts at <directory>/fake/rules.yml (research.md R10) — see
+      # deploy/docker/docker-compose.yml's bind mount for the local loki service.
+      directory: /etc/loki/rules
+  rule_path: /tmp/loki-rules-wal
+  ring:
+    kvstore:
+      store: inmemory
+  enable_api: true

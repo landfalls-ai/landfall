@@ -1,0 +1,28 @@
+# Grafana datasource provisioning — AWS dev/prod (20260822-124217-grafana, T005).
+#
+# Prometheus + Loki only — deliberately NOT Tempo, unlike the local-dev mirror
+# (deploy/observability/grafana/provisioning/datasources/datasources.yaml). No trace store runs in
+# AWS today (research.md R7, confirmed by the OTel Collector feature's own finding); adding a Tempo
+# entry here would point at a datasource that doesn't exist and silently error in Grafana's UI the
+# moment anyone opens Explore against it.
+#
+# No $${...} interpolation needed — both URLs are fixed compose-network service names, matching
+# every other *.tftpl config file in this stack.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: landfall-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      httpMethod: POST
+
+  - name: Loki
+    uid: landfall-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100

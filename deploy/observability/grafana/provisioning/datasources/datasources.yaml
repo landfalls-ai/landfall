@@ -11,6 +11,14 @@ datasources:
     jsonData:
       httpMethod: POST
 
+  # 20260821-160438-loki (T012) — small completeness win for local exploration, not gated on any
+  # FR: lets Grafana's Explore view browse Loki logs alongside Prometheus metrics/Tempo traces.
+  - name: Loki
+    uid: landfall-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+
   - name: Tempo
     uid: landfall-tempo
     type: tempo

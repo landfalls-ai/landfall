@@ -33,6 +33,24 @@ locals {
     # Terraform-computed, so it lands in this file's small explicit-echo
     # block alongside DEPLOY_ENV/AWS_REGION rather than round-tripping
     # through SSM for a value Terraform already knows deterministically.
+    #
+    # ⚠️ REGRESSED ANYWAY (incident 01a024ac, 2026-08-21/22): this line has
+    # been correct in code the whole time, but the dev instance's live .env
+    # still had no ARTIFACTS_BUCKET — confirmed via SSM exec, container env
+    # unset — because `aws_s3_bucket.artifacts` + `aws_iam_role_policy.
+    # artifacts_s3` were applied (both existed live) WITHOUT also including
+    # `null_resource.redeploy_compose` below in the same apply, e.g. a
+    # `-target` scoped to just the bucket/IAM resources. Terraform has no way
+    # to force a downstream resource into a `-target` apply automatically, so
+    # this is a process trap, not a logic bug: correct code + a real, applied
+    # bucket + a real, applied IAM policy can still silently leave the
+    # RUNNING container's `.env` stale, and every artifact upload 503s
+    # ("artifact storage unavailable", s3-object-store.ts's ensureBucket())
+    # until someone notices. If you ever `-target` an apply touching this
+    # file's non-null_resource dependencies, also `-target
+    # module.app_instance.null_resource.redeploy_compose` in the SAME apply
+    # — or just run a full `terraform apply` (see CLAUDE.md's guidance on
+    # confirming `app_source_revision` isn't stale first).
     artifacts_bucket = aws_s3_bucket.artifacts.bucket
   })
   render_env_b64 = base64encode(local.render_env_script)
@@ -117,6 +135,37 @@ locals {
       api_domain                  = var.api_domain
       alertmanager_webhook_secret = var.alertmanager_webhook_secret
     }),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+
+  # 20260821-160438-loki (T005/T006/T031 — research.md R8). Same per-file SSM parameter pattern as
+  # the four config files above; none of the three is anywhere close to the 8192-char ceiling
+  # (~3.6KB free after comment-stripping, confirmed live during the senior design review). None
+  # has any templatefile() variable — every value in all three is a fixed compose-network service
+  # name or a deliberately-chosen constant, the same "no variables" shape prometheus.yml.tftpl and
+  # prometheus-rules.yml.tftpl already have.
+  loki_config_rendered = replace(
+    templatefile("${path.module}/templates/loki-config.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  promtail_config_rendered = replace(
+    templatefile("${path.module}/templates/promtail-config.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  loki_rules_rendered = replace(
+    templatefile("${path.module}/templates/loki-rules.yml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+
+  # 20260822-124217-grafana — same per-file SSM parameter pattern as the seven resources above.
+  # Neither file has a templatefile() variable — both are fixed compose-network service names or
+  # deliberately-chosen constants, the same "no variables" shape every sibling config file has.
+  grafana_datasources_rendered = replace(
+    templatefile("${path.module}/templates/grafana-datasources.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  grafana_alerting_rendered = replace(
+    templatefile("${path.module}/templates/grafana-alerting.yaml.tftpl", {}),
     "/(?m)^[ \\t]*#.*\\n/", "",
   )
 
@@ -240,6 +289,68 @@ resource "aws_ssm_parameter" "alertmanager_config" {
   type  = "String"
   tier  = "Advanced"
   value = local.alertmanager_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# 20260821-160438-loki — same per-file SSM parameter pattern as the four resources above.
+resource "aws_ssm_parameter" "loki_config" {
+  name  = "/landfall-compose/${var.environment}/loki-config-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.loki_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "promtail_config" {
+  name  = "/landfall-compose/${var.environment}/promtail-config-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.promtail_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "loki_rules" {
+  name  = "/landfall-compose/${var.environment}/loki-rules-yml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.loki_rules_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# 20260822-124217-grafana — same per-file SSM parameter pattern as the seven resources above.
+resource "aws_ssm_parameter" "grafana_datasources" {
+  name  = "/landfall-compose/${var.environment}/grafana-datasources-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.grafana_datasources_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "grafana_alerting" {
+  name  = "/landfall-compose/${var.environment}/grafana-alerting-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.grafana_alerting_rendered
 
   tags = {
     environment = var.environment
@@ -375,6 +486,13 @@ locals {
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus.yml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus-rules.yml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/alertmanager-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > alertmanager.yml",
+      # 20260821-160438-loki — same three-fetch shape, steady-state redeploy needs it too.
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-config.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-rules.yml",
+      # 20260822-124217-grafana — same two-fetch shape, steady-state redeploy needs it too.
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/grafana-datasources-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > grafana-datasources.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/grafana-alerting-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > grafana-alerting.yaml",
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
@@ -436,6 +554,13 @@ resource "null_resource" "redeploy_compose" {
     prometheus_config_hash     = sha256(local.prometheus_config_rendered)
     prometheus_rules_hash      = sha256(local.prometheus_rules_rendered)
     alertmanager_config_hash   = sha256(local.alertmanager_config_rendered)
+    # 20260821-160438-loki — same reasoning as the four triggers above.
+    loki_config_hash     = sha256(local.loki_config_rendered)
+    promtail_config_hash = sha256(local.promtail_config_rendered)
+    loki_rules_hash      = sha256(local.loki_rules_rendered)
+    # 20260822-124217-grafana — same reasoning as the seven triggers above.
+    grafana_datasources_hash = sha256(local.grafana_datasources_rendered)
+    grafana_alerting_hash    = sha256(local.grafana_alerting_rendered)
   }
 
   depends_on = [
@@ -445,6 +570,11 @@ resource "null_resource" "redeploy_compose" {
     aws_ssm_parameter.prometheus_config,
     aws_ssm_parameter.prometheus_rules,
     aws_ssm_parameter.alertmanager_config,
+    aws_ssm_parameter.loki_config,
+    aws_ssm_parameter.promtail_config,
+    aws_ssm_parameter.loki_rules,
+    aws_ssm_parameter.grafana_datasources,
+    aws_ssm_parameter.grafana_alerting,
     aws_instance.app,
   ]
 

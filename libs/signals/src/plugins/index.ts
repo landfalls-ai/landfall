@@ -28,3 +28,14 @@ export {
   PrometheusPlugin,
   type PrometheusPluginConfig,
 } from './prometheus/prometheus.plugin';
+// 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail.
+export {
+  LokiPlugin,
+  type LokiPluginConfig,
+} from './loki/loki.plugin';
+// 20260822-124217-grafana: Grafana — datasource-proxy reach to anything the org's own Grafana has
+// configured, plus its own contact point for incident-triggering (US3 needs no plugin code).
+export {
+  GrafanaPlugin,
+  type GrafanaPluginConfig,
+} from './grafana/grafana.plugin';

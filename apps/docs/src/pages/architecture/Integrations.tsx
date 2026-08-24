@@ -169,20 +169,49 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             signature. Alertmanager joins Opsgenie specifically: it is the other source whose
             receiver can set a static header but cannot compute an HMAC. */}
         The steps above describe the family with its own dedicated webhook route and its own
-        per-organization credential (PagerDuty and GitHub verify a signature; Opsgenie and
-        Alertmanager — Prometheus's own alerting companion, see{' '}
-        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> — present a
-        static per-organization shared-secret header instead, since neither's own webhook receiver
-        can compute an HMAC). A second family, Datadog, Coralogix, CloudWatch, and Sentry, shares
-        one route instead
+        per-organization credential. PagerDuty and GitHub verify a signature; Opsgenie and
+        Alertmanager (Prometheus's own alerting companion, see{' '}
+        <a href="/triggering/prometheus">Triggering Integrations: Prometheus</a>) present a static
+        per-organization shared-secret header instead, since neither's own webhook receiver can
+        compute an HMAC. A second family, Datadog, Coralogix, CloudWatch, and Sentry, shares one
+        route instead
         (<span className="mono">POST /triggers</span>), authenticated by a per-tenant bearer
         ingest token rather than a per-delivery signature, with the provider identified from the
         body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup, so a
         redelivery opens a second incident), and steps 1-2 are the ingest token's uniform-401
         refusal rather than a signature check; step 3 (normalize, then resolve) is identical. See{' '}
-        <a href="/integrations/alert-webhooks">Datadog &amp; Coralogix alerts</a> or{' '}
+        <a href="/integrations/datadog">Datadog</a>,{' '}
+        <a href="/integrations/coralogix">Coralogix</a>,{' '}
+        <a href="/integrations/cloudwatch-alerts">CloudWatch alerts</a>, or{' '}
         <a href="/triggering/sentry">Triggering Integrations: Sentry</a> for that family's own
         setup.
+      </p>
+      <p>
+        {/* 20260821-160438-loki: no new code-level family here at all, Loki's own bundled ruler
+            is a second CALLER into the already-existing Alertmanager route above, not a new
+            route. Recorded here rather than adding a third family, per this page's own "update,
+            don't fork" charter. 20260822-124217-grafana / 2026-08-23 operator directive: Loki and
+            Grafana each now get their OWN dedicated triggering doc (not shared with Prometheus),
+            even though the underlying delivery mechanism is the same Alertmanager route. */}
+        <a href="/integrations/loki">Loki</a>'s own bundled ruler adds no new family here either.
+        It is a second caller into the Alertmanager route already described above, using the same
+        Prometheus-compatible alerting API. See{' '}
+        <a href="/triggering/loki">Triggering Integrations: Loki</a> for its own setup and worked
+        example.
+      </p>
+      <p>
+        {/* 20260822-124217-grafana: same reasoning as Loki above, Grafana's own Unified Alerting
+            "Alertmanager" contact point is a THIRD caller into the same route, not a new one.
+            Despite the name, it pushes directly into Alertmanager's own ingestion API rather than
+            calling a Landfall-controlled URL. */}
+        <a href="/integrations/grafana">Grafana</a>'s own Unified Alerting adds no new family
+        either. Its "Alertmanager" contact point pushes fired alerts directly into the same
+        already-running Alertmanager's ingestion API, the identical entry point Prometheus and
+        Loki's ruler already use. This is also the mechanism behind Grafana's read side: a
+        connected Grafana lets the investigator agent query through it to any datasource Grafana
+        itself has configured, not only Prometheus or Loki. See{' '}
+        <a href="/triggering/grafana">Triggering Integrations: Grafana</a> for its own setup and
+        worked example.
       </p>
 
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
@@ -193,6 +222,53 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         GitHub issues literally cannot perform one. The same bar applies across every provider:
         the credential can't write, so there's nothing relying on application-layer discipline
         alone to keep it that way.
+      </p>
+
+      <h2 id="investigator-access">Who can actually reach a connection during an incident</h2>
+      <p>
+        {/* 20260823-105523: FR-013. Everything above this section describes how an org connects a
+            provider; this describes who, once connected, is actually allowed to query it — a
+            separate axis the earlier sections didn't cover. */}
+        Everything above describes how an organization <em>connects</em> a provider. Separately,
+        every read the investigator agent (or a human, through the app) makes against a connected
+        provider passes through one proxy: the caller never receives the underlying credential,
+        only the result. That was already true for a signed-in member using the app directly. It
+        is now equally true for an <strong>Edge Bridge</strong> investigator, a human's own local
+        coding agent joined to a specific war room (see{' '}
+        <a href="/claude-code">Using Claude Code</a>) — closing a real gap: an edge-session token
+        used to carry enough implicit trust to reach a connected
+        provider's data without Landfall separately checking that the specific investigator behind
+        it was still an authorized participant in that specific war room.
+      </p>
+      <p>
+        The fix is a <span className="mono">SignalsProxyGrant</span>: minted the moment an
+        investigator (not a guest — see below) joins a war room, checked fresh on every proxied
+        call, and revoked the moment they leave or the incident resolves. Two properties fall out
+        of that shape directly:
+      </p>
+      <ul>
+        <li>
+          <strong>Scoped to the war room, not the organization.</strong> Joining one incident's
+          room grants proxied read access to that incident's context only, for exactly as long as
+          the investigator is present in it — narrower and shorter-lived than the organization
+          membership a signed-in member already has.
+        </li>
+        <li>
+          <strong>A guest gets the room, not the data.</strong> A war room can admit an
+          unauthenticated guest (a named, view-and-contribute participant with no organization
+          membership at all) so people outside the org can help investigate. A guest's session
+          never gets a <span className="mono">SignalsProxyGrant</span> — they can see and
+          contribute to the room's own conversation and timeline, but cannot pull fresh data from
+          a connected provider through it.
+        </li>
+      </ul>
+      <p>
+        Every proxied call, allowed or denied, is attributed to both the human who authorized it
+        and the specific agent instance that placed it, appended to the same audit trail every
+        other security-relevant action in the platform already uses — not a parallel log. A denied
+        call also appears as a visible event on the war room's own timeline, so "why didn't that
+        query return anything" is answerable without leaving the conversation to go read an audit
+        log.
       </p>
 
       <h2 id="summary">In one sentence, per integration</h2>
@@ -292,13 +368,25 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Prometheus</td>
               <td>Per-tenant base URL + optional bearer/basic auth</td>
               <td>Yes</td>
-              <td>No — see Alertmanager below</td>
+              <td>Yes: alerting rule fires, delivered through Alertmanager (see below)</td>
             </tr>
             <tr>
               <td>Alertmanager</td>
               <td>Per-organization shared-secret webhook header (own dedicated route, Opsgenie's model)</td>
-              <td>No — reads go through the Prometheus connection above, not this route</td>
+              <td>No; reads go through the Prometheus connection above, not this route</td>
               <td>Yes: firing/resolved notifications, deduplicated by groupKey</td>
+            </tr>
+            <tr>
+              <td>Loki</td>
+              <td>Per-tenant base URL + optional tenant id (X-Scope-OrgID) + optional bearer/basic auth</td>
+              <td>Yes</td>
+              <td>Yes: its own ruler notifies through the Alertmanager route above, not a new one</td>
+            </tr>
+            <tr>
+              <td>Grafana</td>
+              <td>Per-tenant base URL + service account token (Viewer role)</td>
+              <td>Yes; reaches any datasource Grafana itself has configured, not just Prometheus/Loki</td>
+              <td>Yes: its own Unified Alerting notifies through the Alertmanager route above, not a new one</td>
             </tr>
           </tbody>
         </table>

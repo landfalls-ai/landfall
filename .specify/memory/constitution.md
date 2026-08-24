@@ -1,4 +1,41 @@
 <!--
+SYNC IMPACT REPORT (v1.5.0, 2026-08-23)
+Version change: 1.4.1 → 1.5.0
+Bump rationale: MINOR — materially expanded guidance: broadens the Platform Constraints &
+Standards' existing Go carve-out (operator directive, 2026-08-23, raised while planning
+specs/20260822-golang-cli-rewrite — a full rewrite of `landfall-cli`, currently Node.js, as a
+Go CLI using Cobra and Viper). The carve-out previously read "Go is permitted only for a
+narrow, profiled hot-path service." That plan's own Constitution Check found this didn't
+literally describe the case in front of it — a full CLI rewrite, not a narrow hot-path
+service — and rather than leave every future CLI-touching plan re-litigate the same tension
+from a Complexity Tracking table, the gap is closed directly: the carve-out now also names
+"a distributed single-binary CLI tool" as a second, independently valid reason to choose Go,
+alongside the original hot-path-service reason. No principle added/removed/redefined — this
+is the same class of change as v1.1.0/v1.2.0/v1.4.0 (expanded guidance under an existing
+section), not a new principle.
+Why this is grounded rather than an ad hoc carve-out-widening: `landfall-cli` already carries
+a recorded, justified Principle VI deviation from feature 050 (`specs/050-*/plan.md`'s own
+Constitution Check reads "Violated, deliberately and explicitly," reasoned on repo
+*visibility* — a `brew install`-able artifact needs an unauthenticated-readable repo, which
+the private monorepo cannot be). specs/20260822-golang-cli-rewrite's mandatory senior design
+review (v1.3.0's own gate, run against that plan) verified this precedent against the actual
+050 plan text before this amendment cited it, rather than taking the citation on faith. The
+Go-specific rationale is a real, industry-standard one for CLIs distributed as a single
+binary — removing an end user's implicit runtime dependency (here, Node) — genuinely distinct
+from "hot-path performance," which is why the existing wording didn't fit and needed widening
+rather than merely being satisfied by a Complexity Tracking entry alone.
+Templates & docs reviewed for consistency (v1.5.0):
+  ✅ .specify/templates/plan-template.md — Constitution Check gate reads this file directly;
+     no structural edit required.
+  ✅ specs/20260822-golang-cli-rewrite/plan.md — the feature that prompted this amendment;
+     already records the Principle VI deviation in Complexity Tracking and cross-references
+     this amendment (OD-4) in the same commit.
+Known gap, recorded rather than silently ignored: this does not retroactively bless every
+future Go use — "a distributed single-binary CLI tool" is deliberately narrow (a tool
+installed and run by an end user as one compiled binary), not a general exception for
+CLI-adjacent or developer-tooling code; a plan proposing Go for something else under this
+banner still needs its own justification.
+
 SYNC IMPACT REPORT (v1.4.1, 2026-08-19)
 Version change: 1.4.0 → 1.4.1
 Bump rationale: PATCH — non-semantic correction. The v1.4.0 report below (same day) stated
@@ -276,7 +313,10 @@ specs, authoritative contracts, and continuous evals.
 
 - **Stack**: TypeScript/NestJS services; React frontend; PostgreSQL (event store + projections,
   tenant-isolated via row-level security) + Redis/Valkey + pgvector; Kubernetes runtime. Go is
-  permitted only for a narrow, profiled hot-path service.
+  permitted for two, and only two, cases: (a) a narrow, profiled hot-path service, or (b) a
+  distributed single-binary CLI tool an end user installs and runs directly (v1.5.0) — e.g.
+  `landfall-cli`, where a static binary with no runtime dependency is itself the point. Neither
+  case is a license for general-purpose backend or infrastructure code in Go.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
@@ -370,4 +410,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.4.1 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-19
+**Version**: 1.5.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-23

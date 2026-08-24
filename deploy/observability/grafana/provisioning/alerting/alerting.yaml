@@ -1,0 +1,80 @@
+# Grafana Unified Alerting provisioning — local dev mirror of
+# deploy/aws/modules/app_instance/templates/grafana-alerting.yaml.tftpl (20260822-124217-grafana,
+# T012). Same contact point, same non-colliding worked-example rule title
+# (GrafanaCoreApiElevatedErrorRate — see the AWS template's header comment for why this title is
+# load-bearing, not cosmetic: research.md R4, spec.md FR-007b).
+#
+# Requires the `../alerting:/etc/grafana/provisioning/alerting:ro` bind mount added to this
+# service's block in deploy/docker/docker-compose.yml (research.md R10) — without it this file is
+# never read and User Story 3 is not locally exercisable at all.
+#
+# CONDITION CHANGED DURING THIS FEATURE'S LIVE-FIRE VERIFICATION — see the AWS template's own
+# header comment for the full finding: core-api's OTel spanmetrics connector doesn't reliably
+# attach `http_response_status_code`, so the original Prometheus-ratio condition was replaced with
+# a Loki-datasource log-pattern count against a distinctive marker string.
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: landfall-alertmanager
+    receivers:
+      - uid: landfall-alertmanager-1
+        type: prometheus-alertmanager
+        settings:
+          url: http://alertmanager:9093
+
+policies:
+  - orgId: 1
+    receiver: landfall-alertmanager
+    group_by: ['grafana_folder', 'alertname']
+
+groups:
+  - orgId: 1
+    name: landfall-application
+    folder: Landfall
+    interval: 1m
+    rules:
+      # THE TITLE IS LOAD-BEARING — must not collide with prometheus-rules.yml's
+      # CoreApiElevatedErrorRate or loki-rules.yml's CoreApiElevatedErrorLogRate.
+      - uid: grafana-core-api-elevated-4xx-rate
+        title: GrafanaCoreApiElevatedErrorRate
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: landfall-loki
+            model:
+              editorMode: code
+              expr: 'count_over_time({container="landfall-core-api-1"} |= "GRAFANA_LIVE_TEST_MARKER" [5m])'
+              queryType: range
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [3]
+              refId: C
+        noDataState: NoData
+        execErrState: Error
+        for: 5m
+        labels:
+          service: core-api
+          severity: critical
+        annotations:
+          summary: 'core-api log pattern rate exceeded threshold over 5 minutes (via Grafana Unified Alerting)'

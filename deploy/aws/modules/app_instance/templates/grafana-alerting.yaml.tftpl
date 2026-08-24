@@ -1,0 +1,112 @@
+# Grafana Unified Alerting provisioning — AWS dev/prod (20260822-124217-grafana, T006).
+#
+# ONE consolidated file carrying contactPoints:/policies:/groups: (research.md R12) — Grafana's
+# provisioning format accepts all three keys in a single file, and splitting into three costs an
+# SSM parameter + 2 fetch lines + a trigger + a depends_on each, for no benefit at this scale.
+#
+# The contact point is Grafana's `prometheus-alertmanager` type (labeled "Alertmanager" in its own
+# UI) — despite the UI grouping it alongside webhook-shaped integrations, the real wire behavior
+# (research.md R4, live-verified against prom/alertmanager:v0.28.1) is that Grafana pushes fired
+# alerts directly into Alertmanager's own POST /api/v2/alerts ingestion endpoint. This means ZERO
+# new Landfall-facing code (contracts/grafana-alertmanager-triggering.md) — Alertmanager notifies
+# its already-existing `landfall` receiver exactly as it does for a Prometheus- or Loki-sourced
+# alert.
+#
+# THE WORKED-EXAMPLE RULE'S TITLE IS LOAD-BEARING. It MUST NOT be `CoreApiElevatedErrorRate`
+# (prometheus-rules.yml.tftpl's existing rule) or `CoreApiElevatedErrorLogRate`
+# (loki-rules.yml.tftpl's existing rule) — Alertmanager groups on `alertname`, and
+# TriggersService.findAlertmanagerIncidentByGroupKey (triggers.service.ts:407-426) has no
+# open/closed predicate and no time bound, so a colliding title would permanently attach this
+# rule's alerts to the OTHER engine's incident instead of opening its own (research.md R4,
+# spec.md FR-007b). Hence `GrafanaCoreApiElevatedErrorRate` below.
+#
+# CONDITION CHANGED DURING THIS FEATURE'S OWN LIVE-FIRE VERIFICATION — a real defect, not a plan
+# revision: the original worked example used a Prometheus-datasource 4xx-rate ratio
+# (`traces_spanmetrics_calls_total{http_response_status_code=~"4.."}`). Live testing found
+# core-api's own OTel spanmetrics connector does not reliably attach `http_response_status_code`
+# for guard-rejected requests (a real synthetic 401 burst against the public API showed up under
+# `http_route` with NO status-code label at all) — the metric this rule depended on is
+# structurally unreliable to trigger, independent of anything this feature's own Terraform/Grafana
+# config controls. Switched to a Loki-datasource log-pattern condition instead — exactly the
+# alternative contracts/grafana-alertmanager-triggering.md already named as preferable ("a
+# per-route error rate, or a Loki-datasource log-pattern condition"), and the same class of
+# condition loki-rules.yml.tftpl's own CoreApiElevatedErrorLogRate rule already uses successfully.
+# Counts a distinctive marker string rather than `level="error"`, so this rule's own live-fire test
+# cannot also retrigger the existing Loki rule.
+#
+# No $${...} interpolation needed — the Alertmanager URL is a fixed compose-network service name,
+# matching every other *.tftpl config file in this stack.
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: landfall-alertmanager
+    receivers:
+      - uid: landfall-alertmanager-1
+        type: prometheus-alertmanager
+        settings:
+          url: http://alertmanager:9093
+
+# A provisioned root policy REPLACES Grafana's own default for this org
+# (contracts/grafana-alertmanager-triggering.md). Grafana's own default root group_by is
+# ['grafana_folder', 'alertname'] — preserved explicitly below rather than narrowed, since
+# narrowing changes how Grafana batches before it ever reaches Alertmanager.
+policies:
+  - orgId: 1
+    receiver: landfall-alertmanager
+    group_by: ['grafana_folder', 'alertname']
+
+groups:
+  - orgId: 1
+    name: landfall-application
+    folder: Landfall
+    interval: 1m
+    rules:
+      # THE TITLE IS LOAD-BEARING — see this file's header comment. It must NOT collide with any
+      # existing Prometheus/Loki rule name. Condition: a Loki-datasource log-pattern count against
+      # a distinctive marker string, not the `level="error"` condition loki-rules.yml.tftpl's own
+      # rule already uses — two rules alerting on one identical signal from two engines would be
+      # redundancy, not a demonstration (and would make this rule's own live-fire test ambiguous
+      # with the Loki ruler's).
+      - uid: grafana-core-api-elevated-4xx-rate
+        title: GrafanaCoreApiElevatedErrorRate
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: landfall-loki
+            model:
+              editorMode: code
+              expr: 'count_over_time({container="landfall-core-api-1"} |= "GRAFANA_LIVE_TEST_MARKER" [5m])'
+              queryType: range
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [3]
+              refId: C
+        noDataState: NoData
+        execErrState: Error
+        for: 5m
+        labels:
+          service: core-api
+          severity: critical
+        annotations:
+          summary: 'core-api log pattern rate exceeded threshold over 5 minutes (via Grafana Unified Alerting)'

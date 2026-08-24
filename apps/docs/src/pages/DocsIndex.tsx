@@ -177,13 +177,6 @@ export function DocsIndex(): React.ReactElement {
             Point a CloudWatch alarm at Landfall so it opens an incident the moment it fires.
           </div>
         </a>
-        <a className="doc-card" href="/integrations/alert-webhooks">
-          <div className="dc-cap">Integrations · Alerting</div>
-          <div className="dc-title">Datadog &amp; Coralogix alerts</div>
-          <div className="dc-desc">
-            The exact webhook template to paste into each platform so an alert opens an incident.
-          </div>
-        </a>
         <a className="doc-card" href="/integrations/manager-connector">
           <div className="dc-cap">Integrations · AI assistants</div>
           <div className="dc-title">Manager connector</div>
@@ -231,11 +224,50 @@ export function DocsIndex(): React.ReactElement {
             investigation.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/loki">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Loki</div>
+          <div className="dc-desc">
+            Connect your own Loki as a queryable source Beacon can read during an investigation.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/grafana">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Grafana</div>
+          <div className="dc-desc">
+            Connect your own Grafana as a queryable source Beacon can read during an
+            investigation, reaching every datasource Grafana already has configured.
+          </div>
+        </a>
         <a className="doc-card" href="/triggering/alertmanager">
           <div className="dc-cap">Triggering integrations</div>
-          <div className="dc-title">Alertmanager opens a war room</div>
+          <div className="dc-title">The shared Alertmanager webhook</div>
           <div className="dc-desc">
-            Open a Landfall incident automatically the moment Prometheus's Alertmanager fires.
+            Issue a webhook secret and point Alertmanager at Landfall once. Every rule engine that
+            delivers through Alertmanager reuses this setup.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/prometheus">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Prometheus opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a Prometheus alerting rule fires.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/loki">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Loki opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a log-pattern condition fires in
+            Loki's own bundled ruler.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/grafana">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Grafana opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a Grafana Unified Alerting rule
+            fires.
           </div>
         </a>
         <a className="doc-card" href="/architecture/integrations">
