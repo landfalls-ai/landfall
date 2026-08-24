@@ -90,14 +90,26 @@ describe('DiagnosisConsumerService.onJob — ack discipline', () => {
     expect(ack).toHaveBeenCalledTimes(1);
   });
 
-  it('Conflict on a FRESH run: acks and drops without recovery-forcing', async () => {
+  it('Conflict on a FRESH run: leaves the delivery UNACKED so a later redelivery can recover or drop it (review round 2)', async () => {
     const executeRun = jest.fn().mockRejectedValue(new ConflictException('active'));
     const recover = jest.fn().mockResolvedValue(false);
     const { svc } = makeService({ timeline: [started(1, T1)], executeRun, recover });
     const ack = jest.fn();
     await svc.onJob(jobEvent(), ack);
     expect(executeRun).toHaveBeenCalledTimes(1);
-    expect(ack).toHaveBeenCalledTimes(1);
+    expect(ack).not.toHaveBeenCalled();
+  });
+
+  it('post-recovery non-Conflict failure leaves the delivery UNACKED (review round 2, non-blocking)', async () => {
+    const executeRun = jest
+      .fn()
+      .mockRejectedValueOnce(new ConflictException('active'))
+      .mockRejectedValueOnce(new Error('pg down'));
+    const recover = jest.fn().mockResolvedValue(true);
+    const { svc } = makeService({ timeline: [started(1, T1)], executeRun, recover });
+    const ack = jest.fn();
+    await svc.onJob(jobEvent(), ack);
+    expect(ack).not.toHaveBeenCalled();
   });
 
   it('recovery infrastructure failure: NO ack, so JetStream redelivers', async () => {

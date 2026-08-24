@@ -297,13 +297,21 @@ export class ArtifactsService implements OnModuleDestroy {
       maxBytes: this.config.artifacts.maxBytes,
       createdBy: humanActorId,
     };
-    await this.grantRedis.set(
-      grantKey(tenantId, grantId),
-      JSON.stringify(record),
-      'EX',
-      GRANT_TTL_SECONDS,
-      'NX',
-    );
+    try {
+      await this.grantRedis.set(
+        grantKey(tenantId, grantId),
+        JSON.stringify(record),
+        'EX',
+        GRANT_TTL_SECONDS,
+        'NX',
+      );
+    } catch (error) {
+      // Fail CLOSED as a deliberate 503, the SignInStateStore posture
+      // (review round 2, non-blocking): a grant the server cannot record is
+      // a grant that must not exist.
+      this.logger.warn(`grant store write failed: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('artifact grant store unavailable');
+    }
 
     return {
       grantId,
@@ -336,7 +344,13 @@ export class ArtifactsService implements OnModuleDestroy {
       throw new BadRequestException({ reason: 'grantId is required' });
     }
     const tenantId = await this.resolveTenantId(slug);
-    const raw = await this.grantRedis.getdel(grantKey(tenantId, id));
+    let raw: string | null;
+    try {
+      raw = await this.grantRedis.getdel(grantKey(tenantId, id));
+    } catch (error) {
+      this.logger.warn(`grant store read failed: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('artifact grant store unavailable');
+    }
     if (!raw) {
       throw new GoneException({ reason: 'grant expired or already used' });
     }

@@ -126,6 +126,15 @@ export class S3ObjectStore extends ObjectStore {
       {
         expiresIn: expiresSeconds,
         signableHeaders: new Set(['content-length', 'content-type', 'x-amz-checksum-sha256']),
+        // PR #2008 review round 2, blocking finding 2: without this, the
+        // presigner HOISTS every x-amz-* header into the query string, so a
+        // client sending the checksum as the literal header issueGrant tells
+        // it to send would present a header absent from X-Amz-SignedHeaders —
+        // which real S3 rejects (403 AccessDenied; aws-sdk-js-v3#3906) even
+        // though LocalStack shrugs. Unhoisted, the header stays in the
+        // canonical request: the client MUST send it, byte-exact, and the
+        // store enforces the digest as the code above claims.
+        unhoistableHeaders: new Set(['x-amz-checksum-sha256']),
       },
     );
   }
