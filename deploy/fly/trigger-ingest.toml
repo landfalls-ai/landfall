@@ -12,6 +12,7 @@ primary_region = "iad"
   NODE_ENV = "production"
   PORT = "3012"
   APP_ENTRY = "trigger-ingest.main.js"
+  BACKGROUND_ROLES = "none"
 
 [http_service]
   internal_port = 3012

@@ -97,13 +97,18 @@ export class S3ObjectStore extends ObjectStore {
     key: string,
     contentType: string,
     checksumSha256Base64: string,
+    contentLength: number,
     expiresSeconds: number,
   ): Promise<string> {
     await this.ensureBucket();
-    // ChecksumSHA256 is signed INTO the URL: a client whose bytes do not hash
-    // to the declared digest gets a store-side rejection on real S3 (LocalStack
-    // is laxer — which is why finalize re-verifies the digest server-side,
-    // contracts/artifact-grants.md).
+    // ChecksumSHA256 AND ContentLength are signed INTO the request (PR #2008
+    // review, blocking finding 3): the checksum pins the bytes' identity and
+    // the signed content-length pins their SIZE at transfer time on a
+    // signature-enforcing store — the declared-size policy gate at grant
+    // issuance is otherwise just a client's claim. LocalStack enforces both
+    // loosely, which is why finalize independently re-verifies digest and
+    // size server-side before anything becomes visible
+    // (contracts/artifact-grants.md).
     // The cast bridges a pnpm-duplicated @smithy/types (client-s3 resolves
     // 4.16.x, the presigner 4.17.x) — structurally identical Client shapes
     // that TypeScript treats as foreign. Same contained-cast convention as
@@ -112,12 +117,16 @@ export class S3ObjectStore extends ObjectStore {
       Bucket: this.bucket,
       Key: key,
       ContentType: contentType,
+      ContentLength: contentLength,
       ChecksumSHA256: checksumSha256Base64,
     });
     return getSignedUrl(
       this.client as unknown as Parameters<typeof getSignedUrl>[0],
       command as unknown as Parameters<typeof getSignedUrl>[1],
-      { expiresIn: expiresSeconds },
+      {
+        expiresIn: expiresSeconds,
+        signableHeaders: new Set(['content-length', 'content-type', 'x-amz-checksum-sha256']),
+      },
     );
   }
 

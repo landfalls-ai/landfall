@@ -89,25 +89,28 @@ ${api_domains} {
 	# Cutover verification MUST include one signed delivery per provider
 	# against the live route — the /socket.io block below records what happens
 	# when a routed upstream is never exercised (FR-009).
-	#
-	# handle /triggers/pagerduty/* {
-	#	reverse_proxy trigger-ingest:3012
-	# }
-	# handle /triggers/opsgenie* {
-	#	reverse_proxy trigger-ingest:3012
-	# }
-	# handle /triggers/github* {
-	#	reverse_proxy trigger-ingest:3012
-	# }
-	# handle /triggers/alertmanager* {
-	#	reverse_proxy trigger-ingest:3012
-	# }
-	# handle /triggers/aws-sns* {
-	#	reverse_proxy trigger-ingest:3012
-	# }
-	# handle /triggers {
-	#	reverse_proxy trigger-ingest:3012
-	# }
+	# ACTIVE (PR #2008 review, blocking finding 5 — FR-009: no unrouted
+	# service may exist; the deployed template IS the cutover). Rollback:
+	# point these back at core-api:3001 (both processes keep the routes
+	# mounted) and redeploy_compose — config-only.
+	handle /triggers/pagerduty/* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/opsgenie* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/github* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/alertmanager* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers/aws-sns* {
+		reverse_proxy trigger-ingest:3012
+	}
+	handle /triggers {
+		reverse_proxy trigger-ingest:3012
+	}
 
 	# core-api (REST + magic-link + org/incident APIs)
 	handle /api/* {
@@ -140,7 +143,11 @@ ${api_domains} {
 		# reverse pair. Per the history above and FR-009, the cutover is NOT
 		# done until a live WebSocket round-trip (connect, subscribe, receive
 		# a published event) has been exercised against this route.
-		reverse_proxy core-api:3001
+		#
+		# ACTIVE since PR #2008 (paired with core-api's REALTIME_MODE=remote
+		# in the compose template). Rollback = swap back to core-api:3001 AND
+		# flip that env in the same redeploy — the reverse pair, config-only.
+		reverse_proxy realtime-gateway:3013
 	}
 
 	# sandbox-worker (dashboard widget codegen/execution)

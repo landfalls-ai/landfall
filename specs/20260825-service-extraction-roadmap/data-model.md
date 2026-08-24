@@ -30,23 +30,21 @@ Session/connection state remains in Socket.IO + Redis adapter exactly as today; 
 
 No new table. `BACKGROUND_ROLES` (validated config enum list) decides which process ticks; existing Redis lock (voice-retention) and single-flight (slo-evaluator) remain as defense in depth. Failure direction: a dead worker means late execution after restart, never permanent zero execution (compose restart policy + health checks).
 
-## Upload grant (US5) — new table `artifact_upload_grants`
+## Upload grant (US5) — Redis-held operational state (revised: F15, then PR #2008 review)
 
-| Column | Type | Constraints |
-|--------|------|-------------|
-| id | uuid pk | |
-| tenantId | uuid | RLS policy identical to `artifacts` table's |
-| incidentId | uuid | fk incident |
-| objectKey | text | unique; the CONTENT-ADDRESSED key `tenants/{t}/incidents/{i}/artifacts/{sha256}{ext}` derived from the declared digest (design-review F9), matching `libs/artifacts/src/types.ts:64` |
-| sha256 | text | client-declared digest; signed into the presigned PUT as `x-amz-checksum-sha256` so the store enforces it; carried into `artifact.shared` |
-| filename | text | as requested by client |
-| contentType | text | validated against existing artifact type policy at grant time AND finalize time |
-| maxBytes | int | copied from `MAX_ARTIFACT_BYTES` at grant time |
-| createdBy | text | user sub |
-| createdAt / expiresAt | timestamptz | TTL 5 minutes |
-| usedAt | timestamptz null | set at finalize; single-use enforced by `usedAt IS NULL` check in the same transaction |
+No table (the first draft's `artifact_upload_grants` Postgres design was retired by design-review F15 — this section now matches the implementation). A grant is a 5-minute Redis record at `artifact-grant:{tenantId}:{grantId}`:
 
-Lifecycle: `issued → finalized` or `issued → expired` (a sweep is NOT added for expiry; expired rows are inert because finalize refuses them, and the existing artifact retention posture governs cleanup; recorded assumption). Finalize verifies object HEAD (exists, size ≤ maxBytes, content type matches) before appending the standard `artifact.shared` timeline event through the existing ArtifactsService path.
+| Field | Notes |
+|-------|-------|
+| incidentId | grant is incident-pinned; presenting it elsewhere is a 404-shaped refusal |
+| uploadKey | `pending/{tenantId}/{incidentId}/{grantId}` — the ONLY key the presigned PUT can write; finalize writes the canonical content-addressed key itself and deletes this one (PR #2008 finding 3) |
+| filename / contentType | policy-validated at grant time AND re-applied at finalize via the shared share path |
+| sha256 | client-declared digest; signed into the PUT as `x-amz-checksum-sha256`; recomputed server-side at finalize |
+| sizeBytes | declared size; signed into the PUT as `content-length`, so the store bounds the transfer |
+| maxBytes | copied from MAX_ARTIFACT_BYTES at grant time |
+| createdBy | verified session subject |
+
+Lifecycle: TTL expiry is Redis-native; single-use is one atomic GETDEL (reuse and expiry both read as absent → 410). Abandoned uploads (granted, PUT, never finalized) exist only under `pending/`, which the bucket's Terraform lifecycle rule expires after one day — nothing orphans, and no finalized artifact is touched (canonical keys are outside the filter).
 
 ## Config additions (libs/config schema)
 

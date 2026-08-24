@@ -12,6 +12,7 @@ import {
   GoneException,
   HttpException,
   Injectable,
+  Logger,
   NotFoundException,
   type OnModuleDestroy,
   PayloadTooLargeException,
@@ -80,16 +81,28 @@ const grantKey = (tenantId: string, grantId: string): string =>
 /** What a stored grant carries (20260825-service-extraction-roadmap US5). */
 interface UploadGrantRecord {
   incidentId: string;
-  storageKey: string;
+  /** PENDING-prefix upload key (PR #2008 review, blocking finding 3): the
+   *  client PUTs here, never at a canonical content-addressed key — finalize
+   *  verifies the bytes, writes them to the canonical key via the shared
+   *  share path, and deletes this one. An abandoned grant's object sits only
+   *  under `pending/`, which the bucket's lifecycle rule expires after a day
+   *  (deploy/aws/modules/app_instance/artifacts.tf), so nothing orphans. */
+  uploadKey: string;
   filename: string;
   contentType: string;
   sha256: string;
+  sizeBytes: number;
   maxBytes: number;
   createdBy: string;
 }
 
+/** Where a grant's bytes land until finalize verifies them. */
+const pendingUploadKey = (tenantId: string, incidentId: string, grantId: string): string =>
+  `pending/${tenantId}/${incidentId}/${grantId}`;
+
 @Injectable()
 export class ArtifactsService implements OnModuleDestroy {
+  private readonly logger = new Logger(ArtifactsService.name);
   private redisClient?: Redis;
 
   constructor(
@@ -99,16 +112,32 @@ export class ArtifactsService implements OnModuleDestroy {
     private readonly config: AppConfigService,
   ) {}
 
-  /** Lazy, single shared connection for grant state (the voice-retention lock pattern). */
+  /**
+   * Lazy, single shared connection for grant state — the SignInStateStore
+   * pattern exactly (PR #2008 review, blocking finding 2): an ioredis client
+   * with NO 'error' listener turns a transient Redis blip into an unhandled
+   * 'error' event, which Node treats as an uncaught exception and crashes the
+   * whole process — for a dependency this feature alone introduced. The
+   * listener + bounded retries keep a blip a logged warning; per-call
+   * failures surface to the caller as ordinary rejections.
+   */
   private get grantRedis(): Redis {
     if (!this.redisClient) {
-      this.redisClient = new Redis(this.config.redisUrl);
+      this.redisClient = new Redis(this.config.redisUrl, {
+        maxRetriesPerRequest: 2,
+        lazyConnect: false,
+      });
+      this.redisClient.on('error', (error) => {
+        this.logger.warn(`artifact grant store: ${error.message}`);
+      });
     }
     return this.redisClient;
   }
 
-  onModuleDestroy(): void {
-    this.redisClient?.disconnect();
+  async onModuleDestroy(): Promise<void> {
+    // quit(), not disconnect(): drain in-flight commands on shutdown, the
+    // same courtesy SignInStateStore extends (finding 2's second half).
+    await this.redisClient?.quit().catch(() => this.redisClient?.disconnect());
   }
 
   /**
@@ -247,23 +276,24 @@ export class ArtifactsService implements OnModuleDestroy {
     await this.timeline(slug, incidentId);
     const tenantId = await this.resolveTenantId(slug);
 
-    const ext = extForContentType(contentType);
-    const storageKey = objectKey(tenantId, incidentId, sha256, ext);
+    const grantId = randomUUID();
+    const uploadKey = pendingUploadKey(tenantId, incidentId, grantId);
     const checksumBase64 = Buffer.from(sha256, 'hex').toString('base64');
     const uploadUrl = await this.objectStore.presignPut(
-      storageKey,
+      uploadKey,
       contentType,
       checksumBase64,
+      sizeBytes,
       GRANT_TTL_SECONDS,
     );
 
-    const grantId = randomUUID();
     const record: UploadGrantRecord = {
       incidentId,
-      storageKey,
+      uploadKey,
       filename: sanitizeFilename(input.filename),
       contentType,
       sha256,
+      sizeBytes,
       maxBytes: this.config.artifacts.maxBytes,
       createdBy: humanActorId,
     };
@@ -279,7 +309,11 @@ export class ArtifactsService implements OnModuleDestroy {
       grantId,
       uploadUrl,
       method: 'PUT',
-      headers: { 'content-type': contentType, 'x-amz-checksum-sha256': checksumBase64 },
+      headers: {
+        'content-type': contentType,
+        'content-length': String(sizeBytes),
+        'x-amz-checksum-sha256': checksumBase64,
+      },
       expiresAt: new Date(Date.now() + GRANT_TTL_SECONDS * 1000).toISOString(),
       maxBytes: this.config.artifacts.maxBytes,
     };
@@ -313,27 +347,33 @@ export class ArtifactsService implements OnModuleDestroy {
       throw new NotFoundException('grant not found');
     }
 
-    const stored = await this.objectStore.get(grant.storageKey);
+    const stored = await this.objectStore.get(grant.uploadKey);
     if (!stored) {
       throw new BadRequestException({ reason: 'nothing was uploaded for this grant' });
     }
     if (stored.bytes.length > grant.maxBytes || contentAddress(stored.bytes) !== grant.sha256) {
-      // The store-side checksum signature already blocks this on real S3;
-      // LocalStack is laxer, and the server's own verification is the
-      // authority either way. The mismatched object is removed so an
-      // unverifiable blob never lingers at a content-addressed key it does
-      // not match.
-      await this.objectStore.delete(grant.storageKey);
+      // The signed checksum + content-length already block this on a
+      // signature-enforcing store; LocalStack is laxer, and the server's own
+      // verification is the authority either way. The pending object is
+      // removed immediately (and would age out via the lifecycle rule
+      // regardless).
+      await this.objectStore.delete(grant.uploadKey);
       throw new UnprocessableEntityException({ reason: 'uploaded bytes do not match the grant' });
     }
 
-    return this.shareValidatedBytes(
+    // The SAME share path as the base64 route writes the canonical
+    // content-addressed key from the verified bytes; only then is the
+    // pending object dropped. A crash between the two leaves a pending
+    // object the lifecycle rule expires — never a dangling timeline event.
+    const shared = await this.shareValidatedBytes(
       slug,
       incidentId,
       humanActorId,
       { filename: grant.filename, contentType: grant.contentType },
       stored.bytes,
     );
+    await this.objectStore.delete(grant.uploadKey).catch(() => undefined);
+    return shared;
   }
 
   /** List shared artifacts (US1), optionally narrowed to one participant. */

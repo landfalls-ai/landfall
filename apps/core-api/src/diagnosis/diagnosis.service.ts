@@ -236,6 +236,36 @@ export class DiagnosisService {
     return { status: 'finished', incidentId };
   }
 
+  /**
+   * 20260825-service-extraction-roadmap US1 (PR #2008 review, blocking finding
+   * 1): recover an ABANDONED run — a most-recent `agent.run.started` with no
+   * later terminal event, older than `staleAfterMs`. This is the queue path's
+   * crash-window recovery: a worker that dies mid-run leaves the incident
+   * started-but-never-concluded, `isRunActive()` then refuses every later
+   * claim, and nothing else in the codebase can unwedge it. Runs under the
+   * SAME advisory lock as the claim, so recovery and a concurrent claim can
+   * never interleave; the staleness bound means a run still inside its own
+   * deadline is never recovered out from under a live worker — callers pass
+   * `DIAGNOSIS_RUN_TIMEOUT_MS` plus margin. Returns true when a `gaveup`
+   * terminal was appended.
+   */
+  async recoverAbandonedRun(slug: string, incidentId: string, staleAfterMs: number): Promise<boolean> {
+    return this.withRunStartLock(incidentId, async () => {
+      const timeline = await this.incidents.getTimeline(slug, incidentId);
+      if (!isRunActive(timeline)) return false;
+      const lastStarted = [...timeline].reverse().find((e) => e.type === 'agent.run.started');
+      const startedAt = lastStarted?.occurredAt ? Date.parse(String(lastStarted.occurredAt)) : NaN;
+      if (!Number.isFinite(startedAt) || Date.now() - startedAt < staleAfterMs) return false;
+      await this.append(slug, incidentId, 'agent.run.gaveup', {
+        error: 'abandoned: no terminal event within the run deadline (worker crash recovery)',
+      });
+      this.logger.warn(
+        `recovered abandoned run on incident ${incidentId} (started ${String(lastStarted?.occurredAt)})`,
+      );
+      return true;
+    });
+  }
+
   private async claimRunStart(slug: string, incidentId: string): Promise<void> {
     // 112-diagnosis-run-scope-fix — review-caught race (PR #1928, US3): a
     // controller-level "read the timeline, decide, THEN call startRun()"

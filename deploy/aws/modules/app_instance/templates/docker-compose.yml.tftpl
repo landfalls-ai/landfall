@@ -111,6 +111,16 @@ services:
       OTEL_TRACES_EXPORTER: "otlp"
       OTEL_METRICS_EXPORTER: "otlp,prometheus"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
+      # 20260825-service-extraction-roadmap CUTOVER (PR #2008 review, blocking
+      # finding 5 — FR-009/SC-007: "no unrouted service may exist", so the
+      # deployed template IS the extracted topology, not a someday flag-flip):
+      # background work belongs to the background-worker service, realtime to
+      # the realtime-gateway (paired with the Caddyfile's /socket.io upstream),
+      # diagnosis runs to the queue. Rollback of any one story is a config-only
+      # template revert + redeploy_compose — no image rebuild (SC-008).
+      BACKGROUND_ROLES: "none"
+      REALTIME_MODE: "remote"
+      DIAGNOSIS_EXECUTION: "queue"
     restart: unless-stopped
     depends_on:
       - nats
@@ -172,6 +182,10 @@ services:
     env_file: [.env]
     environment:
       APP_ENTRY: "trigger-ingest.main.js"
+      # PR #2008 review, blocking finding 4: unset means LEGACY (run reactors/
+      # relay in-process) — exactly the correlated-load coupling this service
+      # exists to escape. The background-worker is the only role-bearing process.
+      BACKGROUND_ROLES: "none"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3012"
     restart: unless-stopped
@@ -199,6 +213,10 @@ services:
     env_file: [.env]
     environment:
       APP_ENTRY: "realtime-gateway.main.js"
+      # PR #2008 review, blocking finding 4: unset means LEGACY (run reactors/
+      # relay in-process) — exactly the correlated-load coupling this service
+      # exists to escape. The background-worker is the only role-bearing process.
+      BACKGROUND_ROLES: "none"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3013"
       REALTIME_MODE: "remote"

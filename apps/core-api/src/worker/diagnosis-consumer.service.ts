@@ -22,6 +22,47 @@ const DURABLE_NAME = 'background-worker-diagnosis';
  */
 const ACK_WAIT_MS = 180_000;
 
+/**
+ * Extra margin past the run deadline before a started-but-not-terminal run is
+ * treated as ABANDONED and recoverable. Comfortably beyond any legitimate
+ * in-flight run (which self-terminates at its deadline via withDeadline), so
+ * recovery can never race a live worker's own conclusion.
+ */
+const RECOVERY_MARGIN_MS = 60_000;
+
+const TERMINAL_TYPES = new Set(['agent.run.concluded', 'agent.run.gaveup']);
+
+interface LifecycleRow {
+  seq?: number;
+  type?: string;
+  occurredAt?: string;
+}
+
+/**
+ * True when this job's request has been genuinely SATISFIED: a run STARTED at
+ * or after the request AND that run reached a terminal event. A bare
+ * `agent.run.started` with no later terminal is NOT satisfaction — it is
+ * either a run still in flight (the claim refuses duplicates) or the crash
+ * window this consumer's redelivery exists to recover (PR #2008 review,
+ * blocking finding 1: the first draft treated a start alone as satisfied,
+ * silently dropping exactly the redeliveries ACK_WAIT_MS promises to recover
+ * and wedging the incident forever). Exported for the unit spec.
+ */
+export function jobSatisfied(timeline: readonly LifecycleRow[], requestedAt: string): boolean {
+  const started = [...timeline]
+    .reverse()
+    .find(
+      (e) =>
+        e.type === 'agent.run.started' &&
+        typeof e.occurredAt === 'string' &&
+        e.occurredAt >= requestedAt,
+    );
+  if (!started) return false;
+  return timeline.some(
+    (e) => TERMINAL_TYPES.has(e.type ?? '') && (e.seq ?? -1) > (started.seq ?? -1),
+  );
+}
+
 @Injectable()
 export class DiagnosisConsumerService implements OnModuleInit {
   private readonly logger = new Logger(DiagnosisConsumerService.name);
@@ -48,13 +89,18 @@ export class DiagnosisConsumerService implements OnModuleInit {
 
   /**
    * At-least-once handler. The ack discipline IS the crash-recovery story:
-   *  - run reached a terminal state (concluded/gaveup — executeRun's own catch
+   *  - request SATISFIED (a run started at/after it AND reached a terminal
+   *    event — jobSatisfied above) → ack, drop;
+   *  - otherwise execute; terminal state reached (executeRun's own catch
    *    guarantees it never rejects for a run failure) → ack;
-   *  - the run CLAIM says one is already active or done (ConflictException)
-   *    → ack and drop: this is the redelivery-idempotency path, the claim is
-   *    atomic server-side state, not a local guess;
-   *  - anything else (the claim itself failed — DB unreachable, tenant
-   *    unresolvable) → NO ack, so JetStream redelivers after ackWait.
+   *  - the claim refuses (ConflictException — a run is "active"): if that run
+   *    is ABANDONED (started, no terminal, past deadline + margin), append its
+   *    `gaveup` under the claim lock (DiagnosisService.recoverAbandonedRun)
+   *    and execute THIS job in its place — the crash-window recovery
+   *    ACK_WAIT_MS exists for; a FRESH in-flight run → ack, drop (its own
+   *    worker owns it and will terminate it);
+   *  - anything else (timeline read failure, claim infra failure, recovery
+   *    failure) → NO ack, so JetStream redelivers after ackWait.
    */
   private async onJob(event: DomainEvent, ack: () => void): Promise<void> {
     if (event.type !== DIAGNOSIS_RUN_REQUESTED) {
@@ -64,25 +110,13 @@ export class DiagnosisConsumerService implements OnModuleInit {
       return;
     }
     const job = event.payload as unknown as DiagnosisRunRequested;
+    const staleAfterMs = this.config.diagnosisRunTimeoutMs + RECOVERY_MARGIN_MS;
     try {
-      // Redelivery idempotency, the ALREADY-TERMINAL half (the claim inside
-      // executeRun only refuses a run that is still ACTIVE): a run that
-      // STARTED at or after this job was requested means this request has
-      // been satisfied — a crash-after-terminal-before-ack redelivery, or a
-      // duplicate enqueue — and must be dropped, not re-run. Compared on
-      // occurredAt >= requestedAt so a genuinely new later request (which
-      // carries a later requestedAt than every prior start) still executes.
       const timeline = await this.incidents.getTimeline(job.slug, job.incidentId);
-      const satisfied = timeline.some(
-        (e) =>
-          e.type === 'agent.run.started' &&
-          typeof e.occurredAt === 'string' &&
-          e.occurredAt >= job.requestedAt,
-      );
-      if (satisfied) {
+      if (jobSatisfied(timeline, job.requestedAt)) {
         ack();
         this.logger.debug?.(
-          `job for incident ${job.incidentId} already satisfied by a run started after ${job.requestedAt} — dropped`,
+          `job for incident ${job.incidentId} already satisfied by a concluded run started after ${job.requestedAt} — dropped`,
         );
         return;
       }
@@ -91,9 +125,33 @@ export class DiagnosisConsumerService implements OnModuleInit {
       this.logger.log(`run finished for incident ${job.incidentId} (org ${job.slug})`);
     } catch (e) {
       if (e instanceof ConflictException) {
+        try {
+          const recovered = await this.diagnosis.recoverAbandonedRun(job.slug, job.incidentId, staleAfterMs);
+          if (recovered) {
+            await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy).catch((again) => {
+              // A second Conflict means another claimant won the recovered
+              // slot — that run satisfies the incident. executeRun cannot
+              // reject for a run failure, so claimed-elsewhere is the only
+              // meaning here.
+              this.logger.debug?.(
+                `post-recovery claim for incident ${job.incidentId} taken elsewhere: ${(again as Error).message}`,
+              );
+            });
+            ack();
+            this.logger.warn(`recovered abandoned run and re-executed job for incident ${job.incidentId}`);
+            return;
+          }
+        } catch (recoveryError) {
+          this.logger.warn(
+            `abandoned-run recovery failed for incident ${job.incidentId}; leaving unacked for redelivery: ${
+              (recoveryError as Error).message
+            }`,
+          );
+          return; // no ack — redeliver
+        }
         ack();
         this.logger.debug?.(
-          `redelivered/duplicate job for incident ${job.incidentId} dropped (run already active or concluded)`,
+          `redelivered/duplicate job for incident ${job.incidentId} dropped (a fresh run is genuinely in flight)`,
         );
         return;
       }

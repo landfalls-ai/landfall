@@ -17,7 +17,7 @@
 // consumed), the same guards protect every route, and stripping controllers
 // would mean dynamic-module rewrites across the graph for zero user-visible
 // gain. US4 adds the sweep-owning modules here (tasks T019).
-import { Module } from '@nestjs/common';
+import { Module, type ExecutionContext } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppConfigModule, AppConfigService } from '@landfall/config';
 import { AuthModule } from '@landfall/auth';
@@ -54,6 +54,14 @@ import { WorkerRealtimeModule } from './worker-realtime.module';
       useFactory: (config: AppConfigService) => ({
         throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
         storage: new RedisThrottlerStorage(config),
+        // PR #2008 review (non-blocking): the same probe exemption every other
+        // app carries — a probe source must never share its budget with real
+        // traffic, on this listener as on any.
+        skipIf: (context: ExecutionContext) => {
+          if (context.getType() !== 'http') return false;
+          const req = context.switchToHttp().getRequest();
+          return req?.path === '/health/live' || req?.path === '/health/ready';
+        },
       }),
     }),
     WorkerRealtimeModule,

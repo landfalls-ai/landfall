@@ -7,7 +7,8 @@
 // F8): the gateway's handshake does org-pin/membership checks and its
 // subscribe/resync paths build snapshots and replay from the timeline, so
 // IncidentsModule (and therefore Postgres, the events lib, analytics) is a
-// real dependency, and readiness gates the full set via CoreApiHealthModule.
+// real dependency; readiness gates Postgres + Redis via GatewayHealthModule
+// (deliberately NOT NATS — see that module's header; PR #2008 review).
 import { Module, type ExecutionContext } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -17,7 +18,7 @@ import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
 import { AppThrottlerGuard } from '../app-throttler.guard';
-import { CoreApiHealthModule } from '../health/core-api-health.module';
+import { GatewayHealthModule } from './gateway-health.module';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
 import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
@@ -45,7 +46,7 @@ import { RealtimeGateway } from './realtime.gateway';
         },
       }),
     }),
-    CoreApiHealthModule,
+    GatewayHealthModule,
     // Global publisher-only module (shared with the worker + ingest
     // entrypoints): IncidentsService injects RealtimePublisher without a
     // module import, so it must be @Global in THIS app too. The gateway binds

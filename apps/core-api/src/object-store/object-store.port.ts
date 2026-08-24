@@ -28,7 +28,7 @@ export abstract class ObjectStore {
   abstract delete(key: string): Promise<void>;
   /**
    * 20260825-service-extraction-roadmap US5: a short-lived presigned PUT URL
-   * for `key`, pinned to `contentType` and to the client-declared sha256
+   * for `key`, pinned to `contentType`, the exact `contentLength`, and the client-declared sha256
    * (base64 digest, signed in as `x-amz-checksum-sha256` so a store that
    * enforces checksums rejects mismatched bytes at upload time). The server
    * still re-verifies the digest at finalize — the signature is enforcement,
@@ -38,6 +38,7 @@ export abstract class ObjectStore {
     key: string,
     contentType: string,
     checksumSha256Base64: string,
+    contentLength: number,
     expiresSeconds: number,
   ): Promise<string>;
 }

@@ -12,6 +12,7 @@ primary_region = "iad"
   NODE_ENV = "production"
   PORT = "3013"
   APP_ENTRY = "realtime-gateway.main.js"
+  BACKGROUND_ROLES = "none"
   REALTIME_MODE = "remote"
 
 [http_service]

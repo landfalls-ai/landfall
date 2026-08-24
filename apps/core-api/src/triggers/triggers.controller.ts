@@ -114,7 +114,7 @@ export class TriggersController {
    * incident in this tenant.
    *
    * The raw value returned here is what an operator threads into
-   * `deploy/aws/modules/app_instance/variables.tf`'s `alertmanager_webhook_secret` (via a tfvar,
+   * `deploy/aws/modules/observability/variables.tf`'s `alertmanager_webhook_secret` (via a tfvar,
    * never committed) so the rendered `alertmanager.yml`'s `http_config` header matches this
    * organization's stored hash — see that variable's own comment for the two-step bootstrap this
    * implies (issue first, then thread the value into Terraform).

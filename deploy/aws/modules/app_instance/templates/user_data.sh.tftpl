@@ -155,12 +155,13 @@ docker compose up -d
 # boot. Not previously automated; a fresh Postgres (e.g. dev's containerized DB after an instance
 # replacement) otherwise starts serving with no "store" table at all, and every authorization
 # check default-denies. Waits for core-api's own entrypoint to log that ITS migration finished
-# (deploy/docker/core-api-entrypoint.sh's "Starting core-api..." line) before touching the shared
+# (deploy/docker/core-api-entrypoint.sh's "Starting main.js..." line — PR #2008 finding 6: the
+# entrypoint logs "Starting $${APP_ENTRY}..." now, and main.js IS core-api) before touching the shared
 # schema — `docker compose up -d` returns once containers are STARTED, not once core-api's
 # internal `prisma migrate deploy` has actually run, so this is a real ordering dependency, not
 # just a nicety.
 for i in $(seq 1 60); do
-  if docker compose logs core-api 2>&1 | grep -q "Starting core-api"; then
+  if docker compose logs core-api 2>&1 | grep -q "Starting main.js"; then
     break
   fi
   sleep 5
