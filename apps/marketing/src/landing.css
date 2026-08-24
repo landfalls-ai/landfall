@@ -39,6 +39,67 @@
   color: var(--signal);
 }
 
+/* Hamburger + slide-down menu, mobile only — same pattern as the docs site's
+ * topbar. The panel anchors to .lf-nav (sticky, so a positioned ancestor). */
+.lf-nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 38px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.lf-mobile-nav {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: var(--horizon);
+  border-bottom: 2px solid var(--ink);
+  box-shadow: 0 6px 0 rgba(4, 18, 46, 0.18);
+  padding: 16px 24px 26px;
+  max-height: calc(100vh - 68px);
+  overflow-y: auto;
+  z-index: 20;
+}
+.lf-mobile-nav h4 {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--current);
+  margin: 16px 0 4px;
+}
+.lf-mobile-nav h4:first-child {
+  margin-top: 0;
+}
+.lf-mobile-nav nav {
+  display: flex;
+  flex-direction: column;
+}
+.lf-mobile-nav nav a {
+  padding: 9px 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  border-bottom: 1px solid rgba(4, 18, 46, 0.12);
+}
+.lf-mobile-nav nav a:last-child {
+  border-bottom: none;
+}
+.lf-mobile-nav nav a:hover {
+  color: var(--signal);
+}
+
 /* ---- Hero ---- */
 .lf-hero {
   position: relative;
@@ -516,10 +577,16 @@
     width: 148px;
   }
   /* Between 620px and 900px the nav links crowd the wordmark hard enough that
-   * "How it works" was overlapping it. The two CTAs are what the nav is for;
-   * the section links are reachable by scrolling. */
+   * "How it works" was overlapping it. The two CTAs are what the nav row is
+   * for; everything else moves into the hamburger menu below. */
   .lf-nav-links a:not(.lf-btn) {
     display: none;
+  }
+  .lf-nav-toggle {
+    display: inline-flex;
+  }
+  .lf-mobile-nav {
+    display: block;
   }
   .lf-grid-4 {
     grid-template-columns: repeat(2, 1fr);

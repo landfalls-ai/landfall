@@ -147,7 +147,7 @@
 #   7. `build` DROPPED FROM `verify` ENTIRELY as of 2026-08-07 (repo owner
 #      instruction, prompted by run 31170152439 — a 5m26s push run whose
 #      single verify step spent ~60-90s of that running `nx build` for
-#      web/marketing/landing/sandbox-worker/core-api). `verify` now runs only
+#      web/marketing/sandbox-worker/core-api). `verify` now runs only
 #      lint/typecheck/test. Justification: the one live deploy path,
 #      deploy-aws-dev.yml, already builds independently at actual deploy time
 #      — `docker build` per service, plus its own `pnpm nx build web` for the
@@ -280,7 +280,7 @@ jobs:
           fi
 
           # Playwright downloads a browser; only worth it when an SPA changed.
-          if match '^(apps/web|apps/marketing|apps/landing|package\.json|pnpm-lock\.yaml)'; then
+          if match '^(apps/web|apps/marketing|package\.json|pnpm-lock\.yaml)'; then
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
             echo "frontend=false" >> "$GITHUB_OUTPUT"
@@ -327,7 +327,7 @@ jobs:
       # PRs may have landed in between) or a manual full run.
       #
       # `build` deliberately NOT included (2026-08-07, repo owner instruction):
-      # it was costing ~60-90s of this step (web/marketing/landing/sandbox-
+      # it was costing ~60-90s of this step (web/marketing/sandbox-
       # worker/core-api `nx build`, serially interleaved with the other
       # targets) to validate a build nothing ships. The only live deploy path,
       # deploy-aws-dev.yml (Path C), already does its OWN independent build on

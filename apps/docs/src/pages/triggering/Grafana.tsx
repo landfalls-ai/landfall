@@ -10,7 +10,7 @@ export function GrafanaTriggeringDoc(): React.ReactElement {
         <h1>Opening a war room from a Grafana alert rule</h1>
         <p className="lead">
           This page is about opening incidents automatically the moment a Grafana Unified Alerting
-          rule fires. It is not about reading telemetry. If you want the investigator agent to query
+          rule fires. It is not about reading telemetry. If you want the diagnosis agent to query
           through Grafana once an incident already exists, see{' '}
           <a href="/integrations/grafana">Grafana</a> instead. The two are independent, and most
           teams eventually set up both.

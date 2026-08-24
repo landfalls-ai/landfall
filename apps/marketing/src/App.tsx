@@ -168,6 +168,11 @@ const FEATURES = [
 export function App(): React.ReactElement {
   const viewedSections = useRef<Set<string>>(new Set());
 
+  // Mobile slide-down menu, same pattern as the docs site's Layout. Closed on
+  // both the prerender and the first client render, so hydration stays exact.
+  // Same-page anchor links don't reload, so those close the menu explicitly.
+  const [menuOpen, setMenuOpen] = useState(false);
+
   // CTA hrefs start undecorated and gain `?lf_v=` only after mount. This page
   // is prerendered (scripts/prerender.mjs) and hydrated, and hydration
   // requires the first client render to match the server markup byte for
@@ -254,8 +259,57 @@ export function App(): React.ReactElement {
             >
               Create your organization
             </LinkButton>
+            <button
+              type="button"
+              className="lf-nav-toggle"
+              aria-expanded={menuOpen}
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {menuOpen ? '✕' : '☰'}
+            </button>
           </nav>
         </div>
+        {menuOpen && (
+          <div className="lf-mobile-nav">
+            <h4>On this page</h4>
+            <nav>
+              <a href="#voyage" onClick={() => setMenuOpen(false)}>
+                How it works
+              </a>
+              <a href="#features" onClick={() => setMenuOpen(false)}>
+                Features
+              </a>
+              <a href="#byoa" onClick={() => setMenuOpen(false)}>
+                Bring your own agent
+              </a>
+            </nav>
+            <h4>The app</h4>
+            <nav>
+              <a href={ctaHref(CREATE_ORG_URL)} onClick={() => onCtaClick('nav_signup')}>
+                Create your organization →
+              </a>
+              <a href={ctaHref(APP_URL)} onClick={() => onCtaClick('nav_signin')}>
+                Sign in
+              </a>
+            </nav>
+            <h4>Elsewhere</h4>
+            <nav>
+              <a href={DOCS_URL}>Docs</a>
+              <a href={CLI_REPO_URL} target="_blank" rel="noreferrer">
+                GitHub ↗
+              </a>
+              <a href={X_URL} target="_blank" rel="noreferrer">
+                X ↗
+              </a>
+              <a href={DISCORD_URL} target="_blank" rel="noreferrer">
+                Discord ↗
+              </a>
+              <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
+              <a href={PRIVACY_URL}>Privacy</a>
+            </nav>
+          </div>
+        )}
       </header>
 
       <main>
