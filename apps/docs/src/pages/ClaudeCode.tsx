@@ -83,11 +83,12 @@ export function ClaudeCode(): React.ReactElement {
         </p>
         <p>
           <strong>Your agent → the room.</strong> When Claude Code calls{' '}
-          <span className="mono">post_finding</span> or <span className="mono">propose_action</span>,
-          it appears in the incident window <em>instantly</em>, attributed to you and your agent.
-          Every tool call also narrates presence, so the room sees your agent is active and what
-          it&apos;s working on; nobody has to ask &quot;is anyone looking at the origin
-          pool?&quot;
+          <span className="mono">share_with_room</span>, the call returns immediately and a
+          background bridge publishes it for you: it works out whether it&apos;s a finding, a
+          note, a widget or a claim, and posts it attributed to you and your agent. Your agent
+          doesn&apos;t wait, doesn&apos;t choose a verb, and doesn&apos;t follow up. The room
+          also sees what it&apos;s working on, so nobody has to ask &quot;is anyone looking at
+          the origin pool?&quot;
         </p>
         <p>
           <strong>The room → your agent.</strong> While the bridge runs, it holds an outbound
@@ -142,18 +143,12 @@ export function ClaudeCode(): React.ReactElement {
                 <td>Search what the room already knows before re-deriving it.</td>
               </tr>
               <tr>
-                <td><span className="mono">post_finding</span></td>
-                <td>Publish a finding to the shared timeline, in realtime, attributed to you.</td>
-              </tr>
-              <tr>
-                <td><span className="mono">note</span></td>
-                <td>A lighter-weight observation: context worth recording, not yet a finding.</td>
-              </tr>
-              <tr>
-                <td><span className="mono">post_widget</span></td>
+                <td><span className="mono">share_with_room</span></td>
                 <td>
-                  Add a data-only stat / chart / table / logView to your sub-investigation
-                  dashboard.
+                  Share what you found, in your own words. Returns immediately — the bridge
+                  classifies and publishes it in the background, and retries on its own if the
+                  room is briefly unreachable. Anything that looks like a credential is stripped
+                  before it leaves your machine.
                 </td>
               </tr>
               <tr>
@@ -164,8 +159,11 @@ export function ClaudeCode(): React.ReactElement {
                 </td>
               </tr>
               <tr>
-                <td><span className="mono">record_activity</span></td>
-                <td>Narrate what you&apos;re working on, so presence stays honest.</td>
+                <td><span className="mono">upload_artifact</span></td>
+                <td>
+                  Share a file you produced (report, chart, PDF, CSV). Shown safely to the room,
+                  never executed.
+                </td>
               </tr>
             </tbody>
           </table>
@@ -173,9 +171,9 @@ export function ClaudeCode(): React.ReactElement {
 
         <h2 id="dashboard">Your sub-investigation dashboard</h2>
         <p>
-          Instead of pasting a chart into chat, your agent calls{' '}
-          <span className="mono">post_widget</span> with the values it computed, and the widget
-          renders on <em>your</em> dashboard in the room, and anyone can click your presence tile
+          Instead of pasting a chart into chat, your agent hands the values it computed to{' '}
+          <span className="mono">share_with_room</span> — ask it for a chart and the bridge files
+          it as a widget — and the widget renders on <em>your</em> dashboard in the room, and anyone can click your presence tile
           to open your sub-investigation (your widgets plus your trail of findings). Data-only by
           design: your agent passes numbers and rows, and no code from your machine ever runs in
           anyone else&apos;s browser. With the plugin installed, the specialist subagent keeps
