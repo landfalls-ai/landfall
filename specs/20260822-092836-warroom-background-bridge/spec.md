@@ -48,13 +48,21 @@ participant, confirm the responder's agent's current turn is unaffected.
 
 **Acceptance Scenarios**:
 
-1. **Given** an agent mid-turn with a joined room, **When** new room events arrive, **Then** the
-   turn is unaffected — no digest appended, no vote request prepended, no divergence nudge
-   prepended to any tool result.
+*(Scenarios updated under D8 — the bar is "no NOISE reaches the turn", not "no channel delivers".)*
+
+1. **Given** an agent mid-turn with a joined room, **When** `substantive` or `routine` room events
+   arrive, **Then** the turn is unaffected: the worker absorbs them and nothing reaches the agent.
 2. **Given** the agent hands off a finding, **When** it does so, **Then** the call returns without
    any network round-trip and its next turn continues immediately.
 3. **Given** a busy room, **When** the responder's agent runs ten consecutive tool calls, **Then**
-   none of the ten results carries room content the agent did not explicitly ask for.
+   none of the ten results carries `substantive` or `routine` content.
+4. **Given** something genuinely `addressed` to the responder arrives (a vote awaited on their
+   claim, a flag on their own context, an @-mention), **When** their agent's next tool call
+   returns, **Then** it **is** delivered. Suppressing this would be a defect, not a feature: it
+   is the content the responder most needs and the reason the channel exists.
+5. **Given** the responder's agent is idle, **When** room activity accumulates, **Then** the
+   worker keeps the queue drained, so the prompt-submit and `Stop` tiers do not silently become
+   the delivery path (FR-002c).
 
 ---
 
@@ -149,6 +157,42 @@ does not re-litigate them. Each records the reasoning, because several are non-o
   `internal/realtime` was imported by nothing); it was wired and shipped as **v0.6.2**
   (`landfalls-ai/landfall-cli#5`). Push is best-effort by design, so the worker MUST still
   function pull-only (FR-005).
+- **D8 — REDUCE the inbound traffic; do NOT block the delivery channels.** (Operator decision,
+  2026-08-24, after the independent §4.5 review rejected the previous approach.)
+
+  **Why the previous approach was wrong.** The original design suppressed all in-band delivery
+  tiers. The review found this backfires: every tier drains **one** queue (`session.pending`),
+  and `internal/hooks/userpromptsubmit.go:25-30` states the current equilibrium in its own words
+  — the wrapper's in-band drain after every tool call is *why* the prompt and Stop tiers stay
+  quiet. Suppressing the wrapper stops the drain, the queue fills, and the prompt tier fires on
+  essentially every prompt while Stop blocks on essentially every conclusion. **US1 and SC-006
+  would pass while the responder is interrupted more than before.** A green test suite and a
+  worse product.
+
+  **The reframe.** The complaint was never "I am interrupted"; it was "I am interrupted by
+  *noise*". So the fix is to make almost nothing worth delivering, rather than to close the
+  doors that deliver it. Channels keep draining, the equilibrium holds, and the Stop hook's
+  safety property survives untouched.
+
+  **The mechanism already exists and is in production.** `libs/context-frame/src/delta.ts:76-83`
+  classifies every event **per viewer** into three tiers, and `buildDelta` (`:104-115`) already
+  drops `routine` entirely, keeping only a count:
+  - `addressed` — votes awaited on your claims, flags on your own context, incident-level
+    events, chat that @-mentions you
+  - `substantive` — real findings from others
+  - `routine` — everything else, including your own events (`:77`, unconditional)
+
+  This is served per-viewer via `GET .../edge/context/delta` (`agentInstanceId` is a parameter —
+  `apps/core-api/src/edge/edge.controller.ts:96`) and is *already* what `FlushPending` renders
+  (`internal/session/session.go:310-315`: "the server is the one place that knows what is
+  addressed to this viewer versus routine plumbing").
+
+  **What the bridge actually does, then:** absorb the `substantive` tier (publish, vet, answer
+  divergence on the responder's behalf) so only `addressed` content reaches the main agent
+  in-band. The worker becomes a *consumer* that keeps the queue drained, not a wall that stops
+  it draining.
+
+  **Supersedes** the parts of D4 and FR-002 that spoke of suppressing tiers wholesale.
 
 ---
 
@@ -160,10 +204,21 @@ does not re-litigate them. Each records the reasoning, because several are non-o
   `share_with_room`, which returns without any network round-trip.
   Explicitly retained alongside it: `join_war_room` (session control — the server's own connect
   instructions name it), `propose_action` (D2), `upload_artifact` (D3), and the pull-read tools (D4).
-- **FR-002**: A hand-off's result MUST NOT carry room content back into the main agent's context.
-  This exclusion covers **all three** piggyback tiers: appended context digests, prepended vote
-  requests, **and prepended divergence nudges** (`internal/tools/wrapper.go:91-94, :141-152` — a
-  tier the pre-Go research never saw).
+- **FR-002** *(rewritten under D8; the original "suppress all tiers" wording was rejected by the
+  §4.5 review as counterproductive)*: In-band delivery MUST continue to drain the pending queue —
+  the equilibrium that keeps the prompt and Stop tiers quiet depends on it
+  (`internal/hooks/userpromptsubmit.go:25-30`). What changes is the **content**, not the channel:
+  - **FR-002a**: Only `addressed`-class content may reach the main agent in band. `substantive`
+    content is the worker's to absorb; `routine` is already dropped server-side
+    (`libs/context-frame/src/delta.ts:104-111`).
+  - **FR-002b**: `share_with_room`'s own result MUST carry nothing back — a hand-off is
+    fire-and-forget and must not become a delivery vehicle (this part of the original FR-002
+    survives).
+  - **FR-002c**: The worker MUST keep the queue drained even when the main agent is idle, so the
+    prompt and Stop tiers do not become the de-facto delivery path.
+
+  **Explicitly NOT a requirement any more:** suppressing the wrapper's flush wholesale. That was
+  the rejected design.
 - **FR-003**: A background worker MUST classify each hand-off (finding / note / widget / claim) and
   publish it without further main-agent input in the typical case. The classifier MUST NOT emit
   `action` (D2). Ambiguous input defaults to `note`.
@@ -209,8 +264,14 @@ does not re-litigate them. Each records the reasoning, because several are non-o
   or weaken this criterion honestly. **The "no duplicates" half is currently unachievable.**
 - **SC-005**: A responder's direct action and their bridge's action count as exactly one participant
   in any quorum computation (D1) — verifiable by test, not by inspection.
-- **SC-006**: With the room busy, no main-agent tool result contains room content the agent did not
-  explicitly request (FR-002, all three tiers).
+- **SC-006** *(rewritten under D8)*: With the room busy with `substantive` but not `addressed`
+  activity, main-agent tool results carry **nothing**. When something genuinely `addressed`
+  arrives (a vote awaited on the responder's claim, a flag on their context, an @-mention), it
+  **does** reach them in band — that is correct behaviour, not a failure.
+  **The measurement must be end-to-end, not per-channel.** Count total interruptions across
+  *all* delivery paths (tool results, prompt-tier `additionalContext`, Stop blocks) before and
+  after. The rejected design would have scored perfectly on a per-channel count while making the
+  end-to-end number worse; that is precisely the trap this criterion now exists to avoid.
 - **SC-007**: Responders report the investigating agent feels undistracted, in post-incident feedback.
 
 ---
