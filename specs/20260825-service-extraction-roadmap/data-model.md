@@ -6,7 +6,7 @@ Most spec entities map onto existing mechanisms rather than new tables; only US5
 
 ## Investigation run job (US1) — JetStream message, no table
 
-Subject `landfall.diagnosis.run.requested`, durable consumer `background-worker-diagnosis`.
+A `DomainEvent` with `streamKey: 'diagnosis-run:{incidentId}'` → subject `landfall.events.{tenantId}.diagnosis-run.{incidentId}` (inside the stream's existing `landfall.events.>` capture); durable pull consumer `background-worker-diagnosis` on filter `landfall.events.*.diagnosis-run.>` via the new `subscribeDurable` API (corrected per design-review.md F1/F2).
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -37,7 +37,8 @@ No new table. `BACKGROUND_ROLES` (validated config enum list) decides which proc
 | id | uuid pk | |
 | tenantId | uuid | RLS policy identical to `artifacts` table's |
 | incidentId | uuid | fk incident |
-| objectKey | text | unique; tenant/incident-prefixed, server-generated |
+| objectKey | text | unique; the CONTENT-ADDRESSED key `tenants/{t}/incidents/{i}/artifacts/{sha256}{ext}` derived from the declared digest (design-review F9), matching `libs/artifacts/src/types.ts:64` |
+| sha256 | text | client-declared digest; signed into the presigned PUT as `x-amz-checksum-sha256` so the store enforces it; carried into `artifact.shared` |
 | filename | text | as requested by client |
 | contentType | text | validated against existing artifact type policy at grant time AND finalize time |
 | maxBytes | int | copied from `MAX_ARTIFACT_BYTES` at grant time |

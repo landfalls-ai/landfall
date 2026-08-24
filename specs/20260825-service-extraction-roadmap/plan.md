@@ -10,7 +10,7 @@ Split core-api's correlated-load hot spots into three new deployables plus one n
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x / Node 20, NestJS 10 (house standard)
-**Primary Dependencies**: existing `@landfall/*` libs (config, events, auth, persistence, observability), `nats` (JetStream via existing `NatsEventBus`), `socket.io` + `@socket.io/redis-adapter` (existing) + `@socket.io/redis-emitter` (new, same family), AWS SDK v3 presigner (`@aws-sdk/s3-request-presigner`, new, same family as installed S3 client)
+**Primary Dependencies**: existing `@landfall/*` libs (config, events, auth, persistence, observability), `nats` (JetStream via `NatsEventBus`, gaining a new `subscribeDurable` pull-consumer API), `socket.io` + `@socket.io/redis-adapter` + `@socket.io/redis-emitter` (all already installed; emitter proven in `cxi-grpc-server.main.ts`), AWS SDK v3 presigner (`@aws-sdk/s3-request-presigner`, the one genuinely new package, same family as the installed S3 client)
 **Storage**: existing Postgres (RLS) via Prisma; one new table `artifact_upload_grants`; JetStream streams for the diagnosis job subject; Redis unchanged
 **Testing**: Jest unit + Testcontainers integration (existing suites must stay green; new integration specs per story)
 **Target Platform**: AWS dev compose stack + local dev (gating, per Clarifications); Fly/K8s best-effort
@@ -59,14 +59,16 @@ specs/20260825-service-extraction-roadmap/
 ```text
 apps/
 ├── background-worker/           # NEW — roles: diagnosis, relay, sweeps (BACKGROUND_ROLES)
-│   └── src/{main.ts, worker.module.ts, health/, diagnosis-consumer/}
+│   └── src/{main.ts (binds realtime Redis emitter, F5), worker.module.ts, health/, diagnosis-consumer/}
 ├── trigger-ingest/              # NEW — public webhook surface, same pipeline
-│   └── src/{main.ts, ingest.module.ts, health/}
-├── realtime-gateway/            # NEW — Socket.IO namespace + Redis adapter
-│   └── src/{main.ts, gateway.module.ts, health/}
+│   └── src/{main.ts (binds realtime Redis emitter, F5), ingest.module.ts, health/}
+├── realtime-gateway/            # NEW — Socket.IO namespace + Redis adapter; imports IncidentsModule
+│   └── src/{main.ts, gateway.module.ts, health/}   # readiness: Postgres + Redis (F8)
 ├── core-api/
 │   └── src/
 │       ├── diagnosis/diagnosis-launcher.ts       # NEW seam (inline|queue)
+│       ├── diagnosis/diagnosis.service.ts        # + awaitable executeRun for the worker (F6)
+│       ├── diagnosis/diagnosis.controller.ts     # call-site → launcher (F3: the human start path)
 │       ├── triggers/triggers.service.ts          # call-site → launcher
 │       ├── demo/demo-connection.service.ts       # call-site → launcher
 │       ├── realtime/realtime.publisher.ts        # + emitter backend (REALTIME_MODE)
@@ -76,7 +78,7 @@ apps/
 libs/
 ├── config/src/config.schema.ts                   # + BACKGROUND_ROLES, REALTIME_MODE,
 │                                                 #   DIAGNOSIS_EXECUTION, ARTIFACT_DIRECT_UPLOAD_ENABLED
-├── events/src/{outbox-relay.worker.ts,index.ts}  # role gate + subject export
+├── events/src/{outbox-relay.worker.ts,nats-event-bus.ts,index.ts}  # role gate; NEW subscribeDurable (durable pull consumer, F1)
 └── persistence/prisma/schema.prisma              # + artifact_upload_grants
 deploy/
 ├── docker/{background-worker,trigger-ingest,realtime-gateway}.Dockerfile   # NEW
@@ -99,3 +101,4 @@ Story order is priority order and each lands green before the next starts: US1 (
 |-----------|------------|-------------------------------------|
 | background-worker mounts feature-module controllers it never serves publicly | The nine sweeps live inside feature modules alongside controllers; importing the module is the only non-invasive way to get their DI graphs | Stripping controllers would require converting nine static modules to dynamic `register()` variants, a large blast radius for zero user-visible gain; worker has no public route and the same guards apply (research R2) |
 | Spec FR-004 amended from "durably enqueues" to "isolated ingest surface" | Guards need Postgres for secret verification either way; a queue adds an acknowledged-then-lost failure mode | Recorded in research R3 and the spec's own amendment note; outcomes (SC-003) unchanged |
+| When MCP/selfmon flags are on, background-worker also mounts their controllers (MCP OAuth surface, SNS endpoint) on its unrouted listener | `McpSweepService`/`SelfMonReconcileService` exist only inside those flags' `register()` branches (design-review F7); the worker shares core-api's rendered `.env`, so sweep existence tracks the environment exactly as today | Extracting the two sweeps out of their gated modules would split flag ownership across apps and desynchronize sweep existence from the surfaces they sweep |
