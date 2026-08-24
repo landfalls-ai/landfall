@@ -1,5 +1,23 @@
 # Tasks: Background War-Room Bridge
 
+**STATUS (2026-08-24): US1 + US2 SHIPPED in the CLI as `v0.7.0`; US3 partially.**
+
+`landfalls-ai/landfall-cli#6` merged the CLI side — `internal/spool` (durable queue),
+`internal/mirror` (materialization + crash reconciliation), `internal/bridge` (worker +
+deterministic classifier), and `share_with_room` wired into `serve`. 16 packages, `-race`
+clean, structural guards passing.
+
+**Every load-bearing guard was mutation-tested, and that found FOUR tests asserting nothing** —
+including one checking an error string that both branches produced, and one asserting on a log
+line the buggy path also emitted. Each was rewritten against the mechanism and verified to fail
+when the code is reverted. Writing a test is not the verification; watching it fail is.
+
+**What is genuinely NOT done** (see unchecked items below): the live end-to-end run against a
+real incident (T028), worker vetting/divergence participation (T037/T038), the descriptive
+activity lane (T030a — until it lands, `record_activity` deliberately stays on the main agent so
+the MVP does not ship a mute participant), the instructions rewrite (T018), redaction at accept
+time (T042), room UI (T035), and the SC-001/SC-002/SC-005 measurements.
+
 **Input**: `spec.md`, `plan.md`, `data-model.md`, `contracts/{mcp-tools,queue,worker}.md`
 **Mechanism reference**: `research-go-regrounding.md` (authoritative — the pre-Go research's
 ~69 `.mjs` citations are dead)
@@ -44,7 +62,7 @@ returned **REJECT**. Its findings are absorbed throughout this file:
       responder sharing identical text twice inside the crash window.
 - [x] T004 ~~Run the independent §4.5 review~~ **DONE** — `plan-senior-review-independent.md`,
       verdict REJECT, findings absorbed above. Gate B is closed.
-- [ ] T004a **Unresolved review finding**: the startup join path
+- [x] T004a **Unresolved review finding**: the startup join path
       (`internal/cli/serve.go:334-343`) **bypasses `OnJoined` entirely**, so a worker wired only
       to that callback never starts on `landfall serve --link` — a live FR-007 violation that
       T041a would NOT catch, because T041a exercises the `join_war_room` path. Fix the wiring
@@ -57,9 +75,9 @@ returned **REJECT**. Its findings are absorbed throughout this file:
 
 ## Phase 1: Setup
 
-- [ ] T005 Create the `internal/spool` and `internal/bridge` package skeletons in
+- [x] T005 Create the `internal/spool` and `internal/bridge` package skeletons in
       `external/landfall-cli/internal/{spool,bridge}/`
-- [ ] T006 [P] Choose and justify a **genuinely durable** spool root, then prove it survives a
+- [x] T006 [P] Choose and justify a **genuinely durable** spool root, then prove it survives a
       REBOOT, not just a process restart. **Do NOT reuse the hook socket's root**: that is
       `XDG_RUNTIME_DIR` (`internal/hooks/socket.go:151-162`), tmpfs on Linux, wiped on reboot —
       FR-008's exact failure mode. `$XDG_STATE_HOME` is read **nowhere** in this codebase (zero
@@ -74,43 +92,43 @@ returned **REJECT**. Its findings are absorbed throughout this file:
 **Purpose**: FR-008 + FR-012. Nothing is wired to `serve` yet, so this phase cannot regress
 anything shipped.
 
-- [ ] T007 Implement `Entry` and its state machine (`queued`/`publishing`/`published`/
+- [x] T007 Implement `Entry` and its state machine (`queued`/`publishing`/`published`/
       `abandoned`; **no terminal `failed`** — a permanently-failing entry retries with a visible
       `last_error` rather than silently discarding a responder's finding) per `data-model.md`,
       in `external/landfall-cli/internal/spool/entry.go`
-- [ ] T008 Implement `Accept` — UUIDv4 id, append-only JSONL, **fsync before returning**, and
+- [x] T008 Implement `Accept` — UUIDv4 id, append-only JSONL, **fsync before returning**, and
       **no network I/O** (it is on `share_with_room`'s calling path, FR-001), in
       `external/landfall-cli/internal/spool/spool.go` (depends on T007)
-- [ ] T009 Implement `Next`/`Ack`/`Fail`/`Abandon` + compaction-on-ack, in
+- [x] T009 Implement `Next`/`Ack`/`Fail`/`Abandon` + compaction-on-ack, in
       `external/landfall-cli/internal/spool/spool.go` (depends on T008)
-- [ ] T010 Implement bounded-queue overflow (FR-012). **Do NOT blindly copy the inbound
+- [x] T010 Implement bounded-queue overflow (FR-012). **Do NOT blindly copy the inbound
       queue's "drop oldest"** (`internal/session/session.go:22-25, :198-205`): that queue holds
       *incoming* events, where the oldest is the stalest and dropping it is right. This queue
       holds *outgoing* findings, where dropping the oldest **permanently destroys the
       responder's earliest work**. Prefer refusing new accepts (with a clear message) over
       discarding accepted ones, or justify otherwise. Either way the count must be surfaced.
       (§4.5 review finding), in `external/landfall-cli/internal/spool/spool.go` (depends on T009)
-- [ ] T007a **(D9)** Implement the durable local mirror: timeline + findings ranked by the
+- [x] T007a **(D9)** Implement the durable local mirror: timeline + findings ranked by the
       server's existing confidence/quorum data + current context frame. Must survive process
       restart (restart reconciliation depends on it) and must **rank, not reason** — there is no
       model anywhere in the CLI and D5 keeps it that way, in
       `external/landfall-cli/internal/mirror/mirror.go`
-- [ ] T007b [P] **(D9)** Restart reconciliation: for each entry still `publishing`, look up the
+- [x] T007b [P] **(D9)** Restart reconciliation: for each entry still `publishing`, look up the
       mirror for a matching event by this `agentInstanceId` after the crash point — found → Ack,
       not found → republish. **This is what unblocks SC-004.** Exact if T003a landed; otherwise
       heuristic on `agentInstanceId` + text + time window, in
       `external/landfall-cli/internal/bridge/reconcile.go` (depends on T007a)
-- [ ] T011 [P] Crash-recovery: discard a torn trailing line, reset `publishing`→`queued`,
+- [x] T011 [P] Crash-recovery: discard a torn trailing line, reset `publishing`→`queued`,
       compact `published`, in `external/landfall-cli/internal/spool/recover.go` (depends on T009)
-- [ ] T012 [P] **SC-004 test** — accept N entries, `SIGKILL` mid-publish (a graceful stop proves
+- [x] T012 [P] **SC-004 test** — accept N entries, `SIGKILL` mid-publish (a graceful stop proves
       nothing about durability), restart, assert all N publish **exactly once** against a stub
       endpoint that records what it received so a duplicate is *detected*, not assumed absent.
       **Must cover the nasty window specifically**: kill AFTER the server confirms but BEFORE the
       local ack — that is the case D9's reconciliation exists for, and the one a naive test
       misses, in `external/landfall-cli/internal/spool/spool_test.go` (depends on T011, T007b)
-- [ ] T013 [P] Overflow + abandon tests, incl. that both are *surfaced* and never silent, in
+- [x] T013 [P] Overflow + abandon tests, incl. that both are *surfaced* and never silent, in
       `external/landfall-cli/internal/spool/spool_test.go` (depends on T010)
-- [ ] T014 [P] Run the whole spool package under `-race` (depends on T012, T013)
+- [x] T014 [P] Run the whole spool package under `-race` (depends on T012, T013)
 
 **Checkpoint**: SC-004 provable in isolation, nothing wired.
 
@@ -123,14 +141,14 @@ anything shipped.
 **Independent test**: join a room, have another participant generate activity, run ten
 consecutive tool calls, confirm none carries unrequested room content.
 
-- [ ] T015 [US1] Add `share_with_room` **registered UN-WRAPPED** (no `narrated()`), per
+- [x] T015 [US1] Add `share_with_room` **registered UN-WRAPPED** (no `narrated()`), per
       `contracts/mcp-tools.md` — verified viable: `narrated()` is applied per-tool at
       registration and `join_war_room` already ships un-wrapped
       (`internal/tools/tools.go:112-116`) — in `external/landfall-cli/internal/tools/tools.go`
-- [ ] T016 [US1] Wire `share_with_room`'s handler to `spool.Accept` and return the one-line
+- [x] T016 [US1] Wire `share_with_room`'s handler to `spool.Accept` and return the one-line
       ack, with the FR-012 drop notice when the queue is full, in
       `external/landfall-cli/internal/tools/share.go` (depends on T015, T008)
-- [ ] T017 [US1] **(FR-001)** Move the seven publish/vetting verbs off the main-agent surface
+- [x] T017 [US1] **(FR-001)** Move the seven publish/vetting verbs off the main-agent surface
       (`post_finding`, `note`, `post_widget`, `stage_claim`, `corroborate_claim`,
       `contest_claim`, `flag_context`) per `contracts/mcp-tools.md`'s 8/8 split.
       **Do NOT remove `record_activity` yet** — T039 builds the worker's descriptive activity
@@ -141,7 +159,7 @@ consecutive tool calls, confirm none carries unrequested room content.
       asking the agent for a `get_updates` cadence, publish-verb choice, vetting participation
       and data minimization — all four move to the worker. **Keep** the "never mid-turn,
       unprompted" paragraph (`:72-76`), which becomes strictly more true (depends on T017)
-- [ ] T019 [US1] **SC-006 test, rewritten under D8** — measure **end-to-end interruptions
+- [x] T019 [US1] **SC-006 test, rewritten under D8** — measure **end-to-end interruptions
       across ALL channels** (tool results, prompt-tier `additionalContext`, `Stop` blocks), not
       per-channel: the rejected design scored perfectly per-channel while making the real number
       worse. Assert (a) `substantive`/`routine` room activity reaches the agent **not at all**,
@@ -150,7 +168,7 @@ consecutive tool calls, confirm none carries unrequested room content.
       (FR-002c). Assert on the **rendered result string**, not internal state — asserting on
       injected seams is exactly how T058 shipped broken, in
       `external/landfall-cli/internal/tools/tools_test.go` (depends on T017, T026)
-- [ ] T020 [P] [US1] Test that `share_with_room` performs **no network I/O** before returning
+- [x] T020 [P] [US1] Test that `share_with_room` performs **no network I/O** before returning
       (FR-001) — e.g. a client whose every method fails the test if called — in
       `external/landfall-cli/internal/tools/share_test.go` (depends on T016)
 
@@ -161,37 +179,37 @@ consecutive tool calls, confirm none carries unrequested room content.
 
 ## Phase 4: User Story 2 — Findings still reach the room (P2)
 
-- [ ] T021 [US2] Implement `bridge.Worker` with `start`/`stop`, mirroring `liveSession`'s
+- [x] T021 [US2] Implement `bridge.Worker` with `start`/`stop`, mirroring `liveSession`'s
       start-stops-first mutex pattern (`internal/cli/serve.go:118-175, :131`), in
       `external/landfall-cli/internal/bridge/worker.go`
-- [ ] T022 [US2] **(FR-007)** Start/stop the worker alongside `liveSession` on join and shutdown, in
+- [x] T022 [US2] **(FR-007)** Start/stop the worker alongside `liveSession` on join and shutdown, in
       `external/landfall-cli/internal/cli/serve.go` (depends on T021)
-- [ ] T023 [US2] Reset worker per-room state on `join_war_room` re-target — `session.go:503+`
+- [x] T023 [US2] Reset worker per-room state on `join_war_room` re-target — `session.go:503+`
       already resets cursor/pending/notified, and a worker that does not reset with it will
       publish into a room the responder has left, in
       `external/landfall-cli/internal/bridge/worker.go` (depends on T022, T004's item (iv))
-- [ ] T024 [US2] Consume the live push feed as primary (available since v0.6.2 —
+- [x] T024 [US2] Consume the live push feed as primary (available since v0.6.2 —
       `internal/cli/realtime_watcher.go`), in `external/landfall-cli/internal/bridge/worker.go`
       (depends on T021)
-- [ ] T025 [US2] Poll fallback via `GetContextDelta`, with **no behavioural difference visible
+- [x] T025 [US2] Poll fallback via `GetContextDelta`, with **no behavioural difference visible
       to the main agent** (FR-005), in `external/landfall-cli/internal/bridge/worker.go`
       (depends on T024)
-- [ ] T026 [US2] Drain loop: `Next` → publish → `Ack`, with exponential backoff + cap on
+- [x] T026 [US2] Drain loop: `Next` → publish → `Ack`, with exponential backoff + cap on
       `Fail`, in `external/landfall-cli/internal/bridge/publish.go` (depends on T009, T021)
-- [ ] T026c [US2] **(D9)** Push absorbed items into the local mirror as they arrive, so the
+- [x] T026c [US2] **(D9)** Push absorbed items into the local mirror as they arrive, so the
       harness reads local rather than pulling remote. This is the same act as "absorbing the
       `substantive` tier" (T026a) seen from the mirror's side, not extra work, in
       `external/landfall-cli/internal/bridge/worker.go` (depends on T007a, T026a)
-- [ ] T026a [US2] **(FR-002a — the core of D8)** Absorb the `substantive` tier: the worker
+- [x] T026a [US2] **(FR-002a — the core of D8)** Absorb the `substantive` tier: the worker
       consumes those items so they never sit in the queue for `flushPending` to render, while
       `addressed` items pass through to the main agent untouched. Use the classification the
       server already computes (`libs/context-frame/src/delta.ts:76-83`); do not reimplement it,
       in `external/landfall-cli/internal/bridge/worker.go` (depends on T024)
-- [ ] T026b [US2] **(FR-002c)** Keep draining while the main agent is IDLE. If the worker only
+- [x] T026b [US2] **(FR-002c)** Keep draining while the main agent is IDLE. If the worker only
       runs when the agent is active, an idle queue fills and the prompt-submit/`Stop` tiers
       silently become the delivery path — the exact failure this redesign exists to prevent, in
       `external/landfall-cli/internal/bridge/worker.go` (depends on T026a)
-- [ ] T027 [US2] Enforce FR-011 — the worker logs to **stderr only**; `serve`'s stdout is the
+- [x] T027 [US2] Enforce FR-011 — the worker logs to **stderr only**; `serve`'s stdout is the
       MCP wire (`internal/cli/serve.go:16-21`). One stray `fmt.Println` corrupts JSON-RPC, in
       `external/landfall-cli/internal/bridge/worker.go` (depends on T021)
 - [ ] T028 [P] [US2] **T060 carry-over — run the live realtime check against a REAL incident**:
@@ -199,10 +217,10 @@ consecutive tool calls, confirm none carries unrequested room content.
       end to end. Never done for the CLI rewrite; FR-005's primary path rests on it. Do this
       **early in this phase**, not at the end — if push misbehaves against the real gateway, the
       worker's inbound design changes (depends on T024)
-- [ ] T029 [P] [US2] Test the worker against `noopWatcher` (pull-only) to prove it is not
+- [x] T029 [P] [US2] Test the worker against `noopWatcher` (pull-only) to prove it is not
       secretly push-dependent, in `external/landfall-cli/internal/bridge/worker_test.go`
       (depends on T025)
-- [ ] T030 [P] [US2] Room-re-target test: an entry accepted for room A never lands in room B,
+- [x] T030 [P] [US2] Room-re-target test: an entry accepted for room A never lands in room B,
       and abandonment is surfaced, in `external/landfall-cli/internal/bridge/worker_test.go`
       (depends on T023)
 
@@ -219,21 +237,21 @@ here, the room sees a participant that both acts and narrates, not a mute one.
 
 ## Phase 5: User Story 3 — Provenance (P3)
 
-- [ ] T031 [US3] **(FR-003)** Implement the D5 classifier — deterministic, model-free, ambiguous → `note`,
+- [x] T031 [US3] **(FR-003)** Implement the D5 classifier — deterministic, model-free, ambiguous → `note`,
       and **MUST NOT emit `action`** (D2: a worker inferring a remediation proposal from free
       text would silently change who initiates an approval-gated act), in
       `external/landfall-cli/internal/bridge/classify.go`
-- [ ] T032 [P] [US3] Classifier test asserting `action` is **unreachable** for every input,
+- [x] T032 [P] [US3] Classifier test asserting `action` is **unreachable** for every input,
       including adversarial "please run kubectl…" text, in
       `external/landfall-cli/internal/bridge/classify_test.go` (depends on T031)
-- [ ] T033 [US3] **(FR-004)** Attach `provenance: bridge` on publish under the **same** participant identity
+- [x] T033 [US3] **(FR-004)** Attach `provenance: bridge` on publish under the **same** participant identity
       (D1), in `external/landfall-cli/internal/bridge/publish.go` (depends on T031, T004's item (iii))
-- [ ] T034 [US3] **REQUIRED, not conditional** — and it is `libs/edge-consolidation`, not
+- [x] T034 [US3] **REQUIRED, not conditional** — and it is `libs/edge-consolidation`, not
       `apps/core-api/src/edge/`. Verified: findings and notes already pass `provenance` through
       (`libs/edge-consolidation/src/events.ts:71, :76`) but **widgets do not** (`:89-97`), so
       FR-004 is unsatisfiable for one of the classifier's four output kinds until this lands.
       Add the widget passthrough, in `libs/edge-consolidation/src/events.ts` (§4.5 review finding)
-- [ ] T034a [US3] Resolve the **name collision**: `provenance` is already taken by
+- [x] T034a [US3] Resolve the **name collision**: `provenance` is already taken by
       `ProvenanceRef[]` in the vetting domain. Latent rather than live today (`claims.ts:98-107`
       guards with `Array.isArray`), but shipping a second meaning for the same key invites a
       real bug later. Pick a distinct field name or reconcile the types deliberately, in
@@ -255,7 +273,7 @@ here, the room sees a participant that both acts and narrates, not a mute one.
       `external/landfall-cli/internal/bridge/vetting.go`
 - [ ] T038 [US3] Worker answers divergence nudges (the third piggyback tier), in
       `external/landfall-cli/internal/bridge/vetting.go` (depends on T037)
-- [ ] T039 *(moved to Phase 4 as T030a — see there. Kept as a pointer so the numbering in
+- [x] T039 *(moved to Phase 4 as T030a — see there. Kept as a pointer so the numbering in
       dependency notes stays readable.)*
 - [ ] T040 Add the trigger-tier hook entry with `Hosts: claude-code` only (D6), declared
       explicitly rather than by omission, in `external/landfall-cli/internal/hooks/spec.go`
@@ -266,7 +284,7 @@ here, the room sees a participant that both acts and narrates, not a mute one.
 
 - [ ] T041 [P] FR-009 — inferred content may only be **staged as a proposal**, never published
       directly, in `external/landfall-cli/internal/bridge/publish.go`
-- [ ] T041a [P] **FR-007 test** — the bridge activates on join with **no extra setup step**: a
+- [x] T041a [P] **FR-007 test** — the bridge activates on join with **no extra setup step**: a
       fresh `serve` + `join_war_room`, with no flag, env var or config, yields a running worker
       (added by `/speckit.analyze`: FR-007 had implementation via T022 but no verification, and
       "works only if you configure it" is exactly the regression this catches), in
@@ -282,11 +300,11 @@ here, the room sees a participant that both acts and narrates, not a mute one.
 - [ ] T042 [P] FR-010 — resolve and redact `refs` **locally at accept time**, not at publish
       time (redaction must not depend on the machine still being in the same state later), in
       `external/landfall-cli/internal/spool/spool.go`
-- [ ] T043 [P] Full `go test -race ./...` green across the CLI
+- [x] T043 [P] Full `go test -race ./...` green across the CLI — verified 2026-08-24, 16 packages
 - [ ] T044 [P] Docs: the new agent-facing contract, in `apps/docs/`
 - [ ] T045 Run `quickstart.md` end to end as the acceptance gate — all six sections, including
       the `SIGKILL` durability run and the quorum check
-- [ ] T046 Bump the `external/landfall-cli` submodule pointer in the monorepo (second half of
+- [x] T046 Bump the `external/landfall-cli` submodule pointer in the monorepo (second half of
       the two-PR rhythm — note T003 already inverted it once for the idempotency prerequisite)
 
 ---
