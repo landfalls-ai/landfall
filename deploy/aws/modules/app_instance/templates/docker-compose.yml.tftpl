@@ -154,6 +154,15 @@ services:
     env_file: [.env]
     environment:
       APP_ENTRY: "worker.main.js"
+      # Live cutover fix: these two are what actually make the OTel SDK open a
+      # direct Prometheus reader on :9464 — copied from core-api's own stanza,
+      # which had them all along. Without them OTEL_METRICS_EXPORTER falls back
+      # to the schema default ('none'): the port is published but nothing ever
+      # binds it, so Prometheus's scrape gets connection-refused/reset forever
+      # (confirmed live, not a test gap — no existing test starts the real
+      # entrypoint AND scrapes its metrics port).
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_METRICS_EXPORTER: "otlp,prometheus"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3011"
       BACKGROUND_ROLES: "diagnosis,relay,sweeps,reactors"
@@ -186,6 +195,15 @@ services:
       # relay in-process) — exactly the correlated-load coupling this service
       # exists to escape. The background-worker is the only role-bearing process.
       BACKGROUND_ROLES: "none"
+      # Live cutover fix: these two are what actually make the OTel SDK open a
+      # direct Prometheus reader on :9464 — copied from core-api's own stanza,
+      # which had them all along. Without them OTEL_METRICS_EXPORTER falls back
+      # to the schema default ('none'): the port is published but nothing ever
+      # binds it, so Prometheus's scrape gets connection-refused/reset forever
+      # (confirmed live, not a test gap — no existing test starts the real
+      # entrypoint AND scrapes its metrics port).
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_METRICS_EXPORTER: "otlp,prometheus"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3012"
     restart: unless-stopped
@@ -217,6 +235,15 @@ services:
       # relay in-process) — exactly the correlated-load coupling this service
       # exists to escape. The background-worker is the only role-bearing process.
       BACKGROUND_ROLES: "none"
+      # Live cutover fix: these two are what actually make the OTel SDK open a
+      # direct Prometheus reader on :9464 — copied from core-api's own stanza,
+      # which had them all along. Without them OTEL_METRICS_EXPORTER falls back
+      # to the schema default ('none'): the port is published but nothing ever
+      # binds it, so Prometheus's scrape gets connection-refused/reset forever
+      # (confirmed live, not a test gap — no existing test starts the real
+      # entrypoint AND scrapes its metrics port).
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_METRICS_EXPORTER: "otlp,prometheus"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3013"
       REALTIME_MODE: "remote"
