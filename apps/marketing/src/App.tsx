@@ -149,7 +149,7 @@ const FEATURES = [
   },
   {
     title: 'Bring your own agent',
-    body: "The landfall CLI and MCP Edge Bridge give the harness you already use live, incident-scoped context. Your harness keeps being your harness; it just stops investigating alone.",
+    body: "The landfall CLI and MCP Edge Bridge give the harness you already use live, incident-scoped context. It keeps being yours; it just stops investigating alone.",
   },
   {
     title: 'The brief, from your phone',
@@ -380,10 +380,10 @@ export function App(): React.ReactElement {
               Incident response used to fragment across people. Now it fragments across people{' '}
               <em>and their agents</em>. An alert fires and within minutes there&apos;s a Slack
               channel, a Teams thread, a Zoom bridge, and five responders each reaching for their
-              favorite harness: the AI coding agent they already work in. Every one of those
-              harnesses investigates in its own private context window, and everything it learns
-              gets shared the only way it can be: pasted into chat as a Markdown dump,
-              screenshotted, forwarded in a DM.
+              favorite harness, the AI coding assistant they already work in: Claude Code,
+              Cursor, Copilot. Each one investigates in its own private context window, and
+              everything it learns gets shared the only way it can be: pasted into chat as a
+              Markdown dump, screenshotted, forwarded in a DM.
             </p>
 
             <div className="lf-figure-pair">
@@ -660,7 +660,7 @@ export function App(): React.ReactElement {
                 you already use into the war room over MCP. Its findings land on the shared
                 timeline in realtime (no more pasting its output into chat) and it pulls what
                 everyone else discovered between tasks. Source code and secrets stay on your
-                machine; only what your harness deliberately posts reaches the room.
+                machine; only what it deliberately posts reaches the room.
               </p>
               <div className="lf-byoa-links">
                 <LinkButton href={`${DOCS_URL}/getting-started`} variant="primary" onDark>
