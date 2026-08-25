@@ -380,7 +380,7 @@ export function App(): React.ReactElement {
               Incident response used to fragment across people. Now it fragments across people{' '}
               <em>and their agents</em>. An alert fires and within minutes there&apos;s a Slack
               channel, a Teams thread, a Zoom bridge, and five responders each reaching for their
-              favorite harness, the AI coding assistant they already work in: Claude Code,
+              favorite harness, the AI coding assistant they already work with: Claude Code,
               Cursor, Copilot. Each one investigates in its own private context window, and
               everything it learns gets shared the only way it can be: pasted into chat as a
               Markdown dump, screenshotted, forwarded in a DM.
