@@ -73,7 +73,7 @@ const STAGES = [
     n: '03',
     icon: beaconMascot,
     title: 'Mitigate',
-    body: 'Root cause found. The fix steers to shore, proposed with a dry-run preview, and it only executes once a human approves.',
+    body: 'Root cause found. The fix steers to shore, proposed with a dry-run preview. A human approves and executes.',
   },
   {
     n: '04',
@@ -145,7 +145,7 @@ const FEATURES = [
   },
   {
     title: 'Approval-gated remediation',
-    body: 'Every state-changing action gets a dry-run preview and needs an explicit human approval. Agents propose; they never write unattended.',
+    body: 'Every state-changing action gets a dry-run preview and explicit human approval. Agents propose. Humans approve and execute.',
   },
   {
     title: 'Bring your own agent',
@@ -390,7 +390,7 @@ export function App(): React.ReactElement {
               <figure className="lf-figure">
                 <img
                   src={mapFragmented}
-                  alt="A pixel-art sea chart with five differently coloured ships on tangled, crossing dotted routes, all heading for the same marked island with no coordination between them."
+                  alt="A pixel-art sea chart with five differently colored ships on tangled, crossing dotted routes, all heading for the same marked island with no coordination between them."
                   width={168}
                   height={120}
                   loading="lazy"
@@ -405,7 +405,7 @@ export function App(): React.ReactElement {
               <figure className="lf-figure">
                 <img
                   src={mapTogether}
-                  alt="The same pixel-art sea chart redrawn: the five colours are now crew aboard a single ship following one clear route to the marked island."
+                  alt="The same pixel-art sea chart redrawn: the five colors are now crew aboard a single ship following one clear route to the marked island."
                   width={168}
                   height={120}
                   loading="lazy"
@@ -615,7 +615,7 @@ export function App(): React.ReactElement {
                 finding it posts.
               </p>
               <p className="lf-lead lf-lead--onDark">
-                Beacon works alongside your own agent, it doesn&apos;t replace it. Beacon runs in
+                Beacon works alongside your own agent; it doesn&apos;t replace it. Beacon runs in
                 the room; the harness on your laptop joins the same room over MCP and keeps
                 its own local context.
               </p>
@@ -703,7 +703,7 @@ export function App(): React.ReactElement {
                 <h3 className="lf-card-title">Incident triggered</h3>
                 <p className="lf-card-body">
                   The first moment of impact. An alert fires, severity is set, the clock starts.
-                  Landfall meets the operator here: steady, already mobilising the crew.
+                  Landfall meets the operator here: steady, already mobilizing the crew.
                 </p>
               </Card>
               <Card className="lf-card--shore" raised>
