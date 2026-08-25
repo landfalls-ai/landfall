@@ -126,7 +126,7 @@ const MEMORY_STEPS = [
   {
     n: '04',
     title: 'Carry forward',
-    body: "Available to your own coding agent, the room's chat, and the manager brief: the same memory, everywhere the crew looks.",
+    body: "Available to your own harness, the room's chat, and the manager brief: the same memory, everywhere the crew looks.",
   },
 ];
 
@@ -149,7 +149,7 @@ const FEATURES = [
   },
   {
     title: 'Bring your own agent',
-    body: "The landfall CLI and MCP Edge Bridge give the coding agent you already use live, incident-scoped context. Your agent keeps being your agent; it just stops investigating alone.",
+    body: "The landfall CLI and MCP Edge Bridge give the harness you already use live, incident-scoped context. Your harness keeps being your harness; it just stops investigating alone.",
   },
   {
     title: 'The brief, from your phone',
@@ -380,9 +380,10 @@ export function App(): React.ReactElement {
               Incident response used to fragment across people. Now it fragments across people{' '}
               <em>and their agents</em>. An alert fires and within minutes there&apos;s a Slack
               channel, a Teams thread, a Zoom bridge, and five responders each reaching for their
-              own coding harness. Every one of those agents investigates in its own private context
-              window, and everything it learns gets shared the only way it can be: pasted into chat
-              as a Markdown dump, screenshotted, forwarded in a DM.
+              favorite harness: the AI coding agent they already work in. Every one of those
+              harnesses investigates in its own private context window, and everything it learns
+              gets shared the only way it can be: pasted into chat as a Markdown dump,
+              screenshotted, forwarded in a DM.
             </p>
 
             <div className="lf-figure-pair">
@@ -532,11 +533,8 @@ export function App(): React.ReactElement {
                   guess. Corroborated, never raw chatter, and on hand for every incident after it.
                 </p>
                 <p className="lf-intro" style={{ marginBottom: 0 }}>
-                  Grandma and Rambo are only two thirds of the name. The grandma advises from
-                  every incident your org has closed, the way someone who was there for all of
-                  them can. Rambo threads you past the hazard while it is live, exact, not loud.
-                  The rest is <span className="lf-name-mark">DBO</span>, the database owner, and
-                  it owns the lake they both read from.
+                  The name? Grandma, Rambo, and <span className="lf-name-mark">DBO</span>, the
+                  database owner minding the lake they both read from.
                 </p>
               </div>
               <div className="lf-memory-portrait">
@@ -583,7 +581,8 @@ export function App(): React.ReactElement {
             <div className="lf-eyebrow lf-eyebrow--onDark">A direct line</div>
             <h2 className="lf-h2 lf-h2--onDark">No war room required.</h2>
             <p className="lf-lead lf-lead--onDark">
-              Grandbo is an MCP endpoint, not just a crew member. Admins and stakeholders can
+              Grandbo is an MCP endpoint, a standard plug any AI agent can connect to, not just a
+              crew member. Admins and stakeholders can
               point their own agent, mobile included, straight at her and query the
               organization&apos;s incident record on demand.
             </p>
@@ -617,7 +616,7 @@ export function App(): React.ReactElement {
               </p>
               <p className="lf-lead lf-lead--onDark">
                 Beacon works alongside your own agent, it doesn&apos;t replace it. Beacon runs in
-                the room; the coding agent on your laptop joins the same room over MCP and keeps
+                the room; the harness on your laptop joins the same room over MCP and keeps
                 its own local context.
               </p>
               <div className="lf-transcript">
@@ -657,11 +656,11 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Bring your own agent</div>
               <h2 className="lf-h2 lf-h2--onDark">Your agent joins the crew.</h2>
               <p className="lf-lead lf-lead--onDark">
-                The open-source <span className="lf-data">landfall</span> CLI wires the coding
-                agent you already use into the war room over MCP. Its findings land on the shared
+                The open-source <span className="lf-data">landfall</span> CLI wires the harness
+                you already use into the war room over MCP. Its findings land on the shared
                 timeline in realtime (no more pasting its output into chat) and it pulls what
                 everyone else discovered between tasks. Source code and secrets stay on your
-                machine; only what your agent deliberately posts reaches the room.
+                machine; only what your harness deliberately posts reaches the room.
               </p>
               <div className="lf-byoa-links">
                 <LinkButton href={`${DOCS_URL}/getting-started`} variant="primary" onDark>
@@ -733,7 +732,7 @@ export function App(): React.ReactElement {
             <div>
               <div className="lf-eyebrow">Why now</div>
               <p className="lf-split-body">
-                Every responder already has an AI agent, and every one of those agents holds its
+                Every responder already has a favorite harness, and every one of them holds its
                 own private slice of the incident. The coordination problem moved, and nothing was
                 built for where it moved to.
               </p>
