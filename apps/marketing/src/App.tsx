@@ -111,7 +111,7 @@ const MEMORY_STEPS = [
   {
     n: '01',
     title: 'Close',
-    body: 'When an incident closes, its corroborated facts are extracted automatically: nothing unconfirmed, nothing quarantined.',
+    body: 'When an incident closes, its corroborated facts flow into the context lake: nothing unconfirmed, nothing quarantined.',
   },
   {
     n: '02',
@@ -523,10 +523,10 @@ export function App(): React.ReactElement {
                   Meet Gran<span className="lf-name-mark">DBO</span>.
                 </h2>
                 <p className="lf-intro">
-                  Grandbo is your organization&apos;s second brain: the crew member who has seen
-                  this before and will tell you so. Every incident that closes leaves her
-                  something, and the next crew through the same waters doesn&apos;t hit the reef
-                  blind.
+                  Grandbo keeps your organization&apos;s context lake, its second brain: the crew
+                  member who has seen this before and will tell you so. Every incident that
+                  closes leaves the lake something, and the next crew through the same waters
+                  doesn&apos;t hit the reef blind.
                 </p>
                 <p className="lf-intro">
                   What broke before, what actually fixed it, and what turned out to be a wrong
