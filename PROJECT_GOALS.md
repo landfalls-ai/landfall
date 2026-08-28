@@ -1,0 +1,100 @@
+# Landfall — Project Goals
+
+*Status: v1.0 · 2026-08-27 · Companion to `PRODUCT_PLAN.md` (the "how"); this file is the "why".*
+
+## The one-sentence goal
+
+**Landfall exists to aggregate the fragmentation that an incident creates — of people, of
+investigations, of status, of history, and of organizational memory — into one shared,
+conversation-first war room.**
+
+Landfall is **not** an "AI SRE" product. It does not exist to replace responders with an
+autonomous agent that fixes incidents by itself. AI agents in Landfall are participants and
+force-multipliers *inside* the shared room; the product is the room — the single surface
+where every human's and every agent's work converges, stays visible, and stays usable
+afterward.
+
+## The problem, stated as fragmentation
+
+When an incident occurs today, the incident itself immediately *creates* fragmentation, and
+every existing tool category attacks only one shard of it:
+
+1. **People fragment.** Responders are summoned into Slack channels, Zoom bridges, Teams
+   threads — several at once. Communication about a single incident splinters across
+   surfaces that don't see each other.
+
+2. **Investigations fragment.** Each responder starts digging with their own favorite
+   tools — increasingly their own AI coding/ops agents (Claude Code, Codex, Cursor, a
+   vendor copilot) — in their own terminal, on their own screen share. Nobody sees anyone
+   else's investigation. Findings are duplicated, contradicted, or lost; context lives in
+   N private chat histories instead of one shared record.
+
+3. **Status fragments.** A manager logs in and needs to know where things stand. The only
+   way to get it is to **break the investigators' context** — interrupt the people doing
+   the work — and what they get back is a stale snapshot: current status, short-term
+   remediation, long-term remediation. They then re-narrate that snapshot up the chain,
+   where it goes stale again. Every layer of management repeats the interrupt tax.
+
+4. **History fragments.** After the incident closes, the postmortem is **archaeology**: a
+   manager excavates Slack scrollback, Zoom recordings, dashboard screenshots and personal
+   AI transcripts, trying to reassemble a timeline of what was tried, by whom, and what
+   happened.
+
+5. **Memory fragments.** The context painfully assembled during one incident is not
+   available to the next one. The next similar issue starts from zero, even when the
+   organization has already solved it once.
+
+## The goal, per fragmentation plane
+
+Each plane of fragmentation maps to a standing product goal. A feature earns its place in
+Landfall by collapsing one of these planes into the shared room; a feature that doesn't is
+out of scope regardless of how impressive it is in isolation.
+
+| # | Fragmentation plane | Goal | What ships it (today) |
+|---|---|---|---|
+| G1 | People / comms | One war room per incident is *the* place the incident is worked — chat + video in a single thread, with existing channels (Slack/Teams/Zoom) bridged in rather than competed with. | War-room conversation spine; realtime bus; comms integrations |
+| G2 | Parallel investigations | Every investigation — human, central agent, or a responder's own AI tool — is **visible to the whole room as it happens**. Bring-your-own-agent is a first-class citizen: responders keep their favorite tools, and their findings/activity stream into the shared trail. | `landfall` CLI + MCP Edge Bridge (BYOA); `AgentActivity` widget; per-participant trail threading; Diagnosis Agent narrating in-thread |
+| G3 | Status | Status is a **live projection of the room, not an interrupt**. Anyone — a manager, an exec, a stakeholder — can see the current picture (status, hypothesis, short-term and long-term remediation, ETA) without breaking a single investigator's flow, and stakeholder comms are drafted from that projection, not re-narrated from memory. | Conversation-driven canvas; `HypothesisPanel`; Comms Agent (status page, stakeholder notes, exec summaries); read-only room access |
+| G4 | Post-incident history | The timeline is **captured, not reconstructed**. Every message, finding, hypothesis, approval, action and canvas change is a structured, replayable, per-actor event as it happens — so the postmortem is a draft to edit, not a dig. | Event-sourced trail; Scribe Agent; auto postmortem + runbook capture |
+| G5 | Organizational memory | The context of past incidents **compounds**: the next incident starts with what the last one learned — similar-incident recall, captured runbooks, org-level memory the agents query before and during investigation. | Org memory (grandbo memory architecture); similar-incident surfacing; runbook reuse |
+
+## Explicit non-goals
+
+- **Not an autonomous AI SRE.** Landfall does not aim to remediate incidents unattended.
+  Agents propose; humans approve (the approval gate is permanent, not a beta limitation).
+  "The AI found and fixed it alone" is not our benchmark; "the room converged faster and
+  nobody had to be interrupted for status" is.
+- **Not another monitoring/observability tool.** Landfall does not collect, store, or
+  re-sell telemetry. It sits *above* the customer's existing observability, paging and
+  comms stack and aggregates through them (two-way MCP adapters, signal catalog).
+- **Not a replacement for responders' preferred tools.** The bet is the opposite:
+  responders will always have favorite tools, including their own AI agents. Landfall wins
+  by making those tools *visible participants* in one room, not by demanding a switch.
+- **Not a static dashboard product.** The canvas is an output of the conversation —
+  incident-specific, prompt-reshapeable, versioned into the trail. Pre-templated dashboards
+  are the status quo being replaced.
+
+## How we know it's working (success signals)
+
+- **Interrupt tax → zero:** stakeholders self-serve status; investigators report fewer
+  "what's the status?" interruptions per incident.
+- **One room, not N surfaces:** the share of incident communication and investigation
+  activity that lands in (or is bridged into) the war room approaches 100%.
+- **Postmortem in minutes:** time from incident close to a review-ready postmortem draft
+  drops from days of archaeology to minutes of editing.
+- **Memory compounds:** measurable reuse — similar-incident recall consulted during new
+  incidents, captured runbooks re-executed, repeat incidents resolved faster than their
+  first occurrence.
+- Classic MTTA/MTTR improvements follow *from* the above; they are the outcome, not the
+  pitch.
+
+## Relationship to other documents
+
+- `PRODUCT_PLAN.md` — the canonical product spec: architecture, feature catalog, roadmap.
+  Every feature there should trace to a G1–G5 goal here.
+- `COMPETITIVE_LANDSCAPE.md` — market reference; competitors are largely per-plane point
+  solutions (paging, retro tooling, AI investigation copilots), which is exactly the
+  fragmentation this file names.
+- `PITCH.md` / `PITCH_SHORT.md` / investor one-pagers — external tellings of this story;
+  they must stay aligned with the framing in this file (aggregation of incident
+  fragmentation, not AI-SRE).
