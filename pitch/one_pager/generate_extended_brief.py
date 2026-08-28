@@ -212,8 +212,9 @@ def main(out_path):
     label(c, "WHO IT'S FOR", RXX, wy, size=7.2)
     wy -= 6
     wy = para(c, "SREs, on-call engineers, and incident responders, plus the managers "
-                 "and stakeholders pulled in. Bought by engineering leadership; landed "
-                 "bottom-up by an open-source connector.",
+                 "and stakeholders pulled in. Bought by engineering leadership; lands "
+                 "freemium via an open-source connector; Premium security tier; "
+                 "Enterprise, self-hosted.",
               CAP, RXX, wy, RW)
 
     # ================= Product band =================
@@ -282,7 +283,7 @@ def main(out_path):
             ty -= 9.2
         bp.drawOn(c, x + pad, ty + 9.2 - 5 - bh)
 
-    y = band_top - band_h - 14
+    y = band_top - band_h - 12
 
     # ================= Three-column lower section =================
     cgap = 22
@@ -322,11 +323,12 @@ def main(out_path):
                  "stream can't express: a live canvas as shared state, findings the "
                  "crew corroborates or contests, a timeline every agent can query.",
               COLBODY, C2, y2, colw) - 6
-    y2 = para(c, "We don't race the AI SREs on detection, and we never touch "
-                 "production. Every incumbent ships its own investigation agent, so "
-                 "none can be neutral about the agent a responder brings; resolution "
-                 "belongs to responders and the agents they bring, validating a root "
-                 "cause once instead of five times.", COLBODY, C2, y2, colw) - 6
+    y2 = para(c, "The AI SREs find the issue; we don't compete on detection, and "
+                 "Landfall never changes production itself. Every incumbent ships its "
+                 "own agent, so none can be neutral about the one a responder brings; "
+                 "resolution belongs to responders, validating a root cause once "
+                 "instead of five times.",
+              COLBODY, C2, y2, colw) - 6
     y2 = para(c, "And the moat compounds: every closed incident feeds the incident "
                  "memory, exactly what that outage's postmortem was missing. Every "
                  "action is audited and human-approved: the room regulated teams can "
@@ -356,7 +358,7 @@ def main(out_path):
         "as it happens.",
         "· Multi-tenant: SSO/SCIM, RBAC, audit trail, realtime rooms, billing.",
         "· Beacon investigates connected AWS and observability accounts, "
-        "read-only; an open-source connector links any coding agent.",
+        "read-only.",
     ]:
         y3 = para(c, b, COLBODY, C3, y3, colw) - 3
 

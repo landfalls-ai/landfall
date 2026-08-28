@@ -108,7 +108,7 @@ function buildOnePager() {
   s.addText([
     { text: "Buys: ", options: { bold: true } }, { text: "the VP Engineering or Head of SRE who pays the status tax and owns the postmortem.", options: { breakLine: true } },
     { text: "Uses: ", options: { bold: true } }, { text: "SREs, on-call engineers, and incident commanders, plus the AI agents they already bring.", options: { breakLine: true } },
-    { text: "Lands: ", options: { bold: true } }, { text: "free, with one responder, via an open-source connector.", options: {} },
+    { text: "Lands: ", options: { bold: true } }, { text: "freemium, with the first responders, via an open-source connector.", options: {} },
   ], { x: 5.98, y: 1.62, w: 2.10, h: 1.6, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 8, color: INK, align: "left", valign: "top", lineSpacing: 11, paraSpaceAfter: 5 });
 
@@ -122,9 +122,9 @@ function buildOnePager() {
       fontFace: SILK, bold: true, fontSize: 10.6, color: INK, align: "left", valign: "top" });
   s.addText([
     { text: "Humans and AI agents work as one crew, in the open. Talk or type: live voice conversation is built into every room alongside chat, and both feed one timeline. Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and Slack, Teams and Zoom stay wired in. ", options: {} },
-    { text: "We don't race the AI SREs on detection, and we never touch production:", options: { bold: true } },
-    { text: " resolution happens here. ", options: {} },
-    { text: "Nothing new to open at 3am.", options: { bold: true } },
+    { text: "Detection tools find the issue; Landfall is where the team resolves it.", options: { bold: true } },
+    { text: " It never changes production itself: agents propose, a permitted human executes. And the room opens from the alert you already have, so there is ", options: {} },
+    { text: "nothing new to open at 3am.", options: { bold: true } },
   ], { x: 0.42, y: 4.87, w: 7.66, h: 0.72, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 8.5, color: INK, align: "left", valign: "top", lineSpacing: 11.2 });
   pillarBoxes(s, [
@@ -143,7 +143,7 @@ function buildOnePager() {
   s.addText("incident.io and Rootly own the Slack-channel room, where an AI is one more solo investigator, and a chat stream can't hold resolution's shared state: live canvas, corroborated findings, queryable timeline. Every incumbent ships its own investigation agent, so none can be neutral about the agent a responder brings; that neutrality is the product.",
     { x: 0.42, y: 8.08, w: LW, h: 1.0, isTextBox: true, margin: 0, fontFace: SANS, fontSize: 8.5, color: INK, valign: "top", lineSpacing: 11.2 });
   label(s, "MARKET & BUSINESS MODEL", 0.42, 9.12, { size: 7.6, w: 3.2 });
-  s.addText("~$4.5B incident-management software, priced per responder: the wedge expands with AI-agent adoption, not telemetry volume. Landed bottom-up by an open-source connector, free with one responder; expands with the on-call rotation; converts to an org plan on SSO/SCIM, RBAC and audit.",
+  s.addText("~$4.5B incident-management software, priced per responder: the wedge expands with AI-agent adoption, not telemetry volume. Freemium up to a seat and incident threshold; Premium unlocks the security tier (SSO/SCIM, RBAC, audit); Enterprise adds self-hosted deployment. Landed bottom-up by an open-source connector.",
     { x: 0.42, y: 9.26, w: LW, h: 0.85, isTextBox: true, margin: 0, fontFace: SANS, fontSize: 8.5, color: INK, valign: "top", lineSpacing: 11.2 });
 
   label(s, "TRACTION", RXX, 7.10, { size: 7.6 });
@@ -202,7 +202,7 @@ function buildBrief() {
   const wy = 1.08 + mh + 0.80;
   s.addShape("line", { x: RXX, y: wy, w: 8.5 - 0.42 - RXX, h: 0, line: { color: INK, width: 1.4 } });
   label(s, "WHO IT'S FOR", RXX, wy + 0.10, { size: 7.2 });
-  s.addText("SREs, on-call engineers, and incident responders, plus the managers and stakeholders pulled in. Bought by engineering leadership; landed bottom-up by an open-source connector.",
+  s.addText("SREs, on-call engineers, and incident responders, plus the managers and stakeholders pulled in. Bought by engineering leadership; lands freemium via an open-source connector; Premium security tier; Enterprise, self-hosted.",
     { x: RXX, y: wy + 0.26, w: 8.5 - 0.42 - RXX, h: 0.55, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 7.9, color: INK, valign: "top", lineSpacing: 10.4 });
 
@@ -242,7 +242,7 @@ function buildBrief() {
   label(s, "WHERE WE WIN", C2, 6.98, { size: 7.6 });
   s.addText([
     { text: "incident.io and Rootly own today's Slack-channel room, where an AI is one more solo investigator. Landfall is built on primitives a chat stream can't express: a live canvas as shared state, findings the crew corroborates or contests, a timeline every agent can query.", options: { breakLine: true } },
-    { text: "We don't race the AI SREs on detection, and we never touch production. Every incumbent ships its own investigation agent, so none can be neutral about the agent a responder brings; resolution belongs to responders and the agents they bring, validating a root cause once instead of five times.", options: { breakLine: true } },
+    { text: "The AI SREs find the issue; we don't compete on detection, and Landfall never changes production itself. Every incumbent ships its own agent, so none can be neutral about the one a responder brings; resolution belongs to responders, validating a root cause once instead of five times.", options: { breakLine: true } },
     { text: "And the moat compounds: every closed incident feeds the incident memory, exactly what that outage's postmortem was missing. Every action is audited and human-approved: the room regulated teams can use.", options: {} },
   ], { x: C2, y: 7.12, w: colw, h: 2.65, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 7.9, color: INK, valign: "top", lineSpacing: 10.7, paraSpaceAfter: 6 });
@@ -257,7 +257,7 @@ function buildBrief() {
     { text: "· Two design-partner conversations active, two more queued.", options: { breakLine: true } },
     { text: "· A war room live today: voice and chat in one thread, timeline captured as it happens.", options: { breakLine: true } },
     { text: "· Multi-tenant: SSO/SCIM, RBAC, audit trail, realtime rooms, billing.", options: { breakLine: true } },
-    { text: "· Beacon investigates connected AWS and observability accounts, read-only; an open-source connector links any coding agent.", options: {} },
+    { text: "· Beacon investigates connected AWS and observability accounts, read-only.", options: {} },
   ], { x: C3, y: 8.50, w: colw, h: 1.45, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 7.9, color: INK, valign: "top", lineSpacing: 10.7, paraSpaceAfter: 4 });
 

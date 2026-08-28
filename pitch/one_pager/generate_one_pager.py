@@ -241,8 +241,8 @@ def main(out_path):
     sy = para(c, "<b>Uses:</b> SREs, on-call engineers, and incident commanders, plus "
                  "the AI agents they already bring.", SIDE, SIDE_X, sy, SIDEW)
     sy -= 5
-    sy = para(c, "<b>Lands:</b> free, with one responder, via an open-source "
-                 "connector.", SIDE, SIDE_X, sy, SIDEW)
+    sy = para(c, "<b>Lands:</b> freemium, with the first responders, via an "
+                 "open-source connector.", SIDE, SIDE_X, sy, SIDEW)
 
     # ================= Solution band =================
     band_top = min(y, sy) - 8
@@ -252,9 +252,11 @@ def main(out_path):
                 "live voice conversation is built into every room alongside chat, and "
                 "both feed one timeline. Leads branch into sub-investigations with their "
                 "own dashboards, artifacts upload straight into the room, and Slack, "
-                "Teams and Zoom stay wired in. <b>We don't race the AI SREs on "
-                "detection, and we never touch production:</b> resolution happens "
-                "here. Nothing new to open at 3am.")
+                "Teams and Zoom stay wired in. <b>Detection tools find the issue; "
+                "Landfall is where the team resolves it.</b> It never changes "
+                "production itself: agents propose, a permitted human executes. And the "
+                "room opens from the alert you already have, so there is nothing new to "
+                "open at 3am.")
     lede = Paragraph(lede_txt, BAND_BODY)
     CW = W - 2 * MX
     _, lede_h = lede.wrap(CW, 2000)
@@ -350,10 +352,10 @@ def main(out_path):
                "product.")
     yl = block(LX, yl, "MARKET & BUSINESS MODEL",
                "~$4.5B incident-management software, priced per responder: the wedge "
-               "expands with AI-agent adoption, not telemetry volume. Landed bottom-up "
-               "by an open-source connector, free with one responder; expands with the "
-               "on-call rotation; converts to an org plan on SSO/SCIM, RBAC and "
-               "audit.")
+               "expands with AI-agent adoption, not telemetry volume. Freemium up to a "
+               "seat and incident threshold; Premium unlocks the security tier "
+               "(SSO/SCIM, RBAC, audit); Enterprise adds self-hosted deployment. "
+               "Landed bottom-up by an open-source connector.")
 
     yr = y
     # Traction box

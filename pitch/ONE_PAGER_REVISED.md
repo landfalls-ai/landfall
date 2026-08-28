@@ -60,10 +60,10 @@ both feed the same timeline. Every responder brings the agent they already use, 
 Landfall makes all of them visible in one live context. When a lead needs deeper digging,
 it branches into a sub-investigation with its own dedicated dashboard, and responders
 upload artifacts (logs, configs, screenshots) straight into the room, so evidence lives in
-the incident instead of in DMs. **We don't race the AI SREs on detection, and we never
-touch production.** Whatever finds the issue, the resolution after the handoff happens
-here. The room opens from the alert you already have, join links land in Slack, and briefs
-post back to the channel. **Nothing new to open at 3am.**
+the incident instead of in DMs. **Detection tools find the issue; Landfall is where the
+team resolves it.** It never changes production itself: agents propose, a permitted human
+executes. The room opens from the alert you already have, join links land in Slack, and
+briefs post back to the channel, so there is nothing new to open at 3am.
 
 ### The four pillars (reordered: differentiation first, demo-ware last)
 
@@ -108,7 +108,7 @@ context. **The resolution that follows is what nobody owns.**
 
 **Buys:** the VP Engineering or Head of SRE who pays the status tax and owns the
 postmortem. **Uses:** SREs, on-call engineers, and incident commanders, plus the AI agents
-they already bring. **Lands:** free, with one responder, via an open-source connector.
+they already bring. **Lands:** freemium, with the first responders, via an open-source connector.
 *(SOC/security-IR claim cut per panel: different buyer, different compliance surface.
 Reintroduce when a security design partner exists; the engine supports it with its own
 crew and need-to-know access, per PRODUCT_PLAN §4.7.)*
@@ -141,11 +141,12 @@ incident-management software. **We price the room, not the data.** *(Dropped: "i
 
 ## BUSINESS MODEL
 
-$[P] per responder / month. **Land:** open-source connector, free, one responder, no
+Priced per responder. **Freemium** up to a seat and incident threshold [X seats /
+Y incidents: founder to set]. **Premium** unlocks the security tier: SSO/SCIM, RBAC,
+audit. **Enterprise** adds self-hosted deployment. **Land:** open-source connector, no
 procurement. **Expand:** the first shared incident pulls in the rest of the on-call
-rotation. **Convert:** SSO/SCIM, RBAC and audit move it to an org annual plan.
-**Retain:** the incident memory only exists where the incidents ran, so switching cost
-compounds with every closed incident.
+rotation. **Retain:** the incident memory only exists where the incidents ran, so
+switching cost compounds with every closed incident.
 
 ---
 
@@ -208,6 +209,7 @@ design partner.**
 | 19 | "Led audits with EY and BDO" replaced with "Took the company through EY and BDO audits" | Ambiguous as written (could read as having worked for a Big Four firm) |
 | 20 | Operator correction (2026-08-28): the lede now claims what the product actually has: built-in voice conversation plus chat in every room, sub-investigations with dedicated dashboards, artifact upload into the room. Zoom stays named only as the thing bridged in | Corrects the panel's assumption that live conversation was roadmap; sub-investigations and artifact upload also directly answer the "paste, screenshot, and DM" pain named in the problem |
 | 21 | All em dashes, arrows and decorative symbols removed from the pager copy | Operator style rule: the page must read as human-written; AI-typical typography undermines that |
+| 22 | Operator corrections (2026-08-28, round 2): pricing restated as freemium up to a seat/incident threshold, Premium security tier (SSO/SCIM, RBAC, audit), Enterprise self-hosted; the compressed "we don't race the AI SREs on detection / never touch production / nothing new to open at 3am" sentence rewritten in plain language (detection tools find the issue, Landfall is where the team resolves it, it never changes production itself, the room opens from the existing alert) | The founder found the compressed sentence unclear; if the founder stumbles, a skimming VC will too. Pricing now matches the actual model instead of an inferred one |
 
 ## Extended-brief fixes (before it travels)
 
