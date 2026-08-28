@@ -249,14 +249,14 @@ def main(out_path):
 
     # Measure band contents first
     lede_txt = ("Humans and AI agents work as one crew, in the open. Talk or type: "
-                "live voice conversation is built into every room alongside chat, and "
+                "voice conversation is built into every room alongside chat, and "
                 "both feed one timeline. Leads branch into sub-investigations with their "
                 "own dashboards, artifacts upload straight into the room, and Slack, "
                 "Teams and Zoom stay wired in. <b>Detection tools find the issue; "
                 "Landfall is where the team resolves it.</b> It never changes "
-                "production itself: agents propose, a permitted human executes. And the "
-                "room opens from the alert you already have, so there is nothing new to "
-                "open at 3am.")
+                "production itself: agents propose, a permitted human executes. The "
+                "room opens itself from the alert you already have, so <b>responders "
+                "never have to remember a new tool in the middle of an outage.</b>")
     lede = Paragraph(lede_txt, BAND_BODY)
     CW = W - 2 * MX
     _, lede_h = lede.wrap(CW, 2000)
@@ -289,7 +289,7 @@ def main(out_path):
         wrapped.append((tlines, th, bp, bh))
         max_box = max(max_box, th + bh + 2 * pad + 5)
 
-    band_h = 12 + 13 + 6 + lede_h + 8 + max_box + 10
+    band_h = 10 + 12 + 5 + lede_h + 7 + max_box + 8
     c.setFillColor(BAND)
     c.setStrokeColor(INK)
     c.setLineWidth(2)

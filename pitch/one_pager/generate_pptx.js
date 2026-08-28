@@ -121,10 +121,10 @@ function buildOnePager() {
     { x: 1.72, y: 4.59, w: 6.4, h: 0.2, isTextBox: true, margin: 0,
       fontFace: SILK, bold: true, fontSize: 10.6, color: INK, align: "left", valign: "top" });
   s.addText([
-    { text: "Humans and AI agents work as one crew, in the open. Talk or type: live voice conversation is built into every room alongside chat, and both feed one timeline. Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and Slack, Teams and Zoom stay wired in. ", options: {} },
+    { text: "Humans and AI agents work as one crew, in the open. Talk or type: voice conversation is built into every room alongside chat, and both feed one timeline. Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and Slack, Teams and Zoom stay wired in. ", options: {} },
     { text: "Detection tools find the issue; Landfall is where the team resolves it.", options: { bold: true } },
-    { text: " It never changes production itself: agents propose, a permitted human executes. And the room opens from the alert you already have, so there is ", options: {} },
-    { text: "nothing new to open at 3am.", options: { bold: true } },
+    { text: " It never changes production itself: agents propose, a permitted human executes. The room opens itself from the alert you already have, so ", options: {} },
+    { text: "responders never have to remember a new tool in the middle of an outage.", options: { bold: true } },
   ], { x: 0.42, y: 4.87, w: 7.66, h: 0.72, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 8.5, color: INK, align: "left", valign: "top", lineSpacing: 11.2 });
   pillarBoxes(s, [

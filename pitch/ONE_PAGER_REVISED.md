@@ -62,8 +62,9 @@ it branches into a sub-investigation with its own dedicated dashboard, and respo
 upload artifacts (logs, configs, screenshots) straight into the room, so evidence lives in
 the incident instead of in DMs. **Detection tools find the issue; Landfall is where the
 team resolves it.** It never changes production itself: agents propose, a permitted human
-executes. The room opens from the alert you already have, join links land in Slack, and
-briefs post back to the channel, so there is nothing new to open at 3am.
+executes. The room opens itself from the alert you already have, join links land in Slack,
+and briefs post back to the channel, so responders never have to remember a new tool in
+the middle of an outage.
 
 ### The four pillars (reordered: differentiation first, demo-ware last)
 
