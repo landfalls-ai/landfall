@@ -16,7 +16,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import {
+  PrismaService,
+  resolveMcpGrantByHash,
+  resolveMcpGrantTenant,
+  withTenant,
+} from '@landfall/persistence';
 import { MCP_TOKEN_AUDIENCE, MCP_TOKEN_ISSUER } from '@landfall/auth';
 
 /** The prefix every opaque connector refresh token carries, for log scrubbing. */
@@ -76,17 +81,23 @@ export class McpTokenService {
 
     const refreshToken = `${REFRESH_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
 
-    await this.prisma.mcpGrant.update({
-      where: { id: grant.id },
-      data: {
-        refreshTokenHash: hashToken(refreshToken),
-        // Keep the digest we are replacing, so a replay of it is DETECTABLE
-        // rather than merely rejected.
-        previousRefreshHash: grant.refreshTokenHash,
-        lastUsedAt: new Date(),
-        expiresAt: new Date(Date.now() + cfg.refreshTokenTtlSeconds * 1000),
-      },
-    });
+    // `mcp_grants` is FORCE ROW LEVEL SECURITY (migration 0021) — this UPDATE
+    // must run inside `withTenant`. `grant.tenantId` is already trusted by the
+    // caller (either freshly created in the same tenant scope, or read from
+    // the token's own verified `tid` claim), so it is safe to scope on here.
+    await withTenant(this.prisma, grant.tenantId, (tx) =>
+      tx.mcpGrant.update({
+        where: { id: grant.id },
+        data: {
+          refreshTokenHash: hashToken(refreshToken),
+          // Keep the digest we are replacing, so a replay of it is DETECTABLE
+          // rather than merely rejected.
+          previousRefreshHash: grant.refreshTokenHash,
+          lastUsedAt: new Date(),
+          expiresAt: new Date(Date.now() + cfg.refreshTokenTtlSeconds * 1000),
+        },
+      }),
+    );
 
     return {
       access_token: accessToken,
@@ -114,48 +125,63 @@ export class McpTokenService {
   ): Promise<{ grant: GrantRow } | { reused: true; grant: GrantRow } | null> {
     const digest = hashToken(refreshToken);
 
-    const current = await this.prisma.mcpGrant.findFirst({
-      where: { refreshTokenHash: digest, revokedAt: null },
-    });
-    if (current) {
-      if (current.expiresAt.getTime() <= Date.now()) return null;
-      return { grant: current };
+    // `mcp_grants` is FORCE ROW LEVEL SECURITY — the digest alone decides the
+    // tenant, so the lookup necessarily precedes any `withTenant` scope
+    // (migration 0049's SECURITY DEFINER resolver, matching EITHER the
+    // current or the previously-rotated-away hash in one call). The full row
+    // is then re-read tenant-scoped, and "current" vs "replayed" is
+    // distinguished from fields already in hand.
+    const resolved = await resolveMcpGrantByHash(this.prisma, digest);
+    if (!resolved) return null;
+
+    const row = await withTenant(this.prisma, resolved.tenantId, (tx) =>
+      tx.mcpGrant.findUnique({ where: { id: resolved.id } }),
+    );
+    if (!row || row.revokedAt !== null) return null;
+
+    if (row.refreshTokenHash === digest) {
+      if (row.expiresAt.getTime() <= Date.now()) return null;
+      return { grant: row };
     }
 
-    const replayed = await this.prisma.mcpGrant.findFirst({
-      where: { previousRefreshHash: digest, revokedAt: null },
-    });
-    if (replayed) {
-      this.logger.warn(
-        `refresh-token reuse detected on grant ${replayed.id}; revoking the whole grant`,
-      );
-      const revoked = await this.prisma.mcpGrant.update({
-        where: { id: replayed.id },
+    // row.previousRefreshHash === digest: a replay of an already-rotated token.
+    this.logger.warn(
+      `refresh-token reuse detected on grant ${row.id}; revoking the whole grant`,
+    );
+    const revoked = await withTenant(this.prisma, resolved.tenantId, (tx) =>
+      tx.mcpGrant.update({
+        where: { id: row.id },
         data: { revokedAt: new Date(), refreshTokenHash: null, previousRefreshHash: null },
-      });
-      return { reused: true, grant: revoked };
-    }
-
-    return null;
+      }),
+    );
+    return { reused: true, grant: revoked };
   }
 
   /** Revoke one grant. Effective on the next request, which re-checks it. */
   async revokeGrant(grantId: string): Promise<void> {
-    await this.prisma.mcpGrant
-      .update({
+    // No token, no tid claim, no caller-supplied tenant — the grant id alone
+    // decides the tenant here, so migration 0049's resolver runs first.
+    const tenantId = await resolveMcpGrantTenant(this.prisma, grantId).catch(() => undefined);
+    if (!tenantId) return;
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.mcpGrant.update({
         where: { id: grantId },
         data: { revokedAt: new Date(), refreshTokenHash: null, previousRefreshHash: null },
-      })
-      .catch(() => undefined);
+      }),
+    ).catch(() => undefined);
   }
 
   /** Revoke by a presented refresh token (RFC 7009). Silent on an unknown token. */
   async revokeByRefreshToken(refreshToken: string): Promise<void> {
     const digest = hashToken(refreshToken);
-    await this.prisma.mcpGrant.updateMany({
-      where: { OR: [{ refreshTokenHash: digest }, { previousRefreshHash: digest }] },
-      data: { revokedAt: new Date(), refreshTokenHash: null, previousRefreshHash: null },
-    });
+    const resolved = await resolveMcpGrantByHash(this.prisma, digest);
+    if (!resolved) return;
+    await withTenant(this.prisma, resolved.tenantId, (tx) =>
+      tx.mcpGrant.update({
+        where: { id: resolved.id },
+        data: { revokedAt: new Date(), refreshTokenHash: null, previousRefreshHash: null },
+      }),
+    );
   }
 }
 
