@@ -19,6 +19,11 @@ export {
   type ResolvedIngestOrg,
 } from './tenant/resolve-ingest-secret';
 export {
+  resolveMcpGrantByHash,
+  resolveMcpGrantTenant,
+  type ResolvedMcpGrant,
+} from './tenant/resolve-mcp-grant';
+export {
   resolveGithubInstallation,
   type ResolvedGithubInstallation,
 } from './tenant/resolve-github-installation';
