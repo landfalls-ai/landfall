@@ -27,7 +27,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { verifyMcpAccessToken } from '@landfall/auth';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
@@ -284,19 +284,29 @@ export class McpOAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError('resource does not match the authorization request');
     }
 
-    const grant = await this.prisma.mcpGrant.create({
-      data: {
-        clientId: row.clientId,
-        tenantId: row.tenantId,
-        userId: row.userId,
-        incidentId: row.incidentId,
-        resource: row.resource,
-        scopes: row.scopes,
-        expiresAt: new Date(
-          Date.now() + this.config.mcpGateway.refreshTokenTtlSeconds * 1000,
-        ),
-      },
-    });
+    // `mcp_grants` is FORCE ROW LEVEL SECURITY (migration 0021) — this INSERT
+    // must run inside `withTenant` so `app.tenant_id` is set for the policy's
+    // `WITH CHECK`. Found live 2026-08-29: the migration's own comment assumed
+    // dev's DB connection was a Postgres superuser (RLS inert), which stopped
+    // being true once dev moved to the least-privilege `landfall_app` role —
+    // this call site was never revisited, so every real token exchange behind
+    // it 500'd silently (the MCP SDK swallows the RLS rejection into a bare
+    // `server_error`, with zero trace in our own logs).
+    const grant = await withTenant(this.prisma, row.tenantId, (tx) =>
+      tx.mcpGrant.create({
+        data: {
+          clientId: row.clientId,
+          tenantId: row.tenantId,
+          userId: row.userId,
+          incidentId: row.incidentId,
+          resource: row.resource,
+          scopes: row.scopes,
+          expiresAt: new Date(
+            Date.now() + this.config.mcpGateway.refreshTokenTtlSeconds * 1000,
+          ),
+        },
+      }),
+    );
     await this.clients.markUsed(row.clientId);
 
     return this.tokens.issueForGrant({
@@ -368,7 +378,13 @@ export class McpOAuthProvider implements OAuthServerProvider {
       expectedResource: declaredResource,
     });
 
-    const grant = await this.prisma.mcpGrant.findUnique({ where: { id: principal.grantId } });
+    // Same `mcp_grants` FORCE RLS gap as `exchangeAuthorizationCode` above —
+    // `principal.tenantId` is safe to scope on here because it comes from the
+    // token's own verified `tid` claim (signed server-side, checked above by
+    // `verifyMcpAccessToken`), not from anything the caller merely asserts.
+    const grant = await withTenant(this.prisma, principal.tenantId, (tx) =>
+      tx.mcpGrant.findUnique({ where: { id: principal.grantId } }),
+    );
     if (!grant || grant.revokedAt !== null || grant.expiresAt.getTime() <= Date.now()) {
       throw new AccessDeniedError('this connection has been revoked');
     }
