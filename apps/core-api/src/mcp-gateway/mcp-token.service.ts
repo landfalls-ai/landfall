@@ -160,8 +160,14 @@ export class McpTokenService {
   /** Revoke one grant. Effective on the next request, which re-checks it. */
   async revokeGrant(grantId: string): Promise<void> {
     // No token, no tid claim, no caller-supplied tenant — the grant id alone
-    // decides the tenant here, so migration 0049's resolver runs first.
-    const tenantId = await resolveMcpGrantTenant(this.prisma, grantId).catch(() => undefined);
+    // decides the tenant here, so migration 0049's resolver runs first. NOT
+    // wrapped in a blanket catch (review round 2, PR #2022): the resolver
+    // itself already returns `undefined` for "no such grant" without
+    // throwing, so a `.catch` here would also swallow a genuine, unrelated
+    // DB error as if the grant simply didn't exist — and this method's only
+    // caller (assistants.controller.ts's disconnect action) has no way to
+    // tell the difference and would tell the manager "revoked" regardless.
+    const tenantId = await resolveMcpGrantTenant(this.prisma, grantId);
     if (!tenantId) return;
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.mcpGrant.update({
