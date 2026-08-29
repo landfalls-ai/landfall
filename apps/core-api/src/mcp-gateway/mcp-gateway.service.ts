@@ -127,7 +127,18 @@ export class McpGatewayService {
     });
 
     // (3) The grant must be LIVE. Read per request — this is revocation.
-    const grant = await this.prisma.mcpGrant.findUnique({ where: { id: principal.grantId } });
+    // `mcp_grants` is FORCE ROW LEVEL SECURITY (migration 0021) — this bare
+    // read matched ZERO rows under the least-privilege `landfall_app` role,
+    // turning EVERY real connector request into a refusal (found live
+    // 2026-08-29, the actual live request path this whole feature is FOR —
+    // the same RLS gap #2021/#2022 already fixed in oauth-provider.ts and
+    // mcp-token.service.ts, missed here because this file was never touched
+    // by either PR's diff). `principal.tenantId` is the token's own verified
+    // `tid` claim, safe to scope on for the same reason as in
+    // `McpOAuthProvider.verifyAccessToken`.
+    const grant = await withTenant(this.prisma, principal.tenantId, (tx) =>
+      tx.mcpGrant.findUnique({ where: { id: principal.grantId } }),
+    );
     if (!grant || grant.revokedAt !== null || grant.expiresAt.getTime() <= Date.now()) {
       this.logger.debug('connector grant is revoked, expired or unknown');
       throw connectorRefused();
