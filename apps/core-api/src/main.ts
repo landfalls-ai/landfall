@@ -38,6 +38,20 @@ async function bootstrap() {
     rawBody: true,
   });
 
+  // Every deployed environment sits behind exactly one reverse proxy (Caddy on
+  // AWS; none locally, where this is a harmless no-op) that sets `X-Forwarded-For`.
+  // Without this, Express's default `trust proxy=false` makes any middleware
+  // that keys on the caller's IP from that header refuse to trust it. The MCP
+  // gateway's SDK-provided OAuth handlers (`authorize`/`token`/`register`, see
+  // `mcp-gateway.controller.ts`) each carry a default `express-rate-limit`
+  // limiter that hit exactly this: it *throws* `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`
+  // out of a raw Express middleware Nest doesn't wrap, so the request 500s with
+  // zero trace in our own logs — silently breaking every real OAuth token
+  // exchange behind Caddy (found live 2026-08-29, debugging the first real
+  // Claude Desktop connection attempt against the manager connector — feature
+  // 042/5.2.1 had never been exercised end-to-end before).
+  app.set('trust proxy', 1);
+
   // ORDER MATTERS HERE. Express runs body parsers in registration order and the
   // first one to claim a request marks it parsed, so the narrow parser must be
   // registered BEFORE the permissive one.
