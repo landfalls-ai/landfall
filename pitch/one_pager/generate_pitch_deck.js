@@ -46,7 +46,7 @@ function newSlide(bg) {
 /* Footer strip on content slides: anchor + wordmark left, page no right. */
 function footer(s, dark) {
   const fg = dark ? PALE : GREY;
-  s.addImage({ path: path.join(HERE, "assets", "anchor.png"), x: MX, y: H - 0.34, w: 0.16, h: 0.16 });
+  s.addImage({ path: path.join(HERE, "assets", dark ? "anchor-dark.png" : "anchor.png"), x: MX, y: H - 0.34, w: 0.16, h: 0.16 });
   s.addText("LANDFALL", { x: MX + 0.24, y: H - 0.38, w: 1.6, h: 0.24, isTextBox: true, margin: 0,
     fontFace: SILK, bold: true, fontSize: 9, charSpacing: 1.5, color: fg, align: "left", valign: "middle" });
   s.addText(String(slideNo).padStart(2, "0"), { x: W - MX - 0.6, y: H - 0.38, w: 0.6, h: 0.24,
@@ -71,8 +71,8 @@ function headline(s, text, x, y, w, opts = {}) {
 /* ============================ 1 · TITLE ============================ */
 {
   const s = newSlide(INK);
-  s.addImage({ path: path.join(REPO, "beacon-org-icon.png"), x: W - 1.45, y: 0.45, w: 0.95, h: 0.95 });
-  s.addImage({ path: path.join(HERE, "assets", "anchor.png"), x: MX, y: 1.52, w: 0.5, h: 0.5 });
+  s.addImage({ path: path.join(REPO, "beacon-org-icon-dark.png"), x: W - 1.45, y: 0.45, w: 0.95, h: 0.95 });
+  s.addImage({ path: path.join(HERE, "assets", "anchor-dark.png"), x: MX, y: 1.52, w: 0.5, h: 0.5 });
   s.addText("LANDFALL", { x: MX + 0.68, y: 1.38, w: 7.6, h: 0.85, isTextBox: true, margin: 0,
     fontFace: SILK, bold: true, fontSize: 46, charSpacing: 3, color: WHITE, align: "left", valign: "middle" });
   s.addText("An incident scatters your team across five surfaces and five AI agents.\nLandfall pulls the whole response into one live war room.",
@@ -372,7 +372,7 @@ function headline(s, text, x, y, w, opts = {}) {
   ], { x: MX, y: 4.15, w: 4.0, h: 0.6, isTextBox: true, margin: 0,
       fontFace: MONO, fontSize: 12, align: "left", valign: "top", lineSpacing: 18 });
   // Right: the mascot and the voyage line
-  s.addImage({ path: path.join(REPO, "beacon-org-icon.png"), x: 6.9, y: 1.1, w: 1.7, h: 1.7 });
+  s.addImage({ path: path.join(REPO, "beacon-org-icon-dark.png"), x: 6.9, y: 1.1, w: 1.7, h: 1.7 });
   s.addText("TWO LANDFALLS,\nONE VOYAGE.", { x: 6.15, y: 3.0, w: 3.3, h: 0.75, isTextBox: true, margin: 0,
     fontFace: SILK, bold: true, fontSize: 15, charSpacing: 1, color: WHITE, align: "center", valign: "top", lineSpacing: 20 });
   s.addText("The storm hits the coast. The sailor sights the shore.\nWe live in between.",

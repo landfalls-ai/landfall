@@ -120,20 +120,20 @@ def draw_silk(c, text, size, x, y_top, width, color=INK, leading=None, charspace
 
 
 def pixel_anchor(c, x, y, s=2.6):
-    """Small pixel-art anchor, drawn as squares (approximation of the logo mark)."""
-    px = [
-        (3, 7), (4, 7),
-        (3, 6), (4, 6),
-        (3, 5), (4, 5),
-        (0, 4), (1, 4), (3, 4), (4, 4), (6, 4), (7, 4),
-        (1, 3), (2, 3), (3, 3), (4, 3), (5, 3), (6, 3),
-        (3, 2), (4, 2),
-        (2, 1), (3, 1), (4, 1), (5, 1),
-        (0, 5), (7, 5),
-    ]
+    """The Landfall mark: a diamond split into a land triangle (top) over its
+    water reflection (bottom). Dark-background-safe coloring (PALE/CYAN) for
+    use on the navy header band."""
+    d = 8.6 * s          # diamond width/height
+    cx, top, bot = x + d / 2, y + d, y
+    left, right, mid = x, x + d, y + d / 2
+    c.setFillColor(PALE)
+    p = c.beginPath()
+    p.moveTo(cx, top); p.lineTo(right, mid); p.lineTo(left, mid); p.close()
+    c.drawPath(p, stroke=0, fill=1)
     c.setFillColor(CYAN)
-    for cx, cy in px:
-        c.rect(x + cx * s, y + cy * s, s, s, stroke=0, fill=1)
+    p = c.beginPath()
+    p.moveTo(left, mid); p.lineTo(right, mid); p.lineTo(cx, bot); p.close()
+    c.drawPath(p, stroke=0, fill=1)
 
 
 def main(out_path):
@@ -167,7 +167,7 @@ def main(out_path):
     c.drawRightString(W - MX - 52, H - 32, "landfalls.ai")
     c.drawRightString(W - MX - 52, H - 44, "jhonny@landfalls.ai")
 
-    mascot = ImageReader(str(REPO / "beacon-org-icon.png"))
+    mascot = ImageReader(str(REPO / "beacon-org-icon-dark.png"))
     c.drawImage(mascot, W - MX - 44, H - BAND_H + 8, width=48, height=48,
                 mask="auto", preserveAspectRatio=True)
 

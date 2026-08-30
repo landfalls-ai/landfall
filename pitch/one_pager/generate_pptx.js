@@ -37,7 +37,7 @@ function newDoc(title) {
 
 function header(slide, docLabel) {
   slide.addShape("rect", { x: 0, y: 0, w: 8.5, h: 0.94, fill: { color: INK }, line: { type: "none" } });
-  slide.addImage({ path: path.join(HERE, "assets", "anchor.png"), x: 0.40, y: 0.13, w: 0.27, h: 0.27 });
+  slide.addImage({ path: path.join(HERE, "assets", "anchor-dark.png"), x: 0.40, y: 0.13, w: 0.27, h: 0.27 });
   slide.addText("LANDFALL", { x: 0.72, y: 0.08, w: 2.9, h: 0.38, isTextBox: true, margin: 0,
     fontFace: SILK, bold: true, fontSize: 17, charSpacing: 2, color: WHITE, align: "left", valign: "middle" });
   slide.addText("An incident scatters your team across five surfaces and five AI agents. Landfall pulls the whole response into one live war room.",
@@ -49,7 +49,7 @@ function header(slide, docLabel) {
     { text: "jhonny@landfalls.ai", options: { color: LINK } },
   ], { x: 5.05, y: 0.15, w: 2.3, h: 0.58, isTextBox: true, margin: 0,
       fontFace: MONO, fontSize: 8.2, align: "right", valign: "top", lineSpacing: 11.5 });
-  slide.addImage({ path: path.join(REPO, "beacon-org-icon.png"), x: 7.42, y: 0.12, w: 0.67, h: 0.67 });
+  slide.addImage({ path: path.join(REPO, "beacon-org-icon-dark.png"), x: 7.42, y: 0.12, w: 0.67, h: 0.67 });
 }
 
 function label(slide, text, x, y, opts = {}) {
