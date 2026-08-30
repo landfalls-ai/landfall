@@ -86,10 +86,17 @@ it can copy/adapt — and that a first-attempt query using that example returns 
   assumptions (e.g. an empty `logs` source) — the example must still be syntactically valid and return
   a 2xx (even an empty result set), which is what unblocks the agent; it is not expected to always
   return non-empty data.
-- The three places identified as reaching sandbox-shaped canonical keys (diagnosis agent opening
-  scope, claim verification, dashboard widget data proxy) must all be covered — fixing only the
-  diagnosis agent's own tool-call path would leave the other two silently exposing sandbox data
-  against real accounts.
+- An org holds *both* the seeded LocalStack sandbox connection and a real AWS connection at the same
+  time (the platform does not prevent this) — the determination is made per-connection (which one a
+  given read actually targets), never per-organization, so the real connection is never treated as
+  sandbox-safe just because a sandbox connection also exists.
+- Every place identified as reaching sandbox-shaped canonical keys — diagnosis-agent opening scope,
+  claim verification, the dashboard widget data proxy, the incident canvas's live-metrics polling
+  endpoint, and the incident timeline watcher's deploy-change correlation — must all be covered;
+  fixing only a subset would leave the rest silently exposing sandbox data (or issuing calls doomed
+  to fail) against real accounts. The diagnosis agent's own tool-call path and its chat-reaction
+  re-verification path are already protected by an existing, unrelated scope guard and need no change
+  here — verified, not assumed, during planning.
 
 ## Requirements *(mandatory)*
 
@@ -107,6 +114,12 @@ it can copy/adapt — and that a first-attempt query using that example returns 
   the demo scenario's canonical handles when the org's AWS connection is a real customer account.
 - **FR-005**: The dashboard `add_widget` live-data proxy MUST NOT resolve a resource key against the
   demo scenario's canonical handles when the org's AWS connection is a real customer account.
+- **FR-005a**: The incident canvas's live-metrics polling endpoint MUST NOT issue reads against the
+  demo scenario's canonical handles when the org's AWS connection is a real customer account — it
+  MUST return an empty/not-available result instead of a doomed provider call repeated on every poll.
+- **FR-005b**: The incident timeline watcher's deploy-change correlation MUST NOT scan the demo
+  scenario's canonical log group when the org's AWS connection is a real customer account — its
+  metric-threshold monitoring (already parameterized by the incident's own real entity) is unaffected.
 - **FR-006**: The system prompt / tool guidance available to the diagnosis agent MUST direct it to
   attempt log-group (or equivalent) discovery after a read against a named resource comes back
   not-found, rather than repeating the identical read.
@@ -146,6 +159,9 @@ it can copy/adapt — and that a first-attempt query using that example returns 
   Coralogix query attempt returns a successful response rather than an HTTP 400.
 - **SC-004**: The built-in demo scenario (022), run against the seeded LocalStack starter sandbox,
   completes with identical behavior before and after this change (zero regression).
+- **SC-005**: A real (non-sandbox) AWS-connected org viewing an incident's canvas produces zero
+  CloudWatch calls against the demo scenario's canonical handles over the life of the view (covers
+  the live-metrics polling endpoint and the timeline watcher, not just the diagnosis agent itself).
 
 ## Assumptions
 
@@ -160,9 +176,12 @@ it can copy/adapt — and that a first-attempt query using that example returns 
   feature needs to distinguish; a customer manually running their own LocalStack for testing is out of
   scope and is treated as a real account (no `endpoint` override → no sandbox behavior), consistent
   with how the platform already treats `endpoint` elsewhere.
-- The three consumers identified in the source issue's investigation (diagnosis-agent opening scope,
-  claim verification, dashboard widget data proxy) are the complete set of places that reach the
-  sandbox-shaped canonical handles; if a fourth is found during planning, it is in scope too.
+- The consumers identified in the source issue's investigation plus those found during planning
+  (diagnosis-agent opening scope — already protected by an existing guard, verified not assumed;
+  claim verification; the dashboard widget data proxy; the incident canvas's live-metrics polling
+  endpoint; the incident timeline watcher's deploy-change correlation) are the complete set of places
+  that reach the sandbox-shaped canonical handles; if another is found during implementation, it is
+  in scope too.
 - Adding one example query string to the Coralogix `query` OperationDescriptor is sufficient to fix
   the reported 400s; broader Coralogix DataPrime documentation/tutorial work is out of scope.
 - No new user-facing UI, settings, or configuration is introduced — this is an internal investigation-

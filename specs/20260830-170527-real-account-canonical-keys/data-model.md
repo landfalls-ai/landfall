@@ -31,19 +31,39 @@ values.
 
 ## New capability surface (function/method, not a data entity)
 
-One new small, read-only capability is introduced (exact placement decided in tasks.md,
-per research.md R1/R3):
+One new small, read-only capability is introduced, living on `TenantCredentialResolver`
+(`apps/core-api/src/signals/tenant-credential-resolver.ts` — the class that already owns
+`ConfigStore` access and the existing 60s-TTL cache convention), per research.md R1
+(corrected during senior design review — the original draft's proposed home,
+`SignalsService` alone, has no DI path to `ConfigStore`):
 
 ```
-isSandboxConnection(tenantId: string, source: string): Promise<boolean>
+TenantCredentialResolver.isSandboxConnection(
+  tenantId: string,
+  source: string,          // a SIGNALS source name, e.g. 'cloudwatch' — internally mapped
+                            // via SOURCE_TO_INTEGRATION to the INTEGRATION id ('aws') the
+                            // config store actually keys rows by
+  connectionId?: string,   // when the caller already knows which connection a read targets
+): Promise<boolean>
 ```
 
-- **Input**: tenant id, integration source id (`'cloudwatch'` for this feature's callers).
-- **Output**: `true` only if the org's connection for that source has a non-empty
+- **Input**: tenant id, a signals source name, and optionally the specific connection id a
+  read is addressed to.
+- **Output**: `true` only if the resolved connection (the named `connectionId`, or the
+  org's sole configured connection for that source when unambiguous) has a non-empty
   `endpoint` override configured; `false` in every other case, including "no connection",
-  "lookup failed", and "field absent" (fail-closed per spec Edge Cases).
-- **Side effects**: none. Reads only already-cached, already-fetched non-secret config
-  (no new external call, no secret-manager access).
+  "lookup failed", "field absent", and "more than one connection exists and none was named"
+  (fail-closed on ambiguity, mirroring `inferConnection`'s existing FR-042c posture
+  elsewhere in this codebase).
+- **Side effects**: none. Reads non-secret config only, through a NEW cache entry on
+  `TenantCredentialResolver` mirroring its existing `sourceCache`/`connectionsCache`
+  pattern (same `CREDENTIAL_CACHE_TTL_MS` = 60s) — required, not incidental: the
+  underlying `connectionsFor` lookup this builds on is uncached today (research.md R1).
+- **Exposure**: `SignalsService` gains a thin pass-through method of the same name/shape,
+  backed by a newly-injected `TenantCredentialResolver` (zero new module import —
+  `SignalsModule` already imports `TenantSignalsModule`). `DashboardsEngine` injects
+  `TenantCredentialResolver` directly for the same zero-new-import reason
+  (`DashboardsModule` already imports `TenantSignalsModule` too).
 
 No state transitions, no validation rules beyond "fail closed on ambiguity," and no
 relationships to model — this is a pure derived boolean over existing configuration.
