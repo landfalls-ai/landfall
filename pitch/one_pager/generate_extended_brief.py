@@ -155,7 +155,7 @@ def main(out_path):
     c.setFillColor(LINK)
     c.drawRightString(W - MX - 52, H - 32, "landfalls.ai")
     c.drawRightString(W - MX - 52, H - 44, "jhonny@landfalls.ai")
-    c.drawImage(ImageReader(str(REPO / "beacon-org-icon-dark.png")), W - MX - 44,
+    c.drawImage(ImageReader(str(REPO / "beacon-org-icon.png")), W - MX - 44,
                 H - BAND_H + 8, width=48, height=48, mask="auto", preserveAspectRatio=True)
 
     # ================= Problem: left text, right maps =================

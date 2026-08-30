@@ -167,7 +167,7 @@ def main(out_path):
     c.drawRightString(W - MX - 52, H - 32, "landfalls.ai")
     c.drawRightString(W - MX - 52, H - 44, "jhonny@landfalls.ai")
 
-    mascot = ImageReader(str(REPO / "beacon-org-icon-dark.png"))
+    mascot = ImageReader(str(REPO / "beacon-org-icon.png"))
     c.drawImage(mascot, W - MX - 44, H - BAND_H + 8, width=48, height=48,
                 mask="auto", preserveAspectRatio=True)
 

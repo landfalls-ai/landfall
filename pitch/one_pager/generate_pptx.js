@@ -49,7 +49,7 @@ function header(slide, docLabel) {
     { text: "jhonny@landfalls.ai", options: { color: LINK } },
   ], { x: 5.05, y: 0.15, w: 2.3, h: 0.58, isTextBox: true, margin: 0,
       fontFace: MONO, fontSize: 8.2, align: "right", valign: "top", lineSpacing: 11.5 });
-  slide.addImage({ path: path.join(REPO, "beacon-org-icon-dark.png"), x: 7.42, y: 0.12, w: 0.67, h: 0.67 });
+  slide.addImage({ path: path.join(REPO, "beacon-org-icon.png"), x: 7.42, y: 0.12, w: 0.67, h: 0.67 });
 }
 
 function label(slide, text, x, y, opts = {}) {
