@@ -78,6 +78,9 @@ function headline(s, text, x, y, w, opts = {}) {
   s.addText("An incident scatters your team across five surfaces and five AI agents.\nLandfall pulls the whole response into one live war room.",
     { x: MX, y: 2.55, w: 8.2, h: 0.95, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 17, color: PALE, align: "left", valign: "top", lineSpacing: 25 });
+  s.addText("ONE INCIDENT. ONE CONTEXT. ONE ROOM.", { x: MX, y: 3.68, w: 8.2, h: 0.3,
+    isTextBox: true, margin: 0, fontFace: SILK, fontSize: 13, charSpacing: 1,
+    color: CYAN, align: "left", valign: "top" });
   s.addText([
     { text: "Pre-seed · August 2026", options: { color: PALE, breakLine: true } },
     { text: "landfalls.ai", options: { color: LINK, breakLine: true } },
@@ -375,8 +378,9 @@ function headline(s, text, x, y, w, opts = {}) {
   s.addImage({ path: path.join(REPO, "beacon-org-icon.png"), x: 6.9, y: 1.1, w: 1.7, h: 1.7 });
   s.addText("TWO LANDFALLS,\nONE VOYAGE.", { x: 6.15, y: 3.0, w: 3.3, h: 0.75, isTextBox: true, margin: 0,
     fontFace: SILK, bold: true, fontSize: 15, charSpacing: 1, color: WHITE, align: "center", valign: "top", lineSpacing: 20 });
-  s.addText("The storm hits the coast. The sailor sights the shore.\nWe live in between.",
-    { x: 6.15, y: 3.85, w: 3.3, h: 0.6, isTextBox: true, margin: 0,
+  s.addText("The storm hits the coast. The sailor sights the shore. We live in "
+    + "between, the shared chart that keeps the next ship off the reef.",
+    { x: 6.15, y: 3.85, w: 3.3, h: 1.2, isTextBox: true, margin: 0,
       fontFace: SANS, italic: true, fontSize: 10.5, color: PALE, align: "center", valign: "top", lineSpacing: 14.5 });
   footer(s, true);
   s.addNotes("$2M pre-seed for 24 months: four design partners in production, first paid teams, and 80% of incident work happening inside the room.");
