@@ -66,9 +66,18 @@ No Complexity Tracking entries needed — no violation to justify.
 **Senior design review (constitution v1.3.0)**: run via `Agent` (model `opus`, read-only) against
 the live `dev` tree before `/speckit.tasks`, given the significant gap between what issue #1444
 diagnosed/suggested and what the live source actually supports. Full record in `research.md`. Not a
-rubber stamp: the review found the issue's own suggested fix was half-right (Scoping Note point 2)
-and surfaced an adjacent, already-intentional behavior (Scoping Note point 3) that a less careful
-implementation could have mistaken for a second bug.
+rubber stamp: the review confirmed claims 1-5 of this plan's draft cleanly, but also found real
+problems in the draft itself, all corrected in `spec.md`/this file before `/speckit.tasks`: the
+issue's own suggested fix was only half-right (Scoping Note point 2); an adjacent, already-
+intentional behavior (Scoping Note point 3, `archived` not counting as resolved) that a less
+careful implementation could have mistaken for a second bug; Story 1's beneficiary list wrongly
+included self-monitoring incidents, which are fully metrics-excluded regardless of status (spec.md
+Story 1's senior-review note); the new UI note does not (and is not required to) cover the
+separate, still-visible `archived`-counts-as-open oddity (spec.md's Edge Cases); and this plan's
+own FR-005 precedent citation named two `features/org/` siblings that actually import the API
+client — the opposite of the property needed — corrected to `ds/SourceBadge`/
+`features/shared/Attribution` (spec.md's Edge Cases, this file's Testing section already had the
+right citation).
 
 ## Project Structure
 
@@ -109,8 +118,11 @@ apps/web/src/pages/
 **Structure Decision**: Two small, independent, single-file-plus-test changes across an existing
 library (`libs/org-metrics`) and an existing app (`apps/web`) — no new project, service, or
 directory beyond the one new component file. Matches this page's own established pattern of
-extracting small presentational pieces (`DeclareIncidentButton.tsx`, `SloPanel.tsx`) rather than
-growing the page file's inline JSX further.
+extracting pieces out of the page body into `features/org/` (`DeclareIncidentButton.tsx`,
+`SloPanel.tsx` — though, unlike this new component, both of those import the API client; the
+no-data-fetching/test-seam precedent this feature actually needs is `ds/SourceBadge.tsx` /
+`features/shared/Attribution.tsx`, per spec.md's Edge Cases) rather than growing the page file's
+inline JSX further.
 
 ## Complexity Tracking
 

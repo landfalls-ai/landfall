@@ -18,8 +18,9 @@ intentional behavior:
 1. **The 17-incident gap (24 vs. 7) is the `demo.marked`/`selfmon.marked` exclusion working exactly
    as designed (features 036/040) — CONFIRMED, not a defect.**
    `libs/org-metrics/src/exclusion.ts`'s `isExcludedFromMetrics` and
-   `apps/core-api/src/incidents/incidents.service.ts:777`'s `getOrgMetrics` already filter these
-   out before rolling up. The actual gap is that **nothing on screen says so** —
+   `apps/core-api/src/incidents/incidents.service.ts:731`'s `getOrgMetrics` (the exclusion
+   filter/rollup return is at `:776-777`) already filter these out before rolling up. The actual gap
+   is that **nothing on screen says so** —
    `apps/web/src/pages/OrgDashboardPage.tsx` renders the `Stat`/`Breakdown` blocks
    (lines 434-446) with no footnote, tooltip, or any explanatory text at all. This is this spec's
    Story 2.
@@ -37,10 +38,12 @@ intentional behavior:
      in the comment directly above the case (`incident-events.ts:242-246`): *"a proposal is not a
      decision (Principle V)... [folding it] would silently turn an agent's suggestion into the
      incident's severity of record."* Every trigger-created incident's severity arrives ONLY as
-     `severity.proposed` (`apps/core-api/src/triggers/triggers.service.ts:488-503`), never as
+     `severity.proposed` (`apps/core-api/src/triggers/triggers.service.ts:491-503`), never as
      `severity.changed`, unless a human later types an explicit severity change
-     (`apps/web/src/incidents/LiveIncident.tsx`'s generic event-append form is the only path that
-     produces one). **This half MUST NOT be ported.** `bySeverity` staying sparse for
+     (`apps/web/src/incidents/LiveIncident.tsx`'s generic event-append form is the only
+     user-facing/production path that produces one — `libs/simulation/src/demo-incidents.ts` also
+     seeds `severity.changed` directly into demo timelines, but those are metrics-excluded, so the
+     argument is unaffected). **This half MUST NOT be ported.** `bySeverity` staying sparse for
      undecided-severity incidents is the read-model's own deliberate human-in-the-loop behavior,
      not a bug this feature should paper over by inventing a second, divergent severity source for
      metrics alone.
@@ -50,10 +53,15 @@ intentional behavior:
    which looks like the same kind of undercount bug. It is not:
    `libs/org-metrics/src/types.ts`'s `DEFAULT_RESOLVED_STATUSES` (`resolved`, `closed`, `mitigated`,
    `recovered`, `done`) deliberately excludes `archived`, and two independent, already-shipped
-   comments say why: `incident-events.ts:365`'s `TERMINAL_INCIDENT_STATUSES` docstring — *"`archived`
+   comments say so: `incident-events.ts:365`'s `TERMINAL_INCIDENT_STATUSES` docstring — *"`archived`
    is deliberately NOT terminal here: it is a shelving action"* — and
-   `apps/core-api/src/edge/join-before-create.resolver.ts:139-141` — *"`archived`... is not a
-   resolution anyone declared, so it is not in the metrics vocabulary."* This spec does not change
+   `apps/core-api/src/edge/join-before-create.resolver.ts:139-141`, which unions `archived` onto
+   its OWN local `CLOSED_STATUSES` set precisely *because* the shared metrics vocabulary excludes
+   it — *"`archived`... is not a resolution anyone declared, so it is not in the metrics
+   vocabulary."* (Senior review note: that second comment is explaining its own call site's
+   choice, not independently re-declaring the org-metrics policy — but the underlying fact it
+   relies on, that `archived` is absent from `DEFAULT_RESOLVED_STATUSES`, is the same one
+   `incident-events.ts:365` states directly, so the conclusion holds.) This spec does not change
    that classification; it is called out here only so the fold fix (Story 1) is not mistaken for
    also fixing this, and so a reviewer does not later "fix" it again by surprise.
 
@@ -61,10 +69,15 @@ intentional behavior:
 
 ### User Story 1 - Trigger-created incidents get a real status in org metrics (Priority: P1)
 
-An organization has incidents opened by the trigger gateway (CloudWatch alarms, PagerDuty,
-Opsgenie, self-monitoring, …) that were never given an explicit `status.changed` event — today
-nearly all of them, since the trigger path's own two seed events are `incident.triggered` +
-`severity.proposed`, never `incident.opened`. Reading the org's metrics today
+An organization has incidents opened by `TriggersService.ingest`'s trigger gateway (PagerDuty,
+Opsgenie, the GitHub App, CloudWatch/SNS-driven alerts, manual session declares) that were never
+given an explicit `status.changed` event — today nearly all of them, since the trigger path's own
+two seed events are `incident.triggered` + `severity.proposed`, never `incident.opened`. (Senior
+review note: self-monitoring incidents append the identical `incident.triggered` +
+`severity.proposed` pair via a separate path, `SelfmonService`, but are unconditionally excluded
+from org metrics regardless of status via `isExcludedFromMetrics` — Scoping Note point 1 — so this
+story's real beneficiaries are non-demo, non-selfmon trigger-created incidents specifically, not
+"trigger-created incidents" in general.) Reading the org's metrics today
 (`GET /o/:slug/metrics`), these incidents contribute to `totalIncidents`/`openIncidents` (via the
 `open` field, unaffected by this fix) but are silently invisible in `byStatus`, because
 `computeIncidentMetrics` only sets `status` from `incident.opened` or `status.changed`. After this
@@ -92,8 +105,11 @@ one here).
    them (previously: omitted from `byStatus` entirely, though still counted in `totalIncidents`).
 4. **Given** an incident timeline `[incident.triggered, status.changed→'archived']`, **When**
    folded, **Then** `status === 'archived'` (unaffected — `status.changed` already overrides) and
-   `open === true` (unaffected — `archived` is not in `DEFAULT_RESOLVED_STATUSES`, confirmed
-   intentional per the Scoping Note; this feature does not change that).
+   `open === true` (unaffected — `open` is computed as `resolvedAt === null`, and `resolvedAt` is
+   only ever set inside the `status.changed` branch when `isResolved(next)` is true; `'archived'`
+   is not in `DEFAULT_RESOLVED_STATUSES`, so `isResolved` never fires for it and `resolvedAt` stays
+   `null` — confirmed intentional per the Scoping Note; this feature does not change that
+   mechanism).
 
 ---
 
@@ -149,12 +165,27 @@ that demo/self-monitoring incidents are excluded, without needing any specific m
   exercises the existing method directly (e.g. via a Nest REPL/ad hoc script) against `dev`'s
   `landfall` org, and records the before/after `byStatus` shape, rather than silently leaving already
   wrong-shaped historical rows unfixed and unremarked.
-- Can the Story 2 note be a plain inline `<p>` with no test seam, matching zero existing precedent
-  in this file? No — FR-005 requires it be its own small presentational component (matching this
-  page's existing pattern of extracting `DeclareIncidentButton`/`SloPanel` out of the page body),
-  specifically so it has an independent test seam this page's own heavier, `import.meta`-using API
-  client does not allow (`apps/web/jest.config.ts`'s own header comment explains why: no
-  jsdom/testing-library, and page-level tests deliberately avoid the API client).
+- Can the Story 2 note be a plain inline `<p>` with no test seam? No — FR-005 requires it be its
+  own small, pure presentational component, specifically so it has an independent test seam this
+  page's own heavier, `import.meta`-using API client does not allow (`apps/web/jest.config.ts`'s
+  own header comment explains why: no jsdom/testing-library, and page-level tests deliberately
+  avoid the API client). (Senior review correction: the first draft of this spec cited
+  `apps/web/src/features/org/DeclareIncidentButton.tsx`/`SloPanel.tsx` as precedent for "a
+  presentational component with no data-fetching import" — both actually DO import the API client
+  (`../../api`), the opposite of the property this FR needs, and neither has a test file. The real
+  precedent — a small component with no API-client import, tested via `renderToStaticMarkup` — is
+  `apps/web/src/ds/SourceBadge.tsx`/`SourceBadge.test.tsx` and
+  `apps/web/src/features/shared/Attribution.tsx`/`Attribution.test.tsx`; FR-005 is corrected to
+  cite those instead. Placing the new component under `features/org/` alongside the two siblings
+  is still fine as a matter of directory organization — it just is not, as first claimed,
+  inheriting an existing test pattern from that specific directory.)
+- Does the new note also explain why `openIncidents`/`byStatus` still show `archived` incidents as
+  "open" (a second, separate on-screen oddity, e.g. "Open 7 / By status: open 5, archived 2")? No —
+  deliberately out of scope (Scoping Note point 3: this is intentional, pre-existing behavior, not
+  something Story 1 changes or introduces). This is a known, explicitly-recorded residual gap the
+  note does NOT cover, not something SC-004 claims to close — left for a human to decide whether it
+  is worth its own follow-up idea, consistent with how this spec already declines to relitigate the
+  `archived` classification.
 
 ## Requirements *(mandatory)*
 
@@ -174,11 +205,14 @@ that demo/self-monitoring incidents are excluded, without needing any specific m
   field's derivation is untouched.
 - **FR-004**: The Overview tab (`apps/web/src/pages/OrgDashboardPage.tsx`) MUST render a short,
   always-visible, non-hover-only note near the MTTR/MTTA/Open/Resolved/Total stat block stating
-  that demo and self-monitoring incidents are excluded from these counts.
-- **FR-005**: The note MUST be implemented as its own small, presentational, independently unit-
-  tested component (no data-fetching import), added under `apps/web/src/features/org/` alongside
-  this page's existing extracted pieces (`DeclareIncidentButton.tsx`, `SloPanel.tsx`), not inline
-  JSX with no test seam.
+  that demo and self-monitoring incidents are excluded from these counts. This note explains ONLY
+  that exclusion — it is not required to (and per Edge Cases, does not) explain the separate,
+  pre-existing `archived`-counts-as-open behavior.
+- **FR-005**: The note MUST be implemented as its own small, pure presentational component with no
+  data-fetching import, independently unit-tested via `renderToStaticMarkup` the way
+  `apps/web/src/ds/SourceBadge.tsx` and `apps/web/src/features/shared/Attribution.tsx` already are
+  — not inline JSX in the page with no test seam. It MAY live under `apps/web/src/features/org/`
+  for directory organization, but that placement is not itself the precedent (see Edge Cases).
 - **FR-006**: The fix MUST NOT change which incidents are excluded from org metrics
   (`isExcludedFromMetrics`, features 036/040) — this feature only adds a fold correctness fix
   (FR-001/002) and a UI explanation (FR-004/005) of the existing, unchanged policy.
@@ -205,8 +239,9 @@ only certain rows' `status` value will differ once recomputed).
   `rebuildIncidentMetrics` is run — verified live, not merely asserted plausible, per `tasks.md`
   Phase 2.
 - **SC-004**: The Overview tab visibly (not hover-only) explains the demo/self-monitoring exclusion
-  on every render where metrics are shown, verified by a component-level test and a live screenshot
-  of `dev`'s org Overview tab.
+  specifically — not every possible discrepancy a viewer might notice (see Edge Cases' recorded
+  `archived` residual gap) — on every render where metrics are shown, verified by a component-level
+  test and a live screenshot of `dev`'s org Overview tab.
 
 ## Assumptions
 
@@ -220,4 +255,9 @@ only certain rows' `status` value will differ once recomputed).
   issue's own "worth confirming with the operator" hedge) is explicitly NOT decided by this spec —
   left for a human, consistent with the issue's own wording, not silently resolved either way.
 - A representative `dev` org with real trigger-created incidents (the same `landfall` org the issue
-  itself was observed against) is available for this feature's live-verification step.
+  itself was observed against) is available for this feature's live-verification step. Because
+  self-monitoring incidents are excluded from metrics regardless of this fix (see Story 1's senior
+  review note), the live check MUST first record how many of that org's *counted, non-excluded*
+  incidents are trigger-created with no `status.changed` — if that count is zero, a "no change
+  observed" result means the fix had nothing to act on there, not that it failed, and `tasks.md`
+  must be able to tell the two apart rather than reading silence as success.
