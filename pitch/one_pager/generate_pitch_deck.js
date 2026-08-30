@@ -124,19 +124,21 @@ function headline(s, text, x, y, w, opts = {}) {
   kicker(s, "WHY NOW", MX, 0.42);
   headline(s, "THE COORDINATION PROBLEM JUST MOVED.", MX, 0.72, 8.9, { size: 21, h: 0.5 });
   const cards = [
-    ["DETECTION IS SOLVED, AND FUNDED", "The AI SREs are validated and well funded: Resolve.ai is a $1B company, and Datadog shipped Bits AI SRE. They find the issue first and hand over the first context.", "$1B"],
-    ["EVERY RESPONDER BRINGS AN AGENT", "Every responder now arrives with an AI agent holding its own private slice of the incident. Nothing was built for where the coordination problem moved.", "x5"],
-    ["THE HUMAN LOOP IS THE GAP", "Teams don't hand AI the fix: production changes stop for review and approval before a permitted human executes. That resolution loop is what nobody owns.", "0"],
+    ["DETECTION IS SOLVED, AND FUNDED", "The AI SREs are validated and well funded: Resolve.ai is a $1B company, and Datadog shipped Bits AI SRE. They find the issue first and hand over the first context.", "$1B", "RESOLVE.AI VALUATION"],
+    ["EVERY RESPONDER BRINGS AN AGENT", "Every responder now arrives with an AI agent holding its own private slice of the incident. Nothing was built for where the coordination problem moved.", "x5", "RESPONDERS, FIVE AGENTS"],
+    ["NOBODY OWNS RESOLUTION", "Production changes stop for review and approval before a permitted human executes. That loop is real and necessary, and nobody builds for it.", "0", "PRODUCTS SERVE IT"],
   ];
   const gap = 0.3, cw = (W - 2 * MX - 2 * gap) / 3, cy = 1.5, ch = 3.15;
   cards.forEach((c, i) => {
     const x = MX + i * (cw + gap);
     s.addShape("rect", { x, y: cy, w: cw, h: ch, fill: { color: BAND }, line: { color: BLUE, width: 1 } });
-    s.addText(c[2], { x: x + 0.2, y: cy + 0.18, w: cw - 0.4, h: 0.75, isTextBox: true, margin: 0,
+    s.addText(c[2], { x: x + 0.2, y: cy + 0.15, w: cw - 0.4, h: 0.6, isTextBox: true, margin: 0,
       fontFace: SILK, bold: true, fontSize: 34, color: BLUE, align: "left", valign: "top" });
-    s.addText(c[0], { x: x + 0.2, y: cy + 1.0, w: cw - 0.4, h: 0.55, isTextBox: true, margin: 0,
+    s.addText(c[3], { x: x + 0.2, y: cy + 0.8, w: cw - 0.4, h: 0.22, isTextBox: true, margin: 0,
+      fontFace: MONO, fontSize: 7.5, charSpacing: 0.5, color: GREY, align: "left", valign: "top" });
+    s.addText(c[0], { x: x + 0.2, y: cy + 1.1, w: cw - 0.4, h: 0.55, isTextBox: true, margin: 0,
       fontFace: SILK, fontSize: 9.5, charSpacing: 0.5, color: INK, align: "left", valign: "top", lineSpacing: 13 });
-    s.addText(c[1], { x: x + 0.2, y: cy + 1.6, w: cw - 0.4, h: ch - 1.8, isTextBox: true, margin: 0,
+    s.addText(c[1], { x: x + 0.2, y: cy + 1.7, w: cw - 0.4, h: ch - 1.9, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 10.5, color: INK, align: "left", valign: "top", lineSpacing: 14.5 });
   });
   s.addText("The resolution that follows the alert is what nobody owns.",
