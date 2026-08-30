@@ -23,29 +23,61 @@ Two separate problems produce that gap, confirmed against the current source:
    433–443) renders `Total`/`Open`/`Resolved`/MTTR/MTTA with no indication that a filter is applied
    at all, so the very next tab's raw, unfiltered incident list reads as contradicting it.
 
-2. **A real undercount bug, not a design choice.** `computeIncidentMetrics`
+2. **A real undercount bug, narrower than it first looks.** `computeIncidentMetrics`
    (`libs/org-metrics/src/metrics.ts`) folds `status` only from `incident.opened` and
-   `status.changed`. It has no case for `incident.triggered` — the event the trigger gateway
+   `status.changed`. It has no branch for `incident.triggered` — the event the trigger gateway
    (feature 002) actually appends for every alert-originated incident (PagerDuty, Opsgenie, Datadog,
    CloudWatch, Coralogix, …), going straight from incident creation to `incident.triggered` (seq 0)
    + `severity.proposed` (seq 1) and *never* appending `incident.opened` at all (confirmed against
-   `apps/core-api/src/triggers/triggers.service.ts`, which appends the two as separate events at
-   `expectedSeq` 0 and 1). The sibling fold in `apps/core-api/src/incidents/incident-events.ts`
-   (`projectState`'s `case 'incident.triggered':`) was already patched for exactly this gap, in
-   feature 040 — defaulting `status` to `'open'` the same way `incident.opened` does.
-   `libs/org-metrics/src/metrics.ts` was never given the matching case, so every counted
-   trigger-originated incident keeps `status: null` forever: it is present in
-   `totalIncidents`/`openIncidents` but invisible in `byStatus`, and can never be recognized as
-   resolved (so it can never contribute a `timeToResolveMs` sample to MTTR, and never leaves
-   `openIncidents`). Severity is a separate, narrower story: `incident.triggered`'s own payload
-   carries no severity field — severity only ever arrives via a later `severity.proposed` event,
-   which the sibling state-projection fold deliberately does *not* promote into `severity` either
-   (its own comment: "a proposal is not a decision"). So `bySeverity` undercounting
-   trigger-originated incidents until a human confirms severity via `severity.changed` is existing,
-   correct, Principle-V-consistent behavior, not part of this bug — this feature's data fix is
-   scoped to `status` only.
+   `apps/core-api/src/triggers/triggers.service.ts:472-495`, which appends the two as separate
+   events at `expectedSeq` 0 and 1). The sibling fold in `apps/core-api/src/incidents/
+   incident-events.ts` (`applyEvent`'s `case 'incident.triggered':`, lines 247-258 — reduced over by
+   `projectState` at lines 315-317, not itself named `projectState`) was already patched for exactly
+   this gap, in feature 040 — defaulting `status` to `'open'` only when nothing has set it yet
+   (`state.status ?? 'open'`). `libs/org-metrics/src/metrics.ts` was never given the matching
+   branch, so a trigger-originated incident's `status` stays `null` — and therefore invisible in
+   `byStatus` — for exactly as long as no `status.changed` has arrived. **Once a `status.changed`
+   does arrive** (including to a resolved-like status), `metrics.ts`'s existing `status.changed`
+   branch and `earliest(events)` `openedAt` fallback already handle it correctly today — `resolvedAt`/
+   `timeToResolveMs`/`open: false` are not broken for a resolved trigger-originated incident. The
+   real, narrower bug: any trigger-originated incident that hasn't yet received its first
+   `status.changed` reads `status: null` (absent from `byStatus`, though still counted in
+   `totalIncidents`/`openIncidents`) instead of the `'open'` it actually is. Severity is a separate,
+   narrower story still: `incident.triggered`'s own payload carries no severity field — severity only
+   ever arrives via a later `severity.proposed` event (`libs/contracts/src/trigger-events.ts`'s
+   `SeverityProposedPayloadSchema`), which the sibling state-projection fold deliberately does *not*
+   promote into `severity` either (its own comment: "a proposal is not a decision"). So `bySeverity`
+   omitting a trigger-originated incident until a human confirms severity via `severity.changed` is
+   existing, correct, Principle-V-consistent behavior, not part of this bug — this feature's data fix
+   is scoped to `status` only.
 
-Both are cheap, additive fixes to code that already has the right answer sitting one file away.
+3. **A separate, related gap, deliberately NOT fixed here.** The live `dev` payload above shows
+   `byStatus":{"archived":2}` while `openIncidents` still equals `totalIncidents` (7 = 7) — meaning
+   those 2 `archived` incidents are being counted as *open*. `DEFAULT_RESOLVED_STATUSES`
+   (`libs/org-metrics/src/types.ts`) is `['resolved', 'closed', 'mitigated', 'recovered', 'done']` —
+   it does not include `'archived'`, and no caller of `computeIncidentMetrics`/`rollupOrgMetrics`
+   passes a wider classification. Whether `'archived'` should count as a terminal, resolved-like
+   status for org-metrics purposes is a genuine, separate product question (an archived incident is
+   not necessarily "fixed" the way `resolved`/`closed` are — `TERMINAL_INCIDENT_STATUSES` in
+   `incident-events.ts` also excludes it), not something this feature's narrow, source-verified fix
+   should decide unilaterally. **Recorded as a known gap, not fixed by this feature** — see
+   Assumptions.
+
+4. **A rollout wrinkle the fix must account for**: `getOrgMetrics` (feature 047, GitHub issue
+   #122) no longer folds timelines live on every read — it reads the **persisted**
+   `incident_metrics` projection table (`apps/core-api/src/incidents/incident-metrics.store.ts`'s
+   `toRowData`, which stores `status` verbatim; `IncidentsService.getOrgMetrics`,
+   `apps/core-api/src/incidents/incidents.service.ts:731-778`, builds its `entries` from
+   `tx.incidentMetrics.findMany`). That row is only recomputed when the incident receives a new
+   timeline event (`refreshProjections` → `writeRollup`) or when `rebuildIncidentMetrics(slug)` is
+   explicitly called (it exists today, feature 047 US3, but is invoked only from an integration test
+   — no controller exposes it). **Shipping the `computeIncidentMetrics` fix alone corrects nothing
+   for an incident that already has a stale, persisted `status: null` row** — it only prevents new
+   rows from being wrong. See FR-006 for the required rollout step.
+
+Fix 2 is a cheap, additive change to code that already has the right answer sitting one file away;
+fix 1 plus the rollout step in FR-006 (item 4) are needed to make it actually visible on existing
+data.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -77,37 +109,38 @@ an org with neither — the note either states the same general policy or is omi
 
 ---
 
-### User Story 2 - Trigger-originated incidents get a real status in org metrics (Priority: P1)
+### User Story 2 - A trigger-originated incident that hasn't yet changed status still shows as "open" (Priority: P1)
 
 An incident that arrived via PagerDuty, Opsgenie, Datadog, CloudWatch, or Coralogix — the common
-case, not the exception, for most orgs — is folded into org metrics with its actual status, the same
-way a hand-declared incident already is, so it shows up correctly in "By status", is countable as
-Open vs. Resolved, and contributes to MTTR once resolved.
+case, not the exception, for most orgs — and hasn't yet received a human-driven `status.changed`
+still shows up in "By status" as `open`, instead of being silently absent from the breakdown while
+still counting toward the Open tile.
 
-**Why this priority**: This is a correctness bug with real customer impact independent of the
-disclosure problem in Story 1 — MTTR reads "—" for orgs whose incidents are almost entirely
-trigger-originated, which defeats a core promise of the org dashboard. Equal priority to Story 1
-because both are needed for the numbers to be trustworthy; this one is the one that's actually wrong
-rather than merely unexplained.
+**Why this priority**: A `byStatus` breakdown that doesn't add up to the Open/Resolved tiles right
+next to it is exactly the kind of first-impression trust problem issue #1444 is about — an admin
+comparing "Open: 5" against "By status: {}" (or a partial breakdown) reads as broken data. Equal
+priority to Story 1 because both are needed for the numbers to be trustworthy, and both are cheap,
+low-risk, additive fixes.
 
 **Independent Test**: Build a timeline for a synthetic incident consisting of only
-`incident.triggered` followed by `status.changed` to a resolved status, feed it to
-`computeIncidentMetrics` directly (unit-level, no UI needed), and confirm the returned `status`,
-`open`, and `timeToResolveMs` are populated exactly as they would be for an equivalent
-`incident.opened`-based timeline.
+`incident.triggered` and no later `status.changed`, feed it to `computeIncidentMetrics` directly
+(unit-level, no UI needed), and confirm `status` is `'open'` (not `null`) so it appears under `open`
+in `byStatus`.
 
 **Acceptance Scenarios**:
 
 1. **Given** an incident timeline containing only `incident.triggered` (status absent from its own
    fold) and no later `status.changed`, **When** `computeIncidentMetrics` runs, **Then** `status` is
-   `'open'` (not `null`) and the incident counts toward `openIncidents`.
-2. **Given** the same incident later receives a `status.changed` to a resolved-like status,
-   **When** metrics are recomputed, **Then** `resolvedAt`/`timeToResolveMs` populate exactly as they
-   do for an `incident.opened`-based incident with the identical event shape, and it moves from
-   `openIncidents` to `resolvedIncidents`.
-3. **Given** an org whose incidents are exclusively trigger-originated, **When** an admin views
-   Overview after this fix, **Then** MTTR/MTTA are computed from real values instead of reading "—"
-   once at least one such incident is resolved.
+   `'open'` (not `null`), so the incident is counted under `open` in `byStatus` instead of being
+   omitted from the breakdown.
+2. **Given** an org whose open incidents are exclusively trigger-originated and none has yet
+   received a `status.changed`, **When** an admin views Overview after this fix, **Then** "By
+   status" shows those incidents under `open` instead of omitting them, matching the Open tile's
+   count.
+3. **Given** an already-resolved trigger-originated incident (one that already received a
+   `status.changed` to a resolved-like status before this fix shipped), **When** metrics are
+   recomputed after the fix, **Then** its `resolvedAt`/`timeToResolveMs`/`open: false` are unchanged
+   — this fix does not alter behavior that was already correct.
 
 ### Edge Cases
 
@@ -118,10 +151,13 @@ rather than merely unexplained.
   matching the "surprise only when it would actually be surprising" goal (see Assumptions).
 - **`incident.triggered` arrives after `incident.opened` or `status.changed` on the same
   timeline** (should not happen per the trigger gateway's own ordering, but the fold must not
-  assume it): the existing "first write wins for `openedAt`, later writes for `status` override in
-  event order" rule already handles this — `incident.triggered`'s status fill only applies when
-  nothing has already set the field, exactly like `incident.opened`'s existing fallback behavior in
-  the same function.
+  assume it): `incident.triggered`'s status fill MUST only apply when nothing has already set
+  `status` (`status ??= 'open'`), mirroring the sibling `incident-events.ts` fold's own guard
+  (`state.status ?? 'open'`) — NOT the unconditional assignment `incident.opened` itself uses today
+  in `metrics.ts` (see FR-002).
+- **An already-resolved trigger-originated incident whose persisted metrics row predates this
+  fix**: per "Why now" item 4, its `status`/`open`/`resolvedAt` stay stale until its next timeline
+  event or an explicit rebuild — see FR-006.
 - **An incident has neither `incident.opened` nor `incident.triggered`** (should not exist, but the
   fold already has an `earliest(events)` fallback for `openedAt`): no new fallback is required;
   `status` simply stays `null` as it does today, which is the existing, correct behavior for a case
@@ -134,19 +170,33 @@ rather than merely unexplained.
 - **FR-001**: The Overview stat tiles MUST be accompanied by a visible, always-discoverable
   (not hidden behind a separate help page) note stating that demo and self-monitoring incidents are
   excluded from the displayed totals, whenever the org has at least one such incident.
-- **FR-002**: `computeIncidentMetrics` MUST fold `status` from `incident.triggered` the same way it
-  already folds `status` from `incident.opened` — defaulting to `'open'` when no status is present on
-  the event, and only when no earlier event has already set `status`.
+- **FR-002**: `computeIncidentMetrics` MUST fold `status` from `incident.triggered`, defaulting to
+  `'open'` when no status is present on the event and only when no earlier event has already set
+  `status` (`status ??= 'open'`) — mirroring the sibling `incident-events.ts` fold's guard, not the
+  unconditional assignment `incident.opened` uses today in the same function.
 - **FR-003**: The fix to FR-002 MUST NOT change the computed metrics for any incident that already
-  has an `incident.opened` event (hand-declared incidents) — those must remain byte-identical to
-  their pre-fix values.
-- **FR-004**: `openIncidents`/`resolvedIncidents`/`byStatus` MUST reflect the corrected `status` for
-  every counted trigger-originated incident, with no separate code path from hand-declared incidents.
+  has an `incident.opened` event (hand-declared incidents), nor for a trigger-originated incident
+  that already received a `status.changed` before this fix (see Story 2 Acceptance Scenario 3) —
+  those must remain byte-identical to their pre-fix values.
+- **FR-004**: `openIncidents`/`byStatus` MUST reflect the corrected `status` for every counted
+  trigger-originated incident that has not yet received a `status.changed`, with no separate code
+  path from hand-declared incidents.
 - **FR-005**: The `isExcludedFromMetrics` demo/self-monitoring exclusion itself MUST NOT change —
   this feature only makes the existing exclusion visible and fixes the separate status undercount; it
-  does not change which incidents are excluded or why, and does not change `bySeverity`/severity
-  handling, which stays governed by the existing "a proposal is not a decision" posture (see Why
-  now).
+  does not change which incidents are excluded or why, does not change `bySeverity`/severity
+  handling (see Why now item 2), and does not change whether `'archived'` counts as resolved-like
+  (see Why now item 3 — recorded as a deferred, separate gap).
+- **FR-006**: Because `getOrgMetrics` reads a **persisted** projection (Why now, item 4), the
+  rollout of FR-002 MUST include re-deriving the persisted `incident_metrics` rows for
+  already-existing trigger-originated incidents — via the existing `rebuildIncidentMetrics(slug)`
+  method (feature 047), run once per tenant (or for the affected tenant(s)) as a documented,
+  manual post-deploy step — so the fix is visible on data that already exists, not only on
+  incidents whose timeline changes again after deploy.
+- **FR-007**: `OrgMetrics` gains one additive field (`excludedIncidentCount`) to drive FR-001's
+  "whenever the org has at least one such incident" condition (see data-model.md). Every existing
+  test that asserts an exact `OrgMetrics`/rollup shape (`libs/org-metrics/test/rollup.spec.ts`,
+  `apps/core-api/test/integration/incident-metrics-projection.integration-spec.ts`) MUST be updated
+  to account for the new field as part of this feature, not left to fail.
 
 ### Key Entities
 
@@ -162,13 +212,17 @@ rather than merely unexplained.
 
 - **SC-001**: An org admin viewing Overview can, without leaving the page, state the exclusion policy
   in effect for the numbers they're looking at.
-- **SC-002**: For an org whose incidents are entirely trigger-originated, MTTR and MTTA on Overview
-  report real durations rather than "—" once at least one such incident is resolved.
+- **SC-002**: For an org whose open incidents are entirely trigger-originated and not yet
+  status-changed, "By status" on Overview shows them under `open` — matching the Open tile's count —
+  instead of a `byStatus` breakdown that undercounts the Open tile next to it.
 - **SC-003**: The Overview "Total" (after subtracting demo + self-monitoring incidents by hand from
   the Incidents tab) matches the Incidents tab's own count for the same org, for both trigger-
   originated and hand-declared incidents.
-- **SC-004**: Zero regression in existing `computeIncidentMetrics`/org-metrics test coverage for
-  hand-declared (`incident.opened`-based) incidents.
+- **SC-004**: Zero regression in existing `computeIncidentMetrics`/`rollupOrgMetrics`/org-metrics
+  test coverage — including `libs/org-metrics/test/rollup.spec.ts` and `apps/core-api/test/
+  integration/incident-metrics-projection.integration-spec.ts`, both of which assert an exact
+  `OrgMetrics` shape today and must be updated for the new field (FR-007), not merely left passing
+  by accident.
 
 ## Assumptions
 
@@ -183,10 +237,30 @@ rather than merely unexplained.
   correct, unchanged behavior, not part of the bug this feature fixes.
 - **Note placement**: a static/CSS-only tooltip or an inline footnote under the `od-cards` block is
   sufficient — no new settings surface, no per-admin dismissal/persistence is required for this
-  feature (out of scope; can be revisited if operator feedback asks for it).
-- **No new event types, no migration**: both fixes are pure reads over the existing event stream;
-  nothing is appended, nothing is backfilled.
+  feature (out of scope; can be revisited if operator feedback asks for it). Implementation should
+  extract the note into its own small, pure, exported component (taking `excludedIncidentCount` as a
+  prop) rather than inlining it into `OrgDashboardPage.tsx`'s existing large render — this repo's
+  `apps/web/jest.config.ts` runs component tests without jsdom and this page's own render depends on
+  API-fetched `metrics` data (behind a loading/skeleton state) plus several sibling panels, so a full
+  `OrgDashboardPage.test.tsx` render test cannot exercise the note's content the way, e.g.,
+  `apps/web/src/features/grandbo/GrandboPage.test.tsx` exercises its own component's synchronous
+  states — an extracted pure component is unit-testable directly, the same way most of this app's
+  presentational pieces already are.
+- **No new event types, no data migration**: neither fix appends a new event type nor requires a
+  schema/database migration — FR-006's rebuild re-derives existing rows via an existing method, it
+  does not change the `incident_metrics` table's shape.
 - **`byStatus`/`bySeverity` breakdown keys**: continue to use the raw status/severity string
   verbatim (per the file's own existing "Status VALUES are read as-is... never normalized" directive)
   — `'open'` folded from `incident.triggered` is not a new normalization, it's the same default
   `incident.opened` already applies.
+- **`'archived'`-counts-as-open (Why now, item 3) is a known, recorded gap, not fixed here**:
+  changing `DEFAULT_RESOLVED_STATUSES` (or otherwise reclassifying `'archived'`) is a genuine,
+  separate product decision — an archived incident is not necessarily "resolved" the way
+  `resolved`/`closed` are, and `TERMINAL_INCIDENT_STATUSES` elsewhere in the codebase agrees by
+  also excluding it — with real MTTR implications beyond this feature's narrow, source-verified
+  scope. Left for a future feature or an explicit operator decision.
+- **#1444's own semantics question is also deferred, not answered here**: the issue's own
+  "Suggested fix" asks to "confirm with the operator whether excluding synthetic incidents from
+  `totalIncidents` itself... is the intended semantics" — this feature keeps `isExcludedFromMetrics`
+  exactly as-is (FR-005) and does not relitigate that question; FR-001's disclosure note is this
+  feature's answer to the *visibility* half of that ask, not the *semantics* half.

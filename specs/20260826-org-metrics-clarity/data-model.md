@@ -48,8 +48,34 @@ from it) to decide whether to render the note at all (Edge Case: omit when zero)
 - `IncidentsService.getOrgMetrics` passes `entries.filter((e) => e.excludedFromMetrics).length` as
   that second argument (one new line, at the point `entries` already exists, before the existing
   `.filter`+`rollupOrgMetrics` call on line 776-777).
+- **Breaking existing exact-shape assertions (FR-007, must fix as part of this feature, not left
+  red)**: `libs/org-metrics/test/rollup.spec.ts:22-32`'s `toEqual({...})` needs
+  `excludedIncidentCount` added to its expected object; `apps/core-api/test/integration/
+  incident-metrics-projection.integration-spec.ts:143`'s `expect(projected).toEqual(expected)`
+  needs its locally-computed `expected` value (built via `computeOrgMetrics`) to pass the same
+  excluded count the seeded fixture produces (2, from the demo + selfmon rows seeded at lines
+  104-110) — either by passing it explicitly to `computeOrgMetrics`/`rollupOrgMetrics` in the test,
+  or by asserting the new field separately and comparing the rest via a destructured subset.
 
-## UI-only: disclosure note (no new type)
+## `computeIncidentMetrics` status fold (`libs/org-metrics/src/metrics.ts`)
 
-Rendered directly from `metrics.excludedIncidentCount > 0` in `OrgDashboardPage.tsx` — no new
-frontend state, no new query. Uses the existing `od-muted` class (see research.md R3).
+Add `status ??= 'open'` handling for `incident.triggered`, guarded so it only fills `status` when
+nothing has already set it (mirrors `incident-events.ts:251`'s `state.status ?? 'open'`, not
+`incident.opened`'s own unconditional assignment two lines above it in the same function — see
+research.md R1).
+
+## Rollout: re-deriving already-persisted rows (FR-006)
+
+Not a schema change. `getOrgMetrics` reads the persisted `incident_metrics` table (research.md R5),
+so the code fix alone does not correct rows that already exist. The rollout of this feature MUST
+include one manual invocation of the existing `IncidentsService.rebuildIncidentMetrics(slug)` per
+affected tenant (or every tenant) — see quickstart.md for the documented step. No new table, column,
+or migration.
+
+## UI-only: `ExclusionNote` component (no new backend type)
+
+A new, small, pure, exported component (`ExclusionNote`, exact file location confirmed at task
+time — see plan.md's Project Structure) taking `excludedIncidentCount: number` as a prop and
+rendering nothing when it is `0`. Rendered from `OrgDashboardPage.tsx`'s already-fetched `metrics` —
+no new frontend state, no new query. Uses the existing `od-muted` class (see research.md R3).
+Extracted specifically so it is unit-testable without a full-page render (research.md R3).
