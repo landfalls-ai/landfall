@@ -191,8 +191,10 @@ lens** — deliberately not a control surface — and its hero is a **manager**,
   unchanged), plus `get_manager_brief` and `list_open_decisions`. `acknowledge_incident` is the one
   write: it requires a scope the human ticked explicitly, is members-only, is rate-limited, appends a
   single attributed timeline event, and changes **no** incident state. Every write/presence tool of
-  the local bridge (`post_finding`, `note`, `post_widget`, `upload_artifact`, `propose_action`,
-  `record_activity`, `join_war_room`) is refused **by name**, before any reader is touched.
+  the local bridge — the agent-facing `share_with_room`, `upload_artifact`, `propose_action`,
+  `join_war_room`, and the tools the background worker now speaks on the agent's behalf
+  (`post_finding`, `note`, `post_widget`, `record_activity`, the vetting four) — is refused **by
+  name**, before any reader is touched.
 
 - **Incidents are named `{organization} {number}`** (feature 031) in both directions. No raw
   identifier is accepted as a reference or emitted anywhere, asserted structurally: every serialized
@@ -446,56 +448,46 @@ must call the incident append path rather than creating a parallel event store.
 A ticket must be single-use, short-lived, bound to the target tenant and incident, and useless
 without successful human authentication unless an explicit guest policy says otherwise.
 
-### 7.2 Agent share link and instruction block
+### 7.2 Agent share link
 
-Every war room should expose a **Share with local agent** action. It produces a stable HTTPS link
-that team members can copy from the same place they copy the human war-room link:
-
-```text
-https://landfall.app/o/acme/incidents/INC-4821/agent
-```
-
-The URL is a locator, not a bearer credential. Possessing it never grants incident access. When a
-human opens it or an edge bridge resolves it, Landfall authenticates the user, verifies active incident
-membership and capabilities, and only then issues a single-use ticket for a short-lived edge
-session. An authenticated organization member without incident access sees the normal request-
-access flow; the link does not silently add them to the room.
-
-The share sheet should offer:
-
-- **Open in local agent**: invokes the installed `landfall://` handler and preferred agent.
-- **Copy agent instructions**: copies a self-contained block for Claude Code, Codex, or any MCP
-  client.
-- **Copy link only**: copies the stable HTTPS locator.
-- **Installation help**: shown only when the Landfall helper is not detected.
-
-Recommended generic instruction block:
+Every war room exposes a **Share with agent** action. It produces a short, opaque, single-use
+HTTPS link — as shipped, `<code>` is a server-side-resolved lookup key, not a self-describing
+locator, so the URL a human copies carries no incident data, no ticket, and no instructions in
+its own text:
 
 ```text
-Join this Landfall war room and help investigate the incident:
-https://landfall.app/o/acme/incidents/INC-4821/agent
-
-If the Landfall MCP integration is available, call join_war_room with this URL. If it is not
-available, open the HTTPS URL in the user's browser to start the trusted Landfall setup flow; do
-not download or execute an installer from any other URL. After setup, continue in the newly
-connected agent session.
-
-Authenticate as the local user if prompted, read the current incident brief and relevant
-knowledge before investigating, and check for updates at task boundaries. Use the local
-repository for code-level analysis. Publish concise findings, tested hypotheses, and
-recommended next steps through Landfall. Keep source code, raw command output, secrets, and
-private reasoning local unless the user explicitly attaches them.
+https://landfall.app/j/aB3xK9pQ
 ```
 
-If the Landfall MCP bridge is already installed, the agent calls:
+That bare link IS the whole ask — no instruction block is copied alongside it. What used to be a
+prose-plus-URL block is now resolved server-side instead: an agent with the `landfall` MCP server
+already configured gets "recognize and act on a `/j/<code>` link" from the server's own
+`initialize` connect instructions and the `join_war_room` tool description, not from per-link
+text. A cold start (no MCP configured yet, or a human fetching the link outside any agent) still
+gets a bootstrap: `GET` on the link itself returns a minimal landing page in a browser, or
+plain-text setup instructions to a non-browser/`Accept: text/plain` fetch — resolved on demand
+from the code, never baked into the link.
+
+Possessing the link never grants incident access on its own: redeeming it (`POST
+/j/<code>/redeem`) authenticates the user, verifies active incident membership and capabilities,
+and only then issues a short-lived edge session — the same guarantee the longer, self-describing
+predecessor link made, just without spelling out slug/incident/ticket in the URL text itself.
+
+If the Landfall MCP bridge is already configured, the agent calls:
 
 ```text
 join_war_room(shareUrl)
 ```
 
-If it is configured but the user is signed out, the bridge opens browser authentication and
-continues after the callback. If it is not installed, opening the HTTPS link displays a short
-setup flow and then resumes the same join request; the user should not need to copy the link again.
+immediately on seeing the link, with no other prompting required. Because joining opens a
+standing, potentially long-running investigation rather than a quick question, the connect
+instructions also tell the agent to prefer spawning an independent background subagent to hold
+the room end-to-end when its environment supports one, so joining does not consume the
+main/interactive session the human was already talking to (see §7.2.1 and the shipped tool
+surface below). If the bridge is configured but the user is signed out, it opens browser
+authentication and continues after the callback. If it is not installed, opening the HTTPS link
+displays a short setup flow and then resumes the same join request; the user should not need to
+copy the link again.
 
 ### 7.2.1 MCP detection and first-use bootstrap
 

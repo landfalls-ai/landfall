@@ -55,7 +55,13 @@ export async function getLiveMetrics(
   return fetchJson(`${incidentPath(slug, incident)}/live-metrics${q}`);
 }
 
-/** The agent "magic link": a single-use join ticket + copyable instructions (021). */
+/**
+ * The agent "magic link": a short, single-use join URL (021, shortened
+ * per operator directive 2026-08-30 — `shareUrl` is now the bare opaque
+ * `/j/<code>` link with no embedded instructions). `instructions` is a fixed
+ * bootstrap snippet kept for server-side consumers that embed it in their own
+ * text (e.g. an on-call page body) — the war-room share dialog does not use it.
+ */
 export interface AgentShareLink {
   shareUrl: string;
   instructions: string;

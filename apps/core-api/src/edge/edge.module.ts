@@ -11,8 +11,10 @@ import { SignalsProxyGrantModule } from '../signals/signals-proxy-grant.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { EdgeController } from './edge.controller';
 import { EdgeJoinController } from './edge-join.controller';
+import { EdgeShortLinkController } from './edge-shortlink.controller';
 import { EdgeService } from './edge.service';
 import { EdgeShareService } from './edge-share.service';
+import { EdgeShortLinkStore } from './edge-shortlink.store';
 import {
   DeclaredIntentController,
   EdgeAutoAttachController,
@@ -45,12 +47,14 @@ import { CONTEXT_DRIVER } from './context-driver.token';
   controllers: [
     EdgeController,
     EdgeJoinController,
+    EdgeShortLinkController,
     DeclaredIntentController,
     EdgeAutoAttachController,
   ],
   providers: [
     EdgeService,
     EdgeShareService,
+    EdgeShortLinkStore,
     SessionAuthGuard,
     DeclaredIntentService,
     // Story #192, task #235: the seam #231 left, now filled. This is the ONLY

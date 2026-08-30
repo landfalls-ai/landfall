@@ -17,6 +17,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { EDGE_SESSION_AUDIENCE, LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
+import { EdgeShortLinkStore } from './edge-shortlink.store';
 
 /** Audience claim on a (not-yet-redeemed) join ticket. Never accepted as a session. */
 export const EDGE_TICKET_AUDIENCE = 'landfall-edge-ticket';
@@ -31,23 +32,26 @@ const EDGE_SESSION_TTL = '8h';
 const EDGE_SESSION_TTL_SECONDS = 8 * 60 * 60;
 
 /**
- * The copyable instruction block is generated from this FIXED template — no
- * incident title, message, or other user-controlled text is ever interpolated,
- * so a room name cannot become prompt injection in the pasted block.
+ * What a human pasting the link straight into a chat with no MCP configured
+ * yet needs to bootstrap — kept OUT of the link itself and the copied text
+ * (that is now the bare URL, nothing else); this is resolved on demand,
+ * server-side, by GET /j/:code when it is asked for as plain text. No
+ * incident title, message, or other user-controlled text is ever
+ * interpolated here, so a room name cannot become prompt injection.
  *
- * Deliberately minimal: the operating guidance (the investigation loop,
- * propose-only, keep-secrets-local) is injected by the `landfall` MCP server
- * itself via its `initialize` `instructions` and the `join_war_room` result —
- * so it stays versioned with the tools instead of duplicated in every paste.
+ * The full operating guidance (the investigation loop, propose-only,
+ * keep-secrets-local, when to spawn a background subagent) is injected by the
+ * `landfall` MCP server itself via its `initialize` `instructions` and the
+ * `join_war_room` result — this is only the one-time bootstrap for an agent
+ * that does not have the MCP configured at all yet.
  */
-function instructionBlock(shareUrl: string): string {
+function bootstrapInstructions(shareUrl: string): string {
   return [
-    'Join this Landfall war room and investigate the incident:',
+    'Landfall war-room invite. Call the "landfall" MCP tool join_war_room with this exact URL:',
     shareUrl,
     '',
-    'Call the "landfall" MCP tool join_war_room with this exact URL. If the landfall MCP',
-    'is not configured, add it ({"command":"landfall","args":["serve"]}) and call',
-    'join_war_room. It will brief you on how to investigate once you join.',
+    'If the landfall MCP is not configured yet, add it ({"command":"landfall","args":["serve"]})',
+    'and then call join_war_room. It will brief you on how to investigate once you join.',
   ].join('\n');
 }
 
@@ -57,6 +61,7 @@ export class EdgeShareService {
     private readonly config: AppConfigService,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
+    private readonly shortLinks: EdgeShortLinkStore,
   ) {}
 
   private get secret(): Uint8Array {
@@ -64,9 +69,10 @@ export class EdgeShareService {
   }
 
   /**
-   * Mint the agent share link for an incident: a locator URL carrying a
-   * single-use join ticket, plus the fixed instruction block to paste into any
-   * MCP-capable agent. Caller is an authenticated, member-authorized human
+   * Mint the agent share link for an incident: a single-use join ticket,
+   * behind a short opaque code so the URL a human actually copies carries no
+   * incident data or credential material in its own text — just
+   * `<base>/j/<code>`. Caller is an authenticated, member-authorized human
    * (guarded route) — the ticket is bound to them, this tenant, this incident.
    */
   async mint(slug: string, incidentId: string, user: { sub: string; email: string }) {
@@ -84,13 +90,46 @@ export class EdgeShareService {
       .setExpirationTime(TICKET_TTL)
       .sign(this.secret);
 
+    const code = await this.shortLinks.create({ slug, incidentId, ticket }, TICKET_TTL_MS / 1000);
     const base = this.config.publicBaseUrl.replace(/\/$/, '');
-    const shareUrl = `${base}/o/${slug}/incidents/${incidentId}/agent?ticket=${ticket}`;
+    const shareUrl = `${base}/j/${code}`;
     return {
       shareUrl,
-      instructions: instructionBlock(shareUrl),
+      // Kept for API consumers that embed a self-contained bootstrap snippet
+      // in their OWN text (e.g. oncall.service.ts's paging notification body,
+      // which has nowhere else to source "how do I join" from). The war-room
+      // UI's own share dialog deliberately copies `shareUrl` alone, per this
+      // feature's whole point — see AgentShareDialog.tsx.
+      instructions: bootstrapInstructions(shareUrl),
       expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString(),
     };
+  }
+
+  /**
+   * Resolve a short code and redeem the ticket it points at. The short-link
+   * store has no slug/incidentId of its own to authorize against (that is the
+   * point — the code alone means nothing without this lookup), so the 404
+   * incident check that `mint` gets from `getTimeline` doesn't apply here;
+   * an unknown/expired code and an unknown/expired ticket report the same
+   * 410, matching the long-link path's own error contract.
+   */
+  async redeemShortLink(code: string, guestDisplayName?: string) {
+    const entry = await this.shortLinks.resolve(code);
+    if (!entry) {
+      throw new GoneException('Join link is invalid, expired, or already used');
+    }
+    // redeem()'s own result already carries {slug, incidentId} — the CLI needs
+    // them from the RESPONSE for a short link, since (unlike the long link)
+    // the URL it followed never spelled them out.
+    return this.redeem(entry.slug, entry.incidentId, entry.ticket, guestDisplayName);
+  }
+
+  /** The one-time MCP bootstrap text for a code, rendered on demand (never baked into the link). */
+  async bootstrapText(code: string): Promise<string | null> {
+    const entry = await this.shortLinks.resolve(code);
+    if (!entry) return null;
+    const base = this.config.publicBaseUrl.replace(/\/$/, '');
+    return bootstrapInstructions(`${base}/j/${code}`);
   }
 
   /**
