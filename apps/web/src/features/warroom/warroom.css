@@ -1046,6 +1046,10 @@
   padding: 10px;
   resize: vertical;
 }
+.wr-share-link {
+  font-size: 13px;
+  resize: none;
+}
 .wr-share-actions {
   display: flex;
   gap: 8px;
