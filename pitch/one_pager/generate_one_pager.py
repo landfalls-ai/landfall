@@ -253,7 +253,8 @@ def main(out_path):
                 "both feed one timeline. Leads branch into sub-investigations with their "
                 "own dashboards, artifacts upload straight into the room, and Slack, "
                 "Teams and Zoom stay wired in. <b>Detection tools find the issue; "
-                "Landfall is where the team resolves it.</b> It never changes "
+                "Landfall keeps everyone, human and agent, synchronized on one timeline "
+                "while they resolve it.</b> It never changes "
                 "production itself: agents propose, a permitted human executes. The "
                 "room opens itself from the alert you already have, so <b>responders "
                 "never have to remember a new tool in the middle of an outage.</b>")

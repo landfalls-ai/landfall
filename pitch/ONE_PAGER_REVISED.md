@@ -57,14 +57,17 @@ And none of it carries. The next time the same thing breaks, the room starts fro
 One war room per incident, where every human and every AI agent works in the open. Talk or
 type: every room has a live voice conversation built in alongside the chat thread, and
 both feed the same timeline. Every responder brings the agent they already use, and
-Landfall makes all of them visible in one live context. When a lead needs deeper digging,
-it branches into a sub-investigation with its own dedicated dashboard, and responders
-upload artifacts (logs, configs, screenshots) straight into the room, so evidence lives in
-the incident instead of in DMs. **Detection tools find the issue; Landfall is where the
-team resolves it.** It never changes production itself: agents propose, a permitted human
-executes. The room opens itself from the alert you already have, join links land in Slack,
-and briefs post back to the channel, so responders never have to remember a new tool in
-the middle of an outage.
+Landfall keeps every finding synchronized into that one shared, live timeline instead of
+locked inside a private session. When a lead needs deeper digging, it branches into a
+sub-investigation with its own dedicated dashboard that still shares the same context, and
+responders upload artifacts (logs, configs, screenshots) straight into the room, so
+evidence lives in the incident instead of in DMs. **Detection tools find the issue;
+Landfall keeps everyone, human and agent, working from the same synchronized context while
+they resolve it.** It never changes production itself: agents propose, a permitted human
+executes. When the incident closes, that timeline becomes the postmortem and the org's
+incident memory. The room opens itself from the alert you already have, join links land in
+Slack, and briefs post back to the channel, so responders never have to remember a new tool
+in the middle of an outage.
 
 ### The four pillars (reordered: differentiation first, demo-ware last)
 
@@ -211,6 +214,7 @@ design partner.**
 | 20 | Operator correction (2026-08-28): the lede now claims what the product actually has: built-in voice conversation plus chat in every room, sub-investigations with dedicated dashboards, artifact upload into the room. Zoom stays named only as the thing bridged in | Corrects the panel's assumption that live conversation was roadmap; sub-investigations and artifact upload also directly answer the "paste, screenshot, and DM" pain named in the problem |
 | 21 | All em dashes, arrows and decorative symbols removed from the pager copy | Operator style rule: the page must read as human-written; AI-typical typography undermines that |
 | 22 | Operator corrections (2026-08-28, round 2): pricing restated as freemium up to a seat/incident threshold, Premium security tier (SSO/SCIM, RBAC, audit), Enterprise self-hosted; the compressed "we don't race the AI SREs on detection / never touch production / nothing new to open at 3am" sentence rewritten in plain language (detection tools find the issue, Landfall is where the team resolves it, it never changes production itself, the room opens from the existing alert) | The founder found the compressed sentence unclear; if the founder stumbles, a skimming VC will too. Pricing now matches the actual model instead of an inferred one |
+| 23 | Operator correction (2026-08-30): "Landfall is where the team resolves it" replaced with "Landfall keeps everyone, human and agent, working from the same synchronized context while they resolve it"; added that the timeline becomes the postmortem and incident memory when the incident closes | Resolution is not the product; execution stays in the responder's own tools after human approval. The product is synchronizing every investigator's context, human and agent, into one live timeline, which is also what becomes the postmortem and the org's second brain. The old line let a reader believe Landfall performs resolution itself |
 
 ## Extended-brief fixes (before it travels)
 

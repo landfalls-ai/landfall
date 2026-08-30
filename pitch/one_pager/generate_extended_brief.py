@@ -220,7 +220,8 @@ def main(out_path):
     # ================= Product band =================
     band_top = min(y, wy) - 10
     lede_txt = ("When something breaks, Landfall spins up a war room: shared chat and "
-                "voice where humans and AI agents are first-class crew. Beacon, the "
+                "voice where humans and AI agents are first-class crew, synchronized "
+                "on one live timeline. Beacon, the "
                 "diagnosis agent, investigates out loud and materializes a live "
                 "dashboard from the evidence it finds; anyone in the room reshapes it "
                 "with a prompt. Leads branch into sub-investigations with their own "
@@ -301,8 +302,9 @@ def main(out_path):
                  "and hand over the first context; the human investigation that follows "
                  "is what nobody owns.", COLBODY, C1, y1, colw) - 6
     y1 = para(c, "And teams don't hand AI the fix: production changes stop for review "
-                 "and approval before a permitted human executes. That loop is our home "
-                 "turf.", COLBODY, C1, y1, colw) - 10
+                 "and approval before a permitted human executes. Keeping everyone "
+                 "synchronized through that loop is our home turf.", COLBODY, C1, y1,
+              colw) - 10
     # market box (mono)
     mb_h = 30
     c.setStrokeColor(BLUE)

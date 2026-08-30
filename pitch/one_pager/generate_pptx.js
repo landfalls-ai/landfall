@@ -122,7 +122,7 @@ function buildOnePager() {
       fontFace: SILK, bold: true, fontSize: 10.6, color: INK, align: "left", valign: "top" });
   s.addText([
     { text: "Humans and AI agents work as one crew, in the open. Talk or type: voice conversation is built into every room alongside chat, and both feed one timeline. Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and Slack, Teams and Zoom stay wired in. ", options: {} },
-    { text: "Detection tools find the issue; Landfall is where the team resolves it.", options: { bold: true } },
+    { text: "Detection tools find the issue; Landfall keeps everyone, human and agent, synchronized on one timeline while they resolve it.", options: { bold: true } },
     { text: " It never changes production itself: agents propose, a permitted human executes. The room opens itself from the alert you already have, so ", options: {} },
     { text: "responders never have to remember a new tool in the middle of an outage.", options: { bold: true } },
   ], { x: 0.42, y: 4.87, w: 7.66, h: 0.72, isTextBox: true, margin: 0,
@@ -140,7 +140,7 @@ function buildOnePager() {
   s.addText("The AI SREs (Resolve.ai at a $1B valuation, Datadog's Bits AI) find the issue first, and every responder now arrives with their own agent. The resolution that follows is what nobody owns.",
     { x: 0.42, y: 7.24, w: LW, h: 0.62, isTextBox: true, margin: 0, fontFace: SANS, fontSize: 8.5, color: INK, valign: "top", lineSpacing: 11.2 });
   label(s, "WHY WE WIN", 0.42, 7.94, { size: 7.6 });
-  s.addText("incident.io and Rootly own the Slack-channel room, where an AI is one more solo investigator, and a chat stream can't hold resolution's shared state: live canvas, corroborated findings, queryable timeline. Every incumbent ships its own investigation agent, so none can be neutral about the agent a responder brings; that neutrality is the product.",
+  s.addText("incident.io and Rootly own the Slack-channel room, where an AI is one more solo investigator, and a chat stream can't hold what shared investigation needs: a live canvas, corroborated findings, a queryable timeline. Every incumbent ships its own investigation agent, so none can be neutral about the agent a responder brings; that neutrality is the product.",
     { x: 0.42, y: 8.08, w: LW, h: 1.0, isTextBox: true, margin: 0, fontFace: SANS, fontSize: 8.5, color: INK, valign: "top", lineSpacing: 11.2 });
   label(s, "MARKET & BUSINESS MODEL", 0.42, 9.12, { size: 7.6, w: 3.2 });
   s.addText("~$4.5B incident-management software, priced per responder: the wedge expands with AI-agent adoption, not telemetry volume. Freemium up to a seat and incident threshold; Premium unlocks the security tier (SSO/SCIM, RBAC, audit); Enterprise adds self-hosted deployment. Landed bottom-up by an open-source connector.",
@@ -214,7 +214,7 @@ function buildBrief() {
   s.addText("ONE LIVE WAR ROOM, FROM FIRST ALERT TO ALL-CLEAR.",
     { x: 1.68, y: 4.41, w: 6.4, h: 0.2, isTextBox: true, margin: 0,
       fontFace: SILK, bold: true, fontSize: 10.6, color: INK, valign: "top" });
-  s.addText("When something breaks, Landfall spins up a war room: shared chat and voice where humans and AI agents are first-class crew. Beacon, the diagnosis agent, investigates out loud and materializes a live dashboard from the evidence it finds; anyone in the room reshapes it with a prompt. Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and everything the room learns flows into the incident memory. Slack and Teams stay wired in: alerts and join links land there, briefs post back.",
+  s.addText("When something breaks, Landfall spins up a war room: shared chat and voice where humans and AI agents are first-class crew, synchronized on one live timeline. Beacon, the diagnosis agent, investigates out loud and materializes a live dashboard from the evidence it finds; anyone in the room reshapes it with a prompt. Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and everything the room learns flows into the incident memory. Slack and Teams stay wired in: alerts and join links land there, briefs post back.",
     { x: 0.42, y: 4.69, w: 7.66, h: 0.88, isTextBox: true, margin: 0, fontFace: SANS, fontSize: 8.5, color: INK, valign: "top", lineSpacing: 11.6 });
   pillarBoxes(s, [
     ["GENERATIVE CANVAS", "Live queries against whatever is connected when the incident opens. A renamed metric or new log shape breaks nothing: nothing is pre-built."],
@@ -229,7 +229,7 @@ function buildBrief() {
   s.addText([
     { text: "Every responder now has an AI agent holding its own private slice of the incident; nothing was built for where the coordination problem moved.", options: { breakLine: true } },
     { text: "The AI SREs are validated and well funded: Resolve.ai is a $1B company, and Datadog shipped Bits AI SRE. They find the issue first and hand over the first context; the human investigation that follows is what nobody owns.", options: { breakLine: true } },
-    { text: "And teams don't hand AI the fix: production changes stop for review and approval before a permitted human executes. That loop is our home turf.", options: {} },
+    { text: "And teams don't hand AI the fix: production changes stop for review and approval before a permitted human executes. Keeping everyone synchronized through that loop is our home turf.", options: {} },
   ], { x: C1, y: 7.12, w: colw, h: 2.05, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 7.9, color: INK, valign: "top", lineSpacing: 10.7, paraSpaceAfter: 6 });
   s.addShape("rect", { x: C1, y: 9.30, w: colw, h: 0.44, fill: { color: WHITE }, line: { color: BLUE, width: 1 } });

@@ -126,7 +126,7 @@ function headline(s, text, x, y, w, opts = {}) {
   const cards = [
     ["DETECTION IS SOLVED, AND FUNDED", "The AI SREs are validated and well funded: Resolve.ai is a $1B company, and Datadog shipped Bits AI SRE. They find the issue first and hand over the first context.", "$1B", "RESOLVE.AI VALUATION"],
     ["EVERY RESPONDER BRINGS AN AGENT", "Every responder now arrives with an AI agent holding its own private slice of the incident. Nothing was built for where the coordination problem moved.", "x5", "RESPONDERS, FIVE AGENTS"],
-    ["NOBODY OWNS RESOLUTION", "Production changes stop for review and approval before a permitted human executes. That loop is real and necessary, and nobody builds for it.", "0", "PRODUCTS SERVE IT"],
+    ["NOBODY SYNCS THE CONTEXT", "Every investigator, human or agent, builds a private slice of the incident. Nothing keeps their findings synchronized into one shared, queryable timeline as it happens.", "0", "PRODUCTS SYNC IT"],
   ];
   const gap = 0.3, cw = (W - 2 * MX - 2 * gap) / 3, cy = 1.5, ch = 3.15;
   cards.forEach((c, i) => {
@@ -141,11 +141,11 @@ function headline(s, text, x, y, w, opts = {}) {
     s.addText(c[1], { x: x + 0.2, y: cy + 1.7, w: cw - 0.4, h: ch - 1.9, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 10.5, color: INK, align: "left", valign: "top", lineSpacing: 14.5 });
   });
-  s.addText("The resolution that follows the alert is what nobody owns.",
+  s.addText("The shared, synchronized context behind that resolution is what nobody owns.",
     { x: MX, y: 4.85, w: 8.9, h: 0.3, isTextBox: true, margin: 0,
       fontFace: SANS, italic: true, bold: true, fontSize: 12, color: BLUE, align: "left", valign: "top" });
   footer(s, false);
-  s.addNotes("Why now: detection agents are funded and shipping, every responder carries an agent, and the approval-gated human resolution loop is unowned. '0' on the third card: zero products own that loop.");
+  s.addNotes("Why now: detection agents are funded and shipping, every responder carries an agent, and nobody synchronizes the context between them into one shared timeline. '0' on the third card: zero products sync it.");
 }
 
 /* ============================ 4 · SOLUTION ============================ */
@@ -156,7 +156,7 @@ function headline(s, text, x, y, w, opts = {}) {
   s.addText([
     { text: "Humans and AI agents work as one crew, in the open. Talk or type: live voice conversation is built into every room alongside chat, and both feed one timeline.", options: { breakLine: true } },
     { text: "Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and Slack, Teams and Zoom stay wired in.", options: { breakLine: true } },
-    { text: "Detection tools find the issue; Landfall is where the team resolves it. It never changes production itself: agents propose, a permitted human executes.", options: { breakLine: true } },
+    { text: "Detection tools find the issue; Landfall keeps everyone, human and agent, synchronized on one timeline while they resolve it. It never changes production itself: agents propose, a permitted human executes.", options: { breakLine: true } },
     { text: "And the room opens from the alert you already have, so there is nothing new to open at 3am.", options: {} },
   ], { x: MX, y: 1.95, w: 5.4, h: 2.9, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 11.5, color: PALE, align: "left", valign: "top",
@@ -312,7 +312,7 @@ function headline(s, text, x, y, w, opts = {}) {
   kicker(s, "WHY WE WIN", MX, 0.42);
   headline(s, "EVERY INCUMBENT SHIPS ITS OWN AGENT.\nNONE CAN BE NEUTRAL. WE ARE.", MX, 0.72, 8.9, { size: 19, h: 0.95 });
   const cols = [
-    ["THE COORDINATORS", "incident.io and Rootly own the Slack-channel room, where an AI is one more solo investigator. A chat stream can't hold resolution's shared state: live canvas, corroborated findings, queryable timeline."],
+    ["THE COORDINATORS", "incident.io and Rootly own the Slack-channel room, where an AI is one more solo investigator. A chat stream can't hold what shared investigation needs: a live canvas, corroborated findings, a queryable timeline."],
     ["THE AI SRES", "Resolve.ai, Datadog Bits, Cleric, Traversal race on detection. We don't compete there; their findings land in our room like everyone else's, and Landfall never changes production itself."],
     ["THE MOAT COMPOUNDS", "Neutrality about the agent a responder brings is the product. And every closed incident feeds the incident memory, exactly what that outage's postmortem was missing."],
   ];
