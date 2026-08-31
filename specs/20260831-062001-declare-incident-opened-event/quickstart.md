@@ -49,14 +49,21 @@ curl -s http://localhost:3000/o/<slug>/metrics \
 The just-declared incident's status (`open`) should be reflected in the count — declare one,
 diff the `byStatus.open` count before/after.
 
-## 4. Verify trigger and demo paths are untouched (regression)
+## 4. Verify the other four `create()` callers are untouched (regression)
 
 - Trigger path: run the existing trigger-ingest flow (e.g. an Opsgenie/PagerDuty webhook fixture
   per `apps/core-api/src/triggers/*.spec.ts`) and confirm `incident.triggered` is still the event
   at seq 0 — unchanged.
-- Demo path: sign into a brand-new org (or re-trigger first-run demo seeding per
-  `specs/*/quickstart.md` conventions for feature 036/046) and confirm the seeded incident still
-  seeds successfully (no 409), with `demo.marked` still the event immediately following creation.
+- Self-monitoring path: trigger (or simulate) a CloudWatch alarm on Landfall's own infrastructure
+  and confirm `SelfmonService`'s own first append still succeeds at seq 0.
+- First-run demo path: sign into a brand-new org (first-run demo seeding, `DemoSeedService`) and
+  confirm the seeded incident still seeds successfully (no 409), with `demo.marked` still the
+  event immediately following creation.
+- Bulk demo-incident seeder: with `SEED_DEMO_INCIDENTS` enabled, exercise
+  `IncidentsService.seedDemoIncidents()` (via the onboarding flow that calls it) and confirm every
+  seeded demo incident still has its own full scripted story (title, severity, status
+  transitions) — this is the path a naive `source`-keyed gate would have silently broken (see
+  spec.md's Revision Note / research.md R5).
 
 ## 5. Automated tests
 

@@ -1,88 +1,108 @@
 # Implementation Plan: Manual Declare Appends `incident.opened`
 
-**Branch**: `20260831-062001-declare-incident-opened-event` | **Date**: 2026-08-31 | **Spec**: [spec.md](./spec.md)
+**Branch**: `20260831-062001-declare-incident-opened-event` | **Date**: 2026-08-31 (revised post design review) | **Spec**: [spec.md](./spec.md)
 **Input**: Feature specification from `/specs/20260831-062001-declare-incident-opened-event/spec.md`
 
 **Note**: This template is filled in by the `/speckit-plan` command. See `.specify/templates/plan-template.md` for the execution workflow.
 
 ## Summary
 
-`IncidentsService.create()` currently creates an incident (row + `IncidentMetrics` row) with an
-empty timeline for every caller. The `source: 'manual'` caller — the `DeclareIncidentButton`
-dashboard action, the product's primary incident-creation path — never appends any event
-afterward, so its incidents' `status` stays `null` forever in every fold (`incident-events.ts`'s
-`applyEvent`, `libs/org-metrics`' per-incident fold). The fix: append a real `incident.opened`
-event (seq 0), with an empty payload, in the same transaction as the incident/metrics rows, gated
-on `source === 'manual'` — the existing `applyEvent` fold already defaults `status` to `"open"`
-for any `incident.opened` event whose payload has no `status` key, so no new default logic is
-needed. `severity` is deliberately left `null` — an untriaged incident genuinely has none yet, and
-the payload carries no fabricated value (see spec's FR-005).
+`IncidentsService.create()` is shared by FIVE callers: `IncidentsController.create()` (the
+dashboard's "+ Declare incident" endpoint), `TriggersService.ingest`, `SelfmonService`,
+`DemoSeedService` (two call sites), and `IncidentsService.seedDemoIncidents()` itself. Only the
+first produces an incident with zero timeline events and no subsequent append — the other four
+each append their own event(s) immediately after, at a hardcoded `expectedSeq` starting at 0,
+which is why they don't have (and must not gain) this bug's symptom.
 
-The other two callers are both excluded, each for a distinct, load-bearing reason confirmed
-against live source (`research.md` R2/R3):
-- `source: 'trigger'` (`TriggersService.ingest`) already appends its own `incident.triggered` as
-  seq 0 immediately after `create()` returns; existing tests/SQL depend on that being the first
-  event, and it is not affected by this bug (feature 040's additive-repair fold already defaults
-  its `status` from `incident.triggered` alone).
-- `source: 'demo'` (`DemoSeedService`) hardcodes `expectedSeq: 0` for its very next append
-  (`demo.marked`), asserted verbatim by its own existing test — inserting `incident.opened` first
-  would collide with that seq and break demo seeding outright. A real, separate follow-on fix, not
-  bundled into this one (spec Assumptions).
+The fix: add an explicit opt-in signal to `create()` (e.g. `opts.appendOpenedEvent`) that ONLY
+`IncidentsController.create()` sets. When set, `create()` appends a real `incident.opened` event
+(seq 0, empty payload) via the SAME mechanism every other timeline write already uses
+(`appendEventInTx`/`appendEventInTxImpl` — existence check, insert, full refold, denormalized-
+column update, metrics-rollup write, outbox enqueue), inside the same transaction as the incident
+and `IncidentMetrics` row creation, then re-reads the incident row before returning (the
+in-memory row captured before the append is stale otherwise). `severity` is deliberately left
+`null` — an untriaged incident genuinely has none yet, and the payload carries no fabricated
+value.
+
+This design was substantially revised from its first draft after the mandatory senior design
+review (constitution v1.3.0) found two must-fix defects: (1) the original `source === 'manual'`
+gate would have silently broken `seedDemoIncidents()`, a fifth caller the first draft never
+identified, which also defaults to `source: 'manual'`; (2) the original bare-insert mechanism
+cannot satisfy this feature's own FR-004/SC-003, since `status`/the metrics rollup are populated
+only by the existing refold-and-roll-up path. See `spec.md`'s Revision Note and `research.md`
+R1/R5/R6 for the full trail. A real, non-trivial consequence of fixing this correctly: ~13
+existing integration test files that create an incident via `POST /o/:slug/incidents` and then
+append their own next event at a hardcoded `expectedSeq: 0` need that seq (and any exact
+seq/type-array/count assertion) bumped by one — enumerated in `research.md` R2b and carried
+through as explicit tasks, not discovered mid-implementation.
 
 No API contract changes; no new entities; no schema migration.
 
 ## Technical Context
 
 **Language/Version**: TypeScript (NestJS 10, Node 20) — matches the rest of `apps/core-api`.
-**Primary Dependencies**: `@prisma/client` (existing `Prisma.TransactionClient` already used by
-`create()`); no new dependency.
+**Primary Dependencies**: `@prisma/client` (existing `Prisma.TransactionClient`, `DbClient` type
+already used by `create()`/`appendEventInTx`); no new dependency.
 **Storage**: PostgreSQL — no schema change. Writes one additional row to the existing
-`timeline_events` table inside the transaction `create()` already opens.
-**Testing**: Jest unit tests (`incidents.service.spec.ts` if present, else add one) +
-`test:integration` (Testcontainers) for the org-metrics rollup assertion (SC-003).
+`timeline_events` table, and updates the existing `incidents`/`incident_metrics` rows, all inside
+the transaction `create()` already opens — via the existing `appendEventInTx` path, not a new
+write pattern.
+**Testing**: Jest integration tests (Testcontainers) — `apps/core-api/test/integration/
+incidents.integration-spec.ts` (new manual-declare assertions) plus ~13 existing integration spec
+files needing a one-seq adjustment (research.md R2b), and a new regression test for
+`seedDemoIncidents()` specifically (no existing coverage of that method found).
 **Target Platform**: `apps/core-api` (NestJS server), consumed by `apps/web`'s
 `DeclareIncidentButton`/`OrgDashboardPage` and `libs/org-metrics`.
 **Project Type**: Existing monorepo web-service feature (backend-only change; no frontend edit —
 `DeclareIncidentButton.tsx` itself needs no code change, since the fix lives inside the
-`create()` method it already calls transitively via `POST /o/:slug/incidents`).
-**Performance Goals**: N/A — one additional row insert inside an already-open transaction; no
-measurable latency impact expected (same order as the existing `IncidentMetrics` insert already in
-that transaction).
+`create()`/controller path it already calls transitively via `POST /o/:slug/incidents`).
+**Performance Goals**: N/A — reuses an existing append/refold code path already exercised on every
+other timeline write; no new query shape, one extra invocation at incident-creation time only.
 **Constraints**: MUST NOT change `POST /o/:slug/incidents`'s request/response contract (FR-006).
-MUST NOT change seq ordering for `source: 'trigger'` or `source: 'demo'` (FR-003).
-**Scale/Scope**: Single service method (`IncidentsService.create()`); no new module, no new
-endpoint, no new table.
+MUST NOT change behavior for `TriggersService.ingest`, `SelfmonService`, `DemoSeedService` (either
+call site), or `seedDemoIncidents()` — enforced structurally by the opt-in signal (FR-001/FR-002),
+not by a `source` check.
+**Scale/Scope**: One service method (`IncidentsService.create()`, ~15-20 new lines) plus its
+caller (`IncidentsController.create()`, one new argument) — but a real ~14-file test-suite diff
+surface (13 existing integration specs needing a seq bump, 1 new regression test file/case for
+`seedDemoIncidents()`). Not a "single service method" change in total diff size, even though the
+production-code change is small.
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
 - **I. Buy/Adopt Over Build**: N/A — no new infrastructure component; reuses the existing
-  timeline-append mechanism verbatim. PASS.
+  timeline-append mechanism verbatim (more thoroughly than the first draft, which would have
+  bypassed part of it). PASS.
 - **II. Security & Multi-Tenant Isolation**: No change to authz/tenancy — the append happens
-  inside the same tenant-scoped transaction (`withTenant`/the caller's `tx`) `create()` already
-  uses; no new external input is trusted. PASS.
+  inside the same tenant-scoped transaction `create()` already uses; no new external input is
+  trusted. PASS.
 - **III. Built for Scale & Statelessness**: No new state; the service remains stateless. PASS.
 - **IV. Event-Sourced Truth & Immutable Auditability**: This feature is a direct **repair** of a
   Principle IV violation already in production (incidents whose real "opened" moment produces no
-  event, so their state is not actually reconstructable/replayable from the log — the log is
-  silently incomplete for the majority of incidents). Fixing it strengthens, not weakens,
-  Principle IV compliance. PASS.
+  event, so their state is not actually reconstructable/replayable from the log). The revised
+  mechanism (reusing the full append pipeline, including the outbox enqueue — research.md R6)
+  brings `incident.opened` into full parity with every other timeline event's provenance
+  guarantees, which the first draft's bare-insert approach would NOT have done. PASS, more fully
+  than the first draft.
 - **V. Human-in-the-Loop**: N/A — no state-changing *agent* action; this is a system-appended
   lifecycle marker on an action a human already explicitly took (clicking "Declare incident").
   PASS.
 - **VI. Monorepo & Framework Discipline**: Change stays inside the existing NestJS service method,
-  using the same `Prisma.TransactionClient` and `tx.timelineEvent.create()` pattern already used
-  elsewhere in this file (e.g. `appendEventInTxImpl`). PASS.
-- **VII. Spec-Driven, Test-Backed Delivery**: This plan follows spec → plan → tasks → implement;
-  FR-008 requires new automated tests; no published contract (OpenAPI/event schema) changes, since
-  `incident.opened` is an already-published, already-modeled event type — only where it gets
-  appended changes. PASS.
-- **New-integration Definition-of-Done** (docs/dynamic-discovery/incident-triggering/architecture
-  page, per CLAUDE.md "Engineering foundations"): N/A — this is not a new or materially-changed
-  externally-facing integration; it is an internal bugfix to an existing endpoint's implementation.
+  calling the same `appendEventInTx` every other append already calls — MORE aligned with
+  framework/codebase discipline than the first draft's bare Prisma call would have been. PASS.
+- **VII. Spec-Driven, Test-Backed Delivery**: This plan followed spec → mandatory senior design
+  review → (revised) plan → tasks → implement, exactly as the constitution requires; the review
+  caught two must-fix defects before any code was written. FR-008/FR-009 require both new tests
+  and updates to existing ones, explicitly enumerated rather than left implicit. No published
+  contract (OpenAPI/event schema) changes. PASS.
+- **New-integration Definition-of-Done**: N/A — internal bugfix to an existing endpoint's
+  implementation, not a new or materially-changed externally-facing integration.
 
-**Result**: PASS, no deviations. No Complexity Tracking entries required.
+**Result**: PASS, no deviations. No Complexity Tracking entries required. (Re-checked post-Phase-1
+design below — unchanged from the pre-Phase-0 check above; the revision changed the mechanism, not
+the constitutional analysis.)
 
 ## Project Structure
 
@@ -104,22 +124,37 @@ specs/20260831-062001-declare-incident-opened-event/
 apps/core-api/
 ├── src/
 │   └── incidents/
-│       └── incidents.service.ts        # create(): add the incident.opened append (source === 'manual')
+│       ├── incidents.service.ts        # create(): new opts.appendOpenedEvent param; createIncident()
+│       │                                # closure calls appendEventInTx + re-reads the row when set
+│       └── incidents.controller.ts     # create(): passes { appendOpenedEvent: true }
 ├── test/
 │   └── integration/
-│       └── incidents.integration-spec.ts  # new assertions (FR-008): manual gets status:'open';
-│                                           # trigger/demo regression cases unaffected
-libs/
-└── org-metrics/
-    └── test/
-        └── rollup.spec.ts              # new test case (SC-003)
+│       ├── incidents.integration-spec.ts          # new manual-declare assertions (FR-009a) +
+│       │                                           # seq-bump for its own existing append (R2b)
+│       ├── resilience.integration-spec.ts          # seq-bump (R2b)
+│       ├── incidents-list.integration-spec.ts      # seq-bump (R2b)
+│       ├── realtime-split.integration-spec.ts      # seq-bump (R2b)
+│       ├── realtime.integration-spec.ts            # seq-bump (R2b)
+│       ├── lifecycle-emails.integration-spec.ts    # seq-bump (R2b)
+│       ├── incident-number.integration-spec.ts     # seq-bump (R2b) + re-verify `number` still
+│       │                                           # resolves to the real incident.opened, not
+│       │                                           # the new synthetic one
+│       ├── incident-pagination.integration-spec.ts # seq-bump (R2b)
+│       ├── mcp-connector.integration-spec.ts       # seq-bump (R2b)
+│       ├── metrics.integration-spec.ts             # seq-bump (R2b) + new SC-003 assertion
+│       ├── incident-metrics-rebuild.integration-spec.ts     # seq-bump (R2b)
+│       └── incident-metrics-projection.integration-spec.ts  # seq-bump (R2b)
+└── src/incidents/ (new test)
+    └── seed-demo-incidents.spec.ts or equivalent    # NEW regression test (FR-009b) — no existing
+                                                       # coverage of seedDemoIncidents() found
 ```
 
-**Structure Decision**: Single-service change inside the existing `apps/core-api` monorepo app —
-no new project, module, or directory. `IncidentsService.create()` is the one call site the
-manual-declare path funnels through, so the fix lands at the actual root cause rather than at the
-UI call site (`DeclareIncidentButton.tsx` needs no change). The trigger and demo paths are left
-untouched by construction (see Summary) rather than by branching logic added elsewhere.
+**Structure Decision**: Single-service production change (`IncidentsService.create()` +
+`IncidentsController.create()`), but a real, multi-file test-suite change — both are called out
+explicitly rather than the plan understating scope as "one method." The fix lands once, at the
+actual root cause the controller endpoint reaches, gated by an explicit signal rather than
+inferred from `source`, so the other four `create()` callers need zero code change (verified by
+new regression coverage, not just argued).
 
 ## Complexity Tracking
 

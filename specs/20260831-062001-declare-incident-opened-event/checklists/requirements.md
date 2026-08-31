@@ -31,16 +31,20 @@
 
 ## Notes
 
-- The one genuine design fork identified while researching this issue (whether the newly-appended
-  `incident.opened` event should also apply to the trigger-ingest path) was resolved during spec
-  writing by reading the live source (`triggers.service.ts`'s own FR-002 docblock, `opsgenie-link
-  .spec.ts`/`pagerduty-webhook.spec.ts`'s exact-seq assertions, and feature 040's existing
-  additive-repair fold for that path) rather than left as a [NEEDS CLARIFICATION] marker or
-  deferred to a human: the trigger path is excluded from this fix (FR-003) because it does not
-  have the bug and has seq-ordering dependents that a same-transaction `incident.opened` append
-  would disturb for no benefit. Re-verify this reasoning during `/speckit.plan` against source, not
-  just this spec's citation of it.
-- FR-001/FR-003 mildly narrow the issue's literal ask (which named only `DeclareIncidentButton`'s
-  path) to also cover the demo-seed path, since it shares the exact same zero-event bug and the
-  same shared `create()` call site. Flagged here for visibility going into planning, not hidden in
-  prose.
+- **Updated 2026-08-31 after the mandatory senior design review.** The spec's first draft (gating
+  on `source === 'manual'`) passed this checklist's static-quality criteria — it was internally
+  consistent, testable, and well-bounded — but the design review found it factually wrong about
+  the codebase: a fifth `create()` caller (`IncidentsService.seedDemoIncidents()`) also defaults
+  to `source: 'manual'` and would have broken silently, and the original evidence for excluding
+  the trigger path (two unit tests) turned out not to actually exercise the code path in question.
+  This checklist's own criteria — "requirements are testable and unambiguous," "dependencies and
+  assumptions identified" — do not by themselves catch a claim that is internally consistent but
+  false against live source. That is exactly the gap the mandatory senior design review step
+  exists to close, and it worked as intended here: nothing in this spec proceeded to `/speckit-tasks`
+  on the strength of self-consistency alone. The spec above is now the reviewed, corrected version;
+  see its own "Revision Note" section for the full trail.
+- The corrected design deliberately narrows scope further than the first draft in one sense (only
+  `IncidentsController.create()` gets the new behavior, not anything keyed on `source`) while
+  widening the verification surface in another (all five `create()` callers now have explicit
+  regression coverage, not an assumed-safe subset). Both are reflected in the Functional
+  Requirements and Success Criteria above.
