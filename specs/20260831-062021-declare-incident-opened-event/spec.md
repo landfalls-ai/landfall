@@ -16,11 +16,12 @@ larger and more central than that epic's scope.)
 ### User Story 1 - Org metrics count every hand-declared incident correctly (Priority: P1)
 
 An org operator opens their org's Overview dashboard to see how many incidents are open right now
-and how they break down by status/severity. Today, any incident started via the persistent
+and how they break down by status. Today, any incident started via the persistent
 "+ Declare incident" button — the product's primary, most-used way to start an incident — is
-invisible in the "by status" and "by severity" breakdowns, because it was never given any
-timeline event to derive a status or severity from. The operator sees inconsistent-looking numbers
-(e.g. a `byStatus`/`bySeverity` breakdown that doesn't add up to the total) with no way to tell why.
+invisible in the "by status" breakdown, because it was never given any timeline event to derive a
+status from. The operator sees inconsistent-looking numbers (e.g. a `byStatus` breakdown that
+doesn't add up to the total) with no way to tell why. (The "by severity" breakdown has a related
+but separate cause and is addressed only partially — see FR-003 and Assumptions.)
 
 **Why this priority**: This is the primary, most-used incident-creation path in the product. Every
 hand-declared incident's status/severity is silently unknowable to every fold that isn't the one
@@ -37,7 +38,9 @@ absent from `byStatus` entirely.
 1. **Given** an org with zero incidents, **When** a member declares a new incident via the primary
    "+ Declare incident" action and takes no further action, **Then** the org's metrics rollup
    reports that incident under `byStatus.open` (not merely counted in the `openIncidents` total
-   while being absent from every per-status/per-severity breakdown).
+   while being absent from the per-status breakdown). Its `bySeverity` entry remains absent, same
+   as today, because no severity has been set yet (FR-003) — this scenario does not claim to fix
+   that.
 2. **Given** a newly hand-declared incident, **When** its timeline is read back, **Then** it has at
    least one event (`lastSeq >= 0`) recording that it was opened — its timeline is never truly
    empty.
@@ -92,7 +95,14 @@ list.
   record — the record must not depend on optional profile data being present.
 - **A client that calls the underlying create API directly** (bypassing the web button, e.g. an
   API-key integration or a future CLI command) gets the same guarantee, since the fix belongs to
-  the shared creation path, not the button's UI code.
+  the shared creation path, not the button's UI code. This is a deliberate, accepted contract
+  change for that path, not a side effect to work around (see FR-009): a client that previously
+  appended its own first event at sequence 0 immediately after creating an incident now finds
+  sequence 0 already taken and must append at sequence 1 instead. No currently-documented public
+  API contract describes what the first append's sequence number must be, so this is not a
+  violation of any published guarantee — but it is an observable behavior change, and the
+  product's own internal integration test suite exercises exactly this sequence today (see
+  plan.md's test-migration scope).
 
 ## Requirements *(mandatory)*
 
@@ -109,8 +119,10 @@ list.
   exactly as it is today. (This mirrors the deliberate, already-established precedent that a
   trigger's *proposed* severity is never auto-promoted to the incident's severity of record.)
 - **FR-004**: The system MUST NOT change how any *other* incident-creation path behaves — incidents
-  started by a trigger/alert, the first-run guided demo, or the older bulk demo-seed path are
-  already followed by their own opening event and MUST continue exactly as they do today.
+  started by a trigger/alert (including Landfall's own self-monitoring alerts, a distinct caller
+  of the same trigger-style creation), the first-run guided demo, or the older bulk demo-seed path
+  are already followed by their own opening event(s) and MUST continue exactly as they do today,
+  including the exact sequence numbers those events already land on.
 - **FR-005**: The system MUST NOT retroactively rewrite or backfill any incident's timeline that
   was already created with an empty timeline before this fix ships (see Assumptions) — this is a
   going-forward fix to the creation path, not a data migration.
@@ -124,7 +136,17 @@ list.
 - **FR-008**: The fix MUST apply uniformly to every caller of the shared incident-creation path
   that does not already append its own follow-up event — not only the web button — so a future
   caller of the same path (e.g. an API integration) inherits the same guarantee automatically
-  rather than needing its own fix later.
+  rather than needing its own fix later. Because that default-on behavior is exactly what makes a
+  missed existing caller silently break (see research.md R3), every current caller that already
+  appends its own event(s) MUST be explicitly and verifiably opted out — not merely "found" by
+  inspection once — via a check that continues to catch a caller added later without an opt-out
+  decision (e.g. an enumerated/structural test over the shared method's call sites), not only via
+  documentation.
+- **FR-009**: The change to what the first event's sequence number is on the primary hand-declare
+  path is an accepted, deliberate contract change (see Edge Cases) — the system is NOT required to
+  preserve sequence-0 availability for a caller appending its own first event after using the
+  primary create endpoint. Every existing internal caller/test that relied on that assumption MUST
+  be updated as part of this fix (not left red), per plan.md's test-migration scope.
 
 ### Key Entities
 
@@ -140,9 +162,12 @@ list.
 - **SC-001**: 100% of incidents declared via the primary hand-declare action have a non-empty
   timeline immediately after creation (measured: `lastSeq >= 0` for every such incident, verified
   against a fresh incident with no further user action).
-- **SC-002**: An org's "by status" and "by severity" metrics breakdowns account for every one of
-  that org's currently-open incidents that were hand-declared and have had no further status
-  action taken — none are silently missing from the breakdown the way they are today.
+- **SC-002**: An org's "by status" metrics breakdown accounts for every one of that org's
+  currently-open incidents that were hand-declared and have had no further status action taken —
+  none are silently missing from the breakdown the way they are today. (The "by severity"
+  breakdown is explicitly NOT claimed as fixed by this criterion — see FR-003/Assumptions: an
+  untriaged hand-declared incident has no severity to report there, by design, both before and
+  after this fix.)
 - **SC-003**: Zero change in behavior for trigger-created, self-monitoring, first-run guided-demo,
   and bulk-demo-seeded incidents (byte-identical before/after on their existing test coverage).
 - **SC-004**: Zero change in any incident's `openIncidents`/`resolvedIncidents` classification or

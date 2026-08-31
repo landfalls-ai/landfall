@@ -22,15 +22,25 @@ The fix: `IncidentsService.create()` gains a narrow, default-`true` opt-out
 (`opts.appendOpeningEvent`) and, when not opted out, appends a real `incident.opened` event
 (status `"open"`, no severity, attributed to the declaring member) inside the SAME transaction
 that creates the `Incident`/`IncidentMetrics` rows. A default-on flag rather than a change keyed
-off `source` alone, because `source: 'manual'` is shared by two existing callers —
-`IncidentsController.create()` (the gap) and the older bulk `seedDemoIncidents()` (which already
-appends its own scripted timeline starting at seq 0, and would collide with an unconditional
-auto-append — see research.md R3). The three callers that already supply their own opening
-event(s) (`TriggersService.ingest()`, `DemoSeedService.seedDemoIncident()`, and
-`seedDemoIncidents()`) each pass `{ appendOpeningEvent: false }` explicitly; every other caller,
+off `source`, because `source` cannot safely distinguish the callers: `source: 'manual'` is shared
+by two existing callers (`IncidentsController.create()`, the gap, and the older bulk
+`seedDemoIncidents()`, which already appends its own scripted timeline starting at seq 0), and
+`source: 'trigger'` is likewise shared by two (`TriggersService.ingest()` and, contrary to this
+plan's first draft, `SelfMonService.reconcile()` — which calls `IncidentsService.create()`
+directly rather than through `TriggersService`, and hardcodes its own four appends starting at seq
+0 immediately after) — see research.md R3 for the corrected caller inventory (a missed caller
+here would silently break Landfall's own self-monitoring alert pipeline in production). The four
+callers that already supply their own opening event(s) — `TriggersService.ingest()` (two call
+expressions), `SelfMonService.reconcile()`, `DemoSeedService.seedDemoIncident()`, and
+`seedDemoIncidents()` — each pass `{ appendOpeningEvent: false }` explicitly; every other caller,
 present or future — including `IncidentsController.create()`, which needs no code change at all —
-gets the fix for free. This is additive only: every fold already knows how to interpret
-`incident.opened`; nothing downstream changes.
+gets the fix for free, guarded by a structural test (FR-008) so a future caller cannot silently
+skip this classification. This is additive for every existing fold (org metrics, incident-state
+projection): each already knows how to interpret `incident.opened`, so nothing downstream of the
+timeline changes. It is a deliberate, accepted breaking change to one specific assumption some
+existing callers/tests made — that sequence 0 is free immediately after creating an incident via
+the primary endpoint (FR-009, research.md R6) — which this plan's test-migration scope accounts
+for explicitly rather than discovering at CI time.
 
 ## Technical Context
 
@@ -48,11 +58,19 @@ manually-declared incident; no new table/column.
 **Performance Goals**: N/A — one additional single-row insert inside a creation call that already
 does two inserts (`Incident`, `IncidentMetrics`) in the same transaction; no measurable latency
 impact expected.
-**Constraints**: MUST NOT change any other incident-creation caller's behavior (FR-004). MUST NOT
-retroactively touch any existing incident's timeline (FR-005). MUST NOT fabricate a severity or
-title (Assumptions).
-**Scale/Scope**: Single code path (`IncidentsController.create()` → `IncidentsService.create()`),
-plus its test coverage. No data migration, no new endpoint, no new UI.
+**Constraints**: MUST NOT change any other incident-creation caller's behavior (FR-004), including
+`SelfMonService.reconcile()`'s direct call (research.md R3 — not a `TriggersService` call as
+originally assumed). MUST NOT retroactively touch any existing incident's timeline (FR-005). MUST
+NOT fabricate a severity or title (Assumptions). MUST leave `create()`'s own return value
+self-consistent with an immediate follow-up read (FR-002, research.md R4a). The one ACCEPTED
+breaking change is FR-009: sequence 0 is no longer free immediately after a primary-path create.
+**Scale/Scope**: One code change (`IncidentsService.create()`), four caller-side opt-outs across
+three files, one call-site classification guard (a structural test, FR-008), one fix to keep
+`create()`'s own response self-consistent (R4a) — plus a real test-migration cost: ~10 existing
+integration specs whose first post-create append hardcodes `expectedSeq: 0` must be updated to
+account for the now-occupied slot, one of which (`incident-metrics-projection.integration-
+spec.ts`) needs a small redesign of its "event-less incident" fixture rather than a mechanical
+edit (research.md R6). No data migration, no new endpoint, no new UI.
 
 ## Constitution Check
 
@@ -96,10 +114,18 @@ specs/20260831-062021-declare-incident-opened-event/
     └── requirements.md
 ```
 
-No `data-model.md` or `contracts/`: no new entity, no new/changed API contract (the existing
-`POST /o/:slug/incidents` request/response shape is unchanged — only what happens inside the
-handler changes) and no new event *type* (`incident.opened` already exists in
-`INCIDENT_EVENT_TYPES` and its Zod schema in `@landfall/contracts`).
+No `data-model.md` or `contracts/`: no new entity, no new/changed request/response *shape* for
+`POST /o/:slug/incidents` (only what happens inside the handler and what the response's fields
+resolve to changes — R4a), and no new event *type* — `incident.opened` already exists in
+`INCIDENT_EVENT_TYPES` (`apps/core-api/src/incidents/incident-events.ts:11-20`, NOT in
+`@landfall/contracts`) and is already accepted by the existing, type-agnostic
+`AppendEventSchema` (`libs/contracts/src/dto/incidents.ts:12-17`, which validates any
+`{type: string, expectedSeq, payload: record}` shape — there is no per-event-type schema to add
+to). The one contract-adjacent change is documentation-only: the "empty ordered timeline" phrase
+in `incidents.controller.ts:63`'s doc comment and the OpenAPI description it mirrors
+(`libs/contracts/src/dto/incidents.ts:4`, regenerated into `libs/contracts/src/client/
+api-types.ts:727`) becomes inaccurate for the primary path and must be updated/regenerated
+(research.md R1, tasks.md).
 
 ### Source Code (repository root)
 
@@ -121,13 +147,17 @@ libs/org-metrics/test/
 ```
 
 **Structure Decision**: Change confined to `apps/core-api/src/incidents/incidents.service.ts`
-(the shared `create()` primitive) plus its three existing internal callers that must opt out
-(`apps/core-api/src/triggers/triggers.service.ts`, `apps/core-api/src/demo/demo-seed.service.ts`,
-and `IncidentsService.seedDemoIncidents()` in the same file — research.md R3), verified by unit
-tests (the service method, both the new-append and each opt-out path), an integration test (the
-real HTTP → DB → timeline round trip through `IncidentsController.create()`), and a
-non-regression pass over `libs/org-metrics/test/` and the existing `incident-events.spec.ts`
-suite to prove every other creation path's behavior is byte-identical. No frontend change:
+(the shared `create()` primitive, plus `seedDemoIncidents()` in the same file) and its three
+other existing caller files that must opt out (`apps/core-api/src/triggers/triggers.service.ts`,
+`apps/core-api/src/selfmon/selfmon.service.ts`, `apps/core-api/src/demo/demo-seed.service.ts` —
+research.md R3, four callers total). Verified by: integration tests through the real HTTP → DB →
+timeline round trip (`IncidentsService` is never unit-instantiated anywhere in this codebase today
+— `grep -rn "new IncidentsService("` returns zero hits — so new coverage follows the existing
+integration-test convention rather than introducing a first-of-its-kind mocked unit harness); a
+structural test enumerating `create()`'s call sites (FR-008); and a non-regression pass over
+`libs/org-metrics/test/`, `incident-events.spec.ts`, and the ~10 existing integration specs whose
+first post-create append assumes sequence 0 is free (research.md R6 — these need updating, not
+merely re-running, per the accepted FR-009 contract change). No frontend change:
 `DeclareIncidentButton.tsx` and `IncidentsController.create()` already just call
 `createIncident(slug)` / `this.incidents.create(slug, actor)` and need no changes — the fix
 lives entirely inside the shared primitive they already call, via its new default.
