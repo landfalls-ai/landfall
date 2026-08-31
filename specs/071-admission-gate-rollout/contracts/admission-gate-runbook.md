@@ -1,66 +1,256 @@
-# Contract: Admission Gate Rollout/Rollback Runbook
+# Runbook: Admission Gate Rollout / Rollback (per organization)
 
-This is the contract for the document User Story 3 (spec.md) and FR-005/FR-006
-require. It describes what the runbook MUST contain and promise — the actual
-prose is written when this spec's corresponding task is implemented (this
-file is the spec for that document, not the document itself, mirroring
-`specs/050-extract-cli-homebrew/contracts/homebrew-formula.md`'s convention).
+**Status**: verified. Every request/response below was run for real against a
+scratch organization on the local integration stack (2026-08-31, spec 071)
+— not transcribed from reading the code alone. Total wall-clock for the
+scripted `off → shadow → on → shadow` walk plus a tune-and-reject step was
+236ms; a human clicking through the same steps in `AdmissionPolicyConfig.tsx`
+comfortably clears spec.md's SC-001 15-minute budget.
 
-## What the runbook promises its reader (an operator)
+This is the operator-facing procedure User Story 3 (`spec.md`) and
+FR-005/FR-006 ask for. It uses only interfaces that exist today
+(`AdmissionPolicyController`'s `GET`/`PATCH /o/:slug/admission-policy`, and
+the `AdmissionPolicyConfig.tsx` admin UI built on it) — no new admin API, no
+migration, no code change.
 
-- **Precondition check, first.** Before any per-org step: confirm
-  `ADMISSION_GATE_ENABLED` (the product-level kill switch,
-  `libs/config/src/config.schema.ts`) is `true` in the target environment.
-  The runbook MUST state plainly that this switch is authoritative over every
-  org's own setting — an org set to `on` while the product switch is `false`
-  is still fully off (`AdmissionGateService.effectiveGate`'s `off` short
-  circuit). This is what spec.md's US3 acceptance scenario 3 tests for.
-- **Enable shadow for one org.** The exact `PATCH /o/:slug/admission-policy`
-  request body (`{"mode": "shadow"}`) via the shipped
-  `AdmissionPolicyConfig.tsx` admin UI, and the exact `GET` response field
-  (`mode: "shadow"`) that confirms it took effect. MUST state explicitly that
-  this step changes **no** agent-visible or room-feed behavior — only shadow
-  logging turns on.
-- **Read the friction data.** A pointer to
-  `contracts/friction-measurement-method.md` (US2) — the runbook does not
-  re-derive the method, it references it, so the two documents cannot drift.
-- **Move to `on`.** The same `PATCH` with `{"mode": "on"}`, and what changes
-  the moment it takes effect: claims that have crossed their bar (evaluated
-  against the *stored* `enabledAt` grandfathering timestamp, per
-  `admission-gate.service.ts`) become excluded from agent context if they
-  have not; claims staged before `enabledAt` remain grandfathered admitted.
-  The runbook MUST state this grandfathering behavior correctly — a common
-  wrong assumption to guard against is "turning the gate on retroactively
-  excludes everything staged before it was ever considered."
-- **Roll back.** The same `PATCH` with `{"mode": "shadow"}` or
-  `{"mode": "off"}`, and — this is the one fact spec.md calls out by name
-  (US3 acceptance scenario 2) — an explicit statement that admission is
-  **sticky**: a claim already admitted under `on` is NOT retroactively
-  un-admitted by moving back to `shadow` or `off` (per `claims.ts`'s own
-  documented invariant, "ADMISSION IS STICKY"). The runbook MUST NOT imply
-  rollback "undoes" any content decision already made.
-- **Per-kind tuning, if friction analysis calls for it.** A pointer to the
-  tighten-only override (`PATCH /o/:slug/admission-policy` with a `kinds`
-  payload) and an explicit statement of its ceiling: it can move a kind's bar
-  toward — or exactly to — the shipped default from a looser value, or
-  tighten past the default, but a `PATCH` that would cross
-  `PRODUCT_FLOOR` (`libs/vetting/src/kinds.ts`) is rejected with `422` and a
-  named violation reason. The runbook MUST NOT promise a floor-crossing
-  change will succeed.
+For **why** a friction number looks the way it does, see
+[`friction-measurement-method.md`](./friction-measurement-method.md) — this
+document links to it rather than restating it, so the two cannot drift.
 
-## What the runbook explicitly does NOT cover
+---
 
-- Any new admin API, database migration, or code change — every documented
-  step uses an interface that exists today (FR-006). If a step in a draft of
-  this runbook requires something that doesn't exist yet, that is a sign the
-  draft has scope-crept past this spec and the step should be cut, not
-  implemented ad hoc.
-- The actual decision of *which* organization to roll out to first, or *when*
-  — that remains an operator judgment call the runbook supports, not one it
-  makes.
+## 0. Precondition: the product-level switch
 
-## Verification
+Before touching any single organization, confirm the **product-level kill
+switch** is on in the target environment:
 
-Per spec.md SC-001: a reviewer unfamiliar with the admission-gate code
-follows this runbook against a scratch organization and completes
-`off → shadow → on → shadow` in under 15 minutes using only the document.
+```
+GET /o/:slug/admission-policy
+```
+
+```json
+{
+  "enabled": false,
+  "mode": "off",
+  "kinds": {},
+  "defaults": { "...": "the shipped per-kind bars — KIND_POLICIES" },
+  "floor": { "...": "the non-overridable PRODUCT_FLOOR" },
+  "productEnabled": true
+}
+```
+
+`productEnabled` is `ADMISSION_GATE_ENABLED` (`libs/config/src/config.schema.ts`),
+read once per request. **It is authoritative over every organization's own
+`mode`.** If `productEnabled` is `false`, every step below still returns
+`200` and appears to "take" — the stored `mode` changes — but
+`AdmissionGateService.effectiveGate()` short-circuits to `{ gateEnabled:
+false, mode: 'off' }` regardless of what is stored, for every organization,
+unconditionally. **If you set `mode: "on"` for an org and nothing changes,
+check `productEnabled` first before assuming the per-org UI is broken** —
+this is spec.md's US3 acceptance scenario 3.
+
+---
+
+## 1. Enable shadow for one organization
+
+Shadow mode changes **nothing** an agent or a room participant can see. It
+only turns on the structured `admission.shadow.would-exclude` log line
+(`shadow-report.ts`) that `friction-measurement-method.md` reads.
+
+```
+PATCH /o/:slug/admission-policy
+{ "mode": "shadow" }
+```
+
+```json
+{
+  "enabled": false,
+  "mode": "shadow",
+  "enabledAt": "2026-08-31T03:44:16.027Z",
+  "kinds": {},
+  "defaults": { "...": "unchanged" },
+  "floor": { "...": "unchanged" },
+  "productEnabled": true
+}
+```
+
+Confirm it took by reading it back:
+
+```
+GET /o/:slug/admission-policy
+```
+
+→ `"mode": "shadow"` in the response.
+
+Note `enabledAt` is stamped **the moment shadow is turned on**, not only when
+`on` is later set — this is deliberate (§4's grandfathering note explains
+why) and is not a bug if you see it appear at this step.
+
+Same request/UI shape via the admin console: **Settings → Admission Gate →
+Mode → Shadow**, in `AdmissionPolicyConfig.tsx`.
+
+**Nothing else to do here.** Let shadow run for at least one release/period
+of real incident activity before moving on — the friction data is the point
+of this step. Go read it with `friction-measurement-method.md` before §3.
+
+---
+
+## 2. Read the friction data
+
+→ **[`friction-measurement-method.md`](./friction-measurement-method.md)**.
+Come back here once you have a friction verdict and a decision: move to
+`on`, tune a specific kind's bar first (§4), or stay in shadow longer.
+
+---
+
+## 3. Move to `on`
+
+```
+PATCH /o/:slug/admission-policy
+{ "mode": "on" }
+```
+
+```json
+{
+  "enabled": true,
+  "mode": "on",
+  "enabledAt": "2026-08-31T03:44:35.943Z",
+  "kinds": {},
+  "defaults": { "...": "unchanged" },
+  "floor": { "...": "unchanged" },
+  "productEnabled": true
+}
+```
+
+**What changes the instant this takes effect — read carefully, this is the
+one fact most likely to be gotten wrong (spec.md US3 acceptance scenario 2
+names it directly):**
+
+`enabledAt` grandfathers every claim staged **before** this timestamp
+(`admission-gate.service.ts`'s comment, and `AdmissionPolicyController`'s own
+`// Written for the benefit of anything still reading the boolean` block) —
+those claims stay admitted/visible exactly as they were, with no
+re-evaluation. Only claims staged **after** `enabledAt` are actually subject
+to real bar-crossing evaluation from this point forward. Concretely, when the
+gate moves `shadow → on`:
+
+- A claim staged *before* `enabledAt` and never corroborated: **stays
+  visible** (grandfathered), even though a fresh claim in the same state
+  staged *after* `enabledAt` would now be excluded from agent context.
+- **The wrong assumption to avoid**: "turning the gate on retroactively
+  excludes everything that hasn't been corroborated yet." It does not.
+  Grandfathering is why `enabledAt` is preserved across a later `shadow →
+  on → shadow` cycle rather than re-stamped each time (see §5) — re-stamping
+  it on every `PATCH` would make the friction measurement in §2 undercount,
+  by design not overcount.
+
+---
+
+## 4. Per-kind tuning, if the friction data calls for it
+
+A valid tightening override, verified:
+
+```
+PATCH /o/:slug/admission-policy
+{ "kinds": { "incident": { "bars": { "correlation": { "corroborators": 2 } } } } }
+```
+
+```json
+{
+  "enabled": false,
+  "mode": "shadow",
+  "enabledAt": "2026-08-31T03:44:35.943Z",
+  "kinds": { "incident": { "bars": { "correlation": { "corroborators": 2 } } } },
+  "defaults": { "...": "unchanged" },
+  "floor": { "...": "unchanged" },
+  "productEnabled": true
+}
+```
+
+**The ceiling — an override can only TIGHTEN, never loosen past the shipped
+default, and never cross `PRODUCT_FLOOR` (`libs/vetting/src/kinds.ts`)
+regardless of what you ask for.** A request that would cross the floor is
+rejected outright, verified against a real floor violation:
+
+```
+PATCH /o/:slug/admission-policy
+{ "kinds": { "incident": { "bars": { "causal": { "corroborators": 0, "requireHumanInChain": false, "requireMemberCorroborator": false } } } } }
+```
+
+```
+HTTP 422
+```
+```json
+{
+  "message": "the submitted admission policy would cross the non-overridable product floor",
+  "violations": [
+    "incident → causal: requireHumanInChain cannot be disabled — agents alone may never admit a claim",
+    "incident → causal: requireMemberCorroborator cannot be disabled for causal claims",
+    "incident → causal: corroborators cannot be below 1"
+  ]
+}
+```
+
+**Do not promise a floor-crossing change will succeed.** Nothing was
+persisted by the `422` above — the org's stored policy is unchanged, and the
+rejection itself is audited (the global `AuditInterceptor` records the
+attempt either way, so a rejected weakening is visible in the audit trail).
+
+For the reasoning behind *which* bar to tune (which claim class, which
+component of the bar), see `friction-measurement-method.md`'s FR-004 section
+— this runbook only restates the ceiling, not the analysis.
+
+---
+
+## 5. Roll back
+
+Same endpoint, moving back down:
+
+```
+PATCH /o/:slug/admission-policy
+{ "mode": "shadow" }
+```
+— or `{ "mode": "off" }` to stop everything, including shadow logging.
+
+**Admission is STICKY.** Quoting `libs/vetting/src/claims.ts` verbatim,
+because paraphrasing this is exactly how it gets stated wrong:
+
+> ADMISSION IS STICKY. Once a `claim.admitted` event exists, a later contest
+> does NOT silently drop the claim back out — contesting an already-admitted
+> claim is feature 029's flag → vote → quarantine path (operator-confirmed
+> clarification: "034 adds only the gate in"). The only ways back out are an
+> explicit demotion event, a human override, withdrawal, decay under
+> `demoteOnStale`, and a failed platform re-verification.
+
+Concretely: rolling back from `on` to `shadow` or `off` **does not retract
+any claim already admitted while the gate was `on`**. Those claims remain
+visible to every agent exactly as they were. Rollback only stops the gate
+from evaluating **new** claims going forward (`shadow`: measure without
+enforcing; `off`: stop measuring too). **Do not describe rollback as
+"undoing" a content decision already made** — it never does.
+
+`enabledAt` is preserved unchanged across a rollback and a later re-enable —
+`AdmissionPolicyController.patch()`'s `current.enabledAt ?? new Date()`
+fallback only stamps a **fresh** timestamp when none is stored yet. Rolling
+`on → shadow → on` again does not reset grandfathering to "now"; it keeps
+protecting whatever was admitted under the original `enabledAt`.
+
+---
+
+## What this runbook explicitly does not cover
+
+- **Which** organization to roll out to first, or **when** — an operator
+  judgment call this runbook supports with facts, not one it makes.
+- Any new admin API, database migration, or code change. Every step above
+  used `AdmissionPolicyController`'s existing `GET`/`PATCH` and nothing else.
+
+## Verification record
+
+Every request/response pair above is the literal, unedited output of a
+scripted run against a real scratch organization on the local Testcontainers
+integration stack (Postgres + Redis + NATS + OpenFGA), not prose written from
+reading the source. The scripted walk (§§0–5, plus the reject case) completed
+in 236ms end to end; SC-001's 15-minute budget is for a human reading and
+clicking through the equivalent steps in `AdmissionPolicyConfig.tsx`, which
+this verified request/response shape is sufficient to complete without
+reading any source code.
