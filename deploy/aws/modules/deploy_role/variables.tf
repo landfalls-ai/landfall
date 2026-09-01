@@ -71,6 +71,24 @@ variable "docs_cloudfront_distribution_id" {
   type        = string
 }
 
+variable "edge_bucket_arn" {
+  description = <<-EOT
+    module.static_site_edge_dl.bucket_arn — scopes the S3 sync permissions for
+    the Landfall Edge download/update origin (edge-dl.landfalls.ai): the signed
+    .pkg, the MDM ManifestURL plist, the version manifest, the Sparkle appcast
+    and both .mobileconfig profiles. Empty string ⇒ no permissions granted, so
+    an environment that has not created the bucket grants nothing.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "edge_cloudfront_distribution_id" {
+  description = "module.static_site_edge_dl.distribution_id — scopes cloudfront:CreateInvalidation for the Edge download origin. Empty string ⇒ no permission granted."
+  type        = string
+  default     = ""
+}
+
 variable "marketing_bucket_arn" {
   description = <<-EOT
     The public marketing site's bucket ARN — scopes the S3 sync permissions for

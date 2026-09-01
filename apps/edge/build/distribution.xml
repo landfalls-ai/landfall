@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  productbuild distribution definition for the Landfall Edge MDM package (T124).
+
+  A DISTRIBUTION package, not a flat component package. `InstallEnterpriseApplication`
+  (Jamf), Kandji Custom Apps, Intune's macOS app type and Munki all expect a
+  distribution-style product archive, and `installer -pkg` handles both — so this
+  is the shape that works everywhere rather than the one that works here.
+
+  ⚠️ `<domains enable_localSystem="true"/>` AND NOTHING ELSE. No user-domain
+  install and no "install for me only" option: the LaunchAgent goes to
+  /Library/LaunchAgents, which is the whole reason it works on a multi-user Mac
+  and on a machine imaged with no console user. Offering a user-domain install
+  would produce a working-looking installation whose auto-start silently does not
+  apply to anyone else on the machine.
+
+  ⚠️ NO `<choices-outline>` WITH OPTIONAL ITEMS. Every element of this package is
+  required, and SC-009 is "zero interactive input" — a choice the installer can
+  present is a choice an unattended install has to be told how to answer.
+-->
+<installer-gui-script minSpecVersion="2">
+    <title>Landfall Edge</title>
+    <organization>ai.landfalls</organization>
+
+    <!--
+      FR-047: macOS only, current and prior two major releases. 13.0 is the floor
+      rather than 14.0 on purpose — `ServiceManagementManagedLoginItems`, which
+      is what makes FR-042's auto-start actually stick (see
+      profiles/managed-login-items.mobileconfig), exists from 13 onward, and the
+      entire supported window is >= 13.
+    -->
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="13.0"/>
+        </allowed-os-versions>
+    </volume-check>
+
+    <options customize="never" require-scripts="true" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+
+    <choices-outline>
+        <line choice="default">
+            <line choice="ai.landfalls.edge"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="ai.landfalls.edge" visible="false">
+        <pkg-ref id="ai.landfalls.edge"/>
+    </choice>
+
+    <!-- Filled in by make-pkg.sh; the version comes from package.json. -->
+    <pkg-ref id="ai.landfalls.edge" version="0" onConclusion="none">landfall-edge-component.pkg</pkg-ref>
+</installer-gui-script>

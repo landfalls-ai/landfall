@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  AutoPkg download recipe for Landfall Edge (T139, FR-048).
+
+  ⚠️ WHY LANDFALL SHIPS AN AutoPkg RECIPE AT ALL. Munki and Jamf shops already
+  run AutoPkg; a vendor that publishes a recipe joins the pipeline the customer
+  already operates, and a vendor that does not gets a hand-written recipe of
+  unknown quality maintained by somebody who does not know the product. Shipping
+  one is strictly less Landfall-specific machinery than not shipping one
+  (Principle I).
+
+  This is the DOWNLOAD recipe only. A `.pkg` recipe, a `.munki` recipe and a
+  `.jss` recipe are the customer's to write on top of it, because each encodes
+  THEIR catalog, THEIR scoping and THEIR approval policy — decisions a vendor
+  should not be making inside a fleet.
+
+  ⚠️ IT VERIFIES THE SIGNATURE, AND THAT IS THE POINT OF THE LAST PROCESSOR.
+  `CodeSignatureVerifier` with an explicit expected authority means a compromised
+  download URL produces a FAILED recipe run rather than a signed-by-somebody-else
+  package pushed to every machine in the fleet. Blocked on T001: the authority
+  strings below carry the placeholder Team ID, and the recipe will fail loudly
+  until they are real — which is the correct behaviour for a recipe that cannot
+  yet verify what it downloads.
+-->
+<plist version="1.0">
+<dict>
+    <key>Description</key>
+    <string>Downloads the current release of Landfall Edge and verifies its Developer ID signature.</string>
+    <key>Identifier</key>
+    <string>ai.landfalls.autopkg.download.LandfallEdge</string>
+    <key>Input</key>
+    <dict>
+        <key>NAME</key>
+        <string>Landfall Edge</string>
+        <key>VERSION_MANIFEST_URL</key>
+        <string>https://edge-dl.landfalls.ai/version-manifest.json</string>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>2.3</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <!--
+              The version and the download URL come from the SAME manifest the
+              MDM path reads (build/version-manifest.json), never from a
+              directory listing or a "latest" redirect. One source of truth for
+              "what is current" is what stops Jamf, Kandji, Munki and AutoPkg
+              from disagreeing about it.
+            -->
+            <key>Processor</key>
+            <string>URLTextSearcher</string>
+            <key>Arguments</key>
+            <dict>
+                <key>url</key>
+                <string>%VERSION_MANIFEST_URL%</string>
+                <key>re_pattern</key>
+                <string>"url": "(?P&lt;url&gt;https://edge-dl\.landfalls\.ai/LandfallEdge-[0-9][^"]*\.pkg)"</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>URLDownloader</string>
+            <key>Arguments</key>
+            <dict>
+                <key>url</key>
+                <string>%url%</string>
+                <key>filename</key>
+                <string>%NAME%.pkg</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>EndOfCheckPhase</string>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>CodeSignatureVerifier</string>
+            <key>Arguments</key>
+            <dict>
+                <key>input_path</key>
+                <string>%pathname%</string>
+                <key>expected_authority_names</key>
+                <array>
+                    <string>Developer ID Installer: Landfall (__TEAM_ID__)</string>
+                    <string>Developer ID Certification Authority</string>
+                    <string>Apple Root CA</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
+</dict>
+</plist>

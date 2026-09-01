@@ -15,6 +15,14 @@ export * from './dto/agent';
 export * from './dto/slo';
 export * from './dto/tenant-idp';
 export * from './dto/edge-intent';
+// Landfall Edge (20260831-105509-landfall-edge, T011-T014). One declaration
+// validated by the Edge daemon, the panel and core-api alike — plan.md's
+// Structure Decision names this as a concrete reason `apps/edge` stays in this
+// monorepo rather than following `landfall-cli` out of it.
+export * from './dto/edge-capture';
+export * from './dto/edge-guardrail';
+export * from './dto/edge-decisions';
+export * from './dto/edge-routing';
 export * from './dto/org-memory';
 export * from './dto/api-keys';
 export * from './events';

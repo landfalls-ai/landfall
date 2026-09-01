@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Managed Login Items profile for Landfall Edge (T127) — FR-042's REAL guarantee.
+
+  ⚠️ THIS IS A TEMPLATE, AND IT IS NOT DEPLOYABLE AS COMMITTED. `__TEAM_ID__`
+  below is a placeholder: the payload is keyed on `RuleType: TeamIdentifier`, and
+  no Team Identifier exists for this organization yet (T001 — Apple Developer
+  Program ORGANIZATION enrollment, multi-week D-U-N-S lead time). Render it with
+  `build/profiles/render.sh`, which substitutes the real value and mints fresh
+  payload UUIDs. A profile shipped with a placeholder Team ID does not fail
+  loudly — it simply matches no application, so the Login Item stays
+  user-toggleable and FR-042 quietly does not hold.
+
+  ── WHY A PROFILE AND NOT JUST THE LaunchAgent ─────────────────────────────
+
+  FR-042 says the application must start automatically "so it is running before
+  an incident begins". A pkg-installed LaunchAgent gets you most of the way and
+  then stops: on macOS 13+ it surfaces to the user as a **Login Item** with a
+  "Background Items Added" notification, and the user can switch it off. One
+  dismissed notification and one toggle, and Edge is not running on the machine
+  of the responder who most needs it — with nothing anywhere reporting that.
+
+  `ServiceManagementManagedLoginItems` auto-approves the agent AND removes the
+  user's ability to disable it. That is the difference between a LaunchAgent that
+  is installed and one that is guaranteed to be running, which is the difference
+  FR-042 is actually asking for.
+
+  FR-047's supported window is macOS 13 and later in its entirety, so this covers
+  the whole matrix rather than part of it.
+
+  ── DEPLOYMENT ────────────────────────────────────────────────────────────
+
+  Push through the MDM (Jamf Configuration Profile, Kandji Library Item, Intune
+  custom profile). It CANNOT be installed by the pkg's postinstall — only an MDM
+  can deliver a managed login items payload — which is exactly why the fleet path
+  is MDM-first and the Homebrew/unmanaged path is not equivalent.
+-->
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadType</key>
+            <string>com.apple.servicemanagement</string>
+            <key>PayloadIdentifier</key>
+            <string>ai.landfalls.edge.loginitems</string>
+            <key>PayloadUUID</key>
+            <string>__PAYLOAD_UUID_INNER__</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>PayloadDisplayName</key>
+            <string>Landfall Edge — background item</string>
+            <key>PayloadDescription</key>
+            <string>Approves the Landfall Edge background agent and prevents it from being disabled, so it is already running when an incident starts.</string>
+            <key>PayloadOrganization</key>
+            <string>Landfall</string>
+
+            <key>Rules</key>
+            <array>
+                <dict>
+                    <!--
+                      TEAM IDENTIFIER, not bundle identifier or label.
+                      Deliberately: a Team-Identifier rule covers the daemon, the
+                      app and any helper the bundle grows, so adding a helper in
+                      a later version does not silently fall outside the
+                      approval — which would be a regression nobody would see
+                      until an incident.
+                    -->
+                    <key>RuleType</key>
+                    <string>TeamIdentifier</string>
+                    <key>RuleValue</key>
+                    <string>__TEAM_ID__</string>
+                    <key>Comment</key>
+                    <string>Landfall Edge (ai.landfalls.edge) — incident-response background agent</string>
+                </dict>
+            </array>
+        </dict>
+    </array>
+
+    <key>PayloadDisplayName</key>
+    <string>Landfall Edge — Managed Login Items</string>
+    <key>PayloadIdentifier</key>
+    <string>ai.landfalls.edge.loginitems.profile</string>
+    <key>PayloadOrganization</key>
+    <string>Landfall</string>
+    <key>PayloadScope</key>
+    <string>System</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>__PAYLOAD_UUID_OUTER__</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+    <!--
+      Removable, on purpose. IT must be able to take Landfall off a machine
+      without a support call, and a non-removable profile for a third-party
+      background agent is the kind of thing that gets a product banned from a
+      fleet rather than trusted by one.
+    -->
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+</dict>
+</plist>

@@ -1,0 +1,1306 @@
+// main.ts — the Landfall Edge daemon entrypoint (T022).
+//
+// HEADLESS. Runs on Electron's bundled Node under `ELECTRON_RUN_AS_NODE=1`, so a
+// responder's machine needs no Node runtime installed — the same end state the
+// constitution's Go carve-out exists to buy, without invoking it. That is also
+// why NOTHING IN `src/daemon/**` MAY IMPORT `electron`: importing the GUI
+// runtime here would pull Chromium into the headless half and quietly undo the
+// process split FR-040 and SC-012 depend on. `apps/edge/eslint.config.mjs`
+// enforces it as a lint rule rather than as a convention.
+//
+// LAUNCHD IS THE SUPERVISOR. This process has no PID file of its own beyond the
+// single-instance lock, no start/stop command and no hand-rolled restart logic —
+// `KeepAlive{SuccessfulExit:false}` and `ThrottleInterval` in
+// `build/ai.landfalls.edge.plist` are what make a crashed daemon come back
+// without a crash-loop hot-spin.
+//
+// ⚠️ THIS PROCESS EXISTING AT ALL REVERSES A RECORDED DECISION, and the reversal
+// is deliberate. `EDGE_AGENT_INTEGRATION.md:383-384` says "No separate daemon
+// process is introduced… nothing to supervise, no PID file, and no start/stop
+// command", and `specs/20260822-092836-warroom-background-bridge/research.md`
+// re-affirmed the no-daemon position independently. FR-042 requires exactly this
+// daemon, because Landfall Edge must run BEFORE any incident and INDEPENDENTLY
+// of any agent session — a capability §6.1.1's in-`serve` design structurally
+// cannot provide. It is acceptable now and was not before for one concrete
+// reason: launchd is the supervisor, so the PID files, start/stop commands and
+// hand-rolled supervision the earlier decision was avoiding are precisely what a
+// LaunchAgent removes. plan.md's Complexity Tracking carries this as a recorded
+// architecture decision rather than an unremarked consequence.
+//
+// WHAT THIS FILE DOES AND DELIBERATELY DOES NOT DO. It owns startup ORDER and
+// nothing else: acquire the lock, open the mirror, serve the panel socket, run
+// the reaper, install shutdown handling. Capture, the control-plane connection,
+// the ACP proxy and the guardrail PDP are each their own module wired in by
+// later phases; this is the composition root, and a composition root that also
+// contains logic is where a two-process design starts leaking back into one.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+import { IncidentDeliverySchema } from '@landfall/contracts';
+
+import { IpcServer, type VerbHandler } from './ipc/server';
+import { socketPathFor, workspaceKey } from './ipc/socket-path';
+import { createReadVerbs, type RoomSnapshot } from './ipc/read-verbs';
+import { createWriteVerbs } from './ipc/write-verbs';
+import { createAcpVerbs } from './ipc/acp-verbs';
+import { CapturePipeline } from './capture/pipeline';
+import type { HarnessEvent } from './capture/classify';
+import { DeliverySurface } from './delivery/surface';
+import type { AttachTier } from './delivery/downgrade';
+import { AttachStateMachine } from './acp/degrade';
+import { GuardrailRules } from './guardrails/rules';
+import { flushDecision, type FlushDeps, type FlushOutcome } from './guardrails/flush';
+import { defaultTierEnforcement, evaluateHookGate, type HookGateVerdict } from './guardrails/hook-gate';
+import type { GuardrailEnforcement, PdpDecision } from './guardrails/pdp';
+import type { ToolCallShape } from './guardrails/classify';
+import { proposeFinding, type ProposeFindingInput, type ProposeFindingResult } from './capture/finding';
+import { normalizeGateEvent, normalizeHookEvent } from './capture/hooks';
+import { discoverHarnesses, type DiscoveredHarness } from './harness/discover';
+import { ChangeJournal } from './harness/change-journal';
+import {
+  claudeCodeGateInstalled,
+  claudeCodeSettingsPath,
+  entryFor,
+  installClaudeCodeHooks,
+  uninstallClaudeCodeHooks,
+} from './harness/install-hooks';
+import type { HarnessAttachResult, HarnessDetachResult } from './ipc/write-verbs';
+import { runRetentionPass } from './retention/reaper';
+import { Spool } from './spool/spool';
+import { SpoolPublisher } from './spool/publisher';
+import { MirrorStore } from './mirror/store';
+import { KeychainMirrorKeyStore, type MirrorKeyStore } from './mirror/crypto';
+import { MirrorReconciler } from './mirror/reconcile';
+import { ControlPlaneClient } from './control-plane/client';
+import { LiveRoom, type ConnectionState, type RoomSocketFactory } from './control-plane/live-room';
+import {
+  acquireInstanceLock,
+  DaemonAlreadyRunningError,
+  lockPathFor,
+  type InstanceLock,
+} from './single-instance';
+import type { HookGateVerdictResult, StatusResult } from './ipc/protocol';
+
+/** Hourly, plus on start, plus on incident close (`data-model.md` §10). The
+ * on-close trigger is wired by the incident lifecycle in a later phase; the two
+ * that belong to the daemon's own lifecycle are here. */
+export const REAPER_INTERVAL_MS = 60 * 60 * 1000;
+
+export interface DaemonOptions {
+  /** Injected so tests get an isolated workspace and an in-memory key. */
+  workspace?: string;
+  /**
+   * The workspace DIRECTORY, as opposed to `workspace` above, which is its
+   * hashed key. Only the attach path needs it — it is where
+   * `.claude/settings.json` lives — and it defaults to `process.cwd()`, which is
+   * the same directory `workspaceKey()` hashes.
+   *
+   * ⚠️ INJECTABLE BECAUSE ATTACH WRITES TO A REAL FILE. A test that could not
+   * redirect this would write into whatever directory the suite happened to run
+   * from, and the one file this feature must never touch by accident is a
+   * developer's own harness configuration.
+   */
+  workspaceDir?: string;
+  /** Where the FR-044 change journal appends. Defaults to the per-user location
+   * (`~/Library/Application Support/Landfall/`); injected by tests for the same
+   * reason `workspaceDir` is. */
+  journalPath?: string;
+  /** The bundled `hook-bridge.js` the installed hook invokes. Resolved from the
+   * daemon's own bundle when unset — see {@link EdgeDaemon.hookBridgeScript}. */
+  hookBridgeScript?: string;
+  /** The interpreter the installed hook runs the bridge with. `process.execPath`
+   * unless overridden, which under `ELECTRON_RUN_AS_NODE=1` is the app binary. */
+  hookInterpreter?: string;
+  socketPath?: string;
+  lockPath?: string;
+  dbPath?: string;
+  /** The outbound spool's directory. Defaults beside the mirror, under the
+   * SAME Edge-owned state dir — and never the CLI's, which "assumes a single
+   * owner per file and takes no cross-process lock". */
+  spoolDir?: string;
+  keyStore?: MirrorKeyStore;
+  /** Extra verb handlers contributed by later phases (capture, routing, the
+   * decision write verbs). The five READ verbs are owned here (T050). */
+  handlers?: Record<string, VerbHandler>;
+  /** The realtime transport. Injected so a test can drive reconnects and the
+   * #1030 transport-alive/room-rejected state deterministically; production
+   * passes `socketIoFactory`. */
+  socketFactory?: RoomSocketFactory;
+  /** core-api's origin. Falls back to `LANDFALL_API_BASE`; never defaulted to
+   * localhost — see the `join` verb. */
+  apiBase?: string;
+  /** A non-default Socket.IO origin, for a deployment whose reverse proxy
+   * routes the WebSocket somewhere other than the REST API. */
+  realtimeUrl?: string;
+  /** How this daemon names itself in the room (`edge.participant.joined`'s
+   * `edgeAgentLabel`). Shown beside the investigator's own name, so it says
+   * which tool is speaking rather than pretending to be the person. */
+  edgeAgentLabel?: string;
+  log?: (message: string, error?: unknown) => void;
+  now?: () => Date;
+  reaperIntervalMs?: number;
+}
+
+/** What joining a room needs. All of it comes from the sign-in/redeem flow
+ * (`control-plane/auth.ts`, `JoinFlow.tsx`); none of it is configuration the
+ * panel may assert on its own — see `contracts/panel-daemon-ipc.md`'s rule that
+ * the panel supplies no identity. */
+export interface JoinRoomOptions {
+  apiBase: string;
+  slug: string;
+  incidentId: string;
+  accessToken: string;
+  /** Where the Socket.IO `/realtime` namespace lives, when it is not on
+   * `apiBase` (a deployment whose reverse proxy routes the WebSocket
+   * elsewhere — `apps/web`'s own `VITE_WS_BASE` case). */
+  realtimeUrl?: string;
+  /** The SERVER-ISSUED agent instance id for this daemon's edge session
+   * (`POST …/edge/join`). Every contribution publishes under it, and it is read
+   * at publish time rather than frozen into a spooled entry — a re-join after a
+   * session expiry issues a new one, and an entry queued yesterday must publish
+   * under the identity the server knows today. */
+  agentInstanceId?: string;
+}
+
+function readVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
+      version?: string;
+    };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+/**
+ * Load `./control-plane/socket-io` lazily — see the call site's comment for
+ * why this stays a `require()` rather than a static import. The path can't be
+ * one string constant: ts-jest runs this file from `src/daemon/main.ts`,
+ * where the sibling is `./control-plane/socket-io`; electron-vite gives the
+ * `daemon` and `socket-io` entries the SAME `outDir` (`dist/main/`), so the
+ * built module lands at `dist/main/socket-io.js` — a sibling of the bundled
+ * `daemon.js`, `./socket-io` — not one directory down. Same shape as
+ * `panel/main.ts`'s `startInProcessDaemonForDev` candidate list.
+ */
+function loadSocketIoFactory(): typeof import('./control-plane/socket-io') {
+  const candidates = ['./control-plane/socket-io', './socket-io'];
+  const errors: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      return require(candidate) as typeof import('./control-plane/socket-io');
+    } catch (error) {
+      errors.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  throw new Error(`could not locate the socket-io module. Tried:\n${errors.join('\n')}`);
+}
+
+/**
+ * The daemon, as an object rather than as top-level side effects.
+ *
+ * That shape is what makes `test/process-split.spec.ts` able to prove the thing
+ * the split exists for: a daemon that only existed as module side effects could
+ * be started, but never inspected while the panel that was talking to it died.
+ */
+export class EdgeDaemon {
+  private lock?: InstanceLock;
+  private ipc?: IpcServer;
+  private reaper?: NodeJS.Timeout;
+  private readonly startedAt = new Date().toISOString();
+  private readonly version = readVersion();
+
+  /** The room this daemon is attached to, or `undefined` before any join.
+   * ONE room at a time in v1: spec.md's "an investigator is attached to two
+   * incidents at once" edge case is not in US1's scope, and a `Map` here would
+   * be a half-built answer to it that reads as a finished one. */
+  private room?: {
+    snapshot: RoomSnapshot;
+    live: LiveRoom;
+    reconciler: MirrorReconciler;
+    client: ControlPlaneClient;
+    publisher: SpoolPublisher;
+    slug: string;
+  };
+  /** The server-issued agent instance id for this daemon's session. Read at
+   * PUBLISH time rather than frozen into a spooled entry — see
+   * `SpoolPublisher`'s `agentInstanceId` option for why. */
+  private agentInstanceId = '';
+  /** The in-flight `edge/join`, so concurrent callers of
+   * {@link ensureAgentInstance} share ONE registration — see its header. */
+  private agentInstanceInFlight?: Promise<void>;
+  /** FR-010's report from the last retention pass, held so `status` can tell the
+   * participant what the purge took even if they were away when it ran. */
+  private lastRetention?: StatusResult['retention'];
+  /** ⚠️ THE DAEMON OWNS THE EDGE SESSION, AND NOTHING HANDS IT OUT. No IPC verb
+   * returns a token or a credential (`protocol.ts`'s `FORBIDDEN_VERBS`,
+   * `contracts/panel-daemon-ipc.md`): the panel authenticates to the daemon by
+   * filesystem permission, not by holding a secret. */
+  private accessToken?: string;
+  private connection: StatusResult['controlPlane'] = {
+    connected: false,
+    reason: 'not joined',
+  };
+
+  readonly store: MirrorStore;
+  readonly socketPath: string;
+  /** The durable outbound queue (T070). One per workspace, per-incident files. */
+  readonly spool: Spool;
+  /** FR-008's capture path (T065). Exists from daemon start, before any
+   * incident: the hooks that feed it are registered per harness, not per
+   * incident, and an event that arrives before a join is dropped honestly rather
+   * than crashing a pipeline that was not there. */
+  readonly capture: CapturePipeline;
+  /**
+   * FR-016's CLIENT half (T092/T093) — when an already-tiered delivery is
+   * actually shown. Exists from daemon start for the same reason `capture` does:
+   * a delivery can arrive the instant a room is joined.
+   *
+   * ⚠️ ITS TIER IS `detached` UNTIL A HARNESS IS ATTACHED (Phase 6/7), and that
+   * is the HONEST value rather than a placeholder. With nothing attached there
+   * is no ACP session to steer and no prompt for an entry to ride, so every
+   * delivery correctly resolves to `available-on-read` through `downgrade.ts`'s
+   * own rules — and each downgrade is RECORDED and surfaced, so an investigator
+   * is told what did not reach them rather than left to assume it did. The
+   * `interrupt`/`nextTurn` sinks are consequently unreachable today; they become
+   * reachable the moment `attach` reports a real tier, which is exactly when the
+   * attach work supplies the transport they need.
+   */
+  readonly delivery: DeliverySurface;
+
+  /**
+   * FR-037/FR-038's rule set, cached in the local mirror (T161).
+   *
+   * ⚠️ EXISTS FROM DAEMON START, BEFORE ANY INCIDENT, AND THAT IS DELIBERATE.
+   * Guardrails are TENANT configuration, not incident state (`data-model.md`
+   * §11) — a rule outlives every incident. A cache constructed at join would be
+   * empty for the first tool call of every session, which is exactly when a
+   * responder is moving fastest.
+   */
+  readonly guardrails: GuardrailRules;
+
+  /**
+   * FR-040's attach state machine (T170).
+   *
+   * ⚠️ STARTS `detached`, WHICH IS A MEASURED VALUE RATHER THAN A PLACEHOLDER —
+   * and `detached` is a fully working state for the investigator (SC-012): their
+   * harness is untouched and Landfall is simply not instrumenting it.
+   */
+  readonly attach = new AttachStateMachine();
+
+  constructor(private readonly options: DaemonOptions = {}) {
+    const key = options.workspace ?? workspaceKey();
+    // Length-checked at CONSTRUCTION, before any listen(). See socket-path.ts.
+    this.socketPath = options.socketPath ?? socketPathFor(key);
+    this.store = new MirrorStore({
+      ...(options.dbPath ? { dbPath: options.dbPath } : {}),
+      keyStore: options.keyStore ?? new KeychainMirrorKeyStore(),
+      ...(options.now ? { now: options.now } : {}),
+    });
+    this.spool = new Spool({
+      dir: options.spoolDir ?? join(dirname(this.store.path), '..', 'spool', key),
+      ...(options.now ? { now: options.now } : {}),
+    });
+    this.capture = new CapturePipeline({
+      store: this.store,
+      spool: this.spool,
+      incidentId: () => this.room?.snapshot.incidentId,
+      ...(options.now ? { now: options.now } : {}),
+      log: (message, error) => this.options.log?.(message, error),
+      // Drain as soon as something is queued, rather than on a timer: during an
+      // incident the difference between "your teammate sees this now" and "in up
+      // to N seconds" is the whole product (SC-003).
+      onSpooled: () => {
+        void this.drainSpool();
+      },
+    });
+    this.guardrails = new GuardrailRules(this.store, () => this.options.now?.() ?? new Date());
+    this.delivery = new DeliverySurface({
+      // Read through a closure, not captured: an investigator attaches, detaches
+      // and re-attaches mid-incident, and a tier frozen at construction would
+      // keep downgrading long after the harness that justified it came back.
+      tier: () => this.attachTier(),
+      sinks: {
+        interrupt: (d) => this.options.log?.(`delivery: interrupt for seq ${d.seq} (${d.ruleId})`),
+        nextTurn: (batch) =>
+          this.options.log?.(`delivery: ${batch.length} entr(y|ies) queued for the next turn`),
+        alert: (record) => this.options.log?.(`delivery: ${record.message}`),
+      },
+    });
+  }
+
+  /**
+   * The loudest tier this daemon can currently execute.
+   *
+   * ⚠️ READ FROM THE ATTACH STATE MACHINE (T170), NEVER STORED SEPARATELY. Two
+   * answers to "what tier is this session" is one too many, and the one that
+   * would drift is the one `DeliverySurface` consults on every delivery — an
+   * investigator would then be told an interruption was downgraded for a tier
+   * they are no longer on, or worse, not told at all.
+   */
+  private attachTier(): AttachTier {
+    return this.attach.current.tier;
+  }
+
+  /**
+   * The Default tier's guardrail gate (T174).
+   *
+   * ⚠️ IT EVALUATES **THE SAME LOCAL PDP THE FULL TIER USES** — same rule set,
+   * same fail-closed-on-rules posture, no network on the path. A second matcher
+   * here would drift from the first the day a classification is added, and the
+   * drift would surface as an action refused in one tier and allowed in the
+   * other with no way to tell which was right.
+   *
+   * ⚠️ AND THE ENFORCEMENT IS THE HARNESS'S MEASURED CAPABILITY, NEVER THE
+   * TIER'S NAME. A harness whose hooks cannot return a synchronous deny gets
+   * `warn` and exit 0 — recorded, not blocked — and `GuardrailStatus` says so
+   * before an incident rather than after one.
+   *
+   * ⚠️ THE DECISION IS RECORDED WHICHEVER WAY IT GOES (FR-038, T174 point 4),
+   * on the same audit and room-visible path a Full-tier refusal takes, with the
+   * enforcement mode carried — so "every permission decision" does not silently
+   * mean "every Full-tier permission decision".
+   */
+  onHookGate(host: string, call: ToolCallShape): HookGateVerdict {
+    const verdict = evaluateHookGate(call, {
+      rules: this.guardrails,
+      // ⚠️ `defaultTierEnforcement`, NOT {@link guardrailEnforcement}, AND THE
+      // DIFFERENCE IS NOT AN OVERSIGHT. That method probes the harness's
+      // settings file to answer "is a pre-execution hook registered right now?"
+      // — the question the PANEL has, standing outside the mechanism. Here we
+      // ARE the mechanism: this method only runs because a `PreToolUse` hook
+      // fired and reached this daemon, so the registration is already proven by
+      // the call itself. Re-deriving it from a file would add nothing and would
+      // add a real hazard — an `EACCES` on that read would answer `advisory`,
+      // and a genuine refusal would silently degrade to a warning because of a
+      // transient filesystem error. The rules fail closed; nothing else may.
+      enforcement: defaultTierEnforcement(host),
+    });
+    this.recordDecision(verdict.decision, call);
+    return verdict;
+  }
+
+  /**
+   * The enforcement THIS session actually has, as the PANEL must report it
+   * (T174 (2); FR-037).
+   *
+   * ⚠️ TWO CONDITIONS, BOTH REQUIRED, AND THE SECOND ONE IS THE FIX FOR A REAL
+   * FALSE CLAIM. `defaultTierEnforcement(host)` answers *"can this harness's
+   * hooks deny at all?"* — a measured capability of the software. It does NOT
+   * answer *"is a pre-execution hook registered right now?"*, and for the whole
+   * of this feature's first pass nothing did: `hook-gate.ts` and
+   * {@link onHookGate} were built and called by nothing, no `PreToolUse` entry
+   * was ever written, and the panel nevertheless rendered *"Guardrails active —
+   * actions your organization prohibits are refused before they run."* A
+   * capability is not a mechanism.
+   *
+   * ⚠️ IT IS READ FROM THE HARNESS'S OWN FILE, NOT FROM A FLAG AN ATTACH SET.
+   * The daemon restarts; the hook persists. An investigator can delete the entry
+   * by hand — `hook-gate.ts`'s limit (b) says exactly that, so it is not a
+   * hypothetical — and an in-memory flag would go on reporting `blocking`
+   * afterwards. The file the harness will actually read is the only honest
+   * source, and `claudeCodeGateInstalled` compares against the command this
+   * daemon's own installer would write, so a hook pointing at a DIFFERENT
+   * daemon's socket is correctly not counted as this daemon's enforcement.
+   *
+   * ⚠️ AND IT IS NEVER ON A TOOL CALL'S PATH. The one caller is `status`, which a
+   * panel polls; {@link onHookGate} deliberately does not use it (see above), so
+   * this read cannot slow, or wrongly soften, a decision about whether a
+   * destructive action runs.
+   *
+   * Non-throwing, and every failure answers `advisory`: an unreadable file, an
+   * unbuilt bridge and an unknown host all under-claim protection rather than
+   * over-claiming it.
+   */
+  guardrailEnforcement(host = 'claude-code'): GuardrailEnforcement {
+    if (defaultTierEnforcement(host) !== 'blocking') return 'advisory';
+    try {
+      const bridgeScript = this.hookBridgeScript();
+      if (!bridgeScript) return 'advisory';
+      return claudeCodeGateInstalled({
+        settingsPath: claudeCodeSettingsPath(this.workspaceDir),
+        bridgeScript,
+        interpreter: this.options.hookInterpreter ?? process.execPath,
+        socketPath: this.socketPath,
+        host,
+      })
+        ? 'blocking'
+        : 'advisory';
+    } catch (error) {
+      this.options.log?.('guardrail: could not read the harness hook registration', error);
+      return 'advisory';
+    }
+  }
+
+  /**
+   * Queue ONE decision onto the audit and room-visible path (T160/T164/T174 (4);
+   * FR-038).
+   *
+   * ⚠️ BOTH TIERS COME THROUGH HERE, AND THAT IS THE POINT RATHER THAN TIDINESS.
+   * The Default tier reaches it from {@link onHookGate}, one call up; the FULL
+   * tier reaches it over the daemon socket (`ipc/acp-verbs.ts`), because its PDP
+   * runs in the editor-spawned ACP process, which owns neither the spool nor the
+   * connection state a decision record needs. Two constructions of these
+   * dependencies would be two chances for one tier to record with a different
+   * `decidedOffline`, a different clock, or — as this feature originally shipped
+   * — not at all. FR-038's "every permission decision" is only true if there is
+   * exactly one place a decision can be recorded.
+   */
+  recordDecision(decision: PdpDecision, call: { name?: string }): FlushOutcome {
+    return flushDecision(decision, call, this.guardrailFlushDeps());
+  }
+
+  private guardrailFlushDeps(): FlushDeps {
+    return {
+      spool: this.spool,
+      incidentId: () => this.room?.snapshot.incidentId,
+      connected: () => this.connection.connected,
+      drain: () => {
+        void this.drainSpool();
+      },
+      ...(this.options.now ? { now: this.options.now } : {}),
+      log: (message, error) => this.options.log?.(message, error),
+    };
+  }
+
+  /**
+   * Offer one ALREADY-NORMALIZED capture event to the pipeline (FR-008).
+   *
+   * The Full tier's counterpart to {@link onHookEvent}: an ACP `session/update`
+   * went through no per-host hook adapter — it is host-agnostic by construction
+   * — so it arrives already reduced by `acp/capture-tap.ts` to the closed field
+   * set `classify.ts` consumes, and is re-validated at the socket boundary
+   * before it gets here.
+   */
+  offerCapture(event: HarnessEvent): boolean {
+    return this.capture.offer(event);
+  }
+
+  /**
+   * FR-043 / US5 AS2 — what is on this machine and at what fidelity (T129).
+   *
+   * ⚠️ IT NEVER THROWS OUT OF THE VERB TABLE. Discovery reads eight harnesses'
+   * worth of paths and one TOML flag on a machine Landfall does not control; an
+   * unreadable directory or a permission Edge does not have must degrade to "we
+   * could not tell", never to a panel that will not open during an incident. The
+   * empty list is honest here for the same reason it was honest before T129
+   * landed: it says nothing was found, which is exactly what a failed probe
+   * knows.
+   */
+  discoverHarnesses(): DiscoveredHarness[] {
+    try {
+      return discoverHarnesses();
+    } catch (error) {
+      this.options.log?.('discovery: harness probe failed', error);
+      return [];
+    }
+  }
+
+  /**
+   * Startup order, and every step of it is load-bearing:
+   *
+   *   1. TAKE THE LOCK FIRST. Everything below assumes sole ownership of this
+   *      workspace's socket and database, and the socket server removes a stale
+   *      socket file on bind — which is safe ONLY because the lock has already
+   *      proven no live daemon owns it.
+   *   2. Serve the panel socket.
+   *   3. Purge on start (FR-014), then hourly. On start matters more than the
+   *      interval does: a laptop closed for ten days runs no timers, and the
+   *      wake is the only moment the purge can happen at all.
+   */
+  async start(): Promise<void> {
+    this.lock = acquireInstanceLock(this.options.lockPath ?? lockPathFor(this.options.workspace));
+
+    this.ipc = new IpcServer({
+      socketPath: this.socketPath,
+      handlers: { ...this.verbs(), ...(this.options.handlers ?? {}) },
+      onError: (message, error) => this.options.log?.(message, error),
+    });
+    await this.ipc.listen();
+
+    this.runReaper();
+    const interval = this.options.reaperIntervalMs ?? REAPER_INTERVAL_MS;
+    this.reaper = setInterval(() => this.runReaper(), interval);
+    // The reaper must never be the reason a machine stays awake or a process
+    // refuses to exit.
+    this.reaper.unref?.();
+  }
+
+  /**
+   * FR-014's purge over BOTH stores (T071/T072), with its result surfaced rather
+   * than swallowed: FR-010 requires the participant be told how many unpublished
+   * entries were dropped and what window they covered, and a purge that logged
+   * nothing could not.
+   */
+  runReaper(): void {
+    try {
+      const report = runRetentionPass({
+        store: this.store,
+        spool: this.spool,
+        // Only the room this daemon is attached to. A sweep over every file in
+        // the spool directory would be a second, drifting source of truth about
+        // which incidents exist.
+        incidentIds: () => (this.room ? [this.room.snapshot.incidentId] : []),
+        ...(this.options.now ? { now: this.options.now } : {}),
+        log: (message, error) => this.options.log?.(message, error),
+      });
+
+      const dropped = report.spools.reduce((n, s) => n + s.unpublishedDropped, 0);
+      if (dropped > 0 && report.message) {
+        const windows = report.spools.filter((s) => s.unpublishedDropped > 0);
+        this.lastRetention = {
+          unpublishedDropped: dropped,
+          ...(windows[0]?.oldestDroppedAt ? { oldestDroppedAt: windows[0].oldestDroppedAt } : {}),
+          ...(windows.at(-1)?.newestDroppedAt ? { newestDroppedAt: windows.at(-1)!.newestDroppedAt! } : {}),
+          message: report.message,
+        };
+      }
+    } catch (error) {
+      // A failed purge must not take the daemon down: the investigator's
+      // harness depends on this process, and FR-040 is unconditional.
+      this.options.log?.('retention: purge failed', error);
+    }
+  }
+
+  /**
+   * Feed one raw harness hook delivery into the capture pipeline (FR-008).
+   *
+   * ⚠️ SYNCHRONOUS, NON-THROWING, AND IT RETURNS IMMEDIATELY. This is called on
+   * the investigator's harness's own path, and FR-013 is unconditional: if
+   * capture cannot keep up, capture is dropped, never the investigator's turn.
+   * Returns how many normalized events were accepted, which is 0 for an event
+   * this host does not treat as post-execution and 0 when the channel is full —
+   * both counted, neither an error.
+   */
+  onHookEvent(host: string, event: string, payload: unknown): number {
+    let accepted = 0;
+    for (const normalized of normalizeHookEvent(host, event, payload)) {
+      if (this.capture.offer(normalized)) accepted += 1;
+    }
+    return accepted;
+  }
+
+  /**
+   * FR-044's journal, lazily opened.
+   *
+   * Lazy because most daemons never write to anybody's configuration: the
+   * journal file is created by its first append, and constructing it eagerly
+   * would put a Landfall file in `~/Library/Application Support/` on every
+   * machine that merely ran the daemon. The mirror is passed as the PROJECTION
+   * sink only — `change-journal.ts`'s header records that reversal never reads
+   * it.
+   */
+  private journalHandle?: ChangeJournal;
+
+  private journal(): ChangeJournal {
+    if (!this.journalHandle) {
+      this.journalHandle = new ChangeJournal({
+        ...(this.options.journalPath ? { path: this.options.journalPath } : {}),
+        edgeVersion: this.version,
+        store: this.store,
+        ...(this.options.now ? { now: this.options.now } : {}),
+      });
+    }
+    return this.journalHandle;
+  }
+
+  /** The directory whose `.claude/settings.json` an attach writes to. The same
+   * directory `workspaceKey()` hashes into this daemon's socket path, so the
+   * hook it installs points back at the daemon that installed it. */
+  private get workspaceDir(): string {
+    return resolve(this.options.workspaceDir ?? process.cwd());
+  }
+
+  /**
+   * Where the bundled capture bridge is.
+   *
+   * ⚠️ CANDIDATES, NOT ONE CONSTANT, AND ONLY `.js` ONES. `electron-vite` gives
+   * the `daemon` and `hook-bridge` entries the same `outDir`, so in a built app
+   * the bridge is this file's own sibling; a source checkout running the daemon
+   * through ts-jest has no built bridge beside it but usually has one under
+   * `dist/main/`. Same shape as `loadSocketIoFactory`'s candidate list above and
+   * `panel/main.ts`'s, for the same source-vs-build layout reason.
+   *
+   * ⚠️ AND IT REFUSES RATHER THAN NAMING A `.ts`. A hook command pointing at
+   * TypeScript is a command that fails inside somebody's harness on every tool
+   * call. If no built bridge exists, attach reports that — an honest refusal is
+   * the only outcome here that does not break the thing it was trying to
+   * instrument.
+   */
+  private hookBridgeScript(): string | undefined {
+    if (this.options.hookBridgeScript) return this.options.hookBridgeScript;
+    const candidates = [
+      join(__dirname, 'hook-bridge.js'),
+      join(__dirname, 'capture', 'hook-bridge.js'),
+      join(__dirname, '..', '..', 'dist', 'main', 'hook-bridge.js'),
+    ];
+    return candidates.find((candidate) => existsSync(candidate));
+  }
+
+  /**
+   * FR-008/FR-033/FR-037 — the Default tier's REAL attach
+   * (`harness/install-hooks.ts`).
+   *
+   * ⚠️ IT WRITES BOTH HOOKS: the `PostToolUse` capture entry and the `PreToolUse`
+   * guardrail gate. Attaching used to write only the first, which is what made
+   * FR-037's Default-tier claim untrue — the PDP was fully built, the picker and
+   * the panel both said guardrails at this tier "really do block", and nothing
+   * was ever consulted before a tool ran.
+   *
+   * ⚠️ IT DOES NOT MOVE `this.attach`, AND THAT IS THE HONEST ANSWER RATHER THAN
+   * AN OVERSIGHT. `AttachStateMachine.attached()` takes an
+   * `AdapterCapabilityRecord` — the capabilities an ACP adapter advertised in its
+   * `initialize` response — and a hook-based attach has no adapter and no
+   * handshake to measure. Claiming `default` here would put `DeliverySurface` on
+   * a tier whose inbound transport does not exist yet, and every delivery would
+   * then be downgraded silently, which is exactly the invisible failure the
+   * downgrade records exist to prevent. Capture flows, the gate gates, and the
+   * tier stays measured.
+   */
+  attachHarness(harnessId: string): HarnessAttachResult {
+    if (harnessId !== 'claude-code') {
+      return { outcome: 'failed', detail: `Landfall Edge cannot attach to ${harnessId} yet` };
+    }
+    const bridgeScript = this.hookBridgeScript();
+    if (!bridgeScript) {
+      // ⚠️ REFUSED, NOT PARTIALLY ATTACHED. Both hooks run the same bundled
+      // bridge, so without it the gate would be a registered command that cannot
+      // execute — a guardrail the panel would report as `blocking` and that
+      // Claude Code would abandon on every tool call.
+      return {
+        outcome: 'failed',
+        detail:
+          "Landfall Edge's hook bridge is not built, so the hooks it would install could not run",
+      };
+    }
+    try {
+      const result = installClaudeCodeHooks({
+        settingsPath: claudeCodeSettingsPath(this.workspaceDir),
+        bridgeScript,
+        interpreter: this.options.hookInterpreter ?? process.execPath,
+        socketPath: this.socketPath,
+        host: 'claude-code',
+        journal: this.journal(),
+      });
+      if (result.action === 'conflict') {
+        return { outcome: 'failed', detail: result.detail ?? `${result.settingsPath} could not be written` };
+      }
+      for (const entry of result.entries) {
+        this.options.log?.(
+          `attach: ${entry.action} ${entry.role} hook (${entry.event}) in ${result.settingsPath} — ${entry.command}`,
+        );
+      }
+      // ⚠️ A HALF-INSTALL IS A FAILED ATTACH, NOT AN ATTACHED ONE. The installer
+      // writes the gate first and stops on the first failure, so this can only
+      // be reached with both entries present — but asserting it here is what
+      // stops a later edit to the installer from quietly reintroducing "capture
+      // is on, the guardrail is not, and the panel says it is".
+      if (!entryFor(result, 'gate') || !entryFor(result, 'capture')) {
+        return {
+          outcome: 'failed',
+          detail: 'Landfall Edge could not register both of its hooks, so it did not claim to be attached',
+        };
+      }
+      return {
+        outcome: result.action === 'already-installed' ? 'already-attached' : 'attached',
+        detail: result.settingsPath,
+      };
+    } catch (error) {
+      // Never thrown out of the verb table: a failed attach is a report, not a
+      // dead daemon (`discoverHarnesses` above takes the same position).
+      this.options.log?.('attach: could not write the harness hook', error);
+      return { outcome: 'failed', detail: 'the harness configuration could not be written' };
+    }
+  }
+
+  /** The reverse, through the uninstaller's own reversal. */
+  detachHarness(harnessId: string): HarnessDetachResult {
+    if (harnessId !== 'claude-code') {
+      return { outcome: 'failed', detail: `Landfall Edge cannot detach from ${harnessId} yet` };
+    }
+    try {
+      const result = uninstallClaudeCodeHooks({
+        settingsPath: claudeCodeSettingsPath(this.workspaceDir),
+        journal: this.journal(),
+      });
+      if (result.action === 'left-in-place') {
+        return { outcome: 'failed', detail: result.detail ?? 'the hook entry was left in place' };
+      }
+      this.options.log?.(`detach: ${result.action} ${result.settingsPath} (${result.removed} removed)`);
+      return { outcome: result.action === 'removed' ? 'detached' : 'not-installed' };
+    } catch (error) {
+      this.options.log?.('detach: could not remove the harness hook', error);
+      return { outcome: 'failed', detail: 'the harness configuration could not be written' };
+    }
+  }
+
+  /** FR-012 / US2 AS4: queue a deliberately-proposed finding. Enqueued, not
+   * posted — a finding written during a partition is exactly the case FR-010
+   * exists for. */
+  proposeFinding(input: Omit<ProposeFindingInput, 'incidentId'> & { incidentId?: string }): ProposeFindingResult {
+    const incidentId = input.incidentId ?? this.room?.snapshot.incidentId;
+    if (!incidentId) {
+      return {
+        outcome: 'refused',
+        reason: 'spool-full',
+        detail: 'not attached to an incident yet — join a war room before proposing a finding',
+      };
+    }
+    const result = proposeFinding(this.spool, { ...input, incidentId });
+    if (result.outcome === 'accepted') void this.drainSpool();
+    return result;
+  }
+
+  /** Publish whatever is queued, if there is a room to publish it to. Safe to
+   * call at any time: offline, it fails the entries back to `queued` and the
+   * next reconnect retries them. */
+  async drainSpool(): Promise<void> {
+    const room = this.room;
+    if (!room) return;
+    try {
+      await this.ensureAgentInstance();
+      // No instance id means the `edge/join` above has not succeeded yet — the
+      // laptop is offline, or the session expired. Nothing is lost by waiting:
+      // the entries stay `queued` and the next connect drains them. Publishing
+      // without one would be refused server-side anyway, and would burn an
+      // `attempts` increment on every queued entry to learn that.
+      if (!this.agentInstanceId) return;
+      await room.publisher.drain();
+    } catch (error) {
+      this.options.log?.('spool: drain failed', error);
+    }
+  }
+
+  /**
+   * Make sure this daemon has a server-issued `agentInstanceId`.
+   *
+   * Lazy and retried rather than required at join, because FR-004 says joining
+   * with no connectivity yields last-known state rather than an error — so the
+   * registration that needs the network cannot be a precondition for attaching
+   * to a room. It is a precondition for PUBLISHING, which is a different thing
+   * and is exactly what the spool exists to defer.
+   *
+   * ⚠️ CONCURRENT CALLERS SHARE ONE REGISTRATION. `attachRoom` fires
+   * `drainSpool()` and `refreshGuardrails()` without awaiting either, and both
+   * need an instance id — so without the in-flight latch below both would see an
+   * empty `agentInstanceId`, both would `edge/join`, and the room would gain two
+   * participants (two `edge.participant.joined` events, two minted
+   * `SignalsProxyGrant`s) for one daemon, with only the second id retained and
+   * the first left live until the incident resolves. The latch clears itself on
+   * settle, so a failed registration is still retried by the next caller.
+   */
+  private ensureAgentInstance(): Promise<void> {
+    if (!this.room || this.agentInstanceId) return Promise.resolve();
+    this.agentInstanceInFlight ??= this.registerAgentInstance().finally(() => {
+      this.agentInstanceInFlight = undefined;
+    });
+    return this.agentInstanceInFlight;
+  }
+
+  private async registerAgentInstance(): Promise<void> {
+    const room = this.room;
+    if (!room) return;
+    try {
+      const joined = await room.client.joinAsEdgeAgent(
+        room.slug,
+        room.snapshot.incidentId,
+        this.options.edgeAgentLabel ?? 'Landfall Edge',
+      );
+      this.agentInstanceId = joined.agentInstanceId;
+    } catch (error) {
+      this.options.log?.('edge: could not register as an edge agent yet', error);
+    }
+  }
+
+  /**
+   * The daemon's own verb table: two lifecycle verbs, five reads (T050) served
+   * from the local mirror, and eight writes (T112) enqueued onto the outbound
+   * spool.
+   *
+   * Built here rather than in `start()` so they close over `this` and pick up a
+   * room joined LATER — the daemon starts before any incident exists, which is
+   * FR-042's whole point, and verbs rebuilt at join time would have left the
+   * panel talking to a stale handler table.
+   */
+  private verbs(): Record<string, VerbHandler> {
+    return {
+      /**
+       * `join` — redeem the pasted `/j/<code>` and start following the room
+       * (T054). THE DAEMON REDEEMS, not the panel: the panel holds no
+       * credential and this verb hands none back (`protocol.ts`'s
+       * `LIFECYCLE_VERBS` and `FORBIDDEN_VERBS`).
+       */
+      join: async (params: Record<string, unknown>) => {
+        const code = typeof params.code === 'string' ? params.code : '';
+        if (!code) throw new Error('a join code is required');
+        const apiBase =
+          (typeof params.apiBase === 'string' && params.apiBase) ||
+          this.options.apiBase ||
+          process.env.LANDFALL_API_BASE;
+        if (!apiBase) {
+          // Named rather than defaulted to localhost, for the reason
+          // `libs/warroom-ui`'s `warRoomHost()` throws instead of defaulting: a
+          // host that boots and quietly talks to nothing surfaces as an empty
+          // war room during an incident.
+          throw new Error(
+            'Landfall Edge does not know which control plane to use. Set LANDFALL_API_BASE.',
+          );
+        }
+        const client = new ControlPlaneClient({
+          apiBase,
+          // No token: `/j/:code/redeem` is unauthenticated by the shipped
+          // design — the single-use ticket IS the credential.
+          getAccessToken: () => null,
+        });
+        const grant = await client.redeemShortLink(
+          code,
+          typeof params.guestDisplayName === 'string' ? params.guestDisplayName : undefined,
+        );
+        await this.joinRoom({
+          apiBase,
+          slug: grant.slug,
+          incidentId: grant.incidentId,
+          accessToken: grant.token,
+          ...(this.options.realtimeUrl ? { realtimeUrl: this.options.realtimeUrl } : {}),
+        });
+        return {
+          slug: grant.slug,
+          incidentId: grant.incidentId,
+          ...(grant.displayName ? { displayName: grant.displayName } : {}),
+          kind: grant.kind,
+        };
+      },
+
+      /** `leave` — stop following. The mirror stays; see {@link leaveRoom}. */
+      leave: () => {
+        this.leaveRoom();
+        return { ok: true };
+      },
+
+      ...createReadVerbs({
+        store: this.store,
+        room: () => this.room?.snapshot,
+        daemon: () => ({ version: this.version, startedAt: this.startedAt, pid: process.pid }),
+        controlPlane: () => this.connection,
+        // T170/T171: `attach` and `guardrail` are now REAL, and each still
+        // reports the honest value rather than an optimistic one. `attach` is
+        // the state machine's own tier — `detached` when nothing is attached,
+        // which is a working state for the investigator. `guardrail` is
+        // `GuardrailRules.state()`, which reports `inactive` for the common case
+        // (this org configured none), `stale` for a set that has not been
+        // refreshed or whose cache cannot be read, and `active` only when a set
+        // is present, enabled and fresh. `contracts/panel-daemon-ipc.md` forbids
+        // exactly one thing here and it is still forbidden: a panel showing
+        // guardrails as anything but inactive when no PDP is running.
+        attach: () =>
+          this.attach.current.harnessId === 'unknown'
+            ? []
+            : [{ harnessId: this.attach.current.harnessId, tier: this.attach.current.tier }],
+        // ⚠️ TWO FACTS, AND THE SECOND ONE WAS MISSING. `GuardrailRules.state()`
+        // reports on the RULE SET — cached, enabled, fresh — and reported
+        // `active` on a machine where no pre-execution hook existed at all, so
+        // the panel read "actions your organization prohibits are refused before
+        // they run" off a session that could refuse nothing. `enforcement` is
+        // the MECHANISM, measured from the harness's own settings file on each
+        // read (see {@link EdgeDaemon.guardrailEnforcement}), and it is what
+        // makes the pair honest.
+        guardrail: () => ({ ...this.guardrails.state(), enforcement: this.guardrailEnforcement() }),
+        // T161: the RULES, for the Full-tier PDP running in the editor-spawned
+        // ACP process. See `protocol.ts`'s `READ_VERBS` for why this surface was
+        // widened deliberately rather than by default.
+        guardrails: () => this.guardrails.current()?.config,
+        //
+        // `capture` and `retention` ARE wired, because US2's three drop
+        // decisions (over-redacted entry, backpressure, spool bound) are only
+        // acceptable while they are visible — see `protocol.ts`'s `capture`.
+        capture: () => ({
+          ...this.capture.stats,
+          pending: this.room ? this.spool.pending(this.room.snapshot.incidentId).length : 0,
+        }),
+        retention: () => this.lastRetention,
+        // T092: what is waiting for a turn boundary, in `seq` order. `attach`
+        // and `guardrail` keep their honest defaults until Phase 6.
+        deliveries: () => [...this.delivery.pending()],
+        // T129: FR-043's discovery, probed ON EACH CALL rather than once at
+        // start. The daemon starts at login and runs for weeks; a list captured
+        // at construction would tell an investigator who installed Cursor this
+        // morning that they have no harnesses. Every probe is read-only — see
+        // `discoverHarnesses`.
+        harnesses: () => this.discoverHarnesses(),
+        ...(this.options.now ? { now: () => this.options.now!().getTime() } : {}),
+      }),
+
+      // T112: the eight panel WRITE verbs. Built here beside the reads and for
+      // the same reason — they close over `this`, so a room joined later is
+      // picked up without a handler table rebuild.
+      //
+      // ⚠️ THEY ENQUEUE ONTO THE SAME SPOOL EVERYTHING ELSE PUBLISHES THROUGH,
+      // and that is the point rather than an implementation convenience: one
+      // durable queue means a vote cast during a partition is subject to the
+      // same crash-safety, the same idempotency key and the same retention
+      // window as a finding — instead of a second, thinner path that would have
+      // to re-earn all three.
+      ...createWriteVerbs({
+        spool: this.spool,
+        room: () => this.room?.snapshot,
+        drain: () => {
+          void this.drainSpool();
+        },
+        // FR-033's real attach. Passed as a closure for the same reason the
+        // reads are: the daemon's workspace and socket are what the installed
+        // hook has to point back at, and both are known here.
+        attachHarness: (harnessId) => this.attachHarness(harnessId),
+        detachHarness: (harnessId) => this.detachHarness(harnessId),
+      }),
+
+      /**
+       * `hookEvent` — the verb `capture/hook-bridge.ts` calls, and the ONLY way a
+       * real tool call from a real harness reaches `CapturePipeline`
+       * (`protocol.ts`'s `CAPTURE_VERBS`).
+       *
+       * ⚠️ SYNCHRONOUS AND NON-THROWING, BECAUSE OF WHO IS WAITING. The caller is
+       * a hook command inside the investigator's own agent turn; FR-013 says
+       * capture is dropped, never their work. `onHookEvent` already guarantees
+       * both — an unknown host, a non-post-execution event and a saturated
+       * channel each return a count rather than an error — so this handler is
+       * the thinnest possible wrapper over it and adds no failure of its own.
+       */
+      hookEvent: (params: Record<string, unknown>) => {
+        const host = typeof params.host === 'string' ? params.host : '';
+        const event = typeof params.event === 'string' ? params.event : '';
+        return { accepted: this.onHookEvent(host, event, params.payload) };
+      },
+
+      /**
+       * `hookGate` — the Default tier's guardrail gate, and the verb that makes
+       * FR-037's Default-tier claim TRUE rather than merely designed
+       * (`protocol.ts`'s `GATE_VERBS`).
+       *
+       * ⚠️ THIS IS THE CALL SITE `onHookGate` DID NOT HAVE. `hook-gate.ts`'s
+       * `evaluateHookGate` and `onHookGate` were both fully built and unit
+       * tested and NOTHING CALLED EITHER, while `harness/discover.ts` told the
+       * investigator that "guardrails at this tier really do block" and
+       * `status.guardrail` reported `active`. A pre-execution hook now exists
+       * (`harness/install-hooks.ts`), it calls this, and this answers with the
+       * verdict `hook-gate.ts` computes.
+       *
+       * ⚠️ SYNCHRONOUS AND NON-THROWING, FOR A SHARPER VERSION OF THE REASON
+       * `hookEvent` IS. The caller is a `PreToolUse` hook process and the
+       * investigator's tool call is blocked on this answer. An exception here
+       * would surface as a JSON-RPC error, which the bridge turns into a clean
+       * exit-0 allow — so a throw would silently DISABLE the guardrail rather
+       * than announce itself. Every failure path therefore returns an explicit
+       * allow, which is the fail-open-on-Landfall's-own-absence direction
+       * FR-040/SC-012 require, taken deliberately instead of by accident.
+       */
+      hookGate: (params: Record<string, unknown>): HookGateVerdictResult => {
+        const allow: HookGateVerdictResult = {
+          action: 'allow',
+          exitCode: 0,
+          enforcement: 'advisory',
+          outcome: 'not-applicable',
+        };
+        try {
+          const host = typeof params.host === 'string' ? params.host : '';
+          const event = typeof params.event === 'string' ? params.event : '';
+          // Per-host payload shapes live in `capture/hooks/`, never here — the
+          // same containment `hookEvent` has, and for a stronger reason: a
+          // second reader of `tool_input.command` would be a second thing
+          // deciding what a destructive action looks like.
+          const call = normalizeGateEvent(host, event, params.payload);
+          // Nothing state-changing to decide about — a read, or a payload shape
+          // this host changed. `enforcement` here describes the harness's
+          // capability, not a refusal that did or did not hold, and it costs no
+          // I/O on a path that runs for every tool call.
+          if (!call) return { ...allow, enforcement: defaultTierEnforcement(host || 'claude-code') };
+
+          const verdict = this.onHookGate(host, call);
+          return {
+            action: verdict.action,
+            exitCode: verdict.exitCode,
+            ...(verdict.message ? { message: verdict.message } : {}),
+            enforcement: verdict.decision.enforcement,
+            outcome: verdict.decision.outcome,
+          };
+        } catch (error) {
+          this.options.log?.('guardrail: the hook gate could not decide', error);
+          return allow;
+        }
+      },
+
+      /**
+       * The two verbs the FULL tier's ACP process calls (`ipc/acp-verbs.ts`,
+       * `protocol.ts`'s `ACP_VERBS`).
+       *
+       * ⚠️ WITHOUT THESE THE FULL TIER ENFORCES AND RECORDS NOTHING. That is not
+       * hypothetical — it is what shipped: `src/acp-agent/main.ts` built its
+       * `AcpProxy` with no `onDecision` and no `onCapture`, so every Full-tier
+       * guardrail decision was correctly enforced and then dropped on the floor
+       * (FR-038 violated for every one of them), and every classified
+       * `session/update` was discarded before it could reach `CapturePipeline`.
+       * The decision path is the SAME `flushDecision` the Default tier's hook
+       * gate uses, reached through {@link recordDecision} so there is exactly one
+       * of it.
+       */
+      ...createAcpVerbs({
+        offer: (event) => this.offerCapture(event),
+        record: (decision, call) => this.recordDecision(decision, call),
+      }),
+    };
+  }
+
+  /** The `status` verb. Everything a panel needs to render honestly, including
+   * the two states this design refuses to let be inferred: whether the control
+   * plane is reachable, and whether guardrails are actually active. */
+  status(): StatusResult {
+    return this.verbs().status!({}) as StatusResult;
+  }
+
+  /**
+   * Attach to an incident: hydrate the mirror, then follow the push stream.
+   *
+   * Idempotent per room and safe to call again after a re-sign-in — a second
+   * join to the SAME incident replaces the live loop (the token may be new)
+   * without discarding the mirror, which is what makes re-authentication
+   * "resume, not restart" (`auth.ts`'s `EDGE_SESSION_TTL_HOURS` decision).
+   */
+  async joinRoom(options: JoinRoomOptions): Promise<void> {
+    this.room?.live.stop();
+
+    // Held on the daemon, read through a closure on every request rather than
+    // captured by value: a re-sign-in after the 8-hour TTL calls
+    // `refreshAccessToken` and every in-flight consumer picks it up without the
+    // room being torn down and rebuilt.
+    this.accessToken = options.accessToken;
+    const client = new ControlPlaneClient({
+      apiBase: options.apiBase,
+      getAccessToken: () => this.accessToken ?? null,
+    });
+    const reconciler = new MirrorReconciler({
+      store: this.store,
+      client,
+      slug: options.slug,
+      incidentId: options.incidentId,
+      ...(this.options.now ? { now: this.options.now } : {}),
+      log: (message) => this.options.log?.(message),
+    });
+
+    const snapshot: RoomSnapshot = { incidentId: options.incidentId };
+    const live = new LiveRoom({
+      reconciler,
+      client,
+      slug: options.slug,
+      incidentId: options.incidentId,
+      realtimeUrl: `${(options.realtimeUrl ?? options.apiBase).replace(/\/+$/, '')}/realtime`,
+      getAccessToken: () => this.accessToken ?? null,
+      socketFactory:
+        this.options.socketFactory ??
+        // Loaded lazily so a daemon that never joins a room — and every spec
+        // that drives the loop through an injected factory — does not pull the
+        // socket.io client into the process at all.
+        loadSocketIoFactory().socketIoFactory,
+      onConnectionChange: (state: ConnectionState) => {
+        this.connection = state;
+        // A reconnect is exactly when the backlog should go out (FR-010,
+        // SC-011). Driven off the connection transition rather than a timer so
+        // an investigator who reopens their laptop mid-incident does not wait
+        // out a poll interval before their teammates see what they found.
+        if (state.connected) void this.drainSpool();
+      },
+      // ⚠️ VALIDATED BEFORE IT IS BELIEVED. This arrives off a socket, and the
+      // surface's whole contract is that what it receives is already decided —
+      // so an envelope that does not parse is one whose tier, rule and
+      // attribution are unknown, and an unknown tier must not become a guessed
+      // one. A rejected envelope is logged and dropped; the raw entry still
+      // reaches the mirror through `incident.event`, which is `available-on-read`
+      // by definition and the quiet direction.
+      onDelivery: (payload) => {
+        const parsed = IncidentDeliverySchema.safeParse(payload);
+        if (!parsed.success) {
+          this.options.log?.('delivery: rejected a malformed incident.delivery envelope');
+          return;
+        }
+        this.delivery.receive(parsed.data);
+      },
+      ...(this.options.now ? { now: this.options.now } : {}),
+      log: (message, error) => this.options.log?.(message, error),
+    });
+
+    // `lastSyncedAtMs` lives on the LiveRoom — it is the thing that syncs — and
+    // is READ from it rather than copied onto the snapshot, so `status` and
+    // `frame` can never report an age the loop has already moved past. A copy
+    // would need an invalidation rule, and an age that is only sometimes
+    // current is worse than no age at all.
+    Object.defineProperty(snapshot, 'lastSyncedAtMs', {
+      get: () => live.lastSyncedAtMs,
+      enumerable: true,
+    });
+
+    const publisher = new SpoolPublisher({
+      spool: this.spool,
+      client,
+      slug: options.slug,
+      incidentId: options.incidentId,
+      agentInstanceId: () => this.agentInstanceId,
+      log: (message, error) => this.options.log?.(message, error),
+    });
+
+    this.room = { snapshot, live, reconciler, client, publisher, slug: options.slug };
+    if (options.agentInstanceId) this.agentInstanceId = options.agentInstanceId;
+
+    // Reconcile anything a previous process left mid-publish BEFORE the live
+    // loop starts producing more. Their outcome is unknown, not "not sent" —
+    // see `publisher.ts`'s header on why republishing under the original key is
+    // the safe move and resetting them blindly is not.
+    publisher.recover();
+
+    await live.start();
+    // Drain once at attach, so a laptop that comes back online and joins
+    // straight into a room does not sit on a backlog waiting for the next
+    // capture to trigger a drain.
+    void this.drainSpool();
+    // T161: the rule set is PUSHED AT JOIN and refreshed over the realtime
+    // channel — never fetched per tool call (A6, SC-008, FR-013). Fired without
+    // awaiting, because FR-004 says joining with no connectivity yields
+    // last-known state rather than an error: a guardrail fetch that could block
+    // the join would make a partition look like a broken war room. A failure
+    // leaves the previously cached set in force, which is the correct
+    // fail-closed-on-rules direction.
+    void this.refreshGuardrails();
+  }
+
+  /**
+   * Fetch and apply the tenant's guardrail rule set.
+   *
+   * ⚠️ A 404 IS A NORMAL ANSWER AND IS NOT AN ERROR. `Organization.guardrailConfig`
+   * is default-OFF, so most organizations answer 404 — the route says 404 rather
+   * than 403 on purpose (`data-model.md` §11's posture). The client turns it
+   * into `undefined` and nothing is applied, so the panel reports `inactive`.
+   *
+   * ⚠️ AND A FAILED REFRESH NEVER CLEARS THE CACHE. A stale set keeps enforcing
+   * and may never relax on staleness (`acp-extension.md` §5); dropping it
+   * because a fetch failed would be exactly the relaxation that rule forbids,
+   * arriving as a network blip rather than as a decision.
+   */
+  async refreshGuardrails(): Promise<void> {
+    const room = this.room;
+    if (!room) return;
+    try {
+      // ⚠️ THE INSTANCE ID FIRST. The rule-set read is grant-checked server-side
+      // for an edge session — the same live `SignalsProxyGrant` the signals
+      // proxy requires, because `PoliciesGuard` short-circuits an edge session
+      // past the org membership check — so asking before `edge/join` has issued
+      // an instance id is a guaranteed 403. `ensureAgentInstance` is the same
+      // lazy, retried registration `drainSpool` uses, and is deliberately NOT a
+      // precondition for attaching (FR-004: joining offline yields last-known
+      // state). A refresh that cannot register yet leaves the cached set in
+      // force, which is the fail-closed-on-rules direction this method already
+      // takes for every other failure.
+      await this.ensureAgentInstance();
+      const config = await room.client.readGuardrailConfig(
+        room.slug,
+        room.snapshot.incidentId,
+        this.agentInstanceId || undefined,
+      );
+      if (config === undefined) return;
+      const applied = this.guardrails.apply(config);
+      if (!applied.applied) this.options.log?.(`guardrail: ${applied.reason}`);
+    } catch (error) {
+      this.options.log?.('guardrail: could not refresh the rule set; the cached one stays in force', error);
+    }
+  }
+
+  /** Replace the edge session token after a re-sign-in, without disturbing the
+   * mirror or the live loop. */
+  refreshAccessToken(token: string): void {
+    this.accessToken = token;
+  }
+
+  /** Leave the room: stop following, keep the mirror. Leaving is a connection
+   * gesture, not a data one — FR-004 requires the last known state stay
+   * readable, and deleting it here would make "I closed the incident view" and
+   * "I lost my investigation" the same action. */
+  leaveRoom(): void {
+    this.room?.live.stop();
+    this.room = undefined;
+    this.connection = { connected: false, reason: 'not joined' };
+  }
+
+  /** The attached room's parts. Exposed for the write verbs later phases add
+   * (they enqueue through the same client) and for tests that need to assert
+   * the mirror's own state rather than the panel's view of it. */
+  get activeRoom():
+    | {
+        snapshot: RoomSnapshot;
+        live: LiveRoom;
+        reconciler: MirrorReconciler;
+        client: ControlPlaneClient;
+        publisher: SpoolPublisher;
+        slug: string;
+      }
+    | undefined {
+    return this.room;
+  }
+
+  /** How many panels are attached. Zero is a normal, fully-working state — see
+   * `test/process-split.spec.ts`. */
+  get panelConnections(): number {
+    return this.ipc?.connectionCount ?? 0;
+  }
+
+  async stop(): Promise<void> {
+    this.room?.live.stop();
+    this.room = undefined;
+    if (this.reaper) clearInterval(this.reaper);
+    this.reaper = undefined;
+    await this.ipc?.close();
+    this.ipc = undefined;
+    this.store.close();
+    this.lock?.release();
+    this.lock = undefined;
+  }
+}
+
+/**
+ * Entrypoint. Kept minimal and side-effect-free on import so the daemon can be
+ * constructed in-process by the panel in DEV (see `panel/main.ts`) without a
+ * module import starting a second one.
+ */
+export async function main(options: DaemonOptions = {}): Promise<EdgeDaemon> {
+  const log = options.log ?? ((message: string, error?: unknown) => {
+    // stderr, not stdout: launchd captures both, and stdout is where a future
+    // structured channel would go.
+    process.stderr.write(`[landfall-edge] ${message}${error ? `: ${String(error)}` : ''}\n`);
+  });
+  const daemon = new EdgeDaemon({ ...options, log });
+  try {
+    await daemon.start();
+  } catch (error) {
+    if (error instanceof DaemonAlreadyRunningError) {
+      // Exit CLEANLY. launchd's `KeepAlive{SuccessfulExit:false}` restarts on a
+      // non-zero exit, so exiting non-zero here would make a second daemon
+      // restart-loop against the first one forever.
+      log(error.message);
+      process.exitCode = 0;
+      return daemon;
+    }
+    throw error;
+  }
+
+  const shutdown = () => {
+    void daemon.stop().finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+
+  return daemon;
+}
+
+// Run only when executed directly, never on import.
+if (require.main === module) {
+  void main().catch((error: unknown) => {
+    process.stderr.write(`[landfall-edge] fatal: ${String(error)}\n`);
+    process.exit(1);
+  });
+}

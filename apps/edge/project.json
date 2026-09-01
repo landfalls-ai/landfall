@@ -1,0 +1,63 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "edge",
+  "sourceRoot": "apps/edge/src",
+  "projectType": "application",
+  "targets": {
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "electron-vite dev",
+        "cwd": "apps/edge"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "electron-vite build",
+        "cwd": "apps/edge"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec eslint --config apps/edge/eslint.config.mjs apps/edge"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p apps/edge/tsconfig.app.json --noEmit && tsc -p apps/edge/tsconfig.spec.json --noEmit"
+      }
+    },
+    "scenario": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/edge/tsconfig.spec.json -r tsconfig-paths/register apps/edge/test/scenarios/run.ts"
+      },
+      "metadata": {
+        "description": "quickstart.md §7's relevance/interrupt-budget eval, PRINTED. Runs the SAME module six-investigators.spec.ts and gate-off.spec.ts import, so the documented command and the tests can never measure two different things. ADMISSION_GATE_ENABLED=true runs the gate-on path; unset (the shipped value) runs the gate-off one."
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config apps/edge/jest.config.ts --runInBand"
+      }
+    },
+    "package:mac": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "node apps/edge/build/assert-macos-runner.mjs",
+          "electron-builder --mac --config apps/edge/electron-builder.yml"
+        ],
+        "parallel": false
+      },
+      "configurations": {},
+      "metadata": {
+        "description": "macOS-only packaging. Gated by assert-macos-runner.mjs so a Linux CI runner fails loudly instead of producing a broken artifact. NEVER add this to the per-PR verify path — see apps/edge/test/ci-wiring.spec.ts (T007) and .github/workflows/release-edge.yml (T137)."
+      }
+    }
+  }
+}

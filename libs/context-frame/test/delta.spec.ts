@@ -81,3 +81,29 @@ describe('buildDelta — the burst-plus-one-addressed-message scenario (SC-003)'
     expect(delta.routineCount).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Landfall Edge T069 — the correctness trap: an event type missing from
+// SUBSTANTIVE_TYPES lands on the timeline and is never surfaced to a teammate.
+// ---------------------------------------------------------------------------
+
+describe('classifyEvent — automatically-captured activity is SUBSTANTIVE (Landfall Edge T069, SC-002)', () => {
+  it("classifies another investigator's capture as substantive, not routine", () => {
+    // ⚠️ THE FAILURE THIS GUARDS IS SILENT. `SUBSTANTIVE_TYPES` is a hardcoded
+    // allow-list and `classifyEvent` returns `routine` for anything unlisted, so
+    // a new capture event type defaults to invisible-in-the-delta: entries land
+    // on the timeline, attributed correctly, and simply never reach a teammate.
+    // That is SC-002 failing while every other test passes.
+    const theirs = othersEvent(9, 'edge.capture.summarized', {
+      summary: 'queried cloudwatch 5xxErrorRate for the eu-west-1 distribution',
+    });
+    expect(classifyEvent(theirs, viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('substantive');
+  });
+
+  it("still suppresses the viewer's OWN capture — FR-009 is checked first and unconditionally", () => {
+    // Otherwise automatic capture would echo an investigator's every tool call
+    // back at them, which is the fastest possible way to make the delta useless.
+    const mine = ownEvent(10, 'edge.capture.summarized', { summary: 'ran kubectl get pods' });
+    expect(classifyEvent(mine, viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('routine');
+  });
+});

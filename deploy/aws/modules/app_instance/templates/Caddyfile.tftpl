@@ -108,6 +108,26 @@ ${api_domains} {
 	handle /triggers/aws-sns* {
 		reverse_proxy trigger-ingest:3012
 	}
+	# Landfall Edge US8 (T204): the Slack INTERACTIVITY route — the inbound chat
+	# bridge, and the ONE /triggers/* path that is NOT trigger-ingest's. The
+	# reason belongs here rather than only in the code: every other route under
+	# this prefix OPENS AN INCIDENT, while this one CASTS A VOTE, so it needs
+	# EdgeModule's ProposalsService. trigger-ingest deliberately mounts
+	# TriggersModule and nothing else; giving it EdgeModule would hand that
+	# process a Redis presence client and a scheduled sweep as a side effect of
+	# a route added to a different service. See
+	# apps/core-api/src/triggers/slack-bridge.module.ts.
+	#
+	# ⚠️ DECLARED EXPLICITLY RATHER THAN LEFT TO THE DEFAULT `handle` AT THE
+	# BOTTOM OF THIS BLOCK. It would reach core-api either way today — but "it
+	# works because of what the last handler happens to be" is exactly the
+	# routing that breaks silently the day a broader /triggers/* handle is added
+	# above it, and the symptom would be every customer's vote button 404-ing
+	# from a process that has no such route. Declared BEFORE the bare
+	# `handle /triggers` below so the more specific path wins.
+	handle /triggers/slack/* {
+		reverse_proxy core-api:3001
+	}
 	handle /triggers {
 		reverse_proxy trigger-ingest:3012
 	}

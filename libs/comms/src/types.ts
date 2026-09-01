@@ -20,12 +20,38 @@ export interface StatusUpdateDraft {
 
 export type MessageStatus = 'drafted' | 'approved' | 'sent' | 'failed';
 
+/**
+ * One interactive affordance on an outbound message (Landfall Edge US8).
+ *
+ * ⚠️ PROVIDER-NEUTRAL BY CONSTRUCTION, and that is the point rather than a
+ * style preference. Slack renders these as Block Kit buttons; the simulation
+ * adapter renders them as text in its dry-run preview; another provider renders
+ * them however it can. Putting a Slack `blocks` array on this port instead
+ * would make `libs/comms` — the ONE egress boundary — carry one provider's wire
+ * format, and every other adapter would then have to either understand Block
+ * Kit or silently drop the affordance.
+ *
+ * `id` is the VERB and `value` is the SUBJECT, deliberately split: the pair
+ * survives a provider that caps one of them (Slack caps a button `value` at
+ * 2000 characters), and one opaque blob is what makes an inbound payload
+ * unreadable in a support thread six months later.
+ */
+export interface OutboundAction {
+  id: string;
+  label: string;
+  value: string;
+  style?: 'primary' | 'danger';
+}
+
 export interface OutboundMessage {
   messageId: string;
   version: string;
   channel: string;
   body: string;
   kind: string; // status-update | milestone
+  /** Interactive affordances, when the message carries any. Part of the
+   * VERSIONED content — see `versionOf`. */
+  actions?: OutboundAction[];
   status: MessageStatus;
   approvedByHuman: boolean;
   approvedVersion?: string;

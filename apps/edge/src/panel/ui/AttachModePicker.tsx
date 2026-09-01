@@ -1,0 +1,186 @@
+// AttachModePicker.tsx — the investigator chooses how Landfall attaches to each
+// harness (Landfall Edge T130; FR-033, US5 AS3).
+//
+// ⚠️ THE COPY AND THE RULES ARE IN `attach-modes.ts`; THIS FILE IS THE VISUAL
+// HALF. Same split as `DecisionsPanel.tsx`/`decisions-view.ts`, for the same
+// reason: FR-033's "including loss of the harness's native interface" is a
+// requirement, and a requirement that lives only in a JSX string is one a
+// refactor deletes without failing anything.
+//
+// The visual decisions, and why each is what it is:
+//
+//   • PER HARNESS, ALWAYS. FR-033 says the choice is per harness, and it has to
+//     be: an investigator can reasonably run Claude Code through Landfall and
+//     leave Cursor alone. One global switch would force the highest-cost answer
+//     onto every tool they own.
+//   • AN UNAVAILABLE TIER IS SHOWN, DISABLED, WITH ITS REASON. Hiding it turns
+//     "your Codex hooks are switched off" into "Landfall does not support
+//     Codex". One of those is a ten-second fix.
+//   • TRADEOFFS ARE NOT BEHIND A DISCLOSURE. They render inline, on every tier,
+//     including the recommended one. A cost you have to click to see is a cost
+//     most people will not see, and this is the screen where somebody decides
+//     whether to hand Landfall their terminal.
+//   • THE RECOMMENDED TIER IS MARKED, NOT PRESELECTED. Nothing here is chosen on
+//     the investigator's behalf: attaching changes where they work and, at the
+//     Default tier, writes to a file they own.
+//   • MEASURED CAVEATS SIT WITH THE TIER THEY BELONG TO. "Cursor's adapter does
+//     not accept embedded context" is a fact about THIS machine (T002 probed it)
+//     and belongs next to the Full option on the Cursor card, not in a footnote
+//     about ACP.
+import { useState, type JSX } from 'react';
+
+import { Card, Chip, SectionLabel } from '@landfall/warroom-ui';
+
+import type { AttachModeOption, AttachModeView } from './attach-modes';
+import type { TierId } from '../../daemon/harness/discover';
+
+export interface AttachModePickerProps {
+  views: AttachModeView[];
+  /** The tier currently attached per harness, from `status.attach`. Absent means
+   * detached, which is the honest first-run state. */
+  attached?: Record<string, TierId | 'detached'>;
+  /**
+   * Attach this harness at this tier. Returns when the daemon has DURABLY
+   * accepted the request — not when it has succeeded, which is a different thing
+   * and arrives back through `status`.
+   */
+  onAttach(harnessId: string, tier: TierId): Promise<void>;
+}
+
+export function AttachModePicker({ views, attached, onAttach }: AttachModePickerProps): JSX.Element {
+  return (
+    <section className="edge-attach">
+      <SectionLabel>How Landfall attaches</SectionLabel>
+      {views.map((view) => (
+        <HarnessCard
+          key={view.harnessId}
+          view={view}
+          attached={attached?.[view.harnessId]}
+          onAttach={onAttach}
+        />
+      ))}
+    </section>
+  );
+}
+
+function HarnessCard({
+  view,
+  attached,
+  onAttach,
+}: {
+  view: AttachModeView;
+  attached?: TierId | 'detached';
+  onAttach: AttachModePickerProps['onAttach'];
+}): JSX.Element {
+  const [pending, setPending] = useState(false);
+
+  const attach = async (tier: TierId): Promise<void> => {
+    setPending(true);
+    try {
+      await onAttach(view.harnessId, tier);
+    } finally {
+      // Not cleared on success, for `DecisionsPanel`'s reason: the attached tier
+      // arrives back through `status`, and flipping the card optimistically
+      // would make this panel a second opinion about what the daemon is doing.
+      setPending(false);
+    }
+  };
+
+  return (
+    <Card>
+      <header className="edge-attach__harness">
+        <span className="edge-attach__name">{view.displayName}</span>
+        {view.installed ? null : <Chip>not installed</Chip>}
+        {attached && attached !== 'detached' ? <Chip tone="success">attached: {attached}</Chip> : null}
+      </header>
+
+      {/* Shown for every harness, not only the Default tier: an investigator
+          deciding whether to let Landfall write anything should be able to see
+          WHERE before they agree, not after. */}
+      <p className="edge-attach__config">Its configuration: {view.configPath}</p>
+
+      {/* ⚠️ T173 — AN ATTACH PRECONDITION, ABOVE THE TIER CARDS AND NOT BELOW
+          THEM. A responder's own `allowedTools` allow-rules auto-approve a tool
+          call BEFORE the guardrail is consulted (`FINDINGS.md` §3 measured four
+          running unbrokered), so a Full-tier attach on this harness can fail
+          OPEN, SILENTLY. Landfall does not edit their configuration — FR-036 —
+          so the only honest thing it can do is say so before they choose. */}
+      {view.preconditions.length > 0 ? (
+        <ul className="edge-attach__preconditions" role="status">
+          {view.preconditions.map((precondition) => (
+            <li key={precondition}>{precondition}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      {view.noOptionsReason ? (
+        <p className="edge-attach__none">{view.noOptionsReason}</p>
+      ) : (
+        view.options.map((option) => (
+          <TierOption
+            key={option.tier}
+            option={option}
+            pending={pending}
+            onAttach={() => void attach(option.tier)}
+          />
+        ))
+      )}
+    </Card>
+  );
+}
+
+function TierOption({
+  option,
+  pending,
+  onAttach,
+}: {
+  option: AttachModeOption;
+  pending: boolean;
+  onAttach: () => void;
+}): JSX.Element {
+  return (
+    <div className={`edge-attach__tier edge-attach__tier--${option.tier}`}>
+      <div className="edge-attach__tier-head">
+        <span className="edge-attach__tier-label">{option.label}</span>
+        {option.recommended ? <Chip tone="accent">best available here</Chip> : null}
+        {/* ⚠️ T174 (2) — WHETHER A REFUSAL AT THIS TIER ACTUALLY BLOCKS, READ
+            FROM DISCOVERY AND NEVER FROM THE TIER'S NAME. A harness whose hooks
+            are advisory-only must not be presented as enforcing, and this is the
+            screen where the investigator is told BEFORE an incident rather than
+            during one. */}
+        {option.guardrailEnforcement === 'blocking' ? (
+          <Chip tone="success">guardrails block</Chip>
+        ) : option.guardrailEnforcement === 'advisory' ? (
+          <Chip tone="warning">guardrails record only</Chip>
+        ) : null}
+      </div>
+      <p className="edge-attach__tier-summary">{option.summary}</p>
+
+      {/* FR-033's clause, rendered inline and never behind a disclosure. */}
+      <ul className="edge-attach__tradeoffs">
+        {option.tradeoffs.map((tradeoff) => (
+          <li key={tradeoff}>{tradeoff}</li>
+        ))}
+      </ul>
+
+      {/* What THIS machine will actually do (T002's measured matrix, carried
+          through discovery). Kept visually distinct from the tradeoffs: one is
+          a property of the tier, the other of the laptop it is running on. */}
+      {option.measuredCaveats.length > 0 ? (
+        <ul className="edge-attach__measured">
+          {option.measuredCaveats.map((caveat) => (
+            <li key={caveat}>{caveat}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      {option.selectable ? (
+        <button type="button" disabled={pending} onClick={onAttach}>
+          Attach at this level
+        </button>
+      ) : (
+        <p className="edge-attach__unavailable">{option.unavailableReason}</p>
+      )}
+    </div>
+  );
+}

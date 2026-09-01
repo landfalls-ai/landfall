@@ -2,7 +2,7 @@
 // Rendered into the top bar (as the header's `userSlot`). Hides itself when the
 // current user cannot be resolved (FR-018).
 import React, { useState } from 'react';
-import { UserIcon } from '../../ds';
+import { UserIcon } from '@landfall/warroom-ui';
 import { useCurrentUser } from '../../app/useCurrentUser';
 import { ProfileSettings } from './ProfileSettings';
 

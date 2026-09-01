@@ -4,7 +4,27 @@
 // when data is absent. Reads the vocabularies of 004 (findings/hypotheses), 005
 // (agent.widget.*), 006 (edge.*), and 007 (remediation.*).
 
-import { buildConsideredNotAdmitted, buildWrongContextSummary, isClaimEvent, isVettingEvent, projectClaims, projectVetting } from '@landfall/vetting';
+import {
+  buildConsideredNotAdmitted,
+  buildDecisions,
+  buildWrongContextSummary,
+  isClaimEvent,
+  isProposalEvent,
+  isVettingEvent,
+  projectClaims,
+  projectProposals,
+  projectVetting,
+} from '@landfall/vetting';
+// Landfall Edge T182/T183: the `ruledOut` and `ownership` section builders live
+// in the lib that owns `line.*`/`LineClaim`, exactly as the vetting sections
+// above live in the lib that owns claims. This file FOLDS them; it never
+// re-derives who held a line or what was ruled out — a second fold would be a
+// second answer to a question the arbitration exists to have one answer to.
+import {
+  buildOwnershipSection,
+  buildRuledOutSection,
+  LINE_EVENT_TYPES,
+} from '@landfall/edge-consolidation';
 // feature 113: reuse @landfall/artifacts' existing projection verbatim rather
 // than re-deriving a second one — same cross-lib-reuse pattern as the
 // @landfall/vetting import above.
@@ -23,12 +43,25 @@ import {
   type WidgetEntry,
   type ConsideredNotAdmittedSection,
   type WrongContextSection,
+  type DecisionsSection,
+  type OwnershipSection,
+  type RuledOutSection,
 } from './types';
 
 function s(v: unknown): string { return v == null ? '' : String(v); }
 
-/** Build the current postmortem draft from an incident's timeline events. */
-export function buildPostmortem(incidentId: string, events: ScribeEvent[]): PostmortemDraft {
+/**
+ * Build the current postmortem draft from an incident's timeline events.
+ *
+ * `displayId` is the incident's human-readable id (`"{organization} {number}"`,
+ * feature 031) and is the ONLY identifier any presentation of this draft shows.
+ * It is a PARAMETER rather than something folded out of the events because the
+ * org name is current tenant state, not timeline data — taking it in keeps this
+ * a pure, replayable fold (Principle IV) instead of adding a lookup. Omitting it
+ * yields a draft with no display id, and the renderer degrades to a neutral
+ * label; it never degrades to `incidentId`.
+ */
+export function buildPostmortem(incidentId: string, events: ScribeEvent[], displayId?: string): PostmortemDraft {
   const hypotheses: Hypothesis[] = [];
   const timeline: TimelineEntry[] = [];
   const widgets = new Map<string, WidgetEntry>();
@@ -41,6 +74,29 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   // @landfall/vetting from the full timeline (needed to resolve each poster).
   let hasVetting = false;
   let hasClaims = false;
+  // Landfall Edge T181/T182/T183: the same "note that the family occurred, let
+  // the owning lib project it" pattern, for three more sections.
+  let hasProposals = false;
+  let hasRuledOut = false;
+  let hasLineClaims = false;
+  // T186: display names, resolved from the timeline itself so the fold stays
+  // PURE — no roster lookup, no I/O, nothing that could answer differently on a
+  // replay. Every event family that stamps a `displayName` beside an actor id
+  // contributes; `remediation.*` (which stamps neither) reads out of it.
+  const displayNames = new Map<string, string>();
+  const noteName = (actorId: unknown, displayName: unknown): void => {
+    const id = s(actorId);
+    const name = s(displayName);
+    // First name wins. A rename mid-incident is not a thing this timeline can
+    // express, and latest-wins would make the ledger's names depend on where in
+    // the fold you looked.
+    if (id && name && !displayNames.has(id)) displayNames.set(id, name);
+  };
+  /** The display name for an actor id, or the id itself when nobody named it.
+   * See `RemediationLedgerEntry.approvedBy` for why the id is the fallback
+   * rather than a generic placeholder. */
+  const resolveName = (actorId: string | undefined): string | undefined =>
+    actorId ? (displayNames.get(actorId) ?? actorId) : actorId;
   // feature 028: fold the on-call roster + paging/channel-mirror ledger so the
   // postmortem records who was paged and who engaged. Latest resolution wins.
   let onCallLatest: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> } | undefined;
@@ -73,7 +129,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         const sec = agentSection();
         sec.contributions += 1;
         sec.items.push(`finding: ${s(p.text)}`);
-        timeline.push({ seq: e.seq, at, kind: 'finding', text: s(p.text), actor: 'diagnosis-agent' });
+        timeline.push({ seq: e.seq, at, kind: 'finding', text: s(p.text), actor: 'diagnosis-agent', actorKind: 'agent' });
         break;
       }
       case 'agent.hypothesis.raised': {
@@ -90,7 +146,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         const sec = agentSection();
         sec.contributions += 1;
         sec.items.push(`hypothesis: ${h.statement}`);
-        timeline.push({ seq: e.seq, at, kind: 'hypothesis', text: h.statement, actor: 'diagnosis-agent' });
+        timeline.push({ seq: e.seq, at, kind: 'hypothesis', text: h.statement, actor: 'diagnosis-agent', actorKind: 'agent' });
         break;
       }
       case 'agent.remediation.proposed': {
@@ -129,6 +185,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
         if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        noteName(human, p.displayName);
         sec.contributions += 1;
         const label = e.type === 'edge.finding' ? `finding: ${s(p.text)}`
           : e.type === 'edge.query' ? `queried ${s(p.source)}/${s(p.operation)} ${s(p.resource)}`
@@ -137,7 +194,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
           : `proposed: ${s(p.description)}`;
         sec.items.push(label);
         participants.set(key, sec);
-        timeline.push({ seq: e.seq, at, kind: e.type.replace('edge.', 'edge-'), text: label, actor: human });
+        timeline.push({ seq: e.seq, at, kind: e.type.replace('edge.', 'edge-'), text: label, actor: human, ...(sec.kind ? { actorKind: sec.kind } : {}) });
         // An edge agent's hypothesis competes for the headline root cause too —
         // not just the central Diagnosis Agent's — so the executive summary can
         // promote the best-supported explanation regardless of who found it.
@@ -158,24 +215,24 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
       case 'remediation.approved': {
         const id = s(p.remediationId); if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'approved' };
-        cur.status = 'approved'; cur.approvedBy = s(p.approvedBy) || cur.approvedBy;
+        cur.status = 'approved'; cur.approvedByActorId = s(p.approvedBy) || cur.approvedByActorId;
         remediations.set(id, cur);
         break;
       }
       case 'remediation.executed': {
         const id = s(p.remediationId); if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'executed' };
-        cur.status = 'executed'; cur.executor = s(p.executor) || cur.executor; cur.simulated = Boolean(p.simulated);
+        cur.status = 'executed'; cur.executorActorId = s(p.executor) || cur.executorActorId; cur.simulated = Boolean(p.simulated);
         remediations.set(id, cur);
-        timeline.push({ seq: e.seq, at, kind: 'remediation-executed', text: `${cur.description ?? id}${cur.simulated ? ' (simulated)' : ''}`, actor: cur.executor });
+        timeline.push({ seq: e.seq, at, kind: 'remediation-executed', text: `${cur.description ?? id}${cur.simulated ? ' (simulated)' : ''}`, actor: cur.executorActorId });
         break;
       }
       case 'remediation.failed': {
         const id = s(p.remediationId); if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'failed' };
-        cur.status = 'failed'; cur.executor = s(p.executor) || cur.executor;
+        cur.status = 'failed'; cur.executorActorId = s(p.executor) || cur.executorActorId;
         remediations.set(id, cur);
-        timeline.push({ seq: e.seq, at, kind: 'remediation-failed', text: `${cur.description ?? id}: ${s(p.reason)}`, actor: cur.executor });
+        timeline.push({ seq: e.seq, at, kind: 'remediation-failed', text: `${cur.description ?? id}: ${s(p.reason)}`, actor: cur.executorActorId });
         break;
       }
       case 'oncall.resolved': {
@@ -188,6 +245,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
               slackHandle: r.slackHandle ? s(r.slackHandle) : undefined,
             }))
           : [];
+        for (const r of responders) noteName(r.responderId, r.displayName);
         onCallLatest = { outcome: s(p.outcome) || 'no-oncall', responders }; // latest wins
         break;
       }
@@ -220,11 +278,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
         if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        noteName(human, p.displayName);
         sec.contributions += 1;
         const label = `shared artifact: ${s(p.filename)}`;
         sec.items.push(label);
         participants.set(key, sec);
-        timeline.push({ seq: e.seq, at, kind: 'artifact-shared', text: label, actor: human });
+        timeline.push({ seq: e.seq, at, kind: 'artifact-shared', text: label, actor: human, ...(sec.kind ? { actorKind: sec.kind } : {}) });
         break;
       }
       case 'voice.segment': {
@@ -246,6 +305,24 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         // admission logic lives in @landfall/vetting (single source of truth);
         // here we only note that claims existed so the appendix is produced.
         if (isClaimEvent(e)) hasClaims = true;
+        // Landfall Edge T181/T182/T183. Same discipline: note that the family
+        // occurred; the owning lib projects it below. A `proposal.*` or `line.*`
+        // event also carries the actor's display name, which T186's remediation
+        // ledger reads — so the name index is fed here even though the section
+        // itself is built elsewhere.
+        if (isProposalEvent(e)) {
+          hasProposals = true;
+          noteName(p.humanActorId, p.displayName);
+        }
+        if (e.type === LINE_EVENT_TYPES.claimed) {
+          hasLineClaims = true;
+          noteName(p.humanActorId, p.displayName);
+        }
+        if (e.type === LINE_EVENT_TYPES.ruledOut) {
+          hasRuledOut = true;
+          noteName(p.humanActorId, p.displayName);
+        }
+        if (e.type === LINE_EVENT_TYPES.transferred) noteName(p.toHumanActorId, p.toDisplayName);
         break;
     }
   }
@@ -266,6 +343,34 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const widgetList = [...widgets.values()];
   const participantList = [...participants.values()];
   const remediationList = [...remediations.values()];
+
+  // ── T186: raw actor ids → display names, AFTER the fold, never during it ──
+  //
+  // The resolution has to happen here rather than at the `remediation.*` cases
+  // because a name can arrive LATER on the timeline than the approval that used
+  // the id: a responder who approves at seq 9 and posts their first finding at
+  // seq 40 would resolve to their raw id in a single pass and to their name on a
+  // replay that happened to be ordered differently. Resolving once, at the end,
+  // over the whole index makes the output a function of the event SET rather
+  // than of the traversal — which is what Principle IV's determinism means.
+  const kindByActorId = new Map<string, ParticipantSection['kind']>();
+  for (const pt of participantList) {
+    if (pt.humanActorId && pt.kind && !kindByActorId.has(pt.humanActorId)) kindByActorId.set(pt.humanActorId, pt.kind);
+  }
+  for (const r of remediationList) {
+    if (r.approvedByActorId) r.approvedBy = resolveName(r.approvedByActorId);
+    if (r.executorActorId) r.executor = resolveName(r.executorActorId);
+  }
+  for (const entry of timeline) {
+    if (entry.kind !== 'remediation-executed' && entry.kind !== 'remediation-failed') continue;
+    const actorId = entry.actor;
+    if (!actorId) continue;
+    entry.actor = resolveName(actorId);
+    const kind = kindByActorId.get(actorId);
+    // Left UNSET when nobody in this incident's timeline ever established what
+    // kind of actor that id belonged to. See `TimelineEntry.actorKind`.
+    if (kind) entry.actorKind = kind;
+  }
 
   const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList);
   const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
@@ -295,9 +400,21 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   // voice/onCall/wrongContext, an empty artifacts list is the ordinary case,
   // not a distinct "kind" of incident worth being silent about (data-model.md).
   const artifacts: ArtifactView[] = projectArtifacts(events);
+  // Landfall Edge T181/T182/T183 — three sections, each built by the lib that
+  // owns its domain and folded here conditionally, mirroring `hasVetting`/
+  // `hasClaims` above. Their ABSENCE is meaningful: an incident with no
+  // `decisions` section decided nothing by vote, which is a different fact from
+  // an incident whose proposals all stayed open.
+  const decisions: DecisionsSection | undefined = hasProposals ? buildDecisions(projectProposals(events)) : undefined;
+  const ruledOut: RuledOutSection | undefined = hasRuledOut ? buildRuledOutSection(events) : undefined;
+  const ownership: OwnershipSection | undefined = hasLineClaims ? buildOwnershipSection(events) : undefined;
 
   return {
     incidentId,
+    // Absent rather than empty when the caller had none, matching the optional
+    // sections below: an absent display id is a fact the renderer reacts to,
+    // and an empty string would read as "resolved to nothing".
+    ...(displayId && displayId.trim() ? { displayId: displayId.trim() } : {}),
     summary,
     rootCause,
     consideredHypotheses: considered,
@@ -310,6 +427,9 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     ...(onCall ? { onCall } : {}),
     ...(wrongContext ? { wrongContext } : {}),
     ...(consideredNotAdmitted ? { consideredNotAdmitted } : {}),
+    ...(decisions ? { decisions } : {}),
+    ...(ruledOut ? { ruledOut } : {}),
+    ...(ownership ? { ownership } : {}),
   };
 }
 

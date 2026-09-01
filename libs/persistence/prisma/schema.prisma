@@ -133,6 +133,22 @@ model Organization {
   // or a table of its own. NULL ⇒ unconfigured, incident behavior unchanged
   // (FR-014) — never backfilled to an empty-but-present object.
   workflowConfig Json?    @map("workflow_config")
+  // Landfall Edge (20260831-105509, T159; `data-model.md` §11,
+  // `contracts/control-plane.md` §8): this organization's guardrail rule set —
+  // which CLASSES of agent action are refused, or need a named human, while an
+  // incident is open. Validated against `GuardrailConfigSchema`
+  // (`libs/contracts`) at save time, so a rule target can only name a member of
+  // a CLOSED server-side enum: a client that could invent a classification could
+  // invent one no rule covers and walk straight past the local PDP.
+  //
+  // TENANT CONFIGURATION, NOT INCIDENT-TIMELINE TRUTH — a rule outlives every
+  // incident — so a plain mutable column, exactly like `workflowConfig` and
+  // `admissionPolicy` above. NULL means DEFAULT-OFF and never configured, and is
+  // never backfilled to an empty-but-present object: the distribution route
+  // answers 404 rather than 403 for a NULL, the `DeclaredIntentService` posture
+  // ("a refusal that says 'not allowed' also says 'this exists and your org
+  // could turn it on'"). THE ONLY SCHEMA CHANGE IN THIS FEATURE.
+  guardrailConfig Json?   @map("guardrail_config")
   // ── feature 043: per-tenant OIDC federation ────────────────────────────────
   /// Slice 5. When true, members of this org MUST authenticate through its own
   /// provider; password sign-in is refused for them. Settable ONLY when the
@@ -221,6 +237,9 @@ model Organization {
   /// Feature 056/story #211: the org's standing escalation-policy approval
   /// history (append-only — one row per grant, one per revoke).
   escalationApprovals OnCallEscalationApproval[]
+  /// Landfall Edge US8: derived chat-channel → incident index for the INBOUND
+  /// bridge. Droppable/rebuildable from `oncall.channel.bound`.
+  chatBridgeBindings ChatBridgeBinding[]
 
   @@map("organizations")
 }
@@ -696,6 +715,7 @@ model Incident {
   timelineEvents TimelineEvent[]
   metrics        IncidentMetrics?
   opsgenieAlertLinks OpsgenieAlertLink[]
+  chatBridgeBindings ChatBridgeBinding[]
 
   @@unique([tenantId, number])
   @@index([tenantId])
@@ -723,6 +743,60 @@ model OpsgenieAlertLink {
   @@unique([tenantId, opsgenieAlertId])
   @@index([tenantId])
   @@map("opsgenie_alert_links")
+}
+
+/// DERIVED index (Landfall Edge US8, T200): which incident a chat channel is
+/// bridged to, keyed by the channel identifier an INBOUND payload actually
+/// carries. Same status as `OpsgenieAlertLink` and `IncidentMetrics`:
+/// droppable, rebuildable from the timeline's own `oncall.channel.bound`
+/// events. The event-sourced binding stays the source of truth (Principle IV).
+///
+/// WHY IT EXISTS AT ALL, given `oncall.channel.bound` already records the
+/// binding: that event lives on ONE incident's timeline and is fine for
+/// OUTBOUND, where the incident is already known. An inbound interactivity
+/// payload carries a channel id and nothing else, so answering "which incident
+/// is this channel bridged to?" from events would mean scanning every open
+/// incident's timeline per delivery — on a public, unauthenticated-until-guard
+/// route. This is the index for the direction the event cannot serve.
+///
+/// `externalId` is `<workspace>:<channel>` rather than the bare channel id: two
+/// Slack workspaces can legitimately issue the same channel id, and a bare id
+/// would let whichever tenant bound it first shadow the other.
+model ChatBridgeBinding {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  /// `<provider>:<workspaceRef>:<channelRef>` — the identity an inbound
+  /// delivery resolves by.
+  externalId String   @map("external_id")
+  incidentId String   @map("incident_id") @db.Uuid
+  /// The channel the outbound half posts into (the raw provider ref).
+  channelRef String   @map("channel_ref")
+  /// May votes be cast from this channel? Part of the approved configuration,
+  /// so flipping it re-hashes `approvedVersion` and invalidates the standing
+  /// approval — see `chatBridgeVersionOf`.
+  inboundVotesEnabled Boolean @default(false) @map("inbound_votes_enabled")
+  /// The standing approval that authorizes posting bridged entries without a
+  /// per-message human click (Principle V; feature 056's mechanism). NULL means
+  /// no standing approval: entries are DRAFTED and wait for a human, which is
+  /// the safe default and is what an unconfigured org gets.
+  approvedVersion    String?  @map("approved_version")
+  approvedByUserId   String?  @map("approved_by_user_id") @db.Uuid
+  approvedByName     String?  @map("approved_by_name")
+  approvedAt         DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  incident     Incident     @relation(fields: [incidentId], references: [id])
+
+  @@unique([tenantId, externalId])
+  @@index([tenantId])
+  /// Migration 0052. `incidentId` is both a RESTRICT foreign key (probed on
+  /// every `incidents` delete) and `findForIncident`'s selective predicate;
+  /// `@@index([tenantId])` serves neither, since every binding in an org
+  /// shares that value.
+  @@index([incidentId])
+  @@map("chat_bridge_bindings")
 }
 
 /// DERIVED read model (feature 047, GitHub issue #122). One row per incident,

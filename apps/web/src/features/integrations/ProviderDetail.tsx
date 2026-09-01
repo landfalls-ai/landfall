@@ -2,7 +2,7 @@
 // actions, and the agent-note callout. Secrets are password inputs and are
 // never echoed back.
 import React, { useState } from 'react';
-import { AgentMark, Button, LinkButton, SectionLabel, StatusDot } from '../../ds';
+import { AgentMark, Button, LinkButton, SectionLabel, StatusDot } from '@landfall/warroom-ui';
 import type { ConfigField, Health, Provider } from '../../api';
 import { DOCS_BASE } from '../../api';
 import { ProviderLogo } from './ProviderLogo';

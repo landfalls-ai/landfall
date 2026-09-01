@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  pkgbuild component plist for Landfall Edge (T124).
+
+  ⚠️ `BundleIsRelocatable` = false IS THE ENTIRE REASON THIS FILE EXISTS, AND IT
+  IS NON-NEGOTIABLE.
+
+  With the default (true), the macOS Installer looks for an existing copy of the
+  bundle ANYWHERE on the volume via Launch Services, and if it finds one it
+  installs over THAT copy instead of over /Applications. On a developer's laptop
+  there is very often a stray copy — in ~/Downloads, on a mounted disk image, in
+  a second /Applications on an external volume — and the result is a classic,
+  silent MDM failure:
+
+    * the install reports success;
+    * /Library/LaunchAgents/ai.landfalls.edge.plist points at
+      /Applications/Landfall Edge.app, which is stale or absent;
+    * the copy that actually got updated is one nothing launches;
+    * the fleet console shows the version as current, because the RECEIPT is
+      current — the receipt records what was installed, not where it ended up.
+
+  Nothing about that failure is visible until an incident starts and the daemon
+  is not running. `apps/edge/test/us5-packaging.spec.ts` asserts this key is
+  present and false.
+
+  `BundleHasStrictIdentifier` = true refuses to install over a bundle whose
+  identifier does not match, rather than silently adopting it.
+-->
+<plist version="1.0">
+<array>
+    <dict>
+        <key>BundleHasStrictIdentifier</key>
+        <true/>
+        <key>BundleIsRelocatable</key>
+        <false/>
+        <key>BundleIsVersionChecked</key>
+        <true/>
+        <key>BundleOverwriteAction</key>
+        <string>upgrade</string>
+        <key>RootRelativeBundlePath</key>
+        <string>Applications/Landfall Edge.app</string>
+    </dict>
+</array>
+</plist>

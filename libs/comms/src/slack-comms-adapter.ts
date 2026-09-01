@@ -15,15 +15,48 @@
 // failure, never a silent drop and never a real call.
 
 import type { CommsAdapter, CommsAdapterContext, OutboundEnvelope } from './adapter';
-import type { CommsAdapterResult } from './types';
+import type { CommsAdapterResult, OutboundAction } from './types';
 
 /** Minimal Slack send port (implemented by the integrations SlackIntegrationAdapter). */
 export interface SlackSendPort {
   sendMessage(
     config: Record<string, unknown>,
-    args: { channelRef: string; text: string; updateRef?: string },
+    args: { channelRef: string; text: string; updateRef?: string; blocks?: unknown[] },
     ctx: { tenantId: string; fetchImpl?: typeof fetch },
   ): Promise<{ ok: boolean; messageRef?: string; error?: string }>;
+}
+
+/**
+ * Render provider-neutral {@link OutboundAction}s as Slack Block Kit (Landfall
+ * Edge US8/T203).
+ *
+ * ⚠️ THIS IS THE ONLY PLACE IN `libs/comms` THAT KNOWS WHAT BLOCK KIT IS, and
+ * keeping it here is the whole reason `OutboundEnvelope.actions` is neutral:
+ * the egress PORT stays free of one provider's wire format, and an adapter that
+ * cannot render buttons drops them rather than having to learn Slack's schema.
+ *
+ * The `text` section rides ALONGSIDE the buttons rather than instead of them —
+ * Slack uses a message's own `text` for notification previews and for surfaces
+ * that cannot render blocks, so a blocks-only message is a contentless push on
+ * a responder's phone.
+ */
+export function renderSlackBlocks(body: string, actions: readonly OutboundAction[]): unknown[] {
+  return [
+    { type: 'section', text: { type: 'mrkdwn', text: body } },
+    {
+      type: 'actions',
+      elements: actions.map((a) => ({
+        type: 'button',
+        // `action_id` is the VERB and `value` the SUBJECT — the split the
+        // inbound parser (`libs/triggers/src/slack.ts`) reads back, and the
+        // reason a vote stays legible in a raw payload.
+        action_id: a.id,
+        value: a.value,
+        text: { type: 'plain_text', text: a.label },
+        ...(a.style ? { style: a.style } : {}),
+      })),
+    },
+  ];
 }
 
 /** Resolve the tenant's Slack config-with-secrets (or undefined when not configured). */
@@ -64,7 +97,9 @@ export class SlackCommsAdapter implements CommsAdapter {
       return { ok: false, simulated: false, error: 'slack not configured for tenant' };
     }
     const { channelRef, updateRef } = parseChannel(msg.channel);
-    const res = await this.slack.sendMessage(config, { channelRef, text: msg.body, updateRef }, { tenantId: ctx.tenantId });
+    const blocks =
+      msg.actions && msg.actions.length ? { blocks: renderSlackBlocks(msg.body, msg.actions) } : {};
+    const res = await this.slack.sendMessage(config, { channelRef, text: msg.body, updateRef, ...blocks }, { tenantId: ctx.tenantId });
     if (res.ok) return { ok: true, simulated: false, output: res.messageRef ?? 'sent' };
     return { ok: false, simulated: false, error: res.error ?? 'slack send failed' };
   }

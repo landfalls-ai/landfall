@@ -42,6 +42,34 @@ type ObjectResolution =
   | { kind: 'resolved'; object: string }
   | { kind: 'absent' }
   | { kind: 'indeterminate' };
+
+/**
+ * The ONLY relations an incident-scoped edge/guest ticket can satisfy on its
+ * own, without an OpenFGA tuple.
+ *
+ * ⚠️ AN ALLOW-LIST, NOT A DENY-LIST, AND THAT DIRECTION IS THE POINT. The edge
+ * short-circuit below used to return `true` for ANY declared relation, on the
+ * stated assumption that "org-level admin routes have no incidentId param, so
+ * this never widens them". The assumption was false, and the fix is to enforce
+ * it here rather than to keep asserting it in a comment: shipped
+ * `@RequirePermission('admin', …)` routes DO carry one —
+ * `ChatBridgeController`'s bind/approve/revoke on
+ * `o/:slug/incidents/:incidentId/oncall/chat-bridge`, and
+ * `VoiceRetentionController.expireNow` on
+ * `o/:slug/incidents/:incidentId/voice/recordings/:recordingId/expire` — so a
+ * redeemed share ticket cleared an admin gate with no membership at all.
+ *
+ * A ticket is evidence of PARTICIPATION in one incident. It is not evidence of
+ * an organization role. Anything above `member` therefore falls through to the
+ * real OpenFGA check below, which answers with the caller's ACTUAL role: a
+ * guest's `guest:<uuid>` subject has no tuple and is refused, and a member's
+ * subject gets whatever they genuinely hold.
+ *
+ * Default-deny by construction: a relation introduced later is not
+ * edge-satisfiable until someone adds it here on purpose.
+ */
+const EDGE_SATISFIABLE_RELATIONS: ReadonlySet<string> = new Set(['member']);
+
 @Injectable()
 export class PoliciesGuard implements CanActivate {
   private readonly logger = new Logger(PoliciesGuard.name);
@@ -74,10 +102,20 @@ export class PoliciesGuard implements CanActivate {
     // feature 024: an incident-scoped edge/guest session is itself a validated
     // participant grant for exactly its incident (SessionAuthGuard already
     // enforced the slug/incident match). Honor it on routes bound to that same
-    // incident so guests/edge agents can contribute without an OpenFGA tuple.
-    // Org-level admin routes have no incidentId param, so this never widens them.
+    // incident so guests/edge agents can contribute without an OpenFGA tuple —
+    // but ONLY for the relations a participant genuinely is. See
+    // {@link EDGE_SATISFIABLE_RELATIONS} for why the allow-list replaced the
+    // old "this never widens admin routes" assumption, which was untrue.
+    //
+    // ⚠️ THIS IS STILL NOT A SUBSTITUTE FOR A ROUTE'S OWN CHECK. Even inside the
+    // allow-list, `member` here means "holds a redeemed ticket for this
+    // incident" and NOT "is a member of this organization" — a war-room guest
+    // has no membership at all. A `member`-declared route that a guest must not
+    // reach has to say so itself; `SignalsController.invoke` and
+    // `GuardrailDecisionsController` do exactly that, by verifying a live
+    // `SignalsProxyGrant` (never minted for a guest) on every request.
     const edge = request.user?.edge;
-    if (edge) {
+    if (edge && EDGE_SATISFIABLE_RELATIONS.has(requirement.relation)) {
       const params = request.params ?? {};
       const slug = params['slug'];
       const incidentId = params['incidentId'] ?? params['id'];

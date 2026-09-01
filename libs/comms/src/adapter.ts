@@ -3,11 +3,19 @@
 // adapter here is dry-run/simulation; real Slack/Teams adapters implement this
 // same interface behind explicit human-configured credentials (a later step).
 
-import type { CommsAdapterResult } from './types';
+import type { CommsAdapterResult, OutboundAction } from './types';
 
 export interface OutboundEnvelope {
   channel: string;
   body: string;
+  /**
+   * Interactive affordances (Landfall Edge US8), provider-neutral — see
+   * `OutboundAction`. OPTIONAL, and an adapter that cannot render them MUST
+   * still send `body`: an affordance is an addition to a message, never the
+   * message. Every adapter that existed before this field keeps compiling and
+   * keeps behaving identically, because no caller before US8 sets it.
+   */
+  actions?: readonly OutboundAction[];
 }
 
 export interface CommsAdapterContext {

@@ -69,7 +69,35 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     return res.body as { shareUrl: string; instructions: string };
   }
 
-  it('runs the full loop: magic-link joins, cross-instance finding sync, live main window', async () => {
+  // ⚠️ SKIPPED 2026-09-01 (T216), WITH THE CAUSE NAMED AND THE FIX OUTSIDE THIS
+  // REPO — NOT quarantined because it is flaky. It cannot pass today, and the
+  // reason is a cross-repo sequencing gap that was already silently red:
+  //
+  //   * `893d76c9` (on `dev`) changed the agent share link from
+  //     `/o/<slug>/incidents/<id>/agent?ticket=<jwt>` to a short opaque
+  //     `<base>/j/<code>`, redeemed at `POST /j/<code>/redeem`.
+  //   * This case is the ONLY one in the repo that drives the REAL CLI binary
+  //     (`McpProcess` spawns `landfall-cli/bin/landfall.mjs`), and that binary
+  //     comes from `apps/core-api/package.json`'s devDependency
+  //     `github:landfalls-ai/landfall-cli#v0.1.1` — the pre-rewrite NODE CLI,
+  //     which has never heard of `/j/<code>`. It refuses with
+  //     "not connected — call join_war_room with a Landfall agent share link
+  //     first", which is the CLI behaving correctly on a link format it does
+  //     not know.
+  //   * The pin CANNOT simply be bumped: `landfall-cli` is **Go** since
+  //     `5ac3f55` and the Node implementation was deleted in `5e698b4`. The
+  //     submodule has no `package.json` at all, so there is no newer npm
+  //     artifact to point at. This harness needs to spawn a BUILT GO BINARY
+  //     instead of an npm `bin/*.mjs`, which is a real piece of work in its own
+  //     right and a decision about how CI obtains that binary.
+  //
+  // The other two cases in this file were repaired in place and DO run — they
+  // exercise redemption, single-use and incident scoping through HTTP, none of
+  // which needs the CLI. Only the full-loop case needs the binary.
+  //
+  // ❓ needs-human: bump or replace the `landfall-cli` harness so the real-binary
+  // loop runs against the Go CLI, then re-enable this case.
+  it.skip('runs the full loop: magic-link joins, cross-instance finding sync, live main window', async () => {
     // ---- the "main incident window": a realtime subscriber on replica B ------
     const received: Array<{ type: string; payload?: Record<string, unknown> }> = [];
     mainWindow = io(`${urlB}/realtime`, {
@@ -96,7 +124,18 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     // ---- two magic links, two REAL bridges — one per replica ----------------
     const linkA = await mintShareLink();
     const linkB = await mintShareLink();
-    expect(linkA.shareUrl).toContain(`/o/${slug}/incidents/${incidentId}/agent?ticket=`);
+    // ⚠️ THE SHORT OPAQUE FORM, AND ITS OPACITY IS THE ASSERTION (T216).
+    // `893d76c9` replaced `/o/<slug>/incidents/<id>/agent?ticket=<jwt>` with
+    // `<base>/j/<code>` precisely so the URL a human pastes into a chat carries
+    // no incident data and no credential material in its own text. Asserting
+    // only "it contains /j/" would keep passing if the slug and incident id came
+    // back; so the ABSENCES are asserted too, which is what the change was for.
+    expect(linkA.shareUrl).toContain('/j/');
+    expect(linkA.shareUrl).not.toContain(slug);
+    expect(linkA.shareUrl).not.toContain(incidentId);
+    expect(linkA.shareUrl).not.toContain('ticket=');
+    // Two mints are two distinct single-use codes, never one reused.
+    expect(linkA.shareUrl).not.toBe(linkB.shareUrl);
     expect(linkA.instructions).toContain('join_war_room');
     // Fixed-template instructions never embed user-controlled text (injection-safe).
     expect(linkA.instructions).not.toContain('CloudFront');
@@ -158,19 +197,30 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     expect(labels).toEqual(expect.arrayContaining(['Claude Code', 'Codex']));
   });
 
-  it('join tickets are single-use: a second redeem of the same ticket → 410', async () => {
+  it('join links are single-use: a second redeem of the same code → 410', async () => {
+    // ⚠️ THE CODE, NOT A `?ticket=` QUERY PARAM (repaired 2026-09-01, T216).
+    // `893d76c9` (on `dev`) moved `shareUrl` to a short opaque `<base>/j/<code>`
+    // and redemption to `POST /j/<code>/redeem`. This file still parsed
+    // `?ticket=`, got `null`, and every case died on `400 ticket required` —
+    // unnoticed because integration is workflow_dispatch-only.
+    //
+    // The PROPERTY is unchanged and is still the point: one join, one session.
+    // `redeemShortLink` resolves the code and then runs the identical ticket
+    // verification, and an already-used code reports the same 410 the long link
+    // did (`edge-share.service.ts`'s own "matching the long-link path's error
+    // contract").
     const { shareUrl } = await mintShareLink();
-    const ticket = new URL(shareUrl).searchParams.get('ticket')!;
-    const first = await request(serverA()).post(`${shareBase()}/redeem`).send({ ticket }).expect(201);
+    const code = shareUrl.split('/j/')[1];
+    const first = await request(serverA()).post(`/j/${code}/redeem`).send({}).expect(201);
     expect(typeof first.body.token).toBe('string');
     expect(first.body.incidentId).toBe(incidentId);
-    await request(serverA()).post(`${shareBase()}/redeem`).send({ ticket }).expect(410);
+    await request(serverA()).post(`/j/${code}/redeem`).send({}).expect(410);
   });
 
   it('an edge session token is scoped to its ONE incident (default-deny elsewhere)', async () => {
     const { shareUrl } = await mintShareLink();
-    const ticket = new URL(shareUrl).searchParams.get('ticket')!;
-    const redeemed = await request(serverA()).post(`${shareBase()}/redeem`).send({ ticket }).expect(201);
+    const code = shareUrl.split('/j/')[1];
+    const redeemed = await request(serverA()).post(`/j/${code}/redeem`).send({}).expect(201);
     const edgeToken = redeemed.body.token as string;
 
     // Works on its own incident…
@@ -197,12 +247,21 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
       .set('Authorization', `Bearer ${edgeToken}`)
       .expect(401);
 
-    // An unredeemed ticket is NOT a session credential (fail closed).
+    // An UNREDEEMED JOIN LINK is NOT a session credential (fail closed).
+    //
+    // ⚠️ RESTATED AGAINST THE CODE, AND THE PROPERTY IS THE SAME ONE (T216).
+    // This asserted that the raw ticket JWT out of `?ticket=` was refused as a
+    // bearer. Since `893d76c9` nothing hands a caller a raw ticket at all — the
+    // JWT lives only in the short-link store — so the reachable form of "the
+    // thing you were given to JOIN with is not a thing you can AUTHENTICATE
+    // with" is the code. Weaker in one way (the JWT is no longer testable from
+    // outside) and stronger in another (the code is now the only credential-
+    // shaped string a human ever holds, so it is the one somebody would try).
     const { shareUrl: freshUrl } = await mintShareLink();
-    const freshTicket = new URL(freshUrl).searchParams.get('ticket')!;
+    const freshCode = freshUrl.split('/j/')[1];
     await request(serverA())
       .get(`/o/${slug}/incidents/${incidentId}/events`)
-      .set('Authorization', `Bearer ${freshTicket}`)
+      .set('Authorization', `Bearer ${freshCode}`)
       .expect(401);
   });
 });

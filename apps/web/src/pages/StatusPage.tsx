@@ -4,19 +4,19 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getIncidentEvents, listCommsMessages, getOnCallJoinStates } from '../api';
-import { AgentMark, Badge, SectionLabel, StatusDot, severityTone, statusTone } from '../ds';
+import { AgentMark, Badge, SectionLabel, StatusDot, severityTone, statusTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
-import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
-import { useElapsed } from '../lib/useElapsed';
-import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
-import { AGENT_NAME, fmtDuration, fmtTime } from '../lib/format';
-import { attributionFromPayload, attributionLabel } from '../lib/attribution';
-import { countFindings, isNote } from '../lib/findings';
+import { useIncidentMeta } from '@landfall/warroom-ui';
+import { useElapsed } from '@landfall/warroom-ui';
+import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
+import { AGENT_NAME, fmtDuration, fmtTime } from '@landfall/warroom-ui';
+import { attributionFromPayload, attributionLabel } from '@landfall/warroom-ui';
+import { countFindings, isNote } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
 import { joinDisplay } from './onCallJoinDisplay';
-import { ResolveControl } from '../features/warroom/ResolveControl';
-import { useResolveIncident } from '../features/warroom/hooks/useResolveIncident';
+import { ResolveControl } from '@landfall/warroom-ui';
+import { useResolveIncident } from '@landfall/warroom-ui';
 
 export function StatusPage({
   slug,

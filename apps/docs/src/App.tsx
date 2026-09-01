@@ -29,6 +29,7 @@ import { LokiTriggeringDoc } from './pages/triggering/Loki';
 import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
+import { EdgeManagedDeploymentDoc } from './pages/deploy/EdgeManagedDeployment';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
 import { PAGES } from './nav';
@@ -44,6 +45,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/getting-started': () => <GettingStarted />,
   '/claude-code': () => <ClaudeCode />,
   '/cli': () => <CliReference />,
+  '/deploy/edge': () => <EdgeManagedDeploymentDoc />,
   '/integrations/coralogix': () => <CoralogixDoc />,
   '/integrations/datadog': () => <DatadogDoc />,
   '/integrations/pagerduty': () => <PagerDutyDoc />,

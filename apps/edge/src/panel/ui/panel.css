@@ -1,0 +1,248 @@
+/* panel.css — the narrow-column layout (Landfall Edge T053, and the layout half
+ * of T015c).
+ *
+ * ⚠️ THIS IS A COLUMN, NOT A PAGE. `panel/main.ts` pins the window at
+ * PANEL_WIDTH = 380 against the right edge of the work area, and the war-room
+ * surface it hosts was written for `apps/web`'s multi-pane layout. Everything
+ * below is the difference between those two: one column, no rail, no header
+ * chrome, and nothing that assumes horizontal room it does not have.
+ *
+ * The DESIGN TOKENS come from `@landfall/warroom-ui`'s `tokens.css`, imported by
+ * `main.tsx`. Nothing here defines a colour: two palettes for one product is how
+ * the panel and the web app start looking like different applications during the
+ * one moment somebody is looking at both. */
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  /* The window is frameless (`frame: false`), so the document IS the chrome. */
+  background: var(--bg, #0d0f13);
+  color: var(--fg, #e8eaed);
+  font: 13px/1.5 var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+  overflow: hidden;
+}
+
+.edge-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 12px;
+  overflow-y: auto;
+  /* The drag region for a frameless window. Without it the panel cannot be
+   * moved at all, which on a display where it overlaps something important is
+   * the difference between useful and in the way. */
+  -webkit-app-region: no-drag;
+}
+
+.edge-panel__header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  -webkit-app-region: drag;
+}
+
+.edge-panel__header h1 {
+  /* 15px, not a heading scale: at 380px a page-sized title takes three lines
+   * and pushes the timeline below the fold. */
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+  /* An incident title is written by whoever declared it and can be long. It
+   * truncates rather than wrapping, because the badge beside it — which says
+   * whether what you are reading is stale — must never be pushed off-screen. */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-connection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.edge-connection__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edge-banner {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  border: 1px solid currentColor;
+}
+
+.edge-banner--warn {
+  color: var(--warning, #d9a441);
+}
+
+.edge-banner--danger {
+  color: var(--danger, #e06c75);
+}
+
+.edge-banner strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.edge-join {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.edge-join input {
+  /* `word-break` and a monospace face: a join code is an opaque string and a
+   * misread character is a failed join with no useful error. */
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2a2f38);
+  background: var(--bg-raised, #171a20);
+  color: inherit;
+}
+
+.edge-join__error {
+  color: var(--danger, #e06c75);
+  font-size: 12px;
+  margin: 0;
+}
+
+.edge-line-claim,
+.edge-presence,
+.edge-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  /* Entry text is written by other people and can be anything, including a
+   * 400-character line with no spaces. It wraps and breaks rather than widening
+   * the column, because a horizontally-scrolling panel is a panel whose stale
+   * badge scrolls off. */
+  overflow-wrap: anywhere;
+}
+
+.edge-presence__doing {
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
+.edge-empty {
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+  margin: 0;
+}
+
+/* ── Decisions (Landfall Edge T111; FR-024, US4 AS4) ──────────────────────────
+ *
+ * ⚠️ THE VISUAL SEPARATION OF AGENT EVIDENCE FROM HUMAN VOTES IS A REQUIREMENT,
+ * NOT A STYLE PREFERENCE. FR-024 and US4 AS4 ask for the two to be *visually and
+ * structurally* distinct; `decisions-view.ts` owns the structural half (two
+ * lists, never merged) and the rules below are the visual half. The one that
+ * matters: an agent signal is INDENTED, muted and sits under its own "not votes"
+ * label, so it can never be scanned as another row in the tally. A confident
+ * machine position styled like a human decision is false consensus drawn rather
+ * than counted — which is FR-025's failure in a form the counting rules cannot
+ * catch, because nothing has been miscounted. */
+
+.edge-decision__statement {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.edge-decision__standing {
+  /* The live tally against the CURRENT denominator. Muted rather than warning-
+   * coloured: an indefinitely open proposal is a true fact about the room and
+   * nothing has gone wrong (T114), and a yellow badge here is how somebody ends
+   * up inventing a timeout to make it go away. */
+  margin: 0 0 6px;
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
+.edge-decision__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.edge-decision__vote,
+.edge-decision__signal {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.edge-decision__signals {
+  /* Indented and set back from the votes above it. In a 380px column this is
+   * the difference a reader actually registers at a glance. */
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border, #2a2f38);
+}
+
+.edge-decision__signal {
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
+.edge-decision__confidence,
+.edge-decision__artifacts,
+.edge-decision__reason {
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
+.edge-decision__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.edge-decision__actions button {
+  font: inherit;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2a2f38);
+  background: var(--bg-raised, #171a20);
+  color: inherit;
+  cursor: pointer;
+}
+
+.edge-decision__actions button:disabled {
+  /* Disabled from the click until the MIRROR carries the vote back — the panel
+   * never optimistically flips a row, because the verdict has exactly one path
+   * by which it becomes true. */
+  opacity: 0.5;
+  cursor: default;
+}
+
+.edge-decision__nudge {
+  color: var(--accent, #7aa2f7);
+  font-size: 12px;
+}

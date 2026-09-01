@@ -5,3 +5,12 @@
 export * from './types';
 export * from './brief';
 export * from './delta';
+// Landfall Edge T084/T086: the relevance router and FR-020's interrupt ceiling.
+// Here rather than in core-api because the decision must be PURE — recomputed
+// per (event, participant) with `now` injected, so a scripted scenario doubles
+// as a deterministic eval (Principle VII). The SERVICE that reads the timeline,
+// resolves the gate, spends the budget and publishes is core-api's
+// `edge-routing.service.ts`; policy that needs a database is not policy this
+// library can hold.
+export * from './interrupt-policy';
+export * from './route';

@@ -4,11 +4,11 @@
 // Every section renders only what the projection actually contains.
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getPostmortem, savePostmortem } from '../api';
-import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '../ds';
+import { exportPostmortem, getPostmortem, savePostmortem } from '../api';
+import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
-import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
-import { participantName } from '../lib/format';
+import { useIncidentMeta } from '@landfall/warroom-ui';
+import { participantName } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
 import { usePostmortemViewed } from '../analytics/useViewOnce';
@@ -31,6 +31,19 @@ export function PostmortemPage({
     mutationFn: () => savePostmortem(slug, incident),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['postmortem', slug, incident] }),
   });
+  // Landfall Edge T190. Export is an ADD-ON to this page, not the record: the
+  // live view above is the record of reference, and the file is a copy taken at
+  // a moment. It shares into the room as an ordinary artifact (feature 025), so
+  // the artifact list is invalidated too.
+  const exportFile = useMutation({
+    mutationFn: () => exportPostmortem(slug, incident),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['artifacts', slug, incident] }),
+  });
+
+  // Feature 102 (FR-011). The other browser-owned war-room fact: reading a
+  // postmortem leaves no timeline event, so the server cannot see it. It
+  // carries no properties — see the canon for why.
+  usePostmortemViewed(incident, Boolean(post));
 
   // Feature 102 (FR-011). The other browser-owned war-room fact: reading a
   // postmortem leaves no timeline event, so the server cannot see it. It
@@ -55,9 +68,14 @@ export function PostmortemPage({
         </>
       }
       actions={
-        <Button variant="primary" onClick={() => save.mutate()} disabled={save.isPending}>
-          {save.isSuccess ? '✓ Draft saved' : save.isPending ? 'Saving…' : 'Save draft'}
-        </Button>
+        <>
+          <Button onClick={() => exportFile.mutate()} disabled={exportFile.isPending || !post}>
+            {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Exporting…' : 'Export to file'}
+          </Button>
+          <Button variant="primary" onClick={() => save.mutate()} disabled={save.isPending}>
+            {save.isSuccess ? '✓ Draft saved' : save.isPending ? 'Saving…' : 'Save draft'}
+          </Button>
+        </>
       }
     >
       <div className="doc-badges">
@@ -67,6 +85,20 @@ export function PostmortemPage({
         <span className="doc-id">{displayId}</span>
       </div>
       <h1 className="doc-title">{title}</h1>
+
+      {/*
+        FR-009's counted-and-surfaced discipline, at the record's own redaction
+        boundary (T187/T188). The reader is TOLD that values were removed and how
+        many, so an over-aggressive detector is visible rather than a mystery
+        about why a teammate's finding reads oddly. What was removed is never
+        shown, and never will be.
+      */}
+      {post?.redaction?.redacted && (
+        <p className="ds-muted" style={{ fontSize: 12, marginTop: -4 }}>
+          {post.redaction.redactionCount} value(s) were redacted from this record before it was served,
+          under the same ruleset applied to live capture on every investigator's machine.
+        </p>
+      )}
 
       <div className="doc-meta">
         {meta.severity && (
@@ -201,6 +233,250 @@ export function PostmortemPage({
         </div>
       )}
 
+      {/*
+        Landfall Edge T181 (US7 AS2, FR-050). The structural separation between a
+        human vote and an agent signal is preserved VISUALLY as well, and that is
+        a requirement rather than styling: a green agent signal beside a green
+        human vote is false consensus DRAWN rather than counted — the FR-025
+        failure in a form no counting rule can catch. Every agent signal is toned
+        `neutral` whichever way it points, exactly as T111 already requires of the
+        live proposal surface.
+      */}
+      {post?.decisions && (
+        <div>
+          <div className="doc-section-title">
+            Decisions{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · every proposal, who voted, and what the agents supplied as evidence
+            </span>
+          </div>
+          {post.decisions.entries.length === 0 ? (
+            <p className="doc-prose">{post.decisions.note ?? 'No proposals were opened.'}</p>
+          ) : (
+            post.decisions.entries.map((d) => (
+              <Card key={d.proposalId} style={{ marginTop: 8 }}>
+                <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <b style={{ flex: 1, minWidth: 200 }}>{d.statement}</b>
+                  <Badge
+                    small
+                    tone={d.verdict === 'accepted' ? 'success' : d.verdict === 'rejected' ? 'danger' : 'neutral'}
+                  >
+                    {d.verdict}
+                  </Badge>
+                  <span className="ds-mono ds-muted">{d.subject}</span>
+                </div>
+                <div className="ds-muted" style={{ fontSize: 12 }}>
+                  opened by {d.openedBy} ({d.openedByKind})
+                  {d.snapshot
+                    ? ` · decided against ${d.snapshot.joinedHumanCount} joined human(s); ${d.snapshot.required} needed; ${d.snapshot.humanFor} for / ${d.snapshot.humanAgainst} against`
+                    : ''}
+                </div>
+                {d.snapshotConsistent === false && (
+                  <p className="doc-prose" style={{ color: 'var(--rd)' }}>
+                    The recorded verdict does not match a replay of its own snapshot (replay says
+                    {' '}{d.verdictReproduced}). This is a finding.
+                  </p>
+                )}
+                {d.excludedNonHumanVotes > 0 && (
+                  <p className="doc-prose" style={{ color: 'var(--rd)' }}>
+                    {d.excludedNonHumanVotes} vote(s) cast under an agent actor were excluded from the tally.
+                  </p>
+                )}
+
+                <SectionLabel>Human votes — the people who decided</SectionLabel>
+                {d.humanVotes.length === 0 ? (
+                  <p className="doc-prose">No human votes were cast.</p>
+                ) : (
+                  <div className="doc-rows">
+                    {d.humanVotes.map((v) => (
+                      <div key={`${d.proposalId}-v-${v.seq}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        <b>{v.voter}</b>
+                        <span className="ds-muted">{v.voterKind}</span>
+                        <Badge small tone={v.position === 'support' ? 'success' : 'danger'}>
+                          {v.position}
+                        </Badge>
+                        {v.castVia && <span className="ds-mono ds-muted">via {v.castVia}</span>}
+                        {v.reason && (
+                          <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{v.reason}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <SectionLabel>Agent signals — evidence only, never counted</SectionLabel>
+                {d.agentSignals.length === 0 ? (
+                  <p className="doc-prose">No agent signals were filed.</p>
+                ) : (
+                  <div className="doc-rows">
+                    {d.agentSignals.map((sig) => (
+                      <div key={`${d.proposalId}-s-${sig.seq}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        <AgentMark />
+                        <b>{sig.agent}</b>
+                        {/* neutral whichever way it points — see the comment above */}
+                        <Badge small tone="neutral">
+                          {sig.position} · {Math.round(sig.confidence * 100)}%
+                        </Badge>
+                        {sig.examinedArtifacts.length > 0 && (
+                          <span className="ds-mono ds-muted">examined {sig.examinedArtifacts.join(', ')}</span>
+                        )}
+                        {sig.reason && (
+                          <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{sig.reason}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Landfall Edge T182 (US7 AS3, FR-006): what was ruled out, and the window
+          during which each line was still an open line of investigation. */}
+      {post?.ruledOut && (
+        <div>
+          <div className="doc-section-title">
+            Ruled out{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · lines the room actively disproved, and when they were live
+            </span>
+          </div>
+          {post.ruledOut.entries.length === 0 ? (
+            <p className="doc-prose">{post.ruledOut.note ?? 'Nothing was ruled out.'}</p>
+          ) : (
+            <div className="doc-rows">
+              {post.ruledOut.entries.map((r) => (
+                <div key={r.lineKey} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ flex: 1, minWidth: 200 }}>
+                    <b>{r.statement}</b>
+                    <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                      ruled out by {r.ruledOutBy} ({r.basis}) ·{' '}
+                      {r.pursued
+                        ? `pursued from #${r.pursued.fromSeq} to #${r.pursued.toSeq}`
+                        : 'never claimed by anyone'}
+                      {r.reclaimedAtSeq != null ? ` · claimed again at #${r.reclaimedAtSeq}` : ''}
+                    </span>
+                  </span>
+                  <span className="ds-mono ds-muted">{r.lineKey}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Landfall Edge T183 (US7 AS3, FR-006): who owned which line, for how long,
+          and whether it ended in a hand-off or an expired presence lease. */}
+      {post?.ownership && (
+        <div>
+          <div className="doc-section-title">
+            Lines of investigation{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · who was chasing what, and when
+            </span>
+          </div>
+          {post.ownership.entries.length === 0 ? (
+            <p className="doc-prose">{post.ownership.note ?? 'No lines of investigation were claimed.'}</p>
+          ) : (
+            <>
+              <div className="doc-rows">
+                {post.ownership.entries.map((o) => (
+                  <div key={o.claimId} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <span style={{ flex: 1, minWidth: 200 }}>
+                      <b>{o.label}</b>
+                      <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                        {o.holder} ({o.holderKind}) · #{o.window.fromSeq}
+                        {o.window.open ? ' → still held at close' : ` → #${o.window.toSeq}`}
+                        {o.transferredTo ? ` · handed to ${o.transferredTo}` : ''}
+                      </span>
+                    </span>
+                    <Badge small tone={o.outcome === 'lease-expired' ? 'danger' : 'neutral'}>
+                      {o.outcome}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+              {post.ownership.leaseExpiredCount > 0 && (
+                <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
+                  {post.ownership.leaseExpiredCount} line(s) were released because a presence lease expired,
+                  not by a hand-off.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/*
+        Feature 113 and feature 028, PROJECTED SINCE THEY SHIPPED AND NEVER
+        RENDERED — the drift the hand-maintained api mirror caused, now that the
+        page reads the server's own declaration (T189). Rendering them is the
+        rest of that fix, not new scope.
+      */}
+      {post && post.artifacts.length > 0 && (
+        <div>
+          <div className="doc-section-title">Shared artifacts</div>
+          <div className="doc-rows">
+            {post.artifacts.map((a) => (
+              <div key={a.artifactId} className="doc-row">
+                <span style={{ flex: 1, minWidth: 200 }}>{a.filename}</span>
+                <span className="ds-mono ds-muted">{a.contentType}</span>
+                <span className="ds-muted">shared by {a.sharer.displayName}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {post?.onCall && (
+        <div>
+          <div className="doc-section-title">
+            On-call{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · {post.onCall.outcome} · {post.onCall.pagedCount} paged ·{' '}
+              {post.onCall.channelMirrored} message(s) mirrored
+            </span>
+          </div>
+          <div className="doc-rows">
+            {post.onCall.responders.map((r) => (
+              <div key={r.responderId} className="doc-row">
+                <b>{r.displayName}</b>
+                <span className="ds-muted">{r.role}</span>
+                <Badge small tone={r.paged ? 'accent' : 'neutral'}>{r.paged ? 'paged' : 'not paged'}</Badge>
+                <Badge small tone={r.engaged ? 'success' : 'neutral'}>
+                  {r.engaged ? 'engaged' : 'did not engage'}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* US7 AS1's timeline. Projected since feature 008 and, like the two
+          sections above, never rendered until the mirror was removed. */}
+      {post && post.timeline.length > 0 && (
+        <div>
+          <div className="doc-section-title">Timeline</div>
+          <Well style={{ marginTop: 8, maxHeight: 320, overflowY: 'auto' }}>
+            {post.timeline.map((t, i) => (
+              <div key={`${t.seq ?? i}-${t.kind}`} className="wr-voice-line">
+                <span className="ds-mono ds-muted">#{t.seq ?? i}</span>{' '}
+                <span className="ds-mono ds-muted">{t.kind}</span>{' '}
+                {t.actor && (
+                  <b>
+                    {t.actor}
+                    {t.actorKind ? ` (${t.actorKind})` : ''}
+                  </b>
+                )}{' '}
+                {t.text}
+              </div>
+            ))}
+          </Well>
+        </div>
+      )}
+
       {post?.wrongContext && (
         <div>
           <div className="doc-section-title">
@@ -288,8 +564,9 @@ export function PostmortemPage({
       {!post && <div className="doc-prose">Loading the postmortem draft…</div>}
 
       <div className="doc-footer-note">
-        Generated from the structured incident timeline — read-only draft; export/publish is a
-        later feature. ✎
+        Generated from the structured incident timeline. This live view is the record of reference;
+        “Export to file” shares a copy into the room as an ordinary artifact, carrying the same
+        redaction. ✎
       </div>
     </DocShell>
   );

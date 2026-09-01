@@ -4,7 +4,7 @@
 // (a non-admin gets a friendly message); the toggle itself is the gate.
 import React, { useCallback, useEffect, useState } from 'react';
 import { getGuestJoin, setGuestJoin } from '../api';
-import { Toggle } from '../ds';
+import { Toggle } from '@landfall/warroom-ui';
 // Feature 048 (task 8): no raw API error code (e.g. `authentication_failed`)
 // ever reaches this screen.
 import { humanizeApiError } from '../features/org/apiErrors';

@@ -51,6 +51,11 @@ import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
 import { AckTicketService } from './ack-ticket.service';
+import {
+  ChatBridgeBindingService,
+  type BridgeApprovalStatus,
+  type ChatBridgeBinding,
+} from '../triggers/chat-bridge-binding.service';
 import { presenceFromTimeline } from './oncall-presence';
 
 /** Handoff-warning window when the org hasn't set one (spec.md Clarification —
@@ -91,6 +96,11 @@ export class OnCallService {
     // OrganizationsModule import edge — the same shape `agent-definition.service.ts`
     // already established for reading org-level tenant configuration.
     private readonly prisma: PrismaService,
+    // Landfall Edge US8: the derived chat-channel → incident index and its
+    // standing approval. Injected here rather than reached from a controller
+    // because the bind path DEFAULTS its channel from `oncall.channel.bound`,
+    // which is this service's own timeline fold.
+    private readonly chatBridge: ChatBridgeBindingService,
   ) {}
 
   /** Timeline as the projection input shape used by the libs/oncall folds.
@@ -844,6 +854,114 @@ export class OnCallService {
     }
     await this.appendOcc(slug, incidentId, channelBoundEvent(channelRef, created, new Date().toISOString()).type, { channelRef, created, at: new Date().toISOString() });
     return { channelRef, created };
+  }
+
+  // ---- Landfall Edge US8: the chat bridge's configuration surface ----
+
+  /**
+   * Bind this incident's chat channel as a BRIDGE (Landfall Edge US8, T195/T200).
+   *
+   * ⚠️ THIS IS A SEPARATE, EXPLICIT DECISION FROM {@link ensureChannel}, and the
+   * separation is deliberate. Ensuring a channel is Landfall creating a place to
+   * post a status; bridging is an organization deciding that INDIVIDUAL
+   * incident entries — and, optionally, VOTES from that channel — flow between
+   * the room and a customer workspace. Auto-bridging whatever channel happened
+   * to be ensured would opt every existing feature-028 customer into a
+   * behaviour they never asked for, silently, on their next incident.
+   *
+   * The channel DEFAULTS to the one `oncall.channel.bound` already names, so the
+   * common path is one decision rather than a channel id to copy — this is the
+   * "generalize the binding lookup so it is not exclusively `oncall.channel.
+   * bound`" half of T195: the event still seeds the binding, and the index is
+   * what an inbound delivery resolves by.
+   *
+   * ⚠️ `workspaceRef` IS REQUIRED AND IS NOT GUESSED. Chat channel ids are
+   * issued per workspace, so a binding without one cannot be matched against an
+   * inbound payload that carries the real workspace id — the vote would resolve
+   * to nothing, on every click, with nothing failing. The setup guide tells the
+   * admin where to find it.
+   */
+  async bindChatBridge(
+    slug: string,
+    incidentId: string,
+    args: { workspaceRef: string; channelRef?: string; inboundVotesEnabled?: boolean },
+  ): Promise<ChatBridgeBinding> {
+    const workspaceRef = (args.workspaceRef ?? '').trim();
+    if (!workspaceRef) {
+      throw new ForbiddenException(
+        'a chat bridge needs the workspace id its channel belongs to — without it an inbound vote resolves to nothing',
+      );
+    }
+    const tenantId = await this.tenantId(slug);
+    const bound = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    const channelRef = (args.channelRef ?? '').trim() || bound?.channelRef || '';
+    if (!channelRef) {
+      throw new ForbiddenException(
+        'no channel is bound to this incident yet — ensure the channel first, or name one explicitly',
+      );
+    }
+    return this.chatBridge.bind(tenantId, incidentId, {
+      channelRef,
+      workspaceRef,
+      inboundVotesEnabled: args.inboundVotesEnabled ?? false,
+      provider: 'slack',
+    });
+  }
+
+  /** The binding and whether its standing approval is currently valid. Member-readable:
+   * "will entries post by themselves, or wait for someone?" is a fact about the room. */
+  async chatBridgeStatus(
+    slug: string,
+    incidentId: string,
+  ): Promise<{ binding: ChatBridgeBinding | null; approval: BridgeApprovalStatus }> {
+    const tenantId = await this.tenantId(slug);
+    const binding = await this.chatBridge.findForIncident(tenantId, incidentId);
+    return {
+      binding,
+      approval: binding ? this.chatBridge.approvalStatus(binding) : { valid: false, reason: 'no-approval' },
+    };
+  }
+
+  /**
+   * Grant the standing approval that lets bridged entries post without a
+   * per-message click (Principle V; feature 056's mechanism).
+   *
+   * The version is computed SERVER-SIDE from the stored binding at request time
+   * and never accepted from the caller — the same stale-body TOCTOU
+   * `EscalationApprovalService.grant` refuses.
+   */
+  async grantChatBridgeApproval(slug: string, incidentId: string, actorUserId: string): Promise<ChatBridgeBinding> {
+    const tenantId = await this.tenantId(slug);
+    const binding = await this.chatBridge.findForIncident(tenantId, incidentId);
+    if (!binding) throw new ForbiddenException('no chat bridge is bound to this incident');
+    const displayName = await this.resolveActorName(actorUserId);
+    return this.chatBridge.grantApproval(tenantId, binding.externalId, { userId: actorUserId, displayName });
+  }
+
+  /** Revoke it. Idempotent; the BINDING survives, and entries go back to being
+   * drafted for a human — which is the safe state, not an outage. */
+  async revokeChatBridgeApproval(slug: string, incidentId: string): Promise<ChatBridgeBinding | null> {
+    const tenantId = await this.tenantId(slug);
+    const binding = await this.chatBridge.findForIncident(tenantId, incidentId);
+    if (!binding) return null;
+    return this.chatBridge.revokeApproval(tenantId, binding.externalId);
+  }
+
+  /** Resolved server-side against `User.displayName ?? User.email` — never a
+   * client's claim about itself. `EscalationApprovalService.resolveActorName`'s
+   * shape; a standing approval that could not name its approver would be a
+   * standing approval nobody granted. */
+  private async resolveActorName(actorUserId: string): Promise<string> {
+    const user = await this.prisma.user
+      .findUnique({ where: { id: actorUserId }, select: { displayName: true, email: true } })
+      .catch(() => null);
+    return user?.displayName?.trim() || user?.email || actorUserId;
+  }
+
+  private async tenantId(slug: string): Promise<string> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new ForbiddenException(`unknown organization "${slug}"`);
+    return tenantId;
   }
 
   // ---- appends (optimistic-concurrency, system actor) ----

@@ -2,7 +2,8 @@
 // incident timeline and projects a structured, attributed draft; it never writes
 // to external systems and never fabricates content.
 
-import type { ConsideredNotAdmittedSection, WrongContextSection } from '@landfall/vetting';
+import type { ConsideredNotAdmittedSection, DecisionsSection, WrongContextSection } from '@landfall/vetting';
+import type { OwnershipSection, RuledOutSection } from '@landfall/edge-consolidation';
 import type { ArtifactView } from '@landfall/artifacts';
 
 // feature 029: re-export the wrong-context section shape so postmortem consumers
@@ -17,6 +18,25 @@ export type { ConsideredNotAdmittedSection, ConsideredNotAdmittedEntry } from '@
 // feature 113: re-export so postmortem consumers have one import, mirroring
 // the two re-exports above. The projection itself lives in @landfall/artifacts.
 export type { ArtifactView } from '@landfall/artifacts';
+
+// Landfall Edge US7 (T181/T182/T183): three more sections, same re-export
+// pattern as the three above, and for the same reason — the section is BUILT by
+// the lib that owns its domain and only FOLDED here. `decisions` is
+// @landfall/vetting's (it owns Proposal/Vote/Signal); `ruledOut` and `ownership`
+// are @landfall/edge-consolidation's (it owns `line.*` and `LineClaim`).
+export type {
+  DecisionsSection,
+  DecisionEntry,
+  DecisionVoteRecord,
+  DecisionSignalRecord,
+} from '@landfall/vetting';
+export type {
+  RuledOutSection,
+  RuledOutEntry,
+  OwnershipSection,
+  OwnershipEntry,
+  ValidityWindow,
+} from '@landfall/edge-consolidation';
 
 export interface ScribeEvent {
   seq?: number;
@@ -44,6 +64,24 @@ export interface TimelineEntry {
   kind: string;
   text: string;
   actor?: string;
+  /**
+   * Landfall Edge T180 (FR-050): whether this entry's actor was a human or an
+   * agent, AT ENTRY GRANULARITY.
+   *
+   * `ParticipantSection.kind` has always carried the distinction per
+   * PARTICIPANT, which answers "was Dana a guest?" but not "was this particular
+   * line written by a person or by their agent?" — and FR-050's requirement to
+   * separate human decisions from agent evidence is a statement about
+   * individual entries.
+   *
+   * ⚠️ OPTIONAL BECAUSE ABSENCE IS MEANINGFUL, per this file's own
+   * section-optionality convention (the artifacts docblock below). An entry
+   * whose actor kind is genuinely UNKNOWN — a remediation executed by an id
+   * nobody in the timeline ever named — leaves this UNSET rather than guessing
+   * `member`. Recording a fabricated `member` on the permanent record is exactly
+   * the kind of quiet invention `buildPostmortem` refuses everywhere else.
+   */
+  actorKind?: 'member' | 'guest' | 'agent';
 }
 
 export interface WidgetEntry {
@@ -68,8 +106,31 @@ export interface RemediationLedgerEntry {
   remediationId: string;
   description?: string;
   status: string; // proposed | approved | executed | failed
+  /**
+   * The APPROVER'S DISPLAY NAME (Landfall Edge T186).
+   *
+   * ⚠️ THIS USED TO BE A RAW PAYLOAD ID STRING and was rendered raw in the UI
+   * ("approved by 3f2a…"), violating this codebase's own
+   * display-name-never-raw-id rule that `libs/vetting/src/appendix.ts:28` and
+   * `libs/vetting/src/claims.ts:75-76` both enforce. It is now resolved against
+   * the names the timeline itself carries. The raw id is preserved separately
+   * in {@link RemediationLedgerEntry.approvedByActorId} rather than discarded —
+   * a machine consumer still needs it, and losing it would be a different bug.
+   *
+   * When NOTHING in the timeline ever named that actor, the id is kept here
+   * unchanged. That is deliberate and it is the honest failure: a record that
+   * printed "Participant" for two different approvers would make an
+   * approval-gated ledger unable to say who approved what, which is worse than
+   * an unresolved id.
+   */
   approvedBy?: string;
+  /** The raw actor id behind {@link RemediationLedgerEntry.approvedBy}. */
+  approvedByActorId?: string;
+  /** The EXECUTOR'S DISPLAY NAME. Same resolution and same rationale as
+   * {@link RemediationLedgerEntry.approvedBy}. */
   executor?: string;
+  /** The raw actor id behind {@link RemediationLedgerEntry.executor}. */
+  executorActorId?: string;
   simulated?: boolean;
   /** feature 027: which remediation lane this entry belongs to, so the draft
    * distinguishes a temporary fast fix from the durable mitigation. */
@@ -115,7 +176,37 @@ export interface OnCallSection {
 }
 
 export interface PostmortemDraft {
+  /**
+   * The RAW incident uuid — a machine key, never rendered to a reader.
+   *
+   * Kept beside {@link PostmortemDraft.displayId} for exactly the reason
+   * {@link RemediationLedgerEntry.approvedByActorId} is kept beside
+   * `approvedBy`: a machine consumer still needs the key, and dropping it would
+   * be a different bug. Anything a human reads uses `displayId`.
+   */
   incidentId: string;
+  /**
+   * THE INCIDENT'S HUMAN-READABLE ID — `"{organization} {number}"` (feature
+   * 031), the only identifier any presentation of this record may show.
+   *
+   * ⚠️ THE EXPORT USED TO RENDER `incidentId` INTO ITS TITLE AND ITS FILENAME
+   * ("# Post-incident record — 3f2a…", `postmortem-3f2a….md`), which is the same
+   * display-name-never-raw-id violation T186 fixed one field over on
+   * {@link RemediationLedgerEntry.approvedBy}, and which
+   * `apps/core-api/src/incidents/incident-display-id.ts` states as a rule: *"The
+   * raw incident UUID is NEVER part of it and never shown to a user"*. The
+   * exported file is the most forwardable artifact the platform produces — it
+   * gets pasted into tickets and mailed to people outside the org — so it is the
+   * worst place for the raw key to surface.
+   *
+   * OPTIONAL BECAUSE THE FOLD CANNOT DERIVE IT AND MUST NOT GUESS. The org name
+   * is current tenant state, not timeline data, so it can only come from the
+   * caller; `buildPostmortem` stays a pure fold (Principle IV) by taking it as an
+   * argument rather than looking it up. When it is absent the renderer falls back
+   * to a neutral label — it NEVER falls back to the uuid, which is what made the
+   * original defect invisible.
+   */
+  displayId?: string;
   summary: string;
   rootCause?: Hypothesis;
   consideredHypotheses: Hypothesis[];
@@ -152,7 +243,62 @@ export interface PostmortemDraft {
    * is exactly what a postmortem should be examining.
    */
   consideredNotAdmitted?: ConsideredNotAdmittedSection;
+  /**
+   * Landfall Edge T181 (US7 AS2, FR-050): every proposal with its human votes
+   * and its agent signals STRUCTURALLY SEPARATED, and the denominator snapshot
+   * the recorded verdict was taken against.
+   *
+   * Present only when the timeline carried `proposal.*` events — absence means
+   * this incident decided nothing by vote, which is a real and different fact
+   * from "nobody voted on the proposals that existed". Same optionality
+   * convention as `wrongContext?`/`consideredNotAdmitted?` above.
+   */
+  decisions?: DecisionsSection;
+  /**
+   * Landfall Edge T182 (US7 AS1/AS3, FR-006): the lines the room actively
+   * disproved, each with the window during which it was an open line of
+   * investigation. Present only when the timeline carried `line.ruled_out`.
+   */
+  ruledOut?: RuledOutSection;
+  /**
+   * Landfall Edge T183 (US7 AS1/AS3, FR-006): who owned which line of
+   * investigation and for how long, including hand-offs and lines abandoned by
+   * an expired presence lease. Present only when the timeline carried
+   * `line.claimed`.
+   */
+  ownership?: OwnershipSection;
 }
+
+/**
+ * What FR-051's redaction boundary produced, beside the record itself
+ * (Landfall Edge T187).
+ *
+ * FR-009's counted-and-surfaced discipline, applied at the record's enforcement
+ * point: the reader is TOLD that values were removed and how many, so an
+ * over-aggressive detector is VISIBLE rather than a mystery about why a
+ * teammate's finding reads oddly. It never carries WHAT was removed — the id of
+ * a detector is not a secret; what it matched is.
+ */
+export interface RecordRedactionNote {
+  redacted: boolean;
+  redactionCount: number;
+  firedRuleIds: string[];
+}
+
+/**
+ * THE POST-INCIDENT RECORD AS SERVED: the projection, redacted, plus the note.
+ *
+ * ⚠️ IT LIVES HERE — IN THE LIB, NOT IN core-api AND NOT IN THE WEB CLIENT —
+ * BECAUSE OF A DRIFT CLASS THAT HAD ALREADY BITTEN TWICE (T189).
+ * `apps/web`'s api client carried a HAND-MAINTAINED partial mirror of this
+ * shape, and it had silently fallen two shipped sections behind the projection:
+ * `artifacts` (feature 113) and `onCall` (feature 028) were both projected
+ * server-side and never rendered, because nobody remembered to widen the copy.
+ * Extending the draft does NOT make the record visible, and the way to stop
+ * paying that tax on every future section is to have ONE declaration that the
+ * server produces and the client consumes.
+ */
+export type PostIncidentRecord = PostmortemDraft & { redaction: RecordRedactionNote };
 
 export const SCRIBE_EVENT_TYPES = {
   drafted: 'scribe.postmortem.drafted',

@@ -87,12 +87,12 @@ export function contributionEvent(
       // snippet text directly rather than the server re-fetching it from
       // GitHub. Optional: a codeRef with no snippet still lands as a normal
       // finding, just without a codeFinding widget (core-api's edge.service.ts).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, confidence: sanitizeConfidence(body.confidence) } };
     case 'note':
       // Same event type as a finding (readers unchanged) plus the note marker.
       // Deliberately NOT `payload.kind`, which base() already uses for the
       // participant kind (member/guest/agent).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, contributionKind: 'note' } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, confidence: sanitizeConfidence(body.confidence), contributionKind: 'note' } };
     case 'query':
       return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
     case 'hypothesis':
@@ -120,7 +120,64 @@ export function contributionEvent(
           publishedVia: sanitizePublishedVia(body.publishedVia),
         },
       };
+    case 'capture':
+      // Landfall Edge (T068, FR-008/FR-011). ALLOW-LISTED like every case above
+      // — this switch never spreads `body`, so a field the Edge daemon adds
+      // without adding it here is dropped rather than reaching the timeline.
+      //
+      // ⚠️ `summary`, NOT `text`, AND THAT IS DELIBERATE. Reusing `text` would
+      // make an automatically-captured step indistinguishable from something a
+      // person wrote, on every surface that renders `p.text`. FR-011's point is
+      // that capture is summarized machine output; naming the field for what it
+      // is keeps that legible to a reader instead of relying on the event type
+      // alone.
+      //
+      // `redacted`/`redactionCount` are carried because the redaction happened
+      // on a machine the server cannot see, and `redact.go`'s earned rule is
+      // that the responder is TOLD rather than silently rewritten. A count that
+      // stopped at the daemon would make an over-aggressive redactor invisible
+      // to everyone but the person it happened to.
+      return {
+        type: EDGE_EVENT_TYPES.captureSummarized,
+        payload: {
+          ...payload,
+          captureId: String(body.captureId ?? ''),
+          summary: String(body.summary ?? ''),
+          // ⚠️ `captureKind`, NOT `kind`, and the rename happens on the WIRE
+          // (`SpoolPublisher`) rather than here. Two different things are called
+          // `kind` in this system — the CONTRIBUTION kind (`'capture'`, which
+          // `EdgeController.contribute` destructures out of the body) and the
+          // CAPTURE kind (`command`/`read`/`query`/…). Leaving both spelled
+          // `kind` would have meant the controller ate one of them and the
+          // timeline recorded `'capture'` as the sort of investigation step it
+          // was, for every entry.
+          captureKind: String(body.captureKind ?? 'other'),
+          entityHints: Array.isArray(body.entityHints) ? body.entityHints : [],
+          observedAt: String(body.observedAt ?? at),
+          redacted: body.redacted === true,
+          redactionCount: Number.isFinite(Number(body.redactionCount))
+            ? Number(body.redactionCount)
+            : 0,
+        },
+      };
   }
+}
+
+/**
+ * FR-012: a deliberately-proposed finding carries HOW SURE the agent is.
+ *
+ * Closed to three values, exactly like `sanitizePublishedVia` above and for the
+ * same reason: this rides an event payload the room renders, so an arbitrary
+ * client string has no business reaching a reader. Anything else becomes
+ * `undefined` — an absent confidence reads as "not stated", which is honest,
+ * whereas echoing a made-up level would let a client assert certainty the
+ * vocabulary does not define.
+ *
+ * A closed set rather than a number, because `libs/vetting` already speaks in
+ * named levels and two agents' `0.7` do not mean the same thing.
+ */
+function sanitizeConfidence(v: unknown): 'low' | 'medium' | 'high' | undefined {
+  return v === 'low' || v === 'medium' || v === 'high' ? v : undefined;
 }
 
 function sanitizeWidgetType(raw: unknown): EdgeWidgetType {

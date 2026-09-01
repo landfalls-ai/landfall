@@ -3,7 +3,18 @@
 // leakage; failed remediations shown as failed.
 
 import { buildPostmortem, draftedEvent, type ScribeEvent } from '../src';
-import { flaggedEvent, positionEvent, restoredEvent, stagedEvent, votedEvent, withdrawnEvent } from '@landfall/vetting';
+import {
+  decideProposal,
+  flaggedEvent,
+  positionEvent,
+  projectProposals,
+  restoredEvent,
+  stagedEvent,
+  tallyHumanVotes,
+  verdictFromSnapshot,
+  votedEvent,
+  withdrawnEvent,
+} from '@landfall/vetting';
 
 const INC = 'inc-1';
 function ev(type: string, payload: Record<string, unknown>, seq: number): ScribeEvent {
@@ -362,5 +373,269 @@ describe('#1301 — unsupported hypotheses never headline as an unqualified root
       ev('agent.hypothesis.raised', { statement: 'origin regression', confidence: 0.8 }, 1),
     ]);
     expect(d.summary).toContain('Likely root cause: origin regression (80% confidence).');
+  });
+});
+
+/**
+ * Landfall Edge T101 — the denominator snapshot is what keeps a US4 verdict
+ * REPRODUCIBLE after the fact, and therefore what keeps `buildPostmortem` a pure
+ * fold once US7 (T181) folds a `decisions` section in.
+ *
+ * ⚠️ THE HAZARD IS SPECIFIC AND IT IS NOT "THE RECORD IS STALE". FR-030's
+ * denominator is "currently-joined humans", and it MOVES during a vote: somebody
+ * joins, somebody's heartbeat lease expires, and a proposal can go from
+ * majority-reached back to pending with NO VOTE CAST. A record that recomputed a
+ * verdict against the roster at RENDER time would therefore print a different
+ * verdict from the one the room acted on — deterministically wrong, not flaky —
+ * and the whole-object `toEqual` determinism assertion above would still pass,
+ * because the two runs would agree with each other and disagree with history.
+ *
+ * So the property asserted here is that the numbers travel WITH the verdict, and
+ * that reproducing it consults nothing else.
+ */
+describe('US4 verdicts stay reproducible after the roster moves (T101)', () => {
+  const snapshot = { joinedHumanCount: 3, required: 2, humanFor: 2, humanAgainst: 0, voterKeys: ['human:u-dana', 'human:u-ravi'] };
+
+  function withDecision(): ScribeEvent[] {
+    return [
+      ev('proposal.opened', { proposalId: 'p-1', statement: 'the origin rollback is what broke the CDN', subject: 'cloudfront-origin-rollback', humanActorId: 'user-a', displayName: 'Dana Ops', kind: 'member' }, 1),
+      ev('proposal.signal', { proposalId: 'p-1', position: 'support', confidence: 0.9, examinedArtifacts: ['cloudfront/dist-1'], agentInstanceId: 'a1', displayName: 'Dana (Claude Code)', kind: 'agent' }, 2),
+      ev('proposal.voted', { proposalId: 'p-1', position: 'support', humanActorId: 'user-a', displayName: 'Dana Ops', kind: 'member', castVia: 'panel' }, 3),
+      ev('proposal.voted', { proposalId: 'p-1', position: 'support', humanActorId: 'user-b', displayName: 'Ravi IC', kind: 'member', castVia: 'web' }, 4),
+      ev('proposal.decided', { proposalId: 'p-1', verdict: 'accepted', snapshot }, 5),
+    ];
+  }
+
+  it('the verdict is reproducible from the event alone, with no roster read', () => {
+    const [entry] = projectProposals(withDecision());
+    expect(entry!.state).toBe('accepted');
+    expect(entry!.decidedSnapshot).toEqual(snapshot);
+    expect(verdictFromSnapshot(entry!.decidedSnapshot!)).toBe('accepted');
+  });
+
+  it('recomputing against a roster that has since grown would DISAGREE — which is the point', () => {
+    const [entry] = projectProposals(withDecision());
+    // Nine humans in the room now; the same two supporters are short of five.
+    // Without the snapshot, a record generated at this moment would print
+    // "pending" for a decision the room already acted on.
+    expect(decideProposal(tallyHumanVotes(entry!), 9).verdict).toBe('pending');
+    expect(verdictFromSnapshot(entry!.decidedSnapshot!)).toBe('accepted');
+  });
+
+  it('the whole-draft determinism assertion keeps holding over a decision timeline', () => {
+    // The same guard as `buildPostmortem keeps its signature and stays
+    // deterministic` above, run over the events US4 adds — so the day T181 folds
+    // a `decisions` section in, the fold it is folded into is already known to
+    // be replayable across these event types (Principle IV).
+    expect(buildPostmortem(INC, withDecision())).toEqual(buildPostmortem(INC, withDecision()));
+  });
+
+  it('an agent signal never becomes a vote in the record (FR-050, structurally)', () => {
+    const [entry] = projectProposals(withDecision());
+    expect(entry!.signals).toHaveLength(1);
+    expect(entry!.votes.map((v) => v.actor.displayName)).toEqual(['Dana Ops', 'Ravi IC']);
+    expect(entry!.votes.every((v) => v.actor.kind !== 'agent')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// US7 — the incident produces its own record (T176/T177/T178).
+//
+// THE THREE THINGS THIS BLOCK GUARDS ARE EACH A SILENT FAILURE.
+//
+//   • T176: `buildPostmortem` stops being a pure replayable fold. Nothing looks
+//     broken — the record renders — but two people looking at the same closed
+//     incident see two different accounts of it, which is the one property a
+//     DEFENSIBLE record cannot lose (Principle IV).
+//   • T177: a decision reaches the record without a human's name on it, or with
+//     an agent's evidence sitting where a human's vote should be. Nothing errors;
+//     a reader simply believes more people agreed than did.
+//   • T178: a fact true for twenty minutes of a four-hour incident is recorded as
+//     if it were true throughout. Also silent, and it is exactly how a postmortem
+//     concludes that somebody should have known something they could not have.
+// ---------------------------------------------------------------------------
+describe('US7 — the post-incident record (T176/T177/T178)', () => {
+  const decisionSnapshot = { joinedHumanCount: 3, required: 2, humanFor: 2, humanAgainst: 0, voterKeys: ['human:u-dana', 'human:u-ravi'] };
+
+  /** A complete simulated incident: contributions, a decision, an ownership
+   * hand-off, a lease expiry, a rule-out, and a remediation approved by somebody
+   * the timeline names elsewhere. */
+  function fullIncident(): ScribeEvent[] {
+    return [
+      ev('edge.finding', { humanActorId: 'u-dana', agentInstanceId: 'a1', displayName: 'Dana Ops', kind: 'member', edgeAgentLabel: 'Claude Code', text: 'origin pool unhealthy' }, 1),
+      ev('edge.query', { humanActorId: 'u-ravi', agentInstanceId: 'a2', displayName: 'Ravi IC', kind: 'guest', source: 'cloudwatch', operation: 'getMetricData', resource: 'origin/p99' }, 2),
+      ev('line.claimed', { claimId: 'lc-1', lineKey: 'cloudfront/origin', label: 'CloudFront origin rollback', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' }, 3),
+      ev('line.claimed', { claimId: 'lc-2', lineKey: 'cdn/cache', label: 'CDN cache config', humanActorId: 'u-ravi', displayName: 'Ravi IC', kind: 'guest' }, 4),
+      ev('proposal.opened', { proposalId: 'p-1', statement: 'the origin rollback is what broke the CDN', subject: 'cloudfront/origin', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' }, 5),
+      ev('proposal.signal', { proposalId: 'p-1', position: 'support', confidence: 0.9, examinedArtifacts: ['cloudfront/dist-1'], agentInstanceId: 'a1', displayName: 'Dana (Claude Code)', kind: 'agent' }, 6),
+      ev('proposal.voted', { proposalId: 'p-1', position: 'support', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member', castVia: 'panel' }, 7),
+      ev('proposal.voted', { proposalId: 'p-1', position: 'support', humanActorId: 'u-ravi', displayName: 'Ravi IC', kind: 'guest', castVia: 'web' }, 8),
+      ev('proposal.decided', { proposalId: 'p-1', verdict: 'accepted', snapshot: decisionSnapshot }, 9),
+      ev('line.ruled_out', { lineKey: 'cdn/cache', claimId: 'lc-2', statement: 'the CDN cache config is not implicated', humanActorId: 'u-ravi', displayName: 'Ravi IC', basis: 'human', at: '2026-07-23T10:00:10.000Z' }, 10),
+      ev('line.transferred', { claimId: 'lc-1', toHumanActorId: 'u-ravi', toDisplayName: 'Ravi IC' }, 11),
+      ev('line.claimed', { claimId: 'lc-3', lineKey: 'cloudfront/origin', label: 'CloudFront origin rollback', humanActorId: 'u-ravi', displayName: 'Ravi IC', kind: 'guest' }, 12),
+      ev('line.released', { claimId: 'lc-3', reason: 'lease-expired' }, 13),
+      ev('remediation.proposed', { remediationId: 'rem-1', description: 'roll back origin deploy' }, 14),
+      ev('remediation.approved', { remediationId: 'rem-1', approvedBy: 'u-dana' }, 15),
+      ev('remediation.executed', { remediationId: 'rem-1', executor: 'u-ravi', simulated: true }, 16),
+    ];
+  }
+
+  // ── T176 ────────────────────────────────────────────────────────────────
+  it('stays a pure replayable fold with all three new sections folded in', () => {
+    // The SAME whole-object assertion the 034 block already makes, extended
+    // across the event families US7 adds. It is the guard that keeps
+    // `buildPostmortem` reconstructable (Principle IV) — the record's whole
+    // claim to being defensible rests on two replays agreeing.
+    expect(buildPostmortem(INC, fullIncident())).toEqual(buildPostmortem(INC, fullIncident()));
+  });
+
+  it('folds all three sections and states their absence as absence, never as an empty section', () => {
+    const d = buildPostmortem(INC, fullIncident());
+    expect(d.decisions).toBeDefined();
+    expect(d.ruledOut).toBeDefined();
+    expect(d.ownership).toBeDefined();
+    // An incident with none of those event families gets none of the sections —
+    // absence is a fact about the incident, not a rendering default.
+    const plain = buildPostmortem(INC, populated());
+    expect(plain.decisions).toBeUndefined();
+    expect(plain.ruledOut).toBeUndefined();
+    expect(plain.ownership).toBeUndefined();
+  });
+
+  // ── T177 (US7 AS2 / FR-050) ────────────────────────────────────────────
+  it('every decision NAMES the humans who decided', () => {
+    const [decision] = buildPostmortem(INC, fullIncident()).decisions!.entries;
+    expect(decision.humanVotes.map((v) => v.voter)).toEqual(['Dana Ops', 'Ravi IC']);
+    expect(decision.humanVotes.map((v) => v.voterKind)).toEqual(['member', 'guest']);
+    expect(decision.verdict).toBe('accepted');
+    // The verdict is REPLAYED from the snapshot the room decided against, never
+    // recomputed against a roster that has since moved.
+    expect(decision.verdictReproduced).toBe('accepted');
+    expect(decision.snapshotConsistent).toBe(true);
+  });
+
+  it('separates human votes from agent evidence STRUCTURALLY, not by a discriminator field', () => {
+    const [decision] = buildPostmortem(INC, fullIncident()).decisions!.entries;
+    // Two different shapes, in two different fields. There is no merged list to
+    // read, and no `kind` flag a renderer could ignore.
+    expect(decision.agentSignals).toHaveLength(1);
+    expect(decision.agentSignals[0]).toMatchObject({ agent: 'Dana (Claude Code)', confidence: 0.9, examinedArtifacts: ['cloudfront/dist-1'] });
+    expect(decision.humanVotes.some((v) => v.voter === 'Dana (Claude Code)')).toBe(false);
+    expect('confidence' in decision.humanVotes[0]).toBe(false);
+    expect(decision.excludedNonHumanVotes).toBe(0);
+  });
+
+  it('a vote cast under an AGENT actor is excluded AND counted — never silently dropped', () => {
+    const events = [
+      ...fullIncident(),
+      ev('proposal.voted', { proposalId: 'p-1', position: 'support', humanActorId: 'u-dana', agentInstanceId: 'a1', displayName: 'Dana (Claude Code)', kind: 'agent' }, 17),
+    ];
+    const [decision] = buildPostmortem(INC, events).decisions!.entries;
+    expect(decision.humanVotes).toHaveLength(2);
+    // An FR-025 violation must be VISIBLE in the artifact somebody reads to find
+    // one. Dropping it would make the record agree with the bug.
+    expect(decision.excludedNonHumanVotes).toBe(1);
+  });
+
+  it('distinguishes a human from an agent AT ENTRY GRANULARITY, not only per participant (T180)', () => {
+    const d = buildPostmortem(INC, fullIncident());
+    const byKind = Object.fromEntries(d.timeline.map((t) => [t.kind, t.actorKind]));
+    expect(byKind['edge-finding']).toBe('member');
+    expect(byKind['edge-query']).toBe('guest');
+    const agentEntry = buildPostmortem(INC, populated()).timeline.find((t) => t.kind === 'finding');
+    expect(agentEntry!.actorKind).toBe('agent');
+  });
+
+  it('leaves actorKind UNSET rather than guessing when the timeline never established one', () => {
+    // A remediation executed by an id nobody in this timeline ever named. A
+    // fabricated `member` on the permanent record is worse than a gap.
+    const d = buildPostmortem(INC, [
+      ev('remediation.proposed', { remediationId: 'rem-x', description: 'restart' }, 1),
+      ev('remediation.executed', { remediationId: 'rem-x', executor: 'u-nobody' }, 2),
+    ]);
+    const entry = d.timeline.find((t) => t.kind === 'remediation-executed');
+    expect(entry!.actorKind).toBeUndefined();
+  });
+
+  // ── T186 ────────────────────────────────────────────────────────────────
+  it('resolves the remediation ledger to display names, keeping the raw ids beside them', () => {
+    const [rem] = buildPostmortem(INC, fullIncident()).remediations;
+    expect(rem.approvedBy).toBe('Dana Ops');
+    expect(rem.executor).toBe('Ravi IC');
+    expect(rem.approvedByActorId).toBe('u-dana');
+    expect(rem.executorActorId).toBe('u-ravi');
+  });
+
+  it('keeps the raw id when NOTHING in the timeline ever named that actor', () => {
+    // The honest failure. Printing "Participant" for two different approvers
+    // would make an approval-gated ledger unable to say who approved what.
+    const d = buildPostmortem(INC, [
+      ev('remediation.proposed', { remediationId: 'rem-x', description: 'restart' }, 1),
+      ev('remediation.approved', { remediationId: 'rem-x', approvedBy: 'u-nobody' }, 2),
+    ]);
+    expect(d.remediations[0].approvedBy).toBe('u-nobody');
+  });
+
+  // ── T178 (US7 AS3 / FR-006) ────────────────────────────────────────────
+  it('a line that was live for only part of the incident carries the window in which it held', () => {
+    const [ruled] = buildPostmortem(INC, fullIncident()).ruledOut!.entries;
+    expect(ruled.lineKey).toBe('cdn/cache');
+    // Claimed at #4, ruled out at #10 — the interval during which it was an
+    // OPEN line of investigation, which is precisely the fact US7 AS3 is about.
+    expect(ruled.pursued).toMatchObject({ fromSeq: 4, toSeq: 10, open: false });
+    expect(ruled.pursued!.from).toBeDefined();
+    expect(ruled.pursued!.to).toBeDefined();
+    // The RULING itself is open-ended and is reported as such rather than being
+    // dressed up as bounded: nothing in this codebase retracts a rule-out.
+    expect(ruled.ruling).toMatchObject({ fromSeq: 10, open: true });
+    expect(ruled.ruling.toSeq).toBeUndefined();
+  });
+
+  it('ownership carries one window per holder, and a hand-off is not a lease expiry', () => {
+    const { entries, leaseExpiredCount } = buildPostmortem(INC, fullIncident()).ownership!;
+    expect(entries.map((o) => [o.holder, o.outcome])).toEqual([
+      ['Dana Ops', 'transferred'],
+      // Ravi's cdn/cache claim was RULED OUT at #10 and is still `held`.
+      // Ruling out a line is not releasing it — `line-claims.ts` states why the
+      // separation is deliberate, and the record keeps the two facts apart.
+      ['Ravi IC', 'held'],
+      ['Ravi IC', 'lease-expired'],
+    ]);
+    // Dana held cloudfront/origin from #3 until the hand-off at #11.
+    expect(entries[0].window).toMatchObject({ fromSeq: 3, toSeq: 11, open: false });
+    expect(entries[0].transferredTo).toBe('Ravi IC');
+    // "Their laptop slept" is a postmortem finding; "they released it" is not.
+    expect(leaseExpiredCount).toBe(1);
+  });
+
+  it('a rule-out on a line nobody ever claimed reports NO pursued window rather than inventing one', () => {
+    const d = buildPostmortem(INC, [
+      ev('line.ruled_out', { lineKey: 'dns/resolver', statement: 'DNS is not implicated', displayName: 'Dana Ops', basis: 'proposal-rejected' }, 1),
+    ]);
+    const [ruled] = d.ruledOut!.entries;
+    expect(ruled.pursued).toBeUndefined();
+    expect(ruled.basis).toBe('proposal-rejected');
+  });
+
+  it('an ownership window still OPEN at close says so, rather than closing at the last event', () => {
+    const d = buildPostmortem(INC, [
+      ev('line.claimed', { claimId: 'lc-9', lineKey: 'db/replica', label: 'replica lag', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' }, 1),
+      ev('edge.finding', { humanActorId: 'u-dana', agentInstanceId: 'a1', displayName: 'Dana Ops', kind: 'member', text: 'still looking' }, 2),
+    ]);
+    expect(d.ownership!.entries[0].window).toMatchObject({ fromSeq: 1, open: true });
+    expect(d.ownership!.entries[0].outcome).toBe('held');
+  });
+
+  it('never puts a raw actor id into the three new sections (FR-024)', () => {
+    const d = buildPostmortem(INC, fullIncident());
+    const sections = JSON.stringify({ decisions: d.decisions, ruledOut: d.ruledOut, ownership: d.ownership });
+    // `voterKeys` on the snapshot is the ONE place a `human:<id>` string is
+    // allowed — it is what the server stamped at decision time, and replacing it
+    // with names would break `verdictFromSnapshot`'s reproduction.
+    const withoutSnapshot = JSON.stringify({ ruledOut: d.ruledOut, ownership: d.ownership });
+    expect(withoutSnapshot).not.toContain('u-dana');
+    expect(withoutSnapshot).not.toContain('u-ravi');
+    expect(sections).toContain('Dana Ops');
   });
 });

@@ -1,0 +1,35 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "edge-redaction",
+  "sourceRoot": "libs/edge-redaction/src",
+  "projectType": "library",
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "echo \"lint edge-redaction (placeholder)\""
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p libs/edge-redaction/tsconfig.lib.json --noEmit && tsc -p libs/edge-redaction/tsconfig.spec.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config libs/edge-redaction/jest.config.ts --runInBand"
+      }
+    },
+    "rules:generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node libs/edge-redaction/rules/generate.mjs"
+      },
+      "metadata": {
+        "description": "Recompile src/gitleaks.generated.ts from the vendored rules/gitleaks.toml. Run after updating the corpus; test/gitleaks-corpus.spec.ts fails if the committed output is stale."
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@
 import React, { useState } from 'react';
 import { createIncident } from '../../api';
 import { href } from '../../app/routes';
-import { Button } from '../../ds';
+import { Button } from '@landfall/warroom-ui';
 import { humanizeApiError, isSessionExpired } from './apiErrors';
 
 export function DeclareIncidentButton({ slug }: { slug: string }): React.ReactElement {
