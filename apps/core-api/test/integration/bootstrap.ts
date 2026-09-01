@@ -24,6 +24,10 @@ import {
 } from '@landfall/testing';
 import { PrismaService } from '@landfall/persistence';
 import type { RedisIoAdapter } from '../../src/realtime/redis-io.adapter';
+import {
+  SLACK_WEBHOOK_BODY_LIMIT,
+  isSlackInteractivityRequest,
+} from '../../src/triggers/slack-body-limit';
 
 /** Repo root — three levels up from apps/core-api/test/integration. */
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
@@ -260,6 +264,19 @@ export async function startStack(
     // Mirror main.ts: raise the JSON body limit so a near-5-MiB artifact
     // (feature 025) fits as a base64 body and reaches the server-side policy.
     app.useBodyParser('json', { limit: '12mb' });
+    // Mirror main.ts again (Landfall Edge US8): the Slack interactivity route's
+    // own FORM parser, registered before `init()` so it binds ahead of the
+    // default urlencoded parser Nest installs there. Registered here rather than
+    // left to the default because the inbound bridge's signature is computed
+    // over the EXACT request bytes, and "which parser claimed this request" is
+    // precisely what decides whether those bytes survive — a spec exercising the
+    // route under a parser the deployed app does not use would be proving
+    // something about the harness.
+    app.useBodyParser('urlencoded', {
+      limit: SLACK_WEBHOOK_BODY_LIMIT,
+      type: isSlackInteractivityRequest,
+      extended: false,
+    });
     await app.init();
 
     const prisma = app.get(PrismaService);

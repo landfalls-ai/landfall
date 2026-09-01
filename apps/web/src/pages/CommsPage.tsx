@@ -10,9 +10,9 @@ import {
   listCommsMessages,
   sendCommsMessage,
 } from '../api';
-import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '../ds';
+import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
-import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
+import { useIncidentMeta } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
 

@@ -22,7 +22,9 @@ import { GatewayHealthModule } from './gateway-health.module';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
 import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
+import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { RealtimeGateway } from './realtime.gateway';
+import { RealtimeVettingFilter } from './realtime-vetting.filter';
 
 @Module({
   imports: [
@@ -55,6 +57,31 @@ import { RealtimeGateway } from './realtime.gateway';
     WorkerRealtimeModule,
     IncidentsModule,
   ],
-  providers: [RealtimeGateway, { provide: APP_GUARD, useClass: AppThrottlerGuard }],
+  // ⚠️ THE GATEWAY'S PROVIDER LIST MUST TRACK `RealtimeModule.register()`'s
+  // (Landfall Edge T033). This module declares RealtimeGateway DIRECTLY and
+  // never imports RealtimeModule, so it is a THIRD consumer of the gateway that
+  // the T033 edit — which touched only the other two — left behind: the
+  // standalone realtime-gateway process could not resolve
+  // `RealtimeVettingFilter` at index [4] and failed to boot.
+  //
+  // Provided here for the SAME reason `realtime.module.ts` provides it in BOTH
+  // its local and remote branches: the filter is what stops quarantined and
+  // non-admitted content reaching an edge subscriber, the publisher FAILS
+  // CLOSED without it (edge sockets on this process would receive no pushed
+  // events at all), and a security property that holds in one deployment
+  // topology and not another is not a security property. `AdmissionGateService`
+  // rides along for the same stated reason it does there — it needs only the
+  // two global modules (config + Prisma), which is why it was split out of
+  // `AdmissionService`, so providing it directly costs no module cycle;
+  // `IncidentsService` and `RealtimePublisher` the filter also needs are
+  // already in this graph (IncidentsModule / the @Global WorkerRealtimeModule,
+  // whose publisher instance is the very one this gateway binds its server
+  // into).
+  providers: [
+    RealtimeGateway,
+    RealtimeVettingFilter,
+    AdmissionGateService,
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
+  ],
 })
 export class GatewayAppModule {}

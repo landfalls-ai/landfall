@@ -1,0 +1,218 @@
+// attach-modes.ts — what the attach-mode picker offers, as data (Landfall Edge
+// T130; FR-033, US5 AS3).
+//
+// ⚠️ THE COPY LIVES HERE AND NOT IN THE `.tsx`, for the reason `brief-order.ts`
+// and `decisions-view.ts` already record: a rule expressed only as JSX is a rule
+// any refactor reverses silently. The rules below are exactly that kind, and two
+// of them are the difference between an informed choice and a misinformed one.
+//
+// ── RULE 1 — EVERY TIER STATES WHAT IT COSTS, INCLUDING THE ONE THAT COSTS
+//            THE HARNESS'S OWN INTERFACE ────────────────────────────────────
+//
+// FR-033 does not say "state the options"; it says state the tradeoffs
+// "including loss of the harness's native interface". That clause is in the
+// requirement because the Full tier's cost is the one an investigator discovers
+// AFTER agreeing, mid-incident, when their terminal is no longer where the work
+// happens. A picker that listed three tiers by fidelity and mentioned the cost
+// nowhere would satisfy every other reading of the requirement and fail the one
+// that was written down. `tradeoffs` is therefore non-optional on every tier and
+// asserted non-empty.
+//
+// ── RULE 2 — THE MINIMUM TIER'S DESCRIPTION IS ANCHORED TO A REAL TOOL LIST,
+//            AND SAYS WHICH MODE IT MEANS ────────────────────────────────────
+//
+// T009 recorded the CLI's actual surface at pin `6d8c3ba`: **direct mode 15
+// tools, bridge mode 8, union 16 distinct names** — and the difference is not
+// cosmetic. Bridge mode has NO direct vetting verb and NO direct publish verb at
+// all (`stage_claim`, `corroborate_claim`, `contest_claim`, `flag_context`,
+// `post_finding`, `note`, `post_widget` are all filtered out; one
+// fire-and-forget `share_with_room` replaces them). So "the Minimum tier can
+// help with vetting" is TRUE in one mode and FALSE in the other, and a picker
+// that said either without naming the mode would be wrong half the time — for
+// the tier most investigators will actually be on.
+//
+// ── RULE 3 — AN UNAVAILABLE TIER IS SHOWN WITH ITS REASON, NEVER HIDDEN ────
+//
+// Hiding a tier that cannot be selected turns "Codex's hook subsystem is
+// switched off in your config" into "Landfall does not support Codex". One of
+// those the investigator can fix in ten seconds. The picker shows every tier,
+// disabled ones included, carrying the reason discovery measured.
+import type { DiscoveredHarness, TierId } from '../../daemon/harness/discover';
+import { DEFAULT_TIER_GUARDRAIL_LIMITS } from '../../daemon/guardrails/hook-gate';
+import type { GuardrailEnforcement } from '../../daemon/guardrails/pdp';
+
+/** One selectable (or explained-as-unselectable) tier for one harness. */
+export interface AttachModeOption {
+  tier: TierId;
+  /** What a person calls it. */
+  label: string;
+  /** One sentence: what this tier DOES. */
+  summary: string;
+  /** What it costs. Never empty — see Rule 1. */
+  tradeoffs: string[];
+  selectable: boolean;
+  /** Why not, when `selectable` is false. */
+  unavailableReason?: string;
+  /** Measured caveats from discovery — the fidelity half of FR-043, carried
+   * through so the picker states what THIS machine will actually do rather than
+   * what the tier is capable of somewhere. */
+  measuredCaveats: string[];
+  /** True for the tier discovery reports as the best available. */
+  recommended: boolean;
+  /**
+   * ⚠️ WHETHER A GUARDRAIL AT THIS TIER ACTUALLY BLOCKS (T174 (2)). Read from
+   * DISCOVERY, never derived from `tier` here — "never infer enforcement from
+   * the tier alone" is the rule, and inferring it in the copy module would be
+   * exactly the inference the rule forbids, one layer further from the
+   * measurement.
+   */
+  guardrailEnforcement?: GuardrailEnforcement;
+}
+
+export interface AttachModeView {
+  harnessId: string;
+  displayName: string;
+  installed: boolean;
+  configPath: string;
+  options: AttachModeOption[];
+  /** Present when no tier is selectable — the picker renders one honest sentence
+   * instead of three disabled cards with no conclusion. */
+  noOptionsReason?: string;
+  /**
+   * ⚠️ AN ATTACH PRECONDITION, NOT A WARNING TO DISMISS (T173, RULE 4).
+   *
+   * The investigator's own `allowedTools` allow-rules auto-approve a tool call
+   * BEFORE the guardrail is consulted — measured, four calls unbrokered
+   * (`FINDINGS.md` §3). Landfall does NOT edit them: FR-036 forbids altering the
+   * investigator's configuration, and quietly removing somebody's allow-rule
+   * during an incident is the "helpful" repair they would not notice until their
+   * agent stopped. So it is stated here, before they choose, with the file named
+   * so they can change it themselves.
+   *
+   * Empty when nothing was found — which is NOT proof the guardrail is live.
+   * That proof is T145's round trip.
+   */
+  preconditions: string[];
+}
+
+/**
+ * The Minimum tier's real tool surface, read from T009's fixture rather than
+ * retyped.
+ *
+ * The counts are duplicated NOWHERE: `us5-attach-modes.spec.ts` asserts these
+ * three numbers against `test/fixtures/minimum-tier-tool-surface.json`, which is
+ * itself asserted (T009, `minimum-tier-baseline.spec.ts`) to be DERIVED from
+ * `tools.go` rather than transcribed. So a change to the CLI's surface breaks a
+ * test here rather than leaving this panel quietly lying about what an
+ * investigator's agent can do.
+ */
+export const MINIMUM_TIER_SURFACE = {
+  directToolCount: 15,
+  bridgeToolCount: 8,
+  unionToolCount: 16,
+} as const;
+
+const TIER_LABELS: Record<TierId, string> = {
+  full: 'Full — run your agent through Landfall',
+  default: 'Default — Landfall watches your agent where it already runs',
+  minimum: 'Minimum — the landfall CLI, unchanged',
+};
+
+const TIER_SUMMARIES: Record<TierId, string> = {
+  full:
+    'Everything your agent does is captured automatically, urgent updates can reach it mid-turn, and destructive ' +
+    'commands are checked against your organization\'s guardrails before they run.',
+  default:
+    'Landfall registers a capture hook in your harness\'s own configuration. What you investigate reaches the war ' +
+    'room without you writing status updates, and you keep working exactly where you work now.',
+  minimum:
+    'Your agent pulls incident context when it decides to, through the landfall CLI\'s MCP tools. Nothing is ' +
+    'captured automatically and nothing is written to your harness by Landfall Edge.',
+};
+
+/**
+ * The tradeoffs, stated as what the investigator gives up.
+ *
+ * Written in the second person and in plain terms on purpose: this is the screen
+ * where somebody decides whether to hand a tool their terminal, and a
+ * capability-matrix voice ("embeddedContext unsupported") moves the cost from
+ * something they can weigh to something they will skip.
+ */
+const TIER_TRADEOFFS: Record<TierId, string[]> = {
+  full: [
+    // FR-033's named clause. First in the list because it is the cost people
+    // discover last.
+    'You work in Landfall\'s interface, not your harness\'s own. That is the real price of this tier, and it is ' +
+      'the reason it is optional rather than the default.',
+    'Landfall sits between your agent and its adapter for the whole session.',
+    'You can drop to Default or Minimum at any time; nothing about this choice is permanent.',
+  ],
+  default: [
+    'You keep your harness\'s own interface completely.',
+    'Landfall adds one marked entry to your harness\'s config file. It is journaled before it is written and ' +
+      'removed exactly on uninstall — nothing else in that file is read, changed or reformatted.',
+    'Capture is limited to what your harness\'s post-execution hook reports, so an urgent update waits for your ' +
+      'next turn rather than interrupting the current one.',
+  ],
+  minimum: [
+    'Nothing is captured automatically. If your agent does not ask, the room does not hear about it.',
+    // Rule 2 — anchored to T009's measured lists, and it names the MODE.
+    `Direct mode gives your agent ${MINIMUM_TIER_SURFACE.directToolCount} tools, including the vetting and ` +
+      'publishing verbs (stage, corroborate, contest, flag, post a finding).',
+    `Bridge mode gives it ${MINIMUM_TIER_SURFACE.bridgeToolCount} — and NO vetting or publishing verb at all, ` +
+      'just one fire-and-forget share. If your team\'s decisions run through Landfall\'s vetting, a bridge-mode ' +
+      'agent cannot take part in them.',
+    'Landfall Edge neither installs nor removes this tier — it is the landfall CLI, and it stays exactly as you ' +
+      'configured it.',
+  ],
+};
+
+/**
+ * Project one discovered harness into the picker's view.
+ *
+ * The availability and the reasons come from DISCOVERY, never from this module:
+ * two answers to "can this machine do Full?" is one answer too many, and the one
+ * that would drift is the one written next to the copy.
+ */
+export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView {
+  const options: AttachModeOption[] = harness.tiers.map((tier) => ({
+    tier: tier.tier,
+    label: TIER_LABELS[tier.tier],
+    summary: TIER_SUMMARIES[tier.tier],
+    // T174 (3): the Default tier's two structural limits are appended to its
+    // tradeoffs rather than living somewhere the picker might not render. They
+    // are the honest difference from the Full tier, and they hold on EVERY
+    // harness — including one whose hooks CAN deny, which is why they are not
+    // conditional on `guardrailEnforcement`.
+    tradeoffs:
+      tier.tier === 'default'
+        ? [...TIER_TRADEOFFS[tier.tier], ...DEFAULT_TIER_GUARDRAIL_LIMITS]
+        : TIER_TRADEOFFS[tier.tier],
+    selectable: tier.available,
+    ...(tier.available ? {} : { unavailableReason: tier.reason ?? 'not available on this machine' }),
+    measuredCaveats: tier.caveats,
+    recommended: harness.bestTier === tier.tier,
+    ...(tier.guardrailEnforcement ? { guardrailEnforcement: tier.guardrailEnforcement } : {}),
+  }));
+
+  return {
+    harnessId: harness.id,
+    displayName: harness.displayName,
+    installed: harness.installed,
+    configPath: harness.configPath,
+    options,
+    // T173. One sentence, from discovery, naming the file and the rules.
+    preconditions: harness.allowRules?.shadowed ? [harness.allowRules.message] : [],
+    ...(options.some((o) => o.selectable)
+      ? {}
+      : {
+          noOptionsReason: harness.installed
+            ? `${harness.displayName} is installed, but Landfall cannot instrument it on this machine yet.`
+            : `${harness.displayName} was not found on this machine.`,
+        }),
+  };
+}
+
+export function buildAttachModeViews(harnesses: readonly DiscoveredHarness[]): AttachModeView[] {
+  return harnesses.map(buildAttachModeView);
+}

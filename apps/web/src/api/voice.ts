@@ -1,37 +1,15 @@
-// War-room voice (feature 020): simulated media room join, consent-gated
-// recording, and the read-only transcript summary.
-import { fetchJson, fetchVoid, incidentPath } from './client';
-
-export interface VoiceSummary {
-  segmentCount: number;
-  totalTalkMs: number;
-  languages: string[];
-  speakers: Array<{ speaker: string; utterances: number; talkMs?: number }>;
-  digest: string[];
-}
-
-export async function joinVoice(
-  slug: string,
-  incident: string,
-): Promise<{ simulated: boolean }> {
-  return fetchJson(`${incidentPath(slug, incident)}/voice/token`, { method: 'POST' });
-}
-
-export async function startRecording(
-  slug: string,
-  incident: string,
-  consent: boolean,
-): Promise<void> {
-  await fetchVoid(`${incidentPath(slug, incident)}/voice/recording/start`, {
-    method: 'POST',
-    body: { consent },
-  });
-}
-
-export async function stopRecording(slug: string, incident: string): Promise<void> {
-  await fetchVoid(`${incidentPath(slug, incident)}/voice/recording/stop`, { method: 'POST' });
-}
-
-export async function getVoiceSummary(slug: string, incident: string): Promise<VoiceSummary> {
-  return fetchJson(`${incidentPath(slug, incident)}/voice/summary`);
-}
+// Re-export shim — the implementation moved to `@landfall/warroom-ui`
+// (Landfall Edge T015).
+//
+// The war-room React surface was extracted so the Electron panel can render the
+// same code (plan.md's Structure Decision). These seven api modules went with
+// it because the surface calls them directly, and leaving copies behind would
+// be two clients for one wire contract.
+//
+// The shim exists so `apps/web` is BYTE-BEHAVIOURALLY UNCHANGED, which is what
+// T017 measures: `api/index.ts` still re-exports `./voice`, and every
+// existing `from '../api/voice'` import in this app still resolves to exactly
+// the same symbols. An extraction that also churned forty unrelated import
+// statements would make a regression ambiguous between "the move broke it" and
+// "one of the rewrites was wrong".
+export * from '@landfall/warroom-ui/src/api/voice';

@@ -27,6 +27,23 @@ export const EDGE_EVENT_TYPES = {
   hypothesis: 'edge.hypothesis',
   actionProposed: 'edge.action.proposed',
   widget: 'edge.widget',
+  /**
+   * Landfall Edge (T068, FR-008/FR-011): one automatically-captured
+   * investigation step, SUMMARIZED. Additive — it replaces nothing, and every
+   * existing reader passes it through the incident projection's
+   * forward-compatible default exactly as it already does for the other
+   * `edge.*` types.
+   *
+   * ⚠️ ITS OWN TYPE RATHER THAN AN `edge.finding` WITH A MARKER, unlike `note`
+   * (which deliberately reuses `edge.finding` so nothing had to change). The two
+   * cases are not alike: a note is something a person chose to say and belongs
+   * beside a finding, whereas capture is continuous machine-generated
+   * background. A real incident in this repo produced 2,034 events with three
+   * agents, and FR-008 raises that — folding capture into `edge.finding` would
+   * make every existing count of "findings" wrong the day Edge ships, silently,
+   * on every surface that renders one.
+   */
+  captureSummarized: 'edge.capture.summarized',
 } as const;
 
 export type EdgeEventType = (typeof EDGE_EVENT_TYPES)[keyof typeof EDGE_EVENT_TYPES];
@@ -35,7 +52,7 @@ export type EdgeEventType = (typeof EDGE_EVENT_TYPES)[keyof typeof EDGE_EVENT_TY
  * Feature 20260817-095429: `note` is stored as the SAME `edge.finding` event
  * type as a finding, with an additive `contributionKind: 'note'` marker, so every
  * existing reader keeps working and the room can stop counting notes as findings. */
-export const CONTRIBUTION_KINDS = ['finding', 'note', 'query', 'hypothesis', 'action', 'widget'] as const;
+export const CONTRIBUTION_KINDS = ['finding', 'note', 'query', 'hypothesis', 'action', 'widget', 'capture'] as const;
 export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
 
 /**

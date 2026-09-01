@@ -1,0 +1,143 @@
+// panel-surface.spec.ts — Landfall Edge T025.
+//
+// Two things are asserted here, and both are the kind that a code review notices
+// once and a test notices forever:
+//
+//   1. THE WINDOW IS STILL A NON-ACTIVATING PANEL. T004's spike measured that
+//      `BrowserWindow({ type: 'panel', frame: false })` does not steal focus on
+//      macOS 26.6.2 / Electron 44 (`test/spikes/panel-nonactivating/RESULT.md`,
+//      PASS 4/4, and the load-bearing case is that `show()` — where a plain
+//      window ACTIVATES its app — left the frontmost process unchanged). A later
+//      edit that drops `type: 'panel'` would turn Edge into an application that
+//      yanks focus away from a terminal mid-incident, and nothing else in the
+//      build would complain.
+//
+//   2. THE PRELOAD BRIDGE EXPOSES NARROW, NAMED VERBS AND NOTHING ELSE. The
+//      renderer displays teammate text, agent output and artifact names — all
+//      untrusted. A generic `ipcRenderer` passthrough would make every
+//      prompt-injection payload a code-execution payload.
+//
+// The preload half is checked by READING THE SOURCE rather than importing it:
+// `preload.ts` calls `contextBridge.exposeInMainWorld` at module scope, which
+// only exists inside a real Electron renderer. Importing it here would fail for
+// a reason that has nothing to do with the property under test.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { PANEL_WIDTH, panelWindowOptions } from '../src/panel/main';
+import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS } from '../src/daemon/ipc/protocol';
+
+const WORK_AREA = { x: 0, y: 25, width: 1512, height: 950 };
+
+describe('the panel window (T004 result, kept)', () => {
+  const options = panelWindowOptions(WORK_AREA);
+
+  it('is a non-activating panel — the single most important option in the file', () => {
+    // macOS's NSWindowStyleMaskNonactivatingPanel. Without it the app takes
+    // focus on show(), which is the behaviour T004 was run to rule out.
+    expect(options.type).toBe('panel');
+    expect(options.frame).toBe(false);
+  });
+
+  it('does not appear in the Dock or the app switcher path', () => {
+    // An accessory app is what a non-activating panel is FOR. T004's spike
+    // called `app.dock.hide()` for the same reason, and leaving Edge a regular
+    // app would make the focus behaviour pass for the wrong reason.
+    expect(options.skipTaskbar).toBe(true);
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    expect(source).toContain('app.dock?.hide()');
+  });
+
+  it('starts hidden, so nothing is drawn before there is something to show', () => {
+    expect(options.show).toBe(false);
+  });
+
+  it('runs the renderer sandboxed with no Node integration', () => {
+    // The renderer displays untrusted incident content. Node integration there
+    // would make a teammate's chat message a code-execution vector.
+    expect(options.webPreferences?.nodeIntegration).toBe(false);
+    expect(options.webPreferences?.contextIsolation).toBe(true);
+    expect(options.webPreferences?.sandbox).toBe(true);
+    expect(options.webPreferences?.preload).toContain('preload');
+  });
+
+  it('pins a narrow column to the work area, which is the layout warroom-ui targets', () => {
+    expect(options.width).toBe(PANEL_WIDTH);
+    expect(options.x).toBe(WORK_AREA.x + WORK_AREA.width - PANEL_WIDTH - 16);
+    expect(options.y).toBeGreaterThanOrEqual(WORK_AREA.y);
+    expect(Number(options.height)).toBeLessThanOrEqual(WORK_AREA.height);
+  });
+
+  it('floats over full-screen apps and joins every Space', () => {
+    // T004 claim 1. Asserted on the source because both are imperative calls on
+    // the constructed window rather than constructor options.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    expect(source).toContain('setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })');
+    expect(source).toContain("setAlwaysOnTop(true, 'screen-saver')");
+  });
+
+  it('opens links externally rather than navigating the panel', () => {
+    // A panel that can be navigated is a panel a teammate's pasted URL can
+    // navigate somewhere else.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    expect(source).toContain('setWindowOpenHandler');
+    expect(source).toContain("action: 'deny'");
+  });
+
+  it('does NOT quit the app — or the daemon — when the window closes', () => {
+    // Closing the panel is a UI gesture. Capture, the mirror and any live ACP
+    // pipe must survive it, which is what T026 proves across the real boundary.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    const handler = source.slice(source.indexOf("app.on('window-all-closed'"));
+    expect(handler).not.toContain('app.quit()');
+  });
+
+  it('refuses to host the daemon in a PACKAGED build', () => {
+    // The dev convenience must never reach production: a daemon inside the
+    // panel cannot survive a panel crash, which is the whole of FR-040/SC-012.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    expect(source).toContain('app.isPackaged');
+    expect(source).toContain('must never run in a packaged build');
+  });
+});
+
+describe('the preload bridge', () => {
+  const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'preload.ts'), 'utf8');
+
+  it('exposes exactly one named object, not ipcRenderer', () => {
+    expect(source).toContain("contextBridge.exposeInMainWorld('landfallEdge'");
+    // The failure this guards: `exposeInMainWorld('ipc', ipcRenderer)`, which
+    // hands the renderer every channel in the app.
+    expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer\s*\)/);
+  });
+
+  it('checks the verb against a CLOSED list before forwarding it', () => {
+    // Defence in depth, and cheap when the list is a constant: the renderer is
+    // the layer most likely to be handed a crafted string.
+    expect(source).toContain('ALLOWED.has(verb)');
+    expect(source).toContain('unknown Landfall Edge verb');
+  });
+
+  it('reuses the daemon own verb constants rather than re-listing them', () => {
+    // Two lists of verbs is two lists to drift, and the drift would show up as
+    // a panel affordance the daemon refuses.
+    expect(source).toContain("from '../daemon/ipc/protocol'");
+    expect(source).toContain('READ_VERBS');
+    expect(source).toContain('WRITE_VERBS');
+  });
+
+  it('exposes NO verb that returns a credential, runs a command, or writes config', () => {
+    const surface = [...READ_VERBS, ...WRITE_VERBS];
+    for (const forbidden of FORBIDDEN_VERBS) {
+      expect(surface).not.toContain(forbidden);
+      // And no bridge method by that name either.
+      expect(source).not.toMatch(new RegExp(`\\b${forbidden}\\s*\\(`));
+    }
+  });
+
+  it('never exposes require, process or a module loader to the renderer', () => {
+    for (const leak of ['exposeInMainWorld(\'require\'', 'window.require', 'process.binding']) {
+      expect(source).not.toContain(leak);
+    }
+  });
+});

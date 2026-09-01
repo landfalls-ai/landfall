@@ -159,6 +159,25 @@
 #      fails though `tsc --noEmit` passed) is now caught by the deploy
 #      workflow failing, on `dev`, instead of by a PR check.
 #
+# ── LANDFALL EDGE (apps/edge, libs/warroom-ui, libs/edge-redaction) ─────────
+# Added 2026-08-31 (feature 20260831-105509-landfall-edge, T007). There is no
+# new job and no new step for them, and that is the point: `verify` runs
+# `nx affected` / `run-many -t lint typecheck test` across the whole
+# workspace, so a project joins this pipeline by DECLARING those three
+# targets in its project.json and by nothing else. A project that does not
+# declare them is silently skipped — no error, no warning, an untested
+# project inside a green run — which is why `apps/edge/test/ci-wiring.spec.ts`
+# ASSERTS the targets exist rather than trusting this comment. It checks the
+# two libs conditionally, so they cannot land unwired either.
+#
+# WHAT MUST NEVER BE ADDED HERE: signing, notarization or packaging. Every
+# `runs-on:` in this repo is `ubuntu-*`, and macOS bills 10x against a
+# hard-capped Actions budget (see the MINUTE BUDGET section above). Edge's
+# `package:mac` target is tag-triggered on a macOS runner only, in its own
+# workflow; `apps/edge/build/assert-macos-runner.mjs` makes it fail loudly if
+# it is ever run anywhere else, and the same spec asserts this file names no
+# macOS runner and no codesign/productsign/notarytool step.
+#
 # Also: lint/typecheck/test (build is item 7 above — not part of this list any
 # more) run through `nx affected` on a PR (against the PR base) and
 # `run-many` on push/`workflow_dispatch` (the full set, since there is no
@@ -249,6 +268,14 @@ jobs:
           # base, so the full history is needed rather than a shallow clone.
           # The repo is ~7 MB, so this costs seconds.
           fetch-depth: 0
+          # apps/edge's own test suite hard-requires external/landfall-cli to
+          # be initialized (assertCliSubmoduleReady(), global-setup.ts) --
+          # without this, every apps/edge test run fails in CI with
+          # CliSubmoduleNotInitializedError, regardless of what changed.
+          # landfall-cli is a public repo (feature 050), so no extra token is
+          # needed. Found by actually running this workflow end to end, not
+          # by reasoning about the checkout config in isolation.
+          submodules: true
 
       # Which downstream jobs are worth running. Computed here rather than in a
       # separate job so it costs no extra runner: `verify` has already checked
@@ -435,6 +462,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Same reason as the verify job's checkout: apps/edge's test suite
+          # hard-requires external/landfall-cli to be initialized.
+          submodules: true
 
       # NATS and OpenFGA need a command (`-js`, `run`), which the `services:`
       # block above cannot express. Started detached here instead — the images

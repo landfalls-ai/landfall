@@ -1,0 +1,134 @@
+// host.ts — THE injection seam (Landfall Edge T015b).
+//
+// `libs/warroom-ui` is the war-room React surface, extracted out of `apps/web`
+// so the Electron panel can render the SAME code instead of reimplementing a
+// Socket.IO client and its resync/dedupe protocol. plan.md's Structure Decision
+// names that reuse as one of the three concrete things keeping `apps/edge` in
+// this monorepo.
+//
+// ⚠️ T015 IS EXPLICIT THAT THIS IS "NOT A COPY AND IS NOT FREE". The files
+// inherited four things from `apps/web`'s shell that a second host does not
+// have, and this file is where each of them becomes an INPUT rather than an
+// assumption:
+//
+//   1. `API_BASE` — `apps/web` reads it from `import.meta.env.VITE_API_BASE` at
+//      BUILD time. The Edge daemon learns its control plane at SIGN-IN time,
+//      from the workspace the responder joined. A build-time constant cannot
+//      express that.
+//   2. THE ACCESS TOKEN — `apps/web` keeps it in `localStorage` under
+//      `landfall.accessToken`, with a cross-tab `navigator.locks` refresh
+//      protocol. The panel holds no token at all: the DAEMON owns the edge
+//      session, and the panel authenticates to it by filesystem permission
+//      (`contracts/panel-daemon-ipc.md` — "no verb returns a token or
+//      credential"). Two genuinely different answers, so the question has to be
+//      asked rather than answered here.
+//   3. ROUTING — `apps/web` has no client-side router: `App.tsx` re-parses
+//      `window.location` on every render and `navigate()` pushes history state
+//      (`app/navigate.ts`). A panel has no address bar and no Back button. So
+//      `href` and `handleLinkClick` are supplied, not imported.
+//   4. THE TANSTACK QUERY CLIENT — deliberately NOT in this interface. It
+//      travels through React context, so the host supplies it by wrapping the
+//      surface in its own `QueryClientProvider`; the components call
+//      `useQueryClient()` and never construct one. Naming it here would invite a
+//      second client, and two query clients in one tree is a cache that
+//      silently does not invalidate.
+//
+// FAIL LOUD, NOT SILENT. {@link warRoomHost} THROWS when unconfigured rather
+// than defaulting to `http://localhost:3001`. A default would let the panel
+// start, render, and quietly talk to nothing — the failure would look like an
+// empty war room during an incident, which is the worst possible moment to
+// discover a missing call to {@link configureWarRoomUi}.
+
+import type React from 'react';
+
+/** Everything the war-room surface needs from whatever application is hosting
+ * it. Small on purpose: every entry here is a thing the two hosts genuinely
+ * answer differently. */
+export interface WarRoomHost {
+  /** Origin of the Landfall API, e.g. `https://api.landfalls.ai`. No trailing
+   * slash; {@link orgPath} appends. */
+  apiBase: string;
+  /** The bearer token for API calls, or `null` when there is none. Called per
+   * request rather than captured, so a refresh is picked up without a
+   * reconfiguration. */
+  getAccessToken(): string | null;
+  /**
+   * Given a 401, try ONCE to obtain a fresh token; resolve `true` if the caller
+   * should retry. `apps/web` wires its feature-114 silent refresh here. A host
+   * with nothing to refresh returns `false`, which is byte-identical to the
+   * behaviour before refresh existed.
+   */
+  refreshSession?(): Promise<boolean>;
+  /**
+   * Where the Socket.IO `/realtime` namespace lives, when it is not on
+   * {@link apiBase}. `apps/web` reads this from `VITE_WS_BASE` because its
+   * deployment puts the WebSocket behind a different edge route than the REST
+   * API; the Edge daemon connects to the control plane it signed in against.
+   * Omitted means "the same origin as the API", which is the default both hosts
+   * use most of the time.
+   */
+  wsBase?: string;
+  /** A non-default Socket.IO `path`, when the deployment's reverse proxy needs
+   * one (`apps/web`'s `VITE_WS_PATH`). */
+  wsPath?: string;
+  /** In-app URL builders. See {@link WarRoomRoutes}. */
+  href: WarRoomRoutes;
+  /**
+   * Intercept an internal link click.
+   *
+   * `apps/web` passes its `handleLinkClick`, which pushes history state so a
+   * link navigates in-place instead of reloading the document — and which
+   * deliberately does NOT intercept ctrl/cmd-click, middle-click or an external
+   * URL. A host with no router omits this and every anchor behaves natively,
+   * which is the correct answer for a panel with no address bar.
+   */
+  handleLinkClick?(event: React.MouseEvent<HTMLAnchorElement>, href: string | undefined): void;
+}
+
+/**
+ * The routes the war-room surface links to — and ONLY those.
+ *
+ * Deliberately narrower than `apps/web/src/app/routes.ts`'s full `href` object:
+ * the war room links to the org dashboard and to its own four incident
+ * sub-tabs, and nothing here should be able to link to sign-in, integrations or
+ * security settings. Narrowing the port is what stops the lib growing a
+ * dependency on the web shell's whole navigation surface by accident.
+ */
+export interface WarRoomRoutes {
+  org(slug: string): string;
+  warroom(slug: string, incident: string, sub?: string | null): string;
+  postmortem(slug: string, incident: string): string;
+  comms(slug: string, incident: string): string;
+  status(slug: string, incident: string): string;
+}
+
+let host: WarRoomHost | undefined;
+
+/** Install the host. Called once, at startup, before anything renders. */
+export function configureWarRoomUi(next: WarRoomHost): void {
+  host = next;
+}
+
+/** Read the host, or throw. See the file header for why this is not a default. */
+export function warRoomHost(): WarRoomHost {
+  if (!host) {
+    throw new Error(
+      '@landfall/warroom-ui was used before configureWarRoomUi() was called. ' +
+        'The hosting application must supply apiBase, getAccessToken and href at startup — ' +
+        'there is deliberately no default, because a default would let a panel render an ' +
+        'empty war room while silently talking to nothing.',
+    );
+  }
+  return host;
+}
+
+/** Testing/teardown hook. Not exported from the package barrel: a production
+ * caller has no reason to un-configure the host mid-session. */
+export function __resetWarRoomHostForTests(): void {
+  host = undefined;
+}
+
+/** Has a host been installed? For a host that wants to check rather than catch. */
+export function isWarRoomUiConfigured(): boolean {
+  return host !== undefined;
+}

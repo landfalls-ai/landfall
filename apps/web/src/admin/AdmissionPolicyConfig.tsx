@@ -14,7 +14,7 @@
 // itself. Three layers, deliberately.
 import React, { useCallback, useEffect, useState } from 'react';
 import { getAdmissionPolicy, setAdmissionPolicy, type AdmissionPolicyView, type ClaimClass, type EngagementKind } from '../api';
-import { Toggle } from '../ds';
+import { Toggle } from '@landfall/warroom-ui';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../features/org/apiErrors';
 

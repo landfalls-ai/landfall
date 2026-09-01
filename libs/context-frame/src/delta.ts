@@ -22,9 +22,41 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   'claim.staged',
   'agent.hypothesis.raised',
   'artifact.shared',
+  // ⚠️ LANDFALL EDGE T069 — A CORRECTNESS TRAP, NOT MERELY AN ADDITION.
+  // This set and `ADDRESSED_INCIDENT_TYPES` above are HARDCODED ALLOW-LISTS and
+  // `classifyEvent` returns `routine` for anything unlisted, so EVERY new event
+  // type defaults to invisible-in-the-delta. An omission here produces no error,
+  // no warning and no visible misclassification — it produces capture entries
+  // that land on the timeline correctly, attributed correctly, and are never
+  // surfaced to a teammate. That is SC-002 failing silently while every other
+  // test passes (`contracts/control-plane.md` §9, gap 3). Any future capture
+  // event type must be added here in the change that introduces it.
+  'edge.capture.summarized',
+  // ⚠️ LANDFALL EDGE T083/T084 — THE SAME TRAP, CAUGHT ON THE WAY IN THIS TIME.
+  // The `line.*` family is what FR-023's exclusionary-first preference is MADE
+  // OF: "somebody already owns this", "this was ruled out", "that line is free
+  // again". Left off this list they classify as `routine`, and the router — which
+  // composes `classifyEvent` rather than forking it — would resolve every one of
+  // them to `available-on-read`. FR-023 would then be code that runs, passes its
+  // own unit tests, and can never prefer anything, because nothing exclusionary
+  // ever reaches a tier where a preference applies.
+  'line.claimed',
+  'line.released',
+  'line.transferred',
+  'line.ruled_out',
 ]);
 
-function isOwnEvent(e: FrameEvent, viewer: ActorRef): boolean {
+/**
+ * FR-017's author check, and it is EXPORTED rather than private because
+ * `route.ts` must apply the identical one (T084 rule 0).
+ *
+ * Two copies of "is this the viewer's own event" is how an edge agent ends up
+ * matching its owner's web session: this compares `humanActorId` AND
+ * `agentInstanceId`, so a member with no agent instance matches only an event
+ * that also carries none, and an edge agent matches only its OWN instance —
+ * never a sibling agent and never its owner's browser tab.
+ */
+export function isOwnEvent(e: FrameEvent, viewer: ActorRef): boolean {
   const p = e.payload ?? {};
   const eventHuman = typeof p['humanActorId'] === 'string' ? p['humanActorId'] : undefined;
   const eventAgent = typeof p['agentInstanceId'] === 'string' ? p['agentInstanceId'] : undefined;

@@ -30,7 +30,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { getOrgAuthMethods, type OrgAuthMethodView, type VerifyResponse } from '../../api';
-import { Button } from '../../ds';
+import { Button } from '@landfall/warroom-ui';
 import { LoginForm } from './LoginForm';
 
 interface OrgAuthGateProps {

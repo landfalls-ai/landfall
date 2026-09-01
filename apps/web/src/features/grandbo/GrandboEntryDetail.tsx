@@ -7,7 +7,7 @@
 import React from 'react';
 import { href } from '../../app/routes';
 import { handleLinkClick } from '../../app/navigate';
-import { attributionLabel } from '../../lib/attribution';
+import { attributionLabel } from '@landfall/warroom-ui';
 import { useGrandboCitations } from './useGrandbo';
 import type { GrandboEntry } from '../../api';
 

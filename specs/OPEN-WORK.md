@@ -18,6 +18,30 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 ---
 
+## Added 2026-08-31 (Landfall Edge, T077): the CLI caches a 30-day refresh token as plaintext JSON
+
+**Recorded rather than inherited.** `external/landfall-cli/internal/auth/credentials.go` writes the
+cached session — including a **refreshable 30-day refresh token** — to `credentials.json` as
+plaintext, in a `0700` directory at file mode `0600` (`:170`, `:188`, `:201`). Filesystem permissions
+are the entire protection: any process running as that user, any backup, any sync client and anything
+that reads the home directory gets a live 30-day credential to the customer's war rooms.
+
+**What Landfall Edge does about it: does not repeat it.** The Edge daemon's local key lives in the
+**macOS Keychain** (T028, `apps/edge/src/daemon/mirror/crypto.ts`), never in a config file, and the
+local mirror's payload columns are AES-256-GCM. Constitution II is the reason, and the point of
+writing this down is that "the CLI does it that way" is exactly the argument that would otherwise
+have made the plaintext file look like the house pattern for a new component to follow.
+
+**Why it is not fixed here.** `landfall-cli` is a separate public repository and FR-032 keeps it
+**unmodified** for this feature — Edge is a second, coexisting client, not a rewrite of the first.
+Fixing it is a PR in `landfalls-ai/landfall-cli` (Keychain on macOS via `security`, `libsecret` or an
+age-encrypted file elsewhere), sequenced independently. *Technical, small, not this feature's.*
+
+**Not a regression, and not new.** It is pre-existing behaviour, unchanged by Landfall Edge, and it
+is listed here so it is visible rather than because this feature made it worse.
+
+---
+
 ## Added 2026-08-11 (feature 099): identity stitching breaks the golden-path funnel
 
 The saved funnel view built for feature 099 reports **0.00% end-to-end conversion** on a
@@ -279,9 +303,36 @@ Found during implementation; each is real and none has an owner.
    removing an "unnecessary" explicit tenant filter because "RLS covers it" is a data-isolation bug,
    and reviewers should treat it as one.
 
-7. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
-   hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
-   nothing to build until that changes.
+   **The same property holds in the core-api integration harness, and it is doubled there** (added
+   2026-08-31, Landfall Edge T081): `bootstrap.ts` connects as the Testcontainers superuser AND
+   builds its schema with `prisma db push`, which runs no raw SQL — so there are no policies and no
+   `landfall_app` role to enforce, on top of the superuser exemption. A spec asserting that the
+   database refuses a cross-tenant read there fails **by construction**, and one asserting that it
+   allows an in-tenant read passes vacuously. `apps/core-api/test/integration/rls-role.ts` is how to
+   get a genuinely enforcing connection in that harness: it replays the **committed** policy/role
+   SQL (through `libs/persistence/test/apply-migrations.ts`'s own reader and splitter — never a
+   hand-written copy of a policy) and connects as `landfall_app`, with a default-deny precondition
+   so the connection is proven denied before anything is concluded from it. Use it rather than
+   weakening such an assertion to match the harness.
+
+7. **033 is blocked upstream, not by us.** ACP has no *stable* network transport — v1 is
+   stdio/subprocess, and the transports doc still marks Streamable HTTP "In discussion" and says
+   implementations "SHOULD support stdio whenever possible" — so a hosted, horizontally-scaled
+   Landfall cannot be invoked through it. Worth re-checking periodically; nothing to build until that
+   changes.
+
+   **Two corrections, 2026-08-31 (feature `20260831-105509-landfall-edge`, plan.md correction 5 /
+   T207).** *(a) The wording was too absolute.* This entry used to read "ACP is stdio/subprocess with
+   **no network transport**", which reads as a permanent architectural fact and is not one: a
+   Transports Working Group was announced 2026-04-22 with a draft WebSocket/HTTP RFD, and
+   `@agentclientprotocol/sdk` 1.4.0 ships `./experimental/http-client`, `./experimental/ws-client` and
+   `./experimental/server`, with `agent-client-protocol-http` on the Rust side. The operative
+   conclusion — nothing *stable* to build on — survives; the phrasing did not.
+   *(b) The blocker is **directional**.* It killed a **hosted Landfall invoked through ACP**. It does
+   **not** reach a design where the ACP proxy runs **locally** on the investigator's own machine and
+   the only network hop is Landfall's own outbound control-plane connection — topologically identical
+   to what `landfall serve` has shipped since feature 012. That is the Landfall Edge Full tier, and
+   this entry must not be read as blocking it.
 
 8. **035's T043 (no secret in Terraform state plaintext) fails, and always will under the current
    design.** `terraform show -json` on `envs/dev` state contains plaintext values for `aws_ssm_parameter`

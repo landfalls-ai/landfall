@@ -12,7 +12,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { setSession } from '../api';
-import { Brand } from '../ds';
+import { Brand } from '@landfall/warroom-ui';
 
 interface Props {
   token: string | null;

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Attribution } from './Attribution';
-import { looksLikeId } from '../../lib/attribution';
+import { looksLikeId } from '@landfall/warroom-ui';
 
 describe('<Attribution>', () => {
   it('renders role, name · label, tag and time', () => {

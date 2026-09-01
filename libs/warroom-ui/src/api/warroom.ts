@@ -1,0 +1,287 @@
+// War-room data plane: diagnosis runs, edge presence/activity, live widget
+// data, the approval-gated remediation executor, and the postmortem draft.
+import { apiBase, authHeaders, fetchJson, fetchVoid, incidentPath, parseError } from './client';
+// The post-incident record's shape, from the lib that PRODUCES it — see the
+// `Postmortem` declaration below for the drift class this removes (T189).
+// Type-only: erased at compile time, so no runtime module enters the bundle.
+import type { PostIncidentRecord } from '@landfall/scribe';
+
+// --- diagnosis ------------------------------------------------------------
+
+/** Kick off the server-side run of Beacon, the diagnosis agent. */
+export async function startDiagnosis(slug: string, incident: string): Promise<void> {
+  await fetchVoid(`${incidentPath(slug, incident)}/diagnose`, { method: 'POST' });
+}
+
+// --- edge presence + activity (feature 006) --------------------------------
+
+/** feature 024: a participant is shown by displayName + initials (never the raw
+ * humanActorId). `kind` distinguishes members / guests / agents for badging. */
+export type ParticipantKind = 'member' | 'guest' | 'agent';
+
+export interface Presence {
+  humanActorId: string;
+  agentInstanceId: string;
+  edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
+  status: 'present' | 'away' | 'left';
+}
+
+export interface Activity {
+  humanActorId: string;
+  edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
+  doing: string;
+}
+
+/** Live LocalStack-backed widgets the canvas polls (feature 022). */
+export interface LiveMetricsResponse {
+  widgets: Array<{
+    id: string;
+    type: 'chart' | 'stat';
+    title: string;
+    status: 'rendered' | 'no-data';
+    data: Record<string, unknown>;
+    resource: string;
+    unit?: string;
+  }>;
+  fetchedAt: string;
+}
+
+export async function getLiveMetrics(
+  slug: string,
+  incident: string,
+  profile?: string,
+): Promise<LiveMetricsResponse> {
+  const q = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+  return fetchJson(`${incidentPath(slug, incident)}/live-metrics${q}`);
+}
+
+/**
+ * The agent "magic link": a short, single-use join URL (021, shortened
+ * per operator directive 2026-08-30 — `shareUrl` is now the bare opaque
+ * `/j/<code>` link with no embedded instructions). `instructions` is a fixed
+ * bootstrap snippet kept for server-side consumers that embed it in their own
+ * text (e.g. an on-call page body) — the war-room share dialog does not use it.
+ */
+export interface AgentShareLink {
+  shareUrl: string;
+  instructions: string;
+  expiresAt: string;
+}
+
+/** Mint a fresh single-use agent share link for this incident. */
+export async function createAgentShareLink(
+  slug: string,
+  incident: string,
+): Promise<AgentShareLink> {
+  return fetchJson(`${incidentPath(slug, incident)}/edge/share-link`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+/** A human-facing incident share link (feature 037, US4): mint on demand,
+ * hand the URL to a teammate or outside responder. */
+export interface IncidentShareLink {
+  shareUrl: string;
+  expiresAt: string;
+}
+
+/** Mint a fresh single-use human share link for this incident. */
+export async function createIncidentShareLink(
+  slug: string,
+  incident: string,
+): Promise<IncidentShareLink> {
+  return fetchJson(`${incidentPath(slug, incident)}/share`, { method: 'POST', body: {} });
+}
+
+/** What redeeming a share/invite ticket yields: a session scoped either to
+ * the link minter's own account (`member`) or to a named guest (`guest`). */
+export interface RedeemedShare {
+  accessToken: string;
+  /** feature 114: present for `kind: 'member'` only — a guest credential is a
+   * different-lifecycle, different-audience token (see
+   * incident-share.service.ts's own doc comment), not a renewable web session. */
+  refreshToken?: string;
+  kind: 'member' | 'guest';
+  displayName?: string;
+  slug: string;
+  incidentId: string;
+}
+
+/** Redeem an emailed invite / pasted share link's single-use ticket
+ * (feature 037, US3/US4 — the endpoint existed all along; the web page that
+ * calls it is feature 048's). Unauthenticated: the ticket is the credential. */
+export async function redeemIncidentShare(
+  slug: string,
+  incident: string,
+  ticket: string,
+  guestDisplayName?: string,
+): Promise<RedeemedShare> {
+  return fetchJson(`${incidentPath(slug, incident)}/share/redeem`, {
+    method: 'POST',
+    body: guestDisplayName ? { ticket, guestDisplayName } : { ticket },
+  });
+}
+
+export async function getPresence(slug: string, incident: string): Promise<Presence[]> {
+  const r = await fetchJson<{ participants?: Presence[] }>(
+    `${incidentPath(slug, incident)}/edge/presence`,
+  );
+  return r.participants ?? [];
+}
+
+export async function getActivitySummary(slug: string, incident: string): Promise<Activity[]> {
+  const r = await fetchJson<{ items?: Activity[] }>(`${incidentPath(slug, incident)}/edge/summary`);
+  return r.items ?? [];
+}
+
+// --- shared artifacts (feature 025) ----------------------------------------
+
+export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'download';
+
+/** A shared artifact as returned by the list endpoint (attributed by name). */
+export interface SharedArtifact {
+  artifactId: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  safeRenderMode: SafeRenderMode;
+  sharer: { displayName: string; initials: string; kind: ParticipantKind };
+  sharedAt: string;
+  /** Server-derived open path (relative to /o/:slug/...). */
+  openUrl: string;
+}
+
+/** List shared artifacts; `humanActorId` narrows to one participant's window. */
+export async function listArtifacts(
+  slug: string,
+  incident: string,
+  humanActorId?: string,
+): Promise<SharedArtifact[]> {
+  const q = humanActorId ? `?humanActorId=${encodeURIComponent(humanActorId)}` : '';
+  const r = await fetchJson<{ artifacts?: SharedArtifact[] }>(
+    `${incidentPath(slug, incident)}/artifacts${q}`,
+  );
+  return r.artifacts ?? [];
+}
+
+/**
+ * Fetch an artifact's bytes for the sandboxed viewer. The open endpoint is
+ * behind the native session (bearer) guard, so we fetch WITH the auth header and
+ * hand the viewer a Blob — which it renders behind a locked-down sandbox. The
+ * server still serves the deny-all CSP + nosniff headers (the defense the
+ * integration test asserts); the Blob path is how the bearer-authenticated web
+ * embeds it without a cookie. `openUrl` is a server-derived path.
+ */
+export async function fetchArtifactBlob(openUrl: string): Promise<Blob> {
+  const res = await fetch(`${apiBase()}${openUrl}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.blob();
+}
+
+// --- live widget data (feature 005) ----------------------------------------
+
+export interface WidgetLiveData {
+  status?: string;
+  data?: Record<string, unknown> | null;
+  error?: { message?: string };
+}
+
+export async function getWidgetData(
+  slug: string,
+  incident: string,
+  widgetId: string,
+): Promise<WidgetLiveData> {
+  return fetchJson(`${incidentPath(slug, incident)}/widgets/${encodeURIComponent(widgetId)}/data`);
+}
+
+// --- remediation executor (feature 007) ------------------------------------
+
+/**
+ * #1034: approve and execute are two distinct backend calls/events
+ * (remediation.approved, then separately remediation.executing/.executed) —
+ * kept as two distinct client actions too, rather than a single function that
+ * fires both, so "Approve" and "Run (dry-run)" can be two real, separately
+ * clickable steps in the UI instead of one click doing both atomically.
+ */
+
+/** Approve a remediation proposal, bound to the proposal version. Does not execute it. */
+export async function approveRemediation(
+  slug: string,
+  incident: string,
+  remediationId: string,
+  version: string,
+): Promise<void> {
+  const base = `${incidentPath(slug, incident)}/remediation/proposals/${encodeURIComponent(remediationId)}`;
+  await fetchVoid(`${base}/approve`, { method: 'POST', body: { version } });
+}
+
+/** Execute an already-approved remediation proposal, at-most-once, through the
+ * gated write adapter (dry-run). */
+export async function executeRemediation(
+  slug: string,
+  incident: string,
+  remediationId: string,
+): Promise<void> {
+  const base = `${incidentPath(slug, incident)}/remediation/proposals/${encodeURIComponent(remediationId)}`;
+  await fetchVoid(`${base}/execute`, { method: 'POST' });
+}
+
+// --- the post-incident record (feature 008; Landfall Edge US7) -------------
+
+/**
+ * ⚠️ THIS USED TO BE A HAND-MAINTAINED PARTIAL MIRROR OF THE SERVER'S SHAPE,
+ * AND THE MIRROR HAD ALREADY LOST TWICE (Landfall Edge T189).
+ *
+ * It declared nine of the projection's fields and omitted `timeline`,
+ * `artifacts` (feature 113) and `onCall` (feature 028) — **two shipped sections
+ * were projected server-side and never rendered**, because widening the record
+ * and widening its copy are two edits and only one of them is enforced by a
+ * compiler. Extending the draft does NOT make the record visible, so the class
+ * of bug is structural rather than an oversight anybody could avoid by being
+ * careful.
+ *
+ * It is now the SERVER'S OWN DECLARATION, imported from the lib that produces
+ * it. A new section on `PostmortemDraft` is visible here the moment it lands,
+ * and a renderer that has not been taught about it is a missing branch rather
+ * than a silently absent one.
+ *
+ * ⚠️ `import type`, DELIBERATELY. `@landfall/scribe` is pure TypeScript, but its
+ * transitive imports are not all browser-safe (`@landfall/artifacts` reaches
+ * `node:crypto` for content addressing). A type-only import is erased at
+ * compile time and pulls no runtime module into the bundle.
+ */
+export type { PostIncidentRecord, RecordRedactionNote } from '@landfall/scribe';
+
+/** The record as this client consumes it. Kept as a NAME rather than replaced
+ * outright, because every existing `Postmortem`-typed call site in `apps/web`
+ * and in the Electron panel still resolves to exactly the same symbol. */
+export type Postmortem = PostIncidentRecord;
+
+export async function getPostmortem(slug: string, incident: string): Promise<Postmortem> {
+  return fetchJson(`${incidentPath(slug, incident)}/postmortem`);
+}
+
+/** Snapshot the current draft (appends `scribe.postmortem.drafted`). */
+export async function savePostmortem(slug: string, incident: string): Promise<void> {
+  await fetchVoid(`${incidentPath(slug, incident)}/postmortem`, { method: 'POST' });
+}
+
+/**
+ * Export the record to a file and share it into the room (Landfall Edge T190).
+ *
+ * The response is an ordinary shared-artifact result because that is what the
+ * export IS — FR-049 requires it to ride feature 025's `upload_artifact` path
+ * rather than a bespoke download, so the file lands in the room's artifact list
+ * with the platform's existing size/type/sharing rules on it.
+ */
+export async function exportPostmortem(
+  slug: string,
+  incident: string,
+): Promise<{ artifactId: string; filename: string; size: number }> {
+  return fetchJson(`${incidentPath(slug, incident)}/postmortem/export`, { method: 'POST' });
+}

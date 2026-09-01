@@ -11,3 +11,8 @@ export * from './similarity';
 export * from './page';
 // 20260824-otel-collector (US3): Alertmanager's own severity-label mapper.
 export * from './alertmanager';
+// Landfall Edge US8: Slack's INBOUND interactivity surface — signature
+// verification and payload parsing only. Nothing here opens an incident;
+// `TriggerSource` deliberately still carries no Slack (spec.md FR-056's
+// item-3 note, and `slack.ts`'s own header).
+export * from './slack';

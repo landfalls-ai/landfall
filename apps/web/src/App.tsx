@@ -26,7 +26,7 @@ import { CliAuthHandoff } from './features/auth/CliAuthHandoff';
 import { SsoCompletePage } from './pages/SsoCompletePage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 import { ConnectAssistantPage } from './pages/ConnectAssistantPage';
-import { Brand } from './ds';
+import { Brand } from '@landfall/warroom-ui';
 import './styles.css';
 
 /**

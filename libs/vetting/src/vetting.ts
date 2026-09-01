@@ -215,6 +215,13 @@ export function projectVetting(
     poster: acc.poster,
     state: acc.state,
     tally: computeTally(acc.targetSeq, acc.votes),
+    // Landfall Edge T185 (FR-050): the per-voter records were held in the
+    // accumulator and discarded HERE, which is why the wrong-context section
+    // could count votes but never name a voter. Sorted by `voterKey` — the key
+    // the map is already keyed by — so a replay compares equal (Principle IV);
+    // Map iteration is insertion-ordered and two replays insert identically, but
+    // sorting STATES the guarantee rather than depending on it.
+    votes: [...acc.votes.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v),
     flags: acc.flags,
     history: acc.history,
     ...(acc.rejectionReason ? { rejectionReason: acc.rejectionReason } : {}),

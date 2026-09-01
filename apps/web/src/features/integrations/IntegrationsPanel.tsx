@@ -10,7 +10,7 @@
 // into it rather than rendering a second copy, so an email or in-app deep
 // link that predates this change still resolves.
 import React, { useState } from 'react';
-import { StatusDot } from '../../ds';
+import { StatusDot } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
 import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';

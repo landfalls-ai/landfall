@@ -23,12 +23,33 @@ import {
   type CommsAdapter,
   type CommsEvent,
   type IncidentStateInput,
+  type OutboundAction,
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
-interface DraftBody { channel: string; body?: string; kind?: string; milestone?: string; detail?: string; nextUpdateMins?: number; impact?: string }
+interface DraftBody {
+  channel: string;
+  body?: string;
+  /**
+   * The message class. Landfall Edge US8 adds `'bridge-entry'` to the family
+   * (`status-update` | `milestone` | `page` | `channel-mirror` | `bridge-entry`)
+   * DELIBERATELY rather than opening a parallel path: a bridged entry is an
+   * outbound message to a customer workspace, so it must sit inside the SAME
+   * `comms.message.*` event family and the SAME draft → approve → send gate
+   * every other one does. A second path to a real workspace is exactly what
+   * research.md R10 rejects.
+   */
+  kind?: string;
+  milestone?: string;
+  detail?: string;
+  nextUpdateMins?: number;
+  impact?: string;
+  /** Interactive affordances (US8), provider-neutral. Part of the VERSIONED
+   * content, so an edit to them invalidates an approval given to the old ones. */
+  actions?: readonly OutboundAction[];
+}
 
 @Injectable()
 export class CommsService {
@@ -85,7 +106,7 @@ export class CommsService {
   async draft(slug: string, incidentId: string, author: string, b: DraftBody, extra?: Record<string, unknown>) {
     const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.statusUpdate(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
     const messageId = `msg-${randomUUID()}`;
-    const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString());
+    const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString(), b.actions ?? []);
     // feature 028: paging/mirror drafts carry extra payload fields (idempotencyKey,
     // responderId, dashboardUrl, onboardingSnippet, statusHash) so they stay inside
     // the SAME comms.message.* family + approval gate rather than a parallel path.
@@ -113,7 +134,11 @@ export class CommsService {
     const tenantId = await this.resolveTenantId(slug);
     const now = () => new Date().toISOString();
     try {
-      const result = await adapter!.send({ channel: m.channel, body: m.body }, { tenantId, incidentId, sentBy: sender });
+      // `m.actions` comes off the DRAFTED event, not off the caller — the send
+      // path re-derives everything from the timeline so what ships is what was
+      // approved, actions included (US8; `versionOf` binds them to the version
+      // the approval names).
+      const result = await adapter!.send({ channel: m.channel, body: m.body, ...(m.actions ? { actions: m.actions } : {}) }, { tenantId, incidentId, sentBy: sender });
       if (result.ok) {
         const ev = sentEvent(messageId, m.version, m.channel, result, sender, now());
         await this.append(slug, incidentId, ev.type, ev.payload, sender);

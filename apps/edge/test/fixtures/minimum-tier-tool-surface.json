@@ -1,0 +1,134 @@
+{
+  "$comment": [
+    "T009 — the Minimum-tier baseline as EXECUTABLE DATA, not prose.",
+    "",
+    "This is the diff target for FR-032's 'unmodified' regression check (T120).",
+    "FR-032 says the Minimum tier is satisfied by landfall-cli's existing stdio-MCP",
+    "tool server, UNMODIFIED — not a reimplementation. 'Unmodified' is only checkable",
+    "against a recorded enumeration, so here it is.",
+    "",
+    "READ FROM: external/landfall-cli/internal/tools/tools.go at pin",
+    "6d8c3ba66d5b96c0c6f0d0f0866ac94f8c9d6e8c. The submodule must be initialized for",
+    "this fixture to mean anything (T008) — against an empty directory a diff finds",
+    "no difference and passes vacuously.",
+    "",
+    "THE SURFACE IS MODE-DEPENDENT, and that is the substantive finding, not a",
+    "footnote: 'the Minimum tier's tools' is not one list. Bridge mode has NO direct",
+    "vetting verb and NO direct publish verb at all — it exposes one fire-and-forget",
+    "share verb instead — which is the Minimum tier's real capability ceiling for US4.",
+    "Any design that reasons about 'what the Minimum tier can do' must say which mode",
+    "it means."
+  ],
+  "source": {
+    "repo": "landfalls-ai/landfall-cli",
+    "path": "internal/tools/tools.go",
+    "pin": "6d8c3ba66d5b96c0c6f0d0f0866ac94f8c9d6e8c",
+    "submodulePath": "external/landfall-cli",
+    "recordedOn": "2026-08-31",
+    "recordedBy": "T009"
+  },
+  "modes": {
+    "direct": {
+      "selector": "BuildWithAccepter(sess, nil) — no background bridge",
+      "count": 15,
+      "composition": "the 14-entry base literal (tools.go:129) plus record_activity, appended ONLY in this mode (tools.go:303)",
+      "tools": [
+        "join_war_room",
+        "get_updates",
+        "get_brief",
+        "read_timeline",
+        "search_context",
+        "post_finding",
+        "note",
+        "post_widget",
+        "upload_artifact",
+        "propose_action",
+        "flag_context",
+        "corroborate_claim",
+        "contest_claim",
+        "stage_claim",
+        "record_activity"
+      ]
+    },
+    "bridge": {
+      "selector": "BuildWithAccepter(sess, acc) — acc != nil, the background bridge is present",
+      "count": 8,
+      "composition": "the 14-entry base literal MINUS the seven verbs movedToWorker (tools.go:323-326) — a background worker classifies and publishes on the responder's behalf — with record_activity never added and share_with_room appended (tools.go:338)",
+      "tools": [
+        "join_war_room",
+        "get_updates",
+        "get_brief",
+        "read_timeline",
+        "search_context",
+        "upload_artifact",
+        "propose_action",
+        "share_with_room"
+      ]
+    }
+  },
+  "baseLiteral": {
+    "declaredAt": "tools.go:129",
+    "count": 14,
+    "tools": [
+      "join_war_room",
+      "get_updates",
+      "get_brief",
+      "read_timeline",
+      "search_context",
+      "post_finding",
+      "note",
+      "post_widget",
+      "upload_artifact",
+      "propose_action",
+      "flag_context",
+      "corroborate_claim",
+      "contest_claim",
+      "stage_claim"
+    ]
+  },
+  "movedToWorker": {
+    "declaredAt": "tools.go:323-326",
+    "count": 7,
+    "tools": [
+      "post_finding",
+      "note",
+      "post_widget",
+      "stage_claim",
+      "corroborate_claim",
+      "contest_claim",
+      "flag_context"
+    ]
+  },
+  "modeOnly": {
+    "direct": ["record_activity"],
+    "bridge": ["share_with_room"]
+  },
+  "union": {
+    "count": 16,
+    "tools": [
+      "join_war_room",
+      "get_updates",
+      "get_brief",
+      "read_timeline",
+      "search_context",
+      "post_finding",
+      "note",
+      "post_widget",
+      "upload_artifact",
+      "propose_action",
+      "flag_context",
+      "corroborate_claim",
+      "contest_claim",
+      "stage_claim",
+      "record_activity",
+      "share_with_room"
+    ]
+  },
+  "capabilityCeiling": {
+    "bridgeMode": {
+      "hasDirectVettingVerb": false,
+      "hasDirectPublishVerb": false,
+      "note": "US4 (vetting/quorum) cannot be driven from a bridge-mode Minimum-tier agent at all — its stage/corroborate/contest/flag verbs are not present. This is the tier's ceiling, and it is why the Default and Full tiers exist."
+    }
+  }
+}

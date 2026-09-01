@@ -1,0 +1,165 @@
+// us5-attach-modes.spec.ts — the attach-mode picker's rules, as data
+// (Landfall Edge T130; FR-033, US5 AS3).
+//
+// The three rules, and each of them fails invisibly:
+//
+//   • FR-033 says state the tradeoffs "INCLUDING loss of the harness's native
+//     interface". That clause is in the requirement because the Full tier's
+//     cost is the one an investigator discovers AFTER agreeing, mid-incident,
+//     when their terminal is no longer where the work happens. A picker that
+//     listed three tiers by fidelity and mentioned the cost nowhere would
+//     satisfy every other reading of the requirement.
+//   • The Minimum tier's capability depends on WHICH MODE the CLI is in — 15
+//     tools in direct mode, 8 in bridge mode with no vetting or publish verb at
+//     all. "The Minimum tier can help with vetting" is true in one and false in
+//     the other, so a description that does not name the mode is wrong half the
+//     time.
+//   • An unavailable tier that is HIDDEN turns "your Codex hooks are switched
+//     off" into "Landfall does not support Codex".
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { discoverHarnesses } from '../src/daemon/harness/discover';
+import { buildAttachModeView, buildAttachModeViews, MINIMUM_TIER_SURFACE } from '../src/panel/ui/attach-modes';
+import { createUs5Sandbox, type Us5Sandbox } from './support/us5-sandbox';
+
+let sandbox: Us5Sandbox;
+beforeEach(() => {
+  sandbox = createUs5Sandbox();
+});
+afterEach(() => {
+  sandbox.cleanup();
+});
+
+const viewFor = (id: string) => buildAttachModeView(discoverHarnesses().find((h) => h.id === id)!);
+
+describe('every tier states what it costs', () => {
+  it('no option has an empty tradeoff list — not even the recommended one', () => {
+    sandbox.installBinary('claude');
+    sandbox.installBinary('landfall');
+    for (const view of buildAttachModeViews(discoverHarnesses())) {
+      for (const option of view.options) {
+        expect(option.tradeoffs.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('the Full tier names the loss of the harness\'s own interface FIRST', () => {
+    // FR-033's named clause, and first in the list because it is the cost people
+    // discover last.
+    sandbox.installBinary('claude');
+    const full = viewFor('claude-code').options.find((o) => o.tier === 'full')!;
+    expect(full.tradeoffs[0]).toMatch(/Landfall's interface, not your harness's own/);
+  });
+
+  it('the Default tier says exactly what it writes and that it is reversible', () => {
+    sandbox.installBinary('claude');
+    const def = viewFor('claude-code').options.find((o) => o.tier === 'default')!;
+    const text = def.tradeoffs.join(' ');
+    expect(text).toContain('one marked entry');
+    expect(text).toContain('removed exactly on uninstall');
+    expect(text).toContain('keep your harness');
+  });
+});
+
+describe('the Minimum tier is anchored to the CLI\'s real tool surface', () => {
+  const fixture = JSON.parse(
+    readFileSync(join(__dirname, 'fixtures', 'minimum-tier-tool-surface.json'), 'utf8'),
+  ) as {
+    modes: { direct: { count: number }; bridge: { count: number } };
+    union: { count: number };
+    capabilityCeiling: { bridgeMode: { hasDirectVettingVerb: boolean; hasDirectPublishVerb: boolean } };
+  };
+
+  it('uses T009\'s recorded counts, not a second copy of them', () => {
+    // The fixture is itself asserted (T009) to be DERIVED from tools.go rather
+    // than transcribed, so this chain ends at the CLI's own source. A change to
+    // the CLI's surface breaks a test here rather than leaving this panel
+    // quietly lying about what an investigator's agent can do.
+    expect(MINIMUM_TIER_SURFACE.directToolCount).toBe(fixture.modes.direct.count);
+    expect(MINIMUM_TIER_SURFACE.bridgeToolCount).toBe(fixture.modes.bridge.count);
+    expect(MINIMUM_TIER_SURFACE.unionToolCount).toBe(fixture.union.count);
+  });
+
+  it('says WHICH MODE it means, and says bridge mode has no vetting verb', () => {
+    sandbox.installBinary('claude');
+    sandbox.installBinary('landfall');
+    const minimum = viewFor('claude-code').options.find((o) => o.tier === 'minimum')!;
+    const text = minimum.tradeoffs.join(' ');
+
+    expect(text).toContain('Direct mode');
+    expect(text).toContain('Bridge mode');
+    expect(text).toContain(`${fixture.modes.direct.count} tools`);
+    expect(text).toContain(`${fixture.modes.bridge.count}`);
+    // The tier's real capability ceiling for US4, stated rather than left to be
+    // discovered when somebody's agent cannot take part in a decision.
+    expect(fixture.capabilityCeiling.bridgeMode.hasDirectVettingVerb).toBe(false);
+    expect(text).toContain('NO vetting or publishing verb');
+  });
+
+  it('says Landfall Edge neither installs nor removes it', () => {
+    // FR-032. It is also why the uninstaller reports a CLI-owned registration
+    // `left-in-place`, and an investigator reading this screen should know the
+    // two tools are separate before they wonder why one did not remove the
+    // other.
+    sandbox.installBinary('claude');
+    sandbox.installBinary('landfall');
+    const minimum = viewFor('claude-code').options.find((o) => o.tier === 'minimum')!;
+    expect(minimum.tradeoffs.join(' ')).toContain('neither installs nor removes');
+  });
+});
+
+describe('unavailable tiers are shown, with their reason', () => {
+  it('renders all three tiers even when only one is selectable', () => {
+    sandbox.installBinary('code');
+    sandbox.installBinary('landfall');
+    const view = viewFor('vscode');
+    expect(view.options.map((o) => o.tier)).toEqual(['full', 'default', 'minimum']);
+    expect(view.options.filter((o) => o.selectable)).toHaveLength(1);
+  });
+
+  it('every unselectable option carries a reason — never a bare disabled row', () => {
+    const view = viewFor('claude-code');
+    for (const option of view.options.filter((o) => !o.selectable)) {
+      expect(option.unavailableReason).toBeTruthy();
+    }
+  });
+
+  it('a harness with nothing available gets ONE honest sentence, not three dead rows', () => {
+    const view = viewFor('windsurf');
+    expect(view.noOptionsReason).toContain('was not found on this machine');
+  });
+
+  it('distinguishes "installed but not instrumentable" from "not found"', () => {
+    sandbox.installApp('Windsurf');
+    const view = viewFor('windsurf');
+    expect(view.installed).toBe(true);
+    expect(view.noOptionsReason).toContain('is installed, but Landfall cannot instrument it');
+  });
+});
+
+describe('availability comes from discovery, never from the copy', () => {
+  it('marks the recommended tier as the one discovery reports as best', () => {
+    sandbox.installBinary('claude');
+    sandbox.installBinary('landfall');
+    const view = viewFor('claude-code');
+    const recommended = view.options.filter((o) => o.recommended);
+    expect(recommended).toHaveLength(1);
+    expect(recommended[0]!.tier).toBe('full');
+  });
+
+  it('carries discovery\'s MEASURED caveats through to the option', () => {
+    // Two answers to "can this machine do Full?" is one too many, and the one
+    // that would drift is the one written next to the copy.
+    sandbox.installApp('Cursor');
+    const full = viewFor('cursor').options.find((o) => o.tier === 'full')!;
+    expect(full.measuredCaveats.join(' ')).toContain('does not accept embedded context');
+  });
+
+  it('the config path is shown for every harness, before anything is written', () => {
+    // An investigator deciding whether to let Landfall write anything should be
+    // able to see WHERE before they agree, not after.
+    sandbox.installBinary('claude');
+    expect(viewFor('claude-code').configPath).toContain('.claude/settings.json');
+  });
+});

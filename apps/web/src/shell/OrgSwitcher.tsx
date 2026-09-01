@@ -21,7 +21,7 @@ import {
   setSession,
   switchOrganization,
 } from '../api';
-import { Button, Modal } from '../ds';
+import { Button, Modal } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 
 interface OrgSwitcherProps {

@@ -1,18 +1,136 @@
 // scribe.service.ts — the postmortem scribe (feature 008). READS the incident
 // timeline and projects a draft via @landfall/scribe; a human can save a draft
 // snapshot (an appended event). Read-only — no external publish (that is 009).
-import { ConflictException, Injectable } from '@nestjs/common';
-import { buildPostmortem, draftedEvent, type ScribeEvent } from '@landfall/scribe';
+//
+// ── FR-051's REDACTION BOUNDARY LIVES HERE (Landfall Edge T187/T188) ────────
+//
+// ⚠️ BEFORE THIS, THERE WAS NO COVERAGE ANYWHERE. `buildPostmortem` copies
+// payload text VERBATIM (`s(p.text)` at `postmortem.ts:76`), this service
+// returned the draft unfiltered, and the store itself is unredacted
+// (`incidents.service.ts:263-289` persists payloads as-is with no secret
+// filter). A credential pasted into a chat message during an incident reached
+// the post-incident record intact, and nothing in the repo would have noticed.
+//
+// ⚠️ THE BOUNDARY IS IN THE SERVICE, NOT IN THE PROJECTION, AND THAT IS
+// STRUCTURAL. `buildPostmortem` must stay a PURE, replayable fold (Principle IV;
+// its own whole-object determinism test in `libs/scribe/test/postmortem.spec.ts`
+// is the guard). A redactor inside it would make the projection's output depend
+// on a mutable detector list. This mirrors how `libs/mcp-gateway/src/mapping.ts`
+// owns `serializeToolResult` rather than pushing it into each tool.
+//
+// ⚠️ ONE RULESET, TWO ENFORCEMENT POINTS — NOT TWO DETECTOR LISTS (T188;
+// `spec.md` FR-009/FR-051, settled in Clarifications 2026-08-31 follow-up). This
+// calls `@landfall/edge-redaction`'s `serializeCapture` — THE module the Edge
+// daemon runs at capture time on a responder's laptop, and the one T074 already
+// runs server-side. Adding a detector to `libs/edge-redaction` changes this
+// record's output with NO second edit anywhere, and
+// `postmortem-redaction.integration-spec.ts` asserts exactly that rather than
+// trusting the convention. What is deliberately NOT reused, and why, is written
+// down in `libs/edge-redaction/src/serialize.ts`'s header: `mcp-gateway`'s
+// `RAW_ID_KEYS` drops `humanactorid`/`remediationid`/`incidentid` — keys this
+// draft legitimately carries — and `assertNoRawIdentifiers` would throw on
+// `PostmortemDraft.incidentId` today.
+//
+// ⚠️ THE VOICE DIGEST STILL PASSES THROUGH, AND 020d's INVARIANT STILL HOLDS
+// (T188(a)). `postmortem.ts:364-389` says the digest is copied verbatim and
+// *"never interpreted (constitution V)"*. The shared ruleset only REMOVES
+// matched values; it never rewrites, summarizes or reinterprets conversation
+// text. So the digest passes the same chokepoint as everything else and the
+// invariant is intact. An exempt path would be a hole in a guarantee stated as
+// absolute, which is worse than the tension it would have resolved.
+//
+// ⚠️ FAIL CLOSED. `serializeCapture` THROWS when credential material survives
+// the pass. The record then does not render, and that is the correct trade: a
+// record that is visibly unavailable is a problem somebody fixes, and a record
+// that quietly carries a live credential is not. The error names the CLASS only
+// — never the value and never an offset, since an offset plus a length is most
+// of a secret.
+import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
+import {
+  buildPostmortem,
+  draftedEvent,
+  renderPostmortemMarkdown,
+  type PostIncidentRecord,
+  type PostmortemDraft,
+  type RenderedRecord,
+  type ScribeEvent,
+} from '@landfall/scribe';
+import { EdgeRedactionViolation, serializeCapture } from '@landfall/edge-redaction';
 import { IncidentsService } from '../incidents/incidents.service';
+import { ArtifactsService } from '../artifacts/artifacts.service';
+
+// `PostIncidentRecord` / `RecordRedactionNote` are declared in `@landfall/scribe`
+// beside the projection they wrap, NOT here — T189's drift fix. The web client
+// consumes the same declaration this service produces, so a new section can
+// never again be projected server-side and silently never rendered.
+export type { PostIncidentRecord, RecordRedactionNote } from '@landfall/scribe';
 
 @Injectable()
 export class ScribeService {
-  constructor(private readonly incidents: IncidentsService) {}
+  private readonly logger = new Logger(ScribeService.name);
 
-  /** The current postmortem draft, projected fresh from the timeline. */
-  async getDraft(slug: string, incidentId: string) {
-    const events = await this.events(slug, incidentId);
-    return buildPostmortem(incidentId, events);
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly artifacts: ArtifactsService,
+  ) {}
+
+  /**
+   * THE RECORD OF REFERENCE (FR-049, US7 AS4): the live view, projected fresh
+   * from the timeline and passed through FR-051's boundary.
+   *
+   * SC-013's 2-minute bound is measured against THIS being queryable and
+   * complete — it is a pure fold over events that already exist at closure, so
+   * there is no generation step to wait for.
+   *
+   * ⚠️ IT RESOLVES THE INCIDENT'S DISPLAY ID AND HANDS IT TO THE FOLD. Feature
+   * 031's `"{organization} {number}"` is the only id a reader may see, and it is
+   * NOT derivable from the timeline (the org name is current tenant state, and a
+   * rename must move the label), so the lookup belongs on this side of the
+   * boundary — the same reason redaction does. `buildPostmortem` stays pure.
+   * Before this, the exported record's title and filename were the raw uuid.
+   */
+  async getDraft(slug: string, incidentId: string): Promise<PostIncidentRecord> {
+    const label = await this.incidents.getDisplayId(slug, incidentId);
+    return this.redactRecord(buildPostmortem(incidentId, await this.events(slug, incidentId), label), incidentId);
+  }
+
+  /**
+   * The record rendered to a file, WITHOUT sharing it.
+   *
+   * Its own step so the exported bytes and the live view can be asserted against
+   * the SAME corpus in one test: "one projection, one redaction, two
+   * presentations" (T190(2)) is only a property if both presentations are
+   * reachable from the same seam.
+   */
+  async renderRecord(slug: string, incidentId: string): Promise<RenderedRecord> {
+    return renderPostmortemMarkdown(await this.getDraft(slug, incidentId));
+  }
+
+  /**
+   * Export the record to a file and share it into the room (T190(2)).
+   *
+   * ⚠️ IT RIDES `upload_artifact`, NOT A NEW PIPELINE (FR-049). The exported
+   * file becomes an ORDINARY war-room artifact: the platform's size/type policy,
+   * an `artifact.shared` timeline event, object-store storage, the sandboxed
+   * render path, and the existing cross-incident/cross-tenant scoping — none of
+   * which a bespoke download route would have inherited.
+   *
+   * ⚠️ IT RENDERS FROM THE SAME REDACTED DRAFT THE LIVE VIEW SERVES, so an
+   * export can never be less redacted than the page it came from. `getDraft` is
+   * the only way in, and `renderPostmortemMarkdown` holds no redactor of its own.
+   */
+  async exportRecord(slug: string, incidentId: string, actorId: string) {
+    const rendered = await this.renderRecord(slug, incidentId);
+    return this.artifacts.share(slug, incidentId, actorId, {
+      filename: rendered.filename,
+      contentType: rendered.contentType,
+      dataBase64: Buffer.from(rendered.content, 'utf8').toString('base64'),
+    });
   }
 
   /** Save a draft snapshot (event-sourced, auditable). Returns the saved summary. */
@@ -21,6 +139,41 @@ export class ScribeService {
     const ev = draftedEvent(author, new Date().toISOString(), draft.summary);
     await this.append(slug, incidentId, ev.type, ev.payload, author);
     return { saved: true, summary: draft.summary };
+  }
+
+  /**
+   * FR-051's boundary, in one place, on the way out.
+   *
+   * `serializeCapture` redacts the whole structure (values AND keys, at any
+   * depth), serializes, and ASSERTS that no credential material survived —
+   * throwing if any did. The redacted VALUE is what we return, because the
+   * caller wants an object; the serialization is what the assertion runs over.
+   * Both come from ONE call, so they cannot diverge.
+   */
+  private redactRecord(draft: PostmortemDraft, incidentId: string): PostIncidentRecord {
+    try {
+      const { redaction } = serializeCapture(draft);
+      return {
+        ...redaction.value,
+        redaction: {
+          redacted: redaction.redacted,
+          redactionCount: redaction.redactionCount,
+          firedRuleIds: [...redaction.firedRuleIds],
+        },
+      };
+    } catch (e) {
+      if (e instanceof EdgeRedactionViolation) {
+        // The message names a CLASS ("a JWT-shaped string"), never a value —
+        // `EdgeRedactionViolation` is built that way on purpose, because an
+        // error message is a log line.
+        this.logger.error(`postmortem record refused for incident ${incidentId}: ${e.message}`);
+        throw new InternalServerErrorException({
+          reason: 'the post-incident record could not be served: credential material survived redaction',
+          kind: e.kind,
+        });
+      }
+      throw e;
+    }
   }
 
   private async events(slug: string, incidentId: string): Promise<ScribeEvent[]> {

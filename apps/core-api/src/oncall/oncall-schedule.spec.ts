@@ -62,6 +62,9 @@ function makeService(
     undefined as unknown as EdgeShareService,
     undefined as unknown as AckTicketService,
     {} as never,
+    // Landfall Edge US8: the chat-bridge index. The schedule path never reaches
+    // it, so an undefined here is honest — a stub would suggest otherwise.
+    undefined as never,
   );
 }
 

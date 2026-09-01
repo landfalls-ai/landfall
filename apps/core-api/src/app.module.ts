@@ -20,6 +20,7 @@ import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { IncidentShareModule } from './incidents/incident-share.module';
 import { TriggersModule } from './triggers/triggers.module';
+import { SlackBridgeModule } from './triggers/slack-bridge.module';
 import { SignalsModule } from './signals/signals.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
 import { WidgetDataModule } from './widget-data/widget-data.module';
@@ -138,6 +139,13 @@ import { WorkflowsModule } from './workflows/workflows.module';
     IncidentShareModule,
     // Feature 002 US1 — trigger gateway (automated + manual → incident).
     TriggersModule,
+    // Landfall Edge US8 — the INBOUND chat bridge (`POST /triggers/slack/:slug`).
+    // A SIBLING of TriggersModule rather than part of it: this route casts a
+    // VOTE rather than opening an incident, so it needs EdgeModule — and
+    // TriggersModule is also the whole public surface of the `trigger-ingest`
+    // service, which must not gain EdgeModule's Redis client and timers as a
+    // side effect of a route added here. See slack-bridge.module.ts's header.
+    SlackBridgeModule,
     // Feature 002 US2 — read-only, credential-proxied telemetry (signals).
     SignalsModule,
     // Feature 002 US5 — read-only timeline watcher (threshold/change enrichment).

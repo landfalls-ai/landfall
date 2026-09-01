@@ -21,4 +21,19 @@ export class ScribeController {
   save(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
     return this.scribe.saveDraft(slug, incidentId, req.user!.sub);
   }
+
+  /**
+   * Export the record to a file and share it into the room (Landfall Edge T190;
+   * FR-049). 201, matching `ArtifactsController.share` — because that is what
+   * this IS: the response is an ordinary shared-artifact result, and the file
+   * appears in the room's artifact list like any other.
+   *
+   * The sharer is ALWAYS the verified session subject, never the body — the same
+   * rule every write route in this app follows.
+   */
+  @Post('export')
+  @HttpCode(201)
+  export(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.scribe.exportRecord(slug, incidentId, req.user!.sub);
+  }
 }

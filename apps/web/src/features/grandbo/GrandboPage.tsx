@@ -17,7 +17,7 @@
 // already passed review there: Grandbo as the personification of institutional
 // memory (figures-catalogue/README.md:18-20, App.tsx:462-489).
 import React, { useMemo, useState } from 'react';
-import { Badge, Button, SectionLabel } from '../../ds';
+import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
 import grandboFigure from '../../assets/figures-catalogue/grandbo.svg';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useGrandbo } from './useGrandbo';

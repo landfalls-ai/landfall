@@ -3,7 +3,7 @@
 // reload into a clean URL lands the user straight into the onboarding flow's
 // 'create-org'/'workspace' step, same as a fresh sign-in would.
 import React from 'react';
-import { Brand } from '../ds';
+import { Brand } from '@landfall/warroom-ui';
 import { ResetPasswordConfirmForm } from '../features/auth/ResetPasswordConfirmForm';
 
 export function ResetPasswordPage({ token }: { token: string | null }): React.ReactElement {

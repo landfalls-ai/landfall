@@ -8,7 +8,7 @@
 // (apps/web/src/widgets/WidgetCard.tsx: `stale ? 'stale · last good' : …`).
 import React, { useRef } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Badge } from '../../ds';
+import { Badge } from '@landfall/warroom-ui';
 import { getBurnRate, listSloDefinitions, type BurnRateResult, type SloDefinition } from '../../api';
 
 const HOUR_MS = 60 * 60 * 1000;

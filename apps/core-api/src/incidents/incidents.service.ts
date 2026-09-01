@@ -547,13 +547,39 @@ export class IncidentsService {
     incidentId: string,
     throughSeq?: number,
     types?: readonly string[],
+    sinceSeq?: number,
   ): Promise<TimelineEventDto[]> {
     const rows = await withTenant(this.prisma, tenantId, async (tx) => {
       await this.assertIncidentExists(tx, incidentId);
-      return this.loadTimeline(tx, incidentId, throughSeq, types);
+      return this.loadTimeline(tx, incidentId, throughSeq, types, sinceSeq);
     });
 
     return rows.map((row) => this.toTimelineDto(row));
+  }
+
+  /**
+   * The timeline SINCE a cursor — `seq > sinceSeq`, in order (Landfall Edge
+   * T037; `contracts/control-plane.md` §4.3).
+   *
+   * ⚠️ THIS IS A PERFORMANCE FIX WITH A REAL NUMBER BEHIND IT.
+   * `realtime.gateway.ts`'s `onResync` used to load the WHOLE timeline and
+   * filter it in JavaScript, one `client.emit` per event. One real incident in
+   * this repository produced **2,034 timeline events with 3 agents**, and
+   * FR-008's automatic capture only increases that — so a responder whose VPN
+   * blinked was costing a full-table read and two thousand round trips through
+   * the event loop to recover the four events they had missed.
+   *
+   * The `types` predicate added for `EdgeService.grant()`'s join-grant check is
+   * both the precedent and the shape; this is the same push-down for the other
+   * axis.
+   */
+  async getTimelineSince(
+    slug: string,
+    incidentId: string,
+    sinceSeq: number,
+  ): Promise<TimelineEventDto[]> {
+    const tenantId = await this.resolveTenantId(slug);
+    return this.getTimelineByTenant(tenantId, incidentId, undefined, undefined, sinceSeq);
   }
 
   /**
@@ -841,19 +867,32 @@ export class IncidentsService {
     });
   }
 
-  /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
+  /**
+   * Loads timeline rows ordered by seq, optionally truncated at `throughSeq`,
+   * filtered to `types`, and/or opened at `sinceSeq` (exclusive).
+   *
+   * `sinceSeq` and `throughSeq` compose into ONE `seq` predicate rather than
+   * two spread objects: two `seq` keys in the same Prisma `where` would silently
+   * overwrite each other, so `{ seq: { gt } }` spread after `{ seq: { lte } }`
+   * would drop the truncation and replay past the point a caller asked to stop
+   * at. Building the range in one object makes that impossible instead of
+   * merely unlikely (Landfall Edge T037).
+   */
   private loadTimeline(
     tx: DbClient,
     incidentId: string,
     throughSeq?: number,
     types?: readonly string[],
+    sinceSeq?: number,
   ): Promise<TimelineRow[]> {
+    const seqRange = {
+      ...(sinceSeq !== undefined ? { gt: BigInt(sinceSeq) } : {}),
+      ...(throughSeq !== undefined ? { lte: BigInt(throughSeq) } : {}),
+    };
     return tx.timelineEvent.findMany({
       where: {
         incidentId,
-        ...(throughSeq !== undefined
-          ? { seq: { lte: BigInt(throughSeq) } }
-          : {}),
+        ...(Object.keys(seqRange).length ? { seq: seqRange } : {}),
         ...(types && types.length ? { type: { in: types as string[] } } : {}),
       },
       orderBy: { seq: 'asc' },
@@ -933,9 +972,61 @@ export class IncidentsService {
     }
   }
 
+  /**
+   * The incident's human-readable id — `"{organization} {number}"` (feature
+   * 031) — for a surface that needs to NAME an incident without projecting it.
+   *
+   * `getState` already returns this, but it folds the entire timeline to do so.
+   * Callers that only need the name (the post-incident record's title and
+   * exported filename) would be paying a full replay for one string, and the
+   * postmortem path in particular has already read the timeline itself. Two
+   * columns is what the answer actually costs.
+   *
+   * 404s on an unknown incident rather than inventing a label, matching
+   * `getState`: a record titled for an incident that does not exist would be a
+   * worse outcome than an error.
+   */
+  async getDisplayId(slug: string, incidentId: string): Promise<string> {
+    const org = await this.resolveOrg(slug);
+    const incident = await withTenant(this.prisma, org.id, (tx) =>
+      tx.incident.findUnique({ where: { id: incidentId }, select: { number: true } }),
+    );
+    if (!incident) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
+    return formatIncidentDisplayId(org.name, incident.number);
+  }
+
   /** Resolves the tenant id for a workspace slug (404 if unknown). */
   async resolveTenantId(slug: string): Promise<string> {
     return (await this.resolveOrg(slug)).id;
+  }
+
+  /**
+   * The reverse hop: tenant id -> workspace slug (Landfall Edge T033).
+   *
+   * Needed because the realtime PUBLISH path only ever has a resolved
+   * `tenantId` — it runs after a committed append, from
+   * `PostgresContextDriver` and from this service, neither of which is holding
+   * a slug — while `AdmissionGateService.effectiveGate()` is keyed on the slug.
+   * Resolving here rather than adding a second `effectiveGate` overload keeps
+   * the gate computed in exactly one place, which is the reason
+   * `admission-gate.service.ts` was split out to begin with.
+   *
+   * Read INSIDE `withTenant`: the tenant is already known, so this is ordinary
+   * tenant row data and needs no `SECURITY DEFINER` hop. A bare
+   * `organization.findUnique({ where: { slug } })` under the FORCE-RLS
+   * `landfall_app` role matches zero rows — the same trap `resolveOrg` below
+   * documents in the other direction.
+   */
+  async resolveSlugByTenantId(tenantId: string): Promise<string> {
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }),
+    );
+    if (!org?.slug) {
+      throw new NotFoundException(`Organization not found: ${tenantId}`);
+    }
+    return org.slug;
   }
 
   /**

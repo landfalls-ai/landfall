@@ -9,7 +9,7 @@
 // own config: the service→repo mapping and the incident-trigger rule (T034).
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '../../ds';
+import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
 import { DOCS_BASE, getGithubInstallUrl, listAudit, patchConnectionConfig, removeConnection } from '../../api';
 import { filterGithubAuditEntries } from './githubAuditFilter';

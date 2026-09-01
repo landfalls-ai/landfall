@@ -1,0 +1,194 @@
+# Release: Landfall Edge macOS package (T137, feature 20260831-landfall-edge).
+#
+# ⚠️ TAG-TRIGGERED ONLY, AND IT MUST STAY THAT WAY. Every other `runs-on:` in
+# this repository is `ubuntu-*`. macOS runners bill **10x** against GitHub's
+# minute budget, and this is a private repo that has hit its cap three times and
+# now runs under a $10/month hard limit (CLAUDE.md's CI-minutes note). A macOS
+# job on the per-PR verify path would consume the whole budget in days.
+#
+# `apps/edge/test/ci-wiring.spec.ts` enforces this from both directions: it
+# asserts that ci.yml and verify-feature.yml name no macOS runner and no
+# signing step, and that NO workflow other than this one uses a macOS runner at
+# all. Adding `pull_request:` or `push: branches:` below breaks that test.
+#
+# ⚠️ WHAT THIS JOB CAN AND CANNOT DO TODAY (T001). No Apple Developer Program
+# membership, Team ID or signing identity exists for this organization yet —
+# organization enrollment needs D-U-N-S verification and has multi-week lead
+# time. So the credential-dependent steps are GATED on secrets rather than
+# assumed, exactly the way release.yml gates its registry push: the build always
+# runs, and signing/notarization run only when a human has configured the
+# secrets. A run without them produces an UNSIGNED package and SAYS SO in the
+# job summary rather than uploading something that looks shippable.
+#
+# ⚠️ DEFERRED, NOT REJECTED (research.md R9): signing and notarizing from Linux
+# with `rcodesign` would avoid the 10x billing entirely, but its flat-package
+# signing and full notarize+staple support must be confirmed first. Releases are
+# rare, so the macOS runner is the safe default until that check is done.
+name: Release Landfall Edge
+
+on:
+  push:
+    tags:
+      - 'edge-v*'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The CLI submodule is a hard precondition for apps/edge's test suite
+          # (T008): in a fresh checkout it is an EMPTY directory, and a
+          # coexistence test against an empty directory passes vacuously.
+          submodules: recursive
+
+      # Corepack + `node-version: 22` + `cache: pnpm`, mirroring ci.yml's verify
+      # job exactly. Deliberately the same shape rather than a better one: two
+      # different toolchain setups in one repo is two things to keep working.
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Electron's own binary postinstall is in this repo's
+      # pnpm.onlyBuiltDependencies deny path so that a ~200 MB per-arch download
+      # stays off every CI install (apps/edge/package.json's note). The packaging
+      # job is the one place it IS needed.
+      - name: Fetch the Electron binary
+        run: pnpm --filter edge exec node node_modules/electron/install.js
+
+      - name: Build
+        run: pnpm nx run edge:build
+
+      # Which certificate is present decides what this run produces. The
+      # `secrets` context is NOT available in a step-level `if:`, so it is read
+      # into an output here and every later step branches on THAT — referencing
+      # `secrets` directly in `if:` is an invalid expression that fails the whole
+      # workflow at startup, with zero jobs and no logs (release.yml carries the
+      # same note for the same reason).
+      - name: Determine signing availability
+        id: signing
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+        run: |
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_CERT_P12" ]; then
+            echo "can_sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_sign=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No Apple signing credentials configured (T001). Producing an UNSIGNED package."
+          fi
+          if [ -n "$APPLE_NOTARY_KEY" ]; then
+            echo "can_notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_notarize=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import signing certificates
+        if: steps.signing.outputs.can_sign == 'true'
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          # A dedicated, ephemeral keychain. The runner's login keychain is
+          # shared with whatever else the job does, and a certificate left in it
+          # outlives the step that needed it.
+          KEYCHAIN="$RUNNER_TEMP/landfall-edge.keychain-db"
+          PASSPHRASE="$(uuidgen)"
+          security create-keychain -p "$PASSPHRASE" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSPHRASE" "$KEYCHAIN"
+          echo "$APPLE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security import "$RUNNER_TEMP/certs.p12" -k "$KEYCHAIN" -P "$APPLE_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple: -k "$PASSPHRASE" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certs.p12"
+
+      - name: Store the notarization credential
+        if: steps.signing.outputs.can_notarize == 'true'
+        env:
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          echo "$APPLE_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool store-credentials landfall-notary \
+            --key "$RUNNER_TEMP/notary.p8" \
+            --key-id "$APPLE_NOTARY_KEY_ID" \
+            --issuer "$APPLE_NOTARY_ISSUER_ID"
+          rm -f "$RUNNER_TEMP/notary.p8"
+
+      - name: Build the app bundle
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: pnpm nx run edge:package:mac
+
+      # The MDM installer, rolled by hand. `pkgbuild --component-plist` (with
+      # BundleIsRelocatable=false) is why this is not electron-builder's `pkg`
+      # target — see apps/edge/build/component.plist.
+      - name: Build the MDM package
+        env:
+          APPLE_INSTALLER_IDENTITY: ${{ secrets.APPLE_INSTALLER_IDENTITY }}
+          APPLE_NOTARY_PROFILE: ${{ steps.signing.outputs.can_notarize == 'true' && 'landfall-notary' || '' }}
+        run: apps/edge/build/make-pkg.sh
+
+      # Render the two MDM profiles from their committed templates. It needs a
+      # SIGNED bundle: PPPC's CodeRequirement comes from `codesign -dr -`, which
+      # an unsigned bundle does not have.
+      - name: Render the MDM configuration profiles
+        if: steps.signing.outputs.can_sign == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PATH: apps/edge/dist/package/mac/Landfall Edge.app
+        run: apps/edge/build/profiles/render.sh apps/edge/dist/pkg/profiles
+
+      # ⚠️ ASSERTED, NOT ASSUMED. A notarization that silently did not happen
+      # produces a package that installs on the machine that built it and is
+      # refused on every customer's. `stapler validate` is the check that a
+      # ticket is actually attached to these bytes.
+      - name: Verify the package really is signed, notarized and stapled
+        if: steps.signing.outputs.can_sign == 'true' && steps.signing.outputs.can_notarize == 'true'
+        run: |
+          pkgutil --check-signature apps/edge/dist/pkg/LandfallEdge.pkg
+          xcrun stapler validate apps/edge/dist/pkg/LandfallEdge.pkg
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: landfall-edge-macos
+          if-no-files-found: error
+          path: |
+            apps/edge/dist/pkg/LandfallEdge.pkg
+            apps/edge/dist/pkg/profiles/*.mobileconfig
+            apps/edge/build/version-manifest.json
+
+      - name: Summarize
+        run: |
+          {
+            echo "### Landfall Edge package"
+            echo ""
+            echo "- signed: ${{ steps.signing.outputs.can_sign }}"
+            echo "- notarized: ${{ steps.signing.outputs.can_notarize }}"
+            if [ "${{ steps.signing.outputs.can_sign }}" != "true" ]; then
+              echo ""
+              echo "**This artifact is NOT deployable.** An MDM's"
+              echo "\`InstallEnterpriseApplication\` requires a Developer-ID-Installer"
+              echo "signature and there is no quarantine workaround for an MDM push."
+              echo "Blocked on T001 (Apple Developer Program organization enrollment)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

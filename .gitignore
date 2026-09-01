@@ -59,3 +59,15 @@ apps/web/test/e2e/__screenshots__/
 # Local investigation harness (feature 119) — cached session credential +
 # per-run reports; a Bearer JWT must never be git-tracked (research.md R7)
 libs/diagnosis-agent/local-harness/.runs/
+
+# apps/edge/build/ is SOURCE, not build output (feature 20260831-105509-landfall-edge).
+# The `build/` rule near the top of this file means "compiler output" everywhere else in
+# the repo, and it silently swallowed this directory: plan.md's Project Structure puts the
+# macOS packaging *inputs* there — make-pkg.sh, component.plist, distribution.xml, the
+# postinstall script, ai.landfalls.edge.plist, and both .mobileconfig profiles. Every one
+# of those is hand-written and must be reviewable in a diff; a signing/MDM asset that never
+# reaches the repo is the kind of thing nobody notices until a release fails.
+# Re-included by name so the general rule keeps working everywhere else.
+!apps/edge/build/
+# Electron's own output inside that directory stays ignored.
+apps/edge/build/dist/

@@ -11,7 +11,7 @@
 // ternary chain kept compiling while silently reporting an acknowledged
 // responder as "not joined" — the opposite of what the room knows.
 import type { JoinStatus } from '../api';
-import type { Tone } from '../ds/Chip';
+import type { Tone } from '@landfall/warroom-ui';
 
 /** The tone + human label for one responder's join state. */
 export interface JoinDisplay {

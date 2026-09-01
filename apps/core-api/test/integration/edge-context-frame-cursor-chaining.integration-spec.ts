@@ -42,8 +42,21 @@ describe('context/frame → context/delta cursor chaining (Fable review finding 
 
     async function joinAgent(label: string): Promise<{ edgeToken: string; agentInstanceId: string }> {
       const link = await request(server).post(`${base}/share-link`).set(auth()).send({}).expect(201);
-      const ticket = new URL(link.body.shareUrl as string).searchParams.get('ticket');
-      const redeemed = await request(server).post(`${base}/redeem`).send({ ticket }).expect(201);
+      // ⚠️ THE CODE, NOT A `?ticket=` QUERY PARAM (repaired 2026-09-01, T216).
+      // `893d76c9` (on `dev`) moved `shareUrl` from
+      // `.../agent?ticket=<jwt>` to a short opaque `<base>/j/<code>`, and
+      // redemption moved with it to `POST /j/<code>/redeem`. This helper kept
+      // parsing `?ticket=`, got `null`, and every case in this file died on
+      // `400 ticket required` at the FIRST line of setup — nothing here was
+      // ever reached. It went unnoticed because integration is
+      // workflow_dispatch-only and never on the PR gate.
+      //
+      // Read through the SHIPPED short-link route rather than reaching into
+      // `EdgeShortLinkStore`: the code→ticket hop is part of what an edge
+      // client actually does, and a test that synthesized a ticket would stop
+      // covering it.
+      const code = (link.body.shareUrl as string).split('/j/')[1];
+      const redeemed = await request(server).post(`/j/${code}/redeem`).send({}).expect(201);
       const edgeToken = redeemed.body.token as string;
       const joined = await request(server).post(`${base}/join`).set(bearer(edgeToken)).send({ edgeAgentLabel: label }).expect(201);
       return { edgeToken, agentInstanceId: joined.body.agentInstanceId as string };

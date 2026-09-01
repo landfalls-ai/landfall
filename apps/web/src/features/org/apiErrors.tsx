@@ -13,7 +13,7 @@
 // human sentence while logging the real code to the console — never printing
 // it — so a new backend error code fails safe instead of leaking through.
 import React from 'react';
-import { Button } from '../../ds';
+import { Button } from '@landfall/warroom-ui';
 import { href } from '../../app/routes';
 
 /** Raw wire codes this surface knows how to translate. */

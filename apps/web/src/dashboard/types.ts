@@ -8,4 +8,4 @@ export type {
   TableData,
   TimelineData,
   WidgetType,
-} from '../widgets/types';
+} from '@landfall/warroom-ui';

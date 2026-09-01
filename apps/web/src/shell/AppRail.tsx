@@ -34,7 +34,7 @@
 // always expanded — a chrome element that can be hidden is fine; one that can
 // default to hidden is the regression feature 048 fixed.
 import React from 'react';
-import { UserIcon } from '../ds';
+import { UserIcon } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { handleLinkClick } from '../app/navigate';
 import { useCurrentUser } from '../app/useCurrentUser';

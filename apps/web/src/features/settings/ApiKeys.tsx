@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../../api/apiKeys';
 import { humanizeApiError } from '../org/apiErrors';
-import { Button, Modal } from '../../ds';
+import { Button, Modal } from '@landfall/warroom-ui';
 
 interface Props {
   slug: string;

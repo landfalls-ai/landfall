@@ -46,7 +46,7 @@ import { getAccessToken } from '../api';
 import { postConsentDecision } from '../api/assistants';
 import { getMe, getMyOrganizations } from '../api/me';
 import { resolveOrgChoice, type OrgResolution as ResolvedOrgChoice } from './connect-assistant-resolution';
-import { Brand, Button } from '../ds';
+import { Brand, Button } from '@landfall/warroom-ui';
 
 interface Props {
   /** The signed envelope from `GET /mcp/authorize`. Opaque to this page. */

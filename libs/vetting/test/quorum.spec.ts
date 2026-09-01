@@ -60,6 +60,35 @@ describe('quorum.tallyPositions', () => {
     expect(t.net).toBe(2);
   });
 
+  it('splits OPPOSING actors the same way, without touching the support side (T104)', () => {
+    // The gap this closed: `byKind` was populated only inside `if (p.support)`,
+    // so a tally could say "three actors object" and could not say whether any
+    // of them was a human. FR-030 is a MAJORITY, which is two-sided by
+    // construction, so the number simply was not in the type.
+    const t = tallyPositions([
+      { actor: dana, support: false },
+      { actor: sam, support: false },
+      { actor: bot, support: false },
+      { actor: ravi, support: true },
+    ]);
+    expect(t.byKindOppose).toEqual({ member: 1, guest: 1, agent: 1 });
+    // Unchanged behaviour on the support side, which is what "additive only"
+    // has to mean if `decideQuarantine` and `decideAdmission` are to be
+    // untouched by this change.
+    expect(t.byKind).toEqual({ member: 1, guest: 0, agent: 0 });
+    expect(t.support).toBe(1);
+    expect(t.oppose).toBe(3);
+    expect(t.net).toBe(-2);
+    expect(t.distinct).toBe(4);
+  });
+
+  it('applies the same unresolved-kind fallback on the opposing side (T104)', () => {
+    const unknown: ActorRef = { humanActorId: 'u-y', agentInstanceId: '', displayName: 'Participant' };
+    const t = tallyPositions([{ actor: unknown, support: false }]);
+    expect(t.byKindOppose.member).toBe(1);
+    expect(t.byKindOppose.agent).toBe(0);
+  });
+
   it('an actor with an UNRESOLVED kind counts as a human (029 fallback preserved)', () => {
     const unknown: ActorRef = { humanActorId: 'u-x', agentInstanceId: '', displayName: 'Participant' };
     const t = tallyPositions([{ actor: unknown, support: true }]);
@@ -80,7 +109,18 @@ describe('quorum.tallyPositions', () => {
   });
 
   it('is total — empty/garbage input never throws', () => {
-    expect(tallyPositions([])).toEqual({ distinct: 0, support: 0, oppose: 0, net: 0, byKind: { member: 0, guest: 0, agent: 0 } });
+    // `byKindOppose` was added ADDITIVELY by Landfall Edge T104 — before it, a
+    // human NO vote was not recoverable from a tally at all (the `else` branch
+    // incremented `oppose` and nothing else). The five fields this assertion
+    // already covered are unchanged; the sixth is the entire change.
+    expect(tallyPositions([])).toEqual({
+      distinct: 0,
+      support: 0,
+      oppose: 0,
+      net: 0,
+      byKind: { member: 0, guest: 0, agent: 0 },
+      byKindOppose: { member: 0, guest: 0, agent: 0 },
+    });
     expect(() => tallyPositions([{ actor: undefined as unknown as ActorRef, support: true }])).not.toThrow();
   });
 });

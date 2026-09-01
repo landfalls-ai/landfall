@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  /Library/LaunchAgents/ai.landfalls.edge.plist — root:wheel 0644 (T126).
+
+  ⚠️ A SYSTEM-WIDE LaunchAGENT. Not `~/Library/LaunchAgents`, and not a
+  LaunchDAEMON. Both alternatives were considered and both are wrong here:
+
+    ~/Library/LaunchAgents — a root postinstall writing into a user's home
+      breaks on multi-user Macs (only one user gets it), on machines imaged with
+      no console user (there is no home to write into), and at pre-login
+      FileVault stages. It ALSO still hits the macOS 13+ Login Item approval
+      prompt, so it costs all of that and buys nothing.
+
+    a LaunchDaemon — Edge needs the user's GUI session for the panel, the user's
+      identity for FR-027 attribution, and per-user harness config paths. A root
+      daemon reading and writing user-owned configuration is a
+      privilege-escalation shape for zero gain.
+
+  A system-wide LaunchAgent runs per-GUI-session, as each user, and is installed
+  once for a machine regardless of who logs in or when.
+
+  ⚠️ LAUNCHD IS THE SUPERVISOR, AND THAT IS WHY THIS PRODUCT IS ALLOWED TO HAVE
+  A DAEMON AT ALL. `EDGE_AGENT_INTEGRATION.md:383-384` recorded "no separate
+  daemon process… nothing to supervise, no PID file, no start/stop command", and
+  FR-042 requires exactly such a daemon. The reversal is cheap precisely because
+  KeepAlive and ThrottleInterval below ARE the supervision — the PID files and
+  restart logic that decision was avoiding are what a LaunchAgent removes.
+  (`src/daemon/main.ts` carries the same note.)
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ai.landfalls.edge</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <!--
+          The daemon is Electron's bundled Node under ELECTRON_RUN_AS_NODE=1, so
+          a responder's machine needs no Node runtime installed. The GUI panel is
+          started BY the daemon when there is something to show; launchd starts
+          the headless half only.
+        -->
+        <string>/Applications/Landfall Edge.app/Contents/MacOS/Landfall Edge</string>
+        <string>--daemon</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>ELECTRON_RUN_AS_NODE</key>
+        <string>1</string>
+    </dict>
+
+    <!-- FR-042: running before an incident begins, not started by one. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!--
+      Aqua only. The daemon needs a GUI session (the panel, the user's Keychain
+      for the mirror key); loading it into a background or pre-login session
+      would start a process that cannot do its job and cannot say why.
+    -->
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+
+    <!--
+      Restart on a CRASH, never on a clean exit. `SuccessfulExit: false` is
+      exactly the shape `main.ts`'s single-instance path depends on: a second
+      daemon that finds the lock held exits ZERO, deliberately, so launchd leaves
+      it alone. A plain `KeepAlive: true` would restart it forever against the
+      first one.
+    -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!--
+      ⚠️ THE CRASH-LOOP CEILING. launchd's default throttle is 10 seconds; a
+      daemon that crashes on startup — an unreadable Keychain item, a corrupt
+      mirror — would then respawn six times a minute forever, on a laptop, on
+      battery. 30 seconds is slow enough that a crash loop is a background
+      annoyance rather than a heat source, and fast enough that a transient
+      failure recovers well before anybody notices.
+    -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>ProcessType</key>
+    <string>Interactive</string>
+
+    <!--
+      launchd captures both streams. The daemon writes diagnostics to stderr
+      (`main.ts`), keeping stdout free for a future structured channel.
+    -->
+    <key>StandardOutPath</key>
+    <string>/tmp/ai.landfalls.edge.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/ai.landfalls.edge.err.log</string>
+</dict>
+</plist>
