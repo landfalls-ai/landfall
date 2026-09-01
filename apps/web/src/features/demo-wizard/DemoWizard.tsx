@@ -34,6 +34,11 @@ import {
 } from './demoProgress';
 import { ConnectLocalStackStep } from './ConnectLocalStackStep';
 import { ConnectAgentStep } from './ConnectAgentStep';
+// This wizard renders RoomPanel/CanvasPanel too (see WarRoomPage.tsx's own
+// import for the full story of why this is needed at all) — if this ends up
+// in a different lazy-loaded chunk than WarRoomPage, it needs its own copy
+// of the import rather than relying on WarRoomPage having already loaded it.
+import '@landfall/warroom-ui/src/warroom/warroom.css';
 import './demo-wizard.css';
 
 const POLL_MS = 3000;

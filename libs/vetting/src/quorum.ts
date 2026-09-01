@@ -35,6 +35,26 @@ export interface ActorTally {
    * An actor whose kind could not be resolved is counted as a `member` — the
    * same conservative fallback feature 029's `isAgentActor` already applied. */
   byKind: { member: number; guest: number; agent: number };
+  /**
+   * OPPOSING actors split by kind — Landfall Edge T104, additive.
+   *
+   * ⚠️ ADDED BECAUSE HUMAN "NO" VOTES WERE NOT RECOVERABLE AT ALL. Before this,
+   * `byKind` was populated only inside the `if (p.support)` branch below, so an
+   * opposing position contributed to `oppose` and to nothing else: the tally
+   * could say "four actors object" and could not say whether any of them was a
+   * human. Both of this module's existing consumers only ever ask about the
+   * SUPPORT side (`decideQuarantine` on concurring voters, `decideAdmission` on
+   * corroborators), so the gap was invisible until FR-030 asked for a simple
+   * MAJORITY, which is a two-sided question by construction.
+   *
+   * ⚠️ ADDITIVE ONLY, AND THAT IS THE WHOLE DESIGN OF THIS CHANGE.
+   * `distinct`/`support`/`oppose`/`net`/`byKind` are byte-identical to what they
+   * were, so `decideQuarantine`, `decideAdmission`, `computeTally` and
+   * `attention.ts` are untouched and feature 029's gate suites re-run unmodified
+   * — the same proof-of-no-behaviour-change this module's own extraction used
+   * (data-model.md invariant 17).
+   */
+  byKindOppose: { member: number; guest: number; agent: number };
 }
 
 /** One actor's active stance on an item. `support` = concur/corroborate. */
@@ -49,6 +69,7 @@ const EMPTY_TALLY: ActorTally = {
   oppose: 0,
   net: 0,
   byKind: { member: 0, guest: 0, agent: 0 },
+  byKindOppose: { member: 0, guest: 0, agent: 0 },
 };
 
 /**
@@ -59,7 +80,13 @@ const EMPTY_TALLY: ActorTally = {
  */
 export function tallyPositions(positions: ActorPosition[], opts?: { excludeActorKey?: string }): ActorTally {
   const list = positions ?? [];
-  if (!list.length) return { ...EMPTY_TALLY, byKind: { ...EMPTY_TALLY.byKind } };
+  if (!list.length) {
+    return {
+      ...EMPTY_TALLY,
+      byKind: { ...EMPTY_TALLY.byKind },
+      byKindOppose: { ...EMPTY_TALLY.byKindOppose },
+    };
+  }
 
   const active = new Map<string, ActorPosition>();
   for (const p of list) {
@@ -72,23 +99,38 @@ export function tallyPositions(positions: ActorPosition[], opts?: { excludeActor
   let support = 0;
   let oppose = 0;
   const byKind = { member: 0, guest: 0, agent: 0 };
+  const byKindOppose = { member: 0, guest: 0, agent: 0 };
+  // The kind split, written once and applied to whichever side the position is
+  // on. Two copies of this three-way branch is two places for the conservative
+  // "unresolved kind counts as a member" fallback to drift apart.
+  const bump = (bucket: { member: number; guest: number; agent: number }, actor: ActorRef): void => {
+    if (isAgentActor(actor)) bucket.agent += 1;
+    else if (actor.kind === 'guest') bucket.guest += 1;
+    else bucket.member += 1;
+  };
   for (const p of active.values()) {
     if (p.support) {
       support += 1;
-      if (isAgentActor(p.actor)) byKind.agent += 1;
-      else if (p.actor.kind === 'guest') byKind.guest += 1;
-      else byKind.member += 1;
+      bump(byKind, p.actor);
     } else {
       oppose += 1;
+      bump(byKindOppose, p.actor);
     }
   }
 
-  return { distinct: active.size, support, oppose, net: support - oppose, byKind };
+  return { distinct: active.size, support, oppose, net: support - oppose, byKind, byKindOppose };
 }
 
 /** Humans among the supporters of a tally (`member + guest`). */
 export function humanSupport(tally: ActorTally): number {
   return tally.byKind.member + tally.byKind.guest;
+}
+
+/** Humans among the OPPOSERS of a tally (`member + guest`) — T104's companion
+ * to {@link humanSupport}, reading the opposition split the same way so a caller
+ * cannot count one side one way and the other side another. */
+export function humanOppose(tally: ActorTally): number {
+  return tally.byKindOppose.member + tally.byKindOppose.guest;
 }
 
 /** Is any of these actors a human (member OR guest)? */

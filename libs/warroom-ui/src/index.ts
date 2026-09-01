@@ -1,0 +1,132 @@
+// @landfall/warroom-ui — the war-room React surface, extracted from
+// `apps/web/src/features/warroom/` + `apps/web/src/ds/` (Landfall Edge T015).
+//
+// WHY THIS LIB EXISTS. The Electron panel has to show the same war room the web
+// app shows. Reimplementing it would mean a second Socket.IO client, a second
+// resync/dedupe protocol, a second set of quarantine badges and a second answer
+// to every question `useLiveRoom.ts` has already answered the hard way. plan.md
+// names this reuse as one of the three concrete things that keep `apps/edge`
+// inside this monorepo instead of following `landfall-cli` out of it — and
+// research.md R1 records that Electron was chosen over Tauri partly BECAUSE its
+// Chromium is the one `apps/web`'s Playwright coverage already runs against.
+//
+// ⚠️ IT IS NOT A COPY. T015 says so and it is worth repeating: the files
+// inherited things from `apps/web`'s shell that a second host does not have.
+// Each of those is now an explicit input on `WarRoomHost` (`host.ts`), and the
+// two that would otherwise have been invisible are the API base and the access
+// token: the web app reads both from a browser it is running inside, while the
+// panel's token belongs to the DAEMON and its API base is not known until
+// sign-in. `warRoomHost()` throws when unconfigured rather than defaulting, so
+// a host that forgets to call `configureWarRoomUi` fails loudly at startup
+// instead of rendering an empty war room during an incident.
+//
+// WHAT STAYED IN `apps/web`, and why the line is there:
+//   • `api/client.ts`'s SESSION half — the `localStorage` token store and
+//     feature 114's cross-tab `navigator.locks` refresh. Statements about a
+//     browser session; the panel has none. Its REQUEST half moved here and
+//     `apps/web` re-exports it, so there is exactly one `fetchJson`.
+//   • `app/routes.ts` / `app/navigate.ts` — query-param routing over
+//     `window.location`, sized by email deep links. A panel has no address bar.
+//     Reached through `navigation.ts`, supplied by the host.
+//   • Everything auth-, billing-, onboarding-, SSO- and settings-shaped. The
+//     war room links to the org dashboard and its own four sub-tabs, and
+//     `WarRoomRoutes` is narrowed to exactly that so the lib cannot grow a
+//     dependency on the web shell's navigation surface by accident.
+
+// ---- the host seam -------------------------------------------------------
+export {
+  configureWarRoomUi,
+  isWarRoomUiConfigured,
+  warRoomHost,
+  type WarRoomHost,
+  type WarRoomRoutes,
+} from './host';
+export { href, handleLinkClick } from './navigation';
+
+// ---- design system -------------------------------------------------------
+export * from './ds';
+
+// ---- widgets -------------------------------------------------------------
+export * from './widgets';
+export { overlayFindingCount } from './widgets/statusOverlay';
+
+// ---- shared incident chrome ----------------------------------------------
+export { IncidentSubTabs, type IncidentTab } from './shared/IncidentSubTabs';
+
+// ---- helpers -------------------------------------------------------------
+export * from './lib/attribution';
+export * from './lib/findings';
+export * from './lib/format';
+export * from './lib/incidentEnd';
+export * from './lib/sourceMeta';
+export * from './lib/useElapsed';
+
+// ---- the API surface the war room reads ----------------------------------
+//
+// Namespaced rather than flattened. These modules have overlapping vocabulary
+// (`vetting` and `admission` both speak about claims), and a flat re-export
+// would have made the collisions invisible until one silently shadowed the
+// other.
+export * as warroomApi from './api/warroom';
+export * as incidentsApi from './api/incidents';
+export * as vettingApi from './api/vetting';
+export * as admissionApi from './api/admission';
+export * as oncallApi from './api/oncall';
+export * as assistantsApi from './api/assistants';
+export * as voiceApi from './api/voice';
+export {
+  apiBase,
+  authHeaders,
+  fetchJson,
+  fetchVoid,
+  incidentPath,
+  orgPath,
+  parseError,
+  type FetchOptions,
+} from './api/client';
+
+// ---- the war room itself -------------------------------------------------
+export { WarRoomHeader } from './warroom/WarRoomHeader';
+export { RoomPanel } from './warroom/RoomPanel';
+export { CanvasPanel } from './warroom/CanvasPanel';
+export { VettingPanel } from './warroom/VettingPanel';
+export { StagingPanel } from './warroom/StagingPanel';
+export { OnCallPanel } from './warroom/OnCallPanel';
+export { VoicePanel } from './warroom/VoicePanel';
+export { StageControl } from './warroom/StageControl';
+export { ResolveControl } from './warroom/ResolveControl';
+export { AgentShareDialog } from './warroom/AgentShareDialog';
+export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
+export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
+export * from './warroom/investigators';
+export * from './warroom/pins';
+
+// ---- the war room's hooks and store -------------------------------------
+//
+// Exported because the PAGE composes them: `WarRoomPage.tsx` calls every one of
+// these and passes their results into the panels. That composition is the one
+// piece the two hosts do NOT share — a page with a rail and a header on the web,
+// a narrow always-on column in the panel — so the hooks are the seam, not the
+// page. Extracting the page too would have forced one layout on both.
+export * from './warroom/hooks/useAdmission';
+export * from './warroom/hooks/useAdvanceStage';
+export * from './warroom/hooks/useAttention';
+export * from './warroom/hooks/useAttentionFocus';
+export * from './warroom/hooks/useCanvasLayout';
+export * from './warroom/hooks/useComposer';
+export * from './warroom/hooks/useHumanEvent';
+export * from './warroom/hooks/useIncidentEvents';
+export * from './warroom/hooks/useIncidentMeta';
+export * from './warroom/hooks/useLiveMetrics';
+export * from './warroom/hooks/useLiveRoom';
+export * from './warroom/hooks/useLiveWidgets';
+export * from './warroom/hooks/useOnCallSchedule';
+export * from './warroom/hooks/usePresence';
+export * from './warroom/hooks/useRemediation';
+export * from './warroom/hooks/useResolveIncident';
+export * from './warroom/hooks/useVetting';
+export * from './warroom/hooks/useVoice';
+export * from './warroom/state/warroomStore';
+export * from './warroom/state/canvasLayout';
+export * from './warroom/state/chatLayout';
+export type { SubInvestigation } from './warroom/CanvasPanel';

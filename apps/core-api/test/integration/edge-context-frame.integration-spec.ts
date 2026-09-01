@@ -55,8 +55,16 @@ describe('war-room context frame (feature 116) integration', () => {
   async function joinEdgeAgent(incidentId: string, label: string): Promise<{ edgeToken: string; agentInstanceId: string }> {
     const base = `/o/${slug}/incidents/${incidentId}/edge`;
     const link = await request(server).post(`${base}/share-link`).set(auth()).send({}).expect(201);
-    const ticket = new URL(link.body.shareUrl as string).searchParams.get('ticket');
-    const redeemed = await request(server).post(`${base}/redeem`).send({ ticket }).expect(201);
+    // ⚠️ THE CODE, NOT A `?ticket=` QUERY PARAM (repaired 2026-09-01, T216).
+    // `893d76c9` (on `dev`) moved `shareUrl` to a short opaque `<base>/j/<code>`
+    // and redemption to `POST /j/<code>/redeem`. Every spec that still parsed
+    // `?ticket=` got `null` and died on `400 ticket required` at the FIRST line
+    // of setup. Unnoticed because integration is workflow_dispatch-only.
+    // Read through the SHIPPED short-link route rather than reaching into
+    // `EdgeShortLinkStore`: the code -> ticket hop is part of what an edge client
+    // actually does, and a synthesized ticket would stop covering it.
+    const code = (link.body.shareUrl as string).split('/j/')[1];
+    const redeemed = await request(server).post(`/j/${code}/redeem`).send({}).expect(201);
     const edgeToken = redeemed.body.token as string;
     const joined = await request(server).post(`${base}/join`).set(bearer(edgeToken)).send({ edgeAgentLabel: label }).expect(201);
     return { edgeToken, agentInstanceId: joined.body.agentInstanceId as string };

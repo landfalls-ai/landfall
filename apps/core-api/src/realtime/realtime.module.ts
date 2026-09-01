@@ -1,7 +1,9 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { validate } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
+import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { RealtimeGateway } from './realtime.gateway';
+import { RealtimeVettingFilter } from './realtime-vetting.filter';
 import { RealtimePublisher } from './realtime.publisher';
 
 /**
@@ -27,6 +29,17 @@ import { RealtimePublisher } from './realtime.publisher';
  *     process; main.ts binds the publisher to the Socket.IO Redis EMITTER,
  *     and the realtime-gateway entrypoint serves the namespace
  *     (contracts/realtime-emitter.md).
+ *
+ * ⚠️ {@link RealtimeVettingFilter} IS PROVIDED IN **BOTH** MODES (Landfall Edge
+ * T033), and the remote branch's `imports` grew from `[]` to
+ * `[IncidentsModule]` to allow it. That is deliberate, not an oversight of the
+ * "remote stays light" intent: the filter is what stops quarantined and
+ * non-admitted content reaching an edge subscriber, the publisher FAILS CLOSED
+ * without it (edge subscribers would receive no pushed events at all), and a
+ * security property that holds in one deployment mode and not the other is not
+ * a security property. `AdmissionGateService` needs only the two global modules
+ * (config + Prisma) — the stated reason `admission-gate.service.ts` was split
+ * out of `AdmissionService` — so providing it directly costs no module cycle.
  */
 @Module({})
 export class RealtimeModule {
@@ -35,8 +48,10 @@ export class RealtimeModule {
     return {
       module: RealtimeModule,
       global: true,
-      imports: remote ? [] : [IncidentsModule],
-      providers: remote ? [RealtimePublisher] : [RealtimeGateway, RealtimePublisher],
+      imports: [IncidentsModule],
+      providers: remote
+        ? [RealtimePublisher, RealtimeVettingFilter, AdmissionGateService]
+        : [RealtimeGateway, RealtimePublisher, RealtimeVettingFilter, AdmissionGateService],
       exports: [RealtimePublisher],
     };
   }

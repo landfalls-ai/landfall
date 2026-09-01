@@ -21,7 +21,7 @@
 import React, { useState } from 'react';
 import { getAccessToken, setSession, redeemIncidentShare } from '../api';
 import { href } from '../app/routes';
-import { Brand } from '../ds';
+import { Brand } from '@landfall/warroom-ui';
 import '../styles.css';
 
 function ticketFromUrl(): string {

@@ -3,7 +3,7 @@
 // `canAdminister` flag is true (FR-020) — the server independently 403s a
 // non-admin regardless (FR-012), this is belt-and-suspenders on the client.
 import React, { useState } from 'react';
-import { Button } from '../../ds';
+import { Button } from '@landfall/warroom-ui';
 import type { MemorySubjectType } from '../../api';
 
 const SUBJECT_TYPES: MemorySubjectType[] = ['service', 'dependency', 'alert_pattern', 'vendor', 'runbook', 'other'];

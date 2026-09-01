@@ -12,6 +12,18 @@
 > — installable via `brew install landfalls-ai/landfall/landfall` — so it can be distributed to
 > people who were never going to have access to this private monorepo. See
 > `specs/050-extract-cli-homebrew/` for why and how.
+>
+> **Second implementation note (2026-08-31, feature `20260831-105509-landfall-edge`, T210): the CLI
+> is written in Go, and has been since `5ac3f55`.** The TypeScript/Node implementation this
+> document was written against was **deleted** in `5e698b4` (`specs/20260822-golang-cli-rewrite/`).
+> That matters to a reader of this file rather than being trivia, because several claims below were
+> reasoned from Node's runtime and do not transfer: see the Node/`SO_PEERCRED` correction and the
+> Windows named-pipe correction in §6.1.1. It also matters to anyone planning work on top of the
+> CLI — Landfall Edge's own Minimum tier (spec A1, FR-032) is *"the existing `landfall` CLI's
+> current stdio-MCP tool server, unmodified"*, and "unmodified" is a claim about a **Go** binary in
+> a **separate repo**, not about editable source in this one. `research.md` R9's first-draft reuse
+> list assumed otherwise and had to be corrected. **Verify against the running binary or the
+> submodule at its pinned commit, never against this document's prose.**
 
 ## 1. Executive summary
 
@@ -235,6 +247,17 @@ Build dedicated Claude Code, Codex, Cursor, or IDE integrations that observe too
 
 **Decision:** Build optional adapters over the edge bridge after the portable MCP path works.
 
+> **Status: implemented for Claude Code (2026-08-31, feature `20260831-105509-landfall-edge`).**
+> This is Landfall Edge's **Default tier** — a real `PostToolUse` hook written into the harness's
+> own configuration, feeding Edge's capture pipeline:
+> `apps/edge/src/daemon/harness/install-hooks.ts` (the registration; journaled, idempotent,
+> appends rather than replaces) and `apps/edge/src/daemon/capture/hook-bridge.ts` (the short-lived
+> process the harness executes, which forwards the payload to the daemon and interprets nothing).
+> The "separate implementation and maintenance per vendor" disadvantage above is why it ships for
+> **one** host: `apps/edge/src/daemon/capture/hooks/` carries adapters for Claude Code, Codex and
+> Cursor, but only Claude Code's config has been round-tripped against a live install, so `attach`
+> refuses the other two **by name** rather than silently no-opping.
+
 ### 5.4 CLI-only explicit publication
 
 Users manually run commands such as `landfall finding` or pipe selected output into the CLI.
@@ -358,6 +381,14 @@ landfall serve
 landfall leave
 ```
 
+> **What actually shipped (2026-08-31, T210).** The list above is the 2026-07-22 *proposal* and is
+> left as written. The Go CLI at submodule pin `6d8c3ba` registers: `login`, `logout`, `instance`,
+> `serve`, `join`, `note`, `leave`, `install`, `uninstall`, `hooks`, `status`, `connect`,
+> `remediation` (`internal/cli/root.go:207-222`). `watch`, `say` and `finding` were never built
+> under those names — `note` covers the message/finding path and the room is watched through the
+> MCP session rather than a terminal command. Anything planning against "the existing CLI,
+> unmodified" (spec A1/FR-032) must read that file at the pinned commit, not this list.
+
 `landfall serve` should:
 
 - Start a local MCP server over stdio for the configured agent.
@@ -380,9 +411,39 @@ issues #225 and #227. The decision is a **Unix domain socket**, chosen over a sh
 because it is the only option that yields exact per-session cursors — under a state file,
 "what has this session consumed?" is a snapshot race between processes.
 
-The listener belongs to `landfall serve` itself. **No separate daemon process is introduced**,
-so §5.1's "no local daemon lifecycle" advantage is preserved: there is nothing to supervise,
-no PID file, and no start/stop command.
+> **Still unimplemented, and not to be confused with the thing that now exists (2026-08-31,
+> feature `20260831-105509-landfall-edge`).** Landfall Edge ships a hook mechanism that runs the
+> **opposite direction**: `harness/install-hooks.ts` registers a `PostToolUse` hook and
+> `capture/hook-bridge.ts` pushes that tool call *into* Edge's daemon over the panel socket. It
+> reads nothing, has no cursor, and its verb set is one write (`hookEvent`). The socket described
+> here is the *pull* side — a hook asking the CLI's `serve` process "what has this session not
+> yet seen?" — and nothing has built it. Neither substitutes for the other, and Edge's bridge does
+> not close issues #225/#227.
+
+The listener belongs to `landfall serve` itself. **No separate daemon process is introduced by
+this socket**, so for the CLI there is nothing to supervise, no PID file, and no start/stop
+command.
+
+> **Correction (2026-08-31, feature `20260831-105509-landfall-edge`, T209).** This paragraph used
+> to read *"No separate daemon process is introduced… nothing to supervise, no PID file, and no
+> start/stop command"* as a property of the **product**, and that is no longer true. Landfall Edge
+> (FR-042) ships a long-lived desktop daemon that starts on user login, so the platform now has
+> exactly the thing this sentence said it did not. The claim is narrowed above to what it can still
+> support — a statement about the CLI's hook socket, which genuinely introduces no process — rather
+> than deleted, because the socket-vs-state-file reasoning around it is unaffected.
+>
+> **This reverses a decision recorded twice** (here, and again at
+> `specs/20260822-092836-warroom-background-bridge/research.md:76-96`), and the reversal is cheap
+> for one reason: **launchd is the supervisor.** The PID files, start/stop commands and hand-rolled
+> supervision the earlier decision was avoiding are precisely what a user-level `LaunchAgent`
+> removes — the daemon is declared, not managed, and `launchd` owns restart, login-start and
+> teardown. What was rejected was *building* a supervisor; what shipped is *declaring* to one that
+> already exists on every macOS machine. The two are not the same decision, which is why the
+> earlier one was correct when it was made and is superseded rather than wrong.
+>
+> The two lifecycles remain separate: `landfall serve` is still spawned by the harness per
+> workspace and still supervises nothing, and Edge's daemon does not manage it (FR-040/SC-012 —
+> quitting Edge must leave the CLI working).
 
 ```text
 $XDG_RUNTIME_DIR/landfall/<sha256(realpath(cwd))[0..16]>/<pid>.sock
@@ -390,8 +451,13 @@ $XDG_RUNTIME_DIR/landfall/<sha256(realpath(cwd))[0..16]>/<pid>.sock
 
 - **Keyed on the workspace directory.** The harness runs hooks with `cwd` set to the workspace
   and starts the MCP server there too, so cwd pairs them without threading a session id.
-  Fall back to `~/.local/state/landfall/run/` where `XDG_RUNTIME_DIR` is unset (macOS); Windows
-  uses a named pipe (`\\.\pipe\landfall-<hash>`) through the same API.
+  Fall back to `~/.local/state/landfall/run/` where `XDG_RUNTIME_DIR` is unset (macOS).
+  **Correction (2026-08-31, T210):** this bullet used to add *"Windows uses a named pipe
+  (`\\.\pipe\landfall-<hash>`) through the same API"* — true of Node's `net` module, which is what
+  made it cheap enough to assert. Go has no such single API, and the rewrite put Windows named
+  pipes **explicitly out of scope** (`specs/20260822-golang-cli-rewrite/` FR-012); `socket.go`'s
+  header says so, and there is no `win32` branch in the shipped code. Windows has no hook socket
+  today.
 - **One socket per serve process.** Two agent windows on one repository are two sessions with
   two cursors. A hook queries every socket in the directory and unions the results, which
   over-reports (a sibling session's context may be shown) and never under-reports.
@@ -406,9 +472,18 @@ become a second way to act in the war room.
 
 Access control is the directory's `0700` mode (socket `0600`). It must be enforced on the
 **directory**, because some BSD-derived kernels — macOS included — historically ignore
-permission bits on the socket file itself. Note that Node exposes no `SO_PEERCRED`, so the
-connecting process's uid cannot be verified in-process; the filesystem mode is the whole
-enforcement story.
+permission bits on the socket file itself. The filesystem mode is the whole enforcement story:
+the connecting process's uid is **not** verified in-process.
+
+> **Correction (2026-08-31, T210).** This paragraph used to justify that with *"Node exposes no
+> `SO_PEERCRED`"*, which was true of the deleted Node implementation and is not a reason that
+> survives the Go rewrite — Go can read peer credentials (`unix.GetsockoptUcred` on Linux,
+> `unix.GetsockoptXucred`/`getpeereid` on Darwin). So the enforcement story is unchanged but the
+> **reason** is: not verifying the peer uid is now a **choice**, not a language limit. It is the
+> right choice here — the socket lives inside a `0700` directory under the user's own runtime dir,
+> so a peer that can reach it is already running as that user and a uid check would re-assert what
+> the directory mode already guarantees. Recorded rather than silently repaired, because "we could
+> not" and "we decided not to" are different claims and only one of them is worth revisiting.
 
 This narrows, but does not break, the "stdio only" guarantee stated above and in the
 `landfall-cli` README: there is still **no network listener**, no port, and nothing routable
@@ -971,6 +1046,23 @@ preserves auditability.
 - Audit joins, reads of sensitive sources, publications, denials, revocations, and proposals.
 - Support immediate revocation when a user leaves the incident or organization.
 - Avoid exposing local bridge ports beyond loopback.
+
+> **Correction (2026-09-01, feature `20260831-105509-landfall-edge`, PR review pass).**
+> "Apply fine-grained capabilities and default deny" was violated by the guard that was supposed to
+> enforce it. `libs/auth/src/policies.guard.ts`'s `canActivate` short-circuited to `true` for
+> **any** request whose `:slug`/`:incidentId` matched a live edge session — including
+> `@RequirePermission('admin')` checks — so an edge session satisfied every permission an admin
+> could, not just the `member`-level ones the tier model promises. Fixed: the guard now enforces a
+> real allow-list, `EDGE_SATISFIABLE_RELATIONS = new Set(['member'])`; any edge-session request
+> against a relation outside that set falls through to the normal OpenFGA check like any other
+> caller. Two write surfaces were tightened further, deliberately stricter than the guard alone,
+> because "genuinely admin-backed" is still the wrong caller for them:
+> `guardrail-decisions.controller.ts` (PUT refuses every edge session outright; GET requires a live
+> `SignalsProxyGrant`) and `oncall/chat-bridge.controller.ts` (bind/grant/revoke all call a new
+> `refuseEdgeSession`). Covered by a new 12-case integration suite,
+> `apps/core-api/test/integration/edge-session-privilege.integration-spec.ts`, every request made as
+> a real ticket redeemed through `/j/<code>/redeem` rather than a synthetic session object — the
+> original bug was in exactly that redemption→request path.
 
 ## 15. Presence and user experience
 
@@ -1693,4 +1785,77 @@ Only §1 requires code. §2 and §4 describe what already exists.
 
 Until every one of these is true, the shipped posture is *not* the recorded
 posture, and §3's rollout gate applies regardless.
+
+## Landfall Edge — multi-investigator incident context sharing (feature `20260831-105509-landfall-edge`)
+
+The desktop app (`apps/edge`) implementing §5.3/§6.1's local-agent attachment as a real,
+shippable product — full spec/design record at
+`specs/20260831-105509-landfall-edge/{spec,plan,research,data-model}.md`, not duplicated here.
+This section records only what changed in *this* document's own claims, and what a reader of
+§5–§9 above needs corrected.
+
+### The three attach tiers (spec Appendix A1)
+
+Every mechanism this feature adds maps onto exactly one of three tiers — there is no fourth
+"new integration" anywhere in it:
+
+- **Minimum** — the existing `landfall-cli` (§6.1), completely unmodified. stdio MCP, as
+  already documented above.
+- **Default** — harness lifecycle hooks + Edge's own daemon and tool server. This is what §5.3's
+  "implemented for Claude Code" status note and §6.1.1's `hook-bridge.ts` note above describe: a
+  `PostToolUse` capture hook AND (added in this pass, see below) a `PreToolUse` gate, both
+  installed by `apps/edge/src/daemon/harness/install-hooks.ts`.
+- **Full** — the ACP (Agent Client Protocol) proxy, `apps/edge/src/acp-agent/main.ts`. Edge
+  presents itself as an ACP *agent* to the investigator's editor, which spawns it; it proxies to
+  the real coding-agent adapter over its own stdio pair and reaches the daemon over the same Unix
+  socket the panel uses. No network hop exists in this process at all — the daemon's own
+  control-plane connection is the only one, exactly as §14's "avoid exposing local bridge ports
+  beyond loopback" already requires.
+
+### The Default tier's `PreToolUse` gate — the missing enforcement half
+
+The Default tier's *capture* half (`PostToolUse`) is what §5.3 already documents as shipped. This
+pass added its *enforcement* half: a real `PreToolUse` hook that can actually deny a tool call,
+not just observe it after the fact — `apps/edge/src/daemon/capture/hook-bridge.ts --mode=gate` and
+`apps/edge/src/daemon/capture/hooks/pre-events.ts`. The deny contract was verified against the
+live, shipped Claude Code 2.1.246 binary rather than assumed: a refusal is exit code 2 (stderr
+becomes model-visible) together with `hookSpecificOutput.permissionDecision: "deny"` on stdout
+JSON — both emitted together. `install-hooks.ts` now journals **two** entries per install (gate
+written first), so the only reachable half-installed state is the harmless one — capture without
+enforcement, never enforcement claimed without capture.
+
+Before this pass, the guardrail UI (`panel/ui/guardrail-view.ts`, `App.tsx`) reported
+`enforcement: 'blocking'` even though nothing was blocking anything — the classic "reports active
+while inert" failure mode. Fixed by defaulting to `'advisory'` until a tier that can actually
+enforce is attached, and by wiring `App.tsx` to pass the real measured guardrail object instead of
+never supplying one.
+
+### The Full tier's ACP wiring — was built, never connected
+
+`apps/edge/src/acp-agent/main.ts`'s `startAcpAgent` accepts `onDecision`/`onCapture`/
+`onDegradation` callbacks precisely so the ACP proxy can reach the daemon's audit log, capture
+pipeline, and degradation-surfacing UI. Through the feature's initial implementation pass all
+three shipped **unset** — a guardrail that refused correctly but recorded nothing (FR-038 false
+for every Full-tier decision ever made), classified capture events built and dropped on the floor
+(`status.capture` reporting zero, indistinguishable from no tier attached at all), and silent
+context-delivery degradation with no investigator-visible signal. This pass wired all three: the
+daemon now runs the identical `flushDecision` path the Default tier's hook gate uses, so a
+decision is recorded the same way regardless of which tier made it; capture events reach the same
+redact → summarize → gate → spool pipeline every other tier's captures go through; degradation
+reaches the process's stderr, the investigator's only surface in that process.
+
+### Authorization boundary correction
+
+See §14's own correction block, added in this same pass — the edge-session `PoliciesGuard`
+short-circuit that let any edge session satisfy an `admin`-level check, not just `member`-level
+ones.
+
+### Verified live, not simulated
+
+The capture path (Default tier) was proven end-to-end against a real local Claude Code session,
+not a scripted stand-in: a fresh daemon wrote a real hook entry, independently validated with
+`claude doctor`; a real `claude -p` session's tool call fired that hook; the daemon reported a
+nonzero `capture:{offered,spooled}`; the room's timeline carried a real `edge.capture.summarized`
+event; the war room UI, reloaded fresh, showed it live. Full narrative and screenshots: issue
+`#2153`'s comment history.
 

@@ -714,6 +714,32 @@ export class IntegrationsService {
     return this.slackAdapter.lookupUserByEmail(config, email, { tenantId });
   }
 
+  /**
+   * The REVERSE of {@link lookupSlackUser} (Landfall Edge US8/T201): a Slack
+   * user id → the profile Landfall can match a human by. `undefined` when Slack
+   * isn't configured for this tenant; `{unmatched:true}` when the id resolves to
+   * no usable profile.
+   *
+   * ⚠️ IT GOES THROUGH `configWithSecrets` LIKE EVERY OTHER CREDENTIAL-
+   * CONSUMING PATH, which is what makes it fail closed: an unconfigured tenant
+   * gets `undefined` and NEVER a call made with another tenant's token. The
+   * caller (`SlackIdentityService`) turns both outcomes into the same refusal
+   * to record a vote — see its header for why that refusal must never be
+   * softened into a synthetic identity.
+   *
+   * ⚠️ THIS DOES NOT WIDEN "Landfall never reads your Slack message history".
+   * `users.info` reads ONE profile, for one id a delivery from that workspace
+   * just presented, and reads no conversation of any kind. The docs page states
+   * that distinction explicitly (T205) rather than leaving the original promise
+   * standing unqualified.
+   */
+  async readSlackUser(slug: string, userId: string): Promise<{ email?: string; displayName?: string; unmatched?: true } | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'slack');
+    if (!config) return undefined;
+    return this.slackAdapter.readUserById(config, userId, { tenantId });
+  }
+
   /** Ensure/bind the dedicated Slack incident channel (real egress only). undefined
    * when Slack isn't configured (caller uses a simulated channel ref). */
   async ensureSlackChannel(slug: string, args: { incidentId: string; name?: string }): Promise<{ channelRef: string; created: boolean } | undefined> {

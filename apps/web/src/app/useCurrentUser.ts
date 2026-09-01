@@ -13,7 +13,7 @@
 // without a backend" assumption caught this).
 import { useQuery } from '@tanstack/react-query';
 import { getMe, getAccessToken } from '../api';
-import { initials as toInitials } from '../lib/format';
+import { initials as toInitials } from '@landfall/warroom-ui';
 import { isSessionExpired } from '../features/org/apiErrors';
 
 export interface CurrentUser {

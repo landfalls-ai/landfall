@@ -27,6 +27,7 @@
       "@landfall/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
       "@landfall/dual-track": ["libs/dual-track/src/index.ts"],
       "@landfall/edge-consolidation": ["libs/edge-consolidation/src/index.ts"],
+      "@landfall/edge-redaction": ["libs/edge-redaction/src/index.ts"],
       "@landfall/email-templates": ["libs/email-templates/src/index.ts"],
       "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
       "@landfall/events": ["libs/events/src/index.ts"],
@@ -47,6 +48,7 @@
       "@landfall/slo": ["libs/slo/src/index.ts"],
       "@landfall/tenant-idp": ["libs/tenant-idp/src/index.ts"],
       "@landfall/triggers": ["libs/triggers/src/index.ts"],
+      "@landfall/warroom-ui": ["libs/warroom-ui/src/index.ts"],
       "@landfall/vetting": ["libs/vetting/src/index.ts"],
       "@landfall/voice": ["libs/voice/src/index.ts"],
       "@landfall/testing": ["libs/testing/src/index.ts"]

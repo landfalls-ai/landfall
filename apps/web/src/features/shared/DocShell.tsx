@@ -9,9 +9,9 @@
 // war-room header uses, so the reading order (rail → back link → context →
 // actions) is identical on every incident-scoped screen.
 import React from 'react';
-import { LinkButton } from '../../ds';
+import { LinkButton } from '@landfall/warroom-ui';
 import { href } from '../../app/routes';
-import { IncidentSubTabs, type IncidentTab } from './IncidentSubTabs';
+import { IncidentSubTabs, type IncidentTab } from '@landfall/warroom-ui';
 import './doc.css';
 
 interface DocShellProps {

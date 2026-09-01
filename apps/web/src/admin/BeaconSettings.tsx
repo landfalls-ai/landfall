@@ -17,9 +17,9 @@
 // surfaces read as a pair rather than two one-off decorations.
 import React, { useCallback, useEffect, useState } from 'react';
 import { getAgentDefinition, putAgentDefinition, type AgentDefinitionView } from '../api';
-import { Button, SectionLabel } from '../ds';
+import { Button, SectionLabel } from '@landfall/warroom-ui';
 import { humanizeApiError } from '../features/org/apiErrors';
-import beaconMascot from '../assets/sprites/beacon-mascot.svg';
+import beaconMascot from '@landfall/warroom-ui/src/ds/assets/sprites/beacon-mascot.svg';
 
 export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   const [view, setView] = useState<AgentDefinitionView | null>(null);

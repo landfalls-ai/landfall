@@ -3,7 +3,7 @@
 // optional `role` prefix ("shared by", "raised by") and time keep the footer
 // idiom the widget/artifact cards already had. Never receives an id.
 import React from 'react';
-import { attributionLabel, type AttributionInput } from '../../lib/attribution';
+import { attributionLabel, type AttributionInput } from '@landfall/warroom-ui';
 
 interface AttributionProps extends AttributionInput {
   /** Leading verb phrase, e.g. "shared by". */

@@ -16,7 +16,7 @@ import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { updateProfile } from '../../api';
 import { useCurrentUser } from '../../app/useCurrentUser';
-import { Button, Modal } from '../../ds';
+import { Button, Modal } from '@landfall/warroom-ui';
 import { effectiveTheme, toggleTheme } from '../../theme/theme';
 
 export interface ProfileSettingsProps {

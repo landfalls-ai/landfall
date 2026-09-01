@@ -101,6 +101,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-title">landfall CLI</div>
           <div className="dc-desc">Every command, and where the CLI lives on GitHub.</div>
         </a>
+        <a className="doc-card" href="/deploy/edge">
+          <div className="dc-cap">Deploy</div>
+          <div className="dc-title">Landfall Edge for fleets</div>
+          <div className="dc-desc">
+            Push the macOS companion app to responder laptops through Jamf, Kandji, Intune or
+            Munki, with no per-machine setup and a clean removal.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/aws">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">AWS</div>

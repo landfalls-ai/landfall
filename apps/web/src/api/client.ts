@@ -175,100 +175,32 @@ async function doRefresh(): Promise<boolean> {
  * rendering that list.
  */
 
-export async function parseError(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { message?: unknown; error?: unknown };
-    const msg = body.message ?? body.error;
-    if (typeof msg === 'string' && msg.length > 0) {
-      return msg;
-    }
-  } catch {
-    /* fall through to status text */
-  }
-  return `Request failed (${res.status})`;
-}
 
-export function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  const token = getAccessToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  return headers;
-}
-
-/** Builds the per-org API prefix: `/o/:slug`. */
-export function orgPath(slug: string): string {
-  return `${API_BASE}/o/${encodeURIComponent(slug)}`;
-}
-
-/** Builds the per-incident API prefix: `/o/:slug/incidents/:id`. */
-export function incidentPath(slug: string, incident: string): string {
-  return `${orgPath(slug)}/incidents/${encodeURIComponent(incident)}`;
-}
-
-interface FetchOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  body?: unknown;
-  /** Optional error-message mapper (e.g. friendlier 402/403 messages). */
-  mapError?: (status: number, message: string) => string;
-}
-
-/**
- * feature 114: on a 401, if a refresh token is stored, attempt exactly one
- * silent refresh and report whether the caller should retry. A caller with
- * no stored refresh token (e.g. never signed in through a path that mints
- * one) sees `false` immediately — byte-identical to today's behavior.
- */
-async function maybeRefreshAndRetry(res: Response): Promise<boolean> {
-  if (res.status !== 401 || !getRefreshToken()) return false;
-  return refreshSession();
-}
-
-/**
- * Authenticated JSON fetch. Throws `Error` with a server-provided (or mapped)
- * message on non-2xx. Use `fetchVoid` when the response body is irrelevant.
- *
- * feature 114: a 401 triggers exactly one silent refresh-and-retry before
- * surfacing the failure — invisible to every existing caller of this
- * function (no call-site change anywhere in the app), and a no-op for a
- * caller with no refresh token stored (today's exact behavior).
- */
-export async function fetchJson<T>(url: string, options: FetchOptions = {}): Promise<T> {
-  const doFetch = () =>
-    fetch(url, {
-      method: options.method ?? 'GET',
-      headers: authHeaders(),
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-
-  let res = await doFetch();
-  if (!res.ok && (await maybeRefreshAndRetry(res))) {
-    res = await doFetch();
-  }
-  if (!res.ok) {
-    const message = await parseError(res);
-    throw new Error(options.mapError ? options.mapError(res.status, message) : message);
-  }
-  return (await res.json()) as T;
-}
-
-export async function fetchVoid(url: string, options: FetchOptions = {}): Promise<void> {
-  const doFetch = () =>
-    fetch(url, {
-      method: options.method ?? 'GET',
-      headers: authHeaders(),
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-
-  let res = await doFetch();
-  if (!res.ok && (await maybeRefreshAndRetry(res))) {
-    res = await doFetch();
-  }
-  if (!res.ok) {
-    const message = await parseError(res);
-    throw new Error(options.mapError ? options.mapError(res.status, message) : message);
-  }
-}
+// ---------------------------------------------------------------------------
+// The REQUEST half now lives in `@landfall/warroom-ui` (Landfall Edge T015b).
+// ---------------------------------------------------------------------------
+//
+// `authHeaders`, `orgPath`, `incidentPath`, `parseError`, `fetchJson` and
+// `fetchVoid` moved into `libs/warroom-ui/src/api/client.ts` and are RE-EXPORTED
+// here, so this app's twenty other api modules are unchanged and there is
+// exactly ONE `fetchJson` in the product.
+//
+// The split is along a real line rather than an arbitrary one. What stays ABOVE
+// is everything about a BROWSER SESSION — `import.meta.env` build-time origins,
+// the `localStorage` token store, feature 114's cross-tab `navigator.locks`
+// silent refresh. The Electron panel has none of that: the daemon owns the edge
+// session and the panel holds no token at all
+// (`contracts/panel-daemon-ipc.md` — "no verb returns a token or credential").
+// What moved is how a request is SHAPED and how a failure is reported, which is
+// identical in both hosts — and if the two ever disagreed about how a 401 is
+// handled, the disagreement would surface as one of them silently signing a
+// responder out mid-incident.
+export {
+  authHeaders,
+  fetchJson,
+  fetchVoid,
+  incidentPath,
+  orgPath,
+  parseError,
+  type FetchOptions,
+} from '@landfall/warroom-ui';

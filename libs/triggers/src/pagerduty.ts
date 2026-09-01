@@ -170,8 +170,19 @@ export function computePdSignature(secret: string, rawBody: string): string {
   return createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
 }
 
-/** Length-safe constant-time hex comparison. */
-function hexEquals(a: string, b: string): boolean {
+/**
+ * Length-safe constant-time hex comparison.
+ *
+ * EXPORTED (Landfall Edge US8/T198) because it is the ONE part of this file
+ * that genuinely transfers to another provider's signature check. Slack's v0
+ * scheme signs a different base string (`v0:<timestamp>:<rawBody>`) and carries
+ * a replay window PagerDuty has no analogue for, so `computePdSignature` and
+ * `verifyPdSignature` are deliberately NOT reused there. But "compare two hex
+ * digests in constant time, without letting a length mismatch throw out of
+ * `timingSafeEqual`" is provider-neutral, and a second copy of it is exactly
+ * the kind of primitive that gets subtly weakened in the copy nobody reviews.
+ */
+export function hexEquals(a: string, b: string): boolean {
   if (a.length !== b.length) {
     return false;
   }

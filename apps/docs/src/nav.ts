@@ -9,8 +9,24 @@ export interface DocPage {
   path: string;
   /** Sidebar + prev/next label. */
   label: string;
-  /** Sidebar group heading, in the reading order leading docs sites use. */
-  section: 'Get started' | 'Integrations' | 'Triggering integrations' | 'Architecture' | 'Reference' | 'Legal';
+  /**
+   * Sidebar group heading, in the reading order leading docs sites use.
+   *
+   * `Deploy` was added deliberately rather than folded into `Get started`
+   * (Landfall Edge T140). It is the only section written for a different reader:
+   * everything under `Get started` is for the person who will investigate an
+   * incident, and this is for whoever owns their laptops. Filing an MDM guide
+   * under a quickstart buries it for the audience it is for and interrupts the
+   * audience it is not.
+   */
+  section:
+    | 'Get started'
+    | 'Deploy'
+    | 'Integrations'
+    | 'Triggering integrations'
+    | 'Architecture'
+    | 'Reference'
+    | 'Legal';
   /**
    * The browser-tab / search-result <title>, set per route by head.ts.
    * Derived from the page's own <h1>, with the site name as a suffix so
@@ -50,6 +66,14 @@ export const PAGES: DocPage[] = [
     title: 'Using Claude Code with Landfall · Landfall Docs',
     description:
       'How the landfall CLI’s MCP Edge Bridge gives every Claude Code session ten incident-scoped tools and a realtime link to the war room, without changing how you use Claude Code.',
+  },
+  {
+    path: '/deploy/edge',
+    label: 'Landfall Edge for fleets (MDM)',
+    section: 'Deploy',
+    title: 'Deploy Landfall Edge to a fleet · Landfall Docs',
+    description:
+      'Push the Landfall Edge macOS companion app to responder laptops through Jamf, Kandji, Intune or Munki with no per-machine setup, and remove it just as cleanly.',
   },
   {
     path: '/integrations/aws',
@@ -288,6 +312,7 @@ export const PAGES: DocPage[] = [
 
 export const SECTIONS: DocPage['section'][] = [
   'Get started',
+  'Deploy',
   'Integrations',
   'Triggering integrations',
   'Architecture',

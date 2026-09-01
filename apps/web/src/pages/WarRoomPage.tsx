@@ -11,45 +11,54 @@
 // `WarRoomHeader` instead, and the drawer that used to contain them is deleted.
 import React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+// Dropped during the T015-T017 extraction of libs/warroom-ui (commit
+// cf5561f6): this page used to `import '../features/warroom/warroom.css'`
+// before the move, and nothing was added at the new path when it landed as
+// `libs/warroom-ui/src/warroom/warroom.css`. Every component-level import in
+// this page (RoomPanel, CanvasPanel, WarRoomHeader, ...) still worked, so
+// nothing failed to build or type-check — the page just rendered as
+// unstyled stacked text, indistinguishable from a real product bug rather
+// than a missing stylesheet. Found by the operator looking at the actual
+// running app, the same way the five apps/edge bugs were.
+import '@landfall/warroom-ui/src/warroom/warroom.css';
 import { getMe, getAccessToken, startDiagnosis, markAppliedExternally, pinWidget, unpinWidget } from '../api';
-import { projectArtifacts, projectEdgeWidgets, projectWidgets, findEdgeWidgetBySeq, type WidgetVM } from '../widgets';
-import { overlayFindingCount } from '../widgets/statusOverlay';
-import { countFindings } from '../lib/findings';
-import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
+import { projectArtifacts, projectEdgeWidgets, projectWidgets, findEdgeWidgetBySeq, type WidgetVM } from '@landfall/warroom-ui';
+import { overlayFindingCount } from '@landfall/warroom-ui';
+import { countFindings } from '@landfall/warroom-ui';
+import { WarRoomHeader } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
-import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
+import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
-import { projectInvestigators } from '../features/warroom/investigators';
-import { pinnedWidgetSeqs } from '../features/warroom/pins';
-import { ResolveControl } from '../features/warroom/ResolveControl';
-import { useResolveIncident } from '../features/warroom/hooks/useResolveIncident';
-import { StageControl } from '../features/warroom/StageControl';
-import { useAdvanceStage } from '../features/warroom/hooks/useAdvanceStage';
-import { useHumanEvent } from '../features/warroom/hooks/useHumanEvent';
-import { RoomPanel } from '../features/warroom/RoomPanel';
-import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
-import { VettingPanel } from '../features/warroom/VettingPanel';
-import { StagingPanel } from '../features/warroom/StagingPanel';
-import { OnCallPanel } from '../features/warroom/OnCallPanel';
-import { useAdmission } from '../features/warroom/hooks/useAdmission';
-import { VoicePanel } from '../features/warroom/VoicePanel';
-import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
-import { ShareIncidentDialog } from '../features/warroom/ShareIncidentDialog';
-import { ConnectAssistantAction } from '../features/warroom/ConnectAssistantAction';
-import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
+import { projectInvestigators } from '@landfall/warroom-ui';
+import { pinnedWidgetSeqs } from '@landfall/warroom-ui';
+import { ResolveControl } from '@landfall/warroom-ui';
+import { useResolveIncident } from '@landfall/warroom-ui';
+import { StageControl } from '@landfall/warroom-ui';
+import { useAdvanceStage } from '@landfall/warroom-ui';
+import { useHumanEvent } from '@landfall/warroom-ui';
+import { RoomPanel } from '@landfall/warroom-ui';
+import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
+import { VettingPanel } from '@landfall/warroom-ui';
+import { StagingPanel } from '@landfall/warroom-ui';
+import { OnCallPanel } from '@landfall/warroom-ui';
+import { useAdmission } from '@landfall/warroom-ui';
+import { VoicePanel } from '@landfall/warroom-ui';
+import { AgentShareDialog } from '@landfall/warroom-ui';
+import { ShareIncidentDialog } from '@landfall/warroom-ui';
+import { ConnectAssistantAction } from '@landfall/warroom-ui';
+import { useIncidentEvents } from '@landfall/warroom-ui';
 import { useWarroomOpened } from '../analytics/useViewOnce';
-import { useLiveRoom } from '../features/warroom/hooks/useLiveRoom';
-import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
-import { usePresence } from '../features/warroom/hooks/usePresence';
-import { useLiveWidgets } from '../features/warroom/hooks/useLiveWidgets';
-import { useRemediation } from '../features/warroom/hooks/useRemediation';
-import { useVetting } from '../features/warroom/hooks/useVetting';
-import { useVoice } from '../features/warroom/hooks/useVoice';
-import { useAttention } from '../features/warroom/hooks/useAttention';
-import { useComposer } from '../features/warroom/hooks/useComposer';
-import { useWarroomStore } from '../features/warroom/state/warroomStore';
+import { useLiveRoom } from '@landfall/warroom-ui';
+import { useIncidentMeta } from '@landfall/warroom-ui';
+import { usePresence } from '@landfall/warroom-ui';
+import { useLiveWidgets } from '@landfall/warroom-ui';
+import { useRemediation } from '@landfall/warroom-ui';
+import { useVetting } from '@landfall/warroom-ui';
+import { useVoice } from '@landfall/warroom-ui';
+import { useAttention } from '@landfall/warroom-ui';
+import { useComposer } from '@landfall/warroom-ui';
+import { useWarroomStore } from '@landfall/warroom-ui';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
-import '../features/warroom/warroom.css';
 
 export function WarRoomPage({
   slug,

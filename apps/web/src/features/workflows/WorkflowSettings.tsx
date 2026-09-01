@@ -7,7 +7,7 @@
 // does not offer an add-action-step form that would promise something that
 // doesn't work.
 import React, { useEffect, useState } from 'react';
-import { Button, Toggle } from '../../ds';
+import { Button, Toggle } from '@landfall/warroom-ui';
 import { SkeletonLines, ApiErrorNotice } from '../org/apiErrors';
 import { useIntegrations } from '../integrations/useIntegrations';
 import { useWorkflowConfig, useWorkflowOperations } from './useWorkflowConfig';

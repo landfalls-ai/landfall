@@ -1,0 +1,31 @@
+-- Landfall Edge follow-up to 0051: index `chat_bridge_bindings.incident_id`.
+--
+-- 0051 created the table with indexes on `(tenant_id)` and `(tenant_id,
+-- external_id)` only, leaving `incident_id` — a foreign key AND a query
+-- predicate — unindexed. Two distinct paths pay for that:
+--
+--   1. `ChatBridgeBindingService.findForIncident` filters
+--      `where: { tenantId, incidentId }`. The `(tenant_id)` index is nearly
+--      useless there: every binding in the org shares that value, so Postgres
+--      scans the whole tenant's bindings and filters. `incident_id` is the
+--      selective column (0 or 1 rows), so leading with it answers the query
+--      with an index lookup regardless of how many channels an org binds.
+--
+--   2. The `chat_bridge_bindings_incident_id_fkey` constraint is ON DELETE
+--      RESTRICT. Postgres enforces that by probing the referencing table for
+--      `incident_id = <deleted id>` on EVERY delete of an `incidents` row. With
+--      no index on the referencing column that probe is a sequential scan of
+--      the whole table — the classic unindexed-FK pathology, and it is charged
+--      to a code path (deleting an incident) that has nothing to do with chat
+--      bridging.
+--
+-- A single-column index on `incident_id` — rather than `(tenant_id,
+-- incident_id)` — is what serves BOTH: only a leading `incident_id` is usable
+-- for the FK check, and it already resolves (1) down to at most a handful of
+-- rows that the RLS tenant predicate then filters.
+--
+-- Purely additive: creates one index, changes no row, no column and no
+-- constraint. Safe to apply to a populated database.
+
+CREATE INDEX "chat_bridge_bindings_incident_id_idx"
+  ON "chat_bridge_bindings"("incident_id");

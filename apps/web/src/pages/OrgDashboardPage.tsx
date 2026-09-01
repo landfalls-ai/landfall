@@ -46,9 +46,9 @@ import {
   finishDemo,
   type Incident,
 } from '../api';
-import { Badge, Button, LinkButton, severityTone } from '../ds';
+import { Badge, Button, LinkButton, severityTone } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
-import { fmtDuration } from '../lib/format';
+import { fmtDuration } from '@landfall/warroom-ui';
 import { alertSourceLabel } from '../lib/alertSourceLabel';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';

@@ -12,9 +12,13 @@
 //   (2) quarantine is HIDE-NOT-DELETE and reversible — the referenced timeline
 //       event is never mutated, and a human can always restore/override.
 
-import type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
+import type { ActorRef, ParticipantKind, ValidityWindow } from '@landfall/edge-consolidation';
 
 export type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
+// Landfall Edge T184/T185: FR-006's window type, re-exported here so a consumer
+// of a widened section has ONE import, the same way `ActorRef` is re-exported
+// above. The type itself is owned by @landfall/edge-consolidation.
+export type { ValidityWindow } from '@landfall/edge-consolidation';
 
 /** Lifecycle of a flagged context item. */
 export type VettingState = 'clean' | 'flagged' | 'quarantined' | 'restored';
@@ -120,6 +124,22 @@ export interface ContextItemVetting {
   /** Current state (latest-decision-wins). */
   state: VettingState;
   tally: ConfidenceTally;
+  /**
+   * The ACTIVE votes behind {@link tally}, one per distinct voter
+   * (`voterKey`), each carrying its full `ActorRef`.
+   *
+   * ⚠️ ADDED FOR FR-050 (Landfall Edge T185), AND IT IS A RESTORATION RATHER
+   * THAN AN ADDITION. `projectVetting` has always held these in its accumulator
+   * and then THROWN THEM AWAY when it built the item list, so the wrong-context
+   * section could only ever report "3 concur / 1 dissent" and could NEVER NAME A
+   * VOTER. FR-050 requires the record to name the humans responsible for a
+   * decision; the data was upstream the whole time.
+   *
+   * Sorted by `voterKey` so a replay compares equal (Principle IV). Optional
+   * only so a hand-built `ContextItemVetting` in a test suite needs no change —
+   * `projectVetting` ALWAYS populates it. Read it as `item.votes ?? []`.
+   */
+  votes?: Vote[];
   /** All flags on the item (attributed). */
   flags: Flag[];
   /** Ordered state transitions (audit). */
@@ -157,11 +177,43 @@ export interface WrongContextSummaryEntry {
   /** Poster displayName — never a raw id. */
   postedBy: string;
   outcome: 'quarantined' | 'restored' | 'contested';
-  /** e.g. "3 concur / 1 dissent". */
+  /** e.g. "3 concur / 1 dissent". KEPT — it is what the war-room UI renders —
+   * but it is no longer the only thing this entry carries; see
+   * {@link WrongContextSummaryEntry.voteBreakdown} and
+   * {@link WrongContextSummaryEntry.voters}. */
   voteOutcome: string;
+  /**
+   * The human/agent split `voteOutcome` flattens away (Landfall Edge T185,
+   * FR-050). `ConfidenceTally.concurByKind` has always carried it; the string
+   * discarded it, so a reader of the record could not tell three humans
+   * agreeing from one human and two agents.
+   */
+  voteBreakdown: {
+    concur: number;
+    dissent: number;
+    net: number;
+    distinctVoters: number;
+    concurByKind: { human: number; agent: number };
+  };
+  /**
+   * WHO VOTED, by display name and kind (FR-050). Never a raw actor id — the
+   * rule `libs/vetting/src/appendix.ts:28` states and `decay-appendix.spec.ts`
+   * asserts by scanning the serialized section.
+   */
+  voters: Array<{ by: string; kind: ParticipantKind; stance: VoteStance }>;
+  /** WHO FLAGGED it, and why. Attributed all along on `Flag`; the section
+   * dropped it. */
+  flaggedBy: Array<{ by: string; kind: ParticipantKind; reason: string; at: string }>;
   rejectionReason: string;
   /** True if it was quarantined then restored (honest about reversals). */
   contested: boolean;
+  /**
+   * FR-006 / US7 AS3: the window during which the item was QUARANTINED — a fact
+   * that was true for only part of the incident. Present only when the item was
+   * quarantined at some point; OPEN when it was still quarantined at the end.
+   * `contested` collapsed this to a boolean with no timestamps at all.
+   */
+  quarantineWindow?: ValidityWindow;
 }
 
 /** The wrong-context section folded into the postmortem (mirrors `voice?`). */
@@ -519,6 +571,21 @@ export interface ConsideredNotAdmittedEntry {
   class: ClaimClass;
   finalLevel: EvidenceLevel;
   finalShortfall?: Shortfall;
+  /**
+   * WHO TOOK A POSITION on this claim, by display name and kind (Landfall Edge
+   * T185, FR-050). `Claim.positions` — a `Corroboration[]` carrying a full
+   * `ActorRef` per voter — was dropped by this section ENTIRELY, so the
+   * close-out record listed a near-miss without ever saying who backed it or
+   * who pushed back. Never a raw id.
+   */
+  positions: Array<{ by: string; kind: ParticipantKind; position: Position; reason?: string; at: string }>;
+  /**
+   * FR-006 / US7 AS3: the window during which the claim was STAGED — from its
+   * staging event to the last recorded transition, or open when it was still
+   * staged at the end. `AdmissionDecision.at` carried these timestamps and the
+   * section mapped five fields with none of them.
+   */
+  staged?: ValidityWindow;
 }
 
 /** The close-out appendix folded into the postmortem, mirroring the shipped

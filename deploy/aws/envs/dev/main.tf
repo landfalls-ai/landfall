@@ -726,6 +726,47 @@ module "static_site_docs" {
   route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
 }
 
+# ---- Static site: Landfall Edge distribution (apps/edge) ----
+#
+# Landfall Edge T138 / FR-041, FR-048. Not a website: this is the download and
+# update origin an MDM points at. It serves, from one bucket behind one
+# distribution:
+#
+#   LandfallEdge-<version>.pkg   the signed, notarized MDM installer
+#   manifest.plist               the ManifestURL an MDM's InstallEnterpriseApplication fetches
+#   version-manifest.json        the single source of truth for "current"
+#                                (apps/edge/build/version-manifest.json)
+#   appcast.xml                  Sparkle 2 — unmanaged/BYO machines only
+#   *.mobileconfig               the two MDM configuration profiles
+#
+# WHY ITS OWN INSTANTIATION rather than a path under docs or web: an MDM fetches
+# these unauthenticated, from a whole fleet, on a schedule, and the cache
+# behaviour a package download wants is not the one a SPA wants. A separate
+# distribution also means a bad deploy here cannot take the app or the docs down.
+#
+# ⚠️ THE TRAP THIS REPO HAS ALREADY PAID FOR ONCE. CLAUDE.md records that the
+# marketing site shipped gated behind MARKETING_DEPLOY_ENABLED until the deploy
+# role's S3/CloudFront grant was actually applied — the bucket and distribution
+# existed and the pipeline that was supposed to publish to them could not. The
+# grant is added to module.deploy_role below IN THE SAME CHANGE for exactly that
+# reason.
+#
+# Apply with `terraform apply -target=module.static_site_edge_dl -target=module.deploy_role`,
+# after a `terraform plan` confirming the plan touches ONLY those two: per
+# deploy/aws/README.md and CLAUDE.md, an untargeted apply re-runs a local Docker
+# build and ECR push whenever app_source_revision has drifted from state, which
+# it has after almost any merge to dev.
+module "static_site_edge_dl" {
+  source      = "../../modules/static_site"
+  environment = "dev"
+  site_name   = "edge-dl"
+  # Environment-NEUTRAL, unlike dev.landfalls.ai / docs-dev.landfalls.ai. This
+  # URL is baked into MDM configuration on every managed machine in a customer's
+  # fleet; a name a later promotion would change is a name that strands them.
+  domain_name     = "edge-dl.landfalls.ai"
+  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+}
+
 # ---- DNS record for the API (points at the app instance's stable Elastic IP) ----
 
 module "dns_record_api" {
@@ -799,6 +840,12 @@ module "deploy_role" {
 
   docs_bucket_arn                 = module.static_site_docs.bucket_arn
   docs_cloudfront_distribution_id = module.static_site_docs.distribution_id
+
+  # Landfall Edge's download/update origin (T138). Applied in the SAME change as
+  # the bucket above — see that module's comment for the marketing-site trap this
+  # avoids repeating.
+  edge_bucket_arn                 = module.static_site_edge_dl.bucket_arn
+  edge_cloudfront_distribution_id = module.static_site_edge_dl.distribution_id
 
   # The apex marketing site (landfalls.ai). LITERALS, not module outputs: the
   # bucket + distribution live in envs/prod's static_site_marketing, but the

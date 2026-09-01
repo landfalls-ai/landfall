@@ -117,3 +117,54 @@ describe('assembleFrame — open remediation (US1, projectTracks reuse)', () => 
     expect(frame.brief.open).toEqual([]);
   });
 });
+
+describe('assembleFrame — `disproved`, the gap T083 closed', () => {
+  const ruledOut = (lineKey: string, statement: string): FrameEvent =>
+    wrap({
+      type: 'line.ruled_out',
+      payload: {
+        claimId: `claim-${lineKey}`,
+        lineKey,
+        statement,
+        humanActorId: 'u-ravi',
+        displayName: 'Ravi IC',
+        basis: 'human',
+      },
+    });
+
+  it('folds `line.ruled_out` into `disproved`, with the words and the name', () => {
+    // Until this event existed, `disproved` was ALWAYS `[]` and this file's own
+    // header said so — which made FR-019's `own-line-ruled-out` interrupt and
+    // ALL of FR-023's exclusionary-first ordering inert.
+    const frame = assembleFrame(
+      [ruledOut('origin-rollback', 'the 5xx predates the rollback by 11 minutes')],
+      noParticipants,
+      baseOpts(true),
+    );
+    expect(frame.brief.disproved).toHaveLength(1);
+    expect(frame.brief.disproved[0]).toMatchObject({
+      statement: 'the 5xx predates the rollback by 11 minutes',
+      by: 'Ravi IC',
+      basis: 'ruled-out-human',
+    });
+  });
+
+  it('a WITHDRAWN claim is still not smuggled in — that decision stands', () => {
+    // A withdrawn claim is its author changing their mind; an unadmitted one is
+    // merely uncorroborated. Neither is the room saying "we checked, it is not
+    // this", which is the only thing a reader may safely stop re-deriving.
+    const staged = wrap(
+      stagedEvent({ claimClass: 'causal', statement: 'the CDN rollback caused it', actor: dana }, T(1)),
+    );
+    const frame = assembleFrame([staged], noParticipants, baseOpts(true));
+    expect(frame.brief.disproved).toEqual([]);
+    expect(frame.brief.workingTheory.length + frame.brief.established.length).toBe(1);
+  });
+
+  it('is unaffected by the admission gate — a disproof is a recorded fact, not a corroborated claim', () => {
+    const events = [ruledOut('dns', 'resolvers were healthy throughout')];
+    for (const gateEnabled of [true, false]) {
+      expect(assembleFrame(events, noParticipants, baseOpts(gateEnabled)).brief.disproved).toHaveLength(1);
+    }
+  });
+});

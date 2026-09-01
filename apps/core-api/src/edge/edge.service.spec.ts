@@ -148,7 +148,7 @@ describe('EdgeService.contribute — codeFinding widget emission (feature 202608
       .mockResolvedValueOnce({ seq: 1, version: 1 }) // the finding itself succeeds
       .mockRejectedValueOnce(new Error('widget append boom')); // widget.requested fails
 
-    await expect(svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'found it', codeRef, snippet })).resolves.toEqual({ ok: true, type: 'edge.finding' });
+    await expect(svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'found it', codeRef, snippet })).resolves.toEqual({ ok: true, type: 'edge.finding', seq: 1 });
   });
 });
 
@@ -163,5 +163,116 @@ describe('EdgeService.append — driver errors translated back to HTTP-appropria
     const { svc, contextDriver } = makeService();
     (contextDriver.append as jest.Mock).mockRejectedValueOnce(new ContextDriverConflictError({ tenantId: 't', incidentId: 'inc-1' }, 3));
     await expect(svc.join('acme', 'inc-1', 'h1', 'Claude Code')).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Landfall Edge — the capture contribution kind (T068) and the SERVER side of
+// FR-009's one redaction ruleset (T074).
+// ---------------------------------------------------------------------------
+
+describe('EdgeService.contribute — the `capture` kind (Landfall Edge T068, FR-008/FR-011)', () => {
+  const captureBody = {
+    captureId: '0199a0f0-0000-7000-8000-0000000000dd',
+    captureKind: 'query',
+    summary: 'queried cloudwatch 5xxErrorRate for the eu-west-1 distribution',
+    entityHints: ['cloudwatch', '5xxErrorRate'],
+    observedAt: '2026-08-31T14:02:00.000Z',
+    redacted: false,
+    redactionCount: 0,
+  };
+
+  it('appends `edge.capture.summarized` through the SAME driver path as every other contribution', async () => {
+    const { svc, contextDriver, TENANT_ID } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'capture', { ...captureBody });
+
+    // No parallel write path and no new event store — EDGE_AGENT_INTEGRATION.md
+    // §6.2 forbids one, and a review note records that bypassing this wrapper
+    // once silently dropped the realtime publish.
+    expect(contextDriver.append).toHaveBeenCalledTimes(1);
+    const [scope, event] = (contextDriver.append as jest.Mock).mock.calls[0];
+    expect(scope).toEqual({ tenantId: TENANT_ID, incidentId: 'inc-1' });
+    expect(event.type).toBe('edge.capture.summarized');
+    expect(event.payload.summary).toBe(captureBody.summary);
+    // `captureKind`, not `kind` — `kind` on the payload is the PARTICIPANT kind
+    // (member/guest/agent), and the controller has already eaten the
+    // contribution kind. Conflating the three is how every capture ends up
+    // recorded as the sort of step called "capture".
+    expect(event.payload.captureKind).toBe('query');
+    expect(event.payload.kind).not.toBe('capture');
+  });
+
+  it('drops any field the allow-list does not name, rather than spreading the body onto the timeline', async () => {
+    const { svc, contextDriver } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'capture', {
+      ...captureBody,
+      rawOutput: 'the entire 40MB tool response',
+      execute: 'rm -rf /',
+    });
+    const [, event] = (contextDriver.append as jest.Mock).mock.calls[0];
+    expect(event.payload.rawOutput).toBeUndefined();
+    expect(event.payload.execute).toBeUndefined();
+  });
+
+  it('carries the client-supplied idempotency key through to the driver (T035)', async () => {
+    const { svc, contextDriver } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'capture', { ...captureBody }, 'capture-key-0001');
+    const [, , idempotencyKey] = (contextDriver.append as jest.Mock).mock.calls[0];
+    expect(idempotencyKey).toBe('capture-key-0001');
+  });
+});
+
+describe('EdgeService.contribute — server-side capture redaction (Landfall Edge T074, FR-009/FR-051)', () => {
+  const base = {
+    captureId: '0199a0f0-0000-7000-8000-0000000000dd',
+    captureKind: 'command',
+    observedAt: '2026-08-31T14:02:00.000Z',
+    entityHints: [],
+  };
+
+  it('removes a secret a client failed to redact — the SERVER is the source of truth', async () => {
+    const { svc, contextDriver } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'capture', {
+      ...base,
+      summary: 'ran a deploy with AKIAIOSFODNN7EXAMPLE in the environment',
+      redacted: false,
+      redactionCount: 0,
+    });
+
+    const [, event] = (contextDriver.append as jest.Mock).mock.calls[0];
+    expect(String(event.payload.summary)).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(String(event.payload.summary)).toContain('[redacted]');
+    // And the entry is MARKED, so the responder is told rather than silently
+    // rewritten — `redact.go`'s earned rule, applied on this side too.
+    expect(event.payload.redacted).toBe(true);
+    expect(Number(event.payload.redactionCount)).toBeGreaterThan(0);
+  });
+
+  it('adds the client count to its own rather than overwriting it', async () => {
+    const { svc, contextDriver } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'capture', {
+      ...base,
+      // Already clean, and the client says it removed two values on a machine
+      // this server cannot see. That count must survive.
+      summary: 'ran aws sts get-caller-identity',
+      redacted: true,
+      redactionCount: 2,
+    });
+    const [, event] = (contextDriver.append as jest.Mock).mock.calls[0];
+    expect(event.payload.redactionCount).toBe(2);
+    expect(event.payload.redacted).toBe(true);
+  });
+
+  it('does NOT apply to the other contribution kinds — the shipped CLI path is unchanged', async () => {
+    const { svc, contextDriver } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', {
+      text: 'the config still names AKIAIOSFODNN7EXAMPLE',
+    });
+    const [, event] = (contextDriver.append as jest.Mock).mock.calls[0];
+    // Deliberate narrowing, recorded in `capture-redaction.ts`: widening this to
+    // every kind would change shipped Go CLI behaviour for existing customers
+    // inside a feature that is supposed to be additive. FR-051's whole-record
+    // pass is Phase 9's (T187) and reuses the same module.
+    expect(String(event.payload.text)).toContain('AKIAIOSFODNN7EXAMPLE');
   });
 });

@@ -98,6 +98,35 @@ export function migrationDirs(): string[] {
     .sort();
 }
 
+/** One committed migration, split into the statements it is made of. */
+export interface MigrationStatements {
+  /** The migration directory name, e.g. `0006_app_role`. */
+  dir: string;
+  statements: string[];
+}
+
+/**
+ * Every committed migration's SQL, split into statements, in migration order.
+ *
+ * Exported so a harness that needs only PART of the committed SQL replays the
+ * REAL statements rather than a hand-written copy of them. The one such caller
+ * today is `apps/core-api/test/integration/rls-role.ts`: that stack
+ * materialises its schema with `prisma db push`, which never runs raw SQL, so
+ * it has no RLS policies and no `landfall_app` role — and a test asserting
+ * tenant isolation there would otherwise be asserting against a database where
+ * nothing is enforcing it. Reading the statements from here keeps ONE copy of
+ * the migration path and ONE splitter; a hand-written policy in a test would
+ * pass whether or not the shipped policy still said the same thing.
+ */
+export function migrationStatements(): MigrationStatements[] {
+  return migrationDirs().map((dir) => ({
+    dir,
+    statements: splitSqlStatements(
+      readFileSync(join(MIGRATIONS_DIR, dir, 'migration.sql'), 'utf8'),
+    ),
+  }));
+}
+
 /**
  * Apply every migration's `migration.sql`, in directory order, statement by
  * statement, via the given superuser Prisma client. The caller is responsible
@@ -105,9 +134,8 @@ export function migrationDirs(): string[] {
  * `startPostgres` images vary), and for connecting as a superuser/owner.
  */
 export async function applyAllMigrations(prisma: PrismaClient): Promise<void> {
-  for (const dir of migrationDirs()) {
-    const sql = readFileSync(join(MIGRATIONS_DIR, dir, 'migration.sql'), 'utf8');
-    for (const statement of splitSqlStatements(sql)) {
+  for (const { statements } of migrationStatements()) {
+    for (const statement of statements) {
       await prisma.$executeRawUnsafe(statement);
     }
   }

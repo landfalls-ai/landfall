@@ -230,3 +230,83 @@ describe('PoliciesGuard — unaffected paths', () => {
     expect(openfga.checks).toEqual([]);
   });
 });
+
+// THE AUTHORIZATION-BYPASS REGRESSION.
+//
+// The edge short-circuit above returned `true` for ANY declared relation, on the
+// comment's stated assumption that "org-level admin routes have no incidentId
+// param, so this never widens them". Three shipped routes disprove it:
+// `ChatBridgeController`'s bind/approve/revoke and
+// `VoiceRetentionController.expireNow` are all
+// `@RequirePermission('admin', …)` on an `o/:slug/incidents/:incidentId/…` path.
+// A redeemed war-room share ticket — a guest, with no membership of the
+// organization at all — therefore cleared an `admin` gate outright: bind a Slack
+// bridge to a customer workspace, grant its own standing approval, and every
+// room entry starts posting itself with no human approval anywhere (Principle
+// V). The short-circuit is now allow-listed to `member`.
+describe('PoliciesGuard — an edge ticket is not an organization role', () => {
+  const ADMIN_ON_ORG: PermissionRequirement = {
+    relation: 'admin',
+    objectType: 'organization',
+    param: 'slug',
+  };
+
+  /** A redeemed share ticket, on a route bound to exactly its own incident —
+   * the shape the short-circuit is built to recognize. */
+  const edgeRequest = (sub: string) =>
+    ({
+      user: { sub, edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-1' },
+    }) as unknown as AuthenticatedRequest;
+
+  it('DENIES a guest edge session on an admin route bound to its own incident', async () => {
+    // `allowed: false` stands in for OpenFGA's real answer about a
+    // `guest:<uuid>` subject: there is no tuple, so there is no adminship.
+    const { guard, openfga } = guardFor(
+      ADMIN_ON_ORG,
+      { kind: 'resolves', tenantId: TENANT },
+      false,
+    );
+    await expect(
+      guard.canActivate(context(ADMIN_ON_ORG, edgeRequest('guest:9f1c'))),
+    ).rejects.toThrow(ForbiddenException);
+    // And the check was actually PERFORMED rather than skipped — that is the
+    // whole difference from the old behaviour, which returned `true` having
+    // consulted nothing.
+    expect(openfga.checks).toEqual([`user:guest:9f1c#admin@organization:${TENANT}`]);
+  });
+
+  it('still answers from the caller’s real role, so a genuine admin is unaffected', async () => {
+    const { guard, openfga } = guardFor(
+      ADMIN_ON_ORG,
+      { kind: 'resolves', tenantId: TENANT },
+      true,
+    );
+    await expect(
+      guard.canActivate(context(ADMIN_ON_ORG, edgeRequest('user-owner'))),
+    ).resolves.toBe(true);
+    expect(openfga.checks).toEqual([`user:user-owner#admin@organization:${TENANT}`]);
+  });
+
+  it('keeps short-circuiting the member relation the war-room surface depends on', async () => {
+    // The fake Prisma THROWS if consulted and the fake OpenFGA would deny, so a
+    // pass here proves the short-circuit still fires for `member` — narrowing it
+    // must not have taken chat/timeline/presence away from guests.
+    const { guard, openfga } = guardFor(MEMBER_STRICT, { kind: 'fails' }, false);
+    await expect(
+      guard.canActivate(context(MEMBER_STRICT, edgeRequest('guest:9f1c'))),
+    ).resolves.toBe(true);
+    expect(openfga.checks).toEqual([]);
+  });
+
+  it('denies an edge session on an admin route for a DIFFERENT incident', async () => {
+    const { guard } = guardFor(ADMIN_ON_ORG, { kind: 'resolves', tenantId: TENANT }, false);
+    const req = {
+      user: { sub: 'guest:9f1c', edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-2' },
+    } as unknown as AuthenticatedRequest;
+    await expect(guard.canActivate(context(ADMIN_ON_ORG, req))).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+});

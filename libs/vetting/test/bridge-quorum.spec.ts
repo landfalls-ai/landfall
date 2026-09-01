@@ -1,4 +1,14 @@
-import { tallyPositions, voterKey, type ActorRef } from '../src';
+import {
+  PROPOSAL_EVENT_TYPES,
+  decideProposal,
+  humanVoterKeys,
+  projectProposals,
+  tallyHumanVotes,
+  tallyPositions,
+  voterKey,
+  type ActorRef,
+  type ProposalEvent,
+} from '../src';
 
 /**
  * SC-005 for the Background War-Room Bridge: a responder's DIRECT action and
@@ -87,5 +97,126 @@ describe('bridge publishes do not inflate quorum (SC-005)', () => {
     expect(tally.distinct).toBe(1);
     expect(tally.support).toBe(0);
     expect(tally.oppose).toBe(1);
+  });
+});
+
+/**
+ * The SAME scenarios, run against `decideProposal` — Landfall Edge T098.
+ *
+ * ⚠️ ASSERTED ON THE NEW PATH RATHER THAN ASSUMED INHERITED, which is the whole
+ * point of this block. `decideProposal` reuses `tallyPositions`, so it is
+ * tempting to say the guarantee above carries over for free. It does not carry
+ * over for free in the way that matters: the vote-once property depends on WHAT
+ * IS FED to the tally, and the feed is new code (`tallyHumanVotes` over a
+ * `proposal.voted` fold). A projection that emitted two positions for one person
+ * — say by keying on the event's own id instead of on the actor — would pass
+ * every test above and still double-count a responder here.
+ *
+ * This is also US8 scenario 2 (FR-053) pre-tested: a vote cast in the panel and
+ * a vote cast through a bridged chat workspace must be ONE voter, and that holds
+ * only because both carry the same `humanActorId` and collapse under `voterKey`.
+ */
+describe('the vote-once guarantee, asserted against decideProposal (T098)', () => {
+  const dana: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' };
+  const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
+
+  let seq = 0;
+  const ev = (type: string, payload: Record<string, unknown>): ProposalEvent => ({ seq: seq++, type, payload });
+  const opened = (): ProposalEvent =>
+    ev(PROPOSAL_EVENT_TYPES.opened, {
+      proposalId: 'p-1',
+      statement: 'the origin rollback is what broke the CDN',
+      subject: 'cloudfront-origin-rollback',
+      humanActorId: dana.humanActorId,
+      displayName: dana.displayName,
+      kind: dana.kind,
+    });
+  const vote = (actor: ActorRef, position: 'support' | 'oppose', castVia: string): ProposalEvent =>
+    ev(PROPOSAL_EVENT_TYPES.voted, {
+      proposalId: 'p-1',
+      position,
+      castVia,
+      humanActorId: actor.humanActorId,
+      agentInstanceId: actor.agentInstanceId,
+      displayName: actor.displayName,
+      kind: actor.kind,
+    });
+
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  const decide = (timeline: ProposalEvent[], joined: number) => {
+    const [entry] = projectProposals(timeline);
+    return {
+      entry: entry!,
+      decision: decideProposal(tallyHumanVotes(entry!), joined, { voterKeys: humanVoterKeys(entry!) }),
+    };
+  };
+
+  it('one responder voting in the panel AND through the chat bridge is ONE voter', () => {
+    // The failure this rules out is the one that looks like consensus: Dana's
+    // single view counted twice, reaching a majority of three that only two
+    // people hold.
+    const { entry, decision } = decide(
+      [opened(), vote(dana, 'support', 'panel'), vote(dana, 'support', 'chat-bridge'), vote(ravi, 'support', 'panel')],
+      3,
+    );
+
+    // Both arrivals are on the record — `castVia` is per-item provenance, which
+    // is exactly what spec D1 chose over a second identity.
+    expect(entry.votes.map((v) => v.castVia)).toEqual(['panel', 'chat-bridge', 'panel']);
+    expect(decision.humanFor).toBe(2);
+    expect(decision.required).toBe(2);
+    expect(decision.voterKeys).toEqual(['human:u-dana', 'human:u-ravi']);
+    expect(decision.verdict).toBe('accepted');
+  });
+
+  it('would reach a majority a vote early if the bridge minted its own identity', () => {
+    // The regression, asserted directly so the consequence is legible. A
+    // Slack-scoped synthetic id is R10's named highest-risk item for US8, and
+    // this is what it buys: three "voters", two humans.
+    const slackDana: ActorRef = { ...dana, humanActorId: 'slack:U123' };
+    const { decision } = decide(
+      [opened(), vote(dana, 'support', 'panel'), vote(slackDana, 'support', 'chat-bridge')],
+      3,
+    );
+    expect(decision.humanFor).toBe(2); // two, from one person plus their own bridge
+    expect(decision.verdict).toBe('accepted'); // reached with one real supporter
+  });
+
+  it('a responder’s agent posting a position does not add a voter', () => {
+    // The responder's own edge agent, sharing their session. Its position is a
+    // SIGNAL — a different event type — so it never reaches the tally at all,
+    // which is the structural half of FR-025.
+    const danasAgent: ActorRef = { ...dana, agentInstanceId: 'edge-a1', kind: 'agent' };
+    const { entry, decision } = decide(
+      [
+        opened(),
+        vote(dana, 'support', 'panel'),
+        ev(PROPOSAL_EVENT_TYPES.signal, {
+          proposalId: 'p-1',
+          position: 'support',
+          confidence: 0.8,
+          examinedArtifacts: ['cloudfront/dist-1'],
+          humanActorId: danasAgent.humanActorId,
+          agentInstanceId: danasAgent.agentInstanceId,
+          displayName: danasAgent.displayName,
+          kind: danasAgent.kind,
+        }),
+      ],
+      3,
+    );
+    expect(entry.signals).toHaveLength(1);
+    expect(decision.humanFor).toBe(1);
+    expect(decision.verdict).toBe('pending');
+  });
+
+  it('still counts two genuinely different investigators separately', () => {
+    // The invariant must not over-collapse: two real people are two voters, or
+    // the room loses the ability to reach a decision at all.
+    const { decision } = decide([opened(), vote(dana, 'oppose', 'panel'), vote(ravi, 'oppose', 'web')], 2);
+    expect(decision.humanAgainst).toBe(2);
+    expect(decision.verdict).toBe('rejected');
   });
 });

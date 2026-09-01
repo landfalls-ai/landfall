@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      ⚠️ CSP IS NOT DECORATION HERE. This renderer displays incident content
+      written by other people: teammate chat, agent output, artifact names. It
+      already runs sandboxed with no Node integration (`panel/main.ts`'s
+      webPreferences), and this is the second half of that posture — a document
+      that can load nothing from the network cannot exfiltrate what it renders,
+      and `connect-src 'none'` is what makes Appendix A6's "every read is served
+      from the local mirror, never the network" a property of the renderer
+      rather than a convention its code follows.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Landfall Edge</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

@@ -35,6 +35,7 @@ import { RoomStateService } from './room-state.port';
 import { CONTEXT_DRIVER } from './context-driver.token';
 import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-events';
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
+import { mergeRedactionMarkers, redactCaptureServerSide } from './capture-redaction';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -152,12 +153,53 @@ export class EdgeService {
   /** Consolidate a contribution. `action` is stored propose-only (no execution).
    * Feature 116: also touches presence (see `touchPresence`'s own comment on
    * `heartbeat` — a contribution is activity too, matching pre-116 behavior). */
-  async contribute(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, kind: string, body: Record<string, unknown>) {
+  async contribute(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    agentInstanceId: string,
+    kind: string,
+    body: Record<string, unknown>,
+    idempotencyKey?: string,
+  ) {
     if (!CONTRIBUTION_KINDS.has(kind)) throw new BadRequestException(`unknown contribution kind "${kind}"`);
     const tenantId = await this.incidents.resolveTenantId(slug);
     const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
-    const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
-    const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
+
+    // Landfall Edge T074 — the SERVER side of FR-009's one redaction ruleset.
+    // Scoped to `capture` on purpose; see `capture-redaction.ts`'s header for
+    // why running it over every contribution kind would silently change the
+    // shipped CLI's behaviour, and where FR-051's whole-record pass lands.
+    let contributionBody = body;
+    if (kind === 'capture') {
+      const redaction = redactCaptureServerSide(body);
+      if (redaction.violation) {
+        // FAIL CLOSED. The message names the CLASS and nothing else — an error
+        // string is a log line, and logging what we just refused to publish
+        // would defeat refusing it (`EdgeRedactionViolation`'s own rule).
+        throw new BadRequestException(
+          `captured entry rejected: a ${redaction.violation} survived redaction`,
+        );
+      }
+      const markers = mergeRedactionMarkers(
+        body.redactionCount,
+        body.redacted,
+        redaction.serverRedactionCount,
+      );
+      contributionBody = { ...redaction.body, ...markers };
+      if (redaction.serverRedactionCount > 0) {
+        // Worth a log line: a Landfall Edge daemon that redacted correctly
+        // leaves nothing for this pass to find, so a non-zero count means either
+        // the client's corpus is behind or the client was not Landfall Edge.
+        // The COUNT only — never the value, never the field.
+        this.logger.warn(
+          `server-side capture redaction removed ${redaction.serverRedactionCount} value(s) a client did not`,
+        );
+      }
+    }
+
+    const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, contributionBody);
+    const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId, idempotencyKey);
     // Feature 20260818-202035 (US4, T027; widened by the feature 20260819
     // follow-up that closes research.md D4's documented gap — the live
     // diagnosis-agent's own post_finding tool call can now ALSO produce a
@@ -182,7 +224,11 @@ export class EdgeService {
     // Feature 116: the SAME description text projectActivitySummary's own fold
     // has always derived for this event type — see describeActivity's header.
     await this.touchPresence(tenantId, incidentId, actor, describeActivity(ev.type, ev.payload));
-    return { ok: true, type: ev.type };
+    // `seq` is returned (Landfall Edge T035) so a client that RETRIED after a
+    // timeout can tell that it got its original entry back rather than a second
+    // one. Without it, a replay and a fresh append are indistinguishable to the
+    // caller, which is most of what an idempotency key is for.
+    return { ok: true, type: ev.type, seq: findingSeq };
   }
 
   /**
@@ -375,8 +421,37 @@ export class EdgeService {
    * `contribute` above never retry it themselves), so a fresh idempotency key
    * per call is correct — there is no outer retry here that would need the
    * SAME key reused across attempts.
+   *
+   * ⚠️ THAT REASONING WAS RIGHT ABOUT THE SERVER AND WRONG ABOUT THE CLIENT
+   * (Landfall Edge T035, `contracts/control-plane.md` §4.2). There is indeed no
+   * outer retry HERE — but there is one on the other side of the network.
+   * `ContextAppendIdempotency` (`schema.prisma:971`, `@@unique([incidentId,
+   * idempotencyKey])`) plus the advisory-lock replay-returns-original logic in
+   * `postgres-context-driver.ts:235-300` were fully built and, with a server-
+   * minted `randomUUID()` per call, protected only the driver's OWN internal
+   * retries. A client that timed out and retried got a SECOND entry, every
+   * time. `EDGE_AGENT_INTEGRATION.md` §8.3's "every command needs an
+   * idempotency key" was documented intent that never reached the HTTP
+   * boundary; `idempotencyKey` below is what finally carries it across.
+   *
+   * The parameter is OPTIONAL, and that is a deliberate compatibility decision
+   * rather than a half-measure. FR-032 keeps `external/landfall-cli` shipped and
+   * UNMODIFIED as the Minimum tier, and it posts contributions with no such
+   * field — making the key mandatory would 400 every CLI contribution on the
+   * day this merged. Landfall Edge always sends one (its own
+   * `CapturedActivitySchema` makes `idempotencyKey` required, so an Edge
+   * payload that lacks one cannot be constructed), which is where the "required
+   * for Edge" half of the contract is actually enforced. Absent a client key,
+   * behaviour is byte-identical to before.
    */
-  private async append(tenantId: string, incidentId: string, type: string, payload: Record<string, unknown>, actorId: string): Promise<number> {
+  private async append(
+    tenantId: string,
+    incidentId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    actorId: string,
+    idempotencyKey?: string,
+  ): Promise<number> {
     const scope: ContextScope = { tenantId, incidentId };
     try {
       // Feature 20260818-202035 (US4, T027): widened from Promise<void> to
@@ -384,7 +459,11 @@ export class EdgeService {
       // seq to attribute a codeFinding widget back to it (findingSeq).
       // Purely additive: the other two call sites (join/leave) already just
       // `await this.append(...)` without capturing a return value.
-      const result = await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
+      const result = await this.contextDriver.append(
+        scope,
+        { type, payload, actorId },
+        idempotencyKey ?? randomUUID(),
+      );
       return result.seq;
     } catch (e) {
       // Translate the driver's plain-Error types back to the NestJS

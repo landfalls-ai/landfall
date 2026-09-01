@@ -16,11 +16,34 @@
 //    approval gate (a human must approve+send); it is never auto-posted to a real
 //    Slack workspace.
 //  • Freezes once the incident is not OPEN (one final refresh, then quiet).
+//
+// ── LANDFALL EDGE US8: THE SECOND OUTPUT SHAPE (T195/T196) ─────────────────
+//
+// This service now produces TWO things from one subscription, and the split is
+// the whole design: the MIRROR answers "what is true now" in one message
+// refreshed in place; the BRIDGE answers "what just happened" as one attributed
+// post per entry (FR-052). Same reactor, same loop-safety discipline, same
+// in-flight lock, same rate cap, same freeze-on-close, same egress gate.
+//
+// ⚠️ `BRIDGEABLE_TYPES` IS A PARALLEL SET, NOT A WIDENED `MATERIAL_TYPES`, and
+// that is deliberate: widening the material list would make every bridged entry
+// ALSO force a status refresh — two posts per event, and the per-minute cap
+// consumed twice as fast. The two sets overlap only where an event genuinely
+// does both.
+//
+// ⚠️ THE BRIDGE DOES NOT BYPASS THE APPROVAL GATE (Principle V). US8 scenario
+// 1's "entries appear" is served by feature 056's STANDING APPROVAL mechanism,
+// content-hash-bound to the binding's own configuration: with a valid grant the
+// entry walks the full draft → approve → send path automatically; without one it
+// is DRAFTED and waits for a human, which is what an org that never opted in
+// gets. There is no branch here that sends without one of those two.
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import {
+  BRIDGEABLE_TYPES,
+  buildBridgeEntry,
   buildChannelStatus,
   channelMirroredEvent,
   joinStates,
@@ -28,16 +51,28 @@ import {
   projectRoster,
   shouldRefresh,
   statusHash,
+  type BridgeEntry,
   type EgressMode,
 } from '@landfall/oncall';
-import { encodeUpdateTarget } from '@landfall/comms';
+import { encodeUpdateTarget, type OutboundAction } from '@landfall/comms';
+import { SLACK_VOTE_ACTION_PREFIX } from '@landfall/triggers';
 import { IncidentsService } from '../incidents/incidents.service';
 import { CommsService } from '../comms/comms.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import {
+  ChatBridgeBindingService,
+  type ChatBridgeBinding,
+} from '../triggers/chat-bridge-binding.service';
 import { investigationStatusFromTimeline, presenceFromTimeline } from './oncall-presence';
 
 const MIRROR_ACTOR = 'oncall-channel-mirror';
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
+
+/** The event type recording that ONE bridged entry was handled. Its own type,
+ * never `oncall.channel.mirrored`: the mirror's freeze-on-close check keys off
+ * that type's `final` flag, and reusing it would let a bridged entry
+ * permanently freeze the status mirror. */
+const BRIDGE_ENTRY_TYPE = 'chat.bridge.entry';
 
 /** The fixed allow-list of event types that materially change the mirrored status. */
 const MATERIAL_TYPES: ReadonlySet<string> = new Set([
@@ -69,6 +104,7 @@ export class ChannelMirrorService implements OnModuleInit {
     private readonly integrations: IntegrationsService,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly bindings: ChatBridgeBindingService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -94,14 +130,29 @@ export class ChannelMirrorService implements OnModuleInit {
   private async onEvent(event: DomainEvent): Promise<void> {
     try {
       if (!event?.streamKey?.startsWith('incident:')) return;
-      if (!MATERIAL_TYPES.has(event.type)) return; // fixed allow-list → loop-safe
+      // Two fixed allow-lists → loop-safe in both directions. Neither set
+      // contains this service's own output types, so nothing it writes can wake
+      // it up again.
+      const material = MATERIAL_TYPES.has(event.type);
+      const bridgeable = BRIDGEABLE_TYPES.has(event.type);
+      if (!material && !bridgeable) return;
       const incidentId = event.streamKey.slice('incident:'.length);
       const slug = await this.slugForTenant(event.tenantId);
       if (!slug) return;
       if (this.inFlight.has(incidentId) || !this.rateOk(incidentId)) return;
       this.inFlight.add(incidentId);
       try {
-        await this.refresh(slug, incidentId);
+        // The bridge runs FIRST and its failure is contained (US8 scenario 3 /
+        // FR-054: no core path may fail because of the bridge). Ordered this
+        // way so a bridged entry about an event reaches the channel before the
+        // status line that summarizes it — the reverse reads as a summary of
+        // something the channel has not been told about yet.
+        if (bridgeable) {
+          await this.bridgeEntry(slug, event.tenantId, incidentId, event).catch((err) => {
+            this.logger.warn(`chat-bridge entry skipped: ${(err as Error).message}`);
+          });
+        }
+        if (material) await this.refresh(slug, incidentId);
       } finally {
         this.inFlight.delete(incidentId);
       }
@@ -147,6 +198,164 @@ export class ChannelMirrorService implements OnModuleInit {
     this.markRefreshed(incidentId);
     await this.comms.draft(slug, incidentId, MIRROR_ACTOR, { channel, body: text, kind: 'channel-mirror' }, { statusHash: hash, channelRef: mirror.channelRef, final });
     return { refreshed: true, egressMode: 'real' };
+  }
+
+  // ---- the bridge (Landfall Edge US8) ----
+
+  /**
+   * Post ONE attributed entry into the bridged chat channel (FR-052), or record
+   * why it was not posted.
+   *
+   * ⚠️ EVERY EARLY RETURN HERE IS US8 SCENARIO 3 (FR-054) IN PRACTICE: no
+   * binding, no credentials, no standing approval, a rate cap, a closed
+   * incident — each one stops the BRIDGE and touches nothing else. Nothing on
+   * the incident's own path awaits this method's result: the caller `.catch()`es
+   * it, exactly as the mirror's own egress check already does.
+   *
+   * ⚠️ AT-MOST-ONCE IS KEYED ON THE SOURCE EVENT'S `seq`, NOT ON THE RENDERED
+   * TEXT. Two genuinely different findings can render to the same words, and a
+   * content hash would silently swallow the second — which is a lost entry, not
+   * a saved duplicate. The hash is still recorded, because it is what a human
+   * reads when comparing what the channel got against what the timeline says.
+   */
+  private async bridgeEntry(
+    slug: string,
+    tenantId: string,
+    incidentId: string,
+    event: DomainEvent,
+  ): Promise<{ posted: boolean; reason?: string }> {
+    const entry = buildBridgeEntry({
+      seq: event.seq,
+      type: event.type,
+      payload: (event.payload ?? {}) as Record<string, unknown>,
+    });
+    if (!entry) return { posted: false, reason: 'not-bridgeable' };
+
+    const binding = await this.bindings.findForIncident(tenantId, incidentId);
+    if (!binding) return { posted: false, reason: 'no-binding' };
+
+    const tl = await this.timeline(slug, incidentId);
+    // At-most-once. Re-read inside this method rather than trusting the caller,
+    // so a redelivery landing on a second replica sees the first one's record.
+    if (tl.some((e) => e.type === BRIDGE_ENTRY_TYPE && Number(e.payload.sourceSeq) === event.seq)) {
+      return { posted: false, reason: 'already-bridged' };
+    }
+
+    // Freeze-on-close, with the ONE exception that makes the channel honest: the
+    // closing event itself is bridged. A bridge that froze BEFORE posting
+    // "incident resolved" would leave a channel whose last word is an open
+    // investigation, which is the failure freeze-on-close exists to prevent
+    // pointed the wrong way.
+    const closing = event.type === 'incident.resolved' || event.type === 'incident.closed';
+    if (!closing && !(await this.isOpen(slug, incidentId))) {
+      return { posted: false, reason: 'frozen' };
+    }
+
+    const actions = this.voteActions(entry, binding);
+    const real = await this.integrations.isRealEgress(slug).catch(() => false);
+    if (!real) {
+      // Simulation: a recorded dry-run preview, byte-for-byte the posture the
+      // mirror's own default takes. Nothing egresses.
+      this.markRefreshed(incidentId);
+      await this.appendOcc(slug, incidentId, {
+        type: BRIDGE_ENTRY_TYPE,
+        payload: {
+          sourceSeq: event.seq,
+          sourceType: event.type,
+          channelRef: binding.channelRef,
+          hash: entry.hash,
+          attribution: entry.attribution,
+          egressMode: 'simulated',
+          preview: entry.text,
+        },
+      });
+      return { posted: true, reason: 'simulated' };
+    }
+
+    // Real egress. DRAFT first, always — the draft is the record of what was
+    // going to be posted, and it exists whether or not anything authorizes
+    // sending it.
+    this.markRefreshed(incidentId);
+    const draft = await this.comms.draft(
+      slug,
+      incidentId,
+      MIRROR_ACTOR,
+      {
+        channel: binding.channelRef,
+        body: entry.text,
+        // Inside the SAME comms.message.* family and the SAME gate as every
+        // other outbound message (T196) — never a parallel path.
+        kind: 'bridge-entry',
+        ...(actions.length ? { actions } : {}),
+      },
+      { bridgeHash: entry.hash, sourceSeq: event.seq, channelRef: binding.channelRef },
+    );
+
+    const approval = this.bindings.approvalStatus(binding);
+    if (!approval.valid) {
+      // No standing approval → the entry waits for a human, exactly as a
+      // channel-mirror refresh and a first page already do. This is the
+      // default for every org that has not opted in, and it is NOT an error.
+      await this.appendOcc(slug, incidentId, {
+        type: BRIDGE_ENTRY_TYPE,
+        payload: {
+          sourceSeq: event.seq,
+          sourceType: event.type,
+          channelRef: binding.channelRef,
+          hash: entry.hash,
+          attribution: entry.attribution,
+          egressMode: 'real',
+          messageId: draft.messageId,
+          outcome: 'drafted-awaiting-approval',
+          reason: approval.reason,
+        },
+      });
+      return { posted: false, reason: approval.reason };
+    }
+
+    // Standing approval valid → walk the rest of the gate, attributed to the
+    // HUMAN who granted it. `sendEscalationPage` does exactly this and for
+    // exactly this reason: the standing approval is what authorizes skipping
+    // the per-message click for this narrow class of message, and the record
+    // must still name the person who authorized it.
+    const approved = await this.comms.approve(slug, incidentId, approval.approvedByUserId, draft.messageId, draft.version);
+    const sent =
+      approved.status === 'approved'
+        ? await this.comms.send(slug, incidentId, approval.approvedByUserId, draft.messageId)
+        : { status: 'rejected' as const, reason: 'approve-failed' };
+
+    await this.appendOcc(slug, incidentId, {
+      type: BRIDGE_ENTRY_TYPE,
+      payload: {
+        sourceSeq: event.seq,
+        sourceType: event.type,
+        channelRef: binding.channelRef,
+        hash: entry.hash,
+        attribution: entry.attribution,
+        egressMode: 'real',
+        messageId: draft.messageId,
+        outcome: sent.status,
+        standingApprovalVersion: approval.version,
+      },
+    });
+    return { posted: sent.status === 'sent', reason: sent.status };
+  }
+
+  /**
+   * The vote affordance on a bridged `proposal.opened`, or none.
+   *
+   * ⚠️ GATED ON THE BINDING'S OWN `inboundVotesEnabled`, which is part of the
+   * hashed configuration. An org that bridged a channel for VISIBILITY has not
+   * thereby agreed to accept votes from it, and putting buttons on a message
+   * whose inbound route would refuse the click is worse than putting none: the
+   * voter believes they voted.
+   */
+  private voteActions(entry: BridgeEntry, binding: ChatBridgeBinding): OutboundAction[] {
+    if (!entry.proposalId || !binding.inboundVotesEnabled) return [];
+    return [
+      { id: `${SLACK_VOTE_ACTION_PREFIX}support`, label: 'Support', value: entry.proposalId, style: 'primary' },
+      { id: `${SLACK_VOTE_ACTION_PREFIX}oppose`, label: 'Oppose', value: entry.proposalId, style: 'danger' },
+    ];
   }
 
   // ---- helpers ----

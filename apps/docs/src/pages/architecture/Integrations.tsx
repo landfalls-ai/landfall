@@ -214,6 +214,56 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         worked example.
       </p>
 
+      <h2 id="inbound-decisions">Inbound is a separate, narrower door than triggering</h2>
+      <p>
+        {/* Landfall Edge US8 (T205/FR-058): the shared architecture page is UPDATED to describe
+            the inbound chat path, rather than a parallel description being forked onto the Slack
+            page. This is the one place the difference between "a signal opens an incident" and "a
+            person acts on an already-open incident from outside the app" is stated. */}
+        Everything above describes a signal <em>opening</em> an incident. A connected chat
+        workspace can also do something narrower and quite different: let a person who is already
+        in the loop <em>act</em> on an incident that is already open, without leaving the tool they
+        are watching. Today that means one action — voting on an open decision from Slack (see{' '}
+        <a href="/integrations/slack">Slack</a>) — and it deliberately does not extend the
+        incident-triggering model above: Slack cannot open a war room, and it is not a trigger
+        source.
+      </p>
+      <p>
+        It reuses the trigger family's trust boundary wholesale rather than inventing one. The route
+        is public and unauthenticated by URL; a dedicated guard verifies the delivery's signature
+        against a per-organization secret before anything else runs; every refusal is the same
+        reason-free rejection, so the endpoint cannot be used to enumerate which organizations have
+        connected anything; and the distinct reason is recorded only in an internal audit trail. Two
+        things differ, and both follow from what is behind the door being a decision rather than an
+        alert:
+      </p>
+      <ol>
+        <li>
+          <strong>A replay window is part of the signature check.</strong> The signature covers a
+          timestamp as well as the body, and a delivery more than five minutes old is refused. A
+          captured alert replayed later is a duplicate; a captured <em>vote</em> replayed later is a
+          person's position re-cast at a moment they did not choose, on a decision whose standing has
+          since moved.
+        </li>
+        <li>
+          <strong>The click must resolve to a real Landfall person, or nothing happens.</strong> The
+          chat account is resolved to the same identity a vote cast inside the app would carry. If it
+          cannot be — no matching account, no membership in that organization — the vote is refused,
+          and the refusal is recorded on the incident's own timeline rather than disappearing. It is
+          never recorded under an invented, chat-scoped identity: that would let one person count
+          twice under two names, and the resulting failure would look like agreement rather than like
+          a bug.
+        </li>
+      </ol>
+      <p>
+        In the other direction, entries posted <em>into</em> a chat workspace go through the same
+        human-approval gate as every other outbound message Landfall sends. Posting each entry
+        without a per-message click is authorized by a standing approval bound to a content hash of
+        the exact bridge configuration a human approved — so re-pointing the channel, or turning
+        voting on, invalidates it immediately and entries go back to waiting for a person. Nothing
+        reaches a customer's workspace on nobody's authority.
+      </p>
+
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
       <p>
         For every integration on this platform, "the agent only reads" is not a prompt instruction,

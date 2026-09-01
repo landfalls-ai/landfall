@@ -45,7 +45,18 @@ describe('RLS enforcement under the least-privilege landfall_app role (SC-005)',
   let orgBId: string;
 
   beforeAll(async () => {
-    pg = await startPostgres();
+    // `dedicated: true` for the same reason `identity-migration.integration-
+    // spec.ts` uses it (see containers.ts's `startPostgres` doc comment):
+    // this spec replays ALL committed migrations from an empty schema via
+    // `applyAllMigrations` below. In CI, `pnpm nx run-many -t test:integration`
+    // runs this project's suite CONCURRENTLY with core-api's, and core-api's
+    // globalSetup pushes the current schema (via `prisma db push`) onto the
+    // SAME shared `TEST_POSTGRES_URL` database. Sharing it here races two
+    // independent schema-creation processes against one database — observed
+    // as `relation "..." already exists` on whichever `CREATE INDEX`/`CREATE
+    // TABLE` the other process reached first. A dedicated container removes
+    // the shared state entirely, matching every other from-empty-schema spec.
+    pg = await startPostgres({ dedicated: true });
 
     superuser = new PrismaClient({ datasources: { db: { url: pg.databaseUrl } } });
     await superuser.$connect();
@@ -260,6 +271,59 @@ describe('RLS enforcement under the least-privilege landfall_app role (SC-005)',
         tx.invitation.findFirst({ where: { id: ref!.id, tokenHash } }),
       );
       expect(crossTenant).toBeNull();
+    });
+  });
+
+  describe('chat_bridge_bindings.incident_id is indexed (migration 0052)', () => {
+    // 0051 created the table indexing only `(tenant_id)` and `(tenant_id,
+    // external_id)`, leaving `incident_id` — a RESTRICT foreign key AND
+    // `ChatBridgeBindingService.findForIncident`'s selective predicate —
+    // unindexed. 0052 adds it.
+    //
+    // This runs against a database built by replaying the RAW migration SQL in
+    // order (`applyAllMigrations` above), so it is also the proof that 0052's
+    // statement actually applies cleanly on top of 0051 rather than colliding
+    // with an existing index name.
+    //
+    // Asserted through `pg_index`/`pg_attribute` rather than `EXPLAIN`: on a
+    // table this small the planner picks a sequential scan no matter what
+    // indexes exist, so a plan assertion would prove nothing and flake. What
+    // decides both paths is structural — whether an index exists whose LEADING
+    // column is `incident_id`, since only a leading column is usable for the
+    // foreign key's own `incident_id = ?` probe.
+    async function leadingColumnsOfIndexesOn(table: string): Promise<Map<string, string>> {
+      const rows = await superuser.$queryRawUnsafe<Array<{ index_name: string; leading_column: string }>>(
+        `SELECT i.relname   AS index_name,
+                a.attname   AS leading_column
+           FROM pg_index      x
+           JOIN pg_class      i ON i.oid = x.indexrelid
+           JOIN pg_class      t ON t.oid = x.indrelid
+           JOIN pg_attribute  a ON a.attrelid = t.oid AND a.attnum = x.indkey[0]
+          WHERE t.relname = $1`,
+        table,
+      );
+      return new Map(rows.map((r) => [r.index_name, r.leading_column]));
+    }
+
+    it('has an index whose leading column is incident_id', async () => {
+      const indexes = await leadingColumnsOfIndexesOn('chat_bridge_bindings');
+
+      // Named per Prisma's own convention, so `@@index([incidentId])` in
+      // schema.prisma and this migration describe the same object and
+      // `prisma migrate diff` stays empty.
+      expect(indexes.get('chat_bridge_bindings_incident_id_idx')).toBe('incident_id');
+
+      // Restated as the property that actually matters, independent of the
+      // name: SOME index leads with incident_id.
+      expect([...indexes.values()]).toContain('incident_id');
+    });
+
+    it('still has the tenant indexes 0051 created (0052 is purely additive)', async () => {
+      const indexes = await leadingColumnsOfIndexesOn('chat_bridge_bindings');
+
+      expect(indexes.get('chat_bridge_bindings_tenant_id_idx')).toBe('tenant_id');
+      expect(indexes.get('chat_bridge_bindings_tenant_id_external_id_key')).toBe('tenant_id');
+      expect(indexes.get('chat_bridge_bindings_pkey')).toBe('id');
     });
   });
 });

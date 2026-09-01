@@ -17,11 +17,16 @@
 // for claims is already inside `classifyClaim` (it returns `null`, i.e.
 // dropped, for a quarantined claim — see @landfall/mcp-gateway/confidence).
 //
-// HONEST GAP, recorded rather than hidden: this codebase has no event
-// representing "this claim was actively disproven" (AdmissionState is only
-// staged/admitted/withdrawn) — `FrameBrief.disproved` is therefore always `[]`
-// in this implementation. A withdrawn claim is not the same fact as a disproven
-// one, so it is not smuggled in here.
+// ⚠️ THE GAP ABOVE IS CLOSED (Landfall Edge T083). This header used to record
+// honestly that this codebase had NO event representing "this claim was actively
+// disproven" (AdmissionState is only staged/admitted/withdrawn), so
+// `FrameBrief.disproved` was always `[]` — and that a withdrawn claim is not the
+// same fact as a disproven one and would not be smuggled in to fill it.
+// `line.ruled_out` (`@landfall/edge-consolidation`'s `LINE_EVENT_TYPES.ruledOut`)
+// is that event, and `disproved` is folded from it below. The original decision
+// stands unchanged: a WITHDRAWN claim still does not appear here. Two things that
+// were inert for want of this — FR-019's `own-line-ruled-out` interrupt trigger
+// and ALL of FR-023's exclusionary-first ordering — are live because of it.
 import {
   projectClaims,
   projectVetting,
@@ -30,6 +35,7 @@ import {
   type VettingEvent,
 } from '@landfall/vetting';
 import { projectTracks, type RemediationEvent } from '@landfall/dual-track';
+import { projectRuledOutLines, type EdgeTimelineEvent } from '@landfall/edge-consolidation';
 import { classifyClaims, type ClaimLike, type ClassifiedClaim, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import type { ContextFrame, FrameBrief, FrameBriefItem, FrameEvent, FrameIncidentSummary, FrameParticipant } from './types';
 
@@ -127,6 +133,21 @@ export function assembleFrame(
     const byName = authorDisplayName(claimBySeq.get(claim.seq)?.author);
     if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName));
     else brief.workingTheory.push(briefItemFor(claim, byName));
+  }
+
+  // T083 — what the room has actively DISPROVEN. Folded from `line.ruled_out`
+  // and from nothing else: a claim that failed to reach admission is merely
+  // uncorroborated (it is already a `workingTheory` above), and a WITHDRAWN
+  // claim is its author changing their mind. Neither is the room saying "we
+  // checked, it is not this", which is the only thing a reader may safely stop
+  // re-deriving.
+  for (const ruledOut of projectRuledOutLines(events as unknown as EdgeTimelineEvent[])) {
+    brief.disproved.push({
+      seq: ruledOut.seq,
+      statement: ruledOut.statement,
+      by: ruledOut.by,
+      basis: `ruled-out-${ruledOut.basis}`,
+    });
   }
 
   const tracks = projectTracks(events as unknown as RemediationEvent[], opts.incidentOpen);

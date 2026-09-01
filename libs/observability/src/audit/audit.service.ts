@@ -71,11 +71,38 @@ export class AuditService {
   /**
    * Read-latest + insert for a single chain, inside the caller's transaction.
    *
-   * NOTE: under READ COMMITTED, two concurrent audit writes to the *same*
-   * tenant could both read the same tail and fork the chain (both link to the
-   * same `prevHash`). Strict correctness would require serializing writes per
-   * chain (e.g. an advisory lock or SERIALIZABLE). This best-effort behaviour is
-   * acceptable for now — audit writes are already best-effort/non-blocking.
+   * ⚠️ THE CHAIN-FORK EXPOSURE THIS NOTE USED TO DESCRIBE IS NOW CLOSED, and it
+   * was closed rather than re-inherited because Landfall Edge's Full-tier
+   * guardrail changed the traffic pattern the old note was reasoned against.
+   *
+   * The note read: *"under READ COMMITTED, two concurrent audit writes to the
+   * SAME tenant could both read the same tail and fork the chain… This
+   * best-effort behaviour is acceptable for now — audit writes are already
+   * best-effort/non-blocking."* That reasoning holds for SPARSE writers, which
+   * is what this chain had: a sign-in, a member change, an occasional proxied
+   * signal call.
+   *
+   * Landfall Edge (20260831-105509, T167) makes it a per-tool-call decision
+   * stream from every attached responder laptop, FLUSHED IN BURSTS after a
+   * partition — plan.md's Complexity Tracking carries that as a rider on the
+   * recorded Principle-IV deviation, with two acceptable resolutions: serialize
+   * per chain, or explicitly re-record the widened exposure. THIS IS THE FIRST.
+   *
+   * `pg_advisory_xact_lock` over the chain identity, taken BEFORE the tail read
+   * and released automatically on commit or rollback (the same pattern
+   * `postgres-context-driver.ts:248` and `join-before-create.resolver.ts:309`
+   * already use in this repo). Concurrent writers to one chain queue instead of
+   * both linking to the same `prevHash`; writers to DIFFERENT tenants take
+   * different lock keys and do not contend at all. The platform chain
+   * (`tenantId IS NULL`) gets its own fixed key, since it is a real second chain
+   * with the same failure mode.
+   *
+   * Cost, stated rather than glossed: an audit write now waits behind another
+   * write to the same tenant's chain. That is a bounded, same-transaction wait,
+   * and it is the correct trade — a forked hash chain is not "slightly wrong",
+   * it is a tamper-evidence guarantee that silently no longer holds, and
+   * `verifyAuditChain` would report the whole chain broken from the fork
+   * onwards.
    */
   private async append(
     tx: Prisma.TransactionClient,
@@ -84,6 +111,11 @@ export class AuditService {
     metadata: Prisma.JsonValue | null,
     entry: AuditEntryInput,
   ): Promise<void> {
+    // ⚠️ BEFORE THE READ, NOT AFTER IT. A lock taken after the tail read would
+    // serialize the INSERT while leaving the read that decides `prevHash`
+    // unprotected — which is the fork, untouched, with a lock in front of it.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`audit-chain:${tenantId ?? 'platform'}`}, 0))`;
+
     // Chain order is uuid7 `id` (monotonic with insertion time), so the tail is
     // the highest id in this chain.
     const previous = await tx.auditLogEntry.findFirst({

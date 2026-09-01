@@ -27,6 +27,10 @@ import {
   AM_WEBHOOK_BODY_LIMIT,
   isAlertmanagerWebhookRequest,
 } from './triggers/alertmanager-body-limit';
+import {
+  SLACK_WEBHOOK_BODY_LIMIT,
+  isSlackInteractivityRequest,
+} from './triggers/slack-body-limit';
 
 async function bootstrap() {
   initTelemetry('core-api');
@@ -92,6 +96,22 @@ async function bootstrap() {
   app.useBodyParser('json', {
     limit: AM_WEBHOOK_BODY_LIMIT,
     type: isAlertmanagerWebhookRequest,
+  });
+
+  // The public, unauthenticated Slack interactivity route (Landfall Edge US8) —
+  // same treatment as the four above, with ONE difference that is the reason it
+  // needs its own registration rather than joining them: Slack interactivity
+  // posts `application/x-www-form-urlencoded`, not JSON, so this is an
+  // `urlencoded` parser and its matcher is `formWebhookRequestMatcher`. A JSON
+  // matcher does not claim it, and the delivery would inherit the global
+  // urlencoded parser instead — the exact defect issue #855 found on the
+  // Opsgenie route, arriving by a different door. `rawBody: true` above installs
+  // its `verify` hook here too, which is what preserves the exact bytes Slack's
+  // v0 signature is computed over; see `triggers/slack-body-limit.ts`.
+  app.useBodyParser('urlencoded', {
+    limit: SLACK_WEBHOOK_BODY_LIMIT,
+    type: isSlackInteractivityRequest,
+    extended: false,
   });
 
   // Every other route: raise the JSON body limit so a shared artifact near the

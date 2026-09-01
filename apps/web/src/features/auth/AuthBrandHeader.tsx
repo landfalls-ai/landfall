@@ -17,7 +17,7 @@
 // below is completely unaffected either way, because this component owns no
 // state the form depends on.
 import React from 'react';
-import beaconMascot from '../../assets/sprites/beacon-mascot.svg';
+import beaconMascot from '@landfall/warroom-ui/src/ds/assets/sprites/beacon-mascot.svg';
 import voyageAnimation from '../../assets/voyage-storm-to-shore.gif';
 
 /** Reused verbatim from the marketing site's hero (FR-018) — not new copy. */

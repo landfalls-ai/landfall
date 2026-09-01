@@ -1,0 +1,73 @@
+# electron-builder configuration for Landfall Edge (T122).
+#
+# ⚠️ THIS BUILDS THE .app AND NOTHING ELSE. The mac targets are `dir` (the
+# bundle) and `zip` (Sparkle's update payload for unmanaged machines). THERE IS
+# DELIBERATELY NO `pkg` TARGET: the MDM installer is rolled by hand in
+# `build/make-pkg.sh`, because fleet distribution needs precise control of two
+# things electron-builder's pkg target does not expose — the postinstall script
+# and, more importantly, the component plist's `BundleIsRelocatable=false`.
+# Without that key the installer silently installs over a stray copy of the app
+# somewhere else on disk. It is a classic MDM failure and it is silent: the
+# install succeeds, the LaunchAgent points at /Applications, and the binary that
+# was actually updated is in a developer's ~/Downloads.
+#
+# ⚠️ SIGNING IS GATED ON CREDENTIALS THAT DO NOT EXIST IN THIS REPO YET (T001 —
+# Apple Developer Program ORGANIZATION enrollment, multi-week D-U-N-S lead time).
+# `.github/workflows/release-edge.yml` reads them from secrets and refuses to
+# claim a signed build without them, and `identity: null` below means a local
+# `nx run edge:package:mac` produces an UNSIGNED bundle rather than failing —
+# useful for shape/size work, never shippable. Do not commit a Team ID here; it
+# comes from the environment.
+
+appId: ai.landfalls.edge
+productName: Landfall Edge
+copyright: Copyright © Landfall
+
+directories:
+  output: dist/package
+  buildResources: build
+
+files:
+  - dist/main/**
+  - dist/preload/**
+  - dist/renderer/**
+  - package.json
+
+extraResources:
+  # The uninstaller lives INSIDE the bundle and is reached through a symlink at
+  # /usr/local/bin/landfall-edge-uninstall (installed by the pkg's postinstall).
+  # In the bundle so an upgrade replaces it; addressed by a stable path so Jamf,
+  # Kandji and Munki can be pointed at it once. See src/uninstall/index.ts.
+  - from: dist/main/uninstall.js
+    to: uninstall.js
+
+mac:
+  category: public.app-category.developer-tools
+  # An LSUIElement/accessory app: no Dock tile, no app-switcher entry. T004's
+  # spike proved the non-activating panel keeps focus in the investigator's
+  # terminal, and a regular app would take it back on the first show().
+  type: distribution
+  target:
+    - target: dir
+    - target: zip
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Developer ID Application. `null` when no identity is configured, so an
+  # unsigned local build is possible and an unsigned RELEASE is impossible —
+  # release-edge.yml asserts the signature separately.
+  identity: ${env.APPLE_SIGNING_IDENTITY}
+  # NOT here. Notarization is done once, on the finished .pkg, by
+  # `xcrun notarytool submit --wait` in make-pkg.sh. Notarizing the .app and then
+  # wrapping it in an unnotarized installer package is the shape that passes
+  # every local check and fails on a customer's machine.
+  notarize: false
+  # A secure timestamp is required for a signature to stay valid after the
+  # certificate expires. Without it, every already-installed copy stops
+  # launching on the day the certificate does.
+  timestamp: true
+
+# `get-task-allow` MUST NOT appear in the entitlements. It is what a debug build
+# carries, and its presence makes notarization fail — late, after the upload, with
+# a message that does not name it.
