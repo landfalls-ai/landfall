@@ -45,8 +45,11 @@ const EMPTY: ClaimsView = {
   staleSeqs: [],
   pendingStagedCount: 0,
   engagementOpen: true,
-  // Default OFF: until the server says the gate is on for this tenant, the UI
-  // must behave exactly as it did before this feature existed (SC-014).
+  // The UNFETCHED placeholder, not the product default: the shipped default is
+  // ON (Main-Context Governance FR-027), but until the server has answered for
+  // THIS tenant the UI paints no staging affordances it cannot yet stand
+  // behind, exactly as it behaved before the feature existed (SC-014). The
+  // first response replaces every field here.
   gateEnabled: false,
   mode: 'off',
   wouldExcludeSeqs: [],

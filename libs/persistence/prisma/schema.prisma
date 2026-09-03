@@ -120,7 +120,10 @@ model Organization {
   // `{ enabled: boolean, enabledAt?: string, kinds: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>> }`.
   // The per-tenant ENABLEMENT FLAG lives inside this JSON so the whole feature
   // adds exactly ONE column; the effective gate is that flag AND the
-  // product-level ADMISSION_GATE_ENABLED. NULL ⇒ shipped defaults, gate off.
+  // product-level ADMISSION_GATE_ENABLED. NULL ⇒ shipped defaults — and since
+  // Main-Context Governance FR-027 (migration 0053) those are gate ON: every
+  // row is written `mode:'on'` with an `enabledAt`, and a NULL that arrives by
+  // any other route resolves to enforcing (`resolveGateMode`), never to off.
   // A stored value can never weaken the gate: clampToFloor runs again inside
   // decideAdmission (FR-029, defense in depth).
   admissionPolicy Json?    @map("admission_policy")

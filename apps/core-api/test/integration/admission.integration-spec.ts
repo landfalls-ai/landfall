@@ -92,10 +92,48 @@ describe('context-confidence fabric — the admission gate (feature 034)', () =>
     return admittedOnly(excludeQuarantined(tl as unknown as SeqRow[]), viewer, { gateEnabled: true, now: new Date().toISOString() });
   }
 
-  it('enables the gate for this tenant (admin-gated, audited)', async () => {
+  /** The `enabledAt` the organization was CREATED with — the grandfathering
+   * cutoff every later assertion about "before the gate" is measured against. */
+  let seededEnabledAt = '';
+
+  it('FR-027: a freshly created organization starts ENFORCING — mode on, enabled, with an enabledAt stamp', async () => {
+    // Nothing has touched the policy yet: this is the row org creation wrote.
+    // (`startStack` materialises the schema with `prisma db push`, so migration
+    // 0053's backfill never runs here — the seed and the NULL fallback below are
+    // the two paths that make a live tenant enforcing, and both are exercised.)
+    const r = await request(server).get(`/o/${slug}/admission-policy`).set(auth()).expect(200);
+    expect(r.body.mode).toBe('on');
+    expect(r.body.enabled).toBe(true);
+    expect(typeof r.body.enabledAt).toBe('string');
+    expect(Number.isNaN(Date.parse(r.body.enabledAt))).toBe(false);
+    expect(r.body.productEnabled).toBe(true);
+    seededEnabledAt = r.body.enabledAt as string;
+  });
+
+  it('FR-027: a NULL admission_policy row (never configured) resolves to ENFORCING, never to off', async () => {
+    // The safety net for a row that arrives NULL by any route the seed and the
+    // migration did not cover (`resolveGateMode(null)`), checked through the
+    // real HTTP surface on a second org so the main org's `enabledAt` is kept.
+    const nullSlug = 'admission-null-org';
+    await request(server).post('/onboarding/organizations').set(auth()).send({ name: 'Admission Null Org', slug: nullSlug }).expect(201);
+    // Raw SQL: a Prisma `Json?` write of `null` is rejected (it wants `DbNull`),
+    // and the point is a genuine SQL NULL, the state a never-configured row has.
+    await stack.prisma.$executeRaw`UPDATE organizations SET admission_policy = NULL WHERE slug = ${nullSlug}`;
+    const r = await request(server).get(`/o/${nullSlug}/admission-policy`).set(auth()).expect(200);
+    expect(r.body.mode).toBe('on');
+    expect(r.body.enabled).toBe(true);
+    expect(r.body.enabledAt).toBeUndefined(); // nothing to grandfather against — honest, not invented
+  });
+
+  it('an explicit PATCH enabled:true on an already-enforcing tenant is idempotent and preserves the seeded enabledAt (admin-gated, audited)', async () => {
+    // Before FR-027 this was the test that switched the gate ON. It is kept so
+    // the suite still exercises the conjunction of the product switch and the
+    // tenant flag through the admin endpoint — and so a re-enable can never
+    // move the grandfathering cutoff.
     const r = await request(server).patch(`/o/${slug}/admission-policy`).set(auth()).send({ enabled: true }).expect(200);
     expect(r.body.enabled).toBe(true);
-    expect(r.body.enabledAt).toBeTruthy();
+    expect(r.body.mode).toBe('on');
+    expect(r.body.enabledAt).toBe(seededEnabledAt);
     expect(r.body.productEnabled).toBe(true);
   });
 
@@ -160,6 +198,71 @@ describe('context-confidence fabric — the admission gate (feature 034)', () =>
     // …and a stated 100% earns nothing either.
     expect(byseq(over).state).toBe('staged');
     expect(byseq(over).outcome.level).toBe(byseq(bare).outcome.level);
+  });
+
+  it('FR-028: a claim staged BEFORE the gate was enabled is grandfathered into the main context; one staged after it waits', async () => {
+    const enabledAt = (await request(server).get(`/o/${slug}/admission-policy`).set(auth()).expect(200)).body.enabledAt as string;
+    expect(enabledAt).toBe(seededEnabledAt);
+    const id = await openIncident();
+
+    // The fold reads a claim's staging time from the payload's `at` before the
+    // row's `occurredAt` (`libs/vetting/src/claims.ts`), so a pre-gate claim is
+    // seeded by appending `claim.staged` with an `at` an hour before `enabledAt`.
+    // Both claims are CAUSAL with no corroboration (two corroborators required),
+    // a shape that can never clear the bar on its own — so if the old one is
+    // admitted, grandfathering is the only thing that could have done it.
+    const beforeGate = new Date(Date.parse(enabledAt) - 60 * 60 * 1000).toISOString();
+    const old = await postEvent(id, 'claim.staged', {
+      claimClass: 'causal', statement: 'a causal claim that predates the gate', provenance: [], contradicts: [],
+      humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Diagnosis Agent', kind: 'agent', at: beforeGate,
+    });
+    // The post-gate claim goes through the real staging surface: that is a
+    // WRITE, and admission writes are what materialise the projection's derived
+    // transitions as events (`AdmissionService.reconcile`) — a read never does.
+    const fresh = await stageClaim(id, { claimClass: 'causal', statement: 'a causal claim staged after the gate' });
+
+    // (b) the pre-gate claim is ADMITTED, with `grandfathered` as the trigger…
+    const view = await claims(id);
+    const byseq = (s: number) => view.claims.find((c: { seq: number }) => c.seq === s);
+    expect(view.admittedSeqs).toContain(old);
+    expect(byseq(old).state).toBe('admitted');
+    expect(byseq(old).outcome.trigger).toBe('grandfathered');
+    // …materialised (by the write above) as an EVENT carrying the same trigger,
+    // so the decision is reconstructable from the timeline alone…
+    const tl = await timeline(id);
+    const admittedEvt = tl.find((e) => e.type === 'claim.admitted' && (e.payload as Record<string, unknown>)?.claimSeq === old);
+    expect(admittedEvt).toBeDefined();
+    expect((admittedEvt!.payload as Record<string, unknown>).trigger).toBe('grandfathered');
+    // …and its history SAYS SO in words (FR-028: "entered while the gate was off").
+    const exp = await explanation(id, old);
+    expect(exp.outcome.admit).toBe(true);
+    const gf = exp.outcome.contributions.find((c: { signal: string }) => c.signal === 'grandfathered');
+    expect(gf).toBeDefined();
+    expect(gf.why).toContain('predates the admission gate');
+
+    // The governance view agrees: in-context, with `entry.reason 'grandfathered'`.
+    const gov = (await request(server).get(`/o/${slug}/incidents/${id}/governance`).set(auth()).expect(200)).body;
+    type Item = { kind: string; ref: { seq?: number }; state: string; entry?: { reason: string } };
+    const item = (gov.items as Item[]).find((i) => i.kind === 'finding' && i.ref.seq === old);
+    expect(item).toBeDefined();
+    expect(item!.state).toBe('in-context');
+    expect(item!.entry?.reason).toBe('grandfathered');
+
+    // (c) the claim staged AFTER `enabledAt` stays STAGED until corroborated.
+    expect(view.admittedSeqs).not.toContain(fresh);
+    expect(byseq(fresh).state).toBe('staged');
+    expect(byseq(fresh).outcome.admit).toBe(false);
+    const waiting = (gov.items as Item[]).find((i) => i.kind === 'finding' && i.ref.seq === fresh);
+    expect(waiting).toBeDefined();
+    expect(waiting!.state).toBe('waiting');
+    expect(waiting!.entry).toBeUndefined();
+    // …and the agent boundary composes the same way, given the cutoff the real
+    // boundaries pass (`gateEnabledAt`): the old claim reaches a shared
+    // investigator, the fresh one does not.
+    const shared: ViewerRef = { agentInstanceId: 'other-agent', kind: 'agent' };
+    const rows = admittedOnly(excludeQuarantined(tl as unknown as SeqRow[]), shared, { gateEnabled: true, gateEnabledAt: enabledAt, now: new Date().toISOString() });
+    expect(rows.some((e) => e.seq === old)).toBe(true);
+    expect(rows.some((e) => e.seq === fresh)).toBe(false);
   });
 
   it('invariant 1 / SC-005: an agent-only corroboration chain never admits', async () => {

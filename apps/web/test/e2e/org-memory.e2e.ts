@@ -20,7 +20,9 @@ const ME = {
 // The default settings sub-tab ('general') mounts GuestJoinConfig +
 // AdmissionPolicyConfig, which need these shapes to avoid crashing the whole
 // page to a white screen before the Org Memory tab is ever reached — same
-// fixture shapes as tour.e2e.ts's stubApi.
+// fixture shapes as tour.e2e.ts's stubApi. The gate is STUBBED OFF here as a
+// scenario choice (this test never reaches the feed); the shipped default is
+// ON since Main-Context Governance FR-027.
 const BAR = { corroborators: 1, requireHumanInChain: true, requireMemberCorroborator: false, verificationSubstitutesOneCorroborator: true };
 const BARS = { observation: BAR, correlation: BAR, causal: BAR, directive: BAR };
 const POLICY = { kind: 'incident', bars: BARS, freshnessMs: 1_800_000, demoteOnStale: false, autoAdmitVerifiedObservations: true };

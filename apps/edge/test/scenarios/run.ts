@@ -11,6 +11,7 @@
 // module, so the command and the test can never drift into measuring two
 // different things.
 import { runScenario } from './six-investigators';
+import { configSchema } from '../../../../libs/config/src/config.schema';
 
 function flag(name: string): string | undefined {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
@@ -19,10 +20,13 @@ function flag(name: string): string | undefined {
 
 const SCENARIOS: Record<string, () => void> = {
   'six-investigators': () => {
-    // The gate's own environment variable, read the way core-api reads it —
-    // FALSE is the shipped value in every environment (`.env.example:85`), so
-    // the quiet path is the default here too.
-    const gateEnabled = process.env.ADMISSION_GATE_ENABLED === 'true';
+    // The gate's own environment variable, read the way core-api reads it:
+    // through the config schema, whose default is what "unset" means. Since
+    // Main-Context Governance FR-027 that default is TRUE (`.env.example`,
+    // `libs/config/src/config.schema.ts`), so an unset env runs the gate ON —
+    // the same run a live tenant gets; `ADMISSION_GATE_ENABLED=false` is the
+    // explicit way to ask for the quiet path (`gate-off.spec.ts` covers it).
+    const gateEnabled = configSchema.shape.ADMISSION_GATE_ENABLED.parse(process.env.ADMISSION_GATE_ENABLED) === 'true';
     const result = runScenario({ gateEnabled });
 
     process.stdout.write(`scenario: six-investigators (admission gate ${gateEnabled ? 'ON' : 'OFF'})\n`);
