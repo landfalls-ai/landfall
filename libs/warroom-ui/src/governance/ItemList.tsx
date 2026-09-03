@@ -253,7 +253,6 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
         </>
       )}
 
-      {!expanded && null}
       {expanded && (
       <div className="gov-row-detail" data-testid="row-detail" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingLeft: 26 }}>
       <span className="ds-muted" style={{ fontSize: 12, flexBasis: '100%' }}>

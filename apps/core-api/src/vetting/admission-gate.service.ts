@@ -50,9 +50,10 @@ export interface EffectiveGate {
  *
  * `mode` wins when present and valid; otherwise the legacy boolean is read as
  * `on`/`off`, so every row written before shadow mode existed resolves to
- * exactly what it resolved to before. An unrecognized string is `off`, not a
- * guess — the conservative direction for a setting that decides whether content
- * reaches an agent.
+ * exactly what it resolved to before. A missing mode and no boolean, or an
+ * unrecognized string with no boolean, resolve to `on` (Main-Context Governance
+ * FR-027, 2026-09-03): the conservative direction for a setting that decides
+ * whether unvetted content reaches every agent is now "hold it".
  */
 export function resolveGateMode(stored: StoredAdmissionPolicy | null | undefined): GateMode {
   const mode = stored?.mode;

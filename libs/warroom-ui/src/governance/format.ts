@@ -3,7 +3,7 @@
 //
 // Deliberately NOT a library: the widget needs one relative-time phrase and one
 // clock, and every other surface in this lib already writes its own
-// (`TimelineStrip.elapsedLabel`, `lib/format.fmtTime`). Kept here rather than
+// (`lib/format.fmtTime`; the retired TimelineStrip had its own). Kept here rather than
 // in `lib/format` so `export *` from the index cannot collide with that
 // module's names.
 //

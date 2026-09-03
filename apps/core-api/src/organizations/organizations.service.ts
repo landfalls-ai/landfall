@@ -24,15 +24,15 @@ import {
   type GovernanceSettingsPatch,
   type RetractionDeliveryMode,
 } from '@landfall/contracts';
+import { randomUUID } from 'node:crypto';
+import { DemoSeedService } from '../demo/demo-seed.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 /** `GET/PATCH /o/:slug/governance-settings` (Main-Context Governance FR-021). */
 export interface GovernanceSettingsView {
   retractionDeliveryMode: RetractionDeliveryMode;
   retractionDeliveryModes: RetractionDeliveryMode[];
 }
-import { randomUUID } from 'node:crypto';
-import { DemoSeedService } from '../demo/demo-seed.service';
-import { AnalyticsService } from '../analytics/analytics.service';
 
 /** A trial lasts 14 days from creation. */
 const TRIAL_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
