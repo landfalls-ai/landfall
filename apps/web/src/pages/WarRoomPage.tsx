@@ -30,6 +30,7 @@ import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
+import { navigate } from '../app/navigate';
 import { projectInvestigators } from '@landfall/warroom-ui';
 import { pinnedWidgetSeqs } from '@landfall/warroom-ui';
 import { ResolveControl } from '@landfall/warroom-ui';
@@ -88,20 +89,23 @@ export function WarRoomPage({
   const vetting = useVetting(slug, incident);
   // feature 034: which claims have EARNED shared context. A staged claim is not
   // in the feed at all until it does; since feature 20260903-101046 the
-  // protected governance widget at the top of the canvas is where it is
-  // visible, and only to room members (agents never see another's staged claim).
+  // incident's Context tab is where it is visible (the canvas keeps a one-line
+  // bar), and only to room members (agents never see another's staged claim).
   const admission = useAdmission(slug, incident);
   // Task #251: what is waiting on THIS viewer, for the header's "votes needed"
   // badge. Pushed by the socket like the rest of the vetting family.
   const attention = useAttention(slug, incident);
   const focusAttention = useWarroomStore((s) => s.focusAttention);
-  // Clicking the badge reveals whichever panel actually holds the pending item:
-  // votes awaited are STAGED claims (the governance widget's Waiting section,
-  // which still answers to the `staging` focus target); a flag on one's own
-  // context is the vetting panel. Sending every click to one of them would be
-  // wrong half the time.
-  const onOpenAttention = (): void =>
-    focusAttention(attention.counts.votesAwaited > 0 ? 'staging' : 'vetting');
+  // Clicking the badge takes the viewer to whichever surface actually holds the
+  // pending item: votes awaited are STAGED claims, which live on the incident's
+  // Context tab since feature 20260903-101046 (the canvas keeps only a one-line
+  // bar), so that click NAVIGATES there; a flag on one's own context is the
+  // vetting panel on this canvas, which still answers to the `vetting` focus
+  // target. Sending every click to one of them would be wrong half the time.
+  const onOpenAttention = (): void => {
+    if (attention.counts.votesAwaited > 0) navigate(href.context(slug, incident));
+    else focusAttention('vetting');
+  };
   const composer = useComposer(slug, incident);
   // feature 029: flag a specific feed event as wrong/misleading context. A short
   // reason is prompted (untrusted display-only data — the server sanitizes it).

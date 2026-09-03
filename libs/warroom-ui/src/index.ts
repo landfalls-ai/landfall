@@ -110,7 +110,6 @@ export { loadSeen, saveSeen, markerFor, unseenSince, unseenText, type SeenMarker
 export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
 export { ItemHistory } from './governance/ItemHistory';
 export { PullRoster } from './governance/PullRoster';
-export { TimelineStrip, type TimelineStripProps } from './governance/TimelineStrip';
 export * from './warroom/investigators';
 export * from './warroom/pins';
 
