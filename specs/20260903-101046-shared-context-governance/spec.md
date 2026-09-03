@@ -97,8 +97,9 @@ reused, not redefined).
   **visual timeline** like a host-cities timeline (a centre line, a time bubble per point, cards
   alternating left and right) or a horizontal one, not a text list. → A: **The governance view is
   its own incident tab.** The canvas keeps a one-line protected bar (counts, gate, waiting badge,
-  the unseen notice, "Open Context") in the protected lane, which is what FR-003a's always-visible
-  status meant until the third clarification below. The Context tab shows the status line, the notification, filter pills (All ·
+  the unseen notice, "Open Context") in the protected lane; that bar was FR-003a's always-visible
+  status until the design revision recorded in the next clarification retired it. The Context
+  tab shows the status line, the notification, filter pills (All ·
   Waiting · In context · Removed · Not admitted), a vertical timeline (newest first) where every
   transition and every waiting item is a bubble with its card (the item's compact row, vote buttons
   inline, details behind a chevron), then People and Propose. The Context tab in the strip carries

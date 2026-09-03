@@ -91,10 +91,12 @@ export function WarRoomPage({
   // owns: opening a room is a READ, and a read leaves no timeline event for the
   // server to observe. Deferred until the events have actually loaded, so
   // `is_demo` is known rather than assumed false.
+  // Every tab is a view OF the war room (design revision 2026-09-03), so
+  // landing on Context or a document tab IS opening the incident.
   useWarroomOpened(
     incident,
     events.some((e) => e.type === 'demo.marked'),
-    events.length > 0 && view === 'canvas',
+    events.length > 0,
   );
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
@@ -320,6 +322,13 @@ export function WarRoomPage({
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
+  // The column beside the chat when a non-canvas tab is showing: the Context
+  // tab at its own reading width, a document tab at the width it asks for.
+  const inner =
+    view === 'context'
+      ? { className: 'wr-context-inner', style: undefined }
+      : { className: 'wr-context-inner doc-inner', style: { maxWidth: doc?.width ?? 780 } };
+
   // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
   // the URL-keyed content), so the rail survives navigation between pages.
   return (
@@ -408,7 +417,7 @@ export function WarRoomPage({
                   }
                 />
                 <div className="wr-context">
-                  <div className={view === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner'} style={view === 'context' ? undefined : { maxWidth: doc?.width ?? 780 }}>
+                  <div className={inner.className} style={inner.style}>
                     {view === 'context' ? <ContextView slug={slug} incident={incident} viewerHumanActorId={viewerHumanActorId} /> : doc?.children}
                   </div>
                 </div>
