@@ -25,6 +25,7 @@ function hook(over: Partial<UseGovernance> = {}): UseGovernance {
     view,
     isLoading: false,
     error: null,
+    pending: false,
     supportFinding: jest.fn(),
     contestFinding: jest.fn(),
     voteProposal: jest.fn(),

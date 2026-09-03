@@ -256,6 +256,14 @@
   align-items: center;
   margin-top: 10px;
 }
+.gov-tl-vote-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--t2);
+}
+.gov-tl-marker--clickable {
+  cursor: pointer;
+}
 .gov-tl-record {
   margin-top: 8px;
 }

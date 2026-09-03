@@ -245,35 +245,96 @@ export function ItemControls({ item, section, actions, canVote, viewerHumanActor
   return <Badge small tone="neutral">{item.state}</Badge>;
 }
 
-/** The inline vote pair of a waiting item, adapted to its kind (FR-007). */
-export function WaitingVoteButtons({ item, actions, canVote, reason }: { item: ContextItem; actions: ItemActions; canVote: boolean; reason?: string }): React.ReactElement | null {
+/** The viewer's standing position on an item, if the host knows who they are.
+ * One live vote per person: voting again replaces it (FR-007). */
+export function viewerPosition(item: Pick<ContextItem, 'positions'>, viewerHumanActorId?: string): 'support' | 'oppose' | undefined {
+  if (!viewerHumanActorId) return undefined;
+  for (let i = item.positions.length - 1; i >= 0; i -= 1) {
+    const p = item.positions[i];
+    if (p.by.humanActorId === viewerHumanActorId) return p.position;
+  }
+  return undefined;
+}
+
+/** The inline vote pair of a waiting item, adapted to its kind (FR-007). The
+ * viewer's standing vote renders as the pressed button; both disable while a
+ * vote is in flight, so a click has a visible effect even before the refetch. */
+export function WaitingVoteButtons({
+  item,
+  actions,
+  canVote,
+  reason,
+  viewerHumanActorId,
+  pending = false,
+}: {
+  item: ContextItem;
+  actions: ItemActions;
+  canVote: boolean;
+  reason?: string;
+  viewerHumanActorId?: string;
+  pending?: boolean;
+}): React.ReactElement | null {
   if (item.state !== 'waiting') return null;
   const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
   const r = reason?.trim() ? reason.trim() : undefined;
-  if (item.ref.kind === 'finding') {
-    const seq = item.ref.seq;
-    return (
-      <>
-        <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Relevant: this belongs in the main context'} onClick={() => actions.supportFinding(seq, r)}>
-          ✓ Relevant
-        </Button>
-        <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Not relevant: this should not enter'} onClick={() => actions.contestFinding(seq, r)}>
-          ✕ Not relevant
-        </Button>
-      </>
-    );
-  }
-  const id = item.ref.proposalId;
-  return (
+  const mine = viewerPosition(item, viewerHumanActorId);
+  const disabled = !canVote || pending;
+  const pair = (
+    yes: { label: string; title: string; onClick: () => void },
+    no: { label: string; title: string; onClick: () => void },
+  ): React.ReactElement => (
     <>
-      <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Support this proposal'} onClick={() => actions.voteProposal(id, 'support', r)}>
-        ✓ Support
+      <Button
+        variant={mine === 'support' ? 'primary' : 'ghost'}
+        small
+        disabled={disabled}
+        aria-pressed={mine === 'support'}
+        title={voteTitle ?? (mine === 'support' ? 'Your vote' : yes.title)}
+        onClick={yes.onClick}
+      >
+        {yes.label}
       </Button>
-      <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Oppose this proposal'} onClick={() => actions.voteProposal(id, 'oppose', r)}>
-        ✕ Oppose
+      <Button
+        variant={mine === 'oppose' ? 'primary' : 'ghost'}
+        small
+        disabled={disabled}
+        aria-pressed={mine === 'oppose'}
+        title={voteTitle ?? (mine === 'oppose' ? 'Your vote' : no.title)}
+        onClick={no.onClick}
+      >
+        {no.label}
       </Button>
     </>
   );
+  if (item.ref.kind === 'finding') {
+    const seq = item.ref.seq;
+    return pair(
+      { label: '✓ Relevant', title: 'Relevant: this belongs in the main context', onClick: () => actions.supportFinding(seq, r) },
+      { label: '✕ Not relevant', title: 'Not relevant: this should not enter', onClick: () => actions.contestFinding(seq, r) },
+    );
+  }
+  const id = item.ref.proposalId;
+  return pair(
+    { label: '✓ Support', title: 'Support this proposal', onClick: () => actions.voteProposal(id, 'support', r) },
+    { label: '✕ Oppose', title: 'Oppose this proposal', onClick: () => actions.voteProposal(id, 'oppose', r) },
+  );
+}
+
+/** What the viewer's vote did, in one sentence: a waiting item does not leave
+ * the list on a "not relevant" — a contest holds it out (the bar counts it
+ * against) until it is corroborated, withdrawn, or expires. Without this, the
+ * only trace of a vote was the tally changing (operator report 2026-09-03:
+ * "clicking reject doesn't do anything"). */
+export function voteEffectText(item: Pick<ContextItem, 'kind' | 'tally' | 'bar'>, mine: 'support' | 'oppose' | undefined): string | null {
+  if (!mine) return null;
+  if (item.kind === 'proposal') {
+    return mine === 'support'
+      ? `You voted support · decided when ${barText(item.bar)} have voted`
+      : `You voted oppose · decided when ${barText(item.bar)} have voted`;
+  }
+  return mine === 'support'
+    ? `You voted relevant · enters when it ${barText(item.bar)}`
+    : 'You voted not relevant · it stays here, held out of the main context, until it is corroborated, withdrawn or expires';
 }
 
 /** Everyone's position, the agent evidence (never counted) and the full
@@ -355,7 +416,7 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
         {tallyText(item)}
       </span>
 
-      {section === 'waiting' && <WaitingVoteButtons item={item} actions={actions} canVote={canVote} reason={reason} />}
+      {section === 'waiting' && <WaitingVoteButtons item={item} actions={actions} canVote={canVote} reason={reason} viewerHumanActorId={viewerHumanActorId} />}
 
       {expanded && (
       <div className="gov-row-detail" data-testid="row-detail" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingLeft: 26 }}>
