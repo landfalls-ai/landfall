@@ -135,6 +135,17 @@ export function WarRoomPage({
   // survives the modal closing — see VoicePanel's header comment.
   const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
+  const flashWidget = useWarroomStore((s) => s.flashWidget);
+  // 20260903-223324 (US2): the chat's widget-build indicator's "show". The
+  // Context tab unmounts the canvas, so return to it first; the store keeps the
+  // flash target across the route change and CanvasPanel flashes on mount.
+  const showWidget = React.useCallback(
+    (widgetId: string) => {
+      flashWidget(widgetId);
+      if (view !== 'canvas') navigate(href.warroom(slug, incident, subTab !== 'all' ? subTab : null));
+    },
+    [flashWidget, view, slug, incident, subTab],
+  );
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
   // the URL too, so it is linkable and survives a reload. Read once on mount;
@@ -393,6 +404,7 @@ export function WarRoomPage({
               onApprove={approve}
               onExecute={execute}
               approvePendingId={pendingId}
+              onShowWidget={showWidget}
               onSend={composer.send}
               sending={composer.sending}
               quarantinedSeqs={vetting.quarantinedSeqs}

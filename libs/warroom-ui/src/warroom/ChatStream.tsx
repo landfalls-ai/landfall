@@ -9,8 +9,12 @@ import { deriveAppliedExternally, deriveRemediationStatus } from './remediationS
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup } from './coalesceQueries';
 import { answersFor, attachAutoReplies } from './answers';
+import { WidgetBuildIndicator } from './WidgetBuildIndicator';
+import { deriveWidgetBuild } from './widgetBuild';
 
-const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
+// 20260903-223324 (US2): `edge.widget` left this list — a companion's widget is
+// folded into the one widget-build indicator, not rendered as a chat row.
+const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed'];
 
 /**
  * feature 034: a claim reaches the MAIN FEED only once it has been ADMITTED.
@@ -58,13 +62,10 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
       if (!(admittedClaimSeqs?.has(e.seq ?? -1) ?? false)) return false;
       return subTab === 'all' || String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
     }
-    // feature 024 (US5): also surface the build-start (`agent.widget.requested`)
-    // so the room sees a widget "being built" narration, not only the finished one.
-    const isAgentChat =
-      e.type.startsWith('agent.') &&
-      (!e.type.startsWith('agent.widget.') ||
-        e.type === 'agent.widget.executed' ||
-        e.type === 'agent.widget.requested');
+    // 20260903-223324 (US2): no `agent.widget.*` row is a chat item any more —
+    // feature 024's "being built" narration and the "✦ Added" chip are folded
+    // into the single WidgetBuildIndicator below the rows.
+    const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.');
     const isEdge = EDGE_STREAM.includes(e.type);
     const isRemediation = e.type.startsWith('remediation.');
     const isChat = e.type === 'chat.message';
@@ -146,6 +147,9 @@ interface ChatStreamProps {
   shadowExcludedSeqs?: Set<number>;
   /** Feature 20260817-095429 (FR-018): record a proposal as applied outside the room. */
   onMarkApplied?: (sourceSeq: number) => void;
+  /** 20260903-223324 (US2): host override for the widget-build indicator's
+   * "show" — a host whose Context tab unmounts the canvas returns to it first. */
+  onShowWidget?: (widgetId: string) => void;
 }
 
 export function ChatStream({
@@ -161,6 +165,7 @@ export function ChatStream({
   admittedClaimSeqs,
   shadowExcludedSeqs,
   onMarkApplied,
+  onShowWidget,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -192,13 +197,18 @@ export function ChatStream({
     (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
   );
 
+  // 20260903-223324 (US2): the indicator counts as content for the empty state,
+  // and a change in its counts scrolls the stream like a new row would.
+  const widgetBuild = useMemo(() => deriveWidgetBuild(events, subTab), [events, subTab]);
+  const hasWidgetLine = widgetBuild.building + widgetBuild.added + widgetBuild.failed > 0;
+
   useEffect(() => {
     if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight;
-  }, [chatEvents.length]);
+  }, [chatEvents.length, widgetBuild.building, widgetBuild.added]);
 
   return (
     <div ref={streamRef} className="wr-stream">
-      {chatEvents.length === 0 && (
+      {chatEvents.length === 0 && !hasWidgetLine && (
         <div className="wr-empty-stream">
           {archived && investigation === 'idle' ? (
             <>This incident is archived — nothing further will happen here.</>
@@ -265,6 +275,7 @@ export function ChatStream({
           </div>
         );
       })}
+      <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {investigation === 'running' && (
         <div className="wr-typing">✦ {AGENT_NAME} is investigating…</div>
       )}

@@ -460,34 +460,8 @@ export function renderMessage(
         </AgentBubble>
       );
 
-    case 'agent.widget.requested':
-      // feature 024 (US5): narrate the build as it starts — a skeleton widget
-      // appears on the canvas in parallel. Text is drawn only from real event
-      // fields (title/resource), never fabricated code.
-      // #1045: source badge when this build names one (w-status/w-remediation
-      // are aggregate across the whole investigation and legitimately don't).
-      return (
-        <div key={key} className="wr-widget-building">
-          <SourceBadge sourceId={p.source as string | undefined} />
-          <span className="wr-building-spinner" aria-hidden="true">✦</span> building{' '}
-          <b>{String(p.title ?? p.widgetId ?? 'widget')}</b>
-          {p.resource ? <> — running <span className="wr-mono">{String(p.resource)}</span>…</> : '…'}
-        </div>
-      );
-
-    case 'agent.widget.executed':
-      return (
-        <button
-          key={key}
-          type="button"
-          className="wr-widget-chip"
-          onClick={() => ctx.onFlashWidget(String(p.widgetId ?? ''))}
-          title="Show on the canvas"
-        >
-          ✦ Added {String(p.type ?? 'widget')} → {String(p.title ?? p.widgetId ?? '')}
-        </button>
-      );
-
+    // 20260903-223324 (US2): `agent.widget.requested` / `agent.widget.executed`
+    // are no longer chat rows — see WidgetBuildIndicator.
     case 'agent.remediation.proposed':
       return (
         <AgentBubble key={key} time={time}>
@@ -818,14 +792,7 @@ export function renderMessage(
         </EdgeBubble>
       );
     }
-    if (e.type === 'edge.widget') {
-      return (
-        <EdgeBubble key={key} who={who} label="sub-investigation widget" time={time} color={color}>
-          <span className="wr-mono">▦ {String(p.title ?? 'widget')}</span> — added to their
-          sub-investigation dashboard (click their tile to view).
-        </EdgeBubble>
-      );
-    }
+    // 20260903-223324 (US2): `edge.widget` is folded into the widget-build indicator.
     if (e.type === 'edge.action.proposed') {
       return (
         <EdgeBubble

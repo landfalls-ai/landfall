@@ -36,6 +36,8 @@ interface RoomPanelProps {
   shadowExcludedSeqs?: Set<number>;
   /** Feature 20260817-095429 (FR-018). */
   onMarkApplied?: (sourceSeq: number) => void;
+  /** 20260903-223324 (US2): see ChatStream.onShowWidget. */
+  onShowWidget?: (widgetId: string) => void;
 }
 
 export function RoomPanel({
@@ -55,6 +57,7 @@ export function RoomPanel({
   admittedClaimSeqs,
   shadowExcludedSeqs,
   onMarkApplied,
+  onShowWidget,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -135,6 +138,7 @@ export function RoomPanel({
         admittedClaimSeqs={admittedClaimSeqs}
         shadowExcludedSeqs={shadowExcludedSeqs}
         onMarkApplied={onMarkApplied}
+        onShowWidget={onShowWidget}
       />
       <Composer onSend={onSend} sending={sending} />
     </section>
