@@ -1,17 +1,18 @@
 // realtime-vetting.filter.ts — THE FIX for the gap `context-filter.ts:20`
 // names (Landfall Edge T033; `contracts/control-plane.md` §4.1; Principle II).
 //
-// `apps/core-api/src/vetting/context-filter.ts:20` states the rule for this
+// `apps/core-api/src/vetting/context-filter.ts` states the rule for this
 // codebase in one line:
 //
-//     const rows = admittedOnly(excludeQuarantined(timeline), viewer, opts);
+//     const rows = agentVisible(timeline, viewer, opts);
 //
-// "any new place that assembles context for an agent MUST call it", quarantine
-// FIRST so admission can never weaken it. Exactly four production call sites
-// honour it — `incidents.controller.ts:170`, `edge/room-state.port.ts:251`,
-// `diagnosis/diagnosis.service.ts:181`, `diagnosis/chat-reaction.service.ts:250`
-// — and `realtime/` honoured it NOWHERE: the gateway replayed a bare
-// `getTimeline` on resync and the publisher broadcast the raw `TimelineEvent`.
+// "any new place that assembles context for an agent MUST call it": bookkeeping
+// dropped first, then quarantine, then admission, so admission can never weaken
+// quarantine. The production call sites honour it — `incidents.controller.ts`,
+// `edge/room-state.port.ts`, `diagnosis/diagnosis.service.ts`,
+// `diagnosis/chat-reaction.service.ts`, `edge/edge-routing.service.ts` — and
+// `realtime/` honoured it NOWHERE: the gateway replayed a bare `getTimeline` on
+// resync and the publisher broadcast the raw `TimelineEvent`.
 //
 // ⚠️ THAT WAS BENIGN ONLY BECAUSE THE SOLE WS CONSUMER WAS A BROWSER. `apps/web`
 // filters client-side (`ChatStream.tsx:192`), so nothing rendered what the
@@ -35,8 +36,8 @@ import { CLAIM_EVENT_TYPES, VETTING_EVENT_TYPES } from '@landfall/vetting';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import {
-  admittedOnly,
-  excludeQuarantined,
+  BOOKKEEPING_TYPES,
+  agentVisible,
   type SeqRow,
   type ViewerRef,
 } from '../vetting/context-filter';
@@ -86,12 +87,19 @@ export class RealtimeVettingFilter implements EdgeVisibility {
    *
    * Anything inside those vocabularies takes the real path: load, filter,
    * decide.
+   *
+   * BOOKKEEPING IS DENIED BEFORE EITHER (shared-context governance, FR-018).
+   * `governance.pulled` sits outside both vocabularies, so without this check
+   * the fast path above would push every pull record straight to the
+   * companion's live socket. Membership is decided by `type` alone, so the
+   * deny-list keeps the cheap path cheap: no timeline load.
    */
   async isVisibleToEdge(
     tenantId: string,
     incidentId: string,
     event: TimelineEvent,
   ): Promise<boolean> {
+    if (BOOKKEEPING_TYPES.has(String(event.type))) return false;
     if (!FILTERABLE_TYPES.has(String(event.type))) return true;
     try {
       const visible = await this.visibleSeqs(tenantId, incidentId);
@@ -128,10 +136,9 @@ export class RealtimeVettingFilter implements EdgeVisibility {
     const gate = await this.gate
       .effectiveGate(slug)
       .catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
-    // The SAME one-expression composition, in the SAME order, as the four call
-    // sites that already honour the rule. Quarantine first.
-    const quarantineFiltered = excludeQuarantined(events);
-    return admittedOnly(quarantineFiltered, viewer, {
+    // The SAME chokepoint, in the SAME order, as every call site that honours
+    // the rule: bookkeeping, quarantine, admission.
+    return agentVisible(events, viewer, {
       ...('policy' in gate ? { policy: gate.policy } : {}),
       gateEnabled: gate.gateEnabled,
       ...('gateEnabledAt' in gate && gate.gateEnabledAt
@@ -158,8 +165,7 @@ export class RealtimeVettingFilter implements EdgeVisibility {
     const gate = await this.gate
       .effectiveGate(slug)
       .catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
-    const quarantineFiltered = excludeQuarantined(timeline as unknown as SeqRow[]);
-    const rows = admittedOnly(quarantineFiltered, undefined, {
+    const rows = agentVisible(timeline as unknown as SeqRow[], undefined, {
       ...('policy' in gate ? { policy: gate.policy } : {}),
       gateEnabled: gate.gateEnabled,
       ...('gateEnabledAt' in gate && gate.gateEnabledAt

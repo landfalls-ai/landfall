@@ -29,7 +29,11 @@ function makeService(driver: ContextDriver, incidents: Partial<{ resolveTenantId
   const incidentsSvc = { resolveTenantId: incidents.resolveTenantId ?? (async () => 'tenant-1') } as never;
   const gate = { effectiveGate: jest.fn(async () => ({ policy: 'observed-corroboration', gateEnabled: false, gateEnabledAt: null })) } as never;
   const edge = {} as never;
-  return new RoomStateService(config, incidentsSvc, gate, driver, edge);
+  // Main-Context Governance: the pull recorder and the joined-human roster are
+  // constructor dependencies now; neither is exercised by what this file tests.
+  const pulls = { record: jest.fn(async () => ({ recorded: false })) } as never;
+  const joinedHumans = { foldRoster: () => ({ members: [], denominator: [], asOfMs: 0 }) } as never;
+  return new RoomStateService(config, incidentsSvc, gate, driver, edge, pulls, joinedHumans);
 }
 
 describe('RoomStateService.listPresence — staleness classification (research.md R4)', () => {

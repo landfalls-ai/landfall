@@ -77,7 +77,15 @@ export class AdmissionService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { claimClass?: string; statement?: string; provenance?: ProvenanceRef[]; descriptorRef?: string; contradicts?: number[]; agentInstanceId?: string },
+    body: {
+      claimClass?: string;
+      statement?: string;
+      provenance?: ProvenanceRef[];
+      descriptorRef?: string;
+      contradicts?: number[];
+      confidence?: number;
+      agentInstanceId?: string;
+    },
   ): Promise<{ ok: true; claimSeq: number; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
@@ -95,6 +103,11 @@ export class AdmissionService {
         provenance: sanitizeProvenance(body.provenance),
         ...(body.descriptorRef ? { descriptorRef: sanitizeText(body.descriptorRef, 200) } : {}),
         contradicts: (body.contradicts ?? []).map(Number).filter((n) => Number.isFinite(n)),
+        // Main-Context Governance FR-004: the proposer's stated confidence rides
+        // the staged payload (clamped to [0,1] by `stagedEvent`) and is never
+        // read by `decideAdmission` — the evidence lattice stays the room's
+        // derived answer, and the two are shown as separate labeled values.
+        ...(typeof body.confidence === 'number' && Number.isFinite(body.confidence) ? { confidence: body.confidence } : {}),
         actor,
       },
       new Date().toISOString(),
@@ -199,9 +212,21 @@ export class AdmissionService {
   /** The claims projection for this engagement (FR-022). Every participant in the
    * response is a displayName/kind — never a raw id (FR-024). */
   async getClaims(slug: string, incidentId: string) {
-    const projection = await this.project(slug, incidentId);
+    const tl = await this.timeline(slug, incidentId);
+    const projection = await this.projectFrom(tl, slug);
+    // Main-Context Governance FR-004/FR-005: the STATED confidence lives on the
+    // `claim.staged` payload and is deliberately not part of the lib's `Claim`
+    // (admission never reads it). Surface it next to — never merged into — the
+    // derived evidence level, under the same `statedConfidence` name the
+    // governance projection uses for the same value.
+    const stated = new Map<number, number>();
+    for (const e of tl) {
+      if (e.type !== CLAIM_EVENT_TYPES.staged || typeof e.seq !== 'number') continue;
+      const c = e.payload['confidence'];
+      if (typeof c === 'number' && Number.isFinite(c)) stated.set(e.seq, c);
+    }
     return {
-      claims: projection.claims,
+      claims: projection.claims.map((c) => (stated.has(c.seq) ? { ...c, statedConfidence: stated.get(c.seq) } : c)),
       admittedSeqs: projection.admittedSeqs,
       staleSeqs: projection.staleSeqs,
       pendingStagedCount: projection.claims.filter((c) => c.state === 'staged').length,
@@ -241,7 +266,12 @@ export class AdmissionService {
   // ---- internals --------------------------------------------------------
 
   private async project(slug: string, incidentId: string, over?: { engagementOpen?: boolean }): Promise<ClaimsProjection> {
-    const tl = await this.timeline(slug, incidentId);
+    return this.projectFrom(await this.timeline(slug, incidentId), slug, over);
+  }
+
+  /** `project()` over an already-loaded timeline, for a read that also needs
+   * the raw events (so it is one timeline read, not two that could disagree). */
+  private async projectFrom(tl: VettingEvent[], slug: string, over?: { engagementOpen?: boolean }): Promise<ClaimsProjection> {
     const gate = await this.effectiveGate(slug);
     return projectClaims(tl, {
       policy: gate.policy,

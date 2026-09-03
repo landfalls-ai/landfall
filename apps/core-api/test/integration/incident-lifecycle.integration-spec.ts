@@ -1,18 +1,37 @@
 // incident-lifecycle.integration-spec.ts — feature 20260812-010632, User
 // Story 1 (P1, the MVP). Drives ONE incident from a real trigger-gateway fire,
-// through a scripted edge investigator over the REAL `landfall serve` binary
-// (McpProcess, exactly as edge-live-investigation.integration-spec.ts already
-// proves that binary's tool surface), through a simulated human approve/
-// execute over the real REST endpoints, to closure — then snapshots
-// events/toolCallLog/dbSnapshot and runs the 8 standing pitfall assertions
-// from @landfall/incident-sim, printing the ledger quickstart.md describes.
+// through a scripted edge investigator over the edge HTTP surface (the same
+// routes the real CLI's MCP tools wrap — see `edge-join.ts`), through a
+// simulated human approve/execute over the real REST endpoints, to closure —
+// then snapshots events/toolCallLog/dbSnapshot and runs the 8 standing pitfall
+// assertions from @landfall/incident-sim, printing the ledger quickstart.md
+// describes.
 //
-// Uses `startRealtimeStack()`, not `startStack()` (tasks.md's own wording
-// listed both as options) — deliberately: `McpProcess` needs a REAL listening
-// socket (`baseUrlOf()` reads `app.getHttpServer().address()`), and
-// `startStack()`'s app is never `.listen()`ed, only `.init()`ed. Only `appA`
-// is used; the second-replica cross-instance fan-out `startRealtimeStack`
-// otherwise exists for is not this spec's concern.
+// NO CLI PROCESS ANY MORE (2026-09-03). The scripted investigator used to be
+// the REAL `landfall serve` binary, spawned over stdio MCP by `mcp-bridge.ts`
+// (deleted). That binary was the pre-rewrite NODE CLI pinned at
+// `landfall-cli#v0.1.1`; the CLI has been Go since v0.6.0, the Node
+// implementation was deleted upstream, and the pin never learned the short
+// `/j/<code>` share link (`893d76c9`), so the join failed and this whole
+// harness had been silently red. Each MCP tool it called maps 1:1 to an HTTP
+// route, and those calls are now made directly, with the `toolCallLog` entry
+// (`ToolCallLogEntry`: `{tool, args, result, atMs}`) hand-built around each
+// one so `runAllAssertions` receives a log of exactly the same shape:
+//
+//   get_brief        GET  …/events (edge bearer) → type histogram
+//   post_finding     POST …/edge/contributions  kind=finding
+//   post_widget      POST …/edge/contributions  kind=widget
+//   propose_action   POST …/edge/contributions  kind=action (propose-only)
+//   upload_artifact  POST …/artifacts
+//
+// What is LOST is external-MCP-client fidelity — that the binary a customer
+// installs speaks these routes. That now lives in the Go CLI repo's own tests
+// (`external/landfall-cli`, `internal/client`), which is the right home for it:
+// this repo owns the HTTP contract, the CLI repo owns its client.
+//
+// `startStack()` now, not `startRealtimeStack()`: the only reason for the
+// two-replica stack was that `McpProcess` needed a REAL listening socket. A
+// supertest-driven app does not, and the second replica was never used.
 //
 // DIAGNOSIS AGENT NOTE — a real, load-bearing finding from actually running
 // this spec once (not assumed up front): no Ollama/LLM engine is available in
@@ -49,23 +68,22 @@ import {
   type ToolCallLogEntry,
 } from '@landfall/incident-sim';
 import type { TimelineEvent } from '@landfall/contracts';
-import { baseUrlOf, McpProcess } from './mcp-bridge';
-import { startRealtimeStack, type RealtimeStack } from './bootstrap';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { contribute, edgeTimeline, joinEdgeAgent, typeHistogram, uploadArtifact, type EdgeSession } from './edge-join';
 import { onboardUser } from './flows';
 import { RemediationService } from '../../src/remediation/remediation.service';
 
 describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion', () => {
   jest.setTimeout(300_000);
 
-  let stack: RealtimeStack;
-  let urlA: string;
+  let stack: IntegrationStack;
   let token: string;
   let ownerUserId: string;
   const slug = 'incident-harness-org';
   let incidentId: string;
-  let bridge: McpProcess | undefined;
+  let edge: EdgeSession | undefined;
 
-  const serverA = () => stack.appA.getHttpServer();
+  const serverA = () => stack.app.getHttpServer();
   // supertest requires the HTTP method BEFORE `.set()` — an `authed()` helper
   // returning a bare `.set()` chain (no method specified yet) doesn't
   // type/run at all (a real bug this spec's first run caught). These two
@@ -73,15 +91,13 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
   const getA = (path: string) => request(serverA()).get(path).set('Authorization', `Bearer ${token}`);
   const postA = (path: string, body: Record<string, unknown> = {}) =>
     request(serverA()).post(path).set('Authorization', `Bearer ${token}`).send(body);
-  const shareBase = () => `/o/${slug}/incidents/${incidentId}/edge`;
   const remediationBase = () => `/o/${slug}/incidents/${incidentId}/remediation`;
   const vettingBase = () => `/o/${slug}/incidents/${incidentId}/vetting`;
 
   beforeAll(async () => {
     process.env.CHAT_REACTION_ENABLED = 'true'; // must be set before the app boots (feature 026's own convention)
-    stack = await startRealtimeStack();
-    urlA = baseUrlOf(stack.appA);
-    token = await onboardUser(stack.appA, 'incident-harness-owner@example.com');
+    stack = await startStack();
+    token = await onboardUser(stack.app, 'incident-harness-owner@example.com');
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { sub: string };
     ownerUserId = payload.sub;
     await postA('/onboarding/organizations', { name: 'Incident Harness Org', slug }).expect(201);
@@ -89,7 +105,6 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
 
   afterAll(async () => {
     delete process.env.CHAT_REACTION_ENABLED;
-    await bridge?.stop();
     await stack?.stop();
   });
 
@@ -118,14 +133,17 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     return tl;
   }
 
-  it('T017-T020: fires a real trigger, reproduces incident #27\'s real shape, drives a real McpProcess, and prints the assertion ledger', async () => {
+  it('T017-T020: fires a real trigger, reproduces incident #27\'s real shape, drives a scripted edge investigator over HTTP, and prints the assertion ledger', async () => {
     const toolCallLog: ToolCallLogEntry[] = [];
-    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+    /** One scripted investigator "tool call": run the HTTP equivalent and log
+     * it in the exact shape the old MCP wrapper produced — `{ text }` on
+     * success, `{ error }` on failure — since A2 reads `result.error`. */
+    const call = async <T>(tool: string, args: Record<string, unknown>, run: () => Promise<T>): Promise<T | undefined> => {
       const atMs = Date.now();
       try {
-        const text = await bridge!.call(tool, args);
-        toolCallLog.push({ tool, args, result: { text }, atMs });
-        return text;
+        const value = await run();
+        toolCallLog.push({ tool, args, result: { text: typeof value === 'string' ? value : JSON.stringify(value) }, atMs });
+        return value;
       } catch (err) {
         toolCallLog.push({ tool, args, result: { error: (err as Error).message }, atMs });
         return undefined;
@@ -162,7 +180,7 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     // HTTP) — the only way to set `provenance`, deliberately excluded from
     // the public ProposeBody DTO (see file header). This mirrors exactly how
     // the diagnosis agent's own in-process code calls this service. ----
-    const remediationService = stack.appA.get(RemediationService);
+    const remediationService = stack.app.get(RemediationService);
     const proposeResult = await remediationService.propose(slug, incidentId, ownerUserId, {
       actionType: 'production-mitigation',
       description: 'Durably address the root cause — add a pipeline guard/regression test so it cannot recur.',
@@ -184,23 +202,20 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     const { remediationId } = proposeResult as { remediationId: string; version: string };
     const version = (proposeResult as { version: string }).version;
 
-    // ---- T018: a real McpProcess joins via a real magic link, drives the
-    // real edge-investigator MCP tool surface (unchanged from the first
-    // draft — this part already worked correctly on the first real run) ----
-    const link = await postA(`${shareBase()}/share-link`).expect(201);
-    bridge = await McpProcess.start({
-      LANDFALL_LINK: (link.body as { shareUrl: string }).shareUrl,
-      LANDFALL_BASE_URL: urlA,
-      LANDFALL_AGENT_LABEL: 'incident-harness',
-    });
+    // ---- T018: the scripted investigator joins via a real short link and
+    // drives the edge surface the real CLI's tools wrap (edge-join.ts) ----
+    edge = await joinEdgeAgent(serverA(), { slug, incidentId, memberToken: token, label: 'incident-harness' });
+    const investigator = edge;
+    const finding = "Actual root cause differs from the diagnosis agent's hypothesis: a PrismaClientUnknownRequestError burst.";
+    const widget = { widgetType: 'stat', title: 'root-cause confidence', data: { value: '90%' } };
+    const proposal = { description: 'verify the deployed commit contains the fix' };
+    const artifact = { filename: 'summary.md', contentType: 'text/markdown', dataBase64: Buffer.from('# summary').toString('base64') };
 
-    await call('get_brief');
-    await call('post_finding', {
-      text: "Actual root cause differs from the diagnosis agent's hypothesis: a PrismaClientUnknownRequestError burst.",
-    });
-    await call('post_widget', { widgetId: 'w-evidence', type: 'stat', title: 'root-cause confidence', data: { value: '90%' } });
-    await call('propose_action', { description: 'verify the deployed commit contains the fix' });
-    await call('upload_artifact', { filename: 'summary.md', contentType: 'text/markdown', dataBase64: Buffer.from('# summary').toString('base64') });
+    await call('get_brief', {}, async () => typeHistogram(await edgeTimeline(serverA(), slug, incidentId, investigator)));
+    await call('post_finding', { text: finding }, () => contribute(serverA(), slug, incidentId, investigator, 'finding', { text: finding }));
+    await call('post_widget', widget, () => contribute(serverA(), slug, incidentId, investigator, 'widget', widget));
+    await call('propose_action', proposal, () => contribute(serverA(), slug, incidentId, investigator, 'action', proposal));
+    await call('upload_artifact', artifact, () => uploadArtifact(serverA(), slug, incidentId, investigator, artifact));
 
     // ---- chat-reaction round trip: real, no LLM needed (the reply is a
     // fixed-slot template — the exact mechanism T004 now flags synthesized:
@@ -291,13 +306,15 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     await postA(`${remediationBase()}/proposals/${soloAgainId}/approve`, { version: soloAgainVersion }).expect(400);
 
     // ---- T039-T042/T045 (US4): the divergence projection, live ------------
-    // The bridge's own agentInstanceId, resolved from its real join event —
-    // never hand-supplied (matches how a real edge investigator would only
-    // ever know its own id from the server that issued it).
+    // The investigator's own agentInstanceId, resolved from its real join
+    // event — never hand-supplied (matches how a real edge investigator would
+    // only ever know its own id from the server that issued it) — and
+    // cross-checked against what the join response handed back.
     const preDivergenceEvents = await currentEvents();
     const joined = preDivergenceEvents.find((e) => e.type === 'edge.participant.joined');
     const bridgeAgentInstanceId = (joined?.payload as { agentInstanceId?: string } | undefined)?.agentInstanceId;
     expect(bridgeAgentInstanceId).toBeTruthy();
+    expect(bridgeAgentInstanceId).toBe(investigator.agentInstanceId);
 
     // A genuinely admitted causal claim citing a query-shaped resource — the
     // room's established direction (data-model.md §5).

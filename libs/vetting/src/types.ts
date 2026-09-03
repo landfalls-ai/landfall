@@ -31,7 +31,10 @@ export type OverrideDecision = 'quarantine' | 'restore';
 
 /** The flaggable timeline event kinds (chat messages + findings only — telemetry
  * query results are re-derivable data and are out of scope for flagging). */
-export type ContextItemKind = 'chat.message' | 'finding';
+/** `verdict` (Main-Context Governance) is an accepted proposal's
+ * `proposal.decided` event: the second thing that can be IN the main context
+ * and therefore the second thing that can be voted OUT of it. */
+export type ContextItemKind = 'chat.message' | 'finding' | 'verdict';
 
 /** Why an item transitioned state (audit). */
 export type QuarantineTrigger = 'tally' | 'self-retraction' | 'human-override' | 'restore';
@@ -83,6 +86,10 @@ export interface Vote {
   stance: VoteStance;
   actor: ActorRef;
   at: string;
+  /** Main-Context Governance FR-019: WHY. Required by the service when a
+   * `concur` vote would remove a main-context item; optional elsewhere.
+   * Untrusted display data. */
+  reason?: string;
 }
 
 /** The aggregated, attributed vote signal for a flagged item (derived). */
@@ -200,7 +207,7 @@ export interface WrongContextSummaryEntry {
    * rule `libs/vetting/src/appendix.ts:28` states and `decay-appendix.spec.ts`
    * asserts by scanning the serialized section.
    */
-  voters: Array<{ by: string; kind: ParticipantKind; stance: VoteStance }>;
+  voters: Array<{ by: string; kind: ParticipantKind; stance: VoteStance; reason?: string }>;
   /** WHO FLAGGED it, and why. Attributed all along on `Flag`; the section
    * dropped it. */
   flaggedBy: Array<{ by: string; kind: ParticipantKind; reason: string; at: string }>;
@@ -237,6 +244,7 @@ export interface VoteInput {
   targetSeq: number;
   stance: VoteStance;
   actor: ActorRef;
+  reason?: string;
 }
 
 export interface QuarantineInput {
@@ -607,6 +615,10 @@ export interface StageInput {
   descriptorRef?: string;
   contradicts?: number[];
   actor: ActorRef;
+  /** Main-Context Governance FR-004/FR-005: the proposer's STATED confidence
+   * in `[0,1]`. Display only — `decideAdmission` never reads it, and the
+   * evidence lattice (`EvidenceLevel`) stays the room's derived answer. */
+  confidence?: number;
 }
 
 export interface PositionInput {

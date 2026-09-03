@@ -15,6 +15,7 @@
 //     back — a fake that looked like a display id, which is exactly why it did
 //     not notice that the real value in production is a Postgres uuid.
 import { buildPostmortem, renderPostmortemMarkdown, type ScribeEvent } from '../src';
+import { GOVERNANCE_EVENT_TYPES, admittedEvent, flaggedEvent, positionEvent, quarantinedEvent, stagedEvent, votedEvent } from '@landfall/vetting';
 
 /** A REAL-SHAPED incident primary key. The point of the shape is that a test
  * asserting "the uuid never appears" is meaningless against a friendly stub. */
@@ -51,7 +52,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
 
   it('carries every section the live view carries', () => {
     const { content } = rendered();
-    for (const heading of ['## Executive summary', '## Participants', '## Timeline', '## Decisions', '## Ruled out', '## Lines of investigation']) {
+    for (const heading of ['## Executive summary', '## Participants', '## Timeline', '## Decisions', '## Ruled out', '## Lines of investigation', '## Main context']) {
       expect(content).toContain(heading);
     }
   });
@@ -142,5 +143,60 @@ describe('renderPostmortemMarkdown (T190)', () => {
     const draft = buildPostmortem(INC, [ev('agent.finding', { text: 'a | b | c' }, 1)]);
     const { content } = renderPostmortemMarkdown(draft);
     expect(content).toContain('a \\| b \\| c');
+  });
+
+  // ── THE MAIN CONTEXT REACHES THE FILE (shared-context governance T070, FR-026) ──
+  describe('renders the Main context section', () => {
+    const danaAgent = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', edgeAgentLabel: 'Claude Code', kind: 'agent' as const };
+    const lee = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee SRE', kind: 'member' as const };
+    const kim = { humanActorId: 'u-kim', agentInstanceId: '', displayName: 'Kim', kind: 'member' as const };
+    const wrap = (b: { type: string; payload: Record<string, unknown> }, seq: number): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
+    const at = (min: number) => new Date(Date.parse('2026-09-03T10:00:00.000Z') + min * 60_000).toISOString();
+
+    function governed(): ScribeEvent[] {
+      return [
+        ev('edge.participant.joined', { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' }, 1),
+        wrap(stagedEvent({ claimClass: 'observation', statement: 'Origin latency doubled at 09:58', actor: danaAgent }, at(2)), 2),
+        wrap(positionEvent({ claimSeq: 2, position: 'corroborate', reason: 'matches my CloudWatch graph', actor: lee }, at(3)), 3),
+        wrap(admittedEvent({ claimSeq: 2, trigger: 'bar-met', actor: lee }, at(3)), 4),
+        ev(GOVERNANCE_EVENT_TYPES.pulled, { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', kind: 'agent', channel: 'agent-session', route: 'delta', throughSeq: 4, at: at(4) }, 5),
+        wrap(flaggedEvent({ targetSeq: 2, targetKind: 'finding', reason: 'that graph was the wrong region', actor: kim }, at(7)), 6),
+        wrap(votedEvent({ targetSeq: 2, stance: 'concur', reason: 'confirmed wrong region', actor: kim }, at(8)), 7),
+        wrap(votedEvent({ targetSeq: 2, stance: 'concur', reason: 'agree', actor: lee }, at(8)), 8),
+        wrap(quarantinedEvent({ targetSeq: 2, trigger: 'tally', rejectionReason: 'that graph was the wrong region', actor: lee }, at(8)), 9),
+      ];
+    }
+
+    it('after "Considered, not admitted", with names and reasons on the entry, pull and removal trails', () => {
+      const { content } = renderPostmortemMarkdown(buildPostmortem(INC, governed(), DISPLAY_ID));
+      expect(content).toContain('## Main context');
+      expect(content.indexOf('## Considered, not admitted')).toBeLessThan(content.indexOf('## Main context'));
+      const section = content.slice(content.indexOf('## Main context'));
+      expect(section).toContain('### finding — Origin latency doubled at 09:58');
+      expect(section).toContain('Proposed by: Claude Code (agent)');
+      expect(section).toContain('reason `bar-met`');
+      expect(section).toContain('Voted by: Lee SRE (member) support — matches my CloudWatch graph');
+      expect(section).toContain('Pulled by: Dana Ops via agent-session');
+      expect(section).toContain('flagged by Kim: that graph was the wrong region');
+      expect(section).toContain('Kim (member) — confirmed wrong region');
+      expect(section).toContain('Lee SRE (member) — agree');
+      expect(section).toContain('Final state: **removed**');
+    });
+
+    it('prints no raw actor id anywhere in the file', () => {
+      const { content } = renderPostmortemMarkdown(buildPostmortem(INC, governed(), DISPLAY_ID));
+      expect(content).not.toMatch(/\bu-(dana|lee|kim)\b/);
+      expect(content).not.toContain('ag-dana');
+    });
+
+    it('states the empty case in words, and is absent without governance events', () => {
+      const waitingOnly = [wrap(stagedEvent({ claimClass: 'causal', statement: 'gone', actor: kim }, at(1)), 1), wrap({ type: 'claim.withdrawn', payload: { claimSeq: 1, humanActorId: 'u-kim', displayName: 'Kim', kind: 'member', at: at(2) } }, 2)];
+      const { content } = renderPostmortemMarkdown(buildPostmortem(INC, waitingOnly, DISPLAY_ID));
+      expect(content).toContain('No item entered the main context.');
+      expect(content).toContain('1 item(s) were withdrawn by their author');
+      expect(content).not.toContain('gone');
+      const noGovernance = renderPostmortemMarkdown(buildPostmortem(INC, [ev('agent.finding', { text: 'origin 502s' }, 1)], DISPLAY_ID));
+      expect(noGovernance.content).not.toContain('## Main context');
+    });
   });
 });

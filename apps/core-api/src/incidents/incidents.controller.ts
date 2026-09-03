@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
@@ -30,14 +31,15 @@ import {
 import { decodeCursor } from './incident-cursor';
 import { IncidentsService, type IncidentView } from './incidents.service';
 import {
-  admittedOnly,
-  excludeQuarantined,
+  agentVisible,
   shadowExclusions,
   type SeqRow,
   type ViewerRef,
 } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
+import { ContextPullService, channelFromHeaders } from '../edge/context-pull.service';
+import { EdgeService } from '../edge/edge.service';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -58,6 +60,14 @@ export class IncidentsController {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly gate: AdmissionGateService,
+    // Main-Context Governance (FR-014, T038): the pull recorder and the grant
+    // check live in EdgeModule, and EdgeModule imports THIS module — so neither
+    // `ContextPullService` nor `EdgeService` can be a constructor dependency
+    // without closing a module cycle (the same reason `AdmissionGateService`
+    // is provided directly rather than imported, see incidents.module.ts). They
+    // are resolved lazily through `ModuleRef` at request time instead, and a
+    // container that has no EdgeModule (a test module) simply records nothing.
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   /** Create an incident with an empty ordered timeline. */
@@ -119,11 +129,57 @@ export class IncidentsController {
     @Req() req: SessionRequest,
     @Query('throughSeq') throughSeq?: string,
     @Query('sinceSeq') sinceSeq?: string,
+    @Query('agentInstanceId') agentInstanceId?: string,
   ): Promise<TimelineEvent[]> {
     const events = await this.incidents.getTimeline(slug, id, parseThroughSeq(throughSeq));
     const visible = await this.visibleTo(req.user, slug, events, id);
     const since = parseThroughSeq(sinceSeq);
-    return since === undefined ? visible : visible.filter((e) => (e.seq ?? -1) > since);
+    const served = since === undefined ? visible : visible.filter((e) => (e.seq ?? -1) > since);
+    await this.recordPull(req, slug, id, agentInstanceId, events);
+    return served;
+  }
+
+  /**
+   * Main-Context Governance (FR-014, research.md R4 "Attribution per route"):
+   * an EDGE principal that names a verified `agentInstanceId` is an agent
+   * receiving the main context, and records a pull with `route: 'events'`.
+   * Absent the query it is a human read (a guest's browser session is
+   * byte-identical to an agent's — `participant-actor.service.ts`) and records
+   * nothing; a web session NEVER records, whatever it sends. Best-effort: a
+   * refused grant or a failed append is logged, and the read is unaffected.
+   */
+  private async recordPull(
+    req: SessionRequest,
+    slug: string,
+    incidentId: string,
+    agentInstanceId: string | undefined,
+    events: TimelineEvent[],
+  ): Promise<void> {
+    const user = req.user;
+    const instance = typeof agentInstanceId === 'string' ? agentInstanceId.trim() : '';
+    if (!user?.edge || !instance) return;
+    try {
+      const pulls = this.moduleRef.get(ContextPullService, { strict: false });
+      const edge = this.moduleRef.get(EdgeService, { strict: false });
+      const [actor, gate, tenantId] = await Promise.all([
+        edge.resolveAgentActor(slug, incidentId, user.sub, instance),
+        this.gate.effectiveGate(slug),
+        this.incidents.resolveTenantId(slug),
+      ]);
+      const headSeq = events.reduce((max, e) => (typeof e.seq === 'number' && e.seq > max ? e.seq : max), -1);
+      await pulls.record({
+        tenantId,
+        incidentId,
+        actor,
+        route: 'events',
+        headSeq,
+        channel: channelFromHeaders(req.headers),
+        timeline: events,
+        gateEnabled: gate.gateEnabled,
+      });
+    } catch (e) {
+      this.logger.warn(`governance.pull (events) skipped incident=${incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /**
@@ -140,8 +196,8 @@ export class IncidentsController {
    * keeps the raw view byte-identical, because the war-room UI renders the
    * quarantine badges and needs the rows to render them on.
    *
-   * Same one-expression composition and same order as the existing two call
-   * sites — quarantine FIRST so admission can never weaken it. The viewer is
+   * Same chokepoint as every other agent-facing read: `agentVisible` (bookkeeping,
+   * then quarantine, then admission, in that order). The viewer is
    * the human who owns this edge session, so their own staged claims survive
    * (marked `staged`), mirroring the diagnosis-view ownership rule. Filtering
    * runs over the FULL timeline before any `sinceSeq` slice, because both
@@ -167,15 +223,15 @@ export class IncidentsController {
         : {}),
       now: new Date().toISOString(),
     };
-    const quarantineFiltered = excludeQuarantined(events as unknown as SeqRow[]);
-    const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    const timeline = events as unknown as SeqRow[];
+    const rows = agentVisible(timeline, viewer, filterOpts);
     // #253 — shadow mode reports what an enforcing gate would have withheld from
     // this edge agent's read, and withholds nothing. No-op unless the tenant is
     // in shadow.
     logShadowExclusions(
       this.logger,
       { slug, incidentId, boundary: 'edge-timeline', viewerKind: 'agent' },
-      shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
+      shadowExclusions(timeline, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
     );
     return rows as unknown as TimelineEvent[];
   }

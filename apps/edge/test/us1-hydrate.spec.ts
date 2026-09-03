@@ -33,8 +33,10 @@ import { ControlPlaneClient } from '../src/daemon/control-plane/client';
 import type { Aged, StatusResult } from '../src/daemon/ipc/protocol';
 import { fakeSocketFactory, type FakeSocket } from './support/fake-socket';
 import {
+  STUB_AGENT_INSTANCE_ID,
   STUB_INCIDENT_ID,
   STUB_JOIN_CODE,
+  STUB_SLUG,
   startStubControlPlane,
   type StubControlPlane,
 } from './support/stub-control-plane';
@@ -143,6 +145,63 @@ describe('US1: joining an incident hydrates shared context (SC-001)', () => {
     );
     expect(frameIndex).toBeGreaterThanOrEqual(0);
     expect(eventsIndex).toBeGreaterThan(frameIndex);
+  });
+
+  it('labels EVERY control-plane request `x-landfall-client: edge-companion` (FR-014 channel)', async () => {
+    // The companion and the CLI redeem to byte-identical sessions, so this
+    // header is the ONLY way the control plane can tell a companion pull from
+    // an agent-session pull. Asserted over the recorded headers of every
+    // request the join made — redeem, frame, events, join — not a sample.
+    await call('join', { code: STUB_JOIN_CODE });
+    expect(stub.requests.length).toBeGreaterThan(0);
+    for (const [i, headers] of stub.requestHeaders.entries()) {
+      expect({ request: stub.requests[i], client: headers['x-landfall-client'] }).toEqual({
+        request: stub.requests[i],
+        client: 'edge-companion',
+      });
+    }
+  });
+
+  it('sends the server-issued agentInstanceId on frame, delta and raw-timeline reads once registered', async () => {
+    // The client's half, driven directly: with an instance id in hand, every
+    // context read names it, so the control plane can attribute the read to
+    // THIS agent and record a pull (research.md R4, "Attribution per route").
+    const client = new ControlPlaneClient({
+      apiBase: stub.url,
+      getAccessToken: () => 'stub-edge-session-token',
+      getAgentInstanceId: () => STUB_AGENT_INSTANCE_ID,
+    });
+    await client.readFrame(STUB_SLUG, STUB_INCIDENT_ID);
+    await client.readDelta(STUB_SLUG, STUB_INCIDENT_ID, 1);
+    await client.readRawTimeline(STUB_SLUG, STUB_INCIDENT_ID, 0);
+    await client.readRawTimeline(STUB_SLUG, STUB_INCIDENT_ID, -1);
+    const expected = `agentInstanceId=${STUB_AGENT_INSTANCE_ID}`;
+    expect(stub.requests).toEqual([
+      `GET /o/${STUB_SLUG}/incidents/${STUB_INCIDENT_ID}/edge/context/frame?${expected}`,
+      `GET /o/${STUB_SLUG}/incidents/${STUB_INCIDENT_ID}/edge/context/delta?sinceVersion=1&${expected}`,
+      `GET /o/${STUB_SLUG}/incidents/${STUB_INCIDENT_ID}/events?sinceSeq=0&${expected}`,
+      `GET /o/${STUB_SLUG}/incidents/${STUB_INCIDENT_ID}/events?${expected}`,
+    ]);
+
+    // …and NOT before registration: an unqualified read is a human's, and the
+    // server must not record it as a pull.
+    const unregistered = new ControlPlaneClient({ apiBase: stub.url, getAccessToken: () => 'stub-edge-session-token' });
+    await unregistered.readFrame(STUB_SLUG, STUB_INCIDENT_ID);
+    expect(stub.requests.at(-1)).toBe(`GET /o/${STUB_SLUG}/incidents/${STUB_INCIDENT_ID}/edge/context/frame`);
+  });
+
+  it('the daemon’s own live delta poll carries the instance id it registered with', async () => {
+    await call('join', { code: STUB_JOIN_CODE });
+    const internals = daemon as unknown as {
+      ensureAgentInstance(): Promise<void>;
+      room?: { live: { pollOnce(): Promise<void> } };
+    };
+    // `attachRoom` registers lazily (drainSpool/refreshGuardrails); awaiting
+    // the shared latch makes the order deterministic rather than a race.
+    await internals.ensureAgentInstance();
+    await internals.room!.live.pollOnce();
+    const delta = [...stub.requests].reverse().find((r) => r.includes('/edge/context/delta'));
+    expect(delta).toContain(`agentInstanceId=${STUB_AGENT_INSTANCE_ID}`);
   });
 
   it('never hands the edge session back over the IPC surface', async () => {

@@ -25,7 +25,8 @@ function build() {
     appendEvent: jest.fn(async (_s: string, _i: string, dto: unknown) => ({ seq: 1, ...(dto as object) })),
   } as unknown as IncidentsService;
   const gate = { effectiveGate: jest.fn() } as unknown as AdmissionGateService;
-  return { controller: new IncidentsController(incidents, gate), incidents };
+  const moduleRef = { get: () => { throw new Error('no EdgeModule in this test container'); } } as never;
+  return { controller: new IncidentsController(incidents, gate, moduleRef), incidents };
 }
 
 describe('POST events: human-only event types', () => {

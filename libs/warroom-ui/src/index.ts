@@ -71,6 +71,7 @@ export * as warroomApi from './api/warroom';
 export * as incidentsApi from './api/incidents';
 export * as vettingApi from './api/vetting';
 export * as admissionApi from './api/admission';
+export * as governanceApi from './api/governance';
 export * as oncallApi from './api/oncall';
 export * as assistantsApi from './api/assistants';
 export * as voiceApi from './api/voice';
@@ -90,7 +91,6 @@ export { WarRoomHeader } from './warroom/WarRoomHeader';
 export { RoomPanel } from './warroom/RoomPanel';
 export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
-export { StagingPanel } from './warroom/StagingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
 export { VoicePanel } from './warroom/VoicePanel';
 export { StageControl } from './warroom/StageControl';
@@ -98,6 +98,13 @@ export { ResolveControl } from './warroom/ResolveControl';
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
+// Main-Context Governance (feature 20260903-101046): the protected wall widget
+// and the pure pieces it is built from.
+export { GovernanceWidget, type GovernanceWidgetProps, type GovernanceSection } from './governance/GovernanceWidget';
+export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
+export { ItemHistory } from './governance/ItemHistory';
+export { PullRoster } from './governance/PullRoster';
+export { TimelineStrip, type TimelineStripProps } from './governance/TimelineStrip';
 export * from './warroom/investigators';
 export * from './warroom/pins';
 
@@ -126,6 +133,7 @@ export * from './warroom/hooks/useRemediation';
 export * from './warroom/hooks/useResolveIncident';
 export * from './warroom/hooks/useVetting';
 export * from './warroom/hooks/useVoice';
+export * from './governance/useGovernance';
 export * from './warroom/state/warroomStore';
 export * from './warroom/state/canvasLayout';
 export * from './warroom/state/chatLayout';

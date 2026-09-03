@@ -399,6 +399,10 @@ at all — there is no newer npm artifact to point at. The harness needs to spaw
 which is its own piece of work plus a decision about how CI obtains it. Marked `it.skip` with the full
 diagnosis in the file, and flagged `❓ needs-human:` there.
 
+> **Resolved 2026-09-03:** Node bridge deleted (`mcp-bridge.ts` + the `landfall-cli#v0.1.1`
+> devDependency); the three specs hit HTTP directly through `test/integration/edge-join.ts` and the
+> skipped full-loop case runs again; PR #2159.
+
 ### The full integration suite, and what is still red (2026-09-01)
 
 `pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand` over all 115 suites.
@@ -422,6 +426,8 @@ They fall into two groups:
    needs to spawn a built Go binary, which is its own work plus a decision about how CI obtains it.
    **❓ needs-human** — this is the same root cause as `893d76c9` landing server-side without the
    harness moving with it.
+   **Resolved 2026-09-03:** Node bridge deleted; all three specs hit HTTP directly (`edge-join.ts`);
+   PR #2159.
 2. **Four are unrelated to this feature entirely** — `org-memory`, `dual-track`, `chat-reaction`
    (all three drive the diagnosis agent and depend on a live model), `opsgenie-ingest` and `vetting`.
    Recorded here as observed, not diagnosed: they are outside Landfall Edge's surface and outside this

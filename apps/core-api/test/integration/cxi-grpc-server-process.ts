@@ -1,7 +1,8 @@
 // cxi-grpc-server-process.ts — spawn/health-check/teardown for a REAL,
 // separate OS process running cxi-grpc-server.main.ts (feature 118,
-// research.md R8). Mirrors mcp-bridge.ts's McpProcess shape (spawn, wait for
-// readiness, clean teardown) but spawns via `ts-node --project
+// research.md R8). A spawn / wait-for-readiness / clean-teardown harness (the
+// deleted `mcp-bridge.ts` once had the same shape; the edge specs now join over
+// HTTP via `edge-join.ts` instead of a child process) that spawns via `ts-node --project
 // apps/core-api/tsconfig.app.json -r tsconfig-paths/register` — the EXACT
 // command apps/core-api/project.json's own `serve` target already uses for
 // core-api's normal HTTP server — rather than a prebuilt bundle, since

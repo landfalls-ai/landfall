@@ -11,7 +11,7 @@
 // still returns a number. Nothing throws in any of them.
 import { ConflictException } from '@nestjs/common';
 import type { TimelineEvent } from '@landfall/contracts';
-import { EDGE_INTERRUPT_DELIVERED } from '@landfall/contracts';
+import { EDGE_INTERRUPT_DELIVERED, GOVERNANCE_EVENT_TYPES } from '@landfall/contracts';
 
 import { EdgeRoutingService, attributionOf } from './edge-routing.service';
 import { JoinedHumansService } from './joined-humans.service';
@@ -21,15 +21,25 @@ import type { RealtimePublisher } from '../realtime/realtime.publisher';
 import type { AppConfigService } from '@landfall/config';
 
 const SLUG = 'acme';
-const TENANT = 'tenant-1';
+// A UUID, because `withTenant` asserts one before it touches the client — and
+// the retraction-mode read below goes through `withTenant` on the stub.
+const TENANT = '0199a0f0-0000-7000-8000-0000000000ee';
 const INCIDENT = '0199a0f0-0000-7000-8000-0000000000aa';
 const DANA = '0199a0f0-0000-7000-8000-0000000000bb';
+const RAE = '0199a0f0-0000-7000-8000-0000000000cc';
 
 interface Published {
   tenantId: string;
   incidentId: string;
   actor: { humanActorId: string };
-  delivery: { seq: number; tier: string; trigger: string; ruleId: string; attribution: { displayName: string } };
+  delivery: {
+    seq: number;
+    tier: string;
+    trigger: string;
+    ruleId: string;
+    attribution: { displayName: string };
+    retraction?: { kind: string; statement: string; removal: Record<string, unknown> };
+  };
 }
 
 class Harness {
@@ -41,6 +51,11 @@ class Harness {
    * branch T089 fails closed on. */
   hideHead = false;
   gateEnabled = false;
+  /** The `organizations.retraction_delivery_mode` column, as the stub Prisma
+   * client below serves it. `null` is the NULL column (→ the default). */
+  retractionDeliveryMode: string | null = null;
+  /** Set to make the column read THROW — the "unreadable, use the default" branch. */
+  prismaFails = false;
 
   private seq = 0;
 
@@ -81,7 +96,7 @@ class Harness {
   service(): EdgeRoutingService {
     const incidents = this.incidents();
     const gate = {
-      effectiveGate: async () => ({ policy: undefined, gateEnabled: this.gateEnabled, mode: 'off' }),
+      effectiveGate: async () => ({ policy: undefined, gateEnabled: this.gateEnabled, mode: this.gateEnabled ? 'on' : 'off' }),
     } as unknown as AdmissionGateService;
     const publisher = {
       bindAddressedRouter: () => undefined,
@@ -90,7 +105,20 @@ class Harness {
       },
     } as unknown as RealtimePublisher;
     const config = { vetting: {} } as unknown as AppConfigService;
-    const prisma = {} as never;
+    // Enough of a Prisma client for `withTenant` (a transaction that sets the
+    // GUC, then one `organization.findUnique`) — the shape `slugFor` and the
+    // retraction-mode read both use.
+    const prisma = {
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        if (this.prismaFails) throw new Error('connection refused');
+        return fn({
+          $executeRaw: async () => 0,
+          organization: {
+            findUnique: async () => ({ slug: SLUG, retractionDeliveryMode: this.retractionDeliveryMode }),
+          },
+        });
+      },
+    } as never;
     return new EdgeRoutingService(
       incidents,
       gate,
@@ -108,6 +136,73 @@ class Harness {
       { humanActorId, agentInstanceId: `agent-${humanActorId}`, displayName, kind: 'member' },
       { actorType: 'human', actorId: humanActorId },
     );
+  }
+
+  /** An agent session of `humanActorId` RECEIVED the main context through `throughSeq`
+   * — the durable `governance.pulled` row the recorder appends (FR-014). */
+  pull(humanActorId: string, throughSeq: number): void {
+    this.push(
+      GOVERNANCE_EVENT_TYPES.pulled,
+      {
+        humanActorId,
+        agentInstanceId: `agent-${humanActorId}`,
+        kind: 'agent',
+        channel: 'agent-session',
+        route: 'delta',
+        throughSeq,
+        at: new Date().toISOString(),
+      },
+      { actorType: 'human', actorId: humanActorId },
+    );
+  }
+
+  /**
+   * The Main-Context Governance scenario: Dana and Rae are joined edge
+   * participants; the on-call stages a finding that RAE corroborates (so it is
+   * admitted and Rae is a contributor); both pull it; an agent flags it and,
+   * with the on-call's concurring vote, the tally crosses and the vetting
+   * service appends the derived `context.quarantined` row as SYSTEM.
+   * Returns that row — the event under test — and the finding's seq.
+   */
+  retractionScenario(): { quarantined: TimelineEvent; findingSeq: number } {
+    this.gateEnabled = true;
+    this.join(DANA, 'Dana R.');
+    this.join(RAE, 'Rae P.');
+    const staged = this.push(
+      'claim.staged',
+      { statement: 'origin pool unhealthy on 3 hosts', claimClass: 'observation', humanActorId: 'u-oncall', displayName: 'On-call', kind: 'member', at: new Date().toISOString() },
+      { actorType: 'human', actorId: 'u-oncall' },
+    );
+    const findingSeq = staged.seq as number;
+    this.push(
+      'claim.corroborated',
+      { claimSeq: findingSeq, position: 'corroborate', reason: 'confirmed from the LB health panel', humanActorId: RAE, displayName: 'Rae P.', kind: 'member', at: new Date().toISOString() },
+      { actorType: 'human', actorId: RAE },
+    );
+    const admittedHead = this.seq; // both pulls happen AFTER the item entered
+    this.pull(DANA, admittedHead);
+    this.pull(RAE, admittedHead);
+    this.push(
+      'context.flagged',
+      { targetSeq: findingSeq, reason: 'the LB panel was stale', humanActorId: 'u-oncall', agentInstanceId: 'agent-oncall', displayName: 'On-call', kind: 'agent', at: new Date().toISOString() },
+      { actorType: 'human', actorId: 'u-oncall' },
+    );
+    this.push(
+      'context.voted',
+      { targetSeq: findingSeq, stance: 'concur', reason: 'hosts report healthy on a fresh probe', humanActorId: 'u-oncall', agentInstanceId: 'agent-oncall', displayName: 'On-call', kind: 'agent', at: new Date().toISOString() },
+      { actorType: 'human', actorId: 'u-oncall' },
+    );
+    this.push(
+      'context.voted',
+      { targetSeq: findingSeq, stance: 'concur', reason: 'agreed, the probe is authoritative', humanActorId: 'u-oncall', displayName: 'On-call', kind: 'member', at: new Date().toISOString() },
+      { actorType: 'human', actorId: 'u-oncall' },
+    );
+    const quarantined = this.push(
+      'context.quarantined',
+      { targetSeq: findingSeq, trigger: 'tally', rejectionReason: 'the LB panel was stale', at: new Date().toISOString() },
+      { actorType: 'system' },
+    );
+    return { quarantined, findingSeq };
   }
 }
 
@@ -172,6 +267,34 @@ describe('EdgeRoutingService — who gets addressed at all', () => {
 
     await h.service().routeAppended(TENANT, INCIDENT, spend);
     expect(h.published).toEqual([]);
+  });
+
+  it('never routes a `governance.pulled` record — bookkeeping, not context (FR-018)', async () => {
+    // A pull records that an agent RECEIVED the main context. Routing it would
+    // deliver the record of a delivery, and every delivery is a read that could
+    // append another pull. Same shape of loop as the interrupt spend above, and
+    // wrong independently: the row is about the agent, never for it.
+    const h = new Harness();
+    h.join(DANA, 'Dana R.');
+    const pulled = h.push(
+      GOVERNANCE_EVENT_TYPES.pulled,
+      {
+        humanActorId: DANA,
+        agentInstanceId: `agent-${DANA}`,
+        displayName: 'Dana R.',
+        kind: 'agent',
+        channel: 'agent-session',
+        route: 'delta',
+        throughSeq: 0,
+        at: new Date().toISOString(),
+      },
+      { actorType: 'human', actorId: DANA },
+    );
+
+    await h.service().routeAppended(TENANT, INCIDENT, pulled);
+    expect(h.published).toEqual([]);
+    // And nothing was spent recording a delivery that never happened.
+    expect(h.events.filter((e) => e.type === EDGE_INTERRUPT_DELIVERED)).toEqual([]);
   });
 });
 
@@ -251,6 +374,117 @@ describe('EdgeRoutingService — the gate it reads is the TENANT’s real one', 
 
     expect(outcome!.decision.tier).not.toBe('interrupt');
     expect(h.events.filter((e) => e.type === EDGE_INTERRUPT_DELIVERED)).toHaveLength(0);
+  });
+});
+
+describe('EdgeRoutingService — a retracted main-context item reaches the agents that pulled it (FR-021)', () => {
+  const byHuman = (h: Harness, humanActorId: string) =>
+    h.published.find((p) => p.actor.humanActorId === humanActorId)?.delivery;
+
+  it('urgency-routing (the NULL column): only the contributor is interrupted; the other puller gets next-turn', async () => {
+    const h = new Harness();
+    h.retractionDeliveryMode = null;
+    const { quarantined, findingSeq } = h.retractionScenario();
+
+    const outcomes = await h.service().route(SLUG, INCIDENT, quarantined);
+
+    const dana = outcomes.find((o) => o.humanActorId === DANA)!;
+    const rae = outcomes.find((o) => o.humanActorId === RAE)!;
+    expect(rae.decision.tier).toBe('interrupt');
+    expect(rae.decision.trigger).toBe('pulled-item-retracted');
+    expect(rae.decision.ruleId).toBe('route.interrupt.pulled-item-retracted.v1');
+    expect(rae.decision.contributions.join(' | ')).toContain('you contributed to it');
+    expect(dana.decision.tier).toBe('next-turn');
+    expect(dana.decision.trigger).toBe('pulled-item-retracted');
+
+    // Both are DELIVERED, with the removal trail on the wire (statement + why).
+    expect(h.published).toHaveLength(2);
+    for (const who of [DANA, RAE]) {
+      const d = byHuman(h, who)!;
+      expect(d.trigger).toBe('pulled-item-retracted');
+      expect(d.retraction).toBeDefined();
+      expect(d.retraction!.kind).toBe('finding');
+      expect(d.retraction!.statement).toBe('origin pool unhealthy on 3 hosts');
+      expect(d.retraction!.removal).toMatchObject({ trigger: 'tally', quarantinedAtSeq: quarantined.seq });
+      const votes = d.retraction!.removal.votes as Array<{ reason?: string }>;
+      expect(votes.map((v) => v.reason)).toContain('hosts report healthy on a fresh probe');
+    }
+    // Attributed to the platform: the derived row is SYSTEM-authored.
+    expect(byHuman(h, RAE)!.attribution.displayName).toBe('Landfall');
+
+    // ONE spend, Rae's, and it names the cause.
+    const spends = h.events.filter((e) => e.type === EDGE_INTERRUPT_DELIVERED);
+    expect(spends).toHaveLength(1);
+    expect(spends[0]!.payload).toMatchObject({ humanActorId: RAE, trigger: 'pulled-item-retracted', causeSeq: quarantined.seq });
+    expect(Number((spends[0]!.payload ?? {})['causeSeq'])).not.toBe(findingSeq);
+  });
+
+  it('always-interrupt: every agent that pulled it is interrupted, one spend each', async () => {
+    const h = new Harness();
+    h.retractionDeliveryMode = 'always-interrupt';
+    const { quarantined } = h.retractionScenario();
+
+    const outcomes = await h.service().route(SLUG, INCIDENT, quarantined);
+
+    expect(outcomes.map((o) => o.decision.tier)).toEqual(['interrupt', 'interrupt']);
+    expect(outcomes.every((o) => o.decision.trigger === 'pulled-item-retracted')).toBe(true);
+    expect(h.published.map((p) => p.delivery.tier)).toEqual(['interrupt', 'interrupt']);
+    const spends = h.events.filter((e) => e.type === EDGE_INTERRUPT_DELIVERED);
+    expect(spends.map((e) => (e.payload ?? {})['humanActorId']).sort()).toEqual([DANA, RAE].sort());
+  });
+
+  it('next-interaction: nobody is interrupted, both learn on their next turn, nothing is spent', async () => {
+    const h = new Harness();
+    h.retractionDeliveryMode = 'next-interaction';
+    const { quarantined } = h.retractionScenario();
+
+    const outcomes = await h.service().route(SLUG, INCIDENT, quarantined);
+
+    expect(outcomes.map((o) => o.decision.tier)).toEqual(['next-turn', 'next-turn']);
+    expect(outcomes.every((o) => o.decision.trigger === 'pulled-item-retracted')).toBe(true);
+    expect(h.published).toHaveLength(2);
+    expect(h.published.every((p) => p.delivery.retraction !== undefined)).toBe(true);
+    expect(h.events.filter((e) => e.type === EDGE_INTERRUPT_DELIVERED)).toHaveLength(0);
+  });
+
+  it('a participant whose agent never pulled the item is not retracted from — the row is routine for them', async () => {
+    const h = new Harness();
+    h.retractionDeliveryMode = 'always-interrupt';
+    h.gateEnabled = true;
+    h.join(DANA, 'Dana R.');
+    const staged = h.push(
+      'claim.staged',
+      { statement: 'x', claimClass: 'observation', humanActorId: 'u-oncall', displayName: 'On-call', kind: 'member', at: new Date().toISOString() },
+      { actorType: 'human', actorId: 'u-oncall' },
+    );
+    h.push(
+      'claim.corroborated',
+      { claimSeq: staged.seq, position: 'corroborate', humanActorId: RAE, displayName: 'Rae P.', kind: 'member', at: new Date().toISOString() },
+      { actorType: 'human', actorId: RAE },
+    );
+    // No pull for Dana at all.
+    const quarantined = h.push(
+      'context.quarantined',
+      { targetSeq: staged.seq, trigger: 'tally', rejectionReason: 'wrong', at: new Date().toISOString() },
+      { actorType: 'system' },
+    );
+
+    const [dana] = await h.service().route(SLUG, INCIDENT, quarantined);
+    expect(dana!.decision.trigger).not.toBe('pulled-item-retracted');
+    expect(dana!.decision.tier).toBe('available-on-read');
+    expect(h.published).toEqual([]);
+  });
+
+  it('an UNREADABLE mode column falls back to the default, never to the loud mode', async () => {
+    const h = new Harness();
+    h.prismaFails = true;
+    const { quarantined } = h.retractionScenario();
+
+    const outcomes = await h.service().route(SLUG, INCIDENT, quarantined);
+
+    // `urgency-routing` behaviour: Rae (contributor) interrupted, Dana next-turn.
+    expect(outcomes.find((o) => o.humanActorId === RAE)!.decision.tier).toBe('interrupt');
+    expect(outcomes.find((o) => o.humanActorId === DANA)!.decision.tier).toBe('next-turn');
   });
 });
 

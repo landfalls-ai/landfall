@@ -98,7 +98,12 @@ function entryFor(item: ContextItemVetting): WrongContextSummaryEntry {
       distinctVoters: item.tally.distinctVoters,
       concurByKind: { ...item.tally.concurByKind },
     },
-    voters: (item.votes ?? []).map((v) => ({ by: nameOf(v.actor), kind: kindOf(v.actor), stance: v.stance })),
+    voters: (item.votes ?? []).map((v) => ({
+      by: nameOf(v.actor),
+      kind: kindOf(v.actor),
+      stance: v.stance,
+      ...(v.reason ? { reason: v.reason } : {}),
+    })),
     flaggedBy: item.flags.map((f) => ({ by: nameOf(f.actor), kind: kindOf(f.actor), reason: f.reason, at: f.at })),
     rejectionReason: item.rejectionReason || item.flags[item.flags.length - 1]?.reason || '',
     contested: wasContested(item),

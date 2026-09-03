@@ -95,7 +95,10 @@ function build(events: TimelineEvent[], gateEnabled: boolean) {
   const gate = {
     effectiveGate: jest.fn(async () => ({ policy: policyForKind('incident'), gateEnabled })),
   } as unknown as AdmissionGateService;
-  return { controller: new IncidentsController(incidents, gate), incidents, gate };
+  // No EdgeModule in this container: the pull recorder resolves nothing, and
+  // the route records nothing (Main-Context Governance, T038).
+  const moduleRef = { get: () => { throw new Error('no EdgeModule in this test container'); } } as never;
+  return { controller: new IncidentsController(incidents, gate, moduleRef), incidents, gate };
 }
 
 const reqAs = (user: SessionUser): SessionRequest => ({ headers: {}, user });

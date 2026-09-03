@@ -1,9 +1,13 @@
 // gate-off.spec.ts — the same scenario with the admission gate OFF
 // (Landfall Edge T080; quickstart.md §7, `contracts/control-plane.md` §9 gap 5).
 //
-// ⚠️ OFF IS NOT AN EDGE CASE. `ADMISSION_GATE_ENABLED=false` is its value in
-// EVERY environment today (`.env.example:85`), so this file exercises the
-// DEFAULT path and `six-investigators.spec.ts` exercises the exception.
+// ⚠️ OFF IS THE KILL-SWITCH PATH, NOT THE DEFAULT ANY MORE. Since feature
+// 20260903-101046 (Main-Context Governance, FR-027, operator decision
+// 2026-09-03) `ADMISSION_GATE_ENABLED` defaults to `true` and every
+// organization's gate is enforcing; `six-investigators.spec.ts` now exercises
+// the default path and THIS file exercises what an operator gets by flipping the
+// product switch off fleet-wide. Everything the first block asserts still has to
+// hold — turning the safety mechanism off must never make a room louder.
 //
 // ⚠️ THE TRAP, WRITTEN OUT BECAUSE THE NATURAL IMPLEMENTATION FALLS INTO IT.
 // With the gate off, `projectClaims` sets `admittedSeqs` to EVERY claim — a
@@ -23,6 +27,11 @@
 // between an ungated guess and six interrupted investigators is `route.ts`'s own
 // branch. Zeroing the set here would make this file pass for a router with no
 // gate-off handling at all, which is precisely the defect it exists to catch.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { configSchema } from '../../../../libs/config/src/config.schema';
+
 import { runScenario, rootCauseClaimSeq, scriptedTimeline } from './six-investigators';
 
 const ROOT_CAUSE_RULE = 'route.interrupt.root-cause-confirmed.v1';
@@ -70,12 +79,19 @@ describe('T080 — with the gate off, NOTHING is promoted on "confirmed root cau
   });
 });
 
-describe('T080 — the environment variable the quickstart names actually resolves to `false`', () => {
-  it('`ADMISSION_GATE_ENABLED` is unset or false in this repo’s shipped example env', () => {
-    // Read rather than asserted from memory: the whole reason this file exists
-    // is that the shipped default is off, and a change to that default must
-    // break this test rather than silently make the gate-on path the norm.
-    const value = process.env.ADMISSION_GATE_ENABLED;
-    expect(value === undefined || value === 'false').toBe(true);
+describe('Main-Context Governance FR-027 — the shipped default is ON', () => {
+  it('`ADMISSION_GATE_ENABLED` parses to enabled when the env is UNSET', () => {
+    // Read from the CONFIG SCHEMA rather than from `process.env`: CI leaves the
+    // variable unset, and the question is what "unset" means, not what a
+    // developer happens to have exported. A change to this default must break
+    // this test rather than silently make the gate-off path the norm again.
+    const parsed = configSchema.shape.ADMISSION_GATE_ENABLED.parse(undefined);
+    expect(parsed).toBe('true');
+  });
+
+  it('the shipped example env agrees with the schema default', () => {
+    const example = readFileSync(join(__dirname, '../../../../.env.example'), 'utf8');
+    const line = example.split('\n').find((l) => l.startsWith('ADMISSION_GATE_ENABLED='));
+    expect(line).toBe('ADMISSION_GATE_ENABLED=true');
   });
 });

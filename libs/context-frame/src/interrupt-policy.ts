@@ -35,7 +35,9 @@
 import {
   clampToCeiling,
   DEFAULT_MAX_INTERRUPTS_PER_PARTICIPANT,
+  DEFAULT_RETRACTION_DELIVERY_MODE,
   HARD_MAX_INTERRUPTS_PER_PARTICIPANT,
+  resolveRetractionDeliveryMode,
   type InterruptPolicy,
 } from '@landfall/contracts';
 
@@ -57,6 +59,10 @@ export {
 export const INTERRUPT_POLICY: Readonly<Record<'incident', InterruptPolicy>> = Object.freeze({
   incident: Object.freeze({
     maxInterruptsPerParticipant: DEFAULT_MAX_INTERRUPTS_PER_PARTICIPANT,
+    // Main-Context Governance FR-021: how a retracted, already-pulled item is
+    // delivered. The DEFAULT lets the ladder decide (interrupt only the
+    // investigator whose line or own contribution depends on it).
+    retractionMode: DEFAULT_RETRACTION_DELIVERY_MODE,
   }),
 });
 
@@ -88,11 +94,19 @@ export function mergeInterruptPolicy(
   // lowered to 1 would have it silently RAISED to 4 by a garbage field. So the
   // override is discarded before the clamp ever sees it. `tightenOnly`'s own
   // rule, in this file's direction: a loosening input is ignored, never applied.
+  // Main-Context Governance FR-021: the retraction mode is a closed enum, so an
+  // override wins only when it names a legal mode; otherwise the base's mode
+  // stands, and a base with none resolves to the shipped default. Total: a
+  // garbage column value can never reach the ladder.
+  const retractionMode =
+    override?.retractionMode !== undefined
+      ? resolveRetractionDeliveryMode(override.retractionMode)
+      : resolveRetractionDeliveryMode(base?.retractionMode);
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-    return { maxInterruptsPerParticipant: baseCeiling };
+    return { maxInterruptsPerParticipant: baseCeiling, retractionMode };
   }
   // One call does both halves of the contract: `Math.max(0, …)` lets an override
   // lower the ceiling to anything down to zero, and the hard cap bounds it on
   // the way up. There is no branch in which an unclamped value reaches a caller.
-  return { maxInterruptsPerParticipant: clampToCeiling(raw) };
+  return { maxInterruptsPerParticipant: clampToCeiling(raw), retractionMode };
 }

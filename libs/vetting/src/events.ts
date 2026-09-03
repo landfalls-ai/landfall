@@ -71,12 +71,14 @@ export function flaggedEvent(input: FlagInput, at: string): BuiltEvent {
 
 /** `context.voted` — one active vote per voter; the latest replaces the prior. */
 export function votedEvent(input: VoteInput, at: string): BuiltEvent {
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   return {
     type: VETTING_EVENT_TYPES.voted,
     payload: {
       ...base(input.actor, at),
       targetSeq: input.targetSeq,
       stance: input.stance,
+      ...(reason ? { reason } : {}),
     },
   };
 }
@@ -191,6 +193,9 @@ export function stagedEvent(input: StageInput, at: string): BuiltEvent {
       provenance: input.provenance ?? [],
       ...(input.descriptorRef ? { descriptorRef: String(input.descriptorRef) } : {}),
       contradicts: (input.contradicts ?? []).filter((n) => Number.isFinite(n)),
+      ...(typeof input.confidence === 'number' && Number.isFinite(input.confidence)
+        ? { confidence: Math.max(0, Math.min(1, input.confidence)) }
+        : {}),
     },
   };
 }

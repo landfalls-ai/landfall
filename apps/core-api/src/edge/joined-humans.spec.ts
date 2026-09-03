@@ -245,3 +245,81 @@ describe('foldRoster — agents never reach FR-030’s denominator', () => {
     expect(expired).toEqual(['human:u-owner']);
   });
 });
+
+/** Main-Context Governance (FR-014): `ContextPullService`'s exact output — a
+ * `governance.pulled` row whose row actor is the OWNING HUMAN and whose payload
+ * says `kind: 'agent'`, because the context driver only writes human-attributed
+ * rows and the agent identity lives in the payload like every `edge.*` event. */
+function agentPull(ownerHumanActorId: string, displayName: string, atMs: number, throughSeq = 3): TimelineEvent {
+  return {
+    seq: nextSeq(),
+    type: 'governance.pulled',
+    actorType: 'human',
+    actorId: ownerHumanActorId,
+    occurredAt: iso(atMs),
+    payload: {
+      humanActorId: ownerHumanActorId,
+      agentInstanceId: `inst-${ownerHumanActorId}`,
+      displayName,
+      edgeAgentLabel: 'Claude Code',
+      kind: 'agent',
+      channel: 'edge-companion',
+      route: 'delta',
+      throughSeq,
+      at: iso(atMs),
+    },
+  };
+}
+
+describe('foldRoster — a governance.pulled row is never a human-presence signal (T040)', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  it('the lease is 45 seconds, and the pull rows below sit inside it on purpose', () => {
+    expect(HEARTBEAT_LEASE_MS).toBe(45_000);
+  });
+
+  it('a pull does not refresh the owning human’s lastActiveMs', () => {
+    // The pull is a fact about the AGENT's copy of the main context, not
+    // evidence the person is at the keyboard — the same rule as an agent
+    // signal, and the same quorum bug if it were otherwise (an agent polling
+    // every turn would hold its sleeping owner in the denominator forever).
+    const timeline: TimelineEvent[] = [
+      joined('u-owner', 'Dana', 0),
+      agentPull('u-owner', 'Dana', 10_000),
+      agentPull('u-owner', 'Dana', 20_000, 5),
+    ];
+    const roster = svc.foldRoster(timeline, T0 + 21_000);
+    const dana = roster.members.find((m) => m.humanActorId === 'u-owner')!;
+    expect(dana.lastActiveMs).toBe(T0); // the join, not the pulls
+    // No phantom `agent:` entry minted from the payload kind either.
+    expect(roster.members.map((m) => m.voterKey)).toEqual(['human:u-owner']);
+  });
+
+  it('a joined human whose only activity is agent pulls drops out of the denominator after the lease', () => {
+    const timeline: TimelineEvent[] = [
+      joined('u-owner', 'Dana', 0),
+      joined('u-second', 'Ravi', 0),
+      // Pulls right up to the edge of the lease — and one past it. None count.
+      agentPull('u-owner', 'Dana', HEARTBEAT_LEASE_MS - 30_000),
+      agentPull('u-owner', 'Dana', HEARTBEAT_LEASE_MS - 1_000, 5),
+      agentPull('u-owner', 'Dana', HEARTBEAT_LEASE_MS + 500, 6),
+    ];
+    const inside = svc.foldRoster(timeline, T0 + HEARTBEAT_LEASE_MS - 500);
+    expect(inside.denominator.map((m) => m.voterKey).sort()).toEqual(['human:u-owner', 'human:u-second']);
+
+    const past = svc.foldRoster(timeline, T0 + HEARTBEAT_LEASE_MS + 1_000);
+    expect(past.denominator.map((m) => m.voterKey)).toEqual([]);
+    // Still in the room — an expired lease is not a departure.
+    expect(past.members.map((m) => m.voterKey).sort()).toEqual(['human:u-owner', 'human:u-second']);
+
+    // Dana acting HERSELF does refresh it — the contrast that proves the rule
+    // is about the pull, not about the timestamp.
+    const withOwnAct = svc.foldRoster(
+      [...timeline, humanEvent('u-owner', 'Dana', HEARTBEAT_LEASE_MS + 500)],
+      T0 + HEARTBEAT_LEASE_MS + 1_000,
+    );
+    expect(withOwnAct.denominator.map((m) => m.voterKey)).toEqual(['human:u-owner']);
+  });
+});

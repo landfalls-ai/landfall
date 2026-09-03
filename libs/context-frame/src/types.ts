@@ -40,11 +40,38 @@ export interface FrameBriefItem {
   basis: string;
 }
 
+/**
+ * One item WAITING on a human decision — a staged finding short of its
+ * corroboration bar, or an open Edge proposal short of its majority (Main-
+ * Context Governance FR-010, data-model.md §9). Built from the SAME governance
+ * projection the war-room widget renders, so the agent and the human read one
+ * tally. `notEstablished` is a literal `true` on every item, and the
+ * plain-text rendering prefixes every line with `AWAITING DECISION`: an agent
+ * may supply evidence on it, and may never restate it as fact.
+ */
+export interface AwaitingDecisionItem {
+  kind: 'finding' | 'proposal';
+  /** The seq a position/vote names: the `claim.staged` seq or the proposal's
+   * `proposal.opened` seq. */
+  seq: number;
+  statement: string;
+  by: string; // display name, never a raw id
+  /** The proposer's stated confidence (0..1), when they gave one. */
+  confidence?: number;
+  /** What would settle it, in words — "needs 2 corroborations incl. a member". */
+  bar: string;
+  /** Where it stands — "1 for · 0 against · 2 needed". */
+  tally: string;
+  notEstablished: true;
+}
+
 export interface FrameBrief {
   established: FrameBriefItem[];
   workingTheory: FrameBriefItem[];
   disproved: FrameBriefItem[];
   open: FrameBriefItem[]; // includes open remediation proposals (projectTracks)
+  /** Pending main-context items with their tallies (FR-010). Never established. */
+  awaitingDecision: AwaitingDecisionItem[];
 }
 
 /** The single, freshness-stamped snapshot handed to an investigator on join/brief. */

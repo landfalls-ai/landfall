@@ -29,6 +29,7 @@ export * from './sso';
 // brokering surface, which is removed in slice 6).
 export * from './tenant-idp';
 export * from './guestJoin';
+export * from './governanceSettings';
 export * from './warroom';
 export * from './comms';
 export * from './voice';

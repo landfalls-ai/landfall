@@ -57,7 +57,17 @@ export interface EffectiveGate {
 export function resolveGateMode(stored: StoredAdmissionPolicy | null | undefined): GateMode {
   const mode = stored?.mode;
   if (mode === 'on' || mode === 'shadow' || mode === 'off') return mode;
-  return stored?.enabled ? 'on' : 'off';
+  // Legacy boolean rows still mean what they meant.
+  if (typeof stored?.enabled === 'boolean') return stored.enabled ? 'on' : 'off';
+  // Main-Context Governance FR-027 (operator decision 2026-09-03): a row that
+  // was never configured is ENFORCING. Migration 0053 wrote `mode:'on'` onto
+  // every existing row and org creation seeds it, so this branch is the safety
+  // net for a NULL that arrives by any other route — and it must agree with
+  // them, or a fresh row would silently be the one organization with no gate.
+  // An unrecognized *string* mode above still falls through here, to `on`, for
+  // the same reason: the conservative direction for a setting that decides
+  // whether unvetted content reaches every agent is now "hold it".
+  return 'on';
 }
 
 @Injectable()

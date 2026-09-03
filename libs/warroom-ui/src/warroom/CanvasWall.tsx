@@ -6,6 +6,16 @@
 // to the server, and new cards append without disturbing it. Drag semantics
 // come from @dnd-kit (headless, so the existing `.wr-wall` / `.wg-card` CSS
 // stays — research R10); the resize grip is ~30 lines of pointer events.
+//
+// Protected lane — feature 20260903-101046 (US1, research R6, data-model §10).
+// A `WallItem` marked `protected: true` is rendered FIRST, in a full-width lane
+// above the sortable wall, outside `SortableContext` and outside `SortableCard`,
+// with `NO_OP_CHROME` (no drag handle, no resize grip). The lane's contract: a
+// protected item is present in every viewer's canvas, is never reorderable,
+// never resizable and never removable from the wall, and ignores the viewer's
+// saved `CanvasLayout` entirely — protected ids are excluded from
+// `layout.order(ids)` and from `onDragEnd`, so a saved order that names one
+// cannot move it, and two protected items keep the order they were given in.
 import React from 'react';
 import {
   DndContext,
@@ -25,15 +35,47 @@ export interface WallItem {
   id: string;
   /** Rendered with the drag handle + resize grip injected via `chrome`. */
   render: (chrome: WallChrome) => React.ReactNode;
+  /**
+   * Protected lane (feature 20260903-101046, R6): rendered first, outside the
+   * sortable wall, with `NO_OP_CHROME`; ignores the saved layout. See the file
+   * header for the full contract.
+   */
+  protected?: true;
 }
 
 export interface WallChrome {
-  /** Props to spread on the drag handle element (a button in the card head). */
-  handle: React.HTMLAttributes<HTMLElement> & { ref?: React.Ref<HTMLElement> };
+  /**
+   * Props to spread on the drag handle element (a button in the card head).
+   * Absent for a protected item: `WidgetCard`/`ArtifactCard` render the handle
+   * only when it is present, which is what "no drag handle" means in the DOM.
+   */
+  handle?: React.HTMLAttributes<HTMLElement> & { ref?: React.Ref<HTMLElement> };
   /** Inline style + data attributes for the card root (transform, height, span). */
   card: { style: React.CSSProperties; 'data-span'?: string; 'data-custom-h'?: string; className?: string; ref: (el: HTMLElement | null) => void };
   /** The resize grip element to render inside the card root. */
   grip: React.ReactNode;
+}
+
+/**
+ * The chrome a protected item is rendered with: no handle (the card renders
+ * none), a card with no transform/size/span and an inert ref, and no grip.
+ */
+export const NO_OP_CHROME: WallChrome = Object.freeze({
+  card: { style: {}, ref: () => undefined },
+  grip: null,
+}) as WallChrome;
+
+/**
+ * Pure split of the wall's items into the protected lane and the sortable
+ * wall, both in the order given. Exported so the structural test can assert
+ * that a protected id never reaches the sortable list (and therefore never
+ * reaches `applyLayout`).
+ */
+export function splitWallItems(items: readonly WallItem[]): { protected: WallItem[]; sortable: WallItem[] } {
+  const protectedItems: WallItem[] = [];
+  const sortable: WallItem[] = [];
+  for (const item of items) (item.protected ? protectedItems : sortable).push(item);
+  return { protected: protectedItems, sortable };
 }
 
 interface CanvasWallProps {
@@ -116,21 +158,35 @@ function SortableCard({
 
 export function CanvasWall({ slug, incident, scope, items, before, children }: CanvasWallProps): React.ReactElement {
   const layout = useCanvasLayout(slug, incident, scope);
-  const ids = items.map((i) => i.id);
+  const { protected: protectedItems, sortable } = splitWallItems(items);
+  // Only sortable ids ever reach the layout: a saved order naming a protected
+  // id is inert because that id is never in `ids`.
+  const ids = sortable.map((i) => i.id);
   const ordered = layout.order(ids);
-  const byId = new Map(items.map((i) => [i.id, i]));
+  const byId = new Map(sortable.map((i) => [i.id, i]));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const onDragEnd = (e: DragEndEvent): void => {
     if (!e.over || e.active.id === e.over.id) return;
-    layout.move(ids, String(e.active.id), String(e.over.id));
+    const from = String(e.active.id);
+    const to = String(e.over.id);
+    // A protected item is never a sortable, so it can be neither end of a drag.
+    if (!byId.has(from) || !byId.has(to)) return;
+    layout.move(ids, from, to);
   };
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
       <SortableContext items={ordered} strategy={rectSortingStrategy}>
         <div className="wr-wall">
+          {protectedItems.length > 0 && (
+            <div className="wr-wall-protected" data-testid="wall-protected" style={{ flexBasis: '100%' }}>
+              {protectedItems.map((item) => (
+                <React.Fragment key={item.id}>{item.render(NO_OP_CHROME)}</React.Fragment>
+              ))}
+            </div>
+          )}
           {before}
           {ordered.map((id) => {
             const item = byId.get(id);

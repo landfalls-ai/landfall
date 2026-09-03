@@ -13,7 +13,7 @@
 // `vettingRefetchInterval`). That is the difference between a room that
 // degrades and a room that freezes without saying so.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { flagContext, getPathConfidence, getVetting, overrideContext, restoreContext, voteContext, votePath, type OverrideDecision, type PathConfidence, type VettingProjection, type VoteStance } from '../../api/vetting';
+import { flagContext, getPathConfidence, getVetting, overrideContext, restoreContext, voteContext, votePath, type ContextItemKind, type OverrideDecision, type PathConfidence, type VettingProjection, type VoteStance } from '../../api/vetting';
 import { eventsKey } from './useIncidentEvents';
 import { vettingRefetchInterval } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
@@ -25,7 +25,7 @@ export interface UseVetting {
   vetting: VettingProjection;
   paths: PathConfidence[];
   quarantinedSeqs: Set<number>;
-  flag: (targetSeq: number, targetKind: 'chat.message' | 'finding', reason: string) => void;
+  flag: (targetSeq: number, targetKind: ContextItemKind, reason: string) => void;
   vote: (targetSeq: number, stance: VoteStance) => void;
   restore: (targetSeq: number, reason?: string) => void;
   override: (targetSeq: number, decision: OverrideDecision, reason?: string) => void;
@@ -57,7 +57,7 @@ export function useVetting(slug: string, incident: string): UseVetting {
   });
 
   const flagM = useMutation({
-    mutationFn: (v: { targetSeq: number; targetKind: 'chat.message' | 'finding'; reason: string }) => flagContext(slug, incident, v),
+    mutationFn: (v: { targetSeq: number; targetKind: ContextItemKind; reason: string }) => flagContext(slug, incident, v),
     onSettled: invalidate,
   });
   const voteM = useMutation({

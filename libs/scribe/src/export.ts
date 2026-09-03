@@ -39,6 +39,7 @@
 
 import type {
   DecisionEntry,
+  MainContextSectionEntry,
   OwnershipEntry,
   PostmortemDraft,
   RuledOutEntry,
@@ -181,6 +182,49 @@ function decisionBlock(d: DecisionEntry): string[] {
         ]
       : ['_No agent signals were filed._']),
   );
+  return out;
+}
+
+/** Shared-context governance T070 (FR-026): one block per main-context item —
+ * the entry trail, the pull list and the removal trail, each naming the people
+ * involved and their reasons. Names only; the section carries no raw id, so
+ * there is none to leak here. */
+function mainContextBlock(e: MainContextSectionEntry): string[] {
+  const out: string[] = [
+    `### ${e.kind} — ${cell(e.statement)}`,
+    '',
+    `- Proposed by: ${cell(e.proposedBy)} (${cell(e.proposedByKind)}) at ${cell(e.proposedAt)}`,
+  ];
+  if (e.entry) {
+    out.push(`- Entered: ${cell(e.entry.at)} — reason \`${cell(e.entry.reason)}\``);
+    out.push(
+      `- Voted by: ${
+        e.entry.votedBy.length
+          ? e.entry.votedBy.map((v) => `${cell(v.by)} (${cell(v.kind)}) ${v.position}${v.reason ? ` — ${cell(v.reason)}` : ''}`).join('; ')
+          : 'none'
+      }`,
+    );
+    out.push(
+      `- Verified by: ${e.entry.verifiedBy.length ? e.entry.verifiedBy.map((v) => `${v.outcome} at ${cell(v.at)}`).join('; ') : 'none'}`,
+    );
+    if (e.entry.overriddenBy) out.push(`- Overridden by: ${cell(e.entry.overriddenBy)}`);
+  } else {
+    out.push('- Entered: never');
+  }
+  out.push(
+    `- Pulled by: ${e.pulledBy.length ? e.pulledBy.map((p) => `${cell(p.by)} via ${cell(p.channel)} at ${cell(p.at)}`).join('; ') : 'no one'}`,
+  );
+  if (e.removals.length) {
+    out.push('- Removals:');
+    for (const r of e.removals) {
+      out.push(
+        `  - Removed at ${cell(r.at)} — flagged by ${cell(r.flaggedBy)}: ${cell(r.reason)}; voted out by ${
+          r.votedOutBy.length ? r.votedOutBy.map((v) => `${cell(v.by)} (${cell(v.kind)})${v.reason ? ` — ${cell(v.reason)}` : ''}`).join('; ') : 'none'
+        }${r.restored ? `; restored by ${cell(r.restored.by)} at ${cell(r.restored.at)}` : ''}`,
+      );
+    }
+  }
+  out.push(`- Final state: **${e.finalState}**`);
   return out;
 }
 
@@ -363,6 +407,24 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
       lines.push(
         '',
         `${draft.consideredNotAdmitted.withdrawnCount} further claim(s) were withdrawn by their author; the content is not reproduced here.`,
+      );
+    }
+  }
+
+  // Shared-context governance T070 (FR-026): the Main Context — every item's
+  // entry trail, pull list and removal trail, as the live governance view holds
+  // them. One fold feeds both, so this cannot say something the widget did not.
+  if (draft.mainContext) {
+    lines.push('', '## Main context', '');
+    lines.push(
+      ...(draft.mainContext.entries.length
+        ? draft.mainContext.entries.flatMap((e) => [...mainContextBlock(e), ''])
+        : [draft.mainContext.note ?? 'No item entered the main context.']),
+    );
+    if (draft.mainContext.withdrawnCount > 0) {
+      lines.push(
+        '',
+        `${draft.mainContext.withdrawnCount} item(s) were withdrawn by their author; the content is not reproduced here.`,
       );
     }
   }

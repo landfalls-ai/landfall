@@ -10,12 +10,15 @@
 // library, so this library does not import it; duplicating its logic here
 // would let the two drift, which is worse than one extra parameter.
 //
-// Quarantine (029) targets chat/finding/hypothesis events, never claim.staged
-// or remediation.proposed events (confirmed against `vetting.service.ts`'s
-// `FLAGGABLE_TYPES`) — so, exactly like `incident-reader.ts`, this function
-// does NOT pre-filter its input with `excludeQuarantined`: quarantine-awareness
-// for claims is already inside `classifyClaim` (it returns `null`, i.e.
-// dropped, for a quarantined claim — see @landfall/mcp-gateway/confidence).
+// Quarantine (029) originally targeted chat/finding/hypothesis events only;
+// Main-Context Governance (T008, research.md R2) widened `FLAGGABLE_TYPES` so a
+// `claim.staged` (and a `proposal.decided`) CAN now be flagged and voted out
+// after entering the main context. This function still does NOT pre-filter its
+// input with `excludeQuarantined`, exactly like `incident-reader.ts`:
+// quarantine-awareness for claims is already inside `classifyClaim` (it returns
+// `null`, i.e. dropped, for a quarantined claim — see
+// @landfall/mcp-gateway/confidence), and `projectGovernance` below carries its
+// own removed/restored state per item.
 //
 // ⚠️ THE GAP ABOVE IS CLOSED (Landfall Edge T083). This header used to record
 // honestly that this codebase had NO event representing "this claim was actively
@@ -29,15 +32,18 @@
 // and ALL of FR-023's exclusionary-first ordering — are live because of it.
 import {
   projectClaims,
+  projectGovernance,
   projectVetting,
   type AdmissionPolicy,
   type Claim,
+  type ContextItem,
+  type GateMode,
   type VettingEvent,
 } from '@landfall/vetting';
 import { projectTracks, type RemediationEvent } from '@landfall/dual-track';
 import { projectRuledOutLines, type EdgeTimelineEvent } from '@landfall/edge-consolidation';
 import { classifyClaims, type ClaimLike, type ClassifiedClaim, type ConfidenceInputs } from '@landfall/mcp-gateway';
-import type { ContextFrame, FrameBrief, FrameBriefItem, FrameEvent, FrameIncidentSummary, FrameParticipant } from './types';
+import type { AwaitingDecisionItem, ContextFrame, FrameBrief, FrameBriefItem, FrameEvent, FrameIncidentSummary, FrameParticipant } from './types';
 
 /** Narrow feature 034's `Claim` to `classifyClaims`'s input shape — the exact
  * conversion `incident-reader.ts`'s private `toClaimLikes` already performs,
@@ -83,6 +89,10 @@ export interface FrameGate {
   policy?: AdmissionPolicy;
   gateEnabled: boolean;
   gateEnabledAt?: string;
+  /** The three-state mode (#253). Optional for callers that only know the
+   * boolean: `gateEnabled` alone maps to `on`/`off`, which is what every
+   * shipped call site meant before shadow mode existed. */
+  mode?: GateMode;
 }
 
 export interface AssembleFrameOptions {
@@ -95,6 +105,66 @@ export interface AssembleFrameOptions {
   freshnessMs: number;
   version: number;
   asOfSeq: number;
+  /** FR-030's live denominator (`JoinedHumansService.foldRoster(...).denominator
+   * .length`), so an open proposal's majority bar in `awaitingDecision` is the
+   * one the verdict will actually be computed against. Absent means unknown;
+   * the bar then reads against zero joined humans, never a guessed number. */
+  joinedHumanCount?: number;
+}
+
+/** The prefix every plain-text rendering of an awaiting item carries (FR-010,
+ * contracts/governance-view.md): an agent must be unable to read it as fact. */
+export const AWAITING_DECISION_PREFIX = 'AWAITING DECISION';
+
+/** One line of plain text for an awaiting item — for any renderer that hands
+ * the brief to an agent as prose rather than JSON. */
+export function renderAwaitingDecisionLine(item: AwaitingDecisionItem): string {
+  const confidence = typeof item.confidence === 'number' ? ` · stated confidence ${Math.round(item.confidence * 100)}%` : '';
+  return `${AWAITING_DECISION_PREFIX} (${item.kind}) #${item.seq} ${item.statement} — ${item.by} · ${item.bar} · ${item.tally}${confidence}`;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function barText(item: ContextItem): string {
+  if (item.bar.kind === 'corroboration') {
+    const parts = [`needs ${plural(item.bar.corroborators, 'corroboration')}`];
+    if (item.bar.requireMember) parts.push('incl. a member');
+    if (item.bar.contradictions > 0) parts.push(`${plural(item.bar.contradictions, 'contradiction')} recorded`);
+    return parts.join(', ');
+  }
+  return `needs a majority of ${plural(item.bar.joinedHumans, 'joined human')} (${item.bar.required} needed)`;
+}
+
+function tallyText(item: ContextItem): string {
+  return `${item.tally.for} for · ${item.tally.against} against · ${item.tally.required} needed`;
+}
+
+function proposerName(item: ContextItem): string {
+  const name = item.proposer.displayName || 'Participant';
+  return item.proposer.agentLabel && item.proposer.agentLabel !== name ? `${name} (${item.proposer.agentLabel})` : name;
+}
+
+/**
+ * FR-010: the items waiting on a decision, from the SAME projection the
+ * war-room governance widget renders (`projectGovernance`), so the tally an
+ * agent sees is the tally the humans see. Already ordered closest-to-decision
+ * first, then oldest first (FR-009). Every item says `notEstablished: true`.
+ */
+export function awaitingDecisionFrom(items: readonly ContextItem[]): AwaitingDecisionItem[] {
+  return items
+    .filter((it) => it.state === 'waiting')
+    .map((it) => ({
+      kind: it.kind,
+      seq: it.ref.kind === 'finding' ? it.ref.seq : it.ref.openedAtSeq,
+      statement: it.statement,
+      by: proposerName(it),
+      ...(typeof it.statedConfidence === 'number' ? { confidence: it.statedConfidence } : {}),
+      bar: barText(it),
+      tally: tallyText(it),
+      notEstablished: true as const,
+    }));
 }
 
 /**
@@ -128,7 +198,7 @@ export function assembleFrame(
   };
   const classified = classifyClaims(toClaimLikes(claimsProjection.claims), confidenceInputs);
 
-  const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [] };
+  const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [], awaitingDecision: [] };
   for (const claim of classified) {
     const byName = authorDisplayName(claimBySeq.get(claim.seq)?.author);
     if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName));
@@ -160,6 +230,22 @@ export function assembleFrame(
       basis: `remediation-${proposal.status}`,
     });
   }
+
+  // FR-010 — what is WAITING, with its tally, from the one governance
+  // projection. `mode` falls back to the boolean the way every pre-shadow
+  // caller meant it; `members: []` because the brief needs no roster, only
+  // the denominator the proposal bar is computed against.
+  const governance = projectGovernance(vettingEvents, {
+    gate: {
+      mode: opts.gate.mode ?? (opts.gate.gateEnabled ? 'on' : 'off'),
+      ...(opts.gate.policy ? { policy: opts.gate.policy } : {}),
+      ...(opts.gate.gateEnabledAt ? { gateEnabledAt: opts.gate.gateEnabledAt } : {}),
+    },
+    roster: { members: [], joinedHumanCount: opts.joinedHumanCount ?? 0 },
+    now: opts.nowIso,
+    incidentOpen: opts.incidentOpen,
+  });
+  brief.awaitingDecision = awaitingDecisionFrom(governance.items);
 
   return {
     version: opts.version,

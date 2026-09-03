@@ -25,6 +25,7 @@ import { eventsKey } from './useIncidentEvents';
 import { attentionKey } from './useAttention';
 import { claimsKey } from './useAdmission';
 import { pathsKey, vettingKey } from './useVetting';
+import { governanceKey } from '../../governance/useGovernance';
 import { voicePartialKey, voiceSummaryKey, type VoicePartial } from './useVoice';
 import { vettingCachesFor, type VettingCache } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
@@ -61,6 +62,8 @@ export function useLiveRoom(slug: string, incident: string): void {
           return claimsKey(slug, incident);
         case 'attention':
           return attentionKey(slug, incident);
+        case 'governance':
+          return governanceKey(slug, incident);
       }
     };
 
@@ -75,7 +78,7 @@ export function useLiveRoom(slug: string, incident: string): void {
       // onto the timeline, but a vetting vote that landed while the socket was
       // down leaves the projections stale with no poll running any more. One
       // refetch on every connect closes that window.
-      for (const cache of ['vetting', 'paths', 'claims', 'attention'] as const) {
+      for (const cache of ['vetting', 'paths', 'claims', 'attention', 'governance'] as const) {
         void queryClient.invalidateQueries({ queryKey: keyFor(cache) });
       }
     });

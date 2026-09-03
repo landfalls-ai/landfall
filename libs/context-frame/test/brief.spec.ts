@@ -1,9 +1,9 @@
 // brief.spec.ts — feature 116, US1. assembleFrame() composes existing
 // judgments (projectVetting/projectClaims/classifyClaims/projectTracks)
 // correctly, including the gate-off trap classifyClaims itself documents.
-import { stagedEvent, positionEvent, type ActorRef } from '@landfall/vetting';
+import { stagedEvent, positionEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
 import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
-import { assembleFrame, type AssembleFrameOptions } from '../src/brief';
+import { assembleFrame, renderAwaitingDecisionLine, AWAITING_DECISION_PREFIX, type AssembleFrameOptions } from '../src/brief';
 import type { FrameEvent, FrameIncidentSummary, FrameParticipant } from '../src/types';
 
 const dana: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' };
@@ -165,6 +165,100 @@ describe('assembleFrame — `disproved`, the gap T083 closed', () => {
     const events = [ruledOut('dns', 'resolvers were healthy throughout')];
     for (const gateEnabled of [true, false]) {
       expect(assembleFrame(events, noParticipants, baseOpts(gateEnabled)).brief.disproved).toHaveLength(1);
+    }
+  });
+});
+
+describe('assembleFrame — `awaitingDecision`, the pending items with their tallies (Main-Context Governance FR-010)', () => {
+  // `proposal.opened` / `proposal.voted` as `proposals.service.ts`'s `stamp()`
+  // writes them: the flattened actor on the payload, plus the proposal fields.
+  const proposalOpened = (proposalId: string, statement: string, by: ActorRef, at: string): FrameEvent =>
+    wrap({ type: 'proposal.opened', payload: { proposalId, statement, subject: 'origin', ...by, at } });
+  const proposalVoted = (proposalId: string, position: 'support' | 'oppose', by: ActorRef, at: string): FrameEvent =>
+    wrap({ type: 'proposal.voted', payload: { proposalId, position, ...by, at } });
+
+  it('a staged, under-corroborated finding (gate on) is offered as AWAITING DECISION, never as established', () => {
+    const events: FrameEvent[] = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the rollback caused the 5xx spike', actor: dana, confidence: 0.7 }, T(5))),
+    ];
+    const frame = assembleFrame(events, noParticipants, baseOpts(true));
+    expect(frame.brief.established).toEqual([]);
+    expect(frame.brief.awaitingDecision).toHaveLength(1);
+    const item = frame.brief.awaitingDecision[0]!;
+    expect(item).toMatchObject({ kind: 'finding', seq: 0, statement: 'the rollback caused the 5xx spike', by: 'Dana Ops', confidence: 0.7, notEstablished: true });
+    expect(item.bar).toMatch(/^needs \d+ corroborations?/);
+    expect(item.tally).toMatch(/^0 for · 0 against · \d+ needed$/);
+    // The plain-text form an agent might be handed carries the prefix on the line itself.
+    expect(renderAwaitingDecisionLine(item).startsWith(`${AWAITING_DECISION_PREFIX} (finding) #0 the rollback caused the 5xx spike — Dana Ops`)).toBe(true);
+    expect(renderAwaitingDecisionLine(item)).toContain('stated confidence 70%');
+  });
+
+  it('the tally is the widget’s tally: a corroboration moves it, and admission moves the item OUT of awaiting', () => {
+    const staged = wrap(stagedEvent({ claimClass: 'causal', statement: 'the rollback caused the 5xx spike', actor: dana }, T(5)));
+    const before = assembleFrame([staged], noParticipants, baseOpts(true));
+    const needed = Number(/(\d+) needed$/.exec(before.brief.awaitingDecision[0]!.tally)![1]);
+
+    const corroborated = [staged, wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6)))];
+    const after = assembleFrame(corroborated, noParticipants, baseOpts(true));
+    if (needed > 1) {
+      // Still waiting — and the tally says exactly how far along it is.
+      expect(after.brief.awaitingDecision[0]!.tally).toBe(`1 for · 0 against · ${needed} needed`);
+    } else {
+      // The bar was one corroboration: it is established now, and no longer pending.
+      expect(after.brief.awaitingDecision).toEqual([]);
+      expect(after.brief.established.some((it) => it.seq === 0)).toBe(true);
+    }
+  });
+
+  it('with the gate OFF a staged claim enters the main context on its own, so nothing awaits', () => {
+    const events: FrameEvent[] = [wrap(stagedEvent({ claimClass: 'causal', statement: 'the rollback caused the 5xx spike', actor: dana }, T(5)))];
+    expect(assembleFrame(events, noParticipants, baseOpts(false)).brief.awaitingDecision).toEqual([]);
+  });
+
+  it('an open Edge proposal is offered with its majority bar against the JOINED-HUMAN denominator the caller passes', () => {
+    const events: FrameEvent[] = [
+      proposalOpened('p-1', 'Roll the origin back to 14:01', dana, T(5)),
+      proposalVoted('p-1', 'support', ravi, T(6)),
+    ];
+    const required = requiredForMajority(3);
+    const frame = assembleFrame(events, noParticipants, { ...baseOpts(true), joinedHumanCount: 3 });
+    expect(frame.brief.awaitingDecision).toHaveLength(1);
+    expect(frame.brief.awaitingDecision[0]).toMatchObject({
+      kind: 'proposal',
+      seq: 0,
+      statement: 'Roll the origin back to 14:01',
+      by: 'Dana Ops',
+      bar: `needs a majority of 3 joined humans (${required} needed)`,
+      tally: `1 for · 0 against · ${required} needed`,
+      notEstablished: true,
+    });
+    // The bar reads against zero joined humans when the caller cannot say —
+    // never a guessed denominator.
+    const unknown = assembleFrame(events, noParticipants, baseOpts(true));
+    expect(unknown.brief.awaitingDecision[0]!.bar).toContain('0 joined humans');
+  });
+
+  it('is ordered closest-to-decision first, then oldest first (FR-009)', () => {
+    const events: FrameEvent[] = [
+      proposalOpened('p-old', 'older, untouched', dana, T(1)),
+      proposalOpened('p-new', 'newer, half way there', dana, T(2)),
+      proposalVoted('p-new', 'support', ravi, T(3)),
+      proposalOpened('p-newest', 'newest, untouched', dana, T(4)),
+    ];
+    const frame = assembleFrame(events, noParticipants, { ...baseOpts(true), joinedHumanCount: 3 });
+    expect(frame.brief.awaitingDecision.map((it) => it.statement)).toEqual(['newer, half way there', 'older, untouched', 'newest, untouched']);
+  });
+
+  it('every item says notEstablished: true — there is no serialization without it', () => {
+    const events: FrameEvent[] = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'origin p99 up', actor: dana }, T(5))),
+      proposalOpened('p-1', 'Roll back', ravi, T(6)),
+    ];
+    const frame = assembleFrame(events, noParticipants, { ...baseOpts(true), joinedHumanCount: 2 });
+    expect(frame.brief.awaitingDecision.length).toBe(2);
+    for (const item of frame.brief.awaitingDecision) {
+      expect(item.notEstablished).toBe(true);
+      expect(JSON.parse(JSON.stringify(item)).notEstablished).toBe(true);
     }
   });
 });

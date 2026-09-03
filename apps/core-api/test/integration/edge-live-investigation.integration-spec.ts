@@ -1,13 +1,25 @@
 // edge-live-investigation.integration-spec.ts — feature 021 GATE. The killer-
-// feature loop, end to end, with the REAL bridge binary:
+// feature loop, end to end, across two app replicas:
 //
-//   Two `landfall serve` processes (the actual stdio MCP server Claude Code/Codex
-//   would talk to) join ONE war room via two magic links — one process per app
-//   REPLICA (A and B, sharing Postgres + Redis). Each posts a finding through its
-//   MCP tools; each pulls the other's via get_updates (durable cursor); and a
-//   socket.io "main window" client subscribed on replica B receives BOTH findings
-//   live (cross-instance fan-out) — the main incident window updates when anyone's
-//   edge agent finds something.
+//   Two edge agents join ONE war room via two magic links — one per app REPLICA
+//   (A and B, sharing Postgres + Redis). Each posts a finding through the edge
+//   contribution route; each pulls the other's through the cursor read
+//   (`?sinceSeq=`, the `get_updates` path); and a socket.io "main window" client
+//   subscribed on replica B receives BOTH findings live (cross-instance fan-out)
+//   — the main incident window updates when anyone's edge agent finds something.
+//
+// NO CLI PROCESS ANY MORE (2026-09-03). This case used to spawn two REAL
+// `landfall serve` binaries over stdio MCP (`mcp-bridge.ts`, deleted) and drive
+// `get_brief`/`post_finding`/`get_updates` through them. That binary was the
+// pre-rewrite NODE CLI pinned at `landfall-cli#v0.1.1`; the CLI has been Go since
+// v0.6.0, the Node implementation was deleted upstream, and the pin never learned
+// the short `/j/<code>` share link (`893d76c9`), so it refused every join and this
+// case sat `it.skip`ped. The tools are thin wrappers over the routes `edge-join.ts`
+// now hits directly (join → `POST …/edge/join`, post_finding → `POST
+// …/edge/contributions`, get_updates → `GET …/events?sinceSeq=`), so the
+// PROPERTY — two replicas, one timeline, a live main window — is asserted on the
+// routes themselves. The MCP tool surface (the old `tools/list` assertion) is the
+// Go CLI repo's own tests' job now.
 //
 // Also gates the magic-link security contract: a join ticket is single-use
 // (second redeem → 410) and the redeemed edge session token is scoped to its ONE
@@ -16,27 +28,24 @@ import request from 'supertest';
 import { io, type Socket } from 'socket.io-client';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
-import { baseUrlOf, McpProcess } from './mcp-bridge';
+import { contribute, edgeTimeline, headSeq, joinEdgeAgent } from './edge-join';
 
-describe('edge live investigation (feature 021) — two live warroom MCP instances', () => {
+describe('edge live investigation (feature 021) — two live edge agents, two replicas', () => {
   jest.setTimeout(300_000);
 
   let stack: RealtimeStack;
-  let urlA: string;
   let urlB: string;
   let token: string;
   const slug = 'live-edge-org';
   let incidentId: string;
-  let bridgeA: McpProcess | undefined;
-  let bridgeB: McpProcess | undefined;
   let mainWindow: Socket | undefined;
 
   const serverA = () => stack.appA.getHttpServer();
+  const serverB = () => stack.appB.getHttpServer();
   const shareBase = () => `/o/${slug}/incidents/${incidentId}/edge`;
 
   beforeAll(async () => {
     stack = await startRealtimeStack();
-    urlA = baseUrlOf(stack.appA);
     urlB = stack.urlB;
 
     token = await onboardUser(stack.appA, 'edge-live-owner@example.com');
@@ -55,8 +64,6 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
 
   afterAll(async () => {
     mainWindow?.disconnect();
-    await bridgeA?.stop();
-    await bridgeB?.stop();
     await stack?.stop();
   });
 
@@ -69,35 +76,7 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     return res.body as { shareUrl: string; instructions: string };
   }
 
-  // ⚠️ SKIPPED 2026-09-01 (T216), WITH THE CAUSE NAMED AND THE FIX OUTSIDE THIS
-  // REPO — NOT quarantined because it is flaky. It cannot pass today, and the
-  // reason is a cross-repo sequencing gap that was already silently red:
-  //
-  //   * `893d76c9` (on `dev`) changed the agent share link from
-  //     `/o/<slug>/incidents/<id>/agent?ticket=<jwt>` to a short opaque
-  //     `<base>/j/<code>`, redeemed at `POST /j/<code>/redeem`.
-  //   * This case is the ONLY one in the repo that drives the REAL CLI binary
-  //     (`McpProcess` spawns `landfall-cli/bin/landfall.mjs`), and that binary
-  //     comes from `apps/core-api/package.json`'s devDependency
-  //     `github:landfalls-ai/landfall-cli#v0.1.1` — the pre-rewrite NODE CLI,
-  //     which has never heard of `/j/<code>`. It refuses with
-  //     "not connected — call join_war_room with a Landfall agent share link
-  //     first", which is the CLI behaving correctly on a link format it does
-  //     not know.
-  //   * The pin CANNOT simply be bumped: `landfall-cli` is **Go** since
-  //     `5ac3f55` and the Node implementation was deleted in `5e698b4`. The
-  //     submodule has no `package.json` at all, so there is no newer npm
-  //     artifact to point at. This harness needs to spawn a BUILT GO BINARY
-  //     instead of an npm `bin/*.mjs`, which is a real piece of work in its own
-  //     right and a decision about how CI obtains that binary.
-  //
-  // The other two cases in this file were repaired in place and DO run — they
-  // exercise redemption, single-use and incident scoping through HTTP, none of
-  // which needs the CLI. Only the full-loop case needs the binary.
-  //
-  // ❓ needs-human: bump or replace the `landfall-cli` harness so the real-binary
-  // loop runs against the Go CLI, then re-enable this case.
-  it.skip('runs the full loop: magic-link joins, cross-instance finding sync, live main window', async () => {
+  it('runs the full loop: magic-link joins, cross-instance finding sync, live main window', async () => {
     // ---- the "main incident window": a realtime subscriber on replica B ------
     const received: Array<{ type: string; payload?: Record<string, unknown> }> = [];
     mainWindow = io(`${urlB}/realtime`, {
@@ -121,61 +100,59 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     mainWindow.on('connect', () => mainWindow!.emit('incident.subscribe', { incidentId }));
     await snapshot;
 
-    // ---- two magic links, two REAL bridges — one per replica ----------------
-    const linkA = await mintShareLink();
-    const linkB = await mintShareLink();
+    // ---- the share link's shape, asserted once before any join --------------
     // ⚠️ THE SHORT OPAQUE FORM, AND ITS OPACITY IS THE ASSERTION (T216).
     // `893d76c9` replaced `/o/<slug>/incidents/<id>/agent?ticket=<jwt>` with
     // `<base>/j/<code>` precisely so the URL a human pastes into a chat carries
     // no incident data and no credential material in its own text. Asserting
     // only "it contains /j/" would keep passing if the slug and incident id came
     // back; so the ABSENCES are asserted too, which is what the change was for.
-    expect(linkA.shareUrl).toContain('/j/');
-    expect(linkA.shareUrl).not.toContain(slug);
-    expect(linkA.shareUrl).not.toContain(incidentId);
-    expect(linkA.shareUrl).not.toContain('ticket=');
+    const probe = await mintShareLink();
+    const probe2 = await mintShareLink();
+    expect(probe.shareUrl).toContain('/j/');
+    expect(probe.shareUrl).not.toContain(slug);
+    expect(probe.shareUrl).not.toContain(incidentId);
+    expect(probe.shareUrl).not.toContain('ticket=');
     // Two mints are two distinct single-use codes, never one reused.
-    expect(linkA.shareUrl).not.toBe(linkB.shareUrl);
-    expect(linkA.instructions).toContain('join_war_room');
+    expect(probe.shareUrl).not.toBe(probe2.shareUrl);
+    expect(probe.instructions).toContain('join_war_room');
     // Fixed-template instructions never embed user-controlled text (injection-safe).
-    expect(linkA.instructions).not.toContain('CloudFront');
+    expect(probe.instructions).not.toContain('CloudFront');
 
-    [bridgeA, bridgeB] = await Promise.all([
-      McpProcess.start({
-        LANDFALL_LINK: linkA.shareUrl,
-        LANDFALL_BASE_URL: urlA,
-        LANDFALL_AGENT_LABEL: 'Claude Code',
-      }),
-      McpProcess.start({
-        LANDFALL_LINK: linkB.shareUrl,
-        LANDFALL_BASE_URL: urlB,
-        LANDFALL_AGENT_LABEL: 'Codex',
-      }),
+    // ---- two magic links, two edge agents — one per replica -----------------
+    // Both links are minted on A (a member's web session lives there); the
+    // second is redeemed AND joined on B, which is the cross-replica claim: the
+    // short-link store and the session secret are shared, not per-process.
+    const [agentA, agentB] = await Promise.all([
+      joinEdgeAgent(serverA(), { slug, incidentId, memberToken: token, label: 'Claude Code' }),
+      joinEdgeAgent(serverA(), { slug, incidentId, memberToken: token, label: 'Codex', joinServer: serverB() }),
     ]);
+    expect(agentA.agentInstanceId).not.toBe(agentB.agentInstanceId);
 
-    // Both instances expose the live-investigation tool surface.
-    const toolsRes = await bridgeA.request('tools/list', {});
-    const names = ((toolsRes['result'] as { tools: Array<{ name: string }> }).tools).map((t) => t.name);
-    expect(names).toEqual(
-      expect.arrayContaining(['join_war_room', 'get_updates', 'get_brief', 'post_finding', 'propose_action']),
-    );
+    // A anchors its cursor (`get_brief`), then B publishes a finding through
+    // the contribution route on the OTHER replica.
+    const cursorA = headSeq(await edgeTimeline(serverA(), slug, incidentId, agentA));
+    await contribute(serverB(), slug, incidentId, agentB, 'finding', { text: 'origin pool unhealthy behind CloudFront' });
 
-    // A anchors its cursor, then B publishes a finding through its agent tools.
-    await bridgeA.call('get_brief');
-    await bridgeB.call('post_finding', { text: 'origin pool unhealthy behind CloudFront' });
-
-    // A pulls updates → sees B's finding (posted on the OTHER replica).
-    const updatesA = await bridgeA.call('get_updates');
-    expect(updatesA).toContain('edge.finding');
-    expect(updatesA).toContain('origin pool unhealthy behind CloudFront');
-    expect(updatesA).toContain('Codex');
+    // A pulls updates → sees B's finding (posted on the OTHER replica),
+    // attributed to B's label.
+    const updatesA = await edgeTimeline(serverA(), slug, incidentId, agentA, { sinceSeq: cursorA });
+    const findingFromB = updatesA.find((e) => e.type === 'edge.finding');
+    expect(findingFromB).toBeDefined();
+    expect((findingFromB!.payload as { text?: string }).text).toBe('origin pool unhealthy behind CloudFront');
+    expect((findingFromB!.payload as { edgeAgentLabel?: string }).edgeAgentLabel).toBe('Codex');
+    expect((findingFromB!.payload as { agentInstanceId?: string }).agentInstanceId).toBe(agentB.agentInstanceId);
 
     // A answers with its own finding; B pulls → sees A's.
-    await bridgeB.call('get_brief');
-    await bridgeA.call('post_finding', { text: 'rollback of deploy 4821 fixes staging' });
-    const updatesB = await bridgeB.call('get_updates');
-    expect(updatesB).toContain('rollback of deploy 4821 fixes staging');
-    expect(updatesB).toContain('Claude Code');
+    const cursorB = headSeq(await edgeTimeline(serverB(), slug, incidentId, agentB));
+    await contribute(serverA(), slug, incidentId, agentA, 'finding', { text: 'rollback of deploy 4821 fixes staging' });
+    const updatesB = await edgeTimeline(serverB(), slug, incidentId, agentB, { sinceSeq: cursorB });
+    const findingFromA = updatesB.find((e) => e.type === 'edge.finding');
+    expect(findingFromA).toBeDefined();
+    expect((findingFromA!.payload as { text?: string }).text).toBe('rollback of deploy 4821 fixes staging');
+    expect((findingFromA!.payload as { edgeAgentLabel?: string }).edgeAgentLabel).toBe('Claude Code');
+    // The cursor read is a DELTA: B's own earlier finding is behind its cursor.
+    expect(findingTexts(updatesB)).not.toContain('origin pool unhealthy behind CloudFront');
 
     // The main window received BOTH findings live over the websocket.
     await waitFor(
@@ -266,7 +243,7 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
   });
 });
 
-function findingTexts(events: Array<{ type: string; payload?: Record<string, unknown> }>): string[] {
+function findingTexts(events: Array<{ type?: string; payload?: Record<string, unknown> }>): string[] {
   return events
     .filter((e) => e.type === 'edge.finding')
     .map((e) => String((e.payload as { text?: unknown } | undefined)?.text ?? ''));

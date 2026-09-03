@@ -14,15 +14,29 @@
 // Feature 034 extends this file rather than adding a second one, DELIBERATELY.
 // The whole value of 029's design is that there is exactly ONE place a row can
 // be dropped from an agent's context window. Admission is the gate IN;
-// quarantine remains the escape hatch OUT; both live here and callers compose
-// them in a single expression:
+// quarantine remains the escape hatch OUT; both live here.
 //
-//     const rows = admittedOnly(excludeQuarantined(timeline), viewer, opts);
+// Feature 20260903-101046 (shared-context governance, FR-018) adds a THIRD
+// drop, bookkeeping, and folds all three into ONE exported function that every
+// production call site calls:
 //
-// Quarantine is applied FIRST so it can never be weakened by admission: a
-// quarantined claim stays out regardless of whether it was admitted.
+//     const rows = agentVisible(timeline, viewer, opts);
+//     // ≡ admittedOnly(excludeQuarantined(excludeBookkeeping(timeline)), viewer, opts)
+//
+// The order is load-bearing. Bookkeeping is dropped first because a
+// `governance.pulled` row is not context at all (it records that an agent
+// RECEIVED context, and must never itself be received). Quarantine is applied
+// before admission so it can never be weakened by admission: a quarantined
+// claim stays out regardless of whether it was admitted.
+//
+// Callers no longer compose the pieces themselves. A structural test
+// (`context-filter.structural.spec.ts`) fails the build if any production file
+// under `apps/core-api/src` calls `admittedOnly(` or `excludeQuarantined(`
+// directly, so no call site can skip the bookkeeping drop by accident. The
+// pieces stay exported for unit tests and for this file's own use.
 // ---------------------------------------------------------------------------
 import {
+  GOVERNANCE_EVENT_TYPES,
   projectClaims,
   projectVetting,
   voterKey,
@@ -56,6 +70,29 @@ export function excludeQuarantined<T extends SeqRow>(timeline: T[], policy?: Qua
   const quarantined = quarantinedSeqSet(timeline, policy);
   if (quarantined.size === 0) return timeline;
   return timeline.filter((e) => !quarantined.has(e.seq ?? -1));
+}
+
+// ---- feature 20260903-101046: the BOOKKEEPING drop (FR-018) ----------------
+
+/**
+ * Event types that record something ABOUT an agent's context and are never
+ * part of it. Today that is exactly `governance.pulled`: the durable record
+ * that an agent received the main context. Handing that record back to an
+ * agent would be circular (a pull of a pull), and the spec forbids it
+ * outright (FR-018).
+ *
+ * Shared with `realtime/realtime-vetting.filter.ts`, which denies the same set
+ * on the edge-socket push path (one set, two chokepoints, so the list cannot
+ * drift). The relevance router's own deny-list, `UNROUTABLE_TYPES` in
+ * `edge/edge-routing.service.ts`, names the same constant directly.
+ */
+export const BOOKKEEPING_TYPES: ReadonlySet<string> = new Set<string>([GOVERNANCE_EVENT_TYPES.pulled]);
+
+/** Return the timeline with every bookkeeping row removed. Not a projection:
+ * membership is decided by `type` alone, so this is cheap and viewer-free. */
+export function excludeBookkeeping<T extends { type?: string }>(timeline: T[]): T[] {
+  if (!timeline.some((e) => BOOKKEEPING_TYPES.has(String(e.type)))) return timeline;
+  return timeline.filter((e) => !BOOKKEEPING_TYPES.has(String(e.type)));
 }
 
 // ---- feature 034: the ADMISSION half of the same chokepoint --------------
@@ -154,6 +191,27 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
   return out;
 }
 
+// ---- THE chokepoint: what an agent may see ---------------------------------
+
+/**
+ * Everything an agent-facing read may hand over, in the one order that keeps
+ * every drop honest:
+ *
+ *     admittedOnly(excludeQuarantined(excludeBookkeeping(timeline)), viewer, opts)
+ *
+ * Bookkeeping first, because a `governance.pulled` row is not context and no
+ * later stage should ever have to reason about it. Quarantine before admission,
+ * so admission can never weaken quarantine (FR-019). Same generic signature
+ * as `admittedOnly`: the only field ever ADDED to a row is the neutral
+ * `staged` marker, and only for the author's own agent (FR-017).
+ *
+ * This is the ONLY entry point production code may call. See the header and
+ * `context-filter.structural.spec.ts`.
+ */
+export function agentVisible<T extends SeqRow>(timeline: T[], viewer: ViewerRef | undefined, opts?: AdmittedOnlyOptions): Array<T & { staged?: true }> {
+  return admittedOnly(excludeQuarantined(excludeBookkeeping(timeline)), viewer, opts);
+}
+
 // ---- #253: the SHADOW report ---------------------------------------------
 
 /** One row `admittedOnly` would have dropped for this viewer, had the gate been
@@ -179,11 +237,16 @@ export interface ShadowExclusion {
  *
  * Pure and side-effect-free: it computes, the caller logs. Returns `[]` for
  * every mode other than shadow, so a caller may call it unconditionally.
+ *
+ * Takes the RAW timeline. It applies the same bookkeeping and quarantine drops
+ * `agentVisible` applies before admission, so the report is computed over
+ * exactly the rows an enforcing gate would have judged, and no call site has
+ * to compose those drops by hand (the structural test forbids it).
  */
 export function shadowExclusions<T extends SeqRow>(timeline: T[], viewer: ViewerRef | undefined, opts?: AdmittedOnlyOptions & { shadow?: boolean }): ShadowExclusion[] {
   if (!opts?.shadow) return [];
 
-  const events = timeline as unknown as VettingEvent[];
+  const events = excludeQuarantined(excludeBookkeeping(timeline)) as unknown as VettingEvent[];
   const projection = projectClaims(events, {
     ...(opts.policy ? { policy: opts.policy } : {}),
     shadow: true,

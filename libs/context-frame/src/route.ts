@@ -15,12 +15,19 @@
 //   0. AUTHOR SUPPRESSION, FIRST AND UNCONDITIONALLY (FR-017). Before any rule
 //      can promote anything. Reuses `isOwnEvent` from `delta.ts` — the same
 //      comparison, exported rather than copied, so an edge agent can never match
-//      its owner's web session.
-//   1. THE CLOSED FOUR-MEMBER INTERRUPT ALLOW-LIST (FR-019). Structural, like
-//      `PRODUCT_FLOOR.maxAgentOnlyClass` (`kinds.ts:130-131`): {@link INTERRUPT_RULES}
-//      is frozen at exactly four members and nothing outside it can produce
-//      `interrupt`. No weight, no config value and no tenant setting promotes a
-//      fifth class.
+//      its owner's web session. ONE exemption, stated below as rung 0a: a
+//      DERIVED vetting event (`context.quarantined`) is evaluated against the
+//      `pulled-item-retracted` rule BEFORE suppression, because the row can
+//      carry the deciding voter as its actor and a retraction is for that
+//      voter's agent as much as for anybody else's (Main-Context Governance
+//      FR-021, research R5, senior review S7).
+//   1. THE CLOSED FIVE-MEMBER INTERRUPT ALLOW-LIST (FR-019 + FR-021). Structural,
+//      like `PRODUCT_FLOOR.maxAgentOnlyClass` (`kinds.ts:130-131`):
+//      {@link INTERRUPT_RULES} is frozen at exactly five members and nothing
+//      outside it can produce `interrupt`. No weight, no config value and no
+//      tenant setting promotes a sixth class. The fifth member is the only one
+//      whose TIER a tenant setting can move — and only between `interrupt` and
+//      `next-turn`, never onto a new trigger.
 //   2. THE BUDGET CLAMP (FR-020). At the ceiling an item DEMOTES to `next-turn`;
 //      it is never dropped — `decideAdmission`'s own invariant 4, *"staged is
 //      never silently lost"*.
@@ -61,6 +68,8 @@ import {
   type ParticipantKind,
 } from '@landfall/edge-consolidation';
 import type { DeliveryTier, DeliveryTrigger, InterruptTrigger, RoutingDecision } from '@landfall/contracts';
+import { resolveRetractionDeliveryMode } from '@landfall/contracts';
+import { VETTING_EVENT_TYPES, voterKey } from '@landfall/vetting';
 import { classifyEvent, isOwnEvent, type ClassifyDeltaOptions } from './delta';
 import { clampToCeiling, type InterruptPolicy } from './interrupt-policy';
 import type { DeltaClass, FrameEvent } from './types';
@@ -151,6 +160,34 @@ export interface RouteParticipant {
    * fresh, on every call, purely from the durable timeline."*
    */
   interruptsSpent: number;
+  /**
+   * Main-Context Governance FR-021: the highest `throughSeq` any of this
+   * human's agent sessions has RECEIVED the main context at — folded by the
+   * caller from durable `governance.pulled` rows, across all their agents,
+   * never from a read log. `undefined` means no session of theirs ever pulled,
+   * and a retraction then has nothing to retract from them.
+   */
+  pulledThroughSeq?: number;
+}
+
+/**
+ * One main-context item as the retraction rule needs it (FR-021,
+ * `data-model.md` §7). Projected by the caller from `projectGovernance`; the
+ * ladder reads durable facts here and never a read history — the warning on
+ * {@link RouteParticipant.heldLineKeys} applies verbatim.
+ */
+export interface MainContextEntry {
+  /** The seq at which the item ENTERED the main context (`EntryTrail.atSeq`).
+   * "Had pulled it" is `enteredAtSeq <= participant.pulledThroughSeq`. */
+  enteredAtSeq: number;
+  /** A proposal's subject line key, when it has one — matched against the
+   * participant's HELD lines for "depends on". */
+  subject?: string;
+  /** Voter keys of everyone whose durable act contributed to the item —
+   * author, corroborators, supporters (`ContextItem.contributorKeys`). */
+  contributors: ReadonlySet<string>;
+  kind: 'finding' | 'proposal';
+  statement: string;
 }
 
 /** Everything about the room the ladder reads. All of it is projected by the
@@ -183,6 +220,14 @@ export interface RoomRoutingContext {
    * budget (`data-model.md` §9).
    */
   budgetUnknown?: boolean;
+  /**
+   * Main-Context Governance FR-021: the room's main-context items keyed by
+   * `anchorSeq` (the seq a `context.quarantined` names in `targetSeq`).
+   * Optional, defaulting to empty, so a caller that has no governance
+   * projection routes exactly as before — the retraction rule simply never
+   * matches.
+   */
+  mainContextEntries?: ReadonlyMap<number, MainContextEntry>;
 }
 
 export interface RouteOptions extends ClassifyDeltaOptions {
@@ -192,8 +237,12 @@ export interface RouteOptions extends ClassifyDeltaOptions {
 }
 
 // ---------------------------------------------------------------------------
-// Rung 1 — the closed four-member interrupt allow-list (FR-019)
+// Rung 1 — the closed five-member interrupt allow-list (FR-019, FR-021)
 // ---------------------------------------------------------------------------
+
+/** The two tiers a rung-1 rule may deliver at. `interrupt` is the default and
+ * goes through the budget clamp; `next-turn` spends nothing. */
+export type RuleTier = 'interrupt' | 'next-turn';
 
 /** One rung-1 rule. `applies` is pure and total. */
 export interface InterruptRule {
@@ -204,9 +253,28 @@ export interface InterruptRule {
    * FR-020 ceiling cannot be tuned at all. Versioned, so a changed rule is a new
    * id rather than a silently different meaning behind an old one. */
   ruleId: string;
-  applies(event: FrameEvent, participant: RouteParticipant, room: RoomRoutingContext): boolean;
+  applies(
+    event: FrameEvent,
+    participant: RouteParticipant,
+    room: RoomRoutingContext,
+    policy: InterruptPolicy,
+  ): boolean;
   /** Why it fired, for the panel's "why did this interrupt me?" affordance. */
-  why(event: FrameEvent): string;
+  why(event: FrameEvent, participant: RouteParticipant, room: RoomRoutingContext): string;
+  /**
+   * At what tier this rule delivers, and why — OPTIONAL, and only the
+   * retraction rule defines it. Absent means `interrupt`, which is what the
+   * other four have always meant. Present, it lets a tenant setting choose
+   * BETWEEN the two loud tiers for one closed-list member; it cannot invent a
+   * trigger, and `interrupt` from here still goes through the budget clamp.
+   * `because` is explanation only, appended to the decision's contributions.
+   */
+  deliverAs?(
+    event: FrameEvent,
+    participant: RouteParticipant,
+    room: RoomRoutingContext,
+    policy: InterruptPolicy,
+  ): { tier: RuleTier; because: string[] };
 }
 
 function payloadString(e: FrameEvent, key: string): string {
@@ -266,14 +334,73 @@ export function isEscalation(before: string | null | undefined, after: string | 
   return b < a;
 }
 
+/** The seq a derived vetting event is ABOUT (`payload.targetSeq`). */
+function targetSeqOf(e: FrameEvent): number | undefined {
+  const raw = (e.payload ?? {})['targetSeq'];
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+}
+
 /**
- * ⚠️ EXACTLY FOUR MEMBERS, FROZEN, AND THE COUNT IS ASSERTED IN THIS LIBRARY'S
- * OWN SPEC. FR-019 reserves immediate interruption for four things, and this is
- * where "reserves" is made structural rather than aspirational — the same job
- * `PRODUCT_FLOOR` does at `libs/vetting/src/kinds.ts:130-131`. Nothing outside
- * this array can return `interrupt` from {@link routeEvent}: the tier is not
- * reachable from {@link CLASS_TO_TIER}, and no weight, threshold or tenant
- * setting exists that could promote a fifth kind of event.
+ * The main-context item a `context.quarantined` retracts FROM THIS PARTICIPANT,
+ * or `undefined` when there is nothing to retract: the event is not a
+ * quarantine, names no main-context item, or the participant's agents never
+ * pulled a main context that contained it (`enteredAtSeq > pulledThroughSeq`).
+ * Durable facts only — the item's entry seq and the pull record — never a
+ * read history.
+ */
+function retractedEntryFor(
+  event: FrameEvent,
+  participant: RouteParticipant,
+  room: RoomRoutingContext,
+): MainContextEntry | undefined {
+  if (event.type !== VETTING_EVENT_TYPES.quarantined) return undefined;
+  const targetSeq = targetSeqOf(event);
+  if (targetSeq === undefined) return undefined;
+  const entry = room.mainContextEntries?.get(targetSeq);
+  if (!entry) return undefined;
+  const pulled = participant.pulledThroughSeq;
+  if (typeof pulled !== 'number' || !Number.isFinite(pulled)) return undefined;
+  return entry.enteredAtSeq <= pulled ? entry : undefined;
+}
+
+/**
+ * The voter keys under which THIS participant's durable acts appear in a
+ * `ContextItem.contributorKeys` list. Computed with `@landfall/vetting`'s own
+ * `voterKey` rather than a local string so the two can never drift: a human
+ * contributes as `human:<id>`, and a supporter recorded from a display actor
+ * with the participant's id and `kind: 'agent'` keys as `agent:<id>`
+ * (`governance.ts`'s `findingItem` builds supporters exactly that way).
+ */
+function participantVoterKeys(participant: RouteParticipant): string[] {
+  return [
+    voterKey({ humanActorId: participant.humanActorId, agentInstanceId: '', kind: 'member' }),
+    voterKey({ humanActorId: participant.humanActorId, agentInstanceId: '', kind: 'agent' }),
+  ];
+}
+
+/** FR-021's "depends on": the participant HOLDS a line whose key is the item's
+ * subject, or contributed to the item (authored / corroborated / supported). */
+function dependencyOn(entry: MainContextEntry, participant: RouteParticipant): string | undefined {
+  if (entry.subject && participant.heldLineKeys.has(entry.subject)) {
+    return `your held line "${entry.subject}" depends on it`;
+  }
+  if (participantVoterKeys(participant).some((k) => entry.contributors.has(k))) {
+    return 'you contributed to it';
+  }
+  return undefined;
+}
+
+/**
+ * ⚠️ EXACTLY FIVE MEMBERS, FROZEN, AND THE COUNT IS ASSERTED IN THIS LIBRARY'S
+ * OWN SPEC. FR-019 reserves immediate interruption for four things and
+ * Main-Context Governance FR-021 adds one, and this is where "reserves" is
+ * made structural rather than aspirational — the same job `PRODUCT_FLOOR` does
+ * at `libs/vetting/src/kinds.ts:130-131`. Nothing outside this array can return
+ * `interrupt` from {@link routeEvent}: the tier is not reachable from
+ * {@link CLASS_TO_TIER}, and no weight, threshold or tenant setting exists that
+ * could promote a sixth kind of event. The one tenant setting that reaches
+ * this list (`InterruptPolicy.retractionMode`) picks the TIER of the fifth
+ * member; it adds nothing.
  */
 export const INTERRUPT_RULES: readonly InterruptRule[] = Object.freeze([
   {
@@ -339,7 +466,61 @@ export const INTERRUPT_RULES: readonly InterruptRule[] = Object.freeze([
       return `severity escalated to ${payloadString(event, 'severity') || 'a higher level'}`;
     },
   },
+  {
+    // Main-Context Governance FR-021 (research R5, `data-model.md` §7): a
+    // main-context item THIS participant's agent had PULLED was voted out. The
+    // agent must be told, and told why — the removal trail rides the delivery.
+    // Whether that is an interruption or a next-turn note is the organization's
+    // `retractionDeliveryMode`, read from the policy in `deliverAs` below.
+    //
+    // ⚠️ EVALUATED BEFORE RUNG-0 AUTHOR SUPPRESSION for a `context.quarantined`
+    // row — see {@link routeEvent}'s rung 0a. The row can carry the deciding
+    // voter as its actor, and suppressing the retraction for that voter's own
+    // agent would leave exactly one agent in the room still relying on the
+    // item: the one whose human just voted it out.
+    trigger: 'pulled-item-retracted' as const,
+    ruleId: 'route.interrupt.pulled-item-retracted.v1',
+    applies(event, participant, room): boolean {
+      return retractedEntryFor(event, participant, room) !== undefined;
+    },
+    why(event, participant, room): string {
+      const entry = retractedEntryFor(event, participant, room);
+      const statement = entry?.statement || payloadString(event, 'statement');
+      const noun = entry?.kind === 'proposal' ? 'proposal' : 'finding';
+      return statement
+        ? `a ${noun} your agent had pulled was retracted: ${statement}`
+        : `a ${noun} your agent had pulled was retracted`;
+    },
+    deliverAs(event, participant, room, policy): { tier: RuleTier; because: string[] } {
+      // Total: a garbage or absent mode resolves to the shipped default, so a
+      // column value that skipped validation still yields a legal tier.
+      const mode = resolveRetractionDeliveryMode(policy?.retractionMode);
+      const entry = retractedEntryFor(event, participant, room);
+      const dependency = entry ? dependencyOn(entry, participant) : undefined;
+      switch (mode) {
+        case 'always-interrupt':
+          return { tier: 'interrupt', because: [`retraction delivery mode: ${mode}`] };
+        case 'next-interaction':
+          return { tier: 'next-turn', because: [`retraction delivery mode: ${mode}`] };
+        default:
+          // `urgency-routing`: interrupt only the investigator whose line or own
+          // contribution depends on it; everybody else who pulled it learns on
+          // their next turn. Never from read history — FR-019's own warning.
+          return dependency
+            ? { tier: 'interrupt', because: [`retraction delivery mode: ${mode}`, dependency] }
+            : {
+                tier: 'next-turn',
+                because: [`retraction delivery mode: ${mode}`, 'nothing you hold or contributed depends on it'],
+              };
+      }
+    },
+  },
 ]);
+
+/** The fifth member, named so rung 0a can evaluate it ahead of author
+ * suppression. Looked up from the frozen list rather than declared beside it,
+ * so there is exactly one declaration of the rule. */
+const RETRACTION_RULE: InterruptRule = INTERRUPT_RULES.find((r) => r.trigger === 'pulled-item-retracted')!;
 
 // ---------------------------------------------------------------------------
 // Rung 3 — FR-023's exclusionary-vs-speculative axis
@@ -455,7 +636,22 @@ export function routeEvent(
   // PUSH, where an update is placed in front of somebody who did not ask. This
   // function is the push path, and on it an own-authored event is `suppressed`:
   // not delivered, not counted, not queued for a later turn.
-  if (authoredByParticipant(event, participant, viewer)) {
+  //
+  // ── RUNG 0a — the derived-vetting exemption (FR-021, senior review S7) ────
+  //
+  // A `context.quarantined` row is DERIVED: the service appends it when the
+  // tally crosses, and it can carry the deciding voter as its actor. Rung 0
+  // would then suppress the retraction for that voter's own agents — the one
+  // set of agents most likely to still be relying on the item. So for that ONE
+  // event type the retraction rule is evaluated first, and only if it does not
+  // fire does author suppression get its unconditional say. Nothing else is
+  // exempt: the check is on the rule having FIRED, not on the event type, so a
+  // quarantine of an item this participant never pulled is still suppressed
+  // for its author exactly as before.
+  const retraction = event.type === VETTING_EVENT_TYPES.quarantined ? RETRACTION_RULE : undefined;
+  const firedEarly = retraction?.applies(event, participant, room, policy) ? retraction : undefined;
+
+  if (!firedEarly && authoredByParticipant(event, participant, viewer)) {
     return decision(
       'suppressed',
       'own-event',
@@ -471,11 +667,21 @@ export function routeEvent(
   const age = ageNote(event, opts.now);
   if (age) contributions.push(age);
 
-  // ── RUNG 1 — the closed four-member allow-list (FR-019) ───────────────────
-  const fired = INTERRUPT_RULES.find((rule) => rule.applies(event, participant, room));
+  // ── RUNG 1 — the closed five-member allow-list (FR-019, FR-021) ───────────
+  const fired = firedEarly ?? INTERRUPT_RULES.find((rule) => rule.applies(event, participant, room, policy));
 
   if (fired) {
-    contributions.unshift(fired.why(event));
+    contributions.unshift(fired.why(event, participant, room));
+
+    // ── RUNG 1b — the rule's own tier (FR-021). Only the retraction rule has
+    // one; for the other four this is `interrupt`, unchanged. A `next-turn`
+    // from here is delivered at that tier and spends NOTHING — the budget is
+    // for interruptions, and this is not one.
+    const delivered = fired.deliverAs?.(event, participant, room, policy);
+    if (delivered) contributions.push(...delivered.because);
+    if (delivered?.tier === 'next-turn') {
+      return decision('next-turn', fired.trigger, fired.ruleId, contributions, rank);
+    }
 
     // ── RUNG 2 — the budget clamp (FR-020). DEMOTES, never drops ────────────
     const ceiling = clampToCeiling(policy?.maxInterruptsPerParticipant);

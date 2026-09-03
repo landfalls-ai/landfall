@@ -45,14 +45,38 @@ import { ParticipantActorService } from './participant-actor.service';
  * so a wrong root-cause hypothesis had no way to ever BE quarantined, and any
  * widget echoing it (w-status, w-remediation) kept rendering it as current
  * indefinitely. Bucketed as the existing 'finding' ContextItemKind below,
- * same as every other agent-produced claim — this does not need a new kind. */
+ * same as every other agent-produced claim — this does not need a new kind.
+ *
+ * Main-Context Governance (research R2): `claim.staged` and `proposal.decided`
+ * are the anchors of the two item kinds that can actually be IN the main
+ * context — an admitted claim and an accepted verdict — and neither could be
+ * flagged before, so "voted out after entering" was unreachable for exactly the
+ * items it was specified for. Both now ride 029's unchanged path
+ * (`context.flagged → voted → quarantined → restored`); quarantine is applied
+ * before admission at the chokepoint, so a quarantined anchor leaves agent
+ * context immediately, and `projectClaims` stays sticky and untouched. */
 const FLAGGABLE_TYPES: ReadonlySet<string> = new Set([
   'chat.message',
   'agent.message',
   'agent.finding',
   'edge.finding',
   'agent.hypothesis.raised',
+  'claim.staged',
+  'proposal.decided',
 ]);
+
+/** The anchors of items that live in the MAIN context. A `concur` vote on one
+ * of these is a vote to remove it from what every agent reads, and the spec
+ * (FR-006, research R3) requires that removal to carry a reason. Votes on chat
+ * messages, findings and hypotheses keep 029's optional-reason behavior. */
+const MAIN_CONTEXT_TYPES: ReadonlySet<string> = new Set(['claim.staged', 'proposal.decided']);
+
+/** Bucket a flaggable event type into the vetting projection's item kind. */
+function kindFor(type: string): ContextItemKind {
+  if (type === 'chat.message' || type === 'agent.message') return 'chat.message';
+  if (type === 'proposal.decided') return 'verdict';
+  return 'finding';
+}
 
 const VETTING_ACTOR = 'vetting-service';
 
@@ -113,9 +137,9 @@ export class VettingService {
     const target = tl.find((e) => e.seq === targetSeq);
     if (!target) throw new BadRequestException('unknown targetSeq');
     if (!FLAGGABLE_TYPES.has(target.type)) {
-      throw new BadRequestException(`only chat messages and findings can be flagged (not "${target.type}")`);
+      throw new BadRequestException(`only chat messages, findings, staged claims and verdicts can be flagged (not "${target.type}")`);
     }
-    const targetKind: ContextItemKind = target.type === 'chat.message' || target.type === 'agent.message' ? 'chat.message' : 'finding';
+    const targetKind: ContextItemKind = kindFor(target.type);
     const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
     // self-retraction (FR-014): the flagger IS the original poster of the target.
     const posterId = String((target.payload['humanActorId'] as string) ?? (target.actorType === 'human' ? target.actorId ?? '' : '') ?? '');
@@ -127,19 +151,33 @@ export class VettingService {
     return { ok: true, state: state.get(targetSeq) ?? 'flagged' };
   }
 
-  /** VOTE concur/dissent on a flagged item (FR-002). One active vote per voter. */
+  /** VOTE concur/dissent on a flagged item (FR-002). One active vote per voter.
+   *
+   * Main-Context Governance: a `concur` on a main-context anchor (`claim.staged`,
+   * `proposal.decided`) is a vote to REMOVE the item from every agent's
+   * context, and it must say why — the reason is what the retraction delivery
+   * and the post-incident record show a reader asking "why did this leave?".
+   * The target is loaded the way `flag()` loads it, so an unknown seq is a 400
+   * here too rather than a vote that dangles on nothing. */
   async vote(
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { targetSeq: number; stance?: string; agentInstanceId?: string },
+    body: { targetSeq: number; stance?: string; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     this.assertOpen(await this.timeline(slug, incidentId));
     const targetSeq = Number(body.targetSeq);
     if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
+    const tl = await this.timeline(slug, incidentId);
+    const target = tl.find((e) => e.seq === targetSeq);
+    if (!target) throw new BadRequestException('unknown targetSeq');
     const stance: VoteStance = body.stance === 'dissent' ? 'dissent' : 'concur';
+    const reason = sanitizeReason(body.reason);
+    if (stance === 'concur' && MAIN_CONTEXT_TYPES.has(target.type) && !reason) {
+      throw new BadRequestException('a reason is required to remove an item from the main context');
+    }
     const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
-    const ev = votedEvent({ targetSeq, stance, actor }, new Date().toISOString());
+    const ev = votedEvent({ targetSeq, stance, reason, actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     const state = await this.reconcileQuarantine(slug, incidentId);
     return { ok: true, state: state.get(targetSeq) ?? 'flagged' };

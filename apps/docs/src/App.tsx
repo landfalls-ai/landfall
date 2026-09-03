@@ -29,6 +29,7 @@ import { LokiTriggeringDoc } from './pages/triggering/Loki';
 import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
+import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
 import { EdgeManagedDeploymentDoc } from './pages/deploy/EdgeManagedDeployment';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
@@ -70,6 +71,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/loki': () => <LokiTriggeringDoc />,
   '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
+  '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,
 };

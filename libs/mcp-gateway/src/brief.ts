@@ -28,6 +28,8 @@ import type {
   AttentionLike,
   AwaitedCorroborationView,
   AwaitingCorroborationView,
+  GovernanceItemLike,
+  GovernanceLike,
   BriefCoverage,
   BriefOnCallSchedule,
   ClaimLike,
@@ -74,6 +76,14 @@ export interface BriefInput {
    * brief that reports one fewer thing.
    */
   attention?: AttentionLike | null;
+  /**
+   * Main-Context Governance (T029): the governance projection the war-room
+   * widget renders. When present, `awaitingYourCorroboration.claims` is built
+   * from ITS waiting items and carries its tally verbatim, so the hosted
+   * connector and the widget show one number. `attention` still contributes
+   * what only it knows (deadline, staleness, shortfall text), keyed by seq.
+   */
+  governance?: GovernanceLike | null;
   coverage: BriefCoverage;
   /** Feature 054 (Story 4): relevant org memory, already scoped to `active`
    * entries by the reader. Absent/empty renders a brief byte-identical to
@@ -242,6 +252,7 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
     awaitingYourCorroboration: buildAwaitingCorroboration(
       input.attention,
       input.confidence.gateEnabled,
+      input.governance,
     ),
     stakeholderUpdate: buildStakeholderUpdate({
       impact,
@@ -309,9 +320,16 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
 export function buildAwaitingCorroboration(
   attention: AttentionLike | null | undefined,
   gateEnabled: boolean,
+  governance?: GovernanceLike | null,
 ): AwaitingCorroborationView {
   type FlaggedItem = AttentionLike['flaggedOwnContext'][number];
-  const votes = attention?.votesAwaited ?? [];
+  // Main-Context Governance (T029): when the governance projection is in hand,
+  // the waiting list — and every tally on it — comes from THAT fold, the same
+  // one the war-room widget renders, so the two can never disagree. The
+  // attention projection still supplies what only it knows (deadline,
+  // staleness, 034's shortfall sentence), joined by claim seq. Without it, the
+  // pre-existing attention-only path is byte-identical to before.
+  const votes: readonly AwaitedVote[] = governance ? awaitedFromGovernance(governance, attention) : (attention?.votesAwaited ?? []);
   // A `restored` item is a settled outcome and awaits nothing — the projection
   // already excludes it; narrowing here is what makes that a type guarantee.
   const flagged = (attention?.flaggedOwnContext ?? []).filter(
@@ -332,6 +350,8 @@ export function buildAwaitingCorroboration(
     basis: 'staged-claim',
     ...(v.shortfall?.text ? { shortfall: oneLine(v.shortfall.text, 160) } : {}),
     positionsSoFar: v.positionsSoFar,
+    ...(v.tally ? { tally: v.tally } : {}),
+    ...(v.bar ? { bar: v.bar } : {}),
     ...(typeof v.expiresInMs === 'number' ? { expiresIn: formatDurationMs(v.expiresInMs) } : {}),
     stale: v.stale === true,
   }));
@@ -360,6 +380,61 @@ export function buildAwaitingCorroboration(
         : GATE_DISABLED_AWAITS;
 
   return { claims, flaggedYourContext, omitted, note, actionableIn: 'war-room' };
+}
+
+type AwaitedVote = AttentionLike['votesAwaited'][number] & {
+  tally?: { for: number; against: number; required: number };
+  bar?: string;
+};
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** The widget's own words for the bar (mirrors `@landfall/context-frame`'s
+ * `barText`, kept in step by being simple enough to eyeball). */
+function governanceBarText(item: GovernanceItemLike): string {
+  if (item.bar.kind === 'corroboration') {
+    const parts = [`needs ${plural(item.bar.corroborators, 'corroboration')}`];
+    if (item.bar.requireMember) parts.push('incl. a member');
+    if (item.bar.contradictions > 0) parts.push(`${plural(item.bar.contradictions, 'contradiction')} recorded`);
+    return parts.join(', ');
+  }
+  return `needs a majority of ${plural(item.bar.joinedHumans, 'joined human')} (${item.bar.required} needed)`;
+}
+
+/**
+ * The reader's queue, from the governance projection: every WAITING finding
+ * this reader did not author and has not yet taken a position on — the same
+ * membership rule `projectAttention`'s `votesAwaited` applies — carrying the
+ * widget's tally verbatim. Order is the projection's own (closest to a
+ * decision first, then oldest, FR-009), so the head of the list is what a
+ * single vote would settle.
+ */
+function awaitedFromGovernance(governance: GovernanceLike, attention: AttentionLike | null | undefined): AwaitedVote[] {
+  const byClaimSeq = new Map((attention?.votesAwaited ?? []).map((v) => [v.claimSeq, v] as const));
+  const reader = governance.readerHumanActorId;
+  const out: AwaitedVote[] = [];
+  for (const item of governance.items) {
+    if (item.kind !== 'finding' || item.ref.kind !== 'finding' || item.state !== 'waiting') continue;
+    if (item.proposer.humanActorId === reader) continue;
+    if (item.positions.some((p) => p.by.humanActorId === reader)) continue;
+    const known = byClaimSeq.get(item.ref.seq);
+    out.push({
+      claimSeq: item.ref.seq,
+      class: item.claimClass ?? known?.class ?? 'causal',
+      statement: item.statement,
+      authoredBy: item.proposer.displayName || known?.authoredBy || 'Participant',
+      authorIsAgent: item.proposer.kind === 'agent',
+      positionsSoFar: item.tally.for + item.tally.against,
+      tally: { for: item.tally.for, against: item.tally.against, required: item.tally.required },
+      bar: governanceBarText(item),
+      stale: known?.stale === true,
+      ...(typeof known?.expiresInMs === 'number' ? { expiresInMs: known.expiresInMs } : {}),
+      ...(known?.shortfall ? { shortfall: known.shortfall } : {}),
+    });
+  }
+  return out;
 }
 
 /**
