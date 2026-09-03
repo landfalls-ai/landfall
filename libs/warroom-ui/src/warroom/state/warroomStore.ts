@@ -6,6 +6,7 @@
 // menu to collapse. The chat panel's own collapse/resize state below is
 // untouched.
 import { create } from 'zustand';
+import type { ContextItemRef } from '../../api/governance';
 import { loadChatLayout, saveChatLayout } from './chatLayout';
 
 const initialLayout = loadChatLayout();
@@ -39,6 +40,13 @@ interface WarroomUiState {
    * that responds only to its first click is the bug this avoids.
    */
   attentionFocus: { target: 'staging' | 'vetting'; nonce: number } | null;
+  /**
+   * Main-Context Governance (feature 20260903-101046, T055): the item the
+   * viewer selected on the investigation timeline strip. The governance
+   * widget opens that item's history and the strip marks the point pressed.
+   * Per-viewer UI state, never server state — selecting is not a vote.
+   */
+  selectedGovernanceRef: ContextItemRef | null;
   toggleRoom: () => void;
   setChatWidth: (width: number | null) => void;
   toggleVideo: () => void;
@@ -49,6 +57,7 @@ interface WarroomUiState {
   setRealtimeConnected: (connected: boolean) => void;
   focusAttention: (target: 'staging' | 'vetting') => void;
   clearAttentionFocus: () => void;
+  setSelectedGovernanceRef: (ref: ContextItemRef | null) => void;
 }
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
@@ -60,6 +69,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   flashWidgetId: null,
   realtimeConnected: false,
   attentionFocus: null,
+  selectedGovernanceRef: null,
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
@@ -80,4 +90,5 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   focusAttention: (target) =>
     set((s) => ({ attentionFocus: { target, nonce: (s.attentionFocus?.nonce ?? 0) + 1 } })),
   clearAttentionFocus: () => set({ attentionFocus: null }),
+  setSelectedGovernanceRef: (selectedGovernanceRef) => set({ selectedGovernanceRef }),
 }));

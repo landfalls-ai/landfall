@@ -45,11 +45,6 @@ export function PostmortemPage({
   // carries no properties — see the canon for why.
   usePostmortemViewed(incident, Boolean(post));
 
-  // Feature 102 (FR-011). The other browser-owned war-room fact: reading a
-  // postmortem leaves no timeline event, so the server cannot see it. It
-  // carries no properties — see the canon for why.
-  usePostmortemViewed(incident, Boolean(post));
-
   // Feature 031: human-readable id, never the raw uuid. Feature 048: fall back
   // through the REAL org name — this passed `null` unconditionally, so a failed
   // or slow meta fetch rendered the literal placeholder "Incident" as if it
@@ -556,6 +551,127 @@ export function PostmortemPage({
               {post.consideredNotAdmitted.withdrawnCount} further claim
               {post.consideredNotAdmitted.withdrawnCount === 1 ? ' was' : 's were'} withdrawn by their author; the
               content is not reproduced here.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/*
+        Shared-context governance T071 (FR-026): the Main Context — every item
+        that was ever proposed for it, with its entry trail (who voted it in and
+        why, what verified it), its pull list (whose agent read it, through which
+        channel) and its removal trail (who flagged it, who voted it out and why,
+        whether it was restored). Same fold as the live governance widget, so the
+        record and the room never disagree. Names only, never a raw id.
+      */}
+      {post?.mainContext && (
+        <div>
+          <div className="doc-section-title">
+            Main context{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · every item proposed for the shared context: how it entered, who pulled it, how it left
+            </span>
+          </div>
+          {post.mainContext.entries.length === 0 ? (
+            <p className="doc-prose">{post.mainContext.note ?? 'No item entered the main context.'}</p>
+          ) : (
+            post.mainContext.entries.map((e, i) => (
+              <Card key={`mc-${i}`} style={{ marginTop: 8 }}>
+                <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <b style={{ flex: 1, minWidth: 200 }}>{e.statement}</b>
+                  <Badge small tone="neutral">
+                    {e.kind}
+                  </Badge>
+                  <Badge
+                    small
+                    tone={e.finalState === 'in-context' ? 'success' : e.finalState === 'removed' || e.finalState === 'rejected' ? 'danger' : 'neutral'}
+                  >
+                    {e.finalState}
+                  </Badge>
+                </div>
+                <div className="ds-muted" style={{ fontSize: 12 }}>
+                  proposed by {e.proposedBy} ({e.proposedByKind}) at {e.proposedAt}
+                </div>
+
+                <SectionLabel>Entry</SectionLabel>
+                {e.entry ? (
+                  <div className="doc-rows">
+                    <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <span>entered at {e.entry.at}</span>
+                      <span className="ds-mono ds-muted">{e.entry.reason}</span>
+                      {e.entry.overriddenBy && <span className="ds-muted">overridden by {e.entry.overriddenBy}</span>}
+                    </div>
+                    {e.entry.votedBy.length === 0 ? (
+                      <div className="doc-row ds-muted">No votes were recorded.</div>
+                    ) : (
+                      e.entry.votedBy.map((v, j) => (
+                        <div key={`mc-${i}-v-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                          <b>{v.by}</b>
+                          <span className="ds-muted">{v.kind}</span>
+                          <Badge small tone={v.position === 'support' ? 'success' : 'danger'}>
+                            {v.position}
+                          </Badge>
+                          {v.reason && <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{v.reason}</span>}
+                        </div>
+                      ))
+                    )}
+                    {e.entry.verifiedBy.length > 0 && (
+                      <div className="doc-row ds-muted" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        verified: {e.entry.verifiedBy.map((v) => `${v.outcome} at ${v.at}`).join('; ')}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="doc-prose">Never entered the main context.</p>
+                )}
+
+                <SectionLabel>Pulled by</SectionLabel>
+                {e.pulledBy.length === 0 ? (
+                  <p className="doc-prose">No member's agent pulled this item.</p>
+                ) : (
+                  <div className="doc-rows">
+                    {e.pulledBy.map((p, j) => (
+                      <div key={`mc-${i}-p-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        <b>{p.by}</b>
+                        <span className="ds-mono ds-muted">via {p.channel}</span>
+                        <span className="ds-muted">{p.at}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {e.removals.length > 0 && (
+                  <>
+                    <SectionLabel>Removals</SectionLabel>
+                    <div className="doc-rows">
+                      {e.removals.map((r, j) => (
+                        <div key={`mc-${i}-r-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                          <span>
+                            removed at {r.at} — flagged by <b>{r.flaggedBy}</b>: {r.reason}
+                          </span>
+                          <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                            voted out by{' '}
+                            {r.votedOutBy.length === 0
+                              ? 'no one'
+                              : r.votedOutBy.map((v) => `${v.by} (${v.kind})${v.reason ? ` — ${v.reason}` : ''}`).join('; ')}
+                          </span>
+                          {r.restored && (
+                            <span className="ds-muted" style={{ flexBasis: '100%' }}>
+                              restored by {r.restored.by} at {r.restored.at}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </Card>
+            ))
+          )}
+          {post.mainContext.withdrawnCount > 0 && (
+            <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
+              {post.mainContext.withdrawnCount} item{post.mainContext.withdrawnCount === 1 ? ' was' : 's were'} withdrawn
+              by their author; the content is not reproduced here.
             </p>
           )}
         </div>

@@ -1,0 +1,360 @@
+// ItemList — one row per main-context item, for every section of the
+// governance widget (Main-Context Governance, feature 20260903-101046;
+// tasks T024 / T033 / T043; FR-004–FR-009, FR-019).
+//
+// WHY ONE LIST COMPONENT. Findings and proposals interleave in ONE list with a
+// kind badge (spec clarification, session 2026-09-03); the waiting, in-context,
+// removed and not-admitted sections differ only in which controls a row
+// carries. So there is one row, and `section` chooses its controls.
+//
+// WHAT A ROW SHOWS (FR-004/005/006): kind, statement, proposer (with the agent
+// mark and "via <human>" when an agent proposed it), the STATED confidence and
+// the DERIVED level as two separately labeled values (research R12: never one
+// score), the bar in words, the tally, every human position, and every agent
+// signal in a visually distinct "evidence" row that says "not counted".
+//
+// CONTROLS FOLLOW THE SERVER'S RULES, NOT INVENT THEM. "Vote out" stays
+// disabled until a reason is typed because the server answers 400 to a
+// reasonless concur (data-model §4, FR-019). "Restore" is human-only and needs
+// a reason for the same reason. Waiting-item votes keep the reason optional
+// (FR-007). `canVote === false` disables every control with a tooltip that
+// says why (edge case: a participant with no permission to vote).
+//
+// FIFTY ROWS (FR-009): the row is `React.memo`, holds its own draft text, and
+// does no work beyond formatting what the projection already computed.
+import React from 'react';
+
+import { AgentMark, Badge, Button } from '../ds';
+import type { EvidenceLevel } from '../api/admission';
+import type { ContextItem, ContextItemKind, GovernancePosition, GovernanceSignal, ProposalVotePosition, RemovalTrail } from '../api/governance';
+import { ItemHistory, barText } from './ItemHistory';
+import { actorName, clockTime, confidenceText, refKey, relativeTime } from './format';
+
+export type ItemSection = 'waiting' | 'in-context' | 'removed' | 'not-admitted';
+
+/** The actions a row can fire. Mirrors `UseGovernance`'s action half plus the
+ * author-only withdraw, which the hook does not carry (the widget wires it). */
+export interface ItemActions {
+  supportFinding: (seq: number, reason?: string) => void;
+  contestFinding: (seq: number, reason?: string) => void;
+  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => void;
+  flagItem: (anchorSeq: number, kind: ContextItemKind, reason?: string) => void;
+  voteOut: (anchorSeq: number, reason: string) => void;
+  keepItem: (anchorSeq: number) => void;
+  restoreItem: (anchorSeq: number, reason: string) => void;
+  withdrawFinding?: (seq: number) => void;
+}
+
+export interface ItemListProps {
+  items: ContextItem[];
+  section: ItemSection;
+  actions: ItemActions;
+  /** Whether the viewer may vote at all. Controls render disabled, with the
+   * reason in their tooltip, when `false` (FR-007 edge case). Default `true`. */
+  canVote?: boolean;
+  /** The viewer's own human actor id, when the host knows it; unlocks
+   * "Withdraw" on the viewer's own waiting findings. */
+  viewerHumanActorId?: string;
+  /** Item keys (`refKey`) whose history is open. */
+  openHistory: ReadonlySet<string>;
+  onToggleHistory: (key: string) => void;
+  /** ISO "now", injected for reproducible renders. */
+  now?: string;
+}
+
+export const LEVEL_TONE: Record<EvidenceLevel, 'danger' | 'neutral' | 'accent' | 'success'> = {
+  unsupported: 'danger',
+  asserted: 'neutral',
+  corroborated: 'accent',
+  reproduced: 'success',
+};
+
+const NO_VOTE_TITLE = 'You are not permitted to vote in this room';
+
+function tallyText(item: ContextItem): string {
+  return `${item.tally.for} for · ${item.tally.against} against`;
+}
+
+function Positions({ positions }: { positions: GovernancePosition[] }): React.ReactElement | null {
+  if (positions.length === 0) return null;
+  return (
+    <ul className="gov-positions" style={{ flexBasis: '100%', margin: 0, paddingLeft: 16, fontSize: 12, color: 'var(--t2)' }}>
+      {positions.map((p, i) => (
+        <li key={i}>
+          <span className="ds-mono">{p.position === 'support' ? '+' : '−'}</span> {actorName(p.by)} <Badge small tone="neutral">{p.by.kind}</Badge>{' '}
+          {p.position === 'support' ? 'supports' : 'opposes'}
+          {p.reason ? ` — “${p.reason}”` : ''}
+          {p.castVia ? ` · via ${p.castVia}` : ''}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Agent evidence, visually distinct from human positions and never counted (FR-006). */
+function Signals({ signals }: { signals: GovernanceSignal[] }): React.ReactElement | null {
+  if (signals.length === 0) return null;
+  return (
+    <div
+      className="gov-evidence"
+      data-testid="agent-evidence"
+      style={{ flexBasis: '100%', fontSize: 12, padding: '4px 8px', borderLeft: '2px dashed var(--ac, #0b6bcb)', background: 'var(--well, rgba(11,107,203,0.06))' }}
+    >
+      <span className="ds-muted">
+        <AgentMark /> evidence · not counted toward the bar
+      </span>
+      <ul style={{ margin: '2px 0 0', paddingLeft: 16, color: 'var(--t2)' }}>
+        {signals.map((s, i) => (
+          <li key={i}>
+            {actorName(s.by)} {s.position === 'support' ? 'supports' : 'opposes'} · confidence {confidenceText(s.confidence)} ·{' '}
+            {s.examinedArtifacts.length} artifact{s.examinedArtifacts.length === 1 ? '' : 's'}
+            {s.reason ? ` — “${s.reason}”` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The removal trail summary shown on a removed row (FR-019): flagger, each voter
+ * with stance/reason/time, the removal time, and any restoration. */
+function RemovalSummary({ removal }: { removal: RemovalTrail }): React.ReactElement {
+  return (
+    <div className="gov-removal" data-testid="removal-summary" style={{ flexBasis: '100%', fontSize: 12, color: 'var(--t2)' }}>
+      <div>
+        flagged by <b>{actorName(removal.flaggedBy)}</b> at {clockTime(removal.flaggedAt)}
+        {removal.flagReason ? ` — “${removal.flagReason}”` : ''}
+      </div>
+      <ul style={{ margin: 0, paddingLeft: 16 }}>
+        {removal.votes.map((v, i) => (
+          <li key={i}>
+            {actorName(v.by)} voted {v.stance === 'concur' ? 'out' : 'keep'} at {clockTime(v.at)}
+            {v.reason ? ` — “${v.reason}”` : ''}
+          </li>
+        ))}
+      </ul>
+      <div>
+        removed at <b>{clockTime(removal.quarantinedAt)}</b>
+        {removal.rejectionReason ? ` — “${removal.rejectionReason}”` : ''}
+      </div>
+      {removal.restored && (
+        <div style={{ color: 'var(--ok, #1a7f37)' }}>
+          restored by {actorName(removal.restored.by)} at {clockTime(removal.restored.at)} — “{removal.restored.reason}”
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReasonInput({ value, onChange, placeholder, required }: { value: string; onChange: (v: string) => void; placeholder: string; required?: boolean }): React.ReactElement {
+  return (
+    <input
+      className="ds-input"
+      style={{ flex: 1, minWidth: 160 }}
+      placeholder={placeholder}
+      value={value}
+      aria-label={placeholder}
+      aria-required={required}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+interface RowProps {
+  item: ContextItem;
+  section: ItemSection;
+  actions: ItemActions;
+  canVote: boolean;
+  viewerHumanActorId?: string;
+  historyOpen: boolean;
+  /** Stable across renders (the list passes its own prop through); the row
+   * supplies its key, so `React.memo` is not defeated by a fresh closure. */
+  onToggleHistory: (key: string) => void;
+  nowIso: string;
+}
+
+function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, historyOpen, onToggleHistory, nowIso }: RowProps): React.ReactElement {
+  const [reason, setReason] = React.useState('');
+  const trimmed = reason.trim();
+  const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
+  const key = refKey(item.ref);
+  const isFinding = item.ref.kind === 'finding';
+  const findingSeq = item.ref.kind === 'finding' ? item.ref.seq : undefined;
+  const proposalId = item.ref.kind === 'proposal' ? item.ref.proposalId : undefined;
+
+  // A withdrawn item: one line, no content (FR-012).
+  if (item.state === 'withdrawn') {
+    return (
+      <div className="doc-row gov-row" data-item={key} data-state="withdrawn" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <Badge small tone="neutral">{item.kind}</Badge>
+        <span className="ds-muted" style={{ flex: 1, fontSize: 12 }}>
+          withdrawn by {actorName(item.proposer)} at {clockTime(item.proposedAt)}
+        </span>
+      </div>
+    );
+  }
+
+  const optionalReason = trimmed ? trimmed : undefined;
+
+  return (
+    <div className="doc-row gov-row" data-item={key} data-state={item.state} style={{ flexWrap: 'wrap', gap: 6 }}>
+      <Badge small tone={item.kind === 'proposal' ? 'accent' : 'neutral'}>{item.kind}</Badge>
+      <span style={{ flex: 1, minWidth: 220 }}>
+        <span style={{ display: 'block', color: 'var(--t1)' }}>{item.statement}</span>
+        <span className="ds-muted" style={{ fontSize: 12 }}>
+          {item.proposer.kind === 'agent' && <AgentMark />} {actorName(item.proposer)}
+          {item.proposer.kind === 'agent' && (item.proposer.viaAgent || item.proposer.agentLabel)
+            ? ` via ${item.proposer.agentLabel ?? item.proposer.viaAgent}`
+            : ''}{' '}
+          · {relativeTime(item.proposedAt, nowIso) || clockTime(item.proposedAt)}
+          {item.subject ? ` · ${item.subject}` : ''}
+          {item.claimClass ? ` · ${item.claimClass}` : ''}
+        </span>
+      </span>
+
+      {item.statedConfidence !== undefined && (
+        <Badge small tone="neutral" title="Confidence the proposer stated; not a vote, not a level">
+          stated {confidenceText(item.statedConfidence)}
+        </Badge>
+      )}
+      {item.derivedLevel && (
+        <Badge small tone={LEVEL_TONE[item.derivedLevel]} title="Level the admission engine derived from the evidence">
+          level {item.derivedLevel}
+        </Badge>
+      )}
+
+      <span className="ds-muted" style={{ fontSize: 12 }}>
+        {barText(item.bar)}
+      </span>
+      <span className="ds-mono ds-muted" data-testid="tally">
+        {tallyText(item)}
+      </span>
+
+      {section === 'waiting' && (
+        <>
+          <ReasonInput value={reason} onChange={setReason} placeholder="reason (optional)" />
+          {isFinding ? (
+            <>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Relevant: this belongs in the main context'} onClick={() => actions.supportFinding(findingSeq!, optionalReason)}>
+                ✓ Relevant
+              </Button>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Not relevant: this should not enter'} onClick={() => actions.contestFinding(findingSeq!, optionalReason)}>
+                ✕ Not relevant
+              </Button>
+              {item.verifications.length === 0 && (
+                <Button variant="ghost" small disabled title="needs a data descriptor">
+                  ⟳ Request verification
+                </Button>
+              )}
+              {viewerHumanActorId !== undefined && viewerHumanActorId === item.proposer.humanActorId && actions.withdrawFinding && (
+                <Button variant="ghost" small title="Withdraw this finding (author only)" onClick={() => actions.withdrawFinding?.(findingSeq!)}>
+                  ⌫ Withdraw
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Support this proposal'} onClick={() => actions.voteProposal(proposalId!, 'support', optionalReason)}>
+                ✓ Support
+              </Button>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Oppose this proposal'} onClick={() => actions.voteProposal(proposalId!, 'oppose', optionalReason)}>
+                ✕ Oppose
+              </Button>
+            </>
+          )}
+        </>
+      )}
+
+      {section === 'in-context' && (
+        <>
+          <ReasonInput value={reason} onChange={setReason} placeholder="reason (required to vote out)" />
+          <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Flag this item as wrong context'} onClick={() => actions.flagItem(item.anchorSeq, item.kind, optionalReason)}>
+            ⚑ Flag
+          </Button>
+          <Button
+            variant="ghost"
+            small
+            disabled={!canVote || !trimmed}
+            title={voteTitle ?? (trimmed ? 'Vote to remove this item from the main context' : 'A reason is required to vote an item out')}
+            onClick={() => actions.voteOut(item.anchorSeq, trimmed)}
+          >
+            ✕ Vote out
+          </Button>
+          <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Keep: this item is valid context'} onClick={() => actions.keepItem(item.anchorSeq)}>
+            ✓ Keep
+          </Button>
+          {item.pulls.length > 0 && (
+            <span className="ds-muted gov-pulled-by" data-testid="pulled-by" style={{ flexBasis: '100%', fontSize: 12 }}>
+              pulled by {item.pulls.map((p) => actorName(p.member)).join(', ')}
+            </span>
+          )}
+        </>
+      )}
+
+      {section === 'removed' && (
+        <>
+          {item.removals.length > 0 && <RemovalSummary removal={item.removals[item.removals.length - 1]} />}
+          <ReasonInput value={reason} onChange={setReason} placeholder="reason (required to restore)" required />
+          <Button
+            variant="ghost"
+            small
+            disabled={!canVote || !trimmed}
+            title={voteTitle ?? (trimmed ? 'Restore this item to the main context (human only)' : 'A reason is required to restore')}
+            onClick={() => actions.restoreItem(item.anchorSeq, trimmed)}
+          >
+            ↺ Restore
+          </Button>
+        </>
+      )}
+
+      {section === 'not-admitted' && (
+        <Badge small tone="neutral">{item.state}</Badge>
+      )}
+
+      <Positions positions={item.positions} />
+      <Signals signals={item.signals} />
+
+      <Button variant="ghost" small onClick={() => onToggleHistory(key)} title="The full trail behind this item" aria-expanded={historyOpen}>
+        {historyOpen ? '▾ History' : '▸ History'}
+      </Button>
+      {historyOpen && (
+        <div style={{ flexBasis: '100%', marginTop: 4, paddingLeft: 10, borderLeft: '2px solid var(--bd)' }}>
+          <ItemHistory item={item} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const ItemRow = React.memo(ItemRowImpl);
+
+export function ItemList({ items, section, actions, canVote = true, viewerHumanActorId, openHistory, onToggleHistory, now }: ItemListProps): React.ReactElement {
+  const nowIso = now ?? new Date().toISOString();
+  if (items.length === 0) {
+    return (
+      <span className="ds-muted" style={{ fontSize: 12 }}>
+        {section === 'waiting' ? 'Nothing is waiting to join.' : 'Nothing here.'}
+      </span>
+    );
+  }
+  return (
+    <div className="doc-rows gov-list" data-section={section}>
+      {items.map((item) => {
+        const key = refKey(item.ref);
+        return (
+          <ItemRow
+            key={key}
+            item={item}
+            section={section}
+            actions={actions}
+            canVote={canVote}
+            viewerHumanActorId={viewerHumanActorId}
+            historyOpen={openHistory.has(key)}
+            onToggleHistory={onToggleHistory}
+            nowIso={nowIso}
+          />
+        );
+      })}
+    </div>
+  );
+}

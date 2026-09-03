@@ -1,0 +1,44 @@
+import { actorName, clockTime, confidenceText, proposerLabel, refKey, relativeTime } from './format';
+
+const NOW = '2026-09-03T12:00:00.000Z';
+
+describe('relativeTime', () => {
+  it('rounds down to the coarsest unit that is at least one', () => {
+    expect(relativeTime('2026-09-03T11:59:40.000Z', NOW)).toBe('just now');
+    expect(relativeTime('2026-09-03T11:56:00.000Z', NOW)).toBe('4m ago');
+    expect(relativeTime('2026-09-03T09:30:00.000Z', NOW)).toBe('2h ago');
+    expect(relativeTime('2026-08-31T12:00:00.000Z', NOW)).toBe('3d ago');
+  });
+
+  it('treats a future or unparsable time as nothing alarming', () => {
+    expect(relativeTime('2026-09-03T12:05:00.000Z', NOW)).toBe('just now');
+    expect(relativeTime('not a date', NOW)).toBe('');
+    expect(relativeTime(undefined, NOW)).toBe('');
+  });
+});
+
+describe('the other helpers', () => {
+  it('prints a UTC clock and an empty string for a missing time', () => {
+    expect(clockTime('2026-09-03T09:05:00.000Z')).toBe('09:05Z');
+    expect(clockTime(undefined)).toBe('');
+  });
+
+  it('names actors by display name with the kind for non-members', () => {
+    expect(actorName({ displayName: 'Dana', kind: 'member' })).toBe('Dana');
+    expect(actorName({ displayName: 'Vic', kind: 'guest' })).toBe('Vic (guest)');
+    expect(actorName({ displayName: 'Beacon', kind: 'agent' })).toBe('Beacon (agent)');
+    expect(actorName(undefined)).toBe('Participant');
+  });
+
+  it('labels an agent proposer with the human it acts for', () => {
+    expect(proposerLabel({ displayName: 'Beacon', kind: 'agent', viaAgent: 'Dana', humanActorId: 'h1' })).toBe('Beacon (agent) via Dana');
+    expect(proposerLabel({ displayName: 'Dana', kind: 'member', humanActorId: 'h1' })).toBe('Dana');
+  });
+
+  it('keys refs by kind', () => {
+    expect(refKey({ kind: 'finding', seq: 7 })).toBe('finding:7');
+    expect(refKey({ kind: 'proposal', proposalId: 'p-1', openedAtSeq: 3 })).toBe('proposal:p-1');
+    expect(confidenceText(0.7)).toBe('0.7');
+    expect(confidenceText(undefined)).toBe('');
+  });
+});

@@ -81,6 +81,11 @@ describe('post-incident record redaction (Landfall Edge T179; FR-051/SC-007)', (
   let token: string;
   let incidentId: string;
   const slug = 'pm-redaction-org';
+  // T072: the governed finding and the vote-out reason that carries CORPUS[2]'s
+  // bearer token.
+  const GOVERNED_STATEMENT = 'origin pool unhealthy on 3 hosts';
+  const VOTE_OUT_REASON_WITH_SECRET = `wrong region; I re-checked with ${CORPUS[2].text}`;
+  let governedSeq: number;
   const auth = () => ({ Authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
@@ -160,6 +165,32 @@ describe('post-incident record redaction (Landfall Edge T179; FR-051/SC-007)', (
       reason: CORPUS[4].text,
     });
     await append('voice.segment', { speaker: 'Dana Ops', startMs: 0, endMs: 4000, text: CORPUS[0].text, lang: 'en' });
+
+    // Shared-context governance T072 (FR-026): a finding that ENTERED the main
+    // context and was then voted out, with a corpus secret in a vote-out
+    // reason — the one governance field a responder types under pressure that
+    // the record reproduces verbatim. Raw appends, as everything above: the
+    // fold derives admission (corroboration by a distinct participant) and
+    // quarantine (two concurring humans) from the events themselves.
+    const postEvent = async (type: string, payload: Record<string, unknown>): Promise<number> => {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const tl = (await request(server).get(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).expect(200)).body as Array<{ seq: number }>;
+        const expectedSeq = tl.reduce((m, e) => Math.max(m, e.seq + 1), 0);
+        const res = await request(server).post(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).send({ type, expectedSeq, payload });
+        if (res.status === 201) return expectedSeq;
+        if (res.status !== 409) throw new Error(`postEvent(${type}) → ${res.status}: ${JSON.stringify(res.body)}`);
+      }
+      throw new Error(`postEvent(${type}): still conflicting after 8 attempts`);
+    };
+    const dana = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' };
+    const ravi = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
+    const kim = { humanActorId: 'u-kim', agentInstanceId: '', displayName: 'Kim', kind: 'member' };
+    const t = (min: number) => new Date(Date.parse('2026-09-03T10:00:00.000Z') + min * 60_000).toISOString();
+    governedSeq = await postEvent('claim.staged', { ...dana, at: t(1), claimClass: 'observation', statement: GOVERNED_STATEMENT, provenance: [], contradicts: [] });
+    await postEvent('claim.corroborated', { ...ravi, at: t(2), claimSeq: governedSeq, position: 'corroborate', reason: 'matches the LB panel' });
+    await postEvent('context.flagged', { ...ravi, at: t(3), targetSeq: governedSeq, targetKind: 'finding', reason: 'wrong region', selfRetraction: false });
+    await postEvent('context.voted', { ...ravi, at: t(4), targetSeq: governedSeq, stance: 'concur', reason: VOTE_OUT_REASON_WITH_SECRET });
+    await postEvent('context.voted', { ...kim, at: t(4), targetSeq: governedSeq, stance: 'concur', reason: 'agree, wrong region' });
   }, 300_000);
 
   afterAll(async () => {
@@ -287,6 +318,29 @@ describe('post-incident record redaction (Landfall Edge T179; FR-051/SC-007)', (
     // And it comes back once the rule is gone, which proves the previous
     // assertion measured the RULE rather than some unrelated filtering.
     expect(JSON.stringify(await record())).toContain(marker);
+  });
+
+  it('a VOTE-OUT REASON carrying a secret is redacted in the mainContext section of the live record AND of the export (T072, FR-026)', async () => {
+    const body = await record();
+    expect(body.mainContext).toBeDefined();
+    const entry = body.mainContext.entries.find((e: { statement: string }) => e.statement === GOVERNED_STATEMENT);
+    // The item really did enter and really was removed — a record that never
+    // carried the reason would trivially contain no secret.
+    expect(entry).toBeDefined();
+    expect(entry.finalState).toBe('removed');
+    expect(entry.removals).toHaveLength(1);
+    const reasons = entry.removals[0].votedOutBy.map((v: { reason?: string }) => v.reason ?? '').join('\n');
+    expect(reasons).toContain(REDACTION_MARKER);
+    expect(reasons).toContain('wrong region; I re-checked with');
+    expect(reasons).not.toContain(CORPUS[2].mustNotAppear);
+
+    const rendered = await stack.app.get(ScribeService).renderRecord(slug, incidentId);
+    expect(rendered.content).toContain('## Main context');
+    const section = rendered.content.slice(rendered.content.indexOf('## Main context'));
+    expect(section).toContain(GOVERNED_STATEMENT);
+    expect(section).toContain('wrong region; I re-checked with');
+    expect(section).toContain(REDACTION_MARKER);
+    expect(section).not.toContain(CORPUS[2].mustNotAppear);
   });
 
   // -------------------------------------------------------------------------

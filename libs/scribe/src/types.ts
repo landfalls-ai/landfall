@@ -2,7 +2,7 @@
 // incident timeline and projects a structured, attributed draft; it never writes
 // to external systems and never fabricates content.
 
-import type { ConsideredNotAdmittedSection, DecisionsSection, WrongContextSection } from '@landfall/vetting';
+import type { ConsideredNotAdmittedSection, DecisionsSection, MainContextSection, WrongContextSection } from '@landfall/vetting';
 import type { OwnershipSection, RuledOutSection } from '@landfall/edge-consolidation';
 import type { ArtifactView } from '@landfall/artifacts';
 
@@ -37,6 +37,14 @@ export type {
   OwnershipEntry,
   ValidityWindow,
 } from '@landfall/edge-consolidation';
+
+// Shared-context governance (feature 20260903-101046, T068; FR-026): the Main
+// Context section, re-exported for the same reason as every section above — it
+// is BUILT by @landfall/vetting (`buildMainContextSection` over
+// `projectGovernance`, the fold the live governance widget reads) and only
+// FOLDED here, so the record and the live view can never disagree about what
+// entered the main context.
+export type { MainContextSection, MainContextSectionEntry } from '@landfall/vetting';
 
 export interface ScribeEvent {
   seq?: number;
@@ -267,6 +275,23 @@ export interface PostmortemDraft {
    * `line.claimed`.
    */
   ownership?: OwnershipSection;
+  /**
+   * Shared-context governance T068 (FR-026): every item that was ever proposed
+   * for the main context, with its entry trail (who voted it in, with what
+   * reasons, what verified it), its pull list (which member's agent read it,
+   * through which channel), and any removal trail (who flagged it, who voted it
+   * out and why, whether it was restored) — plus a COUNT of author-withdrawn
+   * items, content withheld, exactly as `consideredNotAdmitted` does.
+   *
+   * Present only when the timeline carried governance events (`claim.*`,
+   * `proposal.*`, `governance.*`, or a `context.*` vote on one of their
+   * anchors). ABSENCE IS MEANINGFUL, per this file's section-optionality
+   * convention: it means the incident had no governance activity, or predates
+   * the feature — which is a different fact from "nothing entered", the case
+   * the section's own `note` states in words. Display names only, never a raw
+   * actor id (research R9).
+   */
+  mainContext?: MainContextSection;
 }
 
 /**
