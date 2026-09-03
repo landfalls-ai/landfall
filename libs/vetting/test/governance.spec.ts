@@ -108,6 +108,17 @@ describe('projectGovernance — one list for findings and proposals (FR-004, FR-
     expect(finding.derivedLevel).toBe('corroborated');
   });
 
+  it('a repeat vote by the same human REPLACES the earlier one in positions (FR-008)', () => {
+    const events = room();
+    events.push(ev(PROPOSAL_EVENT_TYPES.voted, { ...base(dana), proposalId: 'p-1', position: 'oppose', reason: 'second look', castVia: 'web' }, 6));
+    const g = projectGovernance(events, { gate: { mode: 'on' }, roster });
+    const p = g.items.find((i) => i.kind === 'proposal')!;
+    expect(p.positions).toHaveLength(1);
+    expect(p.positions[0]).toMatchObject({ by: { displayName: 'Dana Ops' }, position: 'oppose', reason: 'second look' });
+    expect(p.tally).toEqual({ for: 0, against: 1, required: 2, humanFor: 0, humanAgainst: 1 });
+    expect(p.contributorKeys).toEqual(['agent:ag-lee']); // the opener only; Dana no longer supports it
+  });
+
   it('keeps agent signals out of positions and the tally (FR-006)', () => {
     const g = projectGovernance(room(), { gate: { mode: 'on' }, roster });
     const p = g.items.find((i) => i.kind === 'proposal')!;

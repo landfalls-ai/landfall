@@ -626,7 +626,14 @@ function proposalItem(entry: ProposalEntry, ctx: ProposalCtx): ContextItem {
   const joinedHumans = snapshot?.joinedHumanCount ?? ctx.denominator;
   const required = snapshot?.required ?? requiredForMajority(joinedHumans);
   const bar: ProposalBar = { kind: 'majority', joinedHumans, required };
-  const positions: GovernancePosition[] = entry.votes.map((v) => ({
+  // FR-008: one ACTIVE position per human, the latest replacing the earlier —
+  // `projectProposals` keeps every `proposal.voted` row in `entry.votes` (the
+  // record needs them) and `tallyPositions` collapses them; the view must
+  // collapse the same way or a changed mind reads as two voters.
+  const latestByVoter = new Map<string, (typeof entry.votes)[number]>();
+  for (const v of [...entry.votes].sort((a, b) => a.seq - b.seq)) latestByVoter.set(voterKey(v.actor), v);
+  const activeVotes = [...latestByVoter.values()].sort((a, b) => a.seq - b.seq);
+  const positions: GovernancePosition[] = activeVotes.map((v) => ({
     by: displayOf(v.actor),
     position: v.position,
     ...(v.reason ? { reason: v.reason } : {}),
@@ -666,7 +673,7 @@ function proposalItem(entry: ProposalEntry, ctx: ProposalCtx): ContextItem {
   const removals = removalsFor(ctx.vettingBySeq.get(anchorSeq), accepted, ctx.bySeq);
   const statedConfidence = signals.length ? Math.max(...signals.map((s) => s.confidence)) : undefined;
   const firstSignal = signals.find((s) => s.position === 'support');
-  const contributorKeys = [voterKey(openedActor), ...entry.votes.filter((v) => v.position === 'support').map((v) => voterKey(v.actor))];
+  const contributorKeys = [voterKey(openedActor), ...activeVotes.filter((v) => v.position === 'support').map((v) => voterKey(v.actor))];
 
   return {
     kind: 'proposal',
