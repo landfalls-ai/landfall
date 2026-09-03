@@ -21,6 +21,7 @@ import { EdgeShareService } from './edge-share.service';
 import { LineClaimsService } from './line-claims.service';
 import { ProposalsService } from './proposals.service';
 import { RoomStateService } from './room-state.port';
+import { channelFromHeaders } from './context-pull.service';
 
 interface JoinBody { edgeAgentLabel?: string }
 interface HeartbeatBody { agentInstanceId: string; doing?: string }
@@ -117,8 +118,18 @@ export class EdgeController {
    * `RoomStateService.readFrame` composes the timeline, the gate, and presence.
    */
   @Get('context/frame')
-  contextFrame(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
-    return this.roomState.readFrame(slug, incidentId);
+  contextFrame(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ) {
+    // Main-Context Governance (FR-014): an OPTIONAL `agentInstanceId`, verified
+    // against this incident's join grant exactly as `contextDelta` below does,
+    // makes this an agent's read and records a pull. Absent, it is a human read
+    // and records nothing. The channel comes from the companion's advisory
+    // header (`x-landfall-client`) — labeling only, see `channelFromHeaders`.
+    return this.roomState.readFrame(slug, incidentId, req.user!.sub, agentInstanceId, channelFromHeaders(req.headers));
   }
 
   /**
@@ -138,7 +149,7 @@ export class EdgeController {
     @Req() req: SessionRequest,
   ) {
     const since = Number.isFinite(Number(sinceVersion)) ? Number(sinceVersion) : 0;
-    return this.roomState.readDelta(slug, incidentId, req.user!.sub, agentInstanceId, since);
+    return this.roomState.readDelta(slug, incidentId, req.user!.sub, agentInstanceId, since, channelFromHeaders(req.headers));
   }
 
   // ---- line claims (Landfall Edge T051/T052, FR-007/FR-029) ----------------

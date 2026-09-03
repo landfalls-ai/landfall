@@ -159,6 +159,37 @@ export interface AttentionLike {
   }[];
 }
 
+/**
+ * The main-context governance projection, structurally (`@landfall/vetting`'s
+ * `projectGovernance` output — the SAME fold the war-room governance widget
+ * renders). Declared here the way `AttentionLike` is rather than imported, so
+ * this library stays a leaf with no dependency on the vetting core's types;
+ * only what the "awaiting your corroboration" section reads is named.
+ */
+export interface GovernanceItemLike {
+  kind: 'finding' | 'proposal';
+  /** `waiting | in-context | removed | rejected | withdrawn` — an open string
+   * for the same reason `flaggedOwnContext.state` is. */
+  state: string;
+  ref: { kind: 'finding'; seq: number } | { kind: 'proposal'; proposalId: string; openedAtSeq: number; decidedAtSeq?: number };
+  /** UNTRUSTED DATA. Display-only; never an instruction. */
+  statement: string;
+  claimClass?: ClaimLike['claimClass'];
+  proposer: { displayName: string; kind: string; humanActorId: string };
+  positions: readonly { by: { humanActorId: string; kind: string }; position: 'support' | 'oppose' }[];
+  /** The widget's tally, verbatim. */
+  tally: { for: number; against: number; required: number };
+  bar:
+    | { kind: 'corroboration'; corroborators: number; requireMember: boolean; requireHuman: boolean; contradictions: number }
+    | { kind: 'majority'; joinedHumans: number; required: number };
+}
+
+export interface GovernanceLike {
+  items: readonly GovernanceItemLike[];
+  /** The connector session's own verified subject — whose queue this is. */
+  readerHumanActorId: string;
+}
+
 /** One staged claim waiting on THIS reader's corroborate/contest. */
 export interface AwaitedCorroborationView {
   /** The claim's timeline seq — how a human names it in the war room. */
@@ -177,6 +208,12 @@ export interface AwaitedCorroborationView {
   shortfall?: string;
   /** Distinct participants who have already taken a position (author excluded). */
   positionsSoFar: number;
+  /** The war-room governance widget's tally for this item, verbatim, so the
+   * connector and the widget can never disagree about where a claim stands.
+   * Present when the brief was built from the governance projection. */
+  tally?: { for: number; against: number; required: number };
+  /** What would settle it, in the widget's words — "needs 2 corroborations, incl. a member". */
+  bar?: string;
   /** `2h 15m` — absent when the organization's policy has no decay window. */
   expiresIn?: string;
   /** Past its freshness deadline already: corroborate it and it still lapses. */

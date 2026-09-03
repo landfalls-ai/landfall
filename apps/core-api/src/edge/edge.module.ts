@@ -36,6 +36,7 @@ import { RoomStateService } from './room-state.port';
 import { PostgresContextDriver } from './postgres-context-driver';
 import { resolveContextDriver } from './resolve-context-driver';
 import { CONTEXT_DRIVER } from './context-driver.token';
+import { ContextPullService } from './context-pull.service';
 
 @Module({
   // `forwardRef` on TriggersModule: EdgeModule → TriggersModule closes a
@@ -155,6 +156,14 @@ import { CONTEXT_DRIVER } from './context-driver.token';
     // CONTEXT_DRIVER token directly (e.g. with InMemoryContextDriver), never
     // through a production-reachable path.
     PostgresContextDriver,
+    // Main-Context Governance (FR-014): records that an AGENT received a
+    // changed main context, through the SAME injected CONTEXT_DRIVER every
+    // edge write uses (its idempotency table is what makes a pull exactly-once
+    // per transition under concurrent reads). Provided here, and only here,
+    // because the driver token is provided here; `IncidentsController`'s
+    // events route reaches it through `ModuleRef` rather than a module import,
+    // since IncidentsModule ← EdgeModule is already the direction of that edge.
+    ContextPullService,
     {
       provide: CONTEXT_DRIVER,
       useFactory: resolveContextDriver,

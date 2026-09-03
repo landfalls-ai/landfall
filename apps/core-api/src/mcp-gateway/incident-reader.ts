@@ -33,7 +33,7 @@ import {
   projectPresence,
   type EdgeTimelineEvent,
 } from '@landfall/edge-consolidation';
-import { projectAttention, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
+import { projectAttention, projectGovernance, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
 import { projectTracks } from '@landfall/dual-track';
 import { dueHandoffWarning, joinStates, projectRoster, projectScheduleResolution, type OnCallResponder } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
@@ -413,6 +413,20 @@ export class McpIncidentReader implements IncidentReader {
       },
     );
 
+    // Main-Context Governance (T029): the SAME projection the war-room widget
+    // renders, so the connector's "awaiting your corroboration" tally is the
+    // widget's tally. No roster is passed — the brief's awaiting section lists
+    // FINDINGS, whose bar does not depend on the joined-human denominator.
+    const governance = projectGovernance(tl.events as unknown as VettingEvent[], {
+      gate: {
+        mode: gate.mode,
+        policy: gate.policy,
+        ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      },
+      now: new Date().toISOString(),
+      incidentOpen: incident.lifecycle === 'ongoing',
+    });
+
     return buildManagerBrief({
       incident: incident.ref,
       lifecycle: incident.lifecycle,
@@ -436,6 +450,7 @@ export class McpIncidentReader implements IncidentReader {
       ownership: this.ownershipOf(tl.events),
       pendingDecisions: this.pendingDecisionsOf(tl.events),
       attention,
+      governance: { items: governance.items, readerHumanActorId: scope.sub },
       coverage: tl.coverage,
       orgHistory: (await this.getOrgHistory(scope, incident)).entries,
       onCallSchedule: await this.onCallScheduleOf(tl.events, scope.tenantId),

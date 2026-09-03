@@ -341,6 +341,17 @@ same projection so the two never disagree, and that lib is in the file tree. Whe
 S8); a task verifies it against a running binary and, if not, files the CLI PR. Agents signal
 through the existing `POST proposals/:id/signal` and corroborate through
 `POST claims/:seq/position`; no new write route.
+**T030 outcome (2026-09-03, verified against the submodule at its pinned Go commit `6d8c3ba`,
+`go build ./...` clean, plus a throwaway Go test unmarshalling a frame whose only content was an
+`awaitingDecision` array through `internal/client.ContextFrame` and rendering it with
+`internal/narrate.RenderFrame`)**: the CLI DROPS the field — `client.Brief` declares only
+`established/workingTheory/disproved/open` (`internal/client/types.go:79-84`), `encoding/json`
+discards unknown keys silently (no `DisallowUnknownFields` anywhere in the repo), and `RenderFrame`
+printed "No findings or open items yet — this is a genuinely fresh incident." for that frame — so a
+v0.7.x `get_brief` shows a pending item as nothing at all, never as established (safe direction,
+FR-010 not yet met for the CLI); the CLI follow-up is to add `AwaitingDecision []AwaitingDecisionItem
+\`json:"awaitingDecision"\`` to `client.Brief` and an `AWAITING DECISION`-prefixed block in
+`RenderFrame`, sequenced after this monorepo change lands in `dev` per the two-PR rhythm.
 
 ## R11. Realtime and the web client
 

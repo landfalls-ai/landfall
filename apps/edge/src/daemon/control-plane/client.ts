@@ -33,7 +33,7 @@
 // incident has no events", and the panel would confidently render an empty war
 // room. The two error classes below are what let the caller tell them apart.
 import type { ContextFrame, FrameDelta } from '@landfall/context-frame';
-import type { TimelineEvent } from '@landfall/contracts';
+import { EDGE_COMPANION_CLIENT, LANDFALL_CLIENT_HEADER, type TimelineEvent } from '@landfall/contracts';
 
 /** The control plane could not be reached at all: DNS, TCP, TLS, timeout, or a
  * laptop with no network. The caller degrades to the local mirror. */
@@ -90,6 +90,16 @@ export interface ControlPlaneClientOptions {
   /** Per-request timeout. A hung socket must degrade to "unreachable" on a
    * bounded clock, not hold the mirror's catch-up open forever. */
   timeoutMs?: number;
+  /**
+   * The SERVER-ISSUED `agentInstanceId` (see {@link ControlPlaneClient.joinAsEdgeAgent}),
+   * read per request because it is minted lazily after attach and re-minted on
+   * a re-join. When present it is sent on every context read — frame, delta,
+   * raw timeline — so the control plane can attribute the read to THIS agent
+   * and record a pull (Main-Context Governance FR-014, research.md R4). A read
+   * made before registration carries none and is, correctly, not a pull: the
+   * server treats an unqualified read as a human's.
+   */
+  getAgentInstanceId?: () => string | null | undefined;
 }
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
@@ -119,7 +129,7 @@ export class ControlPlaneClient {
 
   async readFrame(slug: string, incidentId: string): Promise<ContextFrame> {
     return this.getJson<ContextFrame>(
-      `${this.incidentPath(slug, incidentId)}/edge/context/frame`,
+      `${this.incidentPath(slug, incidentId)}/edge/context/frame${this.agentQuery('?')}`,
     );
   }
 
@@ -127,8 +137,15 @@ export class ControlPlaneClient {
     return this.getJson<FrameDelta>(
       `${this.incidentPath(slug, incidentId)}/edge/context/delta?sinceVersion=${encodeURIComponent(
         String(sinceVersion),
-      )}`,
+      )}${this.agentQuery('&')}`,
     );
+  }
+
+  /** `?agentInstanceId=…` / `&agentInstanceId=…` when this daemon is registered
+   * as an edge agent; empty otherwise (see `getAgentInstanceId`'s doc). */
+  private agentQuery(separator: '?' | '&'): string {
+    const id = this.options.getAgentInstanceId?.();
+    return id ? `${separator}agentInstanceId=${encodeURIComponent(id)}` : '';
   }
 
   /**
@@ -144,7 +161,8 @@ export class ControlPlaneClient {
     incidentId: string,
     sinceSeq: number,
   ): Promise<TimelineEvent[]> {
-    const query = sinceSeq >= 0 ? `?sinceSeq=${encodeURIComponent(String(sinceSeq))}` : '';
+    const since = sinceSeq >= 0 ? `?sinceSeq=${encodeURIComponent(String(sinceSeq))}` : '';
+    const query = `${since}${this.agentQuery(since ? '&' : '?')}`;
     const events = await this.getJson<TimelineEvent[]>(
       `${this.incidentPath(slug, incidentId)}/events${query}`,
     );
@@ -410,7 +428,15 @@ export class ControlPlaneClient {
     init: { method: string; headers?: Record<string, string>; body?: string; authenticated: boolean },
   ): Promise<T> {
     const url = `${this.apiBase}${path}`;
-    const headers: Record<string, string> = { Accept: 'application/json', ...(init.headers ?? {}) };
+    // `x-landfall-client: edge-companion` on EVERY request: the companion and
+    // the CLI redeem to byte-identical sessions, so this header is the only way
+    // the control plane can label a pull's channel (FR-014). Advisory, labeling
+    // only — it grants nothing and feeds no guard (contracts/governance-view.md).
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      [LANDFALL_CLIENT_HEADER]: EDGE_COMPANION_CLIENT,
+      ...(init.headers ?? {}),
+    };
     if (init.authenticated) {
       const token = this.options.getAccessToken();
       if (token) headers.Authorization = `Bearer ${token}`;

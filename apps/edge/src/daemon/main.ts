@@ -1076,6 +1076,10 @@ export class EdgeDaemon {
     const client = new ControlPlaneClient({
       apiBase: options.apiBase,
       getAccessToken: () => this.accessToken ?? null,
+      // Read per request: minted lazily by `ensureAgentInstance` after attach,
+      // so the hydrate reads before registration carry none (a human read, no
+      // pull) and every read after it is attributed to this agent (FR-014).
+      getAgentInstanceId: () => this.agentInstanceId || null,
     });
     const reconciler = new MirrorReconciler({
       store: this.store,

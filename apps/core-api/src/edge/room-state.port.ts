@@ -20,6 +20,7 @@ import {
 } from '@landfall/context-frame';
 import type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
 import { DEFAULT_STALE_MS } from '@landfall/edge-consolidation';
+import type { PullChannel } from '@landfall/contracts';
 import { DEFAULT_POLICY, type QuarantinePolicy } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
 import {
@@ -31,10 +32,12 @@ import {
 } from '@landfall/cxi';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
-import { excludeQuarantined, admittedOnly, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { agentVisible, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { projectState } from '../incidents/incident-events';
 import { EdgeService } from './edge.service';
 import { CONTEXT_DRIVER } from './context-driver.token';
+import { ContextPullService } from './context-pull.service';
+import { JoinedHumansService } from './joined-humans.service';
 
 const presenceField = (humanActorId: string, agentInstanceId: string): string => `${humanActorId}::${agentInstanceId}`;
 
@@ -89,6 +92,13 @@ export class RoomStateService {
     // MODULE-level import cycles documented elsewhere in this codebase
     // (edge.module.ts's own header comment).
     @Inject(forwardRef(() => EdgeService)) private readonly edge: EdgeService,
+    // Main-Context Governance: FR-014's pull record (best-effort, after the
+    // read is assembled — see `ContextPullService`'s own header) and FR-010's
+    // joined-human denominator for the awaiting-decision brief. The SAME
+    // JoinedHumansService instance FR-030's quorum reads, so the proposal bar
+    // an agent sees in its brief is the one the widget and the verdict use.
+    private readonly pulls: ContextPullService,
+    private readonly joinedHumans: JoinedHumansService,
   ) {}
 
   // ---- presence — through the driver, never Redis directly (feature 117) ----
@@ -215,8 +225,14 @@ export class RoomStateService {
     return this.mergePresence(live, tl);
   }
 
-  /** `GET context/frame` (contracts/edge-context-api.md). */
-  async readFrame(slug: string, incidentId: string): Promise<ContextFrame> {
+  /** `GET context/frame` (contracts/edge-context-api.md).
+   *
+   * Main-Context Governance (research.md R4, "Attribution per route"): a
+   * frame read that carries a verified `agentInstanceId` is an AGENT receiving
+   * the main context and records a pull (FR-014) — after the frame is
+   * assembled, never before, and never able to fail the read. A frame read
+   * without one is a human read and records nothing. */
+  async readFrame(slug: string, incidentId: string, humanActorId?: string, agentInstanceId?: string, channel: PullChannel = 'agent-session'): Promise<ContextFrame> {
     const nowMs = Date.now();
     const tenantId = await this.incidents.resolveTenantId(slug);
     const scope: ContextScope = { tenantId, incidentId };
@@ -226,9 +242,17 @@ export class RoomStateService {
     const participants = this.mergePresence(live, tl);
     const state = projectState(tl as never);
     const headSeq = this.lastSeq(tl);
+    // Resolved BEFORE assembling so an unknown/unauthorized instance id is the
+    // same 400 `readDelta` already gives, not a frame with a silently dropped
+    // attribution.
+    const viewer = humanActorId && agentInstanceId?.trim() ? await this.viewerActor(slug, incidentId, humanActorId, agentInstanceId) : undefined;
 
-    return assembleFrame(tl, participants, {
-      gate: { policy: gate.policy, gateEnabled: gate.gateEnabled, gateEnabledAt: gate.gateEnabledAt },
+    const frame = assembleFrame(tl, participants, {
+      gate: { policy: gate.policy, gateEnabled: gate.gateEnabled, gateEnabledAt: gate.gateEnabledAt, mode: gate.mode },
+      // FR-010: the proposal bar in the agent's awaiting-decision list is
+      // rendered against FR-030's live denominator — the SAME fold the quorum
+      // uses (joined-humans.service.ts), over the timeline already in hand.
+      joinedHumanCount: this.joinedHumans.foldRoster(tl as never, nowMs).denominator.length,
       incident: { title: state.title, severity: state.severity, status: state.status, alertSource: state.alertSource, alertEntity: state.alertEntity },
       incidentOpen: state.status !== 'resolved' && state.status !== 'closed',
       nowIso: new Date(nowMs).toISOString(),
@@ -241,15 +265,28 @@ export class RoomStateService {
       version: headSeq + 1,
       asOfSeq: headSeq,
     });
+
+    if (viewer) {
+      await this.pulls.record({ tenantId, incidentId, actor: viewer, route: 'frame', headSeq, channel, timeline: tl, gateEnabled: gate.gateEnabled });
+    }
+    return frame;
   }
 
-  /** The viewer's visible timeline — quarantine, then admission, in that exact
-   * order, EXACTLY as `incidents.controller.ts`'s `visibleTo()` already does
-   * for an edge viewer (FR-012, SC-005's regression gate). */
+  /** The viewer's visible timeline — bookkeeping, then quarantine, then
+   * admission, through the one `agentVisible` chokepoint, EXACTLY as
+   * `incidents.controller.ts`'s `visibleTo()` does for an edge viewer
+   * (FR-012, SC-005's regression gate). */
   private async visible(scope: ContextScope, gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>, viewer: ViewerRef, nowIso: string): Promise<FrameEvent[]> {
     const tl = await this.timeline(scope);
-    const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
-    const rows = admittedOnly(quarantineFiltered, viewer, {
+    return this.visibleFrom(tl, gate, viewer, nowIso);
+  }
+
+  /** The same chokepoint over an ALREADY-LOADED raw timeline — `readDelta`
+   * needs the raw rows too (the pull dedupe folds `governance.pulled`, which
+   * the agent-visible projection drops, FR-018), so it loads once and filters
+   * here rather than reading the timeline twice. */
+  private visibleFrom(tl: FrameEvent[], gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>, viewer: ViewerRef, nowIso: string): FrameEvent[] {
+    const rows = agentVisible(tl as unknown as SeqRow[], viewer, {
       policy: gate.policy,
       gateEnabled: gate.gateEnabled,
       gateEnabledAt: gate.gateEnabledAt,
@@ -258,19 +295,23 @@ export class RoomStateService {
     return rows as unknown as FrameEvent[];
   }
 
-  /** `GET context/delta` (contracts/edge-context-api.md). */
-  async readDelta(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string | undefined, sinceVersion: number): Promise<FrameDelta> {
+  /** `GET context/delta` (contracts/edge-context-api.md). An agent viewer
+   * (verified `agentInstanceId`) records a pull with `route: 'delta'` once the
+   * delta is built (FR-014) — deduped to one row per main-context change by
+   * `ContextPullService`, since agents call this every turn. */
+  async readDelta(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string | undefined, sinceVersion: number, channel: PullChannel = 'agent-session'): Promise<FrameDelta> {
     const nowIso = new Date().toISOString();
     const tenantId = await this.incidents.resolveTenantId(slug);
     const scope: ContextScope = { tenantId, incidentId };
     const viewerActor = await this.viewerActor(slug, incidentId, humanActorId, agentInstanceId);
     const gate = await this.gate.effectiveGate(slug);
-    const visible = await this.visible(scope, gate, viewerActor, nowIso);
+    const tl = await this.timeline(scope);
+    const visible = this.visibleFrom(tl, gate, viewerActor, nowIso);
     const events = visible.filter((e) => typeof e.seq === 'number' && e.seq > sinceVersion);
     const toVersion = this.lastSeq(visible);
     const viewerNames = [viewerActor.displayName, viewerActor.edgeAgentLabel].filter((n): n is string => Boolean(n));
 
-    return buildDelta(events, viewerActor, sinceVersion, Math.max(toVersion, sinceVersion), {
+    const delta = buildDelta(events, viewerActor, sinceVersion, Math.max(toVersion, sinceVersion), {
       viewerNames,
       // `ProjectAttentionOptions`: a 029 quarantine policy at the top level, a
       // NESTED 034 admission options object — the same tenant's REAL gate this
@@ -282,6 +323,14 @@ export class RoomStateService {
         now: nowIso,
       },
     });
+
+    if (viewerActor.kind === 'agent' && viewerActor.agentInstanceId) {
+      // `throughSeq` is the RAW head the read served through (the same number
+      // the frame reports as `asOfSeq`), not the filtered `toVersion`: what the
+      // agent now has is "everything visible up to here".
+      await this.pulls.record({ tenantId, incidentId, actor: viewerActor, route: 'delta', headSeq: this.lastSeq(tl), channel, timeline: tl, gateEnabled: gate.gateEnabled });
+    }
+    return delta;
   }
 
   /** The SAME threshold/minVoters resolution `vetting.service.ts`'s private
