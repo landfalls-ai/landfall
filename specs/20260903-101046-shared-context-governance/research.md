@@ -281,6 +281,9 @@ ordinary sortable, status-filtered `WidgetVM`, which is the opposite of protecte
    (`CLAUDE.md`, AWS applies section): a task checks whether an `ADMISSION_GATE_ENABLED` parameter
    exists there and removes or flips it, using the targeted `redeploy_compose` apply, never a full
    apply.
+   **Checked 2026-09-03 (T001, read-only `aws ssm describe-parameters`, us-east-1): no parameter
+   containing `ADMISSION_GATE_ENABLED` exists under `/landfall/dev` or `/landfall/prod` (10 parameters
+   under the prefix, none for the gate), so the schema default applies on AWS and no flip is needed.**
 4. `AdmissionPolicyConfig.tsx` gains the three-state mode control the server already accepts
    (`admission-policy.controller.ts:78-80`; the client type omits `mode` at
    `libs/warroom-ui/src/api/admission.ts:182`).
