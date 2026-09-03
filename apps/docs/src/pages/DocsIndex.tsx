@@ -286,6 +286,14 @@ export function DocsIndex(): React.ReactElement {
             integration.
           </div>
         </a>
+        <a className="doc-card" href="/architecture/main-context">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">The main context</div>
+          <div className="dc-desc">
+            How findings and proposals earn their way into a war room's shared context, who can
+            vote, who pulled it, and how an item is voted back out.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/org-memory">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Grandbo (org memory) architecture</div>

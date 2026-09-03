@@ -3,14 +3,17 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260831-105509-landfall-edge/plan.md` (Landfall Edge). Code complete
-across all 8 user stories, 214/220 tasks, and **live-verified end to end** — the built app
-joined a real declared incident and a real Claude Code `PostToolUse` hook posted a real
-timeline entry into the war room. Merged to `dev`. The 6 open tasks are all
-US5 managed-deployment work waiting on Apple Developer enrollment or a real MDM tenant (T001,
-T127, T128, T140, T141, T143); `tasks.md` is the live status. Full record, spec, design
-decisions and every verification result, lives in that feature's own `spec.md`/`plan.md`/
-`research.md`/`data-model.md`/`tasks.md`; not duplicated here.
+**Active plan:** `specs/20260903-101046-shared-context-governance/plan.md` (Main-Context
+Governance Visibility). Merged to `dev` in PR #2156 (2026-09-03), 77/80 tasks; the 3 open tasks
+(T074 timing check, T075 browser walkthrough, T076 Playwright e2e) need a session with a working
+browser and `tasks.md` is the live status. **Behavior change shipped with it: the admission gate is
+enforcing for every organization** (migration 0053, `ADMISSION_GATE_ENABLED` defaults `true`; an
+admin can set Report-only/Off under Settings → Governance). One CLI follow-up is owed in
+`landfalls-ai/landfall-cli` (frame reads send `agentInstanceId`; render `awaitingDecision`),
+recorded in that feature's `research.md` R10. Full record lives in the feature's own
+`spec.md`/`plan.md`/`research.md`/`data-model.md`/`tasks.md`; not duplicated here. The previous
+active plan, Landfall Edge (`specs/20260831-105509-landfall-edge/`), keeps its 6 open
+managed-deployment tasks waiting on Apple Developer enrollment or a real MDM tenant.
 
 Per-feature history is not tracked in this file — each feature's own `specs/NNN-*/plan.md`
 (or `specs/YYYYMMDD-*/plan.md`) is the record of what it did and why. This file only points
