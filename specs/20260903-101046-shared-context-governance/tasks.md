@@ -208,7 +208,7 @@ admins can change the mode from the UI; the product switch defaults on.
 - [x] T063 Admin mode control: `apps/web/src/admin/AdmissionPolicyConfig.tsx` replaces the boolean toggle (`:87`) with a three-state selector (Enforcing / Report-only / Off) writing `mode`; `setAdmissionPolicy` input type in `libs/warroom-ui/src/api/admission.ts:180-185` gains `mode`. Test `AdmissionPolicyConfig.test.tsx` (`renderToStaticMarkup`).
 - [x] T064 [P] Semantic audit on mode change in `apps/core-api/src/vetting/admission-policy.controller.ts:76-137`: when `mode` changes, `AuditService.record(... action:'governance.settings.changed' ...)` with before/after, same shape as T050.
 - [x] T065 Sweep for tests and fixtures that assume gate off: grep `gateEnabled: false`, `ADMISSION_GATE_ENABLED`, `mode: 'off'` under `apps/`, `libs/`, `apps/edge/test`, and the local harness (`libs/diagnosis-agent/local-harness`); fix each to the new default or set the gate explicitly where "off" is the scenario under test. Record the list in this task when done.
-- [ ] T066 Release note: add an entry to the docs site's changelog page if one exists under `apps/docs/src/pages` (grep `Changelog|Release notes`); otherwise put the note in the PR description. Content: gate enforcing for every organization, how to change it, that existing findings are grandfathered. **STATUS: no changelog page exists under apps/docs; the note is in the PR description (T078).**
+- [x] T066 Release note: add an entry to the docs site's changelog page if one exists under `apps/docs/src/pages` (grep `Changelog|Release notes`); otherwise put the note in the PR description. Content: gate enforcing for every organization, how to change it, that existing findings are grandfathered. **STATUS: no changelog page exists under apps/docs; the note is in the PR description (T078).**
 
 **Checkpoint**: a fresh local stack shows *Enforcing* for every org; staged findings wait; the
 scenario suite passes with the gate on.
@@ -237,7 +237,7 @@ scenario suite passes with the gate on.
 - [ ] T075 Walk `quickstart.md` §3–§9 end to end on the local stack with two browser profiles and a real MCP agent session (this session's `mcp__landfall__*` tools), fixing anything that does not match; tick each section in the quickstart when verified. **STATUS: not run in this session, same reason.**
 - [ ] T076 [P] `apps/web/test/e2e/governance.e2e.ts` (Playwright, follows `tour.e2e.ts`): widget present at the top on room open, a staged item visible without a click, a vote updates the tally, history opens from the timeline strip. **STATUS: not written; needs a session with a working browser to validate selectors.**
 - [x] T077 Update `specs/20260903-101046-shared-context-governance/tasks.md` statuses and `plan.md`'s risks with anything learned; leave `CLAUDE.md`'s Active-plan pointer for the ship-time update only.
-- [ ] T078 Open the PR to `dev` with the review checklist: Principle II obligations (T012, T013, T017) green, migration `0053` reviewed, release note attached; after merge, run T001's targeted SSM flip if one was needed, then file the CLI follow-up (frame `agentInstanceId` on `get_brief`) in `landfalls-ai/landfall-cli` as `jhonny-landfalls`.
+- [x] T078 Open the PR to `dev` with the review checklist: Principle II obligations (T012, T013, T017) green, migration `0053` reviewed, release note attached; after merge, run T001's targeted SSM flip if one was needed, then file the CLI follow-up (frame `agentInstanceId` on `get_brief`) in `landfalls-ai/landfall-cli` as `jhonny-landfalls`.
 
 ---
 
