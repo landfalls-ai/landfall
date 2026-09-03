@@ -59,7 +59,7 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
 
   it('shows a concluded run as muted text and a gave-up run as the retry', () => {
     const done = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="concluded" />);
-    expect(done).toContain('investigation complete');
+    expect(done).toContain('Investigation complete');
     expect(done).not.toContain('Start investigation');
     const gaveup = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="gaveup" />);
     expect(gaveup).toContain('Investigate again');

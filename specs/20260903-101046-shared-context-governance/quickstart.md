@@ -77,4 +77,24 @@ pnpm nx test warroom-ui                 # protected lane, widget rendering, real
 pnpm nx test scribe                     # main-context section, determinism
 pnpm nx test core-api                   # pull dedupe, flaggable types, settings, unroutable
 pnpm nx run core-api:test:integration   # pulls on frame/delta/events, migration 0053, isolation
+pnpm nx run web:build && pnpm exec playwright test --config apps/web/playwright.config.ts governance tour
+                                        # T076: the Context tab end to end against the real bundle, API stubbed
 ```
+
+## 11. Deployed-dev browser pass (2026-09-03, design revision, PRs #2162 / #2163)
+Recorded here because §3–§9 were written for the pre-revision widget and the two-profile / MCP
+steps need a human. What was checked, and how:
+
+- **Real bundle, stubbed API (Playwright, `governance.e2e.ts`)**: Context tab inside the shell
+  (header + chat present); both waiting items open with vote buttons, no click; a vote POSTs
+  `position: corroborate` and the refetched view moves the item to a green *entered* point with
+  the tally `2 for · 0 against`; a closed card opens on click, its record disclosure shows the
+  history, *Vote out* stays disabled until a reason is typed; the legend dims rather than removes;
+  the canvas has no governance row and the header chip navigates to the tab; Postmortem renders in
+  the shell with its note and actions in the tab strip.
+- **Deployed dev (`dev.landfalls.ai`), real data**: NOT yet walked. The Claude Code browser
+  session lands on the sign-in page and must not enter credentials; an operator signs in first,
+  then the pass covers: open a live incident → Canvas shows two header rows only → Context tab
+  → legend counts match the status line → a waiting item votes and the tally updates in a second
+  browser → Postmortem / Comms / Status keep the header and chat. Tick here when done: [ ]
+

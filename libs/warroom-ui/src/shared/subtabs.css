@@ -9,11 +9,14 @@
   padding: 8px 18px 0;
   background: var(--sf);
   border-bottom: 1px solid var(--hair);
+  min-width: 0;
 }
 /* The view's one-line note at the right end of the strip (design revision
    2026-09-03: it used to be a header row of its own under the tabs). */
 .wr-subtab-trailing {
   margin-left: auto;
+  flex: 1 1 auto;
+  justify-content: flex-end;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -22,10 +25,26 @@
   color: var(--t3);
   min-width: 0;
 }
+/* The note yields first: one line, ellipsis, never a wrapped column that
+   pushes the tabs around (seen on the Postmortem tab at 1280px). */
+.wr-subtab-trailing > .wr-canvas-sub,
+.wr-subtab-trailing > .doc-note,
+.wr-subtab-trailing > .ds-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-subtab-trailing > * {
+  flex: none;
+}
 .wr-subtab-trailing .wr-canvas-count {
   margin-left: 0;
 }
 .wr-subtab {
+  flex: none;
+  white-space: nowrap;
   padding: 7px 12px;
   border-bottom: 2px solid transparent;
   font-family: var(--font-display);

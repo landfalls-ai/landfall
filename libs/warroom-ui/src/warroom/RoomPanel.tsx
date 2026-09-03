@@ -95,7 +95,9 @@ export function RoomPanel({
         onClick={toggleRoom}
         title="Expand the war room"
       >
-        <span aria-hidden="true">›</span>
+        {/* The panel is docked right: it collapses to the right (›, the head's
+            control) and expands back leftwards (‹, this rail). */}
+        <span aria-hidden="true">‹</span>
         <span className="wr-rail-text">War Room · chat + voice</span>
         <span className="wr-live-dot" />
       </button>
