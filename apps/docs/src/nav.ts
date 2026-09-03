@@ -285,6 +285,14 @@ export const PAGES: DocPage[] = [
       'The one shared model behind every Landfall integration: the connector framework, dynamic agent access with no per-provider code, and the incident-triggering pipeline, with GitHub as the worked example.',
   },
   {
+    path: '/architecture/main-context',
+    label: 'The main context',
+    section: 'Architecture',
+    title: 'The main context · Landfall Docs',
+    description:
+      'How a war room’s shared main context works: how findings and proposals earn their way in, who can vote, how agents supply evidence without deciding, who pulled the current picture, how an item is voted out and how the agents that had it are told.',
+  },
+  {
     path: '/architecture/org-memory',
     label: 'Grandbo (org memory) architecture',
     section: 'Architecture',
