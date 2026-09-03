@@ -333,11 +333,11 @@ export function buildTools(ctx, ports) {
 
   const propose_remediation = tool({
     name: 'propose_remediation',
-    description: 'Propose a remediation with a dry-run preview. PROPOSAL ONLY — a human must approve; you cannot execute anything.',
+    description: 'Suggest a remediation and what it would touch. SUGGESTION ONLY — a human applies it outside Landfall; nothing is approved or run here, and you cannot execute anything.',
     inputSchema: z.object({ description: z.string(), dryRunPreview: z.string() }),
     callback: (i) => {
       ports.proposal({ description: i.description, dryRunPreview: i.dryRunPreview, status: 'proposed' });
-      return 'proposed — awaiting human approval; nothing was executed.';
+      return 'suggested — a human applies it outside Landfall; nothing was run.';
     },
   });
 
@@ -392,7 +392,7 @@ export const TOOL_NAMES = Object.freeze([
   'post_finding',        // narrate (timeline)
   'add_widget',          // internal (drives feature-003 engine, read-only data)
   'raise_hypothesis',    // narrate (timeline)
-  'propose_remediation', // PROPOSE-ONLY — a human approves; the agent cannot execute
+  'propose_remediation', // SUGGEST-ONLY — a human applies it outside Landfall; the agent cannot execute
   'query_org_memory',    // read (organizational memory — Grandbo epic, research.md R4)
   'check_widget_status', // read (own per-run state — 20260822-beacon-core-loop-hardening)
 ]);

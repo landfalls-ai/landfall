@@ -375,7 +375,8 @@ export interface IncidentStatusView {
   lifecycle: IncidentLifecycle;
   phase?: string;
   severity?: string;
-  pendingApproval: boolean;
+  /** A suggested fix is open (a human applies it outside Landfall; nothing to approve). */
+  openSuggestion: boolean;
   startedAt: string;
   elapsed: string;
   lastUpdated: string;
@@ -404,12 +405,13 @@ export interface ContextEvent {
   basis?: ConfidenceBasis;
 }
 
-/** A propose-only fix. `status` is ALWAYS awaiting-approval over this connector. */
+/** A suggested fix. `status` is ALWAYS `suggested` over this connector: Landfall never
+ * approves or runs a remediation; a human applies it outside Landfall. */
 export interface ProposedFixView {
   description: string;
-  status: 'awaiting-approval';
+  status: 'suggested';
   proposedBy: string;
-  actionableIn: 'war-room';
+  actionableIn: 'outside-landfall';
 }
 
 /** `read_shared_context` result. Engineer-facing; quarantined items excluded. */
@@ -434,11 +436,12 @@ export interface PendingDecisionView {
   /** Outcome terms, never a command. */
   whatItWouldDo: string;
   whatItWouldAffect: string;
-  /** ALWAYS this value — the connector reports, it never approves. */
-  state: 'awaiting-approval';
+  /** ALWAYS this value — a suggestion a human applies outside Landfall; nothing
+   * is approved or run anywhere (constitution v2.0.0, Principle V). */
+  state: 'suggested';
   proposedBy: string;
   /** ALWAYS this value. */
-  actionableIn: 'war-room';
+  actionableIn: 'outside-landfall';
 }
 
 export interface OwnershipView {

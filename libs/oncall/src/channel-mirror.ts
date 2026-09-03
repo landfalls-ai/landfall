@@ -46,7 +46,7 @@ export function buildChannelStatus(status: InvestigationStatus, joins: JoinState
     `Phase: ${escapeUntrusted(status.phase, 60) || 'investigating'}`,
     `Findings so far: ${Number.isFinite(status.findings) ? status.findings : 0}`,
     status.hypothesis ? `Current hypothesis: ${escapeUntrusted(status.hypothesis, 240)}` : 'No confirmed hypothesis yet',
-    status.proposal ? `Proposed fix (needs approval): ${escapeUntrusted(status.proposal, 240)}` : '',
+    status.proposal ? `Suggested fix (apply outside Landfall): ${escapeUntrusted(status.proposal, 240)}` : '',
     joinsLine(joins),
   ].filter(Boolean);
   return lines.join('\n');

@@ -23,7 +23,7 @@ export function statusWidgetLines(s: InvestigationStatus): Array<{ message: stri
     { message: `Phase: ${s.phase}` },
     { message: `Findings so far: ${s.findings}` },
     ...(s.hypothesis ? [{ message: `Current hypothesis: ${s.hypothesis}` }] : []),
-    ...(s.proposal ? [{ message: `Proposed fix (needs approval): ${s.proposal}` }] : []),
+    ...(s.proposal ? [{ message: `Suggested fix (apply outside Landfall): ${s.proposal}` }] : []),
     { message: `Updated ${new Date().toISOString().slice(11, 19)}Z` },
   ];
 }

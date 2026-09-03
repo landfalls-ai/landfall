@@ -227,7 +227,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
         each with its own operations. With AWS connected it can list and read CloudWatch metrics
         and log groups from the specific account a read names, cite them as provenance in its
         findings, and chart them on the incident canvas. It is read-only by construction: there
-        is no write tool, and every proposed remediation waits for a human approval.
+        is no write tool, and every suggested remediation is applied by a human outside Landfall.
       </p>
 
       <div className="callout warn">

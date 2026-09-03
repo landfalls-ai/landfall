@@ -28,7 +28,7 @@ const p = (e: TimelineLike) => (e.payload ?? {}) as Record<string, unknown>;
 /**
  * Compute the current investigation status from the timeline — the SAME derivation
  * the chat reactor uses for the `w-status` widget: phase, findings count, leading
- * hypothesis, and any proposal awaiting approval. `open` drives freeze-on-close.
+ * hypothesis, and any suggested fix. `open` drives freeze-on-close.
  */
 export function investigationStatusFromTimeline(timeline: TimelineLike[], open: boolean): InvestigationStatus {
   const findings = timeline.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length;
@@ -39,7 +39,7 @@ export function investigationStatusFromTimeline(timeline: TimelineLike[], open: 
   const hypothesis = hyp ? String(p(hyp).statement ?? '') : '';
   const proposal = prop ? String(p(prop).description ?? '') : '';
   return {
-    phase: !open ? 'resolved' : proposal ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating',
+    phase: !open ? 'resolved' : proposal ? 'fix suggested' : hypothesis ? 'hypothesis formed' : 'investigating',
     findings,
     hypothesis,
     proposal,

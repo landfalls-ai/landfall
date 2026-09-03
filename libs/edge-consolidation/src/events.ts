@@ -99,6 +99,9 @@ export function contributionEvent(
       return { type: EDGE_EVENT_TYPES.hypothesis, payload: { ...payload, statement: String(body.statement ?? ''), confidence: body.confidence } };
     case 'action':
       // propose-only: keep description + dry-run preview; DROP any execution field.
+      // `needsApproval` stays on the wire for older readers; since suggest-only
+      // remediation (20260903-223324) it means "a human decides whether to apply
+      // this outside Landfall" — Landfall itself approves nothing.
       return { type: EDGE_EVENT_TYPES.actionProposed, payload: { ...payload, description: String(body.description ?? ''), dryRunPreview: String(body.dryRunPreview ?? ''), needsApproval: true } };
     case 'widget':
       // A sub-investigation dashboard widget (feature 022). DATA-ONLY and closed:

@@ -26,11 +26,11 @@ describe('statusWidgetLines (T016)', () => {
     expect(lines[0]).toBe('Phase: awaiting approval');
     expect(lines).toContain('Findings so far: 4');
     expect(lines.some((m) => m.includes('web-edge regression'))).toBe(true);
-    expect(lines.some((m) => m.startsWith('Proposed fix'))).toBe(true);
+    expect(lines.some((m) => m.startsWith('Suggested fix'))).toBe(true);
   });
   it('omits hypothesis/proposal lines when empty (no churn noise)', () => {
     const lines = statusWidgetLines({ phase: 'investigating', findings: 0, hypothesis: '', proposal: '' }).map((l) => l.message);
     expect(lines.some((m) => m.startsWith('Current hypothesis'))).toBe(false);
-    expect(lines.some((m) => m.startsWith('Proposed fix'))).toBe(false);
+    expect(lines.some((m) => m.startsWith('Suggested fix'))).toBe(false);
   });
 });

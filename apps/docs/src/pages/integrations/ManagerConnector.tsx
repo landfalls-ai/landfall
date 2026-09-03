@@ -101,8 +101,9 @@ export function ManagerConnectorDoc(): React.ReactElement {
       <p>
         The connector advertises no write capability beyond a single optional
         acknowledgement (&ldquo;leadership has seen this&rdquo;) that changes no incident state.
-        It cannot approve a remediation, page anyone, change severity, or post into the war
-        room; those live in the war room itself, behind Landfall&apos;s human-approval gate.
+        It cannot page anyone, change severity, or post into the war room; those live in the war
+        room itself. Nothing approves or runs a remediation, in the connector or anywhere in
+        Landfall: a suggested fix is applied by a human outside Landfall and recorded in the room.
         Every answer names incidents by their human-readable id (like{' '}
         <span className="mono">Acme 42</span>); raw identifiers never appear.
       </p>

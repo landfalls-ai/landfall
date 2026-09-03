@@ -63,8 +63,7 @@ export interface BriefInput {
   /** Whether a remediation has been approved/executed (`libs/dual-track`). */
   remediation: {
     proposedCount: number;
-    approvedCount: number;
-    executedCount: number;
+        appliedExternallyCount: number;
   };
   ownership: OwnershipView;
   pendingDecisions: readonly PendingDecisionView[];
@@ -451,19 +450,11 @@ function deriveContainment(input: BriefInput): ManagerBriefView['containment'] {
       basis: 'recorded-fact',
     };
   }
-  const { proposedCount, approvedCount, executedCount } = input.remediation;
-  if (executedCount > 0) {
+  const { proposedCount, appliedExternallyCount } = input.remediation;
+  if (appliedExternallyCount > 0) {
     return {
       state: 'mitigating',
-      detail: 'A mitigation has been approved and executed; its effect has not yet been confirmed.',
-      confidence: 'established',
-      basis: 'recorded-fact',
-    };
-  }
-  if (approvedCount > 0) {
-    return {
-      state: 'mitigating',
-      detail: 'A mitigation has been approved and is being carried out.',
+      detail: 'A human recorded that a suggested fix was applied outside Landfall; its effect has not yet been confirmed.',
       confidence: 'established',
       basis: 'recorded-fact',
     };
@@ -471,7 +462,7 @@ function deriveContainment(input: BriefInput): ManagerBriefView['containment'] {
   if (proposedCount > 0) {
     return {
       state: 'mitigating',
-      detail: 'A fix is proposed and awaiting approval; nothing has been executed yet.',
+      detail: 'A fix is suggested; a human applies it outside Landfall and records that in the war room.',
       confidence: 'established',
       basis: 'recorded-fact',
     };
@@ -568,8 +559,8 @@ function joinList(items: readonly string[]): string {
  * The pending-decision projection, shared between the brief's `pendingDecisions`
  * and `list_open_decisions` (US3) so the two can never disagree.
  *
- * `state` is ALWAYS `awaiting-approval` and `actionableIn` is ALWAYS
- * `war-room` — this connector reports a decision, it never takes one.
+ * `state` is ALWAYS `suggested` and `actionableIn` is ALWAYS
+ * `outside-landfall` — this connector reports a suggestion, it never takes a decision.
  */
 export function pendingDecisionsNote(decisions: readonly PendingDecisionView[]): string | null {
   return decisions.length === 0 ? 'Nothing is currently waiting on a human decision.' : null;
