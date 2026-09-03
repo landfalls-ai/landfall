@@ -39,20 +39,24 @@
 --    through `admission-gate.service.ts`). Without a timestamp NOTHING is
 --    grandfathered, and every claim already sitting in an open incident's
 --    feed on the day of this migration would silently fall back into staging.
---    So every row gets `enabledAt = now()` at migration time, in the same
---    ISO-8601 UTC shape the admin route writes (`new Date().toISOString()`),
---    which is what the fold parses. A row that already carried an `enabledAt`
---    from an earlier opt-in is deliberately overwritten with the migration
---    time as well: the grandfathering line is "when the gate last became
---    enforcing for this tenant", and for a row that was `off` until now that
---    is now, not whenever it was first tried.
+--    So every row that was NOT already enforcing gets `enabledAt = now()` at
+--    migration time, in the same ISO-8601 UTC shape the admin route writes
+--    (`new Date().toISOString()`), which is what the fold parses. A row that
+--    was ALREADY `on` (explicit `mode: 'on'`, or the legacy `enabled: true`
+--    with no mode) KEEPS its existing `enabledAt`: moving that tenant's
+--    grandfathering line forward to the migration time would silently admit
+--    every claim the gate had been holding between their opt-in and today,
+--    which is the one thing a migration about the gate must never do. Rows in
+--    `off` or `shadow` were holding nothing, so for them "when the gate last
+--    became enforcing" is now.
+--
+--    `enabled` is written `true` alongside `mode: 'on'`, exactly as the admin
+--    route does (`enabled: mode === 'on'`), so anything still reading the
+--    legacy boolean agrees with the mode.
 --
 --    `kinds` — the per-engagement-kind policy overrides — are PRESERVED. The
---    `||` operator merges the two keys into the existing object (or into `{}`
---    for a NULL row), so a tightened bar an admin configured survives. The
---    legacy `enabled` boolean, where present, is left in place and is inert:
---    `resolveGateMode` reads `mode` first and only falls back to `enabled`
---    when `mode` is absent.
+--    `||` operator merges the written keys into the existing object (or into
+--    `{}` for a NULL row), so a tightened bar an admin configured survives.
 
 ALTER TABLE "organizations" ADD COLUMN "retraction_delivery_mode" TEXT;
 
@@ -60,5 +64,13 @@ UPDATE "organizations"
 SET "admission_policy" = COALESCE("admission_policy", '{}'::jsonb)
   || jsonb_build_object(
        'mode', 'on',
-       'enabledAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+       'enabled', true,
+       'enabledAt', COALESCE(
+         CASE
+           WHEN "admission_policy" ->> 'mode' = 'on'
+             OR ("admission_policy" ->> 'mode' IS NULL AND ("admission_policy" ->> 'enabled') = 'true')
+           THEN "admission_policy" ->> 'enabledAt'
+         END,
+         to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+       )
      );
