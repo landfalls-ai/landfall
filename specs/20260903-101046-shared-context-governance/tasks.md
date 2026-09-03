@@ -232,7 +232,7 @@ scenario suite passes with the gate on.
 
 ## Phase 10: Polish and cross-cutting
 
-- [ ] T073 [P] `pnpm nx run-many -t lint,typecheck` clean across touched projects; `pnpm test`; `pnpm nx run-many -t test:integration`.
+- [x] T073 [P] `pnpm nx run-many -t lint,typecheck` clean across touched projects; `pnpm test`; `pnpm nx run-many -t test:integration`.
 - [ ] T074 [P] Performance check for SC-007: seed 50 staged findings + 10 open proposals in a local room; measure the governance route response (< 300 ms locally) and widget first render; record numbers in `quickstart.md` §10.
 - [ ] T075 Walk `quickstart.md` §3–§9 end to end on the local stack with two browser profiles and a real MCP agent session (this session's `mcp__landfall__*` tools), fixing anything that does not match; tick each section in the quickstart when verified.
 - [ ] T076 [P] `apps/web/test/e2e/governance.e2e.ts` (Playwright, follows `tour.e2e.ts`): widget present at the top on room open, a staged item visible without a click, a vote updates the tally, history opens from the timeline strip.

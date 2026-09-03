@@ -232,6 +232,30 @@ Suggested build order, each slice independently testable and shippable:
    `.env.example`, scenario test inversion, mode control in the admin panel, P1 SSM check.
 8. **Record**: scribe section, page, export, determinism test.
 
+## Implementation deviations (recorded during `/speckit.implement`, 2026-09-03)
+
+- **No metrics counter (T014b).** `libs/observability` registers a trace exporter only; there is no
+  meter or counter registry, and `apps/core-api/src/edge/edge-telemetry.ts` already records the
+  decision not to add a write path with no reader. Both the governance read and the pull recorder
+  are wrapped in `withSpan` (`governance.view`, `governance.pull.record`) with the outcome as a span
+  attribute (`governance.pull.outcome = appended | deduped`). A counter is a follow-up if a metrics
+  registry is ever added.
+- **Settings route lives in the organizations module**, not the vetting module (the guest-join
+  precedent; the vetting module was being extended concurrently). Contract updated.
+- **Routing reads the retraction mode directly** through Prisma under `withTenant` rather than
+  injecting `OrganizationsService`, because importing `OrganizationsModule` into `EdgeModule`
+  closes a module cycle the edge module's header already warns about.
+- **The Go CLI drops `awaitingDecision`** (verified against the pinned binary, research R10): FR-010
+  holds for the Edge companion and the hosted connector; for CLI-hosted agents it needs the CLI
+  follow-up PR, sequenced after this lands.
+- **`scribe.service.ts` folds the record with gate `on` and an empty roster** (no module import was
+  allowed there); an organization whose gate is `off`/`shadow` sees `bar-met`-style entry reasons in
+  the record where the widget says `gate-off`. One-line follow-up once `ScribeModule` can reach the
+  gate service.
+- **Migration 0053 preserves `enabledAt` for organizations already enforcing** (a review finding
+  during implementation): moving their grandfathering line forward would have admitted every claim
+  the gate was holding.
+
 ## Risks and open items (stated, not hidden)
 
 - **Behavior change for every customer (FR-027)**: the gate turns enforcing everywhere. Existing
