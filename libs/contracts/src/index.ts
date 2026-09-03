@@ -23,6 +23,7 @@ export * from './dto/edge-capture';
 export * from './dto/edge-guardrail';
 export * from './dto/edge-decisions';
 export * from './dto/edge-routing';
+export * from './dto/governance';
 export * from './dto/org-memory';
 export * from './dto/api-keys';
 export * from './events';

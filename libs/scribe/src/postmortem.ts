@@ -7,13 +7,17 @@
 import {
   buildConsideredNotAdmitted,
   buildDecisions,
+  buildMainContextSection,
   buildWrongContextSummary,
   isClaimEvent,
   isProposalEvent,
   isVettingEvent,
   projectClaims,
+  projectGovernance,
   projectProposals,
   projectVetting,
+  type GateMode,
+  type GovernanceRosterInput,
 } from '@landfall/vetting';
 // Landfall Edge T182/T183: the `ruledOut` and `ownership` section builders live
 // in the lib that owns `line.*`/`LineClaim`, exactly as the vetting sections
@@ -46,9 +50,33 @@ import {
   type DecisionsSection,
   type OwnershipSection,
   type RuledOutSection,
+  type MainContextSection,
 } from './types';
 
 function s(v: unknown): string { return v == null ? '' : String(v); }
+
+/**
+ * What the `mainContext` section needs that the timeline does not carry
+ * (shared-context governance T068).
+ *
+ * `projectGovernance` reads the tenant's gate mode (to name a gate-off entry as
+ * such, FR-011/FR-028) and the joined-humans roster (FR-030's denominator for
+ * an open proposal's bar). Neither is timeline data — the gate is a tenant
+ * setting and the roster is a lease fold over "now" — so they are taken as
+ * arguments, exactly as `displayId` is, rather than looked up. Defaults keep
+ * the fold pure and deterministic: gate `on` (the release default, FR-027) and
+ * an empty roster. `now` is likewise only ever supplied; the fold never reads
+ * the clock, so an absent `now` derives nothing time-based.
+ */
+export interface PostmortemGovernanceOptions {
+  gate?: { mode: GateMode; gateEnabledAt?: string };
+  roster?: GovernanceRosterInput;
+  now?: string;
+}
+
+export interface BuildPostmortemOptions {
+  governance?: PostmortemGovernanceOptions;
+}
 
 /**
  * Build the current postmortem draft from an incident's timeline events.
@@ -61,7 +89,7 @@ function s(v: unknown): string { return v == null ? '' : String(v); }
  * yields a draft with no display id, and the renderer degrades to a neutral
  * label; it never degrades to `incidentId`.
  */
-export function buildPostmortem(incidentId: string, events: ScribeEvent[], displayId?: string): PostmortemDraft {
+export function buildPostmortem(incidentId: string, events: ScribeEvent[], displayId?: string, options?: BuildPostmortemOptions): PostmortemDraft {
   const hypotheses: Hypothesis[] = [];
   const timeline: TimelineEntry[] = [];
   const widgets = new Map<string, WidgetEntry>();
@@ -79,6 +107,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   let hasProposals = false;
   let hasRuledOut = false;
   let hasLineClaims = false;
+  // Shared-context governance T068: any `claim.*`, `proposal.*` or
+  // `governance.*` event. A `context.*` vote on a main-context anchor
+  // (`claim.staged` / `proposal.decided`) counts too, per data-model §8 — but an
+  // anchor's own event is always in the same timeline and already trips this
+  // flag, so no separate anchor lookup is needed to honor that clause.
+  let hasGovernance = false;
   // T186: display names, resolved from the timeline itself so the fold stays
   // PURE — no roster lookup, no I/O, nothing that could answer differently on a
   // replay. Every event family that stamps a `displayName` beside an actor id
@@ -314,6 +348,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
           hasProposals = true;
           noteName(p.humanActorId, p.displayName);
         }
+        if (e.type.startsWith('claim.') || e.type.startsWith('proposal.') || e.type.startsWith('governance.')) hasGovernance = true;
         if (e.type === LINE_EVENT_TYPES.claimed) {
           hasLineClaims = true;
           noteName(p.humanActorId, p.displayName);
@@ -408,6 +443,20 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   const decisions: DecisionsSection | undefined = hasProposals ? buildDecisions(projectProposals(events)) : undefined;
   const ruledOut: RuledOutSection | undefined = hasRuledOut ? buildRuledOutSection(events) : undefined;
   const ownership: OwnershipSection | undefined = hasLineClaims ? buildOwnershipSection(events) : undefined;
+  // Shared-context governance T068 (FR-026): the Main Context section, built by
+  // the SAME fold the live governance view reads (`projectGovernance`), so the
+  // record's entry/pull/removal trails are the widget's, not a second account.
+  // Gate and roster come from the caller (see `PostmortemGovernanceOptions`);
+  // their defaults keep this a pure replay.
+  const mainContext: MainContextSection | undefined = hasGovernance
+    ? buildMainContextSection(
+        projectGovernance(events, {
+          gate: options?.governance?.gate ?? { mode: 'on' },
+          roster: options?.governance?.roster ?? { members: [], joinedHumanCount: 0 },
+          ...(options?.governance?.now ? { now: options.governance.now } : {}),
+        }),
+      )
+    : undefined;
 
   return {
     incidentId,
@@ -430,6 +479,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     ...(decisions ? { decisions } : {}),
     ...(ruledOut ? { ruledOut } : {}),
     ...(ownership ? { ownership } : {}),
+    ...(mainContext ? { mainContext } : {}),
   };
 }
 

@@ -145,10 +145,14 @@ export async function getClaimExplanation(slug: string, incident: string, seq: n
   return fetchJson(`${base(slug, incident)}/${seq}/explanation`);
 }
 
+/** `confidence` (feature 20260903-101046, data-model §5) is the proposer's
+ * own stated 0..1 confidence, recorded on `claim.staged` and surfaced as
+ * `statedConfidence` in the governance view. It is a statement, not a vote:
+ * the admission decision ignores it. */
 export async function stageClaim(
   slug: string,
   incident: string,
-  input: { claimClass?: ClaimClass; statement: string; descriptorRef?: string; contradicts?: number[] },
+  input: { claimClass?: ClaimClass; statement: string; descriptorRef?: string; contradicts?: number[]; confidence?: number },
 ): Promise<void> {
   await fetchVoid(base(slug, incident), { method: 'POST', body: input });
 }
@@ -179,7 +183,14 @@ export async function getAdmissionPolicy(slug: string): Promise<AdmissionPolicyV
 
 export async function setAdmissionPolicy(
   slug: string,
-  input: { enabled?: boolean; kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>> },
+  input: {
+    enabled?: boolean;
+    /** The three-state gate (#253). Supersedes `enabled` when both are sent;
+     * the server has accepted it since shadow mode shipped, the UI writes it
+     * since Main-Context Governance (feature 20260903-101046, FR-027). */
+    mode?: GateMode;
+    kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
+  },
 ): Promise<AdmissionPolicyView> {
   return fetchJson(`${orgPath(slug)}/admission-policy`, { method: 'PATCH', body: input });
 }

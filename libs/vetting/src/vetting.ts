@@ -170,7 +170,8 @@ export function projectVetting(
         const actor = resolveActor(e);
         const stance = (p['stance'] === 'dissent' ? 'dissent' : 'concur') as VoteStance;
         // one active vote per voter — the latest replaces the prior stance.
-        acc.votes.set(voterKey(actor), { targetSeq, stance, actor, at });
+        const reason = typeof p['reason'] === 'string' && p['reason'] ? String(p['reason']) : undefined;
+        acc.votes.set(voterKey(actor), { targetSeq, stance, actor, at, ...(reason ? { reason } : {}) });
         evaluate(acc, at);
         break;
       }

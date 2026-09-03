@@ -4,10 +4,13 @@
 
 import { buildPostmortem, draftedEvent, type ScribeEvent } from '../src';
 import {
+  GOVERNANCE_EVENT_TYPES,
+  admittedEvent,
   decideProposal,
   flaggedEvent,
   positionEvent,
   projectProposals,
+  quarantinedEvent,
   restoredEvent,
   stagedEvent,
   tallyHumanVotes,
@@ -637,5 +640,151 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     expect(withoutSnapshot).not.toContain('u-dana');
     expect(withoutSnapshot).not.toContain('u-ravi');
     expect(sections).toContain('Dana Ops');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Shared-context governance T069 (FR-026) — the `mainContext` section.
+//
+// Built by @landfall/vetting's `buildMainContextSection` over the SAME
+// `projectGovernance` fold the live governance widget reads, and only folded
+// here. What is worth guarding is therefore the folding, not the fold: that the
+// section appears exactly when governance events exist, that the gate/roster
+// options reach the fold without breaking purity, that no raw actor id rides
+// along, and that the whole draft stays replayable with the section in it.
+// ---------------------------------------------------------------------------
+describe('shared-context governance: mainContext section (T069, FR-026)', () => {
+  const dana = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
+  const danaAgent = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', edgeAgentLabel: 'Claude Code', kind: 'agent' as const };
+  const lee = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee SRE', kind: 'member' as const };
+  const kim = { humanActorId: 'u-kim', agentInstanceId: '', displayName: 'Kim', kind: 'member' as const };
+  const T0 = Date.parse('2026-09-03T10:00:00.000Z');
+  const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+  const wrap = (b: { type: string; payload: Record<string, unknown> }, seq: number): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
+  const base = (a: { humanActorId: string; agentInstanceId: string; displayName: string; edgeAgentLabel?: string; kind: string }) => ({
+    humanActorId: a.humanActorId,
+    agentInstanceId: a.agentInstanceId,
+    edgeAgentLabel: a.edgeAgentLabel,
+    displayName: a.displayName,
+    kind: a.kind,
+  });
+  const joined = (a: typeof dana | typeof danaAgent, seq: number, min: number): ScribeEvent => ev('edge.participant.joined', { ...base(a), at: at(min) }, seq);
+  const pulled = (a: typeof danaAgent, throughSeq: number, seq: number, min: number, channel = 'agent-session'): ScribeEvent =>
+    ev(GOVERNANCE_EVENT_TYPES.pulled, { ...base(a), channel, route: 'delta', throughSeq, at: at(min) }, seq);
+
+  /** One finding staged by Dana's agent, corroborated by Lee → admitted (seq 5),
+   * pulled by Dana's agent, then flagged by Kim and voted out by Kim + Lee with
+   * reasons; plus one claim Kim withdrew. */
+  function governed(): ScribeEvent[] {
+    return [
+      joined(dana, 1, 0),
+      joined(lee, 2, 0),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'Origin latency doubled at 09:58', actor: danaAgent, confidence: 0.7 }, at(2)), 3),
+      wrap(positionEvent({ claimSeq: 3, position: 'corroborate', reason: 'matches my CloudWatch graph', actor: lee }, at(3)), 4),
+      wrap(admittedEvent({ claimSeq: 3, trigger: 'bar-met', actor: lee }, at(3)), 5),
+      pulled(danaAgent, 5, 6, 4),
+      wrap(flaggedEvent({ targetSeq: 3, targetKind: 'finding', reason: 'that graph was the wrong region', actor: kim }, at(7)), 7),
+      wrap(votedEvent({ targetSeq: 3, stance: 'concur', reason: 'confirmed wrong region', actor: kim }, at(8)), 8),
+      wrap(votedEvent({ targetSeq: 3, stance: 'concur', reason: 'agree', actor: lee }, at(8)), 9),
+      wrap(quarantinedEvent({ targetSeq: 3, trigger: 'tally', rejectionReason: 'that graph was the wrong region', actor: lee }, at(8)), 10),
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'WITHDRAWN-CONTENT gone', actor: kim }, at(9)), 11),
+      wrap(withdrawnEvent({ claimSeq: 11, actor: kim }, at(10)), 12),
+    ];
+  }
+
+  it('carries the entry trail with voter names and reasons', () => {
+    const d = buildPostmortem(INC, governed());
+    expect(d.mainContext).toBeDefined();
+    const f = d.mainContext!.entries.find((e) => e.kind === 'finding')!;
+    expect(f).toMatchObject({ statement: 'Origin latency doubled at 09:58', proposedBy: 'Claude Code', proposedByKind: 'agent' });
+    expect(f.entry).toMatchObject({ at: at(3), reason: 'bar-met' });
+    expect(f.entry!.votedBy).toEqual([{ by: 'Lee SRE', kind: 'member', position: 'support', reason: 'matches my CloudWatch graph' }]);
+  });
+
+  it('carries the pull list by member display name and channel', () => {
+    const f = buildPostmortem(INC, governed()).mainContext!.entries[0];
+    expect(f.pulledBy).toEqual([{ by: 'Dana Ops', channel: 'agent-session', at: at(4) }]);
+  });
+
+  it('carries the removal trail with the flagger, the vote-out reasons and the final state', () => {
+    const f = buildPostmortem(INC, governed()).mainContext!.entries[0];
+    expect(f.finalState).toBe('removed');
+    expect(f.removals).toHaveLength(1);
+    expect(f.removals[0]).toMatchObject({ flaggedBy: 'Kim', reason: 'that graph was the wrong region', at: at(8) });
+    expect(f.removals[0].votedOutBy).toEqual(
+      expect.arrayContaining([
+        { by: 'Kim', kind: 'member', reason: 'confirmed wrong region' },
+        { by: 'Lee SRE', kind: 'member', reason: 'agree' },
+      ]),
+    );
+    expect(f.removals[0].restored).toBeUndefined();
+  });
+
+  it('records a restoration on the same removal and returns the item to context', () => {
+    const events = [...governed(), wrap(restoredEvent({ targetSeq: 3, reason: 'appealed', actor: dana }, at(11)), 13)];
+    const f = buildPostmortem(INC, events).mainContext!.entries[0];
+    expect(f.finalState).toBe('in-context');
+    expect(f.removals[0].restored).toEqual({ by: 'Dana Ops', at: at(11) });
+  });
+
+  it('counts withdrawn items and never reproduces their content (FR-012)', () => {
+    const d = buildPostmortem(INC, governed());
+    expect(d.mainContext!.withdrawnCount).toBe(1);
+    expect(d.mainContext!.entries.some((e) => e.statement.includes('WITHDRAWN-CONTENT'))).toBe(false);
+    expect(JSON.stringify(d.mainContext)).not.toContain('WITHDRAWN-CONTENT');
+  });
+
+  it('carries display names only — never a raw actor id (research R9)', () => {
+    const text = JSON.stringify(buildPostmortem(INC, governed()).mainContext);
+    for (const id of ['u-dana', 'u-lee', 'u-kim', 'ag-dana']) expect(text).not.toContain(id);
+  });
+
+  it('is ABSENT when the timeline carried no governance events (mirrors the other optional sections)', () => {
+    expect(buildPostmortem(INC, populated()).mainContext).toBeUndefined();
+    expect(buildPostmortem(INC, []).mainContext).toBeUndefined();
+  });
+
+  it('a context.* vote on something that is NOT a main-context anchor does not produce the section', () => {
+    // 029's wrong-context vetting of a chat message: vetting events exist, but
+    // nothing was ever proposed for the main context.
+    const ravi = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' as const };
+    const events: ScribeEvent[] = [
+      { seq: 1, type: 'chat.message', payload: { text: 'stale log', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' } },
+      wrap(flaggedEvent({ targetSeq: 1, targetKind: 'chat.message', reason: 'wrong incident', actor: ravi }, at(1)), 2),
+      wrap(votedEvent({ targetSeq: 1, stance: 'concur', actor: ravi }, at(2)), 3),
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.wrongContext).toBeDefined();
+    expect(d.mainContext).toBeUndefined();
+  });
+
+  it('states the empty case in words when items were proposed but none entered', () => {
+    const events = [wrap(stagedEvent({ claimClass: 'causal', statement: 'still waiting', actor: kim }, at(1)), 1)];
+    const d = buildPostmortem(INC, events);
+    // A waiting item is listed (its final state says it never entered) — the
+    // note is for the case with no entries at all.
+    expect(d.mainContext!.entries[0]).toMatchObject({ statement: 'still waiting', finalState: 'waiting' });
+    expect(d.mainContext!.entries[0].entry).toBeUndefined();
+    const withdrawnOnly = [...events, wrap(withdrawnEvent({ claimSeq: 1, actor: kim }, at(2)), 2)];
+    expect(buildPostmortem(INC, withdrawnOnly).mainContext).toEqual({ entries: [], withdrawnCount: 1, note: 'No item entered the main context.' });
+  });
+
+  it('threads the caller-supplied gate through, so a gate-off entry is named as such (FR-028)', () => {
+    // No materialized `claim.admitted`: with the gate OFF the staging is the
+    // entry, and the record must say so rather than claim the bar was met.
+    const events = [wrap(stagedEvent({ claimClass: 'observation', statement: 'entered while the gate was off', actor: dana }, at(1)), 1)];
+    const off = buildPostmortem(INC, events, undefined, { governance: { gate: { mode: 'off' } } });
+    expect(off.mainContext!.entries[0]).toMatchObject({ finalState: 'in-context' });
+    expect(off.mainContext!.entries[0].entry?.reason).toBe('gate-off');
+    // The default is the release default, gate ON (FR-027): an uncorroborated
+    // claim is still waiting.
+    expect(buildPostmortem(INC, events).mainContext!.entries[0].finalState).toBe('waiting');
+  });
+
+  it('stays a pure, deterministic fold with the section present (Principle IV)', () => {
+    expect(buildPostmortem(INC, governed())).toEqual(buildPostmortem(INC, governed()));
+    expect(buildPostmortem(INC, [...governed()].reverse())).toEqual(buildPostmortem(INC, governed()));
+    const opts = { governance: { gate: { mode: 'on' as const }, roster: { members: [{ humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' as const, leaseLive: true }], joinedHumanCount: 1 } } };
+    expect(buildPostmortem(INC, governed(), 'Acme 7', opts)).toEqual(buildPostmortem(INC, governed(), 'Acme 7', opts));
   });
 });

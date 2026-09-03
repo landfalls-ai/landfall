@@ -15,7 +15,7 @@ const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'e
 /**
  * feature 034: a claim reaches the MAIN FEED only once it has been ADMITTED.
  * `claim.staged` rows are otherwise invisible here — they live in the opt-in
- * StagingPanel until they earn shared context. Re-projecting the same event
+ * governance widget (formerly the StagingPanel) until they earn shared context. Re-projecting the same event
  * stream against `admittedClaimSeqs` is what makes `claim.admitted` move an item
  * INTO the feed and `claim.demoted` return it to staging, both within the
  * realtime window and with no separate list to keep in sync.
@@ -187,7 +187,7 @@ export function ChatStream({
   //   029 — quarantined (voted-wrong) items leave the feed for the
   //         VettingPanel's "under review" area;
   //   034 — claims that have not earned admission never enter the feed at all;
-  //         they live in the StagingPanel until they do.
+  //         they live in the governance widget until they do.
   const chatEvents = filterChatEvents(events, subTab, admittedClaimSeqs).filter(
     (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
   );

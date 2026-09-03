@@ -66,6 +66,10 @@ export interface StubControlPlane {
   participants: Array<Record<string, unknown>>;
   /** Every request path this stub has served, in order. */
   requests: string[];
+  /** The request headers of every request, index-aligned with `requests` —
+   * so a test can assert the companion's `x-landfall-client` label rather than
+   * its consequences (Main-Context Governance T039). */
+  requestHeaders: Array<Record<string, string | undefined>>;
   /**
    * Every contribution ACCEPTED, in order — deduped on the CLIENT-SUPPLIED
    * `idempotencyKey`, which is the whole point of the endpoint existing here.
@@ -113,6 +117,7 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     },
     participants: [] as Array<Record<string, unknown>>,
     requests: [] as string[],
+    requestHeaders: [] as Array<Record<string, string | undefined>>,
     replayFloor: -1,
     contributions: [] as StubContribution[],
     contributionAttempts: [] as Array<Record<string, unknown>>,
@@ -123,6 +128,9 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
     const url = new URL(req.url ?? '/', 'http://stub');
     state.requests.push(`${req.method} ${req.url}`);
+    state.requestHeaders.push(
+      Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])),
+    );
 
     const json = (status: number, body: unknown): void => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -257,6 +265,9 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     },
     get requests() {
       return state.requests;
+    },
+    get requestHeaders() {
+      return state.requestHeaders;
     },
     get replayFloor() {
       return state.replayFloor;

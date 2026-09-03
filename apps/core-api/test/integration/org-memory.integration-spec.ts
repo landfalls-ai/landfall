@@ -80,10 +80,13 @@ describe('Org Memory (feature 054)', () => {
       .expect(201);
 
     // The PRODUCT-level switch (ADMISSION_GATE_ENABLED, set above) is only half
-    // the gate — each tenant's own admission-policy flag defaults to 'off'
-    // (admission.integration-spec.ts's own first test enables it the same way).
-    // Without this, every staged claim classifies as working-theory regardless
-    // of any override, and nothing in this suite could ever become established.
+    // the gate — the other half is each tenant's own admission-policy mode.
+    // Since Main-Context Governance FR-027 a new org is seeded ENFORCING, so
+    // these PATCHes are idempotent; they are kept so the suite states the gate
+    // it needs rather than inheriting it (admission.integration-spec.ts does
+    // the same). Without an enforcing gate every staged claim classifies as
+    // working-theory regardless of any override, and nothing in this suite
+    // could ever become established.
     await request(server).patch(`/o/${slug}/admission-policy`).set('Authorization', `Bearer ${ownerToken}`).send({ enabled: true }).expect(200);
     await request(server)
       .patch(`/o/${otherSlug}/admission-policy`)

@@ -12,6 +12,7 @@ import { useWarroomStore } from './state/warroomStore';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { CardActions } from './CardActions';
+import { GovernanceWidget } from '../governance/GovernanceWidget';
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -246,6 +247,14 @@ interface CanvasPanelProps {
   onUnpin?: (sourceSeq: number) => void;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
+  /**
+   * Main-Context Governance (feature 20260903-101046, FR-003a): when set, the
+   * governance widget is mounted as a PROTECTED wall item — first on every
+   * viewer's canvas, never reorderable, resizable or removable, ignoring the
+   * saved layout. `CanvasWall`'s protected lane is the mechanism; this prop
+   * only decides whether the room has one.
+   */
+  governance?: { viewerHumanActorId?: string; canVote?: boolean } | null;
 }
 
 export function CanvasPanel({
@@ -266,6 +275,7 @@ export function CanvasPanel({
   onPin,
   onUnpin,
   subNotice = null,
+  governance = null,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -392,6 +402,24 @@ export function CanvasPanel({
         incident={incident}
         scope="shared"
         items={[
+          ...(governance
+            ? [
+                {
+                  id: 'w-governance',
+                  protected: true as const,
+                  render: () => (
+                    <div className="wr-governance-widget" data-testid="governance-widget">
+                      <GovernanceWidget
+                        slug={slug}
+                        incident={incident}
+                        viewerHumanActorId={governance.viewerHumanActorId}
+                        canVote={governance.canVote}
+                      />
+                    </div>
+                  ),
+                },
+              ]
+            : []),
           ...widgets.map((w) => widgetItem(w)),
           ...pinnedWidgets.map((w) => widgetItem(w, pinAction(w))),
           ...artifacts.map(artifactItem),

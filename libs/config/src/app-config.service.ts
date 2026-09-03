@@ -151,9 +151,11 @@ export class AppConfigService {
   }
 
   /**
-   * Feature 034: the product-level admission-gate kill switch. DEFAULT-OFF
-   * (FR-037). The effective per-tenant gate is `this.admissionGateEnabled AND
-   * Organization.admissionPolicy.enabled` — see AdmissionService.effectiveGate().
+   * Feature 034: the product-level admission-gate kill switch. Shipped
+   * DEFAULT-OFF (034 FR-037); DEFAULT-ON since Main-Context Governance FR-027
+   * (`config.schema.ts`). The effective per-tenant gate is
+   * `this.admissionGateEnabled AND` the tenant's admission-policy mode — see
+   * AdmissionGateService.effectiveGate().
    */
   get admissionGateEnabled(): boolean {
     return this.get('ADMISSION_GATE_ENABLED') === 'true';

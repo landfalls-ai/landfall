@@ -3,8 +3,8 @@
 // so the SC-001 safety property holds at the enforcement point. The filter never
 // mutates events (hide-not-delete) and items that pass are unchanged (still
 // untrusted data — FR-007/SC-004: the filter decides membership only).
-import { admittedOnly, excludeQuarantined, quarantinedSeqSet, type SeqRow, type ViewerRef } from './context-filter';
-import { flaggedEvent, positionEvent, stagedEvent, verifiedEvent, votedEvent, type ActorRef } from '@landfall/vetting';
+import { BOOKKEEPING_TYPES, admittedOnly, agentVisible, excludeBookkeeping, excludeQuarantined, quarantinedSeqSet, shadowExclusions, type SeqRow, type ViewerRef } from './context-filter';
+import { GOVERNANCE_EVENT_TYPES, flaggedEvent, positionEvent, stagedEvent, verifiedEvent, votedEvent, type ActorRef } from '@landfall/vetting';
 
 const dana: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' };
 const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
@@ -195,6 +195,109 @@ describe('FR-019 — composition with feature 029: quarantine can never be weake
       wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: guest }, 't3')),
     ];
     expect(admittedOnly(excludeQuarantined(timeline), danasAgent, { now: NOW }).some((e) => e.seq === 0)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Shared-context governance (20260903-101046, FR-018) — the BOOKKEEPING drop,
+// and `agentVisible`, the one chokepoint every production call site uses.
+// ---------------------------------------------------------------------------
+
+describe('FR-018 — `governance.pulled` is bookkeeping and never reaches an agent', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  /** A pull record shaped per contracts/events.md. */
+  function pull(): SeqRow {
+    return {
+      seq: seq++,
+      type: GOVERNANCE_EVENT_TYPES.pulled,
+      actorType: 'human',
+      actorId: 'u-dana',
+      payload: {
+        humanActorId: 'u-dana',
+        agentInstanceId: 'edge-dana-1',
+        displayName: 'Dana Ops',
+        kind: 'agent',
+        channel: 'agent-session',
+        route: 'delta',
+        throughSeq: 0,
+        at: T(10),
+      },
+    };
+  }
+
+  it('`BOOKKEEPING_TYPES` is exactly the pull record today', () => {
+    expect([...BOOKKEEPING_TYPES]).toEqual(['governance.pulled']);
+  });
+
+  it('`excludeBookkeeping` drops the pull row and keeps everything else, without mutating the input', () => {
+    const hello = chat('hello', dana);
+    const pulled = pull();
+    const timeline: SeqRow[] = [hello, pulled];
+    const rows = excludeBookkeeping(timeline);
+    expect(rows.map((e) => e.seq)).toEqual([hello.seq]);
+    expect(timeline).toHaveLength(2); // hide-not-delete
+  });
+
+  it('`excludeBookkeeping` returns the same array when there is nothing to drop', () => {
+    const timeline: SeqRow[] = [chat('hello', dana)];
+    expect(excludeBookkeeping(timeline)).toBe(timeline);
+  });
+
+  it('`agentVisible` drops a pull row even when nothing is quarantined and the gate is OFF', () => {
+    // The gate-off branch of `admittedOnly` is a pure pass-through, and no
+    // quarantine is in play, so if the pull survived it could only be because
+    // the bookkeeping drop was skipped. It is not.
+    const hello = chat('hello', dana);
+    const pulled = pull();
+    const timeline: SeqRow[] = [hello, pulled];
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator, undefined]) {
+      const rows = agentVisible(timeline, viewer, { gateEnabled: false, now: NOW });
+      expect(rows.map((e) => e.seq)).toEqual([hello.seq]);
+      expect(rows.some((e) => e.type === GOVERNANCE_EVENT_TYPES.pulled)).toBe(false);
+    }
+  });
+
+  it('`agentVisible` drops the pull row with the gate ON too, and for the agent whose pull it records', () => {
+    const hello = chat('hello', dana);
+    const pulled = pull(); // recorded for Dana's own agent
+    const timeline: SeqRow[] = [hello, pulled];
+    const rows = agentVisible(timeline, danasAgent, { now: NOW });
+    expect(rows.some((e) => e.type === GOVERNANCE_EVENT_TYPES.pulled)).toBe(false);
+    expect(rows.some((e) => e.seq === hello.seq)).toBe(true);
+  });
+
+  it('`agentVisible` is byte-for-byte the composed expression: bookkeeping, then quarantine, then admission', () => {
+    const wrong = chat('stale log', dana);
+    const timeline: SeqRow[] = [
+      wrong,
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'staged by dana', actor: dana }, T(5))),
+      pull(),
+      wrap(flaggedEvent({ targetSeq: wrong.seq!, targetKind: 'chat.message', reason: 'wrong', actor: ravi }, 't1')),
+      wrap(votedEvent({ targetSeq: wrong.seq!, stance: 'concur', actor: ravi }, 't2')),
+      wrap(votedEvent({ targetSeq: wrong.seq!, stance: 'concur', actor: guest }, 't3')),
+    ];
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator, undefined]) {
+      const composed = admittedOnly(excludeQuarantined(excludeBookkeeping(timeline)), viewer, { now: NOW });
+      expect(agentVisible(timeline, viewer, { now: NOW })).toEqual(composed);
+    }
+  });
+
+  it('`shadowExclusions` takes the raw timeline and judges the same pre-admission rows', () => {
+    // A quarantined claim is not a would-be exclusion (quarantine already took
+    // it), and a pull row is never one (it is not a claim).
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'quarantined claim', actor: dana }, T(5))),
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'merely staged claim', actor: dana }, T(5))),
+      pull(),
+      wrap(flaggedEvent({ targetSeq: 0, targetKind: 'finding', reason: 'wrong', actor: ravi }, 't1')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: ravi }, 't2')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: guest }, 't3')),
+    ];
+    const report = shadowExclusions(timeline, sharedInvestigator, { shadow: true, now: NOW });
+    expect(report.map((r) => r.seq)).toEqual([1]);
   });
 });
 

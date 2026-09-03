@@ -1,11 +1,12 @@
 // realtime-vetting-filter.integration-spec.ts — Landfall Edge T034, the gate on
 // T033's SECURITY FIX (quickstart.md §5).
 //
-// `apps/core-api/src/vetting/context-filter.ts:20` says any new place that
-// assembles context for an agent MUST call
-// `admittedOnly(excludeQuarantined(timeline), viewer, opts)`. Four production
-// call sites honoured it; `realtime/` honoured it nowhere — the gateway replayed
-// a bare `getTimeline` and the publisher broadcast the raw `TimelineEvent`.
+// `apps/core-api/src/vetting/context-filter.ts` says any new place that
+// assembles context for an agent MUST call `agentVisible(timeline, viewer,
+// opts)` (historically the composed `admittedOnly(excludeQuarantined(...))`).
+// Four production call sites honoured it; `realtime/` honoured it nowhere — the
+// gateway replayed a bare `getTimeline` and the publisher broadcast the raw
+// `TimelineEvent`.
 //
 // That was benign only because the sole WS consumer was a browser that filters
 // client-side. An Edge local mirror fed by push has no such backstop, so the
@@ -22,12 +23,19 @@
 //   4. a MEMBER (web) socket still receives the quarantined event — the war-room
 //      UI renders the quarantine badges and needs the rows to render them on.
 //
+// PLUS ONE from shared-context governance (20260903-101046, FR-018, T013):
+//
+//   5. a `governance.pulled` record (bookkeeping: "an agent received the main
+//      context") reaches the MEMBER socket and NEVER the edge socket. It sits
+//      outside both vetting vocabularies, so before the `BOOKKEEPING_TYPES`
+//      deny-list the filter's fast path pushed it straight to every companion.
+//
 // This extends `realtime.integration-spec.ts`'s cross-instance and resync
 // coverage rather than forking a parallel suite: same `startRealtimeStack`, same
 // two replicas, same socket helpers.
 import request from 'supertest';
 import { io, type Socket } from 'socket.io-client';
-import type { TimelineEvent } from '@landfall/contracts';
+import { GOVERNANCE_EVENT_TYPES, type TimelineEvent } from '@landfall/contracts';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
 
@@ -274,6 +282,53 @@ describe('realtime vetting filter (Landfall Edge T033/T034)', () => {
       socket.disconnect();
     }
   }, 120_000);
+
+  it('pushes a `governance.pulled` record to a MEMBER socket and NEVER to an EDGE socket (FR-018)', async () => {
+    // Property 5. Both sockets subscribe to the same incident on the same
+    // replica; one append; the member sees it (the war room renders the pull
+    // in the governance view), the edge mirror never does (it would land in an
+    // agent's context window as if it were context).
+    const edge = await connect(stack.urlB, edgeToken, slug);
+    const member = await connect(stack.urlB, token, slug);
+    try {
+      await waitFor(edge, 'incident.snapshot', 15_000).catch(() => undefined);
+      await waitFor(member, 'incident.snapshot', 15_000).catch(() => undefined);
+      edge.emit('incident.subscribe', { incidentId });
+      member.emit('incident.subscribe', { incidentId });
+      await settle(1_000);
+
+      const edgeSeen = collect(edge);
+      const memberSeen = collect(member);
+
+      // Shaped per contracts/events.md. Appended through the same route the
+      // rest of this file uses, since the server-side recorder is exercised by
+      // its own spec; what is under test here is the PUSH path.
+      const pulledSeq = await postEvent(GOVERNANCE_EVENT_TYPES.pulled, {
+        humanActorId: 'u-dana',
+        agentInstanceId: 'edge-dana-1',
+        displayName: 'Dana Ops',
+        kind: 'agent',
+        channel: 'agent-session',
+        route: 'delta',
+        throughSeq: keptSeq,
+        at: new Date().toISOString(),
+      });
+      // A clean sibling AFTER the pull, so "absent" is measured over a window
+      // in which the edge socket demonstrably still receives pushes.
+      const clean = await postAgentFinding('ZZKEEP3 origin p99 recovering');
+      await settle(3_000);
+
+      expect(memberSeen.map((e) => e.seq)).toContain(pulledSeq);
+      expect(memberSeen.map((e) => e.type)).toContain(GOVERNANCE_EVENT_TYPES.pulled);
+
+      expect(edgeSeen.map((e) => e.seq)).not.toContain(pulledSeq);
+      expect(edgeSeen.map((e) => e.type)).not.toContain(GOVERNANCE_EVENT_TYPES.pulled);
+      expect(edgeSeen.map((e) => e.seq)).toContain(clean);
+    } finally {
+      edge.disconnect();
+      member.disconnect();
+    }
+  }, 180_000);
 
   it('replays only what was MISSED — sinceSeq is a WHERE clause, not a JS filter (T037)', async () => {
     const tl = await timeline();

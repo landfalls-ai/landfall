@@ -27,6 +27,7 @@ import { overlayFindingCount } from '@landfall/warroom-ui';
 import { countFindings } from '@landfall/warroom-ui';
 import { WarRoomHeader } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { projectInvestigators } from '@landfall/warroom-ui';
@@ -39,7 +40,7 @@ import { useHumanEvent } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
 import { VettingPanel } from '@landfall/warroom-ui';
-import { StagingPanel } from '@landfall/warroom-ui';
+
 import { OnCallPanel } from '@landfall/warroom-ui';
 import { useAdmission } from '@landfall/warroom-ui';
 import { VoicePanel } from '@landfall/warroom-ui';
@@ -86,7 +87,8 @@ export function WarRoomPage({
   const { approve, execute, pendingId } = useRemediation(slug, incident);
   const vetting = useVetting(slug, incident);
   // feature 034: which claims have EARNED shared context. A staged claim is not
-  // in the feed at all until it does; the StagingPanel is the only place it is
+  // in the feed at all until it does; since feature 20260903-101046 the
+  // protected governance widget at the top of the canvas is where it is
   // visible, and only to room members (agents never see another's staged claim).
   const admission = useAdmission(slug, incident);
   // Task #251: what is waiting on THIS viewer, for the header's "votes needed"
@@ -94,7 +96,8 @@ export function WarRoomPage({
   const attention = useAttention(slug, incident);
   const focusAttention = useWarroomStore((s) => s.focusAttention);
   // Clicking the badge reveals whichever panel actually holds the pending item:
-  // votes awaited are STAGED claims (the staging panel); a flag on one's own
+  // votes awaited are STAGED claims (the governance widget's Waiting section,
+  // which still answers to the `staging` focus target); a flag on one's own
   // context is the vetting panel. Sending every click to one of them would be
   // wrong half the time.
   const onOpenAttention = (): void =>
@@ -153,6 +156,10 @@ export function WarRoomPage({
     enabled: Boolean(getAccessToken()),
   });
   const orgName = meQuery.data?.sessionOrganization?.name ?? null;
+  // Feature 20260903-101046: the viewer's own actor id, for the governance
+  // widget's author-only "Withdraw" on a waiting finding. Display-only; the
+  // server enforces authorship.
+  const viewerHumanActorId = React.useMemo(() => tokenSubject(getAccessToken()) ?? undefined, []);
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
@@ -383,6 +390,7 @@ export function WarRoomPage({
               onPin={onPin}
               onUnpin={onUnpin}
               subNotice={subNotice}
+              governance={{ viewerHumanActorId }}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas
@@ -390,7 +398,9 @@ export function WarRoomPage({
                       floating overlay, never mounted on org-level pages. */}
                   <DemoWizard slug={slug} incidentId={incident} />
                   <OnCallPanel slug={slug} incident={incident} />
-                  <StagingPanel slug={slug} incident={incident} />
+                  {/* Feature 20260903-101046: the staging panel is retired; its
+                      affordances live in the protected governance widget the
+                      canvas mounts first (`governance` prop below). */}
                   <VettingPanel slug={slug} incident={incident} />
                 </>
               }

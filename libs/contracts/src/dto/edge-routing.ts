@@ -27,6 +27,8 @@
 // already holds itself to.
 import { z } from 'zod';
 
+import { RETRACTION_DELIVERY_MODES } from './governance';
+
 /**
  * FR-016's three urgencies, plus the suppressed case.
  *
@@ -58,7 +60,9 @@ export type DeliveryTier = (typeof DELIVERY_TIERS)[number];
  * no weight retune, no config value and no tenant setting can promote a fifth
  * class into an interruption.
  *
- * ⚠️ TWO OF THESE FOUR ARE INERT AT SHIP, and the router ships with them
+ * (Five since Main-Context Governance, feature 20260903-101046: `pulled-item-retracted`.)
+ *
+ * ⚠️ TWO OF THE ORIGINAL FOUR ARE INERT AT SHIP, and the router ships with them
  * EXPLICITLY DISABLED rather than approximated (FR-019, `/speckit.plan`
  * correction 6). `own-line-ruled-out` needs both the `LineClaim` entity (T051)
  * and the `line.ruled_out` event (T083); `libs/context-frame/src/brief.ts:20-24`
@@ -77,6 +81,12 @@ export const INTERRUPT_TRIGGERS = [
   /** Incident severity ESCALATED. A de-escalation is not an interruption:
    * the router reads `severity.changed` TRANSITIONS, not the current value. */
   'severity-escalated',
+  /** A main-context item THIS participant's agent had PULLED was voted out
+   * (Main-Context Governance FR-021). Whether it interrupts or lands next-turn
+   * is the organization's `retractionDeliveryMode`; the rule is still a
+   * closed-list member — a tenant setting picks between two tiers, it does not
+   * add a sixth trigger. */
+  'pulled-item-retracted',
 ] as const;
 export type InterruptTrigger = (typeof INTERRUPT_TRIGGERS)[number];
 
@@ -183,6 +193,18 @@ export const IncidentDeliverySchema = z
      * the timeline event's own shape is `TimelineEvent`'s business, and
      * restating it here would be a second declaration of it. */
     entry: z.record(z.unknown()),
+    /** Main-Context Governance FR-021: present iff `trigger` is
+     * `pulled-item-retracted`. Tells the agent WHAT was retracted and WHY (the
+     * removal trail: flagger, voters with reasons), so it can stop relying on
+     * it. Display names only, like `attribution`. */
+    retraction: z
+      .object({
+        kind: z.enum(['finding', 'proposal']),
+        statement: z.string().max(4000),
+        removal: z.record(z.unknown()),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type IncidentDelivery = z.infer<typeof IncidentDeliverySchema>;
@@ -256,6 +278,10 @@ export const InterruptPolicySchema = z
       .int()
       .min(0)
       .max(HARD_MAX_INTERRUPTS_PER_PARTICIPANT),
+    /** Main-Context Governance FR-021. Optional on the wire so every existing
+     * policy row and fixture still parses; `defaultInterruptPolicy()` fills the
+     * default and `mergeInterruptPolicy` never lets an unknown value through. */
+    retractionMode: z.enum(RETRACTION_DELIVERY_MODES).optional(),
   })
   .strict();
 export type InterruptPolicy = z.infer<typeof InterruptPolicySchema>;

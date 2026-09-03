@@ -12,11 +12,12 @@
 // `clampToFloor()` runs again inside `decideAdmission()`, so even if a
 // floor-violating value reached this column by some other route it still could
 // not permit agent-only admission or disable the staging boundary (FR-029).
-import { BadRequestException, Body, Controller, Get, Param, Patch, UnprocessableEntityException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Req, UnprocessableEntityException, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { CLAIM_CLASSES, floorViolations, KIND_POLICIES, PRODUCT_FLOOR, type AdmissionPolicy, type EngagementKind, type GateMode } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
+import { AuditService } from '@landfall/observability';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { resolveGateMode } from './admission-gate.service';
 import type { StoredAdmissionPolicy } from './admission.service';
@@ -39,6 +40,7 @@ export class AdmissionPolicyController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly audit: AuditService,
   ) {}
 
   /** The tenant's current settings, the shipped defaults, and the hard floor —
@@ -74,7 +76,7 @@ export class AdmissionPolicyController {
 
   /** Enable/disable the gate for this tenant and tune the per-kind bars. */
   @Patch()
-  async patch(@Param('slug') slug: string, @Body() body: PatchBody) {
+  async patch(@Param('slug') slug: string, @Body() body: PatchBody, @Req() req?: { user?: { sub?: string } }) {
     if (body.mode !== undefined && !MODES.includes(body.mode)) {
       throw new BadRequestException(`unknown gate mode: ${String(body.mode)} (expected one of ${MODES.join(', ')})`);
     }
@@ -133,6 +135,29 @@ export class AdmissionPolicyController {
     };
 
     await withTenant(this.prisma, org.id, (tx) => tx.organization.update({ where: { id: org.id }, data: { admissionPolicy: next as never } }));
+
+    // Main-Context Governance FR-027: a change of the gate MODE is a governance
+    // decision, recorded under a semantic action name in addition to the
+    // interceptor's verb-plus-URL row (the `mcp.tool.call` precedent), so the
+    // audit view can answer "who turned the gate off, from what" without
+    // decoding a PATCH URL. Best-effort, like every semantic audit write.
+    const previousMode = resolveGateMode(current);
+    if (previousMode !== mode) {
+      try {
+        await this.audit.record({
+          tenantId: org.id,
+          actorType: 'human',
+          actorId: req?.user?.sub ?? 'unknown',
+          action: 'governance.settings.changed',
+          targetType: 'organization',
+          targetId: slug,
+          outcome: 'allowed',
+          metadata: { setting: 'admissionMode', before: previousMode, after: mode },
+        });
+      } catch {
+        // An audit failure never blocks the settings change; the interceptor row exists regardless.
+      }
+    }
     return { ...next, defaults: KIND_POLICIES, floor: PRODUCT_FLOOR, productEnabled: this.config.admissionGateEnabled };
   }
 }

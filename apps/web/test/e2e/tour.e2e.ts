@@ -77,7 +77,11 @@ const POLICY = {
   autoAdmitVerifiedObservations: true,
 };
 
-/** `ClaimsView` — the 034 admission gate, shipped default-OFF. */
+/** `ClaimsView` — the 034 admission gate, STUBBED OFF for this tour. The
+ * shipped default is ON (Main-Context Governance FR-027); the tour never
+ * stages a claim, so an off gate keeps the stubbed feed free of staging
+ * affordances the walkthrough does not visit. A scenario choice, not the
+ * product default. */
 const CLAIMS = {
   claims: [],
   admittedSeqs: [],

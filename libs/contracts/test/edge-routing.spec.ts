@@ -99,12 +99,13 @@ describe('IncidentDelivery — the per-participant envelope', () => {
 });
 
 describe('the interrupt allow-list is closed (FR-019)', () => {
-  it('has exactly four members, and they are the four the FR names', () => {
+  it('has exactly five members: the four the FR names plus main-context retraction (FR-021, feature 20260903-101046)', () => {
     expect([...INTERRUPT_TRIGGERS]).toEqual([
       'root-cause-confirmed',
       'own-line-ruled-out',
       'action-prohibited',
       'severity-escalated',
+      'pulled-item-retracted',
     ]);
   });
 
