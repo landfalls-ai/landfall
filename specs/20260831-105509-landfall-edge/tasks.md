@@ -3287,7 +3287,7 @@ implemented against the uncorrected text. Not a task here.)*
   escalation convention. The other two cases in that file were repaired and DO run.
   **Resolved 2026-09-03:** Node bridge deleted (`mcp-bridge.ts` + the `landfall-cli#v0.1.1`
   devDependency); `edge-context-enforcement`, `incident-lifecycle` and the full-loop case hit HTTP
-  directly via `test/integration/edge-join.ts`; PR <number pending>.
+  directly via `test/integration/edge-join.ts`; PR #2159.
   **The FULL integration suite was then run (all 115 suites), and the result is recorded rather than
   rounded off.** Nine suites are repaired by this pass (the eight above plus `signals-proxy-lifecycle`,
   which fails the same `?ticket=` way and is fixed the same way). **Seven remain red, all pre-existing
