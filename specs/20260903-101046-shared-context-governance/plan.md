@@ -1,0 +1,252 @@
+# Implementation Plan: Main-Context Governance Visibility
+
+**Branch**: `20260903-101046-shared-context-governance` | **Date**: 2026-09-03 | **Spec**: [spec.md](spec.md)
+**Input**: Feature specification from `/specs/20260903-101046-shared-context-governance/spec.md`
+
+## Summary
+
+Make the war room's **main context** governable in plain sight. A protected widget at the top of the
+canvas shows the main-context status, every item waiting to join (findings awaiting corroboration
+and proposals awaiting a majority, in one list, with kind, confidence, bar and tally), lets any joined
+human vote from there, and opens each item's full history: how it entered, who voted, who verified,
+who pulled it, and, if it was later voted out, who did that and why. A compact timeline strip marks
+the declaration, stage changes and every main-context transition.
+
+Technically the feature is a **read model plus one new event family** over mechanisms that already
+exist. The governance projection composes the shipped claim admission, quarantine and proposal
+projections (`libs/vetting`); a new durable `context.pulled` event records when an agent session or
+Edge companion receives the main context, appended server-side at the three read paths those
+clients already use; retraction delivery adds one rule to the existing routing ladder, selected by a
+new organization setting; the admission gate becomes enforcing for every organization by migration
+and default. Three small reachability gaps are closed deliberately: staged-claim and verdict events
+become flaggable, removal votes carry a required reason, and the protected widget lane is added to
+the canvas wall. No new service, table, token family or delivery channel.
+
+## Technical Context
+
+**Language/Version**: TypeScript 5.x on Node 22 (NestJS 10 for `core-api`, React 18 + Vite for `web`)
+**Primary Dependencies**: `@landfall/vetting`, `@landfall/context-frame`, `@landfall/edge-consolidation`,
+`@landfall/scribe`, `@landfall/edge-redaction`, `@landfall/contracts` (zod DTOs), `@landfall/warroom-ui`,
+`@socket.io/redis-adapter` (already in use), Prisma
+**Storage**: PostgreSQL `timeline_events` (event store, RLS under `withTenant`), two columns on
+`organizations` (`admission_policy` JSONB existing, `retraction_delivery_mode` new). No new tables.
+**Testing**: Jest unit per lib/app; Testcontainers integration (`pnpm nx run core-api:test:integration`);
+`libs/warroom-ui` render tests via `renderToStaticMarkup` (repo convention, `BeaconSettings.test.tsx:1-15`);
+pure-function specs for routing (`libs/context-frame/test/route.spec.ts`) and scribe determinism
+**Target Platform**: the existing deployables only: `core-api`, `web`; `apps/edge` companion gains
+one request header
+**Project Type**: web application inside the Nx monorepo (backend `apps/core-api`, frontend
+`apps/web` + `libs/warroom-ui`, shared libs)
+**Performance Goals**: SC-002 vote visible to every member ≤ 3 s (rides the existing realtime push,
+measured at sub-second today); SC-007 50 waiting items render without perceptible lag; pull
+appends bounded to transitions × agent sessions (R4 dedupe), not reads
+**Constraints**: Principle IV: everything shown is a fold over the timeline; FR-018 pulls never reach
+agents; FR-026 live view and record agree; no CLI change (submodule is Go and stale in this checkout,
+R0); the frozen interrupt allow-list may grow only with a test asserting its new length
+**Scale/Scope**: ~30 files touched across 8 libs/apps; one migration; one new REST read route, one
+new settings route; five new React components; one new event type
+
+**Prerequisites (before `/speckit.tasks` marks anything done):**
+- **P1** Confirm no `ADMISSION_GATE_ENABLED` SSM parameter forces `false` on AWS `dev`/`prod`; if
+  one exists, flip it with the targeted `redeploy_compose` apply only (`CLAUDE.md`, AWS section).
+- **P2** The mandatory senior design review below has run and its findings are applied.
+
+## Constitution Check
+
+*GATE: evaluated against `.specify/memory/constitution.md` v1.5.0 before Phase 0, re-checked after
+Phase 1.*
+
+| Principle | Status | Evaluation |
+|---|---|---|
+| **I. Buy/Adopt Over Build** | **PASS** | No infrastructure introduced (research R13). Every capability is intra-repo reuse: timeline append + idempotency, `/realtime`, the routing ladder, admission/quarantine/proposal projections, scribe fold, redaction boundary, OpenFGA guards, zod pipe, audit interceptor and service. The one new mechanism, `context.pulled` with its dedupe rule, is application logic. |
+| **II. Security & Multi-Tenant Isolation** | **PASS, with two in-scope obligations** | All routes reuse `SessionAuthGuard + PoliciesGuard` (member for reads and votes, admin for settings). Votes remain human-only through `assertHumanDecision` (`participant-actor.service.ts:92-96`); agent signals are structurally excluded from every tally (unchanged). **Obligation 1**: `context.pulled` must never reach an agent (FR-018), so `excludeBookkeeping` is composed at the single chokepoint (`context-filter.ts:20`) and the realtime edge copy (`realtime.publisher.ts:233-237`), with a structural test that every production call site uses the composed filter. **Obligation 2**: the new read route returns pull data across members of one incident; it runs under `withTenant` and gets its own cross-tenant isolation integration test, following `addressed-delivery-isolation.integration-spec.ts`. The `x-landfall-client` header labels only and grants nothing. |
+| **III. Scale & Statelessness** | **PASS** | No new service, no in-memory state. Pull dedupe is a fold over the timeline the read already loaded, plus the driver's durable idempotency (`edge.service.ts:447-482`), so concurrent replicas cannot double-append. The governance projection is computed per request like every sibling projection. |
+| **IV. Event-Sourced Truth** | **PASS** | Pulls, vote reasons, stated confidence and transitions are all timeline events or folds; nothing mutable is introduced for incident state. The post-incident section is built from the same fold and stays under the whole-draft determinism test (`libs/scribe/test/postmortem.spec.ts:102`). Settings changes are audited both by the interceptor and by a semantic `governance.settings.changed` record. |
+| **V. Human-in-the-Loop** | **PASS** | Only human votes change main-context membership; the gate flip and the retraction mode are administrator decisions; retraction delivery informs agents, it never acts. No forcing function is added to any vote (the Edge decision that a stalled proposal rests open is preserved). |
+| **VI. Monorepo & NestJS Discipline** | **PASS** | New controller/service pairs live in `apps/core-api/src/vetting` and `src/edge` next to their siblings; shared logic in `libs/vetting`, `libs/context-frame`, `libs/scribe`; contracts in `libs/contracts`. Guards, pipes, interceptors reused. |
+| **VII. Spec-Driven, Test-Backed** | **PASS** | Contracts published under `contracts/`; each FR maps to a test in the tasks phase; the routing change is a pure function so the deterministic scenario suite (`apps/edge/test/scenarios`) can assert it. |
+| **Integration requirements (v1.2.0 / v1.4.0)** | **N/A** | No externally-facing integration is added or changed. Recorded, not skipped. |
+
+**Result**: no violation; Complexity Tracking is empty. Two Principle II obligations are carried into
+`tasks.md` as explicit tasks.
+
+**Mandatory senior design review (constitution v1.3.0)**: see the section at the end of this plan.
+It must be recorded there, with findings applied, before `/speckit.tasks`.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/20260903-101046-shared-context-governance/
+├── plan.md              # this file
+├── spec.md
+├── research.md          # R0–R13, source-verified decisions
+├── data-model.md        # projection shapes, events, settings, routing input
+├── quickstart.md        # end-to-end local verification
+├── contracts/
+│   ├── governance-view.md
+│   ├── events.md
+│   └── governance-settings.md
+└── tasks.md             # /speckit.tasks output
+```
+
+### Source Code (repository root)
+
+```text
+libs/vetting/src/
+├── governance.ts                 # NEW: projectGovernance, buildMainContextSection, GOVERNANCE_EVENT_TYPES
+├── events.ts                     # context.voted reason; claim.staged confidence
+├── types.ts                      # Vote.reason, WrongContextSummaryEntry.voters[].reason, ContextItemKind 'verdict'
+└── index.ts                      # exports
+libs/vetting/test/governance.spec.ts                       # NEW
+
+libs/context-frame/src/
+├── route.ts                      # RouteParticipant.pulledThroughSeq, RouteRoom.mainContextEntries, RoutePolicy.retractionMode, 5th rule
+└── brief.ts                      # awaitingDecision section
+libs/context-frame/test/route.spec.ts, brief.spec.ts     # extended
+
+libs/contracts/src/dto/
+├── governance.ts                 # NEW: GovernanceSettingsPatchSchema, RETRACTION_DELIVERY_MODES, ContextPulledPayloadSchema
+├── edge-routing.ts               # Delivery.retraction block
+└── incidents.ts                  # nothing; context.pulled is agent-actor, not human-only
+
+libs/scribe/src/{types.ts,postmortem.ts,export.ts}        # mainContext section
+libs/scribe/test/postmortem.spec.ts, export.spec.ts      # extended
+
+libs/persistence/prisma/
+├── schema.prisma                 # Organization.retractionDeliveryMode
+└── migrations/0053_governance_defaults/migration.sql     # NEW
+
+libs/config/src/config.schema.ts                          # ADMISSION_GATE_ENABLED default 'true'
+.env.example
+
+apps/core-api/src/vetting/
+├── governance.controller.ts      # NEW: GET …/governance
+├── governance.service.ts         # NEW: loads timeline + roster + settings, runs projectGovernance, resolves names
+├── governance-settings.controller.ts   # NEW: GET/PATCH /o/:slug/governance-settings
+├── governance-settings.service.ts      # NEW
+├── vetting.service.ts            # FLAGGABLE_TYPES += claim.staged, proposal.decided; vote reason rule
+├── vetting.controller.ts         # VoteBody.reason
+├── admission.controller.ts       # stage body confidence
+├── admission-gate.service.ts     # resolveGateMode(null) → 'on'
+├── admission-policy.controller.ts# semantic audit on mode change
+├── context-filter.ts             # excludeBookkeeping + agentVisible composition
+└── vetting.module.ts
+apps/core-api/src/edge/
+├── context-pull.service.ts       # NEW: record(scope, grant, route, headSeq, channel) with dedupe
+├── room-state.port.ts            # readFrame/readDelta call the recorder; visible() composes excludeBookkeeping
+├── edge.controller.ts            # passes x-landfall-client into the read
+├── edge-routing.service.ts       # UNROUTABLE_TYPES += context.pulled; pull fold; mainContextEntries; retractionMode
+└── edge.module.ts
+apps/core-api/src/incidents/incidents.controller.ts       # getTimeline: record pull for edge principals
+apps/core-api/src/organizations/organizations.service.ts # seed admissionPolicy on create
+apps/core-api/src/realtime/realtime.publisher.ts         # edge copy uses agentVisible
+apps/core-api/src/diagnosis/{diagnosis.service,chat-reaction.service}.ts   # use agentVisible
+apps/core-api/test/integration/
+├── governance-view.integration-spec.ts                   # NEW (incl. cross-tenant isolation)
+├── context-pull.integration-spec.ts                      # NEW: frame/delta/events record + dedupe
+├── governance-settings.integration-spec.ts               # NEW
+└── admission.integration-spec.ts                         # gate-on default, migration 0053
+
+apps/edge/src/daemon/control-plane/client.ts             # x-landfall-client header
+apps/edge/test/scenarios/gate-off.spec.ts → gate-on-default.spec.ts
+
+libs/warroom-ui/src/
+├── api/governance.ts             # NEW: getGovernance, voteProposal; vetting.ts voteContext(reason)
+├── api/admission.ts              # setAdmissionPolicy mode; stageClaim confidence
+├── governance/                   # NEW
+│   ├── GovernanceWidget.tsx      # status line + sections; protected
+│   ├── WaitingList.tsx           # one kind-labeled list, vote controls adapt to kind
+│   ├── ItemHistory.tsx           # entry trail, removal trail, verifications, pulls
+│   ├── PullRoster.tsx            # current / behind / no agent bound
+│   ├── TimelineStrip.tsx         # declaration, stages, transitions
+│   ├── useGovernance.ts          # query + realtime invalidation
+│   └── *.test.tsx
+├── warroom/CanvasWall.tsx        # protected lane
+├── warroom/CanvasPanel.tsx       # mounts GovernanceWidget as protected
+├── warroom/vettingRealtime.ts    # governance cache mapping
+└── warroom/StagingPanel.tsx      # retired from the canvas extra slot (its affordances move into the widget)
+
+apps/web/src/
+├── pages/WarRoomPage.tsx         # pass governance props; StagingPanel removed from extra
+├── pages/OrgDashboardPage.tsx    # 'governance' settings tab
+├── admin/AdmissionPolicyConfig.tsx     # three-state mode control
+├── admin/RetractionDeliveryConfig.tsx  # NEW
+├── api/governanceSettings.ts     # NEW
+└── pages/PostmortemPage.tsx      # Main context section
+```
+
+**Structure Decision**: web application within the existing monorepo; no new deployable and no new
+lib. The governance projection sits in `libs/vetting` beside the quorum functions it composes (R1);
+the pull recorder sits in `apps/core-api/src/edge` beside the read paths it instruments (R4);
+routing changes stay in the pure `libs/context-frame` ladder (R5).
+
+## Complexity Tracking
+
+No constitution violations; table intentionally empty.
+
+## Phase 0: Research — DONE
+
+`research.md` R0–R13. Every unknown from the Technical Context is resolved; three first-draft
+assumptions were corrected against source and recorded (R0 stale CLI checkout; R2 claims are not
+flaggable today; R7 grandfathering needs a stamped timestamp).
+
+## Phase 1: Design & Contracts — DONE
+
+- `data-model.md`: Context Item (one shape for findings and proposals), status/roster/transitions,
+  `context.pulled`, vote reason, stated confidence, settings columns + migration `0053`, routing
+  extensions, scribe section, awaiting-decision brief, protected wall item, state transitions.
+- `contracts/governance-view.md`, `contracts/events.md`, `contracts/governance-settings.md`.
+- `quickstart.md`: US1–US5 and the record, verified with real MCP tools and two browsers.
+- Agent context: `CLAUDE.md`'s Active-plan pointer is updated **only when the feature ships**
+  (operator rule recorded in memory, 2026-08-24); not touched by this phase.
+
+**Constitution re-check after Phase 1**: unchanged, PASS. The design added no table, service, token
+family or delivery channel during Phase 1.
+
+## Phase 2: Task planning approach (executed by `/speckit.tasks`, not here)
+
+Suggested build order, each slice independently testable and shippable:
+
+1. **Substrate** (no UI): `governance.ts` projection + tests; `FLAGGABLE_TYPES` widening; vote
+   reason (event, type, route rule); stated confidence; `excludeBookkeeping` + `agentVisible`
+   composition and the structural call-site test; `context.pulled` recorder + dedupe + integration
+   tests on frame/delta/events; `UNROUTABLE_TYPES`.
+2. **Read route + realtime**: `GET …/governance`, name resolution, isolation test, realtime cache
+   mapping, web client functions.
+3. **US1 + US2 widget**: protected lane in `CanvasWall`, `GovernanceWidget`, `WaitingList`,
+   `ItemHistory`; retire `StagingPanel` from the extra slot; awaiting-decision brief for agents.
+4. **US3 pulls**: `PullRoster`, per-item pulled-by, companion header.
+5. **US4 removal + retraction**: flag/vote-out/restore controls with required reason; routing rule,
+   `pulledThroughSeq`, `mainContextEntries`, `retractionMode`; settings column, route, admin panel,
+   semantic audit.
+6. **US5 timeline strip**.
+7. **Gate default**: migration `0053`, `resolveGateMode(null)`, org-create seed, config default,
+   `.env.example`, scenario test inversion, mode control in the admin panel, P1 SSM check.
+8. **Record**: scribe section, page, export, determinism test.
+
+## Risks and open items (stated, not hidden)
+
+- **Behavior change for every customer (FR-027)**: the gate turns enforcing everywhere. Existing
+  rooms are grandfathered by `enabledAt`; new findings wait. Mitigation: release note, the admin
+  mode control shipping in the same PR, and the product kill switch remaining available.
+- **Pull volume in very active rooms** is bounded by transitions × agent sessions, not reads. A
+  room with 50 transitions and 20 agents writes ≤ 1,000 small events over its life. If that proves
+  too many for the feed folds, the recorder can fold a coarser transition cursor; the payload shape
+  does not change.
+- **"Depends on" for urgency routing** is defined by durable facts (held line subject, authorship,
+  corroboration, verification). It will under-interrupt an investigator who quietly built on a
+  retracted finding. That is the same trade the routing ladder already made for FR-019 and is
+  recorded as accepted.
+- **Widening `FLAGGABLE_TYPES`** lets a staged (not yet admitted) claim be flagged too. The
+  governance projection only treats quarantine of an *admitted* item as removal; a quarantined
+  staged claim simply stays out. A test asserts that.
+- **Presence lease**: `foldRoster` refreshes a human's lease from durable human-actor events only
+  (Edge shipped gap, research sweep). `context.pulled` is agent-actor and does not change that. The
+  roster's `leaseLive` is shown as-is.
+
+## Mandatory senior design review (constitution v1.3.0)
+
+*To be filled in after the review runs; `/speckit.tasks` must not proceed until this section
+records the findings and where each landed.*

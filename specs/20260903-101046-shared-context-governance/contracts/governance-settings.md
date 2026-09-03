@@ -1,0 +1,47 @@
+# Contract: Governance settings (organization)
+
+## Storage
+- `organizations.admission_policy` (existing JSONB, `schema.prisma:126`): migration `0053` sets
+  `mode:'on'`, `enabledAt: now()` on every row, keeping `kinds`. `resolveGateMode(null)` → `'on'`.
+  Org creation seeds `{ mode:'on', enabledAt }`.
+- `organizations.retraction_delivery_mode` (new, nullable TEXT): `'urgency-routing' |
+  'always-interrupt' | 'next-interaction'`; NULL → `'urgency-routing'`.
+
+## Product switch
+`ADMISSION_GATE_ENABLED` default `'true'` (`libs/config/src/config.schema.ts:248`); `.env.example`
+updated; the product switch still overrides the tenant when explicitly `false`
+(`admission-gate.service.ts:82`), so an operator can still kill the gate fleet-wide.
+
+## `GET /o/:slug/governance-settings`
+Guards: `SessionAuthGuard, PoliciesGuard`, `@RequirePermission('admin', …)`.
+```json
+{
+  "admission": { "mode": "on", "enabledAt": "…", "kinds": {…}, "defaults": {…}, "floor": {…}, "productEnabled": true },
+  "retractionDeliveryMode": "urgency-routing",
+  "retractionDeliveryModes": ["urgency-routing", "always-interrupt", "next-interaction"]
+}
+```
+`admission` is the existing `GET /o/:slug/admission-policy` shape (`admission-policy.controller.ts:47-73`),
+embedded so one settings page has one read.
+
+## `PATCH /o/:slug/governance-settings`
+Body (zod, `libs/contracts/src/dto/governance.ts`, `.strict()`):
+```ts
+{ retractionDeliveryMode?: 'urgency-routing' | 'always-interrupt' | 'next-interaction' }
+```
+Admission mode/kinds keep their own `PATCH /o/:slug/admission-policy` route (its 422 floor semantics
+are unchanged). The web client type `setAdmissionPolicy` gains `mode` so the UI can write the
+three-state mode the server already accepts.
+
+Audit: the global interceptor row, plus `AuditService.record({ action: 'governance.settings.changed',
+targetType: 'organization', targetId: slug, metadata: { before, after } })`. The same semantic record
+is written by the admission-policy PATCH for `mode` changes.
+
+## Web
+- Settings tab `governance` in `OrgDashboardPage.tsx:93-108` hosting `AdmissionPolicyConfig` (with
+  the new mode control) and `RetractionDeliveryConfig` (new).
+- API client `apps/web/src/api/governanceSettings.ts` following `guestJoin.ts` (403 → admin message).
+
+## Read path for routing
+`EdgeRoutingService.policyFor()` (`edge-routing.service.ts:345-347`) reads
+`retraction_delivery_mode` under `withTenant` and passes `retractionMode` into `RoutePolicy`.

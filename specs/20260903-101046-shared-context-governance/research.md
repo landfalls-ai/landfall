@@ -1,0 +1,303 @@
+# Research: Main-Context Governance Visibility
+
+**Feature**: `20260903-101046-shared-context-governance` | **Date**: 2026-09-03
+**Method**: five parallel read-only source sweeps (admission/vetting, Edge decisions and interrupts,
+canvas widget system, agent context delivery and the timeline store, org settings/scribe/redaction),
+then targeted verification of every mechanism the design leans on. Every claim below cites the live
+file and line it was checked against. Where a first-draft assumption was wrong, the correction is
+recorded rather than silently replaced.
+
+## R0. Correction: the CLI submodule in this checkout is stale, and the plan must not read it
+
+`git submodule status external/landfall-cli` shows `+a5f8399` (v0.5.0, Node) while the repo pins
+v0.7.5 (Go, commit `2ea6400e`). One sweep cited `external/landfall-cli/src/tools.mjs` and
+`client.mjs`; those files belong to the deleted Node implementation and are not what customers run.
+**Decision**: nothing in this feature depends on CLI source. Every pull-recording hook is server-side
+on routes the companion and CLI already call. The one CLI-facing fact the plan uses is the route list
+the Edge companion's own client declares it reuses as-is (`apps/edge/src/daemon/control-plane/client.ts:4-11`).
+
+## R1. What "the main context" is, in code
+
+Two admission mechanisms exist and are composed at one chokepoint:
+
+- **Findings**: `libs/vetting` claims. Lifecycle `staged → admitted | withdrawn`
+  (`libs/vetting/src/types.ts:303`); demotion returns a claim to staged. Events
+  `claim.staged | claim.corroborated | claim.contested | claim.verified | claim.admitted |
+  claim.demoted | claim.withdrawn | admission.policy.tightened` (`libs/vetting/src/events.ts:157-166`).
+  The projection `projectClaims` (`libs/vetting/src/claims.ts:138-384`) yields `admittedSeqs`, the
+  inclusion set the context filter and the room feed consume (`types.ts:537`).
+- **Proposals**: Landfall Edge. Lifecycle `open → accepted | rejected | withdrawn`
+  (`libs/vetting/src/proposals.ts:102`). Events `proposal.opened | proposal.signal |
+  proposal.voted | proposal.decided | proposal.withdrawn` (`proposals.ts:80-89`). Verdict by strict
+  majority of currently-joined humans, `decideProposal` (`proposals.ts:238-265`), denominator from
+  `JoinedHumansService.foldRoster` (`apps/core-api/src/edge/joined-humans.service.ts:152-275`).
+- **The chokepoint**: `apps/core-api/src/vetting/context-filter.ts:20`,
+  `admittedOnly(excludeQuarantined(timeline), viewer, opts)`. Quarantine (feature 029) is applied
+  first so admission can never weaken it.
+
+**Decision**: the governance view is a **read model composed from the three existing projections**
+(`projectClaims`, `projectVetting`, `projectProposals`) plus one new event family (pulls). No new way
+for an item to enter or leave the main context is introduced. The composition lives in
+`libs/vetting/src/governance.ts`, beside the quorum code, for the reason `libs/vetting/src/index.ts:19-24`
+records for feature 034: two libs guarantee two quorum implementations.
+
+**Rejected**: a stored `context_items` table. Principle IV makes the timeline authoritative and every
+existing governance surface is a pure fold; a table would be a second truth that the post-incident
+record (`libs/scribe/src/postmortem.ts:64`, a pure fold with a whole-object determinism test at
+`libs/scribe/test/postmortem.spec.ts:102`) could never reconcile against.
+
+## R2. "Voted out after entering" is not reachable for claims today
+
+`FLAGGABLE_TYPES` (`apps/core-api/src/vetting/vetting.service.ts:49-55`) is `chat.message,
+agent.message, agent.finding, edge.finding, agent.hypothesis.raised`. A claim's identity is the seq
+of its `claim.staged` event, and `libs/context-frame/src/brief.ts:13` states it outright:
+"Quarantine (029) targets chat/finding/hypothesis events, never claim.staged." Feature 034's design
+(research D8) said contesting an admitted claim *is* 029's path, but the allow-list was never widened,
+so a flag on an admitted claim returns 400. The same is true of an accepted proposal's
+`proposal.decided` event.
+
+**Decision**: widen `FLAGGABLE_TYPES` with `claim.staged` and `proposal.decided`. This is the
+smallest change that gives both item kinds one removal mechanism, and it reuses everything 029
+already has: `context.flagged → context.voted → context.quarantined → context.restored`, the
+quarantine quorum (`libs/vetting/src/policy.ts:33-52`), human-only restore/override
+(`vetting.service.ts:161, :183`), and the existing `excludeQuarantined` drop at the chokepoint. A
+quarantined `claim.staged` row leaves agent context immediately because quarantine is applied before
+admission; `projectClaims` stays sticky (`claims.ts:15-20`) and is not touched, and the governance
+projection composes `quarantinedSeqs` over `admittedSeqs` to derive *removed*.
+
+**Consequence to record**: quarantining a `proposal.decided` event removes the verdict from agent
+context but does not undo a `line.ruled_out` that a *rejected* verdict derived
+(`apps/core-api/src/edge/proposals.service.ts:590-654`). Only accepted verdicts are "in the main
+context", so this feature's removal applies to accepted verdicts; a rejected verdict's rule-out is
+already covered by the existing line-claim path and is out of scope.
+
+## R3. Vote reasons on removal do not exist, and the spec requires them
+
+`context.voted` carries no reason (`libs/vetting/src/events.ts:73-82`); `VoteBody` is
+`{targetSeq, stance?, agentInstanceId?}` (`vetting.controller.ts:33`); the web `Vote` type has none
+(`types.ts:81-86`); the web `ContextItemVetting` type drops `votes` entirely
+(`libs/warroom-ui/src/api/vetting.ts:33-41`) even though the server populates it
+(`libs/vetting/src/vetting.ts:224`). `WrongContextSummaryEntry.voters` records `{by, kind, stance}` only
+(`types.ts:203`).
+
+**Decision**: add an optional `reason` to `context.voted` (payload, `Vote`, `VoteBody`, client) and
+make it **required server-side when the stance is `concur` and the target is a main-context item**
+(`claim.staged` or `proposal.decided`), per the clarified rule. Votes on chat messages and hypotheses
+keep 029's current optional behavior, so no existing test changes meaning. `voters` in the wrong-context
+summary gains `reason?` so the post-incident record can answer "why".
+
+## R4. Pulls: nothing records a read of context today, by design
+
+Verified negative across every read path:
+- `RoomStateService.readFrame/readDelta/search` (`apps/core-api/src/edge/room-state.port.ts:219-326`)
+  append nothing.
+- `GET /o/:slug/incidents/:id/events` (`incidents.controller.ts:115-127`) appends nothing; an edge
+  principal gets the filtered view via `visibleTo` (`:150-181`).
+- The global audit interceptor skips every GET (`libs/observability/src/audit/audit.interceptor.ts:17,
+  :116-118`).
+- The only read recording anywhere is the hosted connector's `mcp.tool.call` audit row
+  (`apps/core-api/src/mcp-gateway/mcp-gateway.service.ts:283-293`), best-effort, not on the timeline.
+- No per-participant cursor exists server-side; `sinceVersion` is client-supplied and never persisted
+  (`room-state.port.ts:262-273`).
+- The Edge companion reuses exactly `GET …/edge/context/frame`, `GET …/edge/context/delta`,
+  `GET …/events?sinceSeq`, `POST /j/:code/redeem` (`apps/edge/src/daemon/control-plane/client.ts:4-11`).
+- The nearest precedent for "record that an agent received something" is `edge.interrupt.delivered`,
+  a durable timeline event folded per request, never a counter
+  (`libs/contracts/src/dto/edge-routing.ts:215-249`, `edge-routing.service.ts:645-670`), and the same
+  file states that the pull tier appends nothing ("available-on-read IS THE ABSENCE OF A DELIVERY",
+  `:286-288`).
+
+**Decision**: a new durable timeline event `context.pulled`, appended **server-side** by a
+`ContextPullService` invoked from the three read paths above whenever the caller resolves to an agent
+grant (`EdgeService.resolveAgentActor`, `edge.service.ts:292-301`, which forces `kind:'agent'` and
+verifies the `edge.participant.joined` grant at `:378-413`). Payload carries the actor stamp, a
+`channel`, and `throughSeq` (the head seq the read served). "Which items were included" is derived
+by replaying the governance projection through `throughSeq`, not stored, so the event stays small
+and Principle IV's replay property holds.
+
+**Volume control**: agents read the delta every turn. A pull is appended **only when the main
+context has changed since that agent's last recorded pull** (fold the last `context.pulled` for the
+`(humanActorId, agentInstanceId)` pair and the last governance transition seq from the timeline the
+read already loaded). Idempotency key `pull:<agentInstanceId>:<lastTransitionSeq>` through the
+existing `ContextDriver.append` idempotency (`edge.service.ts:447-482`) makes this exactly-once per
+transition even under concurrent reads. Bound: transitions × agent sessions.
+
+**Channel**: the companion and the CLI redeem to byte-identical sessions
+(`participant-actor.service.ts:19-34`), so the server cannot tell them apart from the token. The
+companion (in this monorepo, `apps/edge`) sends a request header `x-landfall-client: edge-companion`;
+absent header records `agent-session`. No CLI change.
+
+**Exclusions**: `context.pulled` is bookkeeping. It joins `UNROUTABLE_TYPES`
+(`edge-routing.service.ts:111`) so it is never routed; a new `excludeBookkeeping` drop is composed at
+the chokepoint so it never reaches an agent (FR-018); the feed allow-list in
+`filterChatEvents` (`libs/warroom-ui/src/warroom/ChatStream.tsx:55-82`) is opt-in, so it is already
+hidden there; it is `actorType: 'agent'` so it never extends a human's presence lease
+(`joined-humans.service.ts:225-259` counts human-actor events only).
+
+**Not a pull**: the hosted claude.ai connector. Its identity is a human member's `sub` with no agent
+instance (`mcp-gateway.service.ts:111-130`); the clarified rule counts agent or companion fetches
+only. Recorded so no one adds it later by accident.
+
+**Rejected**: recording pulls in the audit log. The record must appear in the live view and the
+post-incident record, both of which are folds over the timeline; an audit row is invisible to both.
+
+## R5. Retraction delivery reuses the routing ladder, and needs one new rule
+
+`libs/context-frame/src/route.ts:430-521` is a pure four-rung ladder with a **closed, frozen**
+four-member interrupt allow-list (`INTERRUPT_RULES`, `:278-342`) and a budget clamp that demotes to
+`next-turn` and fails closed (`:481-504`). `RouteParticipant` (`:114-152`) carries `heldLineKeys`
+and `interruptsSpent`. Recipients are joined humans with an `edge.participant.joined` event
+(`edge-routing.service.ts:254-260`), which is exactly the population that can have pulled.
+
+**Decision**: add a fifth rule `route.interrupt.pulled-item-retracted.v1` and one field on
+`RouteParticipant`: `pulledThroughSeq?: number` (folded from `context.pulled`). The rule fires on a
+`context.quarantined` whose target is a main-context item the participant had pulled (item entered
+at seq ≤ `pulledThroughSeq`). Its tier depends on the organization's retraction delivery mode:
+
+| Mode (org setting) | Participant pulled it and… | Tier |
+|---|---|---|
+| `urgency-routing` (default) | holds a line whose key is the retracted proposal's subject, or authored, corroborated or verified the retracted finding | `interrupt` |
+| `urgency-routing` | otherwise | `next-turn` |
+| `always-interrupt` | any | `interrupt` |
+| `next-interaction` | any | `next-turn` |
+
+The budget clamp still applies (an interrupt over budget becomes `next-turn`, as today). "Depends on"
+is defined by durable facts the ladder already has or can fold, never by read history, honoring the
+warning at `route.ts:141-145`. The retraction payload carries the removal trail (flagger, voters,
+reasons) so the agent is told *why*.
+
+**Rejected**: a separate notification path for retractions. The ladder is the one delivery-urgency
+mechanism, tested as a pure function (`libs/context-frame/test/route.spec.ts`); a second path would
+be the drift its design exists to prevent.
+
+## R6. The protected widget: no such concept exists, and the wall has a structural slot for one
+
+Facts: no `protected/locked/system/builtin` flag anywhere (`libs/warroom-ui/src/widgets/types.ts:80-109`
+has none); canvas order is per-viewer localStorage (`libs/warroom-ui/src/warroom/state/canvasLayout.ts:5-6`);
+every `CanvasWall.items` entry is wrapped in `useSortable` (`CanvasWall.tsx:59`); there is no
+`remove_widget`, `hide_widget`, `reorder` or `update_canvas` tool for agents or users, and no
+`canvas.*` event type; the only removal is the client status filter (`WarRoomPage.tsx:168`). The
+side panels reach the top through `CanvasWall`'s `before` prop (`CanvasWall.tsx:134`), outside
+`SortableContext`, but they are not widgets (no `WidgetCard`, no chrome).
+
+**Decision**: add a **protected lane** to the widget system: `WallItem.protected?: true`;
+`CanvasWall` renders protected items first, outside `SortableContext`, with widget chrome
+(`Card` + `CardActions` expand) but no drag handle, no resize grip, and ignoring saved layout order.
+The `GovernanceWidget` is rendered through this lane from `CanvasPanel`. Because no agent or user
+mutation surface exists for the canvas, "no prompt can remove it" is already structurally true; the
+plan adds a structural test asserting (a) the wall never places a protected item in the sortable
+list, (b) `applyLayout` cannot reorder it, and (c) the agent tool schemas (`libs/contracts/src/dto/agent.ts:96-102`,
+`libs/edge-consolidation/src/events.ts:105-122`) still expose no mutation that names a widget id.
+Members may collapse the widget's detail sections locally; the status line and waiting count are
+never collapsible.
+
+**Rejected**: emitting the governance widget as an `agent.widget.*` event. It would become an
+ordinary sortable, status-filtered `WidgetVM`, which is the opposite of protected.
+
+## R7. Gate default flip: two halves, and grandfathering needs a timestamp
+
+- Product kill switch: `ADMISSION_GATE_ENABLED` defaults `'false'` (`libs/config/src/config.schema.ts:248`)
+  and gates everything (`admission-gate.service.ts:82`). Only `.env.example:85` and
+  `apps/edge/test/scenarios/gate-off.spec.ts:74-78` reference it; no deploy template sets it.
+- Tenant: `Organization.admissionPolicy Json?` (`schema.prisma:126`), NULL means never configured
+  (`:119-125`), `resolveGateMode(null) → 'off'` (`admission-gate.service.ts:57-61`).
+- Grandfathering: claims staged before `enabledAt` are admitted with trigger `grandfathered`
+  (`libs/vetting/src/claims.ts:271, :291-294`); `enabledAt` reaches the fold as `gateEnabledAt`
+  (`admission-gate.service.ts:96`). Without a timestamp nothing is grandfathered.
+- Org creation writes four fields only (`organizations.service.ts:96-103`); there is no settings seed.
+- Precedent for a backfill migration: `0010_incident_number` (the only migration with a top-level
+  `UPDATE`). Next number is `0053`.
+
+**Decision**:
+1. Migration `0053_admission_gate_default_on`: for every organization, set `admission_policy` to
+   `mode:'on'`, `enabledAt: now()`, preserving any existing `kinds`. Applied to every row including
+   explicit `off`, per the operator's decision; the migration header records that.
+2. `resolveGateMode(null)` returns `'on'` and org creation seeds `{mode:'on', enabledAt: createdAt}`,
+   so a new organization is explicit and a NULL row can never mean "off" again.
+3. `ADMISSION_GATE_ENABLED` default becomes `'true'`; `.env.example` updated; `gate-off.spec.ts`
+   inverted into a `gate-on-by-default` assertion. AWS `dev`/`prod` render `.env` from SSM
+   (`CLAUDE.md`, AWS applies section): a task checks whether an `ADMISSION_GATE_ENABLED` parameter
+   exists there and removes or flips it, using the targeted `redeploy_compose` apply, never a full
+   apply.
+4. `AdmissionPolicyConfig.tsx` gains the three-state mode control the server already accepts
+   (`admission-policy.controller.ts:78-80`; the client type omits `mode` at
+   `libs/warroom-ui/src/api/admission.ts:182`).
+
+## R8. Organization setting for retraction delivery
+
+Convention: single-value settings are scalar columns on `organizations`
+(`schema.prisma:75, :81, :91, :177, :181`); structured ones are nullable JSONB. Guard is OpenFGA
+`admin` via `PoliciesGuard` (`guest-join.controller.ts:14`); validation is zod through
+`ZodValidationPipe` (`apps/core-api/src/common/zod-validation.pipe.ts:29-44`); audit is the global
+interceptor (verb + URL). Settings tabs are the closed union in `OrgDashboardPage.tsx:93-108`.
+
+**Decision**: nullable enum-string column `retraction_delivery_mode` (NULL → `urgency-routing`),
+zod schema in `libs/contracts/src/dto/governance.ts`, `GET/PATCH /o/:slug/governance-settings`
+(admin), a `governance` settings tab hosting the admission policy panel and the new retraction mode
+panel. In addition to the interceptor row, the PATCH records a semantic
+`AuditService.record({action:'governance.settings.changed', metadata:{before, after}})`, following
+the `mcp.tool.call` precedent (`mcp-gateway.service.ts:283-293`), so the change is legible in the
+audit view rather than only as a PATCH URL.
+
+## R9. Post-incident record section
+
+`PostmortemDraft` sections are optional iff absence is a fact (`libs/scribe/src/types.ts:217-225,
+:250-255`); builders live in the owning lib and are folded in `postmortem.ts:382-410` with a
+four-line `has<X> → build → conditional spread` pattern; `PostmortemPage.tsx:245-337` is the render
+pattern; `export.ts:224-372` the markdown order; redaction is one call at the service boundary
+(`scribe.service.ts:155`), and `postmortem-redaction.integration-spec.ts:252` asserts a detector
+change reaches the record with no second edit.
+
+**Decision**: `mainContext?: MainContextSection` built by `buildMainContextSection(governance)` in
+`libs/vetting/src/governance.ts`, type re-exported from scribe, rendered on `PostmortemPage` and in
+markdown export. Pull entries carry display names only, never raw ids, matching
+`summary.ts:29-32`. Redaction applies automatically at the existing boundary.
+
+**Deferred from clarify**: whether pull lists appear in *exported* records. They are governed by
+the same redaction pass and the same "export is a copy of the live record" rule
+(`scribe.service.ts:123-125`); no separate policy is introduced.
+
+## R10. Agent-facing pending items (FR-010)
+
+`assembleFrame` builds `established / workingTheory / disproved / open` from `classifyClaims` with
+`admittedSeqs` (`libs/context-frame/src/brief.ts:125-134`) and lists open remediation proposals
+(`:155-160`); it does not list open Edge proposals or staged claims as *awaiting decision* with a
+tally. `readFrame` reads the raw timeline and passes the gate as metadata (`room-state.port.ts:223-231`).
+
+**Decision**: add an `awaitingDecision` section to the frame brief: staged findings and open
+proposals with kind, bar, tally and confidence, explicitly labeled not established. It is built from
+the same governance projection the widget uses, so the agent and the human see one tally. Agents
+signal through the existing `POST proposals/:id/signal` and corroborate through
+`POST claims/:seq/position`; no new write route.
+
+## R11. Realtime and the web client
+
+No claim- or proposal-specific socket events exist; every append rides `incident.event`
+(`realtime.publisher.ts:176-179`) and the web patches caches by type prefix in `vettingCachesFor`
+(`libs/warroom-ui/src/warroom/vettingRealtime.ts:37-77`). `proposal.*` currently invalidates
+nothing because no web surface consumed it.
+
+**Decision**: one new read route `GET /o/:slug/incidents/:id/governance` returning the serialized
+governance view; one query key `governance`; `vettingCachesFor` maps `claim.*`, `context.*`,
+`proposal.*`, `edge.participant.*`, `line.*`, `stage.changed`, `status.changed` to it. Votes from
+the widget reuse the three existing write routes (claim position, proposal vote, vetting vote); the
+proposal-vote client function is new because none exists in `libs/warroom-ui/src/api/warroom.ts`
+(it calls only share-link, presence, summary at `:80, :132, :138`).
+
+## R12. Confidence on findings
+
+`claim.staged` has no confidence field (`events.ts:183-196`); proposals' agent signals carry
+`confidence` 0–1 (`proposals.ts:119-127`); the finding lattice `unsupported | asserted |
+corroborated | reproduced` is explanation-only and deliberately not a score (`types.ts:324-337`).
+
+**Decision**: add optional `confidence` (0–1) to the stage-claim body and `claim.staged` payload,
+additive and ignored by admission. The widget shows the stated confidence and the derived level as
+two labeled values, never merged, honoring the lattice's own rule against a single score.
+
+## R13. Buy-vs-build note (Principle I)
+
+No infrastructure is introduced. Every capability is intra-repo reuse: the timeline store and
+append idempotency, the realtime namespace, the routing ladder, the admission and quarantine
+projections, the scribe fold, the redaction boundary, OpenFGA guards, the zod pipe, the audit
+interceptor and service. The only genuinely new mechanism is the `context.pulled` event family and
+its dedupe rule, which is application logic, not plumbing.
