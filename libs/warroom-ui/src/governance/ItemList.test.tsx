@@ -1,5 +1,6 @@
 // ItemList.test.tsx — Main-Context Governance T024 / T043 (US1, US4;
-// FR-004–FR-009, FR-019).
+// FR-004–FR-009, FR-019), re-cut for compact rows (operator feedback
+// 2026-09-03): one line by default, everything else behind the chevron.
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { ItemList, type ItemActions } from './ItemList';
@@ -17,6 +18,7 @@ const actions: ItemActions = {
 };
 
 const none = new Set<string>();
+const open = (...keys: string[]): Set<string> => new Set(keys);
 const render = (props: Partial<React.ComponentProps<typeof ItemList>>): string =>
   renderToStaticMarkup(<ItemList items={[]} section="waiting" actions={actions} openHistory={none} onToggleHistory={() => undefined} now={NOW} {...props} />);
 
@@ -29,23 +31,48 @@ function buttons(html: string): Array<{ label: string; disabled: boolean; title?
   }));
 }
 
-describe('<ItemList> waiting rows (US1)', () => {
-  it('shows kind, statement, proposer, stated confidence and derived level as separate values, bar, tally and positions', () => {
+describe('<ItemList> compact rows', () => {
+  it('collapsed: kind, statement, level and tally on one line, nothing else (less text by default)', () => {
     const html = render({ items: [waitingFinding] });
     expect(html).toContain('>finding<');
     expect(html).toContain('origin latency rose');
+    expect(html).toContain('text-overflow:ellipsis');
+    expect(html).toContain('>asserted<');
+    expect(html).toContain('1 for · 0 against');
+    expect(html).toContain('data-expanded="false"');
+    expect(html).not.toContain('data-testid="row-detail"');
+    expect(html).not.toContain('stated 0.7');
+    expect(html).not.toContain('saw it in the CDN logs');
+    expect(html).not.toContain('data-testid="item-history"');
+    expect(buttons(html)[0].label).toBe('▸');
+  });
+
+  it('expanded: proposer, stated confidence and derived level as separate values, bar, positions and the history', () => {
+    const html = render({ items: [waitingFinding], openHistory: open('finding:7') });
+    expect(html).toContain('data-expanded="true"');
+    expect(html).toContain('data-testid="row-detail"');
     expect(html).toContain('Dana Ops');
     expect(html).toContain('stated 0.7');
     expect(html).toContain('level asserted');
     expect(html).toContain('needs 2 corroborations, one an org member, a human in the chain');
-    expect(html).toContain('1 for · 0 against');
     expect(html).toContain('Vic Guest (guest)');
     expect(html).toContain('saw it in the CDN logs');
     expect(html).toContain('via web');
+    expect((html.match(/data-testid="item-history"/g) ?? []).length).toBe(1);
+    expect(buttons(html)[0].label).toBe('▾');
   });
 
+  it('expands only the keys in openHistory', () => {
+    const html = render({ items: [waitingFinding, waitingProposal], openHistory: open('finding:7') });
+    expect((html.match(/data-testid="row-detail"/g) ?? []).length).toBe(1);
+    expect(html).toContain('data-expanded="true"');
+    expect(html).toContain('data-expanded="false"');
+  });
+});
+
+describe('<ItemList> waiting rows (US1)', () => {
   it('labels an agent proposer with the agent mark and "via", and shows its signal as evidence that is not counted (FR-005/FR-006)', () => {
-    const html = render({ items: [waitingProposal] });
+    const html = render({ items: [waitingProposal], openHistory: open('proposal:p-1') });
     expect(html).toContain('>proposal<');
     expect(html).toContain('ds-agentmark');
     expect(html).toContain('Beacon (agent) via Claude Code');
@@ -58,31 +85,31 @@ describe('<ItemList> waiting rows (US1)', () => {
     expect(html).toContain('three 5xx bursts align');
   });
 
-  it('adapts the vote control to the kind: Relevant / Not relevant for a finding, Support / Oppose for a proposal', () => {
+  it('keeps the vote control inline even when collapsed, adapted to the kind (FR-007)', () => {
     const f = buttons(render({ items: [waitingFinding] })).map((b) => b.label);
-    expect(f).toEqual(expect.arrayContaining(['✓ Relevant', '✕ Not relevant', '▸ History']));
-    expect(f).not.toEqual(expect.arrayContaining(['✓ Support']));
+    expect(f).toEqual(['▸', '✓ Relevant', '✕ Not relevant']);
     const p = buttons(render({ items: [waitingProposal] })).map((b) => b.label);
-    expect(p).toEqual(expect.arrayContaining(['✓ Support', '✕ Oppose']));
-    expect(p).not.toEqual(expect.arrayContaining(['✓ Relevant']));
+    expect(p).toEqual(['▸', '✓ Support', '✕ Oppose']);
   });
 
-  it('offers "Request verification" only disabled, since the projection carries no descriptor', () => {
-    const b = buttons(render({ items: [waitingFinding] })).find((x) => x.label === '⟳ Request verification');
+  it('offers "Request verification" (disabled, no descriptor) and the reason field only when expanded', () => {
+    expect(buttons(render({ items: [waitingFinding] })).some((x) => x.label === '⟳ Request verification')).toBe(false);
+    const b = buttons(render({ items: [waitingFinding], openHistory: open('finding:7') })).find((x) => x.label === '⟳ Request verification');
     expect(b).toBeDefined();
     expect(b?.disabled).toBe(true);
     expect(b?.title).toBe('needs a data descriptor');
     const verified = finding(8, { verifications: [{ outcome: 'succeeded', descriptorRef: 'd', detail: '', by: 'verification-service', at: NOW }] });
-    expect(buttons(render({ items: [verified] })).some((x) => x.label === '⟳ Request verification')).toBe(false);
+    expect(buttons(render({ items: [verified], openHistory: open('finding:8') })).some((x) => x.label === '⟳ Request verification')).toBe(false);
   });
 
-  it('shows Withdraw only to the proposer', () => {
-    expect(buttons(render({ items: [waitingFinding], viewerHumanActorId: 'h-dana' })).some((x) => x.label === '⌫ Withdraw')).toBe(true);
-    expect(buttons(render({ items: [waitingFinding], viewerHumanActorId: 'h-vic' })).some((x) => x.label === '⌫ Withdraw')).toBe(false);
-    expect(buttons(render({ items: [waitingFinding] })).some((x) => x.label === '⌫ Withdraw')).toBe(false);
+  it('shows Withdraw only to the proposer, in the expanded detail', () => {
+    const o = open('finding:7');
+    expect(buttons(render({ items: [waitingFinding], viewerHumanActorId: 'h-dana', openHistory: o })).some((x) => x.label === '⌫ Withdraw')).toBe(true);
+    expect(buttons(render({ items: [waitingFinding], viewerHumanActorId: 'h-vic', openHistory: o })).some((x) => x.label === '⌫ Withdraw')).toBe(false);
+    expect(buttons(render({ items: [waitingFinding], openHistory: o })).some((x) => x.label === '⌫ Withdraw')).toBe(false);
   });
 
-  it('disables every vote control with a reason when the viewer may not vote', () => {
+  it('disables every vote control with a reason when the viewer may not vote; the chevron stays enabled', () => {
     const b = buttons(render({ items: [waitingFinding, waitingProposal], canVote: false }));
     const votes = b.filter((x) => ['✓ Relevant', '✕ Not relevant', '✓ Support', '✕ Oppose'].includes(x.label));
     expect(votes).toHaveLength(4);
@@ -90,8 +117,7 @@ describe('<ItemList> waiting rows (US1)', () => {
       expect(v.disabled).toBe(true);
       expect(v.title).toBe('You are not permitted to vote in this room');
     }
-    // History is never a vote, so it stays enabled.
-    expect(b.filter((x) => x.label === '▸ History').every((x) => !x.disabled)).toBe(true);
+    expect(b.filter((x) => x.label === '▸').every((x) => !x.disabled)).toBe(true);
   });
 
   it('renders fifty waiting rows in the order served, with one tally each (FR-009)', () => {
@@ -102,19 +128,14 @@ describe('<ItemList> waiting rows (US1)', () => {
     expect(order[0]).toBe('proposal:p-100');
     expect(order[1]).toBe('finding:101');
     expect(order[49]).toBe('finding:149');
-  });
-
-  it('opens the history for the keys in openHistory', () => {
-    const html = render({ items: [waitingFinding, waitingProposal], openHistory: new Set(['finding:7']) });
-    expect((html.match(/data-testid="item-history"/g) ?? []).length).toBe(1);
-    expect(html).toContain('▾ History');
-    expect(html).toContain('▸ History');
+    expect(html).not.toContain('data-testid="row-detail"');
   });
 });
 
 describe('<ItemList> in-context rows (T043, FR-019)', () => {
-  it('offers Flag and Keep, and keeps Vote out disabled until a reason is typed', () => {
-    const b = buttons(render({ items: [inContextFinding], section: 'in-context' }));
+  it('collapsed: no controls beyond the chevron; expanded: Flag and Keep, Vote out disabled until a reason is typed', () => {
+    expect(buttons(render({ items: [inContextFinding], section: 'in-context' })).map((x) => x.label)).toEqual(['▸']);
+    const b = buttons(render({ items: [inContextFinding], section: 'in-context', openHistory: open('finding:25') }));
     expect(b.find((x) => x.label === '⚑ Flag')?.disabled).toBe(false);
     expect(b.find((x) => x.label === '✓ Keep')?.disabled).toBe(false);
     const out = b.find((x) => x.label === '✕ Vote out');
@@ -123,8 +144,8 @@ describe('<ItemList> in-context rows (T043, FR-019)', () => {
     expect(b.some((x) => x.label === '✓ Relevant')).toBe(false);
   });
 
-  it('shows the compact pulled-by strip', () => {
-    const html = render({ items: [inContextFinding, inContextProposal], section: 'in-context' });
+  it('shows the compact pulled-by strip in the expanded detail', () => {
+    const html = render({ items: [inContextFinding, inContextProposal], section: 'in-context', openHistory: open('finding:25', 'proposal:p-0') });
     expect(html).toContain('pulled by Dana Ops, Vic Guest (guest)');
     expect((html.match(/data-testid="pulled-by"/g) ?? []).length).toBe(1);
   });
@@ -132,7 +153,7 @@ describe('<ItemList> in-context rows (T043, FR-019)', () => {
 
 describe('<ItemList> removed rows (US4)', () => {
   it('summarizes flagger, each voter with stance/reason/time, removal time and restoration, and offers a reason-gated Restore', () => {
-    const html = render({ items: [removedFinding], section: 'removed' });
+    const html = render({ items: [removedFinding], section: 'removed', openHistory: open('finding:3') });
     expect(html).toContain('data-testid="removal-summary"');
     expect(html).toContain('flagged by <b>Vic Guest (guest)</b> at 10:38Z');
     expect(html).toContain('the rollback finished before the spike');
@@ -147,11 +168,12 @@ describe('<ItemList> removed rows (US4)', () => {
 });
 
 describe('<ItemList> not-admitted rows (T033, FR-012)', () => {
-  it('shows a rejected proposal with its positions and no vote control', () => {
-    const html = render({ items: [rejectedProposal], section: 'not-admitted' });
+  it('shows a rejected proposal with its positions when expanded and no vote control', () => {
+    expect(buttons(render({ items: [rejectedProposal], section: 'not-admitted' })).map((b) => b.label)).toEqual(['▸']);
+    const html = render({ items: [rejectedProposal], section: 'not-admitted', openHistory: open('proposal:p-9') });
     expect(html).toContain('>rejected<');
     expect(html).toContain('edge-9 was not serving');
-    expect(buttons(html).map((b) => b.label)).toEqual(['▸ History']);
+    expect(buttons(html).map((b) => b.label)).toEqual(['▾']);
   });
 
   it('shows a withdrawn item as one line, by whom and when, with no content', () => {

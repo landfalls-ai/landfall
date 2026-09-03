@@ -196,20 +196,76 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
 
   const optionalReason = trimmed ? trimmed : undefined;
 
+  // COMPACT BY DEFAULT (operator feedback 2026-09-03: "less text, the text can
+  // be expanded"). The collapsed row is one line: kind, the statement (ellipsis,
+  // full text on hover), the tally, the level. Waiting rows keep their two vote
+  // buttons inline so a vote is still one click. Everything else — proposer,
+  // bar, stated confidence, positions, evidence, flag/vote-out/restore, the
+  // full history — lives behind the chevron.
+  const expanded = historyOpen;
+  const chevron = (
+    <Button variant="ghost" small onClick={() => onToggleHistory(key)} title={expanded ? 'Collapse' : 'Details, evidence and history'} aria-expanded={expanded} aria-label={expanded ? 'Collapse item' : 'Expand item'}>
+      {expanded ? '▾' : '▸'}
+    </Button>
+  );
+
   return (
-    <div className="doc-row gov-row" data-item={key} data-state={item.state} style={{ flexWrap: 'wrap', gap: 6 }}>
+    <div className="doc-row gov-row" data-item={key} data-state={item.state} data-expanded={expanded} style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      {chevron}
       <Badge small tone={item.kind === 'proposal' ? 'accent' : 'neutral'}>{item.kind}</Badge>
-      <span style={{ flex: 1, minWidth: 220 }}>
-        <span style={{ display: 'block', color: 'var(--t1)' }}>{item.statement}</span>
-        <span className="ds-muted" style={{ fontSize: 12 }}>
-          {item.proposer.kind === 'agent' && <AgentMark />} {actorName(item.proposer)}
-          {item.proposer.kind === 'agent' && (item.proposer.viaAgent || item.proposer.agentLabel)
-            ? ` via ${item.proposer.agentLabel ?? item.proposer.viaAgent}`
-            : ''}{' '}
-          · {relativeTime(item.proposedAt, nowIso) || clockTime(item.proposedAt)}
-          {item.subject ? ` · ${item.subject}` : ''}
-          {item.claimClass ? ` · ${item.claimClass}` : ''}
-        </span>
+      <span
+        className="gov-statement"
+        title={item.statement}
+        style={expanded ? { flex: 1, minWidth: 220, color: 'var(--t1)' } : { flex: 1, minWidth: 120, color: 'var(--t1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+      >
+        {item.statement}
+      </span>
+      {item.derivedLevel && (
+        <Badge small tone={LEVEL_TONE[item.derivedLevel]} title="Level the admission engine derived from the evidence">
+          {item.derivedLevel}
+        </Badge>
+      )}
+      <span className="ds-mono ds-muted" data-testid="tally" title={barText(item.bar)}>
+        {tallyText(item)}
+      </span>
+
+      {section === 'waiting' && (
+        <>
+          {isFinding ? (
+            <>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Relevant: this belongs in the main context'} onClick={() => actions.supportFinding(findingSeq!, optionalReason)}>
+                ✓ Relevant
+              </Button>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Not relevant: this should not enter'} onClick={() => actions.contestFinding(findingSeq!, optionalReason)}>
+                ✕ Not relevant
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Support this proposal'} onClick={() => actions.voteProposal(proposalId!, 'support', optionalReason)}>
+                ✓ Support
+              </Button>
+              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Oppose this proposal'} onClick={() => actions.voteProposal(proposalId!, 'oppose', optionalReason)}>
+                ✕ Oppose
+              </Button>
+            </>
+          )}
+        </>
+      )}
+
+      {!expanded && null}
+      {expanded && (
+      <div className="gov-row-detail" data-testid="row-detail" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingLeft: 26 }}>
+      <span className="ds-muted" style={{ fontSize: 12, flexBasis: '100%' }}>
+        {item.proposer.kind === 'agent' && <AgentMark />} {actorName(item.proposer)}
+        {item.proposer.kind === 'agent' && (item.proposer.viaAgent || item.proposer.agentLabel)
+          ? ` via ${item.proposer.agentLabel ?? item.proposer.viaAgent}`
+          : ''}{' '}
+        · {relativeTime(item.proposedAt, nowIso) || clockTime(item.proposedAt)}
+        {item.subject ? ` · ${item.subject}` : ''}
+        {item.claimClass ? ` · ${item.claimClass}` : ''}
+        {' · '}
+        {barText(item.bar)}
       </span>
 
       {item.statedConfidence !== undefined && (
@@ -223,44 +279,18 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
         </Badge>
       )}
 
-      <span className="ds-muted" style={{ fontSize: 12 }}>
-        {barText(item.bar)}
-      </span>
-      <span className="ds-mono ds-muted" data-testid="tally">
-        {tallyText(item)}
-      </span>
-
       {section === 'waiting' && (
         <>
-          <ReasonInput value={reason} onChange={setReason} placeholder="reason (optional)" />
-          {isFinding ? (
-            <>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Relevant: this belongs in the main context'} onClick={() => actions.supportFinding(findingSeq!, optionalReason)}>
-                ✓ Relevant
-              </Button>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Not relevant: this should not enter'} onClick={() => actions.contestFinding(findingSeq!, optionalReason)}>
-                ✕ Not relevant
-              </Button>
-              {item.verifications.length === 0 && (
-                <Button variant="ghost" small disabled title="needs a data descriptor">
-                  ⟳ Request verification
-                </Button>
-              )}
-              {viewerHumanActorId !== undefined && viewerHumanActorId === item.proposer.humanActorId && actions.withdrawFinding && (
-                <Button variant="ghost" small title="Withdraw this finding (author only)" onClick={() => actions.withdrawFinding?.(findingSeq!)}>
-                  ⌫ Withdraw
-                </Button>
-              )}
-            </>
-          ) : (
-            <>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Support this proposal'} onClick={() => actions.voteProposal(proposalId!, 'support', optionalReason)}>
-                ✓ Support
-              </Button>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Oppose this proposal'} onClick={() => actions.voteProposal(proposalId!, 'oppose', optionalReason)}>
-                ✕ Oppose
-              </Button>
-            </>
+          <ReasonInput value={reason} onChange={setReason} placeholder="reason for your vote (optional)" />
+          {isFinding && item.verifications.length === 0 && (
+            <Button variant="ghost" small disabled title="needs a data descriptor">
+              ⟳ Request verification
+            </Button>
+          )}
+          {isFinding && viewerHumanActorId !== undefined && viewerHumanActorId === item.proposer.humanActorId && actions.withdrawFinding && (
+            <Button variant="ghost" small title="Withdraw this finding (author only)" onClick={() => actions.withdrawFinding?.(findingSeq!)}>
+              ⌫ Withdraw
+            </Button>
           )}
         </>
       )}
@@ -314,13 +344,13 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
       <Positions positions={item.positions} />
       <Signals signals={item.signals} />
 
-      <Button variant="ghost" small onClick={() => onToggleHistory(key)} title="The full trail behind this item" aria-expanded={historyOpen}>
-        {historyOpen ? '▾ History' : '▸ History'}
-      </Button>
-      {historyOpen && (
-        <div style={{ flexBasis: '100%', marginTop: 4, paddingLeft: 10, borderLeft: '2px solid var(--bd)' }}>
-          <ItemHistory item={item} />
-        </div>
+      <div style={{ flexBasis: '100%', marginTop: 4, paddingLeft: 10, borderLeft: '2px solid var(--bd)' }}>
+        <span className="doc-section-title" style={{ fontSize: 12, margin: 0 }}>
+          History
+        </span>
+        <ItemHistory item={item} />
+      </div>
+      </div>
       )}
     </div>
   );
