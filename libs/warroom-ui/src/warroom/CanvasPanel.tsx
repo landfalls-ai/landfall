@@ -12,7 +12,7 @@ import { useWarroomStore } from './state/warroomStore';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { CardActions } from './CardActions';
-import { GovernanceWidget } from '../governance/GovernanceWidget';
+import { MainContextBar } from '../governance/MainContextBar';
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -409,12 +409,7 @@ export function CanvasPanel({
                   protected: true as const,
                   render: () => (
                     <div className="wr-governance-widget" data-testid="governance-widget">
-                      <GovernanceWidget
-                        slug={slug}
-                        incident={incident}
-                        viewerHumanActorId={governance.viewerHumanActorId}
-                        canVote={governance.canVote}
-                      />
+                      <MainContextBar slug={slug} incident={incident} />
                     </div>
                   ),
                 },

@@ -30,6 +30,7 @@ export const href: WarRoomRoutes = {
   postmortem: (slug, incident) => warRoomHost().href.postmortem(slug, incident),
   comms: (slug, incident) => warRoomHost().href.comms(slug, incident),
   status: (slug, incident) => warRoomHost().href.status(slug, incident),
+  context: (slug, incident) => warRoomHost().href.context(slug, incident),
 };
 
 /**

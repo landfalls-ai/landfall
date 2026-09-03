@@ -50,6 +50,7 @@ export function installWarRoomUiHost(): void {
       postmortem: href.postmortem,
       comms: href.comms,
       status: href.status,
+      context: href.context,
     },
     handleLinkClick,
   });

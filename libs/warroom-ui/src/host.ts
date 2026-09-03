@@ -100,6 +100,8 @@ export interface WarRoomRoutes {
   postmortem(slug: string, incident: string): string;
   comms(slug: string, incident: string): string;
   status(slug: string, incident: string): string;
+  /** Main-Context Governance (feature 20260903-101046): the incident's Context view. */
+  context(slug: string, incident: string): string;
 }
 
 let host: WarRoomHost | undefined;

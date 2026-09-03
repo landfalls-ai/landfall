@@ -75,12 +75,15 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         averages the two.
       </p>
 
-      <h2 id="widget">Where it is visible: the main-context widget</h2>
+      <h2 id="widget">Where it is visible: the Context tab</h2>
       <p>
-        The war room's canvas mounts a <strong>protected widget</strong> at the top: it is present
-        on every member's canvas from the moment the room opens, and no prompt, agent or drag can
-        remove, hide or reorder it. It shows, without a click:
+        Every incident has a <strong>Context</strong> tab beside Canvas, Postmortem, Comms and
+        Status. The tab itself carries the number of items waiting for a vote and a dot when
+        something entered, left or is newly waiting since you last opened it. The canvas keeps one
+        protected line at the top (counts, gate, waiting badge, the same notice, and a link to the
+        tab) that no prompt, agent or drag can remove or reorder.
       </p>
+      <p>The Context tab shows, without a click:</p>
       <ul>
         <li>
           A status line: how many items are in the main context, how many are waiting, how many
@@ -88,27 +91,25 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           to report-only or off, the status line says so in words.
         </li>
         <li>
-          An investigation <strong>timeline strip</strong>: when the incident was declared, each
-          lifecycle stage, and every point at which the main context changed. Selecting a point
-          opens that item's history.
+          A <strong>vertical timeline</strong>, newest first: a centre line with a time bubble for
+          each point and a card beside it, alternating sides. Every item still waiting for a vote
+          sits on the timeline at the time it was proposed with a pulsing bubble; every entry,
+          removal, restoration, rejection and withdrawal is a point, as are the declaration and each
+          lifecycle stage. Filter pills narrow it to Waiting, In context, Removed or Not admitted.
         </li>
         <li>
-          The <strong>waiting list</strong>, ordered by how close each item is to a decision:
-          proposer, kind, stated confidence, level, the bar it must meet, the tally, everyone who
-          has taken a position with their reason, and the agent evidence. Vote controls sit on the
-          row and adapt to the kind.
+          A card is the item's one-line row: kind, statement, level, tally, and, for a waiting item,
+          its two vote buttons. A chevron opens the detail: proposer, stated confidence, the bar it
+          must meet, everyone who has taken a position with their reason, the agent evidence
+          (labelled as not counted), flag / vote out / restore, and the full{' '}
+          <strong>history</strong>: when it entered, why (the bar it met, the majority that accepted
+          it, an administrator's override, or that it was grandfathered from before the gate was
+          switched on), each verification, and, for a removed item, who flagged it, who voted it out
+          and why, and whether it was restored.
         </li>
         <li>
-          <strong>In context</strong>, <strong>Removed</strong> and <strong>Not admitted</strong>{' '}
-          sections, each with a per-item <strong>history</strong>: when it entered, why (the bar it
-          met, the majority that accepted it, an administrator's override, or that it was
-          grandfathered from before the gate was switched on), each voter with their reason, each
-          platform verification, and, for a removed item, who flagged it, who voted it out and why,
-          and whether it was restored.
-        </li>
-        <li>
-          A <strong>pull roster</strong>: which team members' agents are working from the current
-          main context (see below).
+          <strong>People</strong>: which team members' agents are working from the current main
+          context (see below), and <strong>Propose</strong>: stage a finding of your own.
         </li>
       </ul>
 

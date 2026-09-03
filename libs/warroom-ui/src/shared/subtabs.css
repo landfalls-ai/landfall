@@ -30,3 +30,30 @@
   outline: 2px solid var(--ac);
   outline-offset: 2px;
 }
+
+/* Main-Context Governance: the Context tab's badge (waiting count + unseen dot). */
+.wr-subtab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.wr-subtab-count {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warning, #e2a400);
+  color: #1a1a1a;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.wr-subtab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger, #b42318);
+  display: inline-block;
+}
