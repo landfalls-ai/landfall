@@ -127,6 +127,41 @@ describe('context-confidence fabric — the admission gate (feature 034)', () =>
     expect(own!.staged).toBe(true); // …and tagged
   });
 
+  it('FR-004 (Main-Context Governance): a stated confidence rides the staged claim, is served with it, and changes no admission decision', async () => {
+    const id = await openIncident();
+    const seq = await stageClaim(id, { claimClass: 'causal', statement: 'connection-pool exhaustion on the origin caused the 5xx spike', confidence: 0.7 });
+    // The same class of claim, same author, no stated confidence — the control.
+    const bare = await stageClaim(id, { claimClass: 'causal', statement: 'a second causal claim with no stated confidence' });
+    // Out of range is CLAMPED, never rejected and never stored raw.
+    const over = await stageClaim(id, { claimClass: 'causal', statement: 'a third causal claim stated at 170%', confidence: 1.7 });
+
+    // (1) the event carries it — the claim's identity IS its `claim.staged` seq.
+    const tl = await timeline(id);
+    const stagedPayload = (s: number) => (tl.find((e) => e.seq === s)?.payload ?? {}) as Record<string, unknown>;
+    expect(stagedPayload(seq).confidence).toBe(0.7);
+    expect(stagedPayload(bare)).not.toHaveProperty('confidence');
+    expect(stagedPayload(over).confidence).toBe(1);
+
+    // (2) the served claim shows it as `statedConfidence` — a value NEXT TO the
+    // derived evidence level, never merged with it.
+    const view = await claims(id);
+    const byseq = (s: number) => view.claims.find((c: { seq: number }) => c.seq === s);
+    expect(byseq(seq).statedConfidence).toBe(0.7);
+    expect(byseq(bare)).not.toHaveProperty('statedConfidence');
+    expect(byseq(over).statedConfidence).toBe(1);
+
+    // (3) admission is UNCHANGED by it: identical state, identical outcome, identical bar.
+    expect(byseq(seq).state).toBe('staged');
+    expect(view.admittedSeqs).not.toContain(seq);
+    expect(byseq(seq).outcome.admit).toBe(byseq(bare).outcome.admit);
+    expect(byseq(seq).outcome.level).toBe(byseq(bare).outcome.level);
+    expect(byseq(seq).outcome.requiredBar).toEqual(byseq(bare).outcome.requiredBar);
+    expect(Object.keys(byseq(seq).outcome.shortfall.missing)).toEqual(Object.keys(byseq(bare).outcome.shortfall.missing));
+    // …and a stated 100% earns nothing either.
+    expect(byseq(over).state).toBe('staged');
+    expect(byseq(over).outcome.level).toBe(byseq(bare).outcome.level);
+  });
+
   it('invariant 1 / SC-005: an agent-only corroboration chain never admits', async () => {
     const id = await openIncident();
     const seq = await stageClaim(id, { claimClass: 'causal', statement: 'the cache eviction caused the outage' });

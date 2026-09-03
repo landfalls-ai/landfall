@@ -344,21 +344,34 @@ export function projectGovernance(events: readonly VettingEvent[], opts?: Projec
         break;
       }
       case 'edge.participant.joined': {
+        // EVERY `/edge/join` mints an `agentInstanceId` and stamps the HUMAN's
+        // kind (`EdgeService.join`: a member's edge agent joins as `member`, a
+        // guest's as `guest`; only a standalone agent identity is `agent`). So
+        // the binding signal is the presence of an agent instance id, never the
+        // kind — reading `kind === 'agent'` here left every member's agent
+        // unbound (senior-review finding from the read-route worker).
         const actor = actorOf(p);
         if (!actor.humanActorId) break;
-        if (actor.kind === 'agent') {
+        if (actor.agentInstanceId) {
           const agents = agentsByHuman.get(actor.humanActorId) ?? new Map<string, RosterAgent>();
-          if (actor.agentInstanceId && !agents.has(actor.agentInstanceId)) {
-            agents.set(actor.agentInstanceId, { agentInstanceId: actor.agentInstanceId, label: actor.edgeAgentLabel || actor.displayName });
+          if (!agents.has(actor.agentInstanceId)) {
+            const label = actor.edgeAgentLabel || (actor.kind === 'agent' ? actor.displayName : undefined);
+            agents.set(actor.agentInstanceId, { agentInstanceId: actor.agentInstanceId, ...(label ? { label } : {}) });
           }
           agentsByHuman.set(actor.humanActorId, agents);
-        } else if (!joinedHumans.has(actor.humanActorId)) {
+        }
+        if (actor.kind !== 'agent' && !joinedHumans.has(actor.humanActorId)) {
           joinedHumans.set(actor.humanActorId, displayOf(actor));
         }
         break;
       }
-      case 'incident.opened': {
-        if (!declaredAt) declaredAt = eventAt(e);
+      case 'incident.opened':
+      case 'incident.triggered': {
+        // A web-declared incident carries `incident.opened`; a trigger-created
+        // one (PagerDuty, Datadog, …) carries `incident.triggered`. Either is
+        // the declaration for FR-022; the first wins.
+        if (declaredAt) break;
+        declaredAt = eventAt(e);
         rawTransitions.push({ seq: e.seq ?? 0, at: eventAt(e), kind: 'declared', label: 'Incident declared' });
         break;
       }

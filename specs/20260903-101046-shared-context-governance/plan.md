@@ -126,8 +126,6 @@ libs/config/src/config.schema.ts                          # ADMISSION_GATE_ENABL
 apps/core-api/src/vetting/
 ├── governance.controller.ts      # NEW: GET …/governance
 ├── governance.service.ts         # NEW: loads timeline + roster + settings, runs projectGovernance, resolves names
-├── governance-settings.controller.ts   # NEW: GET/PATCH /o/:slug/governance-settings
-├── governance-settings.service.ts      # NEW
 ├── vetting.service.ts            # FLAGGABLE_TYPES += claim.staged, proposal.decided; vote() loads target, reason rule; kind mapping 'verdict' (:118)
 ├── vetting.controller.ts         # VoteBody.reason
 ├── admission.controller.ts       # stage body confidence
@@ -142,7 +140,9 @@ apps/core-api/src/edge/
 ├── edge-routing.service.ts       # UNROUTABLE_TYPES += governance.pulled; pull fold; mainContextEntries; retractionMode from org column
 └── edge.module.ts
 apps/core-api/src/incidents/incidents.controller.ts       # getTimeline: optional ?agentInstanceId, verified; record pull only then
-apps/core-api/src/organizations/organizations.service.ts # seed admissionPolicy on create
+apps/core-api/src/organizations/organizations.service.ts # seed admissionPolicy on create; get/setGovernanceSettings + semantic audit
+apps/core-api/src/organizations/governance-settings.controller.ts   # NEW: GET/PATCH /o/:slug/governance-settings (beside guest-join)
+apps/core-api/src/organizations/organizations.module.ts  # register the controller
 apps/core-api/src/realtime/realtime.publisher.ts         # edge copy uses agentVisible
 apps/core-api/src/realtime/realtime-vetting.filter.ts    # BOOKKEEPING_TYPES deny-list (FR-018 on sockets)
 apps/core-api/src/diagnosis/{diagnosis.service,chat-reaction.service}.ts   # use agentVisible

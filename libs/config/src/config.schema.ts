@@ -240,12 +240,15 @@ export const configSchema = z.object({
   VETTING_MIN_VOTERS: z.coerce.number().default(2),
 
   // Feature 034: the context-confidence ADMISSION gate (claims are staged by
-  // default and must earn entry into shared context). Product-level kill switch,
-  // DEFAULT-OFF (FR-037) — house style for behavior-changing features. The
-  // EFFECTIVE gate for a tenant is this flag AND the per-tenant
-  // `Organization.admissionPolicy.enabled` flag; either one being false makes the
-  // whole gate a pass-through, byte-identical to pre-034 behavior (SC-014).
-  ADMISSION_GATE_ENABLED: z.string().default('false'),
+  // default and must earn entry into shared context). Product-level kill switch.
+  // DEFAULT-ON since feature 20260903-101046 (Main-Context Governance, FR-027,
+  // operator decision 2026-09-03): the gate is enforcing for every organization
+  // unless an operator sets this to `false` fleet-wide. The EFFECTIVE gate for a
+  // tenant is this flag AND the per-tenant `Organization.admissionPolicy.mode`
+  // (migration 0053 set every row to `on`; NULL now resolves to `on` too); this
+  // flag being false still makes the whole gate a pass-through, byte-identical
+  // to pre-034 behavior (SC-014), which is what keeps it a kill switch.
+  ADMISSION_GATE_ENABLED: z.string().default('true'),
 
   // Feature 028: the on-call Slack-channel mirror reacts to material status changes
   // and refreshes the dedicated channel's status. Default ON, but note this only

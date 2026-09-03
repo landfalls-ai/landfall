@@ -30,7 +30,7 @@ import { VettingService } from './vetting.service';
  * display name, the kind) is still derived server-side and is still unspoofable.
  */
 interface FlagBody { targetSeq: number; targetKind?: string; reason?: string; agentInstanceId?: string }
-interface VoteBody { targetSeq: number; stance?: string; agentInstanceId?: string }
+interface VoteBody { targetSeq: number; stance?: string; reason?: string; agentInstanceId?: string }
 interface RestoreBody { targetSeq: number; reason?: string; agentInstanceId?: string }
 interface OverrideBody { targetSeq: number; decision?: string; reason?: string; agentInstanceId?: string }
 interface PathVoteBody { pathId?: string; label?: string; confidence?: number; agentInstanceId?: string }

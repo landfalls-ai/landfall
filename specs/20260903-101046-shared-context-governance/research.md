@@ -299,7 +299,7 @@ zod schema in `libs/contracts/src/dto/governance.ts`, `GET/PATCH /o/:slug/govern
 panel. In addition to the interceptor row, the PATCH records a semantic audit entry with the full
 `AuditEntryInput` (`libs/observability/src/audit/audit.service.ts:16-30` requires `tenantId`,
 `actorType`, `actorId`, `outcome`; senior review S6): `{ tenantId, actorType:'human', actorId: sub,
-action:'governance.settings.changed', targetType:'organization', targetId: slug, outcome:'success',
+action:'governance.settings.changed', targetType:'organization', targetId: slug, outcome:'allowed',
 metadata:{before, after} }`, following the `mcp.tool.call` precedent
 (`mcp-gateway.service.ts:283-293`), so the change is legible in the audit view rather than only as
 a PATCH URL.

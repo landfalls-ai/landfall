@@ -11,6 +11,11 @@ import type { AdmissionState, ClaimClass, Shortfall } from './admission';
 
 export type VettingState = 'clean' | 'flagged' | 'quarantined' | 'restored';
 export type VoteStance = 'concur' | 'dissent';
+/** What a flag/vote targets. `verdict` (feature 20260903-101046, data-model
+ * §4) is a `proposal.decided` event: the governance widget lets the room flag
+ * and vote out an ACCEPTED proposal the same way it does an admitted finding.
+ * Mirrors `ContextItemKind` in `libs/vetting/src/types.ts:37`. */
+export type ContextItemKind = 'chat.message' | 'finding' | 'verdict';
 export type OverrideDecision = 'quarantine' | 'restore';
 
 export interface VettingActor {
@@ -32,7 +37,7 @@ export interface ConfidenceTally {
 
 export interface ContextItemVetting {
   targetSeq: number;
-  targetKind: 'chat.message' | 'finding';
+  targetKind: ContextItemKind;
   poster: VettingActor;
   state: VettingState;
   tally: ConfidenceTally;
@@ -90,7 +95,7 @@ export interface AwaitedVote {
 
 export interface FlaggedOwnItem {
   targetSeq: number;
-  targetKind: 'chat.message' | 'finding';
+  targetKind: ContextItemKind;
   state: VettingState;
   relation: AttentionRelation;
   citedByClaimSeqs: number[];
@@ -153,15 +158,20 @@ export async function getAttention(slug: string, incident: string): Promise<Atte
 export async function flagContext(
   slug: string,
   incident: string,
-  input: { targetSeq: number; targetKind: 'chat.message' | 'finding'; reason: string },
+  input: { targetSeq: number; targetKind: ContextItemKind; reason: string },
 ): Promise<void> {
   await fetchVoid(`${base(slug, incident)}/flag`, { method: 'POST', body: input });
 }
 
+/** `reason` (feature 20260903-101046, data-model §4) is recorded on the vote
+ * and shown on the item's removal trail. The server REQUIRES it for a
+ * `concur` on a `claim.staged` or `proposal.decided` target (a vote-out of a
+ * main-context item is never anonymous-in-motive) and answers 400 otherwise;
+ * for every other target it stays optional. */
 export async function voteContext(
   slug: string,
   incident: string,
-  input: { targetSeq: number; stance: VoteStance },
+  input: { targetSeq: number; stance: VoteStance; reason?: string },
 ): Promise<void> {
   await fetchVoid(`${base(slug, incident)}/vote`, { method: 'POST', body: input });
 }

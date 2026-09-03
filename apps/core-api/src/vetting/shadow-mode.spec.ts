@@ -33,8 +33,11 @@ beforeEach(() => {
 
 describe('#253 — resolving the three-state gate from stored settings', () => {
   const cases: Array<[string, StoredAdmissionPolicy | null, string]> = [
-    ['no settings at all', null, 'off'],
-    ['an empty object', {}, 'off'],
+    // Main-Context Governance FR-027 (2026-09-03): a never-configured row is
+    // ENFORCING. Migration 0053 wrote `mode:'on'` onto every existing row and
+    // org creation seeds it; this is the safety net that must agree with both.
+    ['no settings at all', null, 'on'],
+    ['an empty object', {}, 'on'],
     ['the legacy boolean, off', { enabled: false }, 'off'],
     ['the legacy boolean, on', { enabled: true }, 'on'],
     ['an explicit off', { mode: 'off' }, 'off'],
@@ -53,8 +56,9 @@ describe('#253 — resolving the three-state gate from stored settings', () => {
     expect(resolveGateMode({ enabled: false, mode: 'on' })).toBe('on');
   });
 
-  it('an unrecognized mode falls back to the legacy boolean, never to a guess', () => {
-    expect(resolveGateMode({ mode: 'enforcing' as never })).toBe('off');
+  it('an unrecognized mode falls back to the legacy boolean, else to the enforcing default, never to a guess', () => {
+    expect(resolveGateMode({ mode: 'enforcing' as never })).toBe('on');
+    expect(resolveGateMode({ enabled: false, mode: 'enforcing' as never })).toBe('off');
     expect(resolveGateMode({ enabled: true, mode: 'partial' as never })).toBe('on');
   });
 });

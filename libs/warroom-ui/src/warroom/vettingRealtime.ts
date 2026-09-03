@@ -19,8 +19,14 @@
 // staleness in the surface whose entire job is "this needs your vote" is the
 // worse outcome, so the open set wins.
 
-/** The caches this module knows how to invalidate. */
-export type VettingCache = 'vetting' | 'paths' | 'claims' | 'attention';
+/** The caches this module knows how to invalidate.
+ *
+ * `governance` (specs/20260903-101046-shared-context-governance, R11) is the
+ * Main-Context governance view — one read model composed over the claims,
+ * vetting and proposal projections plus the `governance.pulled` fold. It has
+ * no socket event of its own; it re-reads on every family below that can move
+ * an item in or out of the main context, or change who is current on it. */
+export type VettingCache = 'vetting' | 'paths' | 'claims' | 'attention' | 'governance';
 
 /** The cadence the room falls back to when the realtime gateway is unreachable.
  * Same 1s the app polled at unconditionally before this change. */
@@ -45,6 +51,7 @@ export function vettingCachesFor(type: string | null | undefined): VettingCache[
   if (type.startsWith('context.')) {
     caches.add('vetting');
     caches.add('attention');
+    caches.add('governance');
   }
 
   // 034 — stage / corroborate / contest / verify / admit / demote / withdraw.
@@ -53,6 +60,7 @@ export function vettingCachesFor(type: string | null | undefined): VettingCache[
   if (type.startsWith('claim.')) {
     caches.add('claims');
     caches.add('attention');
+    caches.add('governance');
   }
 
   // 029's US3 steering signal. Not named in the ticket (which says
@@ -71,6 +79,34 @@ export function vettingCachesFor(type: string | null | undefined): VettingCache[
     caches.add('vetting');
     caches.add('claims');
     caches.add('attention');
+    caches.add('governance');
+  }
+
+  // Main-Context governance (feature 20260903-101046). Beyond the `claim.*`,
+  // `context.*` and `status.changed` rules above, which already add it, the
+  // governance view is the ONLY web cache that reads these families:
+  //   • `proposal.*` — open / signal / vote / decide / withdraw moves a proposal
+  //     between waiting, in-context and rejected (until now `proposal.*`
+  //     invalidated nothing because no web surface consumed it, R11);
+  //   • `governance.*` — `governance.pulled` changes who is current on the
+  //     roster. It is bookkeeping and deliberately touches NO other cache: it
+  //     is not a vote, not a flag and not attention;
+  //   • `edge.participant.*` — an agent binding to (or leaving) a human is a
+  //     roster change;
+  //   • `line.*` — a line claim/release is the proposal's `subject` lane;
+  //   • `stage.changed` / `incident.opened` — `status.stage` and
+  //     `status.declaredAt` come straight from these (FR-022).
+  // Prefix-matched for the same reason as the rules above: a missed member of
+  // an open family means a silently stale governance widget.
+  if (
+    type.startsWith('proposal.') ||
+    type.startsWith('governance.') ||
+    type.startsWith('edge.participant.') ||
+    type.startsWith('line.') ||
+    type === 'stage.changed' ||
+    type === 'incident.opened'
+  ) {
+    caches.add('governance');
   }
 
   return [...caches].sort();

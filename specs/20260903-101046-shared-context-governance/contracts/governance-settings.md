@@ -13,16 +13,18 @@ updated; the product switch still overrides the tenant when explicitly `false`
 (`admission-gate.service.ts:82`), so an operator can still kill the gate fleet-wide.
 
 ## `GET /o/:slug/governance-settings`
-Guards: `SessionAuthGuard, PoliciesGuard`, `@RequirePermission('admin', …)`.
+Guards: `SessionAuthGuard, PoliciesGuard`, `@RequirePermission('admin', …)`. Lives in
+`apps/core-api/src/organizations/governance-settings.controller.ts` beside the guest-join setting
+it copies (implementation note: the vetting module was being extended by the read-route work in
+parallel, and the setting is an organization column, so the organizations module is its home).
 ```json
 {
-  "admission": { "mode": "on", "enabledAt": "…", "kinds": {…}, "defaults": {…}, "floor": {…}, "productEnabled": true },
   "retractionDeliveryMode": "urgency-routing",
   "retractionDeliveryModes": ["urgency-routing", "always-interrupt", "next-interaction"]
 }
 ```
-`admission` is the existing `GET /o/:slug/admission-policy` shape (`admission-policy.controller.ts:47-73`),
-embedded so one settings page has one read.
+The admission gate keeps its own `GET /o/:slug/admission-policy` read
+(`admission-policy.controller.ts:47-73`); the Governance settings page issues both reads.
 
 ## `PATCH /o/:slug/governance-settings`
 Body (zod, `libs/contracts/src/dto/governance.ts`, `.strict()`):
@@ -37,7 +39,7 @@ Audit: the global interceptor row, plus a semantic entry with the full `AuditEnt
 (`libs/observability/src/audit/audit.service.ts:16-30`):
 ```ts
 audit.record({ tenantId, actorType: 'human', actorId: req.user.sub, action: 'governance.settings.changed',
-               targetType: 'organization', targetId: slug, outcome: 'success', metadata: { before, after } })
+               targetType: 'organization', targetId: slug, outcome: 'allowed', metadata: { before, after } })
 ```
 The same semantic record is written by the admission-policy PATCH for `mode` changes.
 

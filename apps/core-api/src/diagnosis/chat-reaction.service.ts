@@ -24,7 +24,7 @@ import {
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
-import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
@@ -247,12 +247,12 @@ export class ChatReactionService implements OnModuleInit {
       ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
       now: new Date().toISOString(),
     };
-    const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
-    const visible = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    const timeline = tl as unknown as SeqRow[];
+    const visible = agentVisible(timeline, viewer, filterOpts);
     // #253 — shadow mode REPORTS what an enforcing gate would have taken out of
     // this exact turn's context, and takes nothing out. `gate.mode` is 'shadow'
     // only when the tenant asked for it; every other mode makes this a no-op.
-    logShadowExclusions(this.logger, { slug, incidentId, boundary: 'chat-reaction', viewerKind: 'agent' }, shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }));
+    logShadowExclusions(this.logger, { slug, incidentId, boundary: 'chat-reaction', viewerKind: 'agent' }, shadowExclusions(timeline, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }));
     const findings = visible.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding');
     const hyp = [...visible].reverse().find((e) => e.type === 'agent.hypothesis.raised');
     const prop = [...visible].reverse().find((e) => e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed');
@@ -323,7 +323,7 @@ export class ChatReactionService implements OnModuleInit {
     const tenant = { tenantId, actorId: AGENT_ACTOR };
     const live = buildLiveDataPorts(this.signals, tenant, incidentId);
     const liveScope = await buildLiveScope(this.signals, tenant);
-    const openingNarrative = deriveOpeningNarrative(quarantineFiltered as unknown as { type?: string; actorType?: string; payload?: Record<string, unknown> | null }[]);
+    const openingNarrative = deriveOpeningNarrative(visible as unknown as { type?: string; actorType?: string; payload?: Record<string, unknown> | null }[]);
     const engine = await loadDiagnosisEngine();
     const ctx = {
       tenantId,

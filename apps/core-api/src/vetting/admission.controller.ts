@@ -36,6 +36,9 @@ interface StageBody {
   provenance?: ProvenanceRef[];
   descriptorRef?: string;
   contradicts?: number[];
+  /** The proposer's STATED confidence in [0,1] (Main-Context Governance
+   * FR-004). Display only — admission never reads it. */
+  confidence?: number;
   agentInstanceId?: string;
 }
 interface PositionBody { position?: string; reason?: string; agentInstanceId?: string }

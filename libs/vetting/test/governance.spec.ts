@@ -256,6 +256,23 @@ describe('pulls (FR-014 to FR-017)', () => {
   });
 });
 
+describe('agent binding uses the real join shape', () => {
+  it('a member’s edge join (kind member + server-minted agentInstanceId) binds an agent to that member', () => {
+    // `EdgeService.join` stamps the HUMAN's kind on the join row; the agent is
+    // the instance id. A fold keyed on `kind === 'agent'` would leave every
+    // member's agent unbound and every member "no agent bound".
+    const events: VettingEvent[] = [
+      ev('incident.triggered', { source: 'pagerduty' }, 0),
+      ev('edge.participant.joined', { humanActorId: 'u-dana', agentInstanceId: 'ag-real', edgeAgentLabel: 'Claude Code', displayName: 'Dana Ops', kind: 'member' }, 1),
+    ];
+    const g = projectGovernance(events, { gate: { mode: 'on' }, roster: { members: [roster.members[0]], joinedHumanCount: 1 } });
+    expect(g.roster[0].noAgentBound).toBe(false);
+    expect(g.roster[0].agents).toEqual([{ agentInstanceId: 'ag-real', label: 'Claude Code' }]);
+    expect(g.status.declaredAt).toBe(at(0));
+    expect(g.transitions[0].kind).toBe('declared');
+  });
+});
+
 describe('transitions and status (FR-001, FR-022)', () => {
   it('folds declaration and stage changes with main-context transitions in seq order', () => {
     const events = room();

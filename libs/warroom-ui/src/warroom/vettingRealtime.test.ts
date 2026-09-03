@@ -33,16 +33,39 @@ const CLAIM_EVENTS = [
   'claim.withdrawn',
 ];
 
+/** The Landfall Edge proposal family (`libs/vetting/src/proposals.ts`). */
+const PROPOSAL_EVENTS = [
+  'proposal.opened',
+  'proposal.signaled',
+  'proposal.voted',
+  'proposal.decided',
+  'proposal.withdrawn',
+];
+
+/** The families ONLY the governance view reads (feature 20260903-101046, R11):
+ * roster changes, line claims, the lifecycle events `status.stage` and
+ * `status.declaredAt` come from, and the pull record itself. */
+const GOVERNANCE_ONLY_EVENTS = [
+  ...PROPOSAL_EVENTS,
+  'governance.pulled',
+  'edge.participant.joined',
+  'edge.participant.left',
+  'line.claimed',
+  'line.released',
+  'stage.changed',
+  'incident.opened',
+];
+
 describe('vettingCachesFor — which caches a pushed event invalidates', () => {
-  it('invalidates vetting + attention for every 029 context event', () => {
+  it('invalidates vetting + attention + governance for every 029 context event', () => {
     for (const type of CONTEXT_EVENTS) {
-      expect(vettingCachesFor(type)).toEqual(['attention', 'vetting']);
+      expect(vettingCachesFor(type)).toEqual(['attention', 'governance', 'vetting']);
     }
   });
 
-  it('invalidates claims + attention for every 034 claim event', () => {
+  it('invalidates claims + attention + governance for every 034 claim event', () => {
     for (const type of CLAIM_EVENTS) {
-      expect(vettingCachesFor(type)).toEqual(['attention', 'claims']);
+      expect(vettingCachesFor(type)).toEqual(['attention', 'claims', 'governance']);
     }
   });
 
@@ -54,7 +77,7 @@ describe('vettingCachesFor — which caches a pushed event invalidates', () => {
     // A closed room freezes vetting and empties every attention list. While the
     // 1s poll existed this corrected itself regardless; with the poll gone it
     // has to be pushed, or a closed room keeps soliciting votes forever.
-    expect(vettingCachesFor('status.changed')).toEqual(['attention', 'claims', 'vetting']);
+    expect(vettingCachesFor('status.changed')).toEqual(['attention', 'claims', 'governance', 'vetting']);
   });
 
   it('never invalidates a vetting cache for an unrelated event', () => {
@@ -62,11 +85,11 @@ describe('vettingCachesFor — which caches a pushed event invalidates', () => {
       'chat.message',
       'agent.message',
       'finding.published',
-      'edge.participant.joined',
+      'edge.capture.appended',
+      'edge.interrupt.delivered',
       'artifact.shared',
       'voice.segment',
       'widget.built',
-      'incident.opened',
     ]) {
       expect(vettingCachesFor(type)).toEqual([]);
     }
@@ -75,8 +98,8 @@ describe('vettingCachesFor — which caches a pushed event invalidates', () => {
   it('matches on the prefix, so a future claim/context event is covered', () => {
     // The open set is deliberate (see the module header): a new event type
     // missed here would leave the panel stale with no poll to paper over it.
-    expect(vettingCachesFor('claim.superseded')).toEqual(['attention', 'claims']);
-    expect(vettingCachesFor('context.appealed')).toEqual(['attention', 'vetting']);
+    expect(vettingCachesFor('claim.superseded')).toEqual(['attention', 'claims', 'governance']);
+    expect(vettingCachesFor('context.appealed')).toEqual(['attention', 'governance', 'vetting']);
   });
 
   it('does not match a merely similar prefix', () => {
@@ -109,15 +132,73 @@ describe('vettingCachesFor — which caches a pushed event invalidates', () => {
   it('returns a fresh array the caller cannot use to corrupt the next answer', () => {
     const first = vettingCachesFor('claim.staged');
     first.push('paths' as VettingCache);
-    expect(vettingCachesFor('claim.staged')).toEqual(['attention', 'claims']);
+    expect(vettingCachesFor('claim.staged')).toEqual(['attention', 'claims', 'governance']);
   });
 
   it('covers every cache across the event families it knows about', () => {
     const reached = new Set<VettingCache>();
-    for (const type of [...CONTEXT_EVENTS, ...CLAIM_EVENTS, 'path.confidence.voted', 'status.changed']) {
+    for (const type of [...CONTEXT_EVENTS, ...CLAIM_EVENTS, ...GOVERNANCE_ONLY_EVENTS, 'path.confidence.voted', 'status.changed']) {
       for (const cache of vettingCachesFor(type)) reached.add(cache);
     }
-    expect([...reached].sort()).toEqual(['attention', 'claims', 'paths', 'vetting']);
+    expect([...reached].sort()).toEqual(['attention', 'claims', 'governance', 'paths', 'vetting']);
+  });
+});
+
+describe('vettingCachesFor — the governance view (feature 20260903-101046, R11)', () => {
+  it('re-reads on every family that can move an item in or out of the main context', () => {
+    for (const type of [...CONTEXT_EVENTS, ...CLAIM_EVENTS, ...GOVERNANCE_ONLY_EVENTS, 'status.changed']) {
+      expect(vettingCachesFor(type)).toContain('governance');
+    }
+  });
+
+  it('is the ONLY cache the governance-only families invalidate', () => {
+    // A proposal vote, a roster change, a line claim or a stage advance is not
+    // a flag, not a vote on someone's context and not an attention item: the
+    // panels that own those caches would refetch for nothing.
+    for (const type of GOVERNANCE_ONLY_EVENTS) {
+      expect(vettingCachesFor(type)).toEqual(['governance']);
+    }
+  });
+
+  it('governance.pulled invalidates governance and NEVER vetting or attention', () => {
+    // The pull record is bookkeeping (data-model §3): it answers "does this
+    // investigator's harness have the current picture?" and nothing else.
+    // Waking the vetting panel or the attention badge on it would be a lie
+    // about what changed.
+    const result = vettingCachesFor('governance.pulled');
+    expect(result).toEqual(['governance']);
+    expect(result).not.toContain('vetting');
+    expect(result).not.toContain('attention');
+    expect(result).not.toContain('claims');
+  });
+
+  it('proposal.voted invalidates governance', () => {
+    // Until this feature `proposal.*` invalidated nothing because no web
+    // surface consumed it; the governance widget is that surface now.
+    expect(vettingCachesFor('proposal.voted')).toEqual(['governance']);
+  });
+
+  it('matches on the prefix for every governance-only family', () => {
+    expect(vettingCachesFor('proposal.reopened')).toEqual(['governance']);
+    expect(vettingCachesFor('governance.settings.changed')).toEqual(['governance']);
+    expect(vettingCachesFor('edge.participant.rebound')).toEqual(['governance']);
+    expect(vettingCachesFor('line.contested')).toEqual(['governance']);
+  });
+
+  it('does not match a merely similar prefix or the bare namespace', () => {
+    expect(vettingCachesFor('proposals.exported')).toEqual([]);
+    expect(vettingCachesFor('governed.hint')).toEqual([]);
+    expect(vettingCachesFor('edge.participants')).toEqual([]);
+    expect(vettingCachesFor('lines.summary')).toEqual([]);
+    expect(vettingCachesFor('proposal')).toEqual([]);
+    expect(vettingCachesFor('governance')).toEqual([]);
+    expect(vettingCachesFor('line')).toEqual([]);
+    // `edge.*` that is not a participant binding stays with the presence
+    // caches `useLiveRoom` already invalidates on the `edge.` prefix.
+    expect(vettingCachesFor('edge.capture.appended')).toEqual([]);
+    // Exact matches, not prefixes, for the two lifecycle events.
+    expect(vettingCachesFor('stage.changed.later')).toEqual([]);
+    expect(vettingCachesFor('incident.opened.again')).toEqual([]);
   });
 });
 

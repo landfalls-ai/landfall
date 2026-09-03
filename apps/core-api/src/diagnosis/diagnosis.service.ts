@@ -24,7 +24,7 @@ import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
-import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
 import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
@@ -178,14 +178,14 @@ export class DiagnosisService {
       ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
       now: new Date().toISOString(),
     };
-    const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
-    const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    const timeline = tl as unknown as SeqRow[];
+    const rows = agentVisible(timeline, viewer, filterOpts);
     // #253 — in shadow, report what an enforcing gate would have taken out of
     // THIS turn's context, and take nothing out. No-op in every other mode.
     logShadowExclusions(
       this.logger,
       { slug, incidentId, boundary, viewerKind: 'agent' },
-      shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
+      shadowExclusions(timeline, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
     );
     return rows as unknown as TimelineEventDto[];
   }
