@@ -23,7 +23,7 @@ export interface TimelineStripProps {
   onSelect?: (ref: ContextItemRef, transition: Transition) => void;
 }
 
-const GLYPH: Record<TransitionKind, string> = {
+export const GLYPH: Record<TransitionKind, string> = {
   declared: '◆',
   stage: '▸',
   entered: '●',
@@ -33,7 +33,7 @@ const GLYPH: Record<TransitionKind, string> = {
   withdrawn: '–',
 };
 
-const TONE: Record<TransitionKind, string> = {
+export const TONE: Record<TransitionKind, string> = {
   declared: 'var(--t1, #222)',
   stage: 'var(--t2, #666)',
   entered: 'var(--ok, #1a7f37)',

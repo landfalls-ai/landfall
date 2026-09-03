@@ -79,6 +79,18 @@ reused, not redefined).
   existing delivery-urgency mechanism; (2) *always interrupt*: every agent that pulled it is
   interrupted immediately; (3) *next interaction only*: no interrupts. Changing the setting is
   audited and takes effect for retractions after the change.
+- Q (operator feedback after the first live look, 2026-09-03): the widget read as a wall of text
+  that took over the window; expected "more of a timeline, with less text, expandable", a
+  Timeline or Context tab, and a notification when something enters or needs a vote. → A: **The
+  widget is timeline-first and tabbed.** One always-visible header line (counts, gate, waiting
+  badge); tabs *Timeline* (default: the strip plus a compact newest-first list of transitions,
+  each expandable into its item), *Context* (the four sections as one-line rows that expand into
+  evidence, controls and history; waiting rows keep their two vote buttons inline), *People*
+  (pull roster), *Propose*. A per-viewer "seen" marker, kept in the browser only, drives a banner
+  and a mark on the Context tab whenever an item entered, was removed, or is newly waiting since
+  the viewer last reviewed; opening Context or dismissing clears it. First visit seeds the marker
+  so a room never opens shouting about its whole history. FR-003a's "status line and waiting count
+  always visible" is unchanged; the sections are no longer open by default.
 - Q: Must a member give a reason for a negative vote? → A: **Only when voting an admitted item
   out.** Voting an item out of the main context requires a short reason (matching the existing
   flag-and-quarantine rule); opposing or supporting a waiting item keeps the reason optional.
