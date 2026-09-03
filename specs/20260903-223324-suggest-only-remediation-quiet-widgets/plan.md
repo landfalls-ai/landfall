@@ -55,8 +55,11 @@ inventory there was verified against the source, not against older specs.
 - **Integration definition-of-done (v1.2.0 rule)**: not triggered; no integration is added or
   changed. The docs site still changes because existing pages describe the removed lane (FR-018).
 
-**Post-design re-check (after Phase 1)**: unchanged; the design added no new write path, no new
-endpoint, and no new event type.
+**Post-design re-check (after Phase 1 and the senior design review, 2026-09-03)**: unchanged; the
+design added no new write path, no new endpoint, no new event type, and no new runtime dependency.
+The review's four must-fix findings (a missed integration spec, three test files depending on the
+deleted executor core, the runtime-import claim for `@landfall/dual-track`, and the widget-card
+footer mechanism) are corrected in research R2, R4 and R5 and in the structure below.
 
 ## Project Structure
 
@@ -85,11 +88,16 @@ PRODUCT_PLAN.md, PROJECT_GOALS.md, CLAUDE.md    # MODIFIED: approval-gate wordin
 libs/remediation/src/
 ├── types.ts, events.ts, state-machine.ts       # MODIFIED: applied-externally status; approved/executed builders removed
 └── guard.ts, adapter.ts, simulation-adapter.ts, aws-plan.ts, endpoint-guard.ts   # DELETED (executor core)
+libs/remediation/test/remediation.spec.ts       # MODIFIED: rewritten as reducer tests (executor cases gone)
 libs/dual-track/src/types.ts                    # MODIFIED: status union
+libs/dual-track/test/tracks.spec.ts             # MODIFIED: builds the historical approved event inline (no approvedEvent import)
 libs/scribe/src/postmortem.ts, types.ts         # MODIFIED: applied-externally ledger state, display-name resolution
-libs/mcp-gateway/src/types.ts                   # MODIFIED: PendingDecisionView values
-libs/diagnosis-agent/src/system-prompt.mjs, tools.mjs   # MODIFIED: suggest wording
+libs/mcp-gateway/src/types.ts, brief.ts, tools.ts   # MODIFIED: ProposedFixView + PendingDecisionView values, brief and connector-instruction wording
+libs/oncall/src/channel-mirror.ts               # MODIFIED: mirrored "Proposed fix (needs approval)" text
+libs/product-analytics/src/{server-events,funnels,issue,ownership}.ts (+ test/)   # MODIFIED: agent_action.approved → remediation.applied_externally
+libs/diagnosis-agent/src/system-prompt.mjs, tools.mjs, model.mjs, eval/assertions.mjs   # MODIFIED: suggest wording; stale adapter name in comments
 libs/incident-sim/src/assertions/a1-*, a3-*     # MODIFIED: header note only
+libs/edge-consolidation/src/events.ts           # MODIFIED: comment only (needsApproval stays on the wire, documented)
 libs/config/src/config.schema.ts, app-config.service.ts # MODIFIED: REMEDIATION_ALLOW_PROD removed
 libs/contracts/src/dto/                         # UNCHANGED (event types stay)
 
@@ -97,13 +105,15 @@ libs/warroom-ui/src/
 ├── warroom/ChatStream.tsx                      # MODIFIED: allowlist, indicator, props removed
 ├── warroom/messageRenderers.tsx                # MODIFIED: suggestion lines; bubbles, chips, approve/run removed
 ├── warroom/WidgetBuildIndicator.tsx (+ .test)  # NEW: derived indicator
-├── warroom/widgetBuild.ts (+ .test)            # NEW: deriveWidgetBuild(events, subTab)
+├── warroom/widgetBuild.ts (+ .test)            # NEW: deriveWidgetBuild(events, subTab), latest-state-per-id
+├── warroom/suggestions.ts (+ .test)            # NEW: deriveSuggestions(events): latest remediation.proposed per track + edge.action.proposed, with state
 ├── warroom/RemediationFooter.tsx (+ .test)     # NEW: w-remediation card footer with the applied-externally control
-├── warroom/CanvasPanel.tsx                     # MODIFIED: mounts the footer via widgetItem extra
+├── warroom/CanvasPanel.tsx                     # MODIFIED: passes footer for w-remediation; trail line at :157 reworded
+├── widgets/WidgetCard.tsx                      # MODIFIED: new footer prop rendered after .wg-body
 ├── warroom/RoomPanel.tsx                       # MODIFIED: props removed
-├── warroom/remediationStatus.ts (+ .test)      # MODIFIED: keep deriveAppliedExternally; drop stage derivation
-├── warroom/hooks/useRemediation.ts             # DELETED
-├── warroom/warroom.css                         # MODIFIED: chip/dry-run/approval classes removed, indicator/suggestion/footer added
+├── warroom/remediationStatus.ts (+ .test)      # MODIFIED: both derivations kept; applied-externally is the only live stage, tests reframed
+├── warroom/hooks/useRemediation.ts             # DELETED (was a public export of the lib)
+├── warroom/warroom.css, widgets/widgets.css    # MODIFIED: chip/dry-run/approval classes removed, indicator/suggestion/footer added
 ├── api/warroom.ts                              # MODIFIED: approveRemediation/executeRemediation removed
 ├── api/incidents.ts                            # MODIFIED: markAppliedExternally accepts remediationId
 └── index.ts                                    # MODIFIED: exports
@@ -115,25 +125,33 @@ apps/web/test/e2e/                              # NEW: suggest-only walkthrough 
 
 apps/core-api/src/
 ├── remediation/remediation.controller.ts       # MODIFIED: approve/execute → 410; override removed
-├── remediation/remediation.service.ts          # MODIFIED: approve/execute/adapters/analytics removed
+├── remediation/remediation.service.ts          # MODIFIED: approve/execute/adapters/gate/analytics removed; constructor shrinks
+├── remediation/remediation-propose-as-system.spec.ts   # MODIFIED: constructor call
+├── remediation/remediation.module.ts           # MODIFIED: header comment
 ├── remediation/aws-remediation-adapter.ts      # DELETED
-├── demo/demo-auto-archive.service.ts (+ spec)  # MODIFIED: reacts to remediation.applied-externally
+├── demo/demo-auto-archive.service.ts           # MODIFIED: reacts to remediation.applied-externally
+├── demo/demo-auto-archive.service.spec.ts      # NEW
 ├── diagnosis/status-widget.ts, chat-reaction.service.ts (+ spec), remediation-widget.ts   # MODIFIED: wording
-├── workflows/workflow-step-runner.service.ts   # MODIFIED: suggestion text
-├── mcp-gateway/incident-reader.ts (+ connector instructions)  # MODIFIED: suggested / outside-landfall
-├── incidents/incidents.service.ts              # MODIFIED: analytics capture for applied-externally (FR-010, optional)
-└── edge/proposals.structural.spec.ts           # MODIFIED: T117 asserts no approve/execute handler
-apps/core-api/test/integration/{remediation,dual-track,mcp-connector}.integration-spec.ts   # MODIFIED
+├── workflows/workflow-step-runner.service.ts   # MODIFIED: suggestion text (:235) and comment (:224-229)
+├── mcp-gateway/incident-reader.ts              # MODIFIED: :289,:309,:370,:447-448,:739,:851 suggested / outside-landfall / applied count
+├── oncall/oncall-presence.ts                   # MODIFIED: phase wording
+├── incidents/incidents.service.ts              # MODIFIED: analytics capture for applied-externally (FR-010)
+└── edge/proposals.structural.spec.ts           # MODIFIED: T117 asserts no approve/execute handler and no override
+apps/core-api/test/integration/{remediation,dual-track,mcp-connector,incident-lifecycle}.integration-spec.ts   # MODIFIED
 
-apps/docs/src/pages/GettingStarted.tsx, ClaudeCode.tsx, DocsIndex.tsx, integrations/ManagerConnector.tsx   # MODIFIED
+apps/docs/src/pages/GettingStarted.tsx, ClaudeCode.tsx, DocsIndex.tsx, integrations/ManagerConnector.tsx, integrations/Aws.tsx   # MODIFIED
 
 external/landfall-cli                           # NOT in this repo: follow-up PR (research R8)
 ```
 
-**Structure Decision**: existing monorepo layout; no new package. The three new files live in
-`libs/warroom-ui` so the Edge panel host gets the same feed and footer as the web app. CLAUDE.md's
-Active-plan pointer is updated only when the feature ships (standing rule), so the SPECKIT block
-is not edited by this plan.
+**Structure Decision**: existing monorepo layout; no new package and no new runtime dependency
+(research R4 records why `libs/warroom-ui` derives suggestions itself instead of importing
+`@landfall/dual-track`). The new files live in `libs/warroom-ui` beside the feed they extend; the
+Edge panel (`apps/edge`) uses only design-system primitives from the lib today, so it is unaffected.
+Deleting `useRemediation` removes a public export of the lib; `apps/web` is its only consumer.
+CLAUDE.md's Active-plan pointer is updated only when the feature ships (standing rule), so the
+SPECKIT block is not edited by this plan; the three "approval gate" sentences elsewhere in
+CLAUDE.md are reworded (research R7).
 
 ## Phase ordering for `/speckit-tasks`
 

@@ -68,10 +68,11 @@ entry and updates the post-incident ledger.
    <summary> · see Remediation widget") and no approve, not-yet, run or dry-run control.
 2. **Given** a suggestion line in chat, **When** the member activates it, **Then** the canvas
    scrolls to and highlights the Remediation widget.
-3. **Given** the Remediation widget shows a suggestion, **When** a member records it as applied
-   externally, **Then** the widget shows "applied externally by <member>", the timeline gains one
-   entry saying so, and the post-incident record's remediation ledger lists that suggestion as
-   applied externally.
+3. **Given** the Remediation widget shows a track suggestion (fast fix or durable fix), **When** a
+   member records it as applied externally, **Then** the widget shows "applied externally by
+   <member>", the timeline gains one entry saying so, and the post-incident record's remediation
+   ledger lists that suggestion as applied externally. (An edge agent's suggestion marked applied
+   externally shows on the widget and the timeline; the ledger lists track suggestions only.)
 4. **Given** an edge agent or a workflow action step proposes a remediation, **When** the
    proposal arrives, **Then** it renders exactly like an agent suggestion (one line, no controls).
 5. **Given** a room whose timeline was recorded before this feature and contains approved and
@@ -199,8 +200,9 @@ and run-now language about remediation; none remains except in historical per-fe
 - **FR-006**: The post-incident record's remediation ledger MUST use the states "suggested" and
   "applied externally" for new incidents, and MUST list every suggestion exactly once regardless of
   how many times it was revised.
-- **FR-007**: The Context tab and the timeline MUST keep the full remediation history (suggested,
-  revised, applied externally) so the record stays complete; only the chat feed changes.
+- **FR-007**: The incident timeline and the post-incident record MUST keep the full remediation
+  history (suggested, revised, applied externally) so the record stays complete; only the chat feed
+  changes. (The Context tab shows governance items only and is not a remediation surface.)
 - **FR-008**: Every read surface that summarises "what is waiting on a human" (the incident brief
   given to agents, the edge companion's brief, the read-only external lens) MUST describe an open
   suggestion as something to apply externally and MUST NOT describe it as awaiting approval.
@@ -262,8 +264,9 @@ and run-now language about remediation; none remains except in historical per-fe
   automated tests for each entry point.
 - **SC-003**: 100% of rooms and post-incident records created before this feature open without
   error after it ships.
-- **SC-004**: The widget indicator's "added" count equals the canvas widget count at every step of
-  the automated investigation harness scenarios.
+- **SC-004**: The widget indicator's "added" count equals the canvas widget count for every
+  recorded timeline used as a fixture (including one with repeatedly refreshed status widgets) and
+  at the end of the local investigation harness walkthrough.
 - **SC-005**: A text search of the docs site, the agent's default instructions and the constitution
   finds no remaining description of approving or running a remediation from Landfall.
 

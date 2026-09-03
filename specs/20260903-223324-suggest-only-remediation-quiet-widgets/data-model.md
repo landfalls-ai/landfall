@@ -51,12 +51,14 @@ the existing append guard.
 
 Computed by the chat from the same event list it renders:
 
+Latest state per widget id (the status and remediation widgets are re-upserted many times):
+
 | Field | Derivation |
 |---|---|
-| `building` | widget ids with `agent.widget.requested` and no `executed`/`failed` yet |
-| `added` | widget ids whose latest state is `executed` (rendered or no-data) |
-| `failed` | widget ids whose latest state is `failed` |
-| `newest` | widget id of the last `agent.widget.executed` in seq order |
+| `building` | widget ids whose latest `agent.widget.*` event is `requested` |
+| `added` | widget ids whose latest event is `executed` (rendered or no-data) |
+| `failed` | widget ids whose latest event is `failed` |
+| `newest` | the widget id whose **first** `executed` seq is the largest (a refreshed widget does not become newest again) |
 
 On the `all` sub-tab it folds `agent.widget.*` and `edge.widget`; on a member's sub-tab only that
 member's `edge.widget` events. Rendered only when `building + added + failed > 0`.
@@ -64,10 +66,22 @@ member's `edge.widget` events. Rendered only when `building + added + failed > 0
 ## 4. Post-incident remediation ledger (`libs/scribe`)
 
 `RemediationLedgerEntry.status` gains `'applied-externally'` with `appliedBy` (display name, raw id
-kept beside it, the T186 pattern). New incidents show `suggested` (the display label for
-`proposed`) or `applied externally`; historical `approved | executed | failed` keep their labels.
+kept beside it, the T186 pattern), folded from a `remediation.applied-externally` event that names
+a `remediationId` (a new case; the reducer has none today). New incidents show `suggested` (the
+display label for `proposed`) or `applied externally`; historical `approved | executed | failed`
+keep their labels. Ledger rows are keyed by `remediationId`, so only `remediation.proposed`
+suggestions appear there; an `edge.action.proposed` suggestion marked applied externally shows on
+the record's timeline and participant list (where edge proposals already live), not as a ledger
+row. User story 1, scenario 3 is scoped accordingly.
 
-## 5. Pending-decision view (read-only connector, `libs/mcp-gateway/src/types.ts`)
+## 5. Connector views (read-only connector, `libs/mcp-gateway/src/types.ts`)
 
-`PendingDecisionView.state`: `'awaiting-approval'` → `'suggested'`; `actionableIn`: `'war-room'`
-→ `'outside-landfall'`. Field names unchanged.
+`ProposedFixView.status` (:407-413) and `PendingDecisionView.state` (:431-442):
+`'awaiting-approval'` → `'suggested'`; `actionableIn`: `'war-room'` → `'outside-landfall'`. The
+brief's `approvedCount` / `executedCount` become `appliedExternallyCount`. Field names otherwise
+unchanged.
+
+## 6. Analytics (server registry, `libs/product-analytics`)
+
+`agent_action.approved` (props `track`, `dry_run`) is replaced by `remediation.applied_externally`
+(props `track?`, `origin`), same funnel position.
