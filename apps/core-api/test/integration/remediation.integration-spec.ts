@@ -1,10 +1,10 @@
-// remediation.integration-spec.ts — feature 015 (closes the 007 integration gap).
-// Boots the real stack and drives the approval-gated executor end to end over HTTP:
-// propose → (execute is REJECTED without approval) → human approve → execute → at-
-// most-once. Uses a non-AWS action type so the SimulationWriteAdapter handles it
-// deterministically (the AwsRemediationAdapter's action→call mapping is unit-tested
-// separately; live LocalStack ECS is Pro-gated/flaky). Constitution V is the point:
-// nothing executes without an explicit human approval.
+// remediation.integration-spec.ts — feature 015 (closes the 007 integration gap),
+// rewritten for suggest-only remediation (20260903-223324, constitution v2.0.0
+// Principle V). Boots the real stack and drives the suggestion path end to end over
+// HTTP: propose → approve/execute answer 410 Gone and append NOTHING → a human's
+// applied-externally record flips exactly that suggestion. Landfall never approves
+// or runs a remediation; the two retired routes exist only so an installed CLI
+// gets a reason instead of a bare 404.
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
@@ -12,7 +12,7 @@ import { onboardUser } from './flows';
 
 interface TimelineEvent { seq: number; type: string; payload: Record<string, unknown> }
 
-describe('remediation execution (feature 007) integration', () => {
+describe('remediation suggestions (feature 007, suggest-only) integration', () => {
   let stack: IntegrationStack;
   let server: Server;
   const slug = 'rem-org';
@@ -32,43 +32,46 @@ describe('remediation execution (feature 007) integration', () => {
 
   const base = () => `/o/${slug}/incidents/${incidentId}/remediation`;
   const auth = () => ({ Authorization: `Bearer ${token}` });
+  const events = async (): Promise<TimelineEvent[]> =>
+    (await request(server).get(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).expect(200)).body as TimelineEvent[];
 
-  it('propose → execute-without-approval REJECTED → approve → execute → at-most-once', async () => {
-    // propose (a non-AWS action → simulation adapter handles it deterministically)
+  it('propose → approve and execute answer 410 and write nothing → applied-externally flips the suggestion', async () => {
     const proposed = (await request(server).post(`${base()}/proposals`).set(auth()).send({
       actionType: 'notify-oncall', description: 'page the on-call to roll back origin', dryRunPreview: 'notify #oncall',
     }).expect(201)).body as { remediationId: string; version: string; status: string };
     expect(proposed.status).toBe('proposed');
+    const before = await events();
 
-    // execute WITHOUT approval → rejected by the gate (nothing runs)
-    const early = (await request(server).post(`${base()}/proposals/${proposed.remediationId}/execute`).set(auth()).expect(202)).body as { status: string; reason?: string };
-    expect(early.status).toBe('rejected');
-    expect(early.reason).toBe('not-approved');
+    // The retired lane: a clear refusal, no timeline write.
+    const approve = await request(server).post(`${base()}/proposals/${proposed.remediationId}/approve`).set(auth()).send({ version: proposed.version }).expect(410);
+    expect((approve.body as { error?: string }).error).toBe('remediation_not_executable');
+    expect(String((approve.body as { message?: string }).message)).toMatch(/does not approve or run/);
+    const execute = await request(server).post(`${base()}/proposals/${proposed.remediationId}/execute`).set(auth()).expect(410);
+    expect((execute.body as { error?: string }).error).toBe('remediation_not_executable');
+    const afterRefusals = await events();
+    expect(afterRefusals.map((e) => e.type)).toEqual(before.map((e) => e.type));
+    expect(afterRefusals.some((e) => e.type === 'remediation.approved' || e.type.startsWith('remediation.execut'))).toBe(false);
 
-    // human approves the current version
-    await request(server).post(`${base()}/proposals/${proposed.remediationId}/approve`).set(auth()).send({ version: proposed.version }).expect(202);
+    // The one live transition: a human records that they applied it outside Landfall.
+    const proposalSeq = before.find((e) => e.type === 'remediation.proposed' && e.payload.remediationId === proposed.remediationId)!.seq;
+    const expectedSeq = Math.max(...afterRefusals.map((e) => e.seq)) + 1;
+    await request(server).post(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).send({
+      type: 'remediation.applied-externally', expectedSeq,
+      payload: { sourceSeq: proposalSeq, remediationId: proposed.remediationId, note: 'paged from the PagerDuty console' },
+    }).expect(201);
 
-    // now execute → runs (simulated) and records a result
-    const exec = (await request(server).post(`${base()}/proposals/${proposed.remediationId}/execute`).set(auth()).expect(202)).body as { status: string; simulated?: boolean };
-    expect(exec.status).toBe('executed');
-    expect(exec.simulated).toBe(true); // no real production effect
+    const list = (await request(server).get(`${base()}/proposals`).set(auth()).expect(200)).body as { items: Array<{ remediationId: string; status: string; appliedExternally?: { note?: string } }> };
+    const mine = list.items.find((i) => i.remediationId === proposed.remediationId);
+    expect(mine?.status).toBe('applied-externally');
+    expect(mine?.appliedExternally?.note).toBe('paged from the PagerDuty console');
 
-    // at-most-once: a second execute is rejected
-    const again = (await request(server).post(`${base()}/proposals/${proposed.remediationId}/execute`).set(auth()).expect(202)).body as { status: string; reason?: string };
-    expect(again.status).toBe('rejected');
-    expect(again.reason).toBe('already-executed');
-
-    // event-sourced trail: proposed → approved → executed
-    const events = (await request(server).get(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).expect(200)).body as TimelineEvent[];
-    const types = events.map((e) => e.type);
-    expect(types).toEqual(expect.arrayContaining(['remediation.proposed', 'remediation.approved', 'remediation.executed']));
-    const approved = events.find((e) => e.type === 'remediation.approved');
-    expect(typeof approved?.payload.approvedBy).toBe('string'); // the human approver, from the session
+    const recorded = (await events()).find((e) => e.type === 'remediation.applied-externally');
+    expect(typeof recorded?.payload.displayName).toBe('string'); // server-stamped, never client-supplied
   }, 120_000);
 
-  it('an approval bound to a stale version does not authorize a changed proposal', async () => {
-    const p = (await request(server).post(`${base()}/proposals`).set(auth()).send({ actionType: 'notify-oncall', description: 'v1', dryRunPreview: 'x' }).expect(201)).body as { remediationId: string; version: string };
-    // approve a different version string → execute should be version-mismatch (or not-approved)
-    await request(server).post(`${base()}/proposals/${p.remediationId}/approve`).set(auth()).send({ version: 'v-stale' }).expect(400);
+  it('a second suggestion is untouched by the first one being applied', async () => {
+    const p = (await request(server).post(`${base()}/proposals`).set(auth()).send({ actionType: 'notify-oncall', description: 'v1', dryRunPreview: 'x' }).expect(201)).body as { remediationId: string };
+    const list = (await request(server).get(`${base()}/proposals`).set(auth()).expect(200)).body as { items: Array<{ remediationId: string; status: string }> };
+    expect(list.items.find((i) => i.remediationId === p.remediationId)?.status).toBe('proposed');
   }, 60_000);
 });

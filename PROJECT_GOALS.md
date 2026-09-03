@@ -61,7 +61,7 @@ out of scope regardless of how impressive it is in isolation.
 ## Explicit non-goals
 
 - **Not an autonomous AI SRE.** Landfall does not aim to remediate incidents unattended.
-  Agents propose; humans approve (the approval gate is permanent, not a beta limitation).
+  Agents suggest; humans apply outside Landfall (Landfall never approves or runs a change; this is the product stance, not a beta limitation).
   "The AI found and fixed it alone" is not our benchmark; "the room converged faster and
   nobody had to be interrupted for status" is.
 - **Not another monitoring/observability tool.** Landfall does not collect, store, or

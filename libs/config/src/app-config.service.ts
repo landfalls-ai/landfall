@@ -176,11 +176,6 @@ export class AppConfigService {
     return this.get('ONCALL_MIRROR_MAX_PER_MIN');
   }
 
-  /** Feature 017: allow remediation writes to a non-local (production) endpoint. Default false. */
-  get remediationAllowProd(): boolean {
-    return this.get('REMEDIATION_ALLOW_PROD') === 'true';
-  }
-
   /** Feature 019c: seed a newly created org with demo incidents (dashboard explorable on day one). */
   get seedDemoIncidents(): boolean {
     return this.get('SEED_DEMO_INCIDENTS') === 'true';

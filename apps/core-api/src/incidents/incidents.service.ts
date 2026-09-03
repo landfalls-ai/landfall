@@ -285,7 +285,16 @@ export class IncidentsService {
         dto = { ...dto, payload: { ...(dto.payload ?? {}), displayName } };
       }
     }
-    return this.appendInternal(slug, incidentId, dto, 'human', actor);
+    const appended = await this.appendInternal(slug, incidentId, dto, 'human', actor);
+    // 20260903-223324 (suggest-only remediation): the human's record that a
+    // suggestion was applied outside Landfall is the funnel step that replaced
+    // `agent_action.approved`. Captured after the durable append, never before.
+    if (dto.type === 'remediation.applied-externally') {
+      this.analytics.capture(actor, 'remediation.applied_externally', {
+        with_note: typeof (dto.payload as Record<string, unknown> | undefined)?.['note'] === 'string',
+      });
+    }
+    return appended;
   }
 
   /**

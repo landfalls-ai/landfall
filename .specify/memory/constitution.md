@@ -1,4 +1,29 @@
 <!--
+SYNC IMPACT REPORT (v2.0.0, 2026-09-03)
+Version change: 1.5.0 → 2.0.0
+Bump rationale: MAJOR — Principle V is REDEFINED (operator directive, 2026-09-03, recorded in
+specs/20260903-223324-suggest-only-remediation-quiet-widgets). It used to read "agents propose;
+humans approve" with "an explicit human approval gate with a dry-run preview before execution",
+which describes an approve-then-execute lane Landfall shipped as scaffolding (feature 007's
+executor, 027's dual-track approvals, 102's approval analytics) and never ran for real: every
+"execution" was a simulation. The product's stance is incident context and diagnosis, not
+execution. The principle now says agents SUGGEST and humans APPLY OUTSIDE LANDFALL: Landfall
+records a suggestion and a human's statement that it was applied externally, and offers no way
+to approve or run a change. This is a stricter posture (no execution at all), not a weaker one,
+but it is a redefinition of what the principle governs, hence MAJOR under the versioning rule.
+The one approval that remains is the comms gate: a stakeholder update drafted by an agent is
+sent only after a human approves it, unchanged.
+Templates & docs reviewed for consistency (v2.0.0):
+  ✅ .specify/templates/plan-template.md — Constitution Check gate reads this file directly;
+     no structural edit required.
+  ✅ PRODUCT_PLAN.md, PROJECT_GOALS.md, CLAUDE.md — approval-gate sentences reworded in the
+     same change (research R7 of the feature above).
+  ✅ Docs site (apps/docs) and the investigating agent's default instructions — reworded by
+     the same feature (its FR-009, FR-018).
+Known gap, recorded rather than silently ignored: the released `landfall` CLI (v0.7.3) still
+ships `landfall remediation approve`; the server answers it with 410 Gone and a clear message
+until the follow-up change in `landfalls-ai/landfall-cli` removes the command.
+
 SYNC IMPACT REPORT (v1.5.0, 2026-08-23)
 Version change: 1.4.1 → 1.5.0
 Bump rationale: MINOR — materially expanded guidance: broadens the Platform Constraints &
@@ -272,17 +297,19 @@ audit entry** with actor, action, target, tenant, and outcome. Every agent claim
 **Rationale**: Replay, audit-for-free, and postmortem-for-free depend on the log being
 authoritative; provenance is what makes an agentic system trustworthy.
 
-### V. Human-in-the-Loop for State-Changing Actions
+### V. Human-in-the-Loop: Agents Suggest, Humans Apply
 
-Agents and automation **propose**; humans **approve**. Every state-changing action (rollback,
-scale, failover, flag flip, cache invalidation, containment, plan change, etc.) MUST pass through
-an explicit human **approval gate with a dry-run preview** before execution. Automation MUST NOT
-write to production or mutate tenant state unattended. Access to external systems MUST be
-proxied, least-privilege, and auditable; actions MUST be reversible-by-design wherever possible.
-(Tiered auto-execute for well-worn, low-risk runbooks is a future, explicitly-governed exception,
-not a default.)
+Agents and automation **suggest**; humans **apply, outside Landfall**. Landfall records a
+remediation as a suggestion (what to change, its blast radius, how to undo it, the evidence it
+rests on) and records a human's statement that it was applied externally. Landfall MUST NOT offer
+a way to approve or run a change, and automation MUST NOT write to production or mutate tenant
+state, attended or not. Access to external systems is read-only, proxied, least-privilege, and
+auditable. The one approval that exists is the comms gate: a stakeholder update drafted by an
+agent is sent only after a human approves it.
 
-**Rationale**: Trust in an agentic incident tool is front-loaded; unattended writes forfeit it.
+**Rationale**: Landfall's product is the shared incident picture, not a runbook executor. Trust in
+an agentic incident tool is front-loaded; a control that promises execution the product does not
+perform forfeits it as surely as an unattended write would.
 
 ### VI. Monorepo & Framework Discipline (NestJS)
 
@@ -410,4 +437,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.5.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-23
+**Version**: 2.0.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-03

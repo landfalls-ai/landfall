@@ -264,10 +264,6 @@ export const configSchema = z.object({
   // dry-run simulation adapter. NEVER a real provider — real integrations are 018.
   COMMS_WEBHOOK_URL: z.string().default(''),
 
-  // Remediation prod safety (feature 017). The AWS write adapter FAILS CLOSED
-  // against a non-local (production) endpoint unless this is explicitly 'true'.
-  REMEDIATION_ALLOW_PROD: z.string().default('false'),
-
   // Org dashboard demo seeding (feature 019c). When 'true', a newly created org is
   // seeded with a few demo incidents so the dashboard is explorable on day one.
   // Default false — production orgs start empty.
