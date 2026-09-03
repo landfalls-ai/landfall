@@ -10,7 +10,7 @@ projection over it, or an organization setting column. Nothing is a mutable inci
 | Entity | Kind | Location | Basis |
 |---|---|---|---|
 | Context Item, Main Context status, Transition, Pull list, Roster | projection | `libs/vetting/src/governance.ts` (new) | composes `projectClaims`, `projectVetting`, `projectProposals`, and the pull fold |
-| Pull | event `context.pulled` | appended by `apps/core-api/src/edge/context-pull.service.ts` (new) | R4 |
+| Pull | event `governance.pulled` | appended by `apps/core-api/src/edge/context-pull.service.ts` (new) | R4 |
 | Vote reason | additive payload field on `context.voted` | `libs/vetting/src/events.ts:73-82`, `types.ts:81-86` | R3 |
 | Stated confidence on a finding | additive payload field on `claim.staged` | `events.ts:183-196` | R12 |
 | Retraction delivery | routing rule + `RouteParticipant.pulledThroughSeq` | `libs/context-frame/src/route.ts`, `apps/core-api/src/edge/edge-routing.service.ts` | R5 |
@@ -90,7 +90,7 @@ interface PullSummary { member: ActorDisplay; channel: 'agent-session' | 'edge-c
   `off`/`shadow` (no `claim.admitted` event exists because `reconcile` early-returns,
   `admission.service.ts:272`) the reason is `gate-off`/`gate-shadow` and `entry.at` is the staging
   time. Proposals: `majority`, with `snapshot` from `proposal.decided`.
-- `pulls`: for each member, the most recent `context.pulled` whose `throughSeq ≥ entry.atSeq`.
+- `pulls`: for each member, the most recent `governance.pulled` whose `throughSeq ≥ entry.atSeq`.
   A member with no such pull is absent from `pulls` and shown as behind in the roster.
 - `closenessToDecision`: findings `min(1, net / requiredCorroborators)`; proposals
   `max(humanFor, humanAgainst) / required`. Ties broken by age (older first).
@@ -101,7 +101,8 @@ interface PullSummary { member: ActorDisplay; channel: 'agent-session' | 'edge-c
 ```ts
 interface GovernanceProjection {
   status: { inContext: number; waiting: number; removed: number; lastChangeAt?: string; lastChangeSeq: number;
-            gateMode: 'off' | 'shadow' | 'on'; gateEnabledAt?: string };
+            gateMode: 'off' | 'shadow' | 'on'; gateEnabledAt?: string;
+            declaredAt: string; stage: LifecycleStage };   // FR-022: from incident.opened and the last stage.changed
   items: ContextItem[];
   roster: RosterEntry[];
   transitions: Transition[];
@@ -126,10 +127,12 @@ interface Transition { seq: number; at: string; kind: 'entered' | 'removed' | 'r
 - `status.lastChangeSeq` = max seq of any `entered/removed/restored` transition. It is the seq the
   pull dedupe rule and `RosterEntry.current` compare against.
 
-## 3. Pull — event `context.pulled`
+## 3. Pull — event `governance.pulled`
 
 ```ts
-// type: 'context.pulled'   actorType: 'agent'   actorId: agentInstanceId
+// type: 'governance.pulled'   actorType: 'human'   actorId: humanActorId   (the only actor shape the
+// driver can write, postgres-context-driver.ts:272-279; agent identity lives in the payload like
+// every edge.* contribution)
 interface ContextPulledPayload {
   humanActorId: string; agentInstanceId: string; displayName?: string; kind: 'agent'; edgeAgentLabel?: string;
   channel: 'agent-session' | 'edge-companion';
@@ -140,9 +143,15 @@ interface ContextPulledPayload {
 ```
 - Appended only when `lastTransitionSeq > lastPull.throughSeq` for the same
   `(humanActorId, agentInstanceId)`, or no prior pull exists. Idempotency key
-  `pull:<agentInstanceId>:<lastTransitionSeq>`.
-- Never routed (`UNROUTABLE_TYPES`), never in agent context (`excludeBookkeeping`), never in the
-  feed (allow-list), never a human-presence signal (agent actor).
+  `pull:<agentInstanceId>:<lastTransitionSeq>` through `CONTEXT_DRIVER.append` (injected directly;
+  `EdgeService.append` is private).
+- Recorded only when the request carries an `agentInstanceId` that resolves to a grant
+  (`resolveAgentActor`): delta already has it; frame and events gain an optional query. A read
+  without it is a human read and records nothing (FR-014).
+- Never routed (`UNROUTABLE_TYPES`), never in agent context (`excludeBookkeeping`), never on the
+  edge socket (`RealtimeVettingFilter` bookkeeping deny-list), never in the feed (allow-list).
+  Never a human-presence signal because `foldRoster` skips `payload.kind === 'agent'`
+  (`joined-humans.service.ts:256-257`), asserted by a roster test.
 - Uniqueness: identity is the timeline seq; the fold keeps the latest per pair.
 
 ## 4. Vote reason — additive field
@@ -153,6 +162,11 @@ interface ContextPulledPayload {
   gains `reason?`.
 - Validation: `POST vetting/vote` with `stance:'concur'` on a target whose type is `claim.staged`
   or `proposal.decided` requires a non-empty `reason` (400 otherwise). Other targets unchanged.
+  `VettingService.vote` (`vetting.service.ts:131-146`) must load the target event to apply this;
+  today only `flag` does (`:118`).
+- Item kind: `proposal.decided` targets get a new `ContextItemKind 'verdict'`; the mapping at
+  `vetting.service.ts:118` and the client unions (`libs/warroom-ui/src/api/vetting.ts:35, :93,
+  :156`; `hooks/useVetting.ts:28, :60`) are updated together.
 
 ## 5. Stated confidence — additive field
 
@@ -175,12 +189,19 @@ Audit: interceptor row (PATCH + URL) plus semantic `governance.settings.changed`
 
 ## 7. Retraction delivery — routing extension
 
-- `RouteParticipant.pulledThroughSeq?: number` (folded from `context.pulled` for the human across
+- `RouteParticipant.pulledThroughSeq?: number` (folded from `governance.pulled` for the human across
   all their agent sessions, max `throughSeq`).
-- `RouteRoom` gains `mainContextEntries: ReadonlyMap<number /*anchorSeq*/, { enteredAtSeq: number; subject?: string; contributors: ReadonlySet<string /*voterKey*/> }>`
+- `RoomRoutingContext` (`libs/context-frame/src/route.ts:154`) gains `mainContextEntries:
+  ReadonlyMap<number /*anchorSeq*/, { enteredAtSeq: number; subject?: string; contributors: ReadonlySet<string /*voterKey*/> }>`
   so the rule can decide "had pulled" and "depends on" from durable facts.
+- `InterruptPolicy` (`libs/contracts/src/dto/edge-routing.ts`) gains `retractionMode`, defaulted in
+  `defaultInterruptPolicy()` and merged by `mergeInterruptPolicy`.
+- `INTERRUPT_TRIGGERS` (`edge-routing.ts:70-81`) gains `'pulled-item-retracted'` so the new rule and
+  `InterruptDeliveredPayloadSchema` type-check.
 - New rule id `route.interrupt.pulled-item-retracted.v1`; fires on `context.quarantined` whose
   `targetSeq` is a key of `mainContextEntries` and `enteredAtSeq ≤ participant.pulledThroughSeq`.
+  Evaluated before rung-0 author suppression for derived vetting events, because the quarantine row
+  carries the deciding voter as actor.
 - Tier by org mode per research R5; the existing budget clamp applies unchanged.
 - Delivery payload (rides `incident.delivery`): the `RemovalTrail` and the item's statement.
 
@@ -208,17 +229,21 @@ governance events). Display names only. Withdrawn items appear as a count, never
 interface AwaitingDecisionItem { kind: ContextItemKind; seq: number; statement: string; by: string; confidence?: number; bar: string; tally: string; notEstablished: true }
 // FrameBrief gains: awaitingDecision: AwaitingDecisionItem[]
 ```
-Built from the same projection; labeled "not established" in every serialization
-(`libs/mcp-gateway` already carries an awaiting-corroboration concept, `test/awaiting-corroboration.spec.ts`,
-which is reconciled to this shape rather than duplicated).
+Built from the same projection; labeled "not established" in every serialization. `readFrame`
+passes the joined-human denominator through `AssembleFrameOptions` so the proposal bar can be
+rendered. `libs/mcp-gateway`'s own awaiting-corroboration brief section
+(`test/awaiting-corroboration.spec.ts`) is repointed at the same projection, a separate wiring point
+in that lib.
 
 ## 10. Protected wall item — client
 
 ```ts
-interface WallItem { id: string; node: ReactNode; protected?: true }   // CanvasWall.tsx:24-28 extended
+// CanvasWall.tsx:24-28 today: { id: string; render: (chrome: WallChrome) => React.ReactNode }
+interface WallItem { id: string; render: (chrome: WallChrome) => React.ReactNode; protected?: true }
 ```
-Protected items are rendered first, outside `SortableContext`, without drag/resize chrome, ignoring
-`CanvasLayout.order`. The governance widget's collapsed/expanded detail state is per-viewer
+Protected items are rendered first, outside `SortableContext` and outside `SortableCard`
+(`CanvasWall.tsx:52-59`, which injects the handle and grip), by calling `render` with a no-op
+`WallChrome`, ignoring `CanvasLayout.order`. The governance widget's collapsed/expanded detail state is per-viewer
 (`warroomStore`), never the status line.
 
 ## State transitions (Context Item)

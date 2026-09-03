@@ -10,7 +10,7 @@ feeding it to agents, not showing it to humans).
 Response `200`:
 ```json
 {
-  "status": { "inContext": 2, "waiting": 1, "removed": 0, "lastChangeAt": "…", "lastChangeSeq": 41, "gateMode": "on", "gateEnabledAt": "…" },
+  "status": { "inContext": 2, "waiting": 1, "removed": 0, "lastChangeAt": "…", "lastChangeSeq": 41, "gateMode": "on", "gateEnabledAt": "…", "declaredAt": "…", "stage": "converging" },
   "items": [ /* ContextItem[], see data-model §1; withdrawn items have statement "" */ ],
   "roster": [ /* RosterEntry[] */ ],
   "transitions": [ /* Transition[] ascending seq */ ],
@@ -23,9 +23,10 @@ Response `200`:
 - Cache key on the web: `['governance', slug, incidentId]`.
 
 ## Realtime
-No new socket event. `vettingCachesFor` (`libs/warroom-ui/src/warroom/vettingRealtime.ts:37-77`)
-maps these type prefixes to the `governance` key in addition to their existing targets:
-`claim.`, `context.`, `proposal.`, `edge.participant.`, `line.`, `stage.changed`, `status.changed`,
+No new socket event. `governance` joins the `VettingCache` union (`vettingRealtime.ts:23`) and
+`keyFor` (`hooks/useLiveRoom.ts:54`). `vettingCachesFor` (`vettingRealtime.ts:37-77`) maps these
+type prefixes to the `governance` key in addition to their existing targets: `claim.`, `context.`,
+`proposal.`, `governance.`, `edge.participant.`, `line.`, `stage.changed`, `status.changed`,
 `incident.opened`.
 
 ## Votes from the widget (existing routes, reused verbatim)
@@ -49,7 +50,13 @@ gains `reason`.
 literal `"notEstablished": true` and the text prefix "AWAITING DECISION" in the plain-text rendering
 so no agent can read it as fact.
 
+## Agent identity on reads (pull attribution)
+`?agentInstanceId=` is accepted on `GET …/edge/context/frame` (new) and `GET …/events` (new) as it
+already is on `GET …/edge/context/delta`. It is verified against the `edge.participant.joined`
+grant; a read without it is a human read and records no pull.
+
 ## Request header for channel attribution
-`x-landfall-client: edge-companion` on the companion's reads (`apps/edge/src/daemon/control-plane/client.ts`).
+`x-landfall-client: edge-companion` on the companion's reads (`apps/edge/src/daemon/control-plane/client.ts:410-427`).
 Any other value or absence records `agent-session`. The header is advisory for *labeling only*; it
-grants nothing.
+grants nothing, changes no tally and feeds no guard, which is why it is acceptable where a
+client-asserted vote channel is not (`edge.controller.ts:340-353`).

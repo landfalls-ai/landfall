@@ -48,7 +48,7 @@ record (`libs/scribe/src/postmortem.ts:64`, a pure fold with a whole-object dete
 
 ## R2. "Voted out after entering" is not reachable for claims today
 
-`FLAGGABLE_TYPES` (`apps/core-api/src/vetting/vetting.service.ts:49-55`) is `chat.message,
+`FLAGGABLE_TYPES` (`apps/core-api/src/vetting/vetting.service.ts:48-54`) is `chat.message,
 agent.message, agent.finding, edge.finding, agent.hypothesis.raised`. A claim's identity is the seq
 of its `claim.staged` event, and `libs/context-frame/src/brief.ts:13` states it outright:
 "Quarantine (029) targets chat/finding/hypothesis events, never claim.staged." Feature 034's design
@@ -107,7 +107,7 @@ Verified negative across every read path:
   file states that the pull tier appends nothing ("available-on-read IS THE ABSENCE OF A DELIVERY",
   `:286-288`).
 
-**Decision**: a new durable timeline event `context.pulled`, appended **server-side** by a
+**Decision**: a new durable timeline event `governance.pulled`, appended **server-side** by a
 `ContextPullService` invoked from the three read paths above whenever the caller resolves to an agent
 grant (`EdgeService.resolveAgentActor`, `edge.service.ts:292-301`, which forces `kind:'agent'` and
 verifies the `edge.participant.joined` grant at `:378-413`). Payload carries the actor stamp, a
@@ -115,8 +115,42 @@ verifies the `edge.participant.joined` grant at `:378-413`). Payload carries the
 by replaying the governance projection through `throughSeq`, not stored, so the event stays small
 and Principle IV's replay property holds.
 
+**Attribution per route (senior review M1/M2, corrected)**. A grant can only be resolved where the
+request carries an `agentInstanceId`:
+- `GET …/edge/context/delta` already takes `agentInstanceId` (`edge.controller.ts:132-142`): pulls
+  record today for every client, the Go CLI's `get_updates` included.
+- `GET …/edge/context/frame` takes nothing (`edge.controller.ts:119-122`; `readFrame(slug,
+  incidentId)` at `room-state.port.ts:219`): the route gains `@Req()` and an optional
+  `@Query('agentInstanceId')`, threaded into `readFrame` and resolved through the existing private
+  `viewerActor` (`room-state.port.ts:332-336`). A frame read without the query is a human read and
+  records nothing.
+- `GET …/events` (`incidents.controller.ts:115-127`): the edge principal is `req.user.edge:
+  { slug, incidentId }` (`libs/auth/src/token-verifier.ts:29-32`) with no agent identity, and a
+  human guest's browser session is byte-identical to an agent's (`participant-actor.service.ts:17-36`),
+  so an unqualified edge read must **not** record a pull (FR-014 forbids counting a web view). The
+  route gains the same optional `agentInstanceId` query, verified through `resolveAgentActor`;
+  absent means human.
+- The Edge companion (`apps/edge`, this repo) sends `agentInstanceId` on frame and events reads. The
+  Go CLI's `get_brief` frame read records a pull only once the CLI sends the query too; that is the
+  CLI follow-up the spec's Out of Scope already names, and `get_updates` pulls are recorded meanwhile.
+
+**Actor shape (senior review M3, corrected)**. No core-api append path writes `actorType:'agent'`:
+`PostgresContextDriver.attemptAppend` hardcodes `'human'` (`postgres-context-driver.ts:272-279`),
+`appendEvent` is `'human'` (`incidents.service.ts:288`), `appendSystemEvent` is `'system'` (`:304`).
+The pull is therefore appended as `actorType:'human', actorId: humanActorId` with `payload.kind:
+'agent'`, exactly like every `edge.*` contribution. It does not refresh the human's presence lease
+because `foldRoster` skips rows whose **payload** `kind === 'agent'`
+(`joined-humans.service.ts:256-257`), a property asserted by a roster test, not assumed from the
+actor column. `ContextPullService` injects `CONTEXT_DRIVER` (`edge.module.ts:38`) directly because
+`EdgeService.append` is private (`edge.service.ts:447`); a replayed idempotent append returns the
+original seq with `isReplay: true` and does not re-publish (`postgres-context-driver.ts:250-259`).
+
+**Name (senior review S1)**: `governance.pulled`, not `governance.pulled`. The web cache map matches
+`type.startsWith('context.')` (`vettingRealtime.ts:47-50`) and would invalidate every viewer's
+vetting and attention caches on every pull; a `governance.` prefix maps to the governance key only.
+
 **Volume control**: agents read the delta every turn. A pull is appended **only when the main
-context has changed since that agent's last recorded pull** (fold the last `context.pulled` for the
+context has changed since that agent's last recorded pull** (fold the last `governance.pulled` for the
 `(humanActorId, agentInstanceId)` pair and the last governance transition seq from the timeline the
 read already loaded). Idempotency key `pull:<agentInstanceId>:<lastTransitionSeq>` through the
 existing `ContextDriver.append` idempotency (`edge.service.ts:447-482`) makes this exactly-once per
@@ -124,15 +158,25 @@ transition even under concurrent reads. Bound: transitions × agent sessions.
 
 **Channel**: the companion and the CLI redeem to byte-identical sessions
 (`participant-actor.service.ts:19-34`), so the server cannot tell them apart from the token. The
-companion (in this monorepo, `apps/edge`) sends a request header `x-landfall-client: edge-companion`;
-absent header records `agent-session`. No CLI change.
+companion (in this monorepo, `apps/edge`) sends a request header `x-landfall-client: edge-companion`
+(its client merges a `headers` record, `client.ts:410-427`); absent header records `agent-session`.
+**Tension recorded (senior review S10)**: `edge.controller.ts:340-353` rejects a client-asserted
+channel for *votes* because `castVia` feeds the duplicate-vote guard. The pull channel feeds nothing:
+it labels a row for display, grants nothing, changes no tally, and a wrong label costs a wrong word
+in a roster. That asymmetry is why a header is acceptable here and not there.
 
-**Exclusions**: `context.pulled` is bookkeeping. It joins `UNROUTABLE_TYPES`
+**Exclusions**: `governance.pulled` is bookkeeping. It joins `UNROUTABLE_TYPES`
 (`edge-routing.service.ts:111`) so it is never routed; a new `excludeBookkeeping` drop is composed at
-the chokepoint so it never reaches an agent (FR-018); the feed allow-list in
-`filterChatEvents` (`libs/warroom-ui/src/warroom/ChatStream.tsx:55-82`) is opt-in, so it is already
-hidden there; it is `actorType: 'agent'` so it never extends a human's presence lease
-(`joined-humans.service.ts:225-259` counts human-actor events only).
+the timeline chokepoint so it never reaches an agent through frame, delta, search, diagnosis or chat
+reaction (FR-018); the feed allow-list in `filterChatEvents`
+(`libs/warroom-ui/src/warroom/ChatStream.tsx:55-82`) is opt-in, so it is already hidden there.
+**Realtime is a separate chokepoint (senior review M6)**: the edge-socket copy is gated by
+`RealtimeVettingFilter.isVisibleToEdge`, which returns `true` for any type outside
+`FILTERABLE_TYPES = CLAIM_EVENT_TYPES ∪ VETTING_EVENT_TYPES`
+(`apps/core-api/src/realtime/realtime-vetting.filter.ts:52-55, :90-96`), so without a change every
+pull would be pushed to the companion's live socket
+(`apps/edge/src/daemon/control-plane/live-room.ts`). A `BOOKKEEPING_TYPES` deny-list is added to that
+filter, checked before the timeline-loading path so it stays cheap.
 
 **Not a pull**: the hosted claude.ai connector. Its identity is a human member's `sub` with no agent
 instance (`mcp-gateway.service.ts:111-130`); the clarified rule counts agent or companion fetches
@@ -150,9 +194,21 @@ and `interruptsSpent`. Recipients are joined humans with an `edge.participant.jo
 (`edge-routing.service.ts:254-260`), which is exactly the population that can have pulled.
 
 **Decision**: add a fifth rule `route.interrupt.pulled-item-retracted.v1` and one field on
-`RouteParticipant`: `pulledThroughSeq?: number` (folded from `context.pulled`). The rule fires on a
-`context.quarantined` whose target is a main-context item the participant had pulled (item entered
-at seq ≤ `pulledThroughSeq`). Its tier depends on the organization's retraction delivery mode:
+`RouteParticipant`: `pulledThroughSeq?: number` (folded from `governance.pulled`). The rule fires on
+a `context.quarantined` whose target is a main-context item the participant had pulled (item entered
+at seq ≤ `pulledThroughSeq`). **Exact types (senior review M5)**: the room parameter of `routeEvent`
+is `RoomRoutingContext` (`route.ts:154`), the policy is `InterruptPolicy` from
+`libs/contracts/src/dto/edge-routing.ts`, built by `mergeInterruptPolicy(defaultInterruptPolicy(),
+override)` at `edge-routing.service.ts:345-347`; `InterruptRule.trigger` is the closed
+`INTERRUPT_TRIGGERS` list (`edge-routing.ts:70-81`, four members) that also feeds
+`InterruptDeliveredPayloadSchema`, so `'pulled-item-retracted'` must be added there first or the
+rule will not type-check. Reachability was verified: `routeAppended` filters only `UNROUTABLE_TYPES`
+(`:139`), and the visibility filter at `:420-425` drops the *target* seq, not the
+`context.quarantined` row, so the rule sees its event. **Author suppression (senior review S7)**:
+`context.quarantined` is appended with the deciding voter's `humanActorId` as row actor
+(`vetting.service.ts:142` pattern), so rung 0 (`route.ts:458-466`) would suppress the retraction for
+that voter's own agents; the new rule is evaluated before author suppression for derived vetting
+events, with a test. Its tier depends on the organization's retraction delivery mode:
 
 | Mode (org setting) | Participant pulled it and… | Tier |
 |---|---|---|
@@ -180,9 +236,12 @@ every `CanvasWall.items` entry is wrapped in `useSortable` (`CanvasWall.tsx:59`)
 side panels reach the top through `CanvasWall`'s `before` prop (`CanvasWall.tsx:134`), outside
 `SortableContext`, but they are not widgets (no `WidgetCard`, no chrome).
 
-**Decision**: add a **protected lane** to the widget system: `WallItem.protected?: true`;
-`CanvasWall` renders protected items first, outside `SortableContext`, with widget chrome
-(`Card` + `CardActions` expand) but no drag handle, no resize grip, and ignoring saved layout order.
+**Decision**: add a **protected lane** to the widget system. `WallItem` is `{ id: string; render:
+(chrome: WallChrome) => ReactNode }` (`CanvasWall.tsx:24-28`) and every item today passes through
+`SortableCard`, which injects the handle and grip chrome (`:52-59`). A protected item
+(`protected?: true`) is rendered first, outside `SortableContext` and outside `SortableCard`, by
+calling its `render` with a no-op chrome, so it keeps widget chrome (`Card` + `CardActions` expand)
+but has no drag handle, no resize grip, and ignores saved layout order.
 The `GovernanceWidget` is rendered through this lane from `CanvasPanel`. Because no agent or user
 mutation surface exists for the canvas, "no prompt can remove it" is already structurally true; the
 plan adds a structural test asserting (a) the wall never places a protected item in the sortable
@@ -214,8 +273,11 @@ ordinary sortable, status-filtered `WidgetVM`, which is the opposite of protecte
    explicit `off`, per the operator's decision; the migration header records that.
 2. `resolveGateMode(null)` returns `'on'` and org creation seeds `{mode:'on', enabledAt: createdAt}`,
    so a new organization is explicit and a NULL row can never mean "off" again.
-3. `ADMISSION_GATE_ENABLED` default becomes `'true'`; `.env.example` updated; `gate-off.spec.ts`
-   inverted into a `gate-on-by-default` assertion. AWS `dev`/`prod` render `.env` from SSM
+3. `ADMISSION_GATE_ENABLED` default becomes `'true'`; `.env.example` updated. `gate-off.spec.ts`
+   has two blocks (senior review S4): the first (`:60-70`, gate-off never increases interrupts)
+   stays valid and is kept; the second (`:74-82`) asserts the *process env* is unset or `'false'`
+   and cannot simply be flipped to `'true'` because CI leaves the env unset. It is replaced by an
+   assertion that parses the config schema default (`libs/config/src/config.schema.ts:248`). AWS `dev`/`prod` render `.env` from SSM
    (`CLAUDE.md`, AWS applies section): a task checks whether an `ADMISSION_GATE_ENABLED` parameter
    exists there and removes or flips it, using the targeted `redeploy_compose` apply, never a full
    apply.
@@ -234,10 +296,13 @@ interceptor (verb + URL). Settings tabs are the closed union in `OrgDashboardPag
 **Decision**: nullable enum-string column `retraction_delivery_mode` (NULL → `urgency-routing`),
 zod schema in `libs/contracts/src/dto/governance.ts`, `GET/PATCH /o/:slug/governance-settings`
 (admin), a `governance` settings tab hosting the admission policy panel and the new retraction mode
-panel. In addition to the interceptor row, the PATCH records a semantic
-`AuditService.record({action:'governance.settings.changed', metadata:{before, after}})`, following
-the `mcp.tool.call` precedent (`mcp-gateway.service.ts:283-293`), so the change is legible in the
-audit view rather than only as a PATCH URL.
+panel. In addition to the interceptor row, the PATCH records a semantic audit entry with the full
+`AuditEntryInput` (`libs/observability/src/audit/audit.service.ts:16-30` requires `tenantId`,
+`actorType`, `actorId`, `outcome`; senior review S6): `{ tenantId, actorType:'human', actorId: sub,
+action:'governance.settings.changed', targetType:'organization', targetId: slug, outcome:'success',
+metadata:{before, after} }`, following the `mcp.tool.call` precedent
+(`mcp-gateway.service.ts:283-293`), so the change is legible in the audit view rather than only as
+a PATCH URL.
 
 ## R9. Post-incident record section
 
@@ -266,8 +331,15 @@ tally. `readFrame` reads the raw timeline and passes the gate as metadata (`room
 
 **Decision**: add an `awaitingDecision` section to the frame brief: staged findings and open
 proposals with kind, bar, tally and confidence, explicitly labeled not established. It is built from
-the same governance projection the widget uses, so the agent and the human see one tally. Agents
-signal through the existing `POST proposals/:id/signal` and corroborate through
+the same governance projection the widget uses, so the agent and the human see one tally.
+`assembleFrame` receives the raw timeline (proposals foldable) but not the joined-human denominator
+(senior review S9), so `readFrame` passes `foldRoster`'s denominator through `AssembleFrameOptions`.
+The hosted connector has its own "awaiting corroboration" brief section
+(`libs/mcp-gateway/test/awaiting-corroboration.spec.ts`, senior review S11); it is repointed at the
+same projection so the two never disagree, and that lib is in the file tree. Whether the Go CLI's
+`get_brief` renders an unknown brief field cannot be checked in this checkout (R0, senior review
+S8); a task verifies it against a running binary and, if not, files the CLI PR. Agents signal
+through the existing `POST proposals/:id/signal` and corroborate through
 `POST claims/:seq/position`; no new write route.
 
 ## R11. Realtime and the web client
@@ -278,11 +350,19 @@ No claim- or proposal-specific socket events exist; every append rides `incident
 nothing because no web surface consumed it.
 
 **Decision**: one new read route `GET /o/:slug/incidents/:id/governance` returning the serialized
-governance view; one query key `governance`; `vettingCachesFor` maps `claim.*`, `context.*`,
-`proposal.*`, `edge.participant.*`, `line.*`, `stage.changed`, `status.changed` to it. Votes from
-the widget reuse the three existing write routes (claim position, proposal vote, vetting vote); the
-proposal-vote client function is new because none exists in `libs/warroom-ui/src/api/warroom.ts`
-(it calls only share-link, presence, summary at `:80, :132, :138`).
+governance view; one query key `governance`, added to the `VettingCache` union
+(`vettingRealtime.ts:23`) **and** to `keyFor` in `hooks/useLiveRoom.ts:54` (senior review S1);
+`vettingCachesFor` maps `claim.*`, `context.*`, `proposal.*`, `governance.*`, `edge.participant.*`,
+`line.*`, `stage.changed`, `status.changed` to it. Votes from the widget reuse the three existing
+write routes (claim position, proposal vote, vetting vote); the proposal-vote client function is new
+because none exists in `libs/warroom-ui/src/api/warroom.ts` (it calls only share-link, presence,
+summary at `:80, :132, :138`).
+
+**Vote reason rule wiring (senior review S3)**: `VettingService.vote` (`vetting.service.ts:131-146`)
+never loads the target event; only `flag` does (`:118`). The required-reason rule adds that read.
+**Item kind wiring (senior review S2)**: the new `'verdict'` kind touches the mapping at
+`vetting.service.ts:118` and the client unions at `libs/warroom-ui/src/api/vetting.ts:35, :93,
+:156` and `hooks/useVetting.ts:28, :60`, not only `libs/vetting/src/types.ts`.
 
 ## R12. Confidence on findings
 
@@ -299,5 +379,5 @@ two labeled values, never merged, honoring the lattice's own rule against a sing
 No infrastructure is introduced. Every capability is intra-repo reuse: the timeline store and
 append idempotency, the realtime namespace, the routing ladder, the admission and quarantine
 projections, the scribe fold, the redaction boundary, OpenFGA guards, the zod pipe, the audit
-interceptor and service. The only genuinely new mechanism is the `context.pulled` event family and
+interceptor and service. The only genuinely new mechanism is the `governance.pulled` event family and
 its dedupe rule, which is application logic, not plumbing.

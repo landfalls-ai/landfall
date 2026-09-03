@@ -14,7 +14,7 @@ the declaration, stage changes and every main-context transition.
 
 Technically the feature is a **read model plus one new event family** over mechanisms that already
 exist. The governance projection composes the shipped claim admission, quarantine and proposal
-projections (`libs/vetting`); a new durable `context.pulled` event records when an agent session or
+projections (`libs/vetting`); a new durable `governance.pulled` event records when an agent session or
 Edge companion receives the main context, appended server-side at the three read paths those
 clients already use; retraction delivery adds one rule to the existing routing ladder, selected by a
 new organization setting; the admission gate becomes enforcing for every organization by migration
@@ -58,8 +58,8 @@ Phase 1.*
 
 | Principle | Status | Evaluation |
 |---|---|---|
-| **I. Buy/Adopt Over Build** | **PASS** | No infrastructure introduced (research R13). Every capability is intra-repo reuse: timeline append + idempotency, `/realtime`, the routing ladder, admission/quarantine/proposal projections, scribe fold, redaction boundary, OpenFGA guards, zod pipe, audit interceptor and service. The one new mechanism, `context.pulled` with its dedupe rule, is application logic. |
-| **II. Security & Multi-Tenant Isolation** | **PASS, with two in-scope obligations** | All routes reuse `SessionAuthGuard + PoliciesGuard` (member for reads and votes, admin for settings). Votes remain human-only through `assertHumanDecision` (`participant-actor.service.ts:92-96`); agent signals are structurally excluded from every tally (unchanged). **Obligation 1**: `context.pulled` must never reach an agent (FR-018), so `excludeBookkeeping` is composed at the single chokepoint (`context-filter.ts:20`) and the realtime edge copy (`realtime.publisher.ts:233-237`), with a structural test that every production call site uses the composed filter. **Obligation 2**: the new read route returns pull data across members of one incident; it runs under `withTenant` and gets its own cross-tenant isolation integration test, following `addressed-delivery-isolation.integration-spec.ts`. The `x-landfall-client` header labels only and grants nothing. |
+| **I. Buy/Adopt Over Build** | **PASS** | No infrastructure introduced (research R13). Every capability is intra-repo reuse: timeline append + idempotency, `/realtime`, the routing ladder, admission/quarantine/proposal projections, scribe fold, redaction boundary, OpenFGA guards, zod pipe, audit interceptor and service. The one new mechanism, `governance.pulled` with its dedupe rule, is application logic. |
+| **II. Security & Multi-Tenant Isolation** | **PASS, with two in-scope obligations** | All routes reuse `SessionAuthGuard + PoliciesGuard` (member for reads and votes, admin for settings). Votes remain human-only through `assertHumanDecision` (`participant-actor.service.ts:92-96`); agent signals are structurally excluded from every tally (unchanged). **Obligation 1**: `governance.pulled` must never reach an agent (FR-018). Two chokepoints, not one: `excludeBookkeeping` is composed at the timeline chokepoint (`context-filter.ts:20`, four production call sites plus `room-state.port.ts` `visible()`), and a `BOOKKEEPING_TYPES` deny-list is added to `RealtimeVettingFilter.isVisibleToEdge` (`apps/core-api/src/realtime/realtime-vetting.filter.ts:90-96`), which today passes any type outside `FILTERABLE_TYPES` straight to edge sockets. A structural test asserts every production call site uses the composed filter, and `realtime-vetting-filter.integration-spec.ts` gains a pull-never-pushed case. **Obligation 2**: the new read route returns pull data across members of one incident; it runs under `withTenant` and gets its own cross-tenant isolation integration test, following `addressed-delivery-isolation.integration-spec.ts`. The `x-landfall-client` header labels only and grants nothing. |
 | **III. Scale & Statelessness** | **PASS** | No new service, no in-memory state. Pull dedupe is a fold over the timeline the read already loaded, plus the driver's durable idempotency (`edge.service.ts:447-482`), so concurrent replicas cannot double-append. The governance projection is computed per request like every sibling projection. |
 | **IV. Event-Sourced Truth** | **PASS** | Pulls, vote reasons, stated confidence and transitions are all timeline events or folds; nothing mutable is introduced for incident state. The post-incident section is built from the same fold and stays under the whole-draft determinism test (`libs/scribe/test/postmortem.spec.ts:102`). Settings changes are audited both by the interceptor and by a semantic `governance.settings.changed` record. |
 | **V. Human-in-the-Loop** | **PASS** | Only human votes change main-context membership; the gate flip and the retraction mode are administrator decisions; retraction delivery informs agents, it never acts. No forcing function is added to any vote (the Edge decision that a stalled proposal rests open is preserved). |
@@ -102,14 +102,16 @@ libs/vetting/src/
 libs/vetting/test/governance.spec.ts                       # NEW
 
 libs/context-frame/src/
-├── route.ts                      # RouteParticipant.pulledThroughSeq, RouteRoom.mainContextEntries, RoutePolicy.retractionMode, 5th rule
-└── brief.ts                      # awaitingDecision section
-libs/context-frame/test/route.spec.ts, brief.spec.ts     # extended
+├── route.ts                      # RouteParticipant.pulledThroughSeq, RoomRoutingContext.mainContextEntries, 5th rule (before rung-0 for derived vetting events)
+└── brief.ts                      # awaitingDecision section; AssembleFrameOptions.joinedHumanCount
+libs/context-frame/test/route.spec.ts (4→5 rules), brief.spec.ts
 
 libs/contracts/src/dto/
 ├── governance.ts                 # NEW: GovernanceSettingsPatchSchema, RETRACTION_DELIVERY_MODES, ContextPulledPayloadSchema
-├── edge-routing.ts               # Delivery.retraction block
-└── incidents.ts                  # nothing; context.pulled is agent-actor, not human-only
+└── edge-routing.ts               # INTERRUPT_TRIGGERS += 'pulled-item-retracted'; InterruptPolicy.retractionMode (+ default/merge); Delivery.retraction block
+
+libs/mcp-gateway/src/                                    # hosted connector's awaiting-corroboration section repointed at projectGovernance
+libs/mcp-gateway/test/awaiting-corroboration.spec.ts
 
 libs/scribe/src/{types.ts,postmortem.ts,export.ts}        # mainContext section
 libs/scribe/test/postmortem.spec.ts, export.spec.ts      # extended
@@ -126,7 +128,7 @@ apps/core-api/src/vetting/
 ├── governance.service.ts         # NEW: loads timeline + roster + settings, runs projectGovernance, resolves names
 ├── governance-settings.controller.ts   # NEW: GET/PATCH /o/:slug/governance-settings
 ├── governance-settings.service.ts      # NEW
-├── vetting.service.ts            # FLAGGABLE_TYPES += claim.staged, proposal.decided; vote reason rule
+├── vetting.service.ts            # FLAGGABLE_TYPES += claim.staged, proposal.decided; vote() loads target, reason rule; kind mapping 'verdict' (:118)
 ├── vetting.controller.ts         # VoteBody.reason
 ├── admission.controller.ts       # stage body confidence
 ├── admission-gate.service.ts     # resolveGateMode(null) → 'on'
@@ -134,14 +136,15 @@ apps/core-api/src/vetting/
 ├── context-filter.ts             # excludeBookkeeping + agentVisible composition
 └── vetting.module.ts
 apps/core-api/src/edge/
-├── context-pull.service.ts       # NEW: record(scope, grant, route, headSeq, channel) with dedupe
-├── room-state.port.ts            # readFrame/readDelta call the recorder; visible() composes excludeBookkeeping
-├── edge.controller.ts            # passes x-landfall-client into the read
-├── edge-routing.service.ts       # UNROUTABLE_TYPES += context.pulled; pull fold; mainContextEntries; retractionMode
+├── context-pull.service.ts       # NEW: record(scope, grant, route, headSeq, channel) with dedupe; injects CONTEXT_DRIVER
+├── room-state.port.ts            # readFrame(slug, incidentId, humanActorId?, agentInstanceId?) + readDelta call the recorder; visible() composes excludeBookkeeping
+├── edge.controller.ts            # contextFrame gains @Req() + ?agentInstanceId; passes x-landfall-client into the read
+├── edge-routing.service.ts       # UNROUTABLE_TYPES += governance.pulled; pull fold; mainContextEntries; retractionMode from org column
 └── edge.module.ts
-apps/core-api/src/incidents/incidents.controller.ts       # getTimeline: record pull for edge principals
+apps/core-api/src/incidents/incidents.controller.ts       # getTimeline: optional ?agentInstanceId, verified; record pull only then
 apps/core-api/src/organizations/organizations.service.ts # seed admissionPolicy on create
 apps/core-api/src/realtime/realtime.publisher.ts         # edge copy uses agentVisible
+apps/core-api/src/realtime/realtime-vetting.filter.ts    # BOOKKEEPING_TYPES deny-list (FR-018 on sockets)
 apps/core-api/src/diagnosis/{diagnosis.service,chat-reaction.service}.ts   # use agentVisible
 apps/core-api/test/integration/
 ├── governance-view.integration-spec.ts                   # NEW (incl. cross-tenant isolation)
@@ -149,12 +152,15 @@ apps/core-api/test/integration/
 ├── governance-settings.integration-spec.ts               # NEW
 └── admission.integration-spec.ts                         # gate-on default, migration 0053
 
-apps/edge/src/daemon/control-plane/client.ts             # x-landfall-client header
-apps/edge/test/scenarios/gate-off.spec.ts → gate-on-default.spec.ts
+apps/edge/src/daemon/control-plane/client.ts             # x-landfall-client header; agentInstanceId on frame + events reads
+apps/edge/test/scenarios/gate-off.spec.ts                 # keep block 1; replace block 2 with a config-schema-default assertion
 
 libs/warroom-ui/src/
-├── api/governance.ts             # NEW: getGovernance, voteProposal; vetting.ts voteContext(reason)
+├── api/governance.ts             # NEW: getGovernance, voteProposal
+├── api/vetting.ts                # voteContext(reason); ContextItemKind unions (:35, :93, :156) += 'verdict'
 ├── api/admission.ts              # setAdmissionPolicy mode; stageClaim confidence
+├── warroom/hooks/useVetting.ts   # kind unions (:28, :60)
+├── warroom/hooks/useLiveRoom.ts  # keyFor += 'governance'
 ├── governance/                   # NEW
 │   ├── GovernanceWidget.tsx      # status line + sections; protected
 │   ├── WaitingList.tsx           # one kind-labeled list, vote controls adapt to kind
@@ -163,9 +169,9 @@ libs/warroom-ui/src/
 │   ├── TimelineStrip.tsx         # declaration, stages, transitions
 │   ├── useGovernance.ts          # query + realtime invalidation
 │   └── *.test.tsx
-├── warroom/CanvasWall.tsx        # protected lane
+├── warroom/CanvasWall.tsx        # protected lane: WallItem.protected, rendered outside SortableContext/SortableCard with no-op chrome
 ├── warroom/CanvasPanel.tsx       # mounts GovernanceWidget as protected
-├── warroom/vettingRealtime.ts    # governance cache mapping
+├── warroom/vettingRealtime.ts    # VettingCache += 'governance'; prefix map incl. governance.
 └── warroom/StagingPanel.tsx      # retired from the canvas extra slot (its affordances move into the widget)
 
 apps/web/src/
@@ -195,7 +201,7 @@ flaggable today; R7 grandfathering needs a stamped timestamp).
 ## Phase 1: Design & Contracts — DONE
 
 - `data-model.md`: Context Item (one shape for findings and proposals), status/roster/transitions,
-  `context.pulled`, vote reason, stated confidence, settings columns + migration `0053`, routing
+  `governance.pulled`, vote reason, stated confidence, settings columns + migration `0053`, routing
   extensions, scribe section, awaiting-decision brief, protected wall item, state transitions.
 - `contracts/governance-view.md`, `contracts/events.md`, `contracts/governance-settings.md`.
 - `quickstart.md`: US1–US5 and the record, verified with real MCP tools and two browsers.
@@ -211,7 +217,7 @@ Suggested build order, each slice independently testable and shippable:
 
 1. **Substrate** (no UI): `governance.ts` projection + tests; `FLAGGABLE_TYPES` widening; vote
    reason (event, type, route rule); stated confidence; `excludeBookkeeping` + `agentVisible`
-   composition and the structural call-site test; `context.pulled` recorder + dedupe + integration
+   composition and the structural call-site test; `governance.pulled` recorder + dedupe + integration
    tests on frame/delta/events; `UNROUTABLE_TYPES`.
 2. **Read route + realtime**: `GET …/governance`, name resolution, isolation test, realtime cache
    mapping, web client functions.
@@ -242,11 +248,49 @@ Suggested build order, each slice independently testable and shippable:
 - **Widening `FLAGGABLE_TYPES`** lets a staged (not yet admitted) claim be flagged too. The
   governance projection only treats quarantine of an *admitted* item as removal; a quarantined
   staged claim simply stays out. A test asserts that.
-- **Presence lease**: `foldRoster` refreshes a human's lease from durable human-actor events only
-  (Edge shipped gap, research sweep). `context.pulled` is agent-actor and does not change that. The
-  roster's `leaseLive` is shown as-is.
+- **Presence lease**: `foldRoster` refreshes a human's lease from durable human-actor events and
+  skips rows whose payload kind is `agent` (`joined-humans.service.ts:256-257`). `governance.pulled`
+  is written with the human as row actor (the only shape the driver produces) and `payload.kind:
+  'agent'`, so it does not refresh the lease; a roster test asserts that. The roster's `leaseLive`
+  is shown as-is.
+- **Pulls from the Go CLI's `get_brief`** are recorded only after the CLI sends `agentInstanceId`
+  on the frame read (a CLI-repo PR sequenced after this lands, per the spec's Out of Scope);
+  `get_updates` pulls are recorded from day one because the delta route already carries it. The
+  roster labels such members from their delta pulls, so the gap is a missed frame-only read, not a
+  missing member.
 
-## Mandatory senior design review (constitution v1.3.0)
+## Mandatory senior design review (constitution v1.3.0) — DONE, findings applied
 
-*To be filled in after the review runs; `/speckit.tasks` must not proceed until this section
-records the findings and where each landed.*
+**Reviewer**: a fresh-context review on the same model tier as the author (Fable 5.1), which is the
+most capable model available in this environment; the constitution asks for a *more* capable one,
+and that deviation is recorded here rather than implied. The review was instructed to verify every
+cited mechanism against the live source, not internal consistency, and it opened every citation.
+Verdict: **PROCEED AFTER FIXES**. All six must-fix and twelve should-fix findings were applied
+before `/speckit.tasks`:
+
+| # | Finding | Where it landed |
+|---|---|---|
+| M1 | The frame route carries no agent identity (`readFrame(slug, incidentId)`, `edge.controller.ts:119-122`), so a frame pull could not be attributed | research R4 attribution-per-route; contracts/events.md route changes; plan file tree (`edge.controller.ts`, `room-state.port.ts`, `apps/edge` client); Risks |
+| M2 | An unqualified `/events` read by an edge principal has no `agentInstanceId` and would count a human guest's browser read as a pull, violating FR-014 | same as M1: optional verified `?agentInstanceId`, absent = human read |
+| M3 | No append path writes `actorType:'agent'` (`postgres-context-driver.ts:272-279`); lease safety was mis-attributed to the actor column | contracts/events.md actor shape; data-model §3; research R4 actor shape; Risks (roster test) |
+| M4 | `WallItem` is `{id, render(chrome)}` and every item goes through `SortableCard` | research R6; data-model §10; plan file tree |
+| M5 | `RouteRoom`/`RoutePolicy` do not exist; the room type is `RoomRoutingContext`, the policy `InterruptPolicy`; `INTERRUPT_TRIGGERS` is a closed list feeding the delivered-payload schema | research R5; data-model §7; contracts/events.md; plan file tree (`libs/contracts/src/dto/edge-routing.ts`) |
+| M6 | The realtime edge copy is gated by `RealtimeVettingFilter`, which passes any non-claim, non-vetting type, so pulls would leak to edge sockets | Constitution Check Obligation 1; research R4 exclusions; plan file tree (`realtime-vetting.filter.ts`) |
+| S1 | `context.` prefix would invalidate every viewer's vetting caches per pull; `VettingCache`/`keyFor` unlisted | event renamed `governance.pulled`; research R4/R11; contracts/governance-view.md; file tree |
+| S2 | `'verdict'` kind wiring points unlisted (`vetting.service.ts:118`, client unions) | research R11; data-model §4; file tree |
+| S3 | `vote()` never loads the target event, which the reason rule needs | research R11; data-model §4; file tree |
+| S4 | `gate-off.spec.ts` inversion described wrongly (block 2 reads process env) | research R7 step 3; file tree |
+| S5 | `EdgeService.append` is private | research R4; data-model §3; file tree |
+| S6 | `AuditService.record` requires `tenantId`, `actorType`, `actorId`, `outcome` | research R8; contracts/governance-settings.md |
+| S7 | Rung-0 author suppression would hide the retraction from the deciding voter's agents | research R5; data-model §7; contracts/events.md |
+| S8 | Whether the Go CLI renders `awaitingDecision` is unverifiable here | research R10; a verification task in Phase 2 |
+| S9 | `assembleFrame` lacks the proposal denominator | research R10; data-model §9; file tree (`AssembleFrameOptions`) |
+| S10 | A client-asserted channel header contradicts a recorded rule for votes | research R4 tension recorded |
+| S11 | `libs/mcp-gateway` has its own awaiting-corroboration section | research R10; file tree |
+| S12 | Citation drift (`FLAGGABLE_TYPES :48-54`, `before` at `:46`, roster shape) | corrected in research R2/R6 and data-model §2 |
+| FR-022 | `status` lacked `declaredAt`/`stage` | data-model §2; contracts/governance-view.md |
+
+Verified without deviation: a, b, g, h, k, l, m, p, r (the quarantine-then-admission composition is
+safe because every `claim.*` fold handler breaks on a missing accumulator, `claims.ts:177-236`;
+`libs/scribe` already depends on `@landfall/vetting` with no cycle; `governance.pulled` is not
+human-only-guarded and the guard only covers the POST route).

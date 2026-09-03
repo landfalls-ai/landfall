@@ -33,9 +33,13 @@ Admission mode/kinds keep their own `PATCH /o/:slug/admission-policy` route (its
 are unchanged). The web client type `setAdmissionPolicy` gains `mode` so the UI can write the
 three-state mode the server already accepts.
 
-Audit: the global interceptor row, plus `AuditService.record({ action: 'governance.settings.changed',
-targetType: 'organization', targetId: slug, metadata: { before, after } })`. The same semantic record
-is written by the admission-policy PATCH for `mode` changes.
+Audit: the global interceptor row, plus a semantic entry with the full `AuditEntryInput`
+(`libs/observability/src/audit/audit.service.ts:16-30`):
+```ts
+audit.record({ tenantId, actorType: 'human', actorId: req.user.sub, action: 'governance.settings.changed',
+               targetType: 'organization', targetId: slug, outcome: 'success', metadata: { before, after } })
+```
+The same semantic record is written by the admission-policy PATCH for `mode` changes.
 
 ## Web
 - Settings tab `governance` in `OrgDashboardPage.tsx:93-108` hosting `AdmissionPolicyConfig` (with
@@ -44,4 +48,5 @@ is written by the admission-policy PATCH for `mode` changes.
 
 ## Read path for routing
 `EdgeRoutingService.policyFor()` (`edge-routing.service.ts:345-347`) reads
-`retraction_delivery_mode` under `withTenant` and passes `retractionMode` into `RoutePolicy`.
+`retraction_delivery_mode` under `withTenant` and passes `retractionMode` into the `InterruptPolicy`
+it builds with `mergeInterruptPolicy(defaultInterruptPolicy(), override)`.

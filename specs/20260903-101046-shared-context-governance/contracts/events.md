@@ -6,14 +6,14 @@ All events are appended to `timeline_events` through the existing append path
 live in the owning lib's `*_EVENT_TYPES` map, matching `libs/vetting/src/events.ts:31-38, :157-166`
 and `libs/vetting/src/proposals.ts:80-89`.
 
-## New: `context.pulled`
+## New: `governance.pulled`
 ```
-type:      'context.pulled'
-actorType: 'agent'
-actorId:   <agentInstanceId>
+type:      'governance.pulled'
+actorType: 'human'                 // the only shape the context driver writes (postgres-context-driver.ts:272-279)
+actorId:   <humanActorId>
 payload: {
   humanActorId: string,            // verified session subject
-  agentInstanceId: string,         // server-minted at join (edge.service.ts:83)
+  agentInstanceId: string,         // server-minted at join (edge.service.ts:83), verified against the grant
   displayName?: string, kind: 'agent', edgeAgentLabel?: string,
   channel: 'agent-session' | 'edge-companion',
   route: 'frame' | 'delta' | 'events',
@@ -21,12 +21,26 @@ payload: {
   at: string
 }
 ```
-Constant: `GOVERNANCE_EVENT_TYPES.pulled` in `libs/vetting/src/governance.ts`.
-Appended by `ContextPullService.record(scope, grant, route, headSeq, channel)` only when the last
-governance transition seq exceeds the pair's last recorded `throughSeq`. Idempotency key
+Constant: `GOVERNANCE_EVENT_TYPES.pulled` in `libs/vetting/src/governance.ts`. The `governance.`
+prefix is deliberate: `context.` would trip the web's prefix-matched vetting cache invalidation.
+Appended by `ContextPullService.record(scope, grant, route, headSeq, channel)` through the injected
+`CONTEXT_DRIVER`, only when the request carried an `agentInstanceId` that resolved to a grant and the
+last governance transition seq exceeds the pair's last recorded `throughSeq`. Idempotency key
 `pull:<agentInstanceId>:<lastTransitionSeq>`.
 Exclusions: `UNROUTABLE_TYPES` (`edge-routing.service.ts:111`); `excludeBookkeeping` at the context
-filter; not in `filterChatEvents`' allow-list; not a human-presence signal.
+filter; `BOOKKEEPING_TYPES` deny-list in `RealtimeVettingFilter.isVisibleToEdge`
+(`realtime-vetting.filter.ts:90-96`); not in `filterChatEvents`' allow-list; skipped by
+`foldRoster` because `payload.kind === 'agent'`.
+
+## Route changes that make pulls attributable
+- `GET …/edge/context/frame` gains `@Req()` and optional `?agentInstanceId=`; `readFrame` gains the
+  two parameters and resolves the viewer through the existing `viewerActor`
+  (`room-state.port.ts:332-336`).
+- `GET …/events` gains optional `?agentInstanceId=`, verified by `resolveAgentActor`; absent means a
+  human read, no pull.
+- `GET …/edge/context/delta` is unchanged; it already carries `agentInstanceId`.
+- The Edge companion sends `agentInstanceId` on frame and events reads. The Go CLI's `get_brief`
+  records a pull only after a CLI follow-up adds the query; its `get_updates` records pulls now.
 
 ## Extended: `context.voted`
 Payload gains `reason?: string` (sanitized, ≤ the flag-reason bound). Server requires it when
@@ -50,10 +64,13 @@ budget clamp. `edge.interrupt.delivered` is appended exactly as today when the t
 
 ## Routing input extensions (pure, `libs/context-frame/src/route.ts`)
 - `RouteParticipant.pulledThroughSeq?: number`
-- `RouteRoom.mainContextEntries: ReadonlyMap<number, { enteredAtSeq: number; subject?: string; contributors: ReadonlySet<string> }>`
-- `RoutePolicy.retractionMode: 'urgency-routing' | 'always-interrupt' | 'next-interaction'`
-- `INTERRUPT_RULES` gains the fifth frozen member; `route.spec.ts` asserts the list length and the
-  new rule's four mode/dependency outcomes.
+- `RoomRoutingContext.mainContextEntries: ReadonlyMap<number, { enteredAtSeq: number; subject?: string; contributors: ReadonlySet<string> }>` (`route.ts:154`)
+- `InterruptPolicy.retractionMode: 'urgency-routing' | 'always-interrupt' | 'next-interaction'`
+  (`libs/contracts/src/dto/edge-routing.ts`; `defaultInterruptPolicy`/`mergeInterruptPolicy` updated)
+- `INTERRUPT_TRIGGERS` (`edge-routing.ts:70-81`) gains `'pulled-item-retracted'`
+- `INTERRUPT_RULES` gains the fifth frozen member, evaluated before rung-0 author suppression for
+  derived vetting events; `route.spec.ts:114-116` (asserts four) is updated to five, plus the new
+  rule's mode/dependency/author-suppression outcomes.
 
 ## Post-incident record
 `PostmortemDraft.mainContext?: MainContextSection` (data-model §8), built in `buildPostmortem`
