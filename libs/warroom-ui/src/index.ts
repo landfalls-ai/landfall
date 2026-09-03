@@ -133,7 +133,6 @@ export * from './warroom/hooks/useLiveRoom';
 export * from './warroom/hooks/useLiveWidgets';
 export * from './warroom/hooks/useOnCallSchedule';
 export * from './warroom/hooks/usePresence';
-export * from './warroom/hooks/useRemediation';
 export * from './warroom/hooks/useResolveIncident';
 export * from './warroom/hooks/useVetting';
 export * from './warroom/hooks/useVoice';

@@ -27,13 +27,13 @@ export function buildModel() {
   if (provider === 'bedrock') {
     // Root-caused ECONNREFUSED 127.0.0.1:4566 bug: feature 002's LocalStack-targeting
     // config (AWS_ENDPOINT_URL/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY — read explicitly
-    // by CloudWatchPlugin/AwsRemediationAdapter via config.aws, and populated in THIS
+    // by CloudWatchPlugin (and, until suggest-only remediation, the AWS write adapter) via config.aws, and populated in THIS
     // container's real env by feature 002's own SSM secrets) shares its names with the
     // GENERIC environment variables the AWS SDK v3 default credential/endpoint chain
     // recognizes for EVERY client. BedrockModel takes no explicit endpoint/credentials
     // override, so it silently inherited these — landing on LocalStack's port with
     // LocalStack's dummy creds instead of real Bedrock + the EC2 instance's IAM role.
-    // Clearing them here is safe: CloudWatchPlugin/AwsRemediationAdapter already
+    // Clearing them here is safe: CloudWatchPlugin (and, until suggest-only remediation, the AWS write adapter) already
     // captured config.aws's values in their own closures at NestJS bootstrap (long
     // before any diagnosis run), so they never re-read process.env afterward.
     delete process.env.AWS_ENDPOINT_URL;

@@ -570,6 +570,18 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     expect(rem.executorActorId).toBe('u-ravi');
   });
 
+  it('a suggestion recorded as applied externally is the ledger\'s terminal state (suggest-only remediation)', () => {
+    const d = buildPostmortem(INC, [
+      ev('remediation.proposed', { remediationId: 'rem-y', description: 'roll back origin', track: 'fast-stabilization' }, 1),
+      ev('remediation.applied-externally', { remediationId: 'rem-y', sourceSeq: 1, displayName: 'Dana Ops', note: 'via the deploy CLI' }, 2),
+    ]);
+    expect(d.remediations).toHaveLength(1);
+    expect(d.remediations[0]).toMatchObject({ remediationId: 'rem-y', status: 'applied-externally', appliedBy: 'Dana Ops', track: 'fast-stabilization' });
+    const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
+    expect(entry?.text).toContain('via the deploy CLI');
+    expect(entry?.actor).toBe('Dana Ops');
+  });
+
   it('keeps the raw id when NOTHING in the timeline ever named that actor', () => {
     // The honest failure. Printing "Participant" for two different approvers
     // would make an approval-gated ledger unable to say who approved what.

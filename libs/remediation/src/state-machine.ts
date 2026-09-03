@@ -1,7 +1,8 @@
 // state-machine.ts — PURE fold of a remediation's timeline events into its
-// current state (feature 007). Reconstructable (Constitution IV); the executor
-// re-derives state here before applying the guard, so the gate cannot be bypassed
-// by client-supplied state.
+// current state (feature 007). Reconstructable (Constitution IV). Since
+// 20260903-223324 (suggest-only remediation) the only live transition is
+// proposed → applied-externally; the approved/executing/executed/failed cases
+// stay so timelines recorded before it keep folding to their historical status.
 
 import { REMEDIATION_EVENT_TYPES, type RemediationEvent, type RemediationOrigin, type RemediationState, type AdapterResult } from './types';
 
@@ -23,6 +24,17 @@ export function reduceRemediation(remediationId: string, events: RemediationEven
           approvedByHuman: false,
           executed: false,
         };
+        break;
+      case REMEDIATION_EVENT_TYPES.appliedExternally:
+        if (state) {
+          state.status = 'applied-externally';
+          state.appliedExternally = {
+            by: typeof p.displayName === 'string' ? p.displayName : undefined,
+            at: typeof p.at === 'string' ? p.at : e.occurredAt,
+            note: typeof p.note === 'string' ? p.note : undefined,
+            sourceSeq: typeof p.sourceSeq === 'number' ? p.sourceSeq : undefined,
+          };
+        }
         break;
       case REMEDIATION_EVENT_TYPES.approved:
         if (state) {

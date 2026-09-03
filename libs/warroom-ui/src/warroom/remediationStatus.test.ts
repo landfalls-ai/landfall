@@ -5,7 +5,9 @@ function ev(seq: number, type: string, payload: Record<string, unknown>): Incide
   return { seq, type, payload, occurredAt: `2026-08-09T12:00:0${seq}Z`, actorType: 'system' } as IncidentEvent;
 }
 
-describe('deriveRemediationStatus (#1034)', () => {
+// 20260903-223324: the approve/execute stages are historical (never produced
+// since suggest-only remediation); they must still fold for old timelines.
+describe('deriveRemediationStatus (#1034; historical stages still fold)', () => {
   it('is absent for a proposal nobody has approved yet', () => {
     const events = [ev(0, 'remediation.proposed', { remediationId: 'r1', version: 'v1' })];
     expect(deriveRemediationStatus(events).get('r1')).toBeUndefined();

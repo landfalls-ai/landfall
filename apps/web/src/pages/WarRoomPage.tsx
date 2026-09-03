@@ -56,7 +56,6 @@ import { useLiveRoom } from '@landfall/warroom-ui';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { usePresence } from '@landfall/warroom-ui';
 import { useLiveWidgets } from '@landfall/warroom-ui';
-import { useRemediation } from '@landfall/warroom-ui';
 import { useVetting } from '@landfall/warroom-ui';
 import { useVoice } from '@landfall/warroom-ui';
 import { useAttention } from '@landfall/warroom-ui';
@@ -101,7 +100,6 @@ export function WarRoomPage({
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
-  const { approve, execute, pendingId } = useRemediation(slug, incident);
   const vetting = useVetting(slug, incident);
   // feature 034: which claims have EARNED shared context. A staged claim is not
   // in the feed at all until it does; since feature 20260903-101046 the
@@ -135,6 +133,17 @@ export function WarRoomPage({
   // survives the modal closing — see VoicePanel's header comment.
   const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
+  const flashWidget = useWarroomStore((s) => s.flashWidget);
+  // 20260903-223324 (US2): the chat's widget-build indicator's "show". The
+  // Context tab unmounts the canvas, so return to it first; the store keeps the
+  // flash target across the route change and CanvasPanel flashes on mount.
+  const showWidget = React.useCallback(
+    (widgetId: string) => {
+      flashWidget(widgetId);
+      if (view !== 'canvas') navigate(href.warroom(slug, incident, subTab !== 'all' ? subTab : null));
+    },
+    [flashWidget, view, slug, incident, subTab],
+  );
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
   // the URL too, so it is linkable and survives a reload. Read once on mount;
@@ -156,9 +165,12 @@ export function WarRoomPage({
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
-  const onMarkApplied = (sourceSeq: number): void => {
-    const note = window.prompt('Applied outside the war room — add a short note (optional):') ?? '';
-    void humanEvent.run((seq) => markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined));
+  // 20260903-223324 (US1): the one control for a suggestion, on the Remediation
+  // widget's footer. `remediationId` is set for a track suggestion so the
+  // reducer and the seq-keyed projection agree.
+  const onMarkApplied = (sourceSeq: number, remediationId?: string): void => {
+    const note = window.prompt('Applied outside Landfall — add a short note (optional):') ?? '';
+    void humanEvent.run((seq) => markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined, remediationId));
   };
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
@@ -390,16 +402,13 @@ export function WarRoomPage({
               // incidentEnd.ts's isEndedStatus) — no new status derivation, no new
               // API call. "Open" = not resolved/closed/mitigated/recovered/done/archived.
               incidentOpen={!closedLike}
-              onApprove={approve}
-              onExecute={execute}
-              approvePendingId={pendingId}
+              onShowWidget={showWidget}
               onSend={composer.send}
               sending={composer.sending}
               quarantinedSeqs={vetting.quarantinedSeqs}
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
-              onMarkApplied={onMarkApplied}
             />
             {view !== 'canvas' ? (
               <main className="wr-canvas" data-testid={`${view}-tab`}>
@@ -439,6 +448,8 @@ export function WarRoomPage({
               pinnedWidgets={pinnedWidgets}
               onPin={onPin}
               onUnpin={onUnpin}
+              incidentOpen={!closedLike}
+              onMarkApplied={onMarkApplied}
               subNotice={subNotice}
               extra={
                 <>

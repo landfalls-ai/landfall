@@ -178,9 +178,13 @@ export function markAppliedExternally(
   expectedSeq: number,
   sourceSeq: number,
   note?: string,
+  /** 20260903-223324: set for a track suggestion so the reducer and the
+   * seq-keyed projection agree on which remediation was applied. */
+  remediationId?: string,
 ): Promise<TimelineEvent> {
   const payload: Record<string, unknown> = { sourceSeq };
   if (note && note.trim()) payload.note = note.trim();
+  if (remediationId) payload.remediationId = remediationId;
   return appendIncidentEvent(slug, id, { type: 'remediation.applied-externally', expectedSeq, payload });
 }
 

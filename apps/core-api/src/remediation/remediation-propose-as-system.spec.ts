@@ -25,10 +25,7 @@ function fakeIncidentsService() {
 
 function fakeService() {
   const { incidents, appended } = fakeIncidentsService();
-  const prisma = {} as never;
-  const config = { aws: {}, remediationAllowProd: false } as never;
-  const analytics = { track: jest.fn() } as never;
-  const service = new RemediationService(incidents, prisma, config, analytics);
+  const service = new RemediationService(incidents);
   return { service, appended };
 }
 

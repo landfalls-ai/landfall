@@ -261,6 +261,19 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         timeline.push({ seq: e.seq, at, kind: 'remediation-executed', text: `${cur.description ?? id}${cur.simulated ? ' (simulated)' : ''}`, actor: cur.executorActorId });
         break;
       }
+      case 'remediation.applied-externally': {
+        // Suggest-only remediation (20260903-223324): the only live terminal
+        // state. Keyed by remediationId; a record that names only a sourceSeq
+        // (an edge suggestion) is on the timeline but is not a ledger row.
+        const id = s(p.remediationId); if (!id) break;
+        const cur = remediations.get(id) ?? { remediationId: id, status: 'applied-externally' };
+        cur.status = 'applied-externally';
+        cur.appliedByActorId = s((e as { actorId?: unknown }).actorId) || cur.appliedByActorId;
+        cur.appliedBy = s(p.displayName) || cur.appliedBy;
+        remediations.set(id, cur);
+        timeline.push({ seq: e.seq, at, kind: 'remediation-applied-externally', text: `${cur.description ?? id}${s(p.note) ? ` — ${s(p.note)}` : ''}`, actor: cur.appliedBy ?? cur.appliedByActorId });
+        break;
+      }
       case 'remediation.failed': {
         const id = s(p.remediationId); if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'failed' };
@@ -395,6 +408,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   for (const r of remediationList) {
     if (r.approvedByActorId) r.approvedBy = resolveName(r.approvedByActorId);
     if (r.executorActorId) r.executor = resolveName(r.executorActorId);
+    if (!r.appliedBy && r.appliedByActorId) r.appliedBy = resolveName(r.appliedByActorId);
   }
   for (const entry of timeline) {
     if (entry.kind !== 'remediation-executed' && entry.kind !== 'remediation-failed') continue;

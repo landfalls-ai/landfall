@@ -53,7 +53,7 @@ describe('event ownership (feature 102, research R4)', () => {
     'signup.completed',
     'org.created',
     'incident.created',
-    'agent_action.approved',
+    'remediation.applied_externally',
     'invite.sent',
   ])('%s is server-owned (moved off the browser by feature 102)', (name) => {
     expect(EVENT_OWNER[name as keyof typeof EVENT_OWNER]).toBe('server');

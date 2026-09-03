@@ -51,7 +51,7 @@ export const EVENT_OWNER: Record<EventName | ServerEventName, EventOwner> = {
   'warroom.message_posted': 'server', // timeline `chat.message`
   'agent.finding_posted': 'server', // timeline `agent.finding`
   'widget.rendered': 'server', // timeline `agent.widget.rendered`
-  'agent_action.approved': 'server', // only the server knows the real dry-run mode
+  'remediation.applied_externally': 'server', // stamped where the human-only append is recorded
   'invite.sent': 'server', // only the server knows the real recipient count
   'integration.connected': 'server', // fired only after the provider verified + the config persisted
   'edge_agent.joined': 'server', // timeline `edge.participant.joined`

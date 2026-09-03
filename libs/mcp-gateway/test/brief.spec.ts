@@ -148,7 +148,7 @@ describe('invariant 7 — unknowns are explicit questions, not omitted fields (F
         claims: [
           claim({ seq: 1, claimClass: 'observation', statement: 'EU checkout is failing for most customers.' }),
         ],
-        remediation: { proposedCount: 1, approvedCount: 0, executedCount: 0 },
+        remediation: { proposedCount: 1, appliedExternallyCount: 0 },
       }),
     );
     expect(view.impact).toMatchObject({ confidence: 'established' });
@@ -253,16 +253,16 @@ describe('the stakeholder paragraph', () => {
   it('names a decision without describing how to take it', () => {
     const view = buildManagerBrief(
       briefInput({
-        remediation: { proposedCount: 1, approvedCount: 0, executedCount: 0 },
+        remediation: { proposedCount: 1, appliedExternallyCount: 0 },
         pendingDecisions: [
           {
             kind: 'remediation-proposal',
             track: 'fast-stabilization',
             whatItWouldDo: 'Roll the CDN origin back to the previous configuration',
             whatItWouldAffect: 'EU edge traffic; no data change',
-            state: 'awaiting-approval',
+            state: 'suggested',
             proposedBy: 'Diagnosis Agent',
-            actionableIn: 'war-room',
+            actionableIn: 'outside-landfall',
           },
         ],
       }),

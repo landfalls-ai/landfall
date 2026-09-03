@@ -154,8 +154,8 @@ export function ClaudeCode(): React.ReactElement {
               <tr>
                 <td><span className="mono">propose_action</span></td>
                 <td>
-                  Record a remediation <em>proposal</em> for a human to approve, never an
-                  execution.
+                  Record a remediation <em>suggestion</em> for a human to apply outside Landfall,
+                  never an execution.
                 </td>
               </tr>
               <tr>
@@ -183,9 +183,10 @@ export function ClaudeCode(): React.ReactElement {
         <h2 id="guarantees">What the bridge will never do</h2>
         <ul>
           <li>
-            <strong>Execute a remediation.</strong> <span className="mono">propose_action</span>{' '}
-            is propose-only: a human approves in the war room, with a dry-run preview. There is
-            no tool that executes anything.
+            <strong>Execute or approve a remediation.</strong> <span className="mono">propose_action</span>{' '}
+            is suggest-only: a human applies the change outside Landfall and records it on the
+            Remediation widget. There is no tool that approves or executes anything, and Landfall
+            itself never does.
           </li>
           <li>
             <strong>Leak your machine.</strong> Source code, raw command output, and secrets stay

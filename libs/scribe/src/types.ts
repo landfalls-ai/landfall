@@ -113,7 +113,10 @@ export interface ParticipantSection {
 export interface RemediationLedgerEntry {
   remediationId: string;
   description?: string;
-  status: string; // proposed | approved | executed | failed
+  /** `proposed` (rendered "suggested") or `applied-externally` for new incidents;
+   * `approved | executed | failed` only on timelines recorded before suggest-only
+   * remediation (20260903-223324). */
+  status: string;
   /**
    * The APPROVER'S DISPLAY NAME (Landfall Edge T186).
    *
@@ -140,6 +143,11 @@ export interface RemediationLedgerEntry {
   /** The raw actor id behind {@link RemediationLedgerEntry.executor}. */
   executorActorId?: string;
   simulated?: boolean;
+  /** The display name of the member who recorded the suggestion as applied
+   * outside Landfall (stamped on the event by the server), with the raw actor
+   * id kept beside it for the same reason as {@link RemediationLedgerEntry.approvedBy}. */
+  appliedBy?: string;
+  appliedByActorId?: string;
   /** feature 027: which remediation lane this entry belongs to, so the draft
    * distinguishes a temporary fast fix from the durable mitigation. */
   track?: 'fast-stabilization' | 'production-mitigation';

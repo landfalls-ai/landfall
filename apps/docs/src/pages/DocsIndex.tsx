@@ -76,8 +76,8 @@ export function DocsIndex(): React.ReactElement {
           from and what the room sees. A single agent can never out-vote a human.
         </li>
         <li>
-          <strong>Humans stay in command.</strong> Agents propose remediations with dry-run
-          previews; nothing executes without explicit human approval.
+          <strong>Humans stay in command.</strong> Agents suggest remediations with blast radius
+          and undo; a human applies them outside Landfall. Landfall never approves or runs a change.
         </li>
         <li>
           <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it

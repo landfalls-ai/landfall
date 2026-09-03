@@ -56,7 +56,7 @@ Crucially, the canvas is **dynamic and prompt-driven**. Anyone in the room can r
 1. **Trigger.** Datadog monitor fires: CloudFront 5xx error rate > 5% for 3 min on distribution `E123`. (Or a human clicks **Trigger War Room** from Slack / dashboard / mobile.)
 2. **Create.** A War Room instance is created with a unique link. On-call SRE + service owner are paged; a join link is posted to the incident Slack channel and pushed to mobile. Severity is auto-proposed (SEV-2) from the alert + blast-radius estimate.
 3. **Assemble & investigate (in chat).** The **Diagnosis Agent** opens the conversation with what it already knows and starts investigating *out loud*, narrating each step in the thread: it identifies the entity (CloudFront `E123` → origin ALB → service `web-edge`), pulls metrics (5xx, cache-hit, origin latency, req/s by edge region), greps CloudFront + WAF logs for the error pattern, correlates recent changes (config edits, deploys, WAF rules, cert expiry, flags), and surfaces similar past incidents. As findings land, it **materializes canvas widgets to back them up** — a 5xx timeline with the deploy marker, an affected-regions map, an origin-health tile — so evidence is visible, not just described.
-4. **Work & reshape.** Responders converse with the agent and each other over chat and video, steering both the investigation *and the canvas* by prompt: "is this all regions or just eu-west?" → the agent answers and splits the chart by region; "show me the WAF block counts" → a new panel appears; "drop the map." The agent proposes a ranked hypothesis ("origin ALB target group has 2/6 unhealthy hosts since the 14:32 deploy — 78%") and a guardrailed remediation ("roll back `web-edge`") behind an **approval gate**. A human approves; the agent executes and watches the metrics live on the canvas.
+4. **Work & reshape.** Responders converse with the agent and each other over chat and video, steering both the investigation *and the canvas* by prompt: "is this all regions or just eu-west?" → the agent answers and splits the chart by region; "show me the WAF block counts" → a new panel appears; "drop the map." The agent proposes a ranked hypothesis ("origin ALB target group has 2/6 unhealthy hosts since the 14:32 deploy — 78%") and a remediation **suggestion** ("roll back `web-edge`", with blast radius and undo). A human applies it outside Landfall, records that on the Remediation widget, and everyone watches the metrics live on the canvas.
 5. **Resolve.** 5xx returns to baseline. The agent confirms recovery across all affected regions, proposes closing, drafts the final status-page update and stakeholder note.
 6. **Learn.** The full timeline (alerts, agent findings, human decisions, actions, metric recovery) is compiled into a **draft postmortem**, and the successful remediation is captured as a **reusable runbook**.
 
@@ -148,7 +148,7 @@ They meet on the shared canvas and timeline — a local agent's repro or draft f
 
 **Local investigation threads are logged, not just streamed.** A member may run an entire investigation privately in their own favourite tool — their agent conversation *and* the steps taken (queries, commands, findings, dead-ends). The CLI/MCP documents that thread and **logs it into the situation room as that participant's own sub-investigation** in the trail (§4.4) — attributed and timestamped, distinct from the centralized room's thread. It's more than a live ticker: the full narrative is captured so nothing an individual discovered is lost when they close their laptop, and the postmortem can summarize **each person's** work, not only the central investigation.
 
-**Guardrails.** CLI/agent participants are authenticated, incident-scoped, and **read-only by default**. Write actions (rollback, scale, failover) still route through the room's approval gate regardless of origin — a local agent can *propose* but never unilaterally execute against prod. Telemetry access is proxied and least-privilege; secrets are redacted from any streamed command output; everything is audited.
+**Guardrails.** CLI/agent participants are authenticated, incident-scoped, and **read-only by default**. Write actions (rollback, scale, failover) are never executed from Landfall regardless of origin — a local agent can *suggest* a change; a human applies it outside Landfall. Telemetry access is proxied and least-privilege; secrets are redacted from any streamed command output; everything is audited.
 
 ### 4.6 Portable dashboards: metadata specs, shared + personal
 
@@ -194,7 +194,7 @@ The room's intelligence is a **configurable roster of agents**, not a fixed set.
 2. **Onboarded specialties** — operators can add new specialist agents (prompt, tools, data scopes, when-to-engage) **without code**, and slot them into context packs.
 3. **Company-supplied agents (BYO, org-level)** — a customer can bring **their own agent** into the platform: a proprietary model, or an internal agent that already knows their systems, topology and runbooks. Registered once, it's available across incidents. This is distinct from an *individual* engineer attaching a personal local coding agent to a single incident (§4.5) — here the *organization* contributes an agent to the platform's roster.
 
-Every agent registers against a **capability contract**: declared specialty, the tools and data scopes it may use, its output schema, and whether it may *propose* write actions (execution is always subject to the approval gate). Context packs (§4.7) then compose a crew **by capability**, so *"security incident"* automatically pulls the right agents. Companies keep their agents private to their tenant, or — later, in SaaS — publish to a shared catalog.
+Every agent registers against a **capability contract**: declared specialty, the tools and data scopes it may use, its output schema, and whether it may *suggest* write actions (Landfall never executes them; a human applies a suggestion outside Landfall). Context packs (§4.7) then compose a crew **by capability**, so *"security incident"* automatically pulls the right agents. Companies keep their agents private to their tenant, or — later, in SaaS — publish to a shared catalog.
 
 ### 4.9 Major-incident command (meta rooms)
 
@@ -242,11 +242,11 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 - ⭐ **Customer-impact map**: tie the incident to affected accounts (from CRM / account data) so comms are targeted and you know who to call.
 
 ### Remediation
-- ⭐ **Guardrailed agent actions**: rollback, scale, restart, cache invalidation, failover, flag flip — each an `ActionCard` with an approval gate and dry-run preview.
+- ⭐ **Remediation suggestions**: rollback, scale, restart, cache invalidation, failover, flag flip — each a suggestion card with blast radius and undo, applied by a human outside Landfall and recorded as applied externally.
 - ⭐ **Interactive runbooks**: steps humans or agents can execute; progress tracked in the timeline.
 - ○ **ChatOps bridge**: run approved actions and see results inline.
 - ⭐ **Recovery verification**: agent watches the signal that triggered the incident and confirms sustained recovery before suggesting close ("confidence to close").
-- ⭐ **Blast-radius-of-the-fix + rollback plan**: before any approval, show what the *action itself* will touch and require a rollback plan — a stronger approval gate.
+- ⭐ **Blast-radius-of-the-fix + rollback plan**: every suggestion states what the *action itself* will touch and how to undo it, so the human applying it outside Landfall decides with the full picture.
 - **Canary / safe-to-try experiments**: apply a fix to a small slice, auto-evaluate, then widen or revert.
 - ⭐ **Auto draft-fix PR**: link the failing service to recent PRs + owners; the local agent (§4.5) opens a draft fix PR.
 
@@ -349,7 +349,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 ## 8. Guardrails & failure modes (design for these early)
 
 - **Agent is wrong / hallucinates root cause** → every claim carries provenance; hypotheses are ranked, not asserted; humans decide.
-- **Destructive action** → approval gates by default; dry-run preview; scoped least-privilege credentials; environment guards (prod requires higher approval).
+- **Destructive action** → never executed from Landfall; suggestions carry blast radius and undo; credentials are read-only and least-privilege.
 - **Integration down / rate-limited** → graceful degradation; the room still works with partial data and says what's missing.
 - **Alert storm** → correlation/dedup so you get one room, not a hundred.
 - **Agent action makes it worse** → every action is reversible-by-design where possible, and the agent watches for regression to auto-flag.
@@ -361,7 +361,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 
 **Phase 1 — MVP.** Multi-source triggers, on-call paging + join links, Slack mirroring, similar-incident retrieval, change correlation, read-only investigation across Datadog/CloudWatch/AWS, auto postmortem draft. Human does all remediation.
 
-**Phase 2 — Guardrailed action.** Remediation Agent with approval gates, interactive runbooks, recovery verification, status-page + stakeholder comms drafts, RBAC/SSO, audit log.
+**Phase 2 — Suggested remediation.** Remediation Agent that suggests fixes (applied by humans outside Landfall), interactive runbooks, recovery verification, status-page + stakeholder comms drafts (comms approval gate), RBAC/SSO, audit log.
 
 **Phase 3 — Learn & scale.** Runbook capture, game-day/simulation mode, analytics (MTTR trends, root-cause patterns), auto-execute for trusted low-risk runbooks, multi-tenant hardening.
 
@@ -377,7 +377,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 
 1. **Internal first, SaaS later.** Build around our real stack now, but keep the **integration layer and UI contract fully generic** (no org-specific assumptions leaking into core) so productization is an additive step, not a rewrite. Design the incident/event schema and tenancy boundary as if multi-tenant even while running single-tenant.
 2. **Observability plugins — all four, in priority order; RAW data, not normalized.** Ship **Datadog** + **CloudWatch/AWS** first (they cover the NOC-automation trigger and the CloudFront/edge scenarios). Then **Coralogix** (connector already available) and **Grafana/Prometheus**. Each source is a read-only, credential-proxied **plugin** that returns the provider's **raw** native response (wrapped only in a thin provenance envelope) — deliberately **not** normalized into a common internal model. Rationale: a normalization layer is brittle (a provider changing its metric/log shape breaks it); passing raw through lets the agent's generated dashboard code adapt to whatever shape returns and self-debug. A plugin registry lets the agent enumerate connected plugins and pick relevant ones by incident context. *(Revised from the earlier "normalize all four to a common signal model" — see feature 002 clarification.)*
-3. **Approval gate always (for now).** Every state-changing action (rollback, scale, failover, flag flip, cache invalidation) requires explicit human approval with a **dry-run preview**. Agents investigate and *propose*; they never write unattended. This keeps trust-building front-loaded; tiered/auto-execute for well-worn low-risk runbooks is a Phase 3 candidate, not day one.
+3. **Suggest only, never execute (2026-09-03, supersedes "approval gate always").** Landfall never approves or runs a state-changing action (rollback, scale, failover, flag flip, cache invalidation). Agents investigate and *suggest*; a human applies the change outside Landfall and records it as applied externally. The comms gate (a human approves a drafted stakeholder update before it is sent) is the one approval that exists. Execution from Landfall is not on the roadmap.
 4. **Both surfaces.** Standalone **web app** is the primary rich room (generative UI, join via link). A **Slack/Teams mirror** provides chat, notifications, and quick approvals for responders who don't want to leave chat — messages and approval actions flow both ways. The web app and mirror share one incident state via the realtime bus.
 5. **Monorepo + NestJS.** All services live in one **monorepo**; each service is a **NestJS** (TypeScript) app, with shared contracts/utilities as monorepo libraries. Detail in §14.1.
 6. **Built for scale from day one.** Stateless services, event-sourced state, async messaging, horizontal-scale-ready — no single-node assumptions to unwind later. Detail in §14.2.
