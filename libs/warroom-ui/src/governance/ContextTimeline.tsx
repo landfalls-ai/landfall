@@ -252,7 +252,9 @@ export function ContextTimeline({ entries, actions, canVote = true, viewerHumanA
               />
             ) : (
               <div className="gov-tl-point">
-                <span>{e.kind === 'withdrawn' && e.item ? `Withdrawn — ${e.item.statement}` : e.label}</span>
+                {/* A withdrawn item carries no content (FR-012): the server
+                    strips its statement, so the point is the bare label. */}
+                <span>{e.kind === 'withdrawn' && e.item?.statement ? `Withdrawn — ${e.item.statement}` : e.label}</span>
                 <span className="ds-muted"> · {relativeTime(e.at, now)}</span>
               </div>
             )}
