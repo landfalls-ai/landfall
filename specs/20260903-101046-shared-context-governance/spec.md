@@ -338,15 +338,18 @@ selecting the removal point opens that item's history.
 
 ### Functional Requirements — Pulls
 
-- **FR-014**: The system MUST record a pull each time an agent session or edge companion bound to a
-  member receives the current main context, with the member, the channel (agent session or edge
-  companion), the time, and which items were included. A member viewing the room in the web app
-  MUST NOT be recorded as a pull.
+- **FR-014**: The system MUST record a pull whenever an agent session or edge companion bound to a
+  member receives a main context that has changed since that agent's last recorded pull, with the
+  member, the channel (agent session or edge companion), the time, and which items were included.
+  Repeated fetches with no intervening main-context change record nothing further (the record
+  answers "does this member have the current picture", not "how often did their agent poll"). A
+  member viewing the room in the web app MUST NOT be recorded as a pull.
 - **FR-015**: Each item in the main context MUST show which members have pulled it since it entered,
   with each member's most recent pull time and channel, one entry per member.
 - **FR-016**: The governance view MUST show, for every joined member, whether they are current with
-  the main context or behind it, and if behind, how long ago they last pulled; a member with no
-  agent or companion bound MUST be shown as behind with that reason.
+  the main context or behind it, and if behind, how long ago their last recorded pull was (the last
+  time their agent received a changed main context, per FR-014); a member with no agent or
+  companion bound MUST be shown as behind with that reason.
 - **FR-017**: A removed item MUST retain the list of members who pulled it while it was in the main
   context.
 - **FR-018**: Pull records MUST be visible to every joined member of the incident and MUST NOT be
@@ -461,6 +464,9 @@ selecting the removal point opens that item's history.
 - Turning the gate to enforcing for every organization is accepted as a behavior change for existing
   customers; it is announced in release notes and administrators can revert per organization.
 - Existing realtime delivery to joined members is reused for every update this feature shows.
+- The existing collapsed staging panel is retired once the governance widget ships; its member
+  affordances (propose a finding, corroborate, request verification, withdraw) move into the
+  widget's waiting list so there is one surface for the main context.
 
 ## Dependencies
 

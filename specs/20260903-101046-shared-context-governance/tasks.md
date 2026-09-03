@@ -60,6 +60,11 @@ and the read route every story renders from. No story work starts until this pha
 - [ ] T013 [P] Add a bookkeeping deny-list to `apps/core-api/src/realtime/realtime-vetting.filter.ts` `isVisibleToEdge` (`:90-96`): return `false` for `BOOKKEEPING_TYPES` before the `FILTERABLE_TYPES` check, importing the set from `context-filter.ts`. Extend `apps/core-api/test/integration/realtime-vetting-filter.integration-spec.ts`: an appended `governance.pulled` reaches the incident room but never the edge room.
 - [ ] T014 [P] Add `GOVERNANCE_EVENT_TYPES.pulled` to `UNROUTABLE_TYPES` in `apps/core-api/src/edge/edge-routing.service.ts:111`; assert in `apps/core-api/src/edge/edge-routing.spec.ts` that a pull row never reaches `routeEvent`.
 
+### Schema (moved here from Phase 8 per `/speckit-analyze` I2: Phase 6's settings tests need the column)
+
+- [ ] T014a Migration `libs/persistence/prisma/migrations/0053_governance_defaults/migration.sql`: `ALTER TABLE "organizations" ADD COLUMN "retraction_delivery_mode" TEXT;` then `UPDATE "organizations" SET "admission_policy" = COALESCE("admission_policy", '{}'::jsonb) || jsonb_build_object('mode','on','enabledAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));`. Header records the operator decision (2026-09-03) that explicit `off` rows are included and why `enabledAt` is stamped (grandfathering, `claims.ts:271`). Add `retractionDeliveryMode String? @map("retraction_delivery_mode")` to `Organization` in `libs/persistence/prisma/schema.prisma` (tenant-configuration comment in the `:119-151` style, NULL = default). Verify `libs/persistence/test/apply-migrations.ts` replays it; run `pnpm nx run persistence:db:generate`.
+- [ ] T014b [P] Observability (constitution Definition of Done, `/speckit-analyze` C1): wrap `ContextPullService.record` (T035) and `GovernanceService.view` (T015) in the existing `withSpan` helper used by `apps/core-api/src/incidents/incidents.service.ts:322`, and emit a counter `landfall_governance_pulls_total{outcome="appended"|"deduped"}` through the existing metrics registry in `libs/observability`. Assert the span names in the respective unit specs.
+
 ### Read route + realtime + client
 
 - [ ] T015 Create `apps/core-api/src/vetting/governance.service.ts`: under `withTenant`, load the timeline (`IncidentsService.getTimeline`), the effective gate (`AdmissionGateService.effectiveGate`), the roster (`JoinedHumansService.foldRoster(timeline, now)`), run `projectGovernance`, and resolve display names through `ParticipantActorService.resolveIdentity` where a payload lacks `displayName`. Register in `apps/core-api/src/vetting/vetting.module.ts`.
@@ -161,7 +166,7 @@ pulling agent receives the retraction, and the setting change is audited (spec U
 
 ### Organization setting
 
-- [ ] T049 [US4] Prisma: add `retractionDeliveryMode String? @map("retraction_delivery_mode")` to `Organization` in `libs/persistence/prisma/schema.prisma` (beside `guardrailConfig`, comment in the `:119-151` style: tenant configuration, NULL = default). The column ships in migration `0053` (T059) so the two halves land together; until T059, run `pnpm nx run persistence:db:generate` only.
+- [ ] T049 [US4] Confirm the `retractionDeliveryMode` column from T014a is generated in the Prisma client and add a read helper `getRetractionDeliveryMode(tenantId)` (NULL → `'urgency-routing'`) in `apps/core-api/src/organizations/organizations.service.ts` following the `withTenant` idiom at `:339-365`.
 - [ ] T050 [US4] Create `apps/core-api/src/vetting/governance-settings.service.ts` (`get(slug)` returns admission policy view + `retractionDeliveryMode` (NULL → `'urgency-routing'`) + the modes list; `patch(slug, actor, body)` validates via `GovernanceSettingsPatchSchema`, updates under `withTenant`, records `AuditService.record({ tenantId, actorType:'human', actorId, action:'governance.settings.changed', targetType:'organization', targetId: slug, outcome:'success', metadata:{ before, after } })`) and `governance-settings.controller.ts` (`GET/PATCH o/:slug/governance-settings`, admin guard, `ZodValidationPipe`). Register in `vetting.module.ts`.
 - [ ] T051 [P] [US4] Integration test `apps/core-api/test/integration/governance-settings.integration-spec.ts`: member → 403; admin GET shows default; PATCH unknown mode → 400; PATCH valid → persisted, GET reflects it, audit log has `governance.settings.changed` with before/after; a second org is unaffected.
 - [ ] T052 [P] [US4] Web: `apps/web/src/api/governanceSettings.ts` (`getGovernanceSettings`, `setGovernanceSettings`, 403 → admin message like `guestJoin.ts:8-12`), `apps/web/src/admin/RetractionDeliveryConfig.tsx` (three radio options with one-line explanations, optimistic update with revert on failure like `GuestJoinConfig.tsx:39-53`), test `RetractionDeliveryConfig.test.tsx` (`renderToStaticMarkup`, `../api` mocked).
@@ -196,7 +201,7 @@ admins can change the mode from the UI; the product switch defaults on.
 
 - [ ] T057 `libs/config/src/config.schema.ts:248`: `ADMISSION_GATE_ENABLED` default `'true'`; update `.env.example:79-85` comment and value.
 - [ ] T058 [P] Replace block 2 of `apps/edge/test/scenarios/gate-off.spec.ts:74-82` with an assertion that the config schema default for `ADMISSION_GATE_ENABLED` parses to enabled (import the schema; do not read `process.env`); keep block 1 (`:60-70`). Rename the file to `gate-default.spec.ts` and fix its header comment (`:4`).
-- [ ] T059 Migration `libs/persistence/prisma/migrations/0053_governance_defaults/migration.sql`: `ALTER TABLE "organizations" ADD COLUMN "retraction_delivery_mode" TEXT;` then `UPDATE "organizations" SET "admission_policy" = COALESCE("admission_policy", '{}'::jsonb) || jsonb_build_object('mode','on','enabledAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));`. Header records the operator decision (2026-09-03) that explicit `off` rows are included and why `enabledAt` is stamped (grandfathering, `claims.ts:271`). Verify `libs/persistence/test/apply-migrations.ts` replays it.
+- [ ] T059 Migration `0053` already landed in T014a (Phase 2). Here: review its backfill against a snapshot of the local `organizations` table (`kinds` preserved, `enabledAt` stamped on every row, explicit `off` rows now `on`) and record the row counts in this task when done.
 - [ ] T060 `resolveGateMode(null)` → `'on'` in `apps/core-api/src/vetting/admission-gate.service.ts:57-61` (unrecognized strings still → `'off'`); update `apps/core-api/src/vetting/shadow-mode.spec.ts` for the null case.
 - [ ] T061 [P] Seed on org creation: `apps/core-api/src/organizations/organizations.service.ts:96-103` writes `admissionPolicy: { mode:'on', enabledAt: <createdAt ISO> }`. Extend `apps/core-api/test/integration/onboarding` (or the org-creation spec that exists) to assert it.
 - [ ] T062 [P] Integration test in `apps/core-api/test/integration/admission.integration-spec.ts`: after migrations, a fresh org has `GET admission-policy` `mode 'on'`; a claim staged before `enabledAt` (seed with an earlier `occurredAt`) is admitted with trigger `grandfathered` and the governance route shows `entry.reason 'grandfathered'`; a claim staged after waits.
@@ -249,7 +254,8 @@ scenario suite passes with the gate on.
   fold (T035). The settings tasks (T049–T053) are independent of the UI tasks.
 - **US5 (Phase 7)** depends on Phase 2 and US1's widget.
 - **Phase 8** is independent of every story and can ship first or last; it must land in the same
-  PR as the admin mode control (T063), per the plan's risk note.
+  PR as the admin mode control (T063), per the plan's risk note. Migration `0053` itself is
+  foundational (T014a) because Phase 6's settings tests need the column.
 - **Phase 9** depends on T005 and T067; independent of the UI stories.
 - **Phase 10** last.
 
