@@ -6,7 +6,7 @@
 // that: a throwaway org+session, the org's AWS-to-LocalStack connection, the
 // ingest token, and the runtime-config preflight (research.md R9).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { acquireLock } from './lock';
 
 // Note: libs/diagnosis-agent/package.json declares "type": "module" (its
@@ -136,16 +136,31 @@ export function checkLocalEnvConfig(): void {
   }
 }
 
-/** Fail-fast preflight check (FR-016, T004): the real `landfall-cli` binary resolves. */
+/**
+ * Fail-fast preflight check (FR-016, T004): the real `landfall` binary resolves.
+ *
+ * The Go CLI (`external/landfall-cli`, `brew install landfalls-ai/landfall/landfall`),
+ * NOT an npm package: the `landfall-cli#v0.1.1` devDependency this used to
+ * `require.resolve` was the pre-rewrite Node CLI, deleted upstream and removed
+ * from `apps/core-api/package.json` on 2026-09-03. `LANDFALL_BIN` pins an
+ * explicit binary (a locally built `external/landfall-cli/bin/landfall`, say);
+ * otherwise the first `landfall` on `PATH` is used, which is what a developer who
+ * ran the quickstart's `brew install` has.
+ */
 export function resolveLandfallCliBin(): string {
-  try {
-    const pkgPath = require.resolve('landfall-cli/package.json');
-    return resolve(dirname(pkgPath), 'bin', 'landfall.mjs');
-  } catch (err) {
-    throw new Error(
-      `landfall-cli binary did not resolve — it's a devDependency of core-api (apps/core-api/package.json), run \`pnpm install\` (${String(err)})`,
-    );
+  const pinned = process.env.LANDFALL_BIN?.trim();
+  if (pinned) {
+    if (!existsSync(pinned)) throw new Error(`LANDFALL_BIN=${pinned} does not exist`);
+    return pinned;
   }
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!dir) continue;
+    const candidate = resolve(dir, 'landfall');
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error(
+    'the `landfall` binary did not resolve — install the Go CLI (`brew install landfalls-ai/landfall/landfall`, or build external/landfall-cli) so it is on PATH, or set LANDFALL_BIN to its path',
+  );
 }
 
 async function registerOrLogin(): Promise<string> {

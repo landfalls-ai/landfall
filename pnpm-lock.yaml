@@ -258,9 +258,6 @@ importers:
       '@types/supertest':
         specifier: ^6.0.0
         version: 6.0.3
-      landfall-cli:
-        specifier: github:landfalls-ai/landfall-cli#v0.1.1
-        version: https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac
       socket.io-client:
         specifier: ^4.7.5
         version: 4.8.3
@@ -7007,12 +7004,6 @@ packages:
   klona@2.0.6:
     resolution: {integrity: sha512-dhG34DXATL5hSxJbIexCft8FChFXtmskoZYnoPWjXQuebWYCNkVeV3KkGegCK9CP1oswI/vQibS2GY7Em/sJJA==}
     engines: {node: '>= 8'}
-
-  landfall-cli@https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac:
-    resolution: {tarball: https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac}
-    version: 0.1.1
-    engines: {node: '>=22'}
-    hasBin: true
 
   launch-editor@2.14.1:
     resolution: {integrity: sha512-QWBrQsMpH7gPr965dsKD/3cKWiNoTjpATQf++Xq63N6sKRGMwlVXz41O1IZTMfZQgBctD/K5Zt06+/I6pP6+HA==}
@@ -17170,14 +17161,6 @@ snapshots:
   kleur@3.0.3: {}
 
   klona@2.0.6: {}
-
-  landfall-cli@https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac:
-    dependencies:
-      socket.io-client: 4.8.3
-    transitivePeerDependencies:
-      - bufferutil
-      - supports-color
-      - utf-8-validate
 
   launch-editor@2.14.1:
     dependencies:

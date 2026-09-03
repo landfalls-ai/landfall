@@ -46,6 +46,9 @@ on the same scenario. **The local default model is now `qwen3-coder:30b`**, not 
    locally earlier this session).
 7. The `landfall-cli` binary resolvable (it's a git-pinned devDependency of `core-api`,
    `apps/core-api/package.json:65`) — required for the multi-investigator check (R4).
+   **Updated 2026-09-03:** that devDependency (the deleted Node CLI) is gone; the harness now
+   resolves the Go `landfall` binary from `LANDFALL_BIN` or `PATH` (`brew install
+   landfalls-ai/landfall/landfall`, or a build of `external/landfall-cli`).
 
 ## Bootstrap (done once per harness session, by the harness itself — `bootstrap.ts`)
 

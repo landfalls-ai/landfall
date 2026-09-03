@@ -1,20 +1,23 @@
 // mcp-investigator.ts — User Story 4 (feature 119, T029): the "additional
-// investigator" is the real, installed `landfall-cli` binary (`landfall serve`),
-// spawned as a child process and driven over stdio JSON-RPC MCP — reusing the same
-// pattern `apps/core-api/test/integration/mcp-bridge.ts` already implements
-// (research.md R4), not a spawned Claude Code agent (which would violate SC-001's
-// "single command, no manual steps").
+// investigator" is the real, installed `landfall` binary (`landfall serve`, the
+// Go CLI from `external/landfall-cli`), spawned as a child process and driven
+// over stdio JSON-RPC MCP (research.md R4), not a spawned Claude Code agent
+// (which would violate SC-001's "single command, no manual steps").
+//
+// 2026-09-03: this used to spawn `node <landfall-cli>/bin/landfall.mjs`, the
+// pre-rewrite Node CLI pinned as a core-api devDependency, and mirrored the
+// (now deleted) `apps/core-api/test/integration/mcp-bridge.ts`. The Node CLI
+// was deleted upstream and never learned the `/j/<code>` share link, so the
+// binary is now resolved from `LANDFALL_BIN` / `PATH` (`resolveLandfallCliBin`)
+// and executed directly. The Go CLI honours the same `LANDFALL_LINK` /
+// `LANDFALL_BASE_URL` / `LANDFALL_AGENT_LABEL` environment contract.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { api, CORE_API_BASE_URL } from './bootstrap';
 import { resolveLandfallCliBin } from './bootstrap';
 
-/** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP) —
- * identical wire protocol to `apps/core-api/test/integration/mcp-bridge.ts`'s
- * `McpProcess`, reimplemented here (not imported) since that file lives under
- * `apps/core-api/test/` and isn't published as a library this lib can depend on;
- * the mechanism is reused, the code is duplicated by necessity, not by choice. */
+/** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP). */
 export class McpProcess {
   private nextId = 1;
   private buffer = '';
@@ -48,8 +51,7 @@ export class McpProcess {
 
   static async start(env: Record<string, string>): Promise<McpProcess> {
     const bin = resolveLandfallCliBin();
-    const child = spawn(process.execPath, [bin, 'serve'], {
-      cwd: dirname(bin),
+    const child = spawn(bin, ['serve'], {
       env: { ...process.env, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
