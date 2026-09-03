@@ -326,13 +326,15 @@ describe('INTERRUPT_POLICY — the shipped ceiling and its structural cap (T086)
   it('an override may lower the ceiling freely and may never cross the hard cap', () => {
     expect(mergeInterruptPolicy(defaultInterruptPolicy(), { maxInterruptsPerParticipant: 1 })).toEqual({
       maxInterruptsPerParticipant: 1,
+      retractionMode: "urgency-routing",
     });
     expect(mergeInterruptPolicy(defaultInterruptPolicy(), { maxInterruptsPerParticipant: 0 })).toEqual({
       maxInterruptsPerParticipant: 0,
+      retractionMode: "urgency-routing",
     });
     expect(
       mergeInterruptPolicy(defaultInterruptPolicy(), { maxInterruptsPerParticipant: 500 }),
-    ).toEqual({ maxInterruptsPerParticipant: HARD_MAX_INTERRUPTS_PER_PARTICIPANT });
+    ).toEqual({ maxInterruptsPerParticipant: HARD_MAX_INTERRUPTS_PER_PARTICIPANT, retractionMode: "urgency-routing" });
   });
 
   it('a malformed override is a NO-OP, never a silent reset to the shipped default', () => {
@@ -343,7 +345,7 @@ describe('INTERRUPT_POLICY — the shipped ceiling and its structural cap (T086)
     for (const bad of [Number.NaN, undefined, 'loud', null, {}]) {
       expect(
         mergeInterruptPolicy(quiet, { maxInterruptsPerParticipant: bad as unknown as number }),
-      ).toEqual({ maxInterruptsPerParticipant: 1 });
+      ).toEqual({ maxInterruptsPerParticipant: 1, retractionMode: "urgency-routing" });
     }
   });
 

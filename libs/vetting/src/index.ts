@@ -57,3 +57,5 @@ export * from './proposals';
 // it. It counts nothing — it REPLAYS what `decideProposal` already decided, from
 // the denominator snapshot stamped on `proposal.decided`.
 export * from './decisions';
+
+export * from './governance';
