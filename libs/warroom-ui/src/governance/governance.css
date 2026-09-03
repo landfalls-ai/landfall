@@ -1,0 +1,213 @@
+/* Main-Context Governance (feature 20260903-101046) — the Context tab's
+ * vertical timeline. A centre line, a time bubble per point, cards alternating
+ * left and right (operator reference: an Olympic host-cities timeline). Wide
+ * content scrolls inside its card, never the page. */
+
+.gov-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 4px 0 12px;
+}
+.gov-pill {
+  font: inherit;
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bd, #ddd);
+  background: var(--sf, #fff);
+  color: var(--t2, #555);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gov-pill:hover {
+  color: var(--t1, #111);
+}
+.gov-pill--active {
+  background: var(--ac, #4f46e5);
+  border-color: var(--ac, #4f46e5);
+  color: #fff;
+}
+
+.gov-timeline {
+  position: relative;
+  padding: 8px 0 16px;
+}
+.gov-timeline::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--t1, #111);
+  opacity: 0.85;
+}
+.gov-tl-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 64px 1fr;
+  align-items: start;
+  column-gap: 12px;
+  margin-bottom: 18px;
+}
+.gov-tl-bubble {
+  grid-column: 2;
+  justify-self: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--ac, #4f46e5);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.1;
+  text-align: center;
+  z-index: 1;
+  box-shadow: 0 0 0 4px var(--sf, #fff);
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+.gov-tl-bubble--waiting {
+  background: var(--warning, #e2a400);
+  color: #1a1a1a;
+  animation: gov-pulse 2s ease-in-out infinite;
+}
+.gov-tl-bubble--removed {
+  background: var(--danger, #b42318);
+}
+.gov-tl-bubble--entered {
+  background: var(--ok, #1a7f37);
+}
+.gov-tl-bubble--muted {
+  background: var(--t3, #999);
+  width: 40px;
+  height: 40px;
+  font-size: 11px;
+}
+.gov-tl-bubble--selected {
+  box-shadow: 0 0 0 4px var(--sf, #fff), 0 0 0 7px var(--ac, #4f46e5);
+}
+@keyframes gov-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 4px var(--sf, #fff);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--sf, #fff), 0 0 0 10px rgba(226, 164, 0, 0.25);
+  }
+}
+.gov-tl-card {
+  background: var(--sf, #fff);
+  border: 1px solid var(--bd, #e5e5e5);
+  border-radius: 12px;
+  padding: 12px 14px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.gov-tl-card--left {
+  grid-column: 1;
+}
+.gov-tl-card--right {
+  grid-column: 3;
+}
+.gov-tl-card--point {
+  grid-column: 1;
+  background: transparent;
+  border: none;
+  padding: 6px 0;
+  text-align: right;
+  color: var(--t2, #666);
+  font-size: 12.5px;
+}
+.gov-tl-card--point.gov-tl-card--right {
+  grid-column: 3;
+  text-align: left;
+}
+.gov-tl-cap {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3, #888);
+  margin-bottom: 4px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gov-tl-title {
+  font-family: var(--font-display, inherit);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--t1, #111);
+  margin: 0 0 6px;
+}
+.gov-tl-meta {
+  font-size: 12px;
+  color: var(--t2, #666);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.gov-tl-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+.gov-tl-detail {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--bd, #e5e5e5);
+}
+
+@media (max-width: 760px) {
+  .gov-timeline::before {
+    left: 28px;
+  }
+  .gov-tl-row {
+    grid-template-columns: 56px 1fr;
+  }
+  .gov-tl-bubble {
+    grid-column: 1;
+    width: 44px;
+    height: 44px;
+    font-size: 11px;
+  }
+  .gov-tl-card--left,
+  .gov-tl-card--right,
+  .gov-tl-card--point,
+  .gov-tl-card--point.gov-tl-card--right {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+
+.gov-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.gov-bar-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warning-bg, #fff6e5);
+  border: 1px solid var(--warning, #e2a400);
+  font-size: 12px;
+}

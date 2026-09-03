@@ -59,5 +59,6 @@ configureWarRoomUi({
     postmortem: (slug, incident) => q({ postmortem: '1', slug, incident }),
     comms: (slug, incident) => q({ comms: '1', slug, incident }),
     status: (slug, incident) => q({ status: '1', slug, incident }),
+    context: (slug, incident) => q({ context: '1', slug, incident }),
   },
 });

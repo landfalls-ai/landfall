@@ -19,6 +19,7 @@ import { WarRoomPage } from './pages/WarRoomPage';
 import { PostmortemPage } from './pages/PostmortemPage';
 import { CommsPage } from './pages/CommsPage';
 import { StatusPage } from './pages/StatusPage';
+import { ContextPage } from './pages/ContextPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { OrgDashboardPage } from './pages/OrgDashboardPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -158,6 +159,12 @@ function orgShellPage(
     case 'status':
       return {
         page: <StatusPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
+    case 'context':
+      return {
+        page: <ContextPage slug={route.slug} incident={route.incident} />,
         slug: route.slug,
         edgeIncident: { slug: route.slug, incident: route.incident },
       };

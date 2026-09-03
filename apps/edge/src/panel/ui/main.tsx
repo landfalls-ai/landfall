@@ -48,6 +48,7 @@ configureWarRoomUi({
     postmortem: () => '#',
     comms: () => '#',
     status: () => '#',
+    context: () => '#',
   },
   handleLinkClick: (event) => {
     // A panel cannot navigate. Swallow the click rather than letting the
