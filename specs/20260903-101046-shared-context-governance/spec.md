@@ -59,6 +59,30 @@ reused, not redefined).
   main context. This is accepted: the point of the pull list is to know whose *harness* is working
   from the shared picture. No explicit acknowledgement step is added.
 
+### Session 2026-09-03 (clarify)
+
+- Q: Where should the governance view live in the main investigation window? → A: **As a
+  protected canvas widget** at the top of the canvas, rendered through the same widget system as
+  every other canvas element but flagged so that no prompt, agent or user reshaping can remove,
+  hide, collapse or reorder it below other widgets. It is present in every member's canvas from the
+  moment the room opens.
+- Q: Staged findings (admitted by a corroboration bar) and Edge proposals (decided by a majority of
+  currently-joined humans) both "request to join". How does the waiting list present them? → A:
+  **One list.** Findings and proposals interleave, ordered by closeness to decision then age; each
+  item is labeled with its kind and shows its own bar (corroborations needed, or votes needed out of
+  the currently-joined humans), and the vote control adapts to the item's kind. Neither mechanism's
+  rules change.
+- Q: When an item is voted out of the main context, how are the agents that had pulled it told? →
+  A: **Configurable per organization** in organization settings, with three modes: (1) *urgency
+  routing*, the default: an interrupt to any agent whose current line depends on the retracted item
+  and next-interaction delivery to every other agent that pulled it, reusing Landfall Edge's
+  existing delivery-urgency mechanism; (2) *always interrupt*: every agent that pulled it is
+  interrupted immediately; (3) *next interaction only*: no interrupts. Changing the setting is
+  audited and takes effect for retractions after the change.
+- Q: Must a member give a reason for a negative vote? → A: **Only when voting an admitted item
+  out.** Voting an item out of the main context requires a short reason (matching the existing
+  flag-and-quarantine rule); opposing or supporting a waiting item keeps the reason optional.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See the state of the main context and what is waiting to join it (Priority: P1)
@@ -193,8 +217,12 @@ that its history retains its original entry trail.
 3. **Given** a removed item is later restored, **When** a member views it, **Then** it is back in
    the main context with the restoration recorded in its history alongside the earlier removal.
 4. **Given** a member whose agent has pulled an item that is later voted out, **When** the removal
-   happens, **Then** that member's agent is told on its next update that the item was retracted and
-   why, so the agent stops relying on it.
+   happens, **Then** that member's agent is told that the item was retracted and why, through the
+   delivery mode the organization has configured (by default an interrupt if the agent's current
+   line depends on it, otherwise on its next update), so the agent stops relying on it.
+5. **Given** an organization administrator changes the retraction delivery mode, **When** the next
+   item is voted out, **Then** agents are told through the new mode and the settings change appears
+   in the organization's audit trail.
 
 ---
 
@@ -267,20 +295,28 @@ selecting the removal point opens that item's history.
   without a refresh, and MUST show the same values to every member at the same moment.
 - **FR-003**: When the admission gate is not enforcing for the organization, the status MUST say so
   in plain words so no one reads an empty waiting list as "everything is corroborated".
+- **FR-003a**: The governance view (status, waiting list, history, pulls, timeline) MUST be a
+  protected widget at the top of the canvas: present in every member's canvas from the moment the
+  room opens, and impossible for any prompt, agent or user reshaping to remove, hide, collapse by
+  default, or move below other widgets. Members MAY expand or narrow its detail, but the status line
+  and waiting-item count MUST always remain visible.
 
 ### Functional Requirements — Items requesting to join
 
 - **FR-004**: Every item requesting to join the main context (a staged finding or an open proposal)
-  MUST be listed in the main window with: what it says, who or what proposed it, when, its
-  confidence, the bar it must meet, the current tally against that bar, and everyone who has taken a
-  position with their position and any reason.
+  MUST be listed in one waiting list in the main window with: what it says, its kind (finding or
+  proposal), who or what proposed it, when, its confidence, the bar it must meet (corroborations
+  needed, or votes needed out of the currently-joined humans), the current tally against that bar,
+  and everyone who has taken a position with their position and any reason. The vote control MUST
+  adapt to the item's kind.
 - **FR-005**: An item proposed by an agent MUST be labeled as proposed by that agent on behalf of
   its investigator, and MUST show the agent's stated confidence.
 - **FR-006**: Agent signals MUST be shown separately from human votes and MUST NOT be counted toward
   any bar or majority. (Reuses the existing rule; restated here because the view must make it
   visible.)
 - **FR-007**: Any joined human incident member permitted to corroborate MUST be able to vote on a
-  waiting item directly from the main window, with an optional reason.
+  waiting item directly from the main window. A reason is optional on a waiting item, for both
+  support and opposition.
 - **FR-008**: A member's repeat vote on the same item MUST replace their earlier vote. One person
   MUST be counted once even when they vote both directly and through an agent or chat bridge.
 - **FR-009**: Waiting items MUST be ordered so that the ones closest to a decision appear first,
@@ -320,11 +356,16 @@ selecting the removal point opens that item's history.
 
 - **FR-019**: When an item in the main context is flagged and voted out, the main window MUST show
   it as removed with who flagged it, every person who voted it down with reason and time, and the
-  time it left the main context.
+  time it left the main context. A vote to remove an admitted item MUST carry a reason; the vote
+  control MUST NOT accept a removal vote without one.
 - **FR-020**: A removed item's history MUST present its entry trail and its removal trail in order,
   and any later restoration MUST be appended to the same history.
-- **FR-021**: When an item is removed, every agent session that had pulled it MUST be told, on its
-  next interaction with the room, that the item was retracted and why.
+- **FR-021**: When an item is removed, every agent session that had pulled it MUST be told that the
+  item was retracted and why. How it is told is an organization setting with three modes: urgency
+  routing (default: interrupt an agent whose current line depends on the item, next-interaction
+  delivery for the rest, reusing the existing delivery-urgency mechanism), always interrupt, or next
+  interaction only. The setting MUST be visible and changeable by organization administrators, and
+  each change MUST be audited.
 
 ### Functional Requirements — Investigation timeline
 
@@ -371,6 +412,9 @@ selecting the removal point opens that item's history.
   voters with reasons, time, and any later restoration.
 - **Timeline Transition**: A point on the investigation timeline where the main context changed,
   linked to the Context Item concerned.
+- **Governance Settings**: Per-organization settings this feature reads: the admission gate mode
+  (enforcing by default after release) and the retraction delivery mode (urgency routing by
+  default, always interrupt, or next interaction only). Changes are audited.
 
 ## Success Criteria *(mandatory)*
 
@@ -405,8 +449,8 @@ selecting the removal point opens that item's history.
 - Any joined human permitted by the organization's admission rules to corroborate may vote from the
   main window; no new role is introduced.
 - The "main investigation window" is the primary working area of the war room where the canvas and
-  the conversation live, not a separate page. The governance view lives there and is not collapsed
-  by default.
+  the conversation live, not a separate page. The governance view lives in the canvas as a protected
+  widget (Clarifications, 2026-09-03) and is not collapsed by default.
 - Confidence shown for a waiting item is the confidence its proposer or the proposing agent stated,
   plus the room's derived level once positions accumulate; the two are labeled distinctly.
 - Pull records are incident-scoped and visible to incident members only; they are not an
