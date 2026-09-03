@@ -1,26 +1,30 @@
-// ContextTimeline — the Context tab's vertical timeline (Main-Context
-// Governance, feature 20260903-101046; operator direction 2026-09-03: a real
-// timeline, like a host-cities timeline: a centre line, a time bubble per
-// point, cards alternating left and right).
+// ContextTimeline — the Context tab's timeline (Main-Context Governance,
+// feature 20260903-101046; design revision 2026-09-03, "War Room.dc.html"):
+// ONE feed, newest first, on a single left rail. Every point carries a
+// coloured marker for its kind (green = entered, red = removed, grey ring =
+// waiting for a vote, small dot = lifecycle), item points are cards whose
+// head is a button that expands the statement, the vote and the record,
+// lifecycle points are one plain line. The legend above it spotlights a kind
+// instead of filtering the list away, so the sequence stays readable.
 //
 // PURE OVER THE PROJECTION. `buildTimelineEntries` folds the view into one
 // newest-first list: every main-context transition (entered / removed /
 // restored / rejected / withdrawn), every item still WAITING (placed at the
-// time it was proposed, with a pulsing bubble because it needs a vote), the
-// declaration and each lifecycle stage. A card is the item's compact row
-// (`ItemRow`), so the vote buttons and the chevron behave exactly as they do
-// everywhere else; the timeline adds only the bubble, the caption and the
-// left/right rhythm.
+// time it was proposed), the declaration and each lifecycle stage.
 import React from 'react';
 
-import { Badge } from '../ds';
+import { AgentMark, Badge } from '../ds';
 import type { ContextItem, ContextItemRef, GovernanceProjection, TransitionKind } from '../api/governance';
-import { ItemRow, type ItemActions } from './ItemList';
-import { clockTime, refKey, relativeTime } from './format';
+import { ItemControls, ItemDetail, LEVEL_TONE, WaitingVoteButtons, type ItemActions } from './ItemList';
+import { barText } from './ItemHistory';
+import { actorName, clockTime, confidenceText, refKey, relativeTime } from './format';
 import { sectionOf } from './status';
 import './governance.css';
 
 export type TimelineEntryKind = TransitionKind | 'waiting';
+
+/** The four colours of the legend. */
+export type TimelineTone = 'entered' | 'removed' | 'waiting' | 'lifecycle';
 
 export interface TimelineEntry {
   key: string;
@@ -31,15 +35,29 @@ export interface TimelineEntry {
   item?: ContextItem;
 }
 
-export type TimelineFilter = 'all' | 'waiting' | 'in-context' | 'removed' | 'not-admitted';
+export const TONES: readonly TimelineTone[] = ['entered', 'removed', 'waiting', 'lifecycle'];
 
-export const FILTER_LABEL: Record<TimelineFilter, string> = {
-  all: 'All',
-  waiting: 'Waiting',
-  'in-context': 'In context',
+export const TONE_LABEL: Record<TimelineTone, string> = {
+  entered: 'Entered',
   removed: 'Removed',
-  'not-admitted': 'Not admitted',
+  waiting: 'Waiting',
+  lifecycle: 'Lifecycle',
 };
+
+export function toneOf(kind: TimelineEntryKind): TimelineTone {
+  switch (kind) {
+    case 'entered':
+    case 'restored':
+      return 'entered';
+    case 'removed':
+    case 'rejected':
+      return 'removed';
+    case 'waiting':
+      return 'waiting';
+    default:
+      return 'lifecycle';
+  }
+}
 
 /** Fold the view into newest-first timeline entries. */
 export function buildTimelineEntries(view: Pick<GovernanceProjection, 'items' | 'transitions'>): TimelineEntry[] {
@@ -66,9 +84,11 @@ export function buildTimelineEntries(view: Pick<GovernanceProjection, 'items' | 
   return entries.sort((a, b) => b.seq - a.seq || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
-export function applyFilter(entries: TimelineEntry[], filter: TimelineFilter): TimelineEntry[] {
-  if (filter === 'all') return entries;
-  return entries.filter((e) => e.item && sectionOf(e.item) === filter);
+/** How many points of each colour, for the legend. */
+export function countByTone(entries: TimelineEntry[]): Record<TimelineTone, number> {
+  const counts: Record<TimelineTone, number> = { entered: 0, removed: 0, waiting: 0, lifecycle: 0 };
+  for (const e of entries) counts[toneOf(e.kind)] += 1;
+  return counts;
 }
 
 const CAPTION: Record<TimelineEntryKind, string> = {
@@ -82,11 +102,14 @@ const CAPTION: Record<TimelineEntryKind, string> = {
   withdrawn: 'Withdrawn',
 };
 
-function bubbleClass(kind: TimelineEntryKind, selected: boolean): string {
-  const tone =
-    kind === 'waiting' ? 'gov-tl-bubble--waiting' : kind === 'removed' || kind === 'rejected' ? 'gov-tl-bubble--removed' : kind === 'entered' || kind === 'restored' ? 'gov-tl-bubble--entered' : kind === 'declared' || kind === 'stage' || kind === 'withdrawn' ? 'gov-tl-bubble--muted' : '';
-  return ['gov-tl-bubble', tone, selected ? 'gov-tl-bubble--selected' : ''].filter(Boolean).join(' ');
-}
+const MARK: Record<TimelineTone, string> = { entered: '✓', removed: '✕', waiting: '', lifecycle: '' };
+
+const STATE_TONE: Record<TimelineTone, 'success' | 'danger' | 'warning' | 'neutral'> = {
+  entered: 'success',
+  removed: 'danger',
+  waiting: 'warning',
+  lifecycle: 'neutral',
+};
 
 export interface ContextTimelineProps {
   entries: TimelineEntry[];
@@ -94,13 +117,103 @@ export interface ContextTimelineProps {
   canVote?: boolean;
   viewerHumanActorId?: string;
   now: string;
-  expanded: ReadonlySet<string>;
-  onToggleExpanded: (key: string) => void;
+  /** Entry keys (`TimelineEntry.key`) whose card is open. One item can sit
+   * at several points (entered, removed, restored); each opens on its own. */
+  open: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  /** Legend spotlight: rows of every other colour are dimmed, not removed. */
+  spotlight?: TimelineTone | null;
   selected?: ContextItemRef;
   onSelect?: (ref: ContextItemRef) => void;
 }
 
-export function ContextTimeline({ entries, actions, canVote = true, viewerHumanActorId, now, expanded, onToggleExpanded, selected, onSelect }: ContextTimelineProps): React.ReactElement {
+function TimelineCard({
+  entry,
+  item,
+  tone,
+  open,
+  selected,
+  onToggle,
+  actions,
+  canVote,
+  viewerHumanActorId,
+  now,
+}: {
+  entry: TimelineEntry;
+  item: ContextItem;
+  tone: TimelineTone;
+  open: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  actions: ItemActions;
+  canVote: boolean;
+  viewerHumanActorId?: string;
+  now: string;
+}): React.ReactElement {
+  const [reason, setReason] = React.useState('');
+  const [record, setRecord] = React.useState(false);
+  const key = refKey(item.ref);
+  const section = sectionOf(item);
+  const proposer = item.proposer;
+  return (
+    <article className={`gov-tl-card${selected ? ' gov-tl-card--selected' : ''}`} data-item={key} data-expanded={open}>
+      <button type="button" className="gov-tl-head" aria-expanded={open} onClick={onToggle} title={open ? 'Collapse' : 'Show the statement, the vote and the record'}>
+        <span className="gov-tl-caption">{CAPTION[entry.kind]}</span>
+        <Badge small tone={STATE_TONE[tone]}>{entry.kind}</Badge>
+        {!open && (
+          <span className="gov-tl-preview" title={item.statement}>
+            {item.statement}
+          </span>
+        )}
+        <span className="gov-tl-when">
+          <span className="ds-mono">{clockTime(entry.at)}</span> · {relativeTime(entry.at, now)}
+          <span className="gov-tl-chev" aria-hidden="true">
+            {open ? '▴' : '▾'}
+          </span>
+        </span>
+      </button>
+      {open && (
+        <div className="gov-tl-body" data-testid="row-detail">
+          <p className="gov-tl-statement">{item.statement}</p>
+          <div className="gov-tl-meta">
+            <Badge small tone={item.kind === 'proposal' ? 'accent' : 'neutral'}>{item.kind}</Badge>
+            {item.derivedLevel && (
+              <Badge small tone={LEVEL_TONE[item.derivedLevel]} title="Level the admission engine derived from the evidence">
+                {item.derivedLevel}
+              </Badge>
+            )}
+            <span>
+              raised by {proposer.kind === 'agent' && <AgentMark />} {actorName(proposer)}
+              {proposer.kind === 'agent' && (proposer.viaAgent || proposer.agentLabel) ? ` via ${proposer.agentLabel ?? proposer.viaAgent}` : ''}
+            </span>
+            {item.statedConfidence !== undefined && <span title="Confidence the proposer stated; not a vote, not a level">· stated {confidenceText(item.statedConfidence)}</span>}
+            {item.subject && <span>· {item.subject}</span>}
+            <span title={barText(item.bar)}>· {barText(item.bar)}</span>
+          </div>
+          <div className="gov-tl-actions">
+            <span className="ds-mono ds-muted" data-testid="tally" title={barText(item.bar)}>
+              {item.tally.for} for · {item.tally.against} against
+            </span>
+            {section === 'waiting' && <WaitingVoteButtons item={item} actions={actions} canVote={canVote} reason={reason} />}
+            <ItemControls item={item} section={section} actions={actions} canVote={canVote} viewerHumanActorId={viewerHumanActorId} reason={reason} onReason={setReason} />
+          </div>
+          <div className="gov-tl-record">
+            <button type="button" className="gov-tl-record-toggle" aria-expanded={record} onClick={() => setRecord((v) => !v)}>
+              {record ? '▾' : '▸'} Positions, evidence and history
+            </button>
+            {record && (
+              <div className="gov-tl-record-body">
+                <ItemDetail item={item} />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function ContextTimeline({ entries, actions, canVote = true, viewerHumanActorId, now, open, onToggle, spotlight = null, selected, onSelect }: ContextTimelineProps): React.ReactElement {
   if (entries.length === 0) {
     return (
       <p className="ds-muted" data-testid="context-timeline-empty" style={{ textAlign: 'center', fontSize: 13 }}>
@@ -109,56 +222,37 @@ export function ContextTimeline({ entries, actions, canVote = true, viewerHumanA
     );
   }
   return (
-    <ol className="gov-timeline" data-testid="context-timeline" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {entries.map((e, index) => {
-        const side = index % 2 === 0 ? 'left' : 'right';
-        const item = e.item;
+    <ol className="gov-timeline" data-testid="context-timeline" data-spotlight={spotlight ?? undefined}>
+      {entries.map((e) => {
+        const tone = toneOf(e.kind);
+        const item = tone === 'lifecycle' ? undefined : e.item;
         const itemKey = item ? refKey(item.ref) : undefined;
         const isSelected = Boolean(selected && item && refKey(selected) === itemKey);
-        const bubble = (
-          <button
-            type="button"
-            className={bubbleClass(e.kind, isSelected)}
-            data-kind={e.kind}
-            data-seq={e.seq}
-            title={`${CAPTION[e.kind]} · ${relativeTime(e.at, now)}`}
-            aria-label={`${clockTime(e.at)} ${CAPTION[e.kind]}`}
-            onClick={() => {
-              if (item) {
-                onSelect?.(item.ref);
-                onToggleExpanded(itemKey!);
-              }
-            }}
-          >
-            {clockTime(e.at)}
-          </button>
-        );
+        const dim = spotlight !== null && spotlight !== tone;
         return (
-          <li key={e.key} className="gov-tl-row" data-entry={e.kind} data-side={side}>
-            {bubble}
+          <li key={e.key} className="gov-tl-row" data-entry={e.kind} data-tone={tone} data-dim={dim || undefined}>
+            <span className={`gov-tl-marker gov-tl-marker--${tone}`} aria-hidden="true" title={`${CAPTION[e.kind]} · ${clockTime(e.at)}`}>
+              {MARK[tone]}
+            </span>
             {item ? (
-              <div className={`gov-tl-card gov-tl-card--${side}`} data-item={itemKey}>
-                <div className="gov-tl-cap">
-                  <span>{CAPTION[e.kind]}</span>
-                  <Badge small tone={e.kind === 'waiting' ? 'warning' : e.kind === 'entered' || e.kind === 'restored' ? 'success' : e.kind === 'removed' || e.kind === 'rejected' ? 'danger' : 'neutral'}>
-                    {item.state}
-                  </Badge>
-                  <span>· {relativeTime(e.at, now)}</span>
-                </div>
-                <ItemRow
-                  item={item}
-                  section={sectionOf(item)}
-                  actions={actions}
-                  canVote={canVote}
-                  viewerHumanActorId={viewerHumanActorId}
-                  historyOpen={expanded.has(itemKey!)}
-                  onToggleHistory={onToggleExpanded}
-                  nowIso={now}
-                />
-              </div>
+              <TimelineCard
+                entry={e}
+                item={item}
+                tone={tone}
+                open={open.has(e.key)}
+                selected={isSelected}
+                onToggle={() => {
+                  onSelect?.(item.ref);
+                  onToggle(e.key);
+                }}
+                actions={actions}
+                canVote={canVote}
+                viewerHumanActorId={viewerHumanActorId}
+                now={now}
+              />
             ) : (
-              <div className={`gov-tl-card gov-tl-card--point gov-tl-card--${side}`}>
-                <span>{e.label}</span>
+              <div className="gov-tl-point">
+                <span>{e.kind === 'withdrawn' && e.item ? `Withdrawn — ${e.item.statement}` : e.label}</span>
                 <span className="ds-muted"> · {relativeTime(e.at, now)}</span>
               </div>
             )}

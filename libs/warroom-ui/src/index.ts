@@ -101,8 +101,7 @@ export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
 // Main-Context Governance (feature 20260903-101046): the Context tab, the canvas bar
 // and the pure pieces it is built from.
 export { ContextView, type ContextViewProps } from './governance/ContextView';
-export { ContextTimeline, buildTimelineEntries, applyFilter, type TimelineEntry, type TimelineFilter } from './governance/ContextTimeline';
-export { MainContextBar } from './governance/MainContextBar';
+export { ContextTimeline, buildTimelineEntries, countByTone, toneOf, TONES, TONE_LABEL, type TimelineEntry, type TimelineTone } from './governance/ContextTimeline';
 export { ProposeForm } from './governance/ProposeForm';
 export { useContextTabBadge } from './governance/useContextTabBadge';
 export { statusLine, gateNotice, sectionOf } from './governance/status';

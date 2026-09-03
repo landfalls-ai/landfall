@@ -44,13 +44,13 @@ export function ResolveControl({
         </Button>
       ) : (
         <Button
-          variant="primary"
+          variant="outline"
           small={compact}
           disabled={pending}
           onClick={() => setOpen((v) => !v)}
           title="Mark this incident resolved"
         >
-          {pending ? 'Resolving…' : '✓ Resolve'}
+          {pending ? 'Resolving…' : 'Resolve'}
         </Button>
       )}
       {error && <span className="wr-resolve-error" role="alert">{error}</span>}

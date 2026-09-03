@@ -53,14 +53,14 @@ beforeEach(() => {
 });
 
 describe('<ContextView>', () => {
-  it('shows the status line, gate, filter pills with counts, the vertical timeline, People and Propose', () => {
+  it('shows the status line, gate, the colour legend with counts, the timeline, People and Propose', () => {
     const html = render();
     expect(html).toContain('data-testid="governance-status"');
     expect(html).toContain('2 in context · 2 waiting · 1 removed · changed 10m ago');
     expect(html).toContain('gate on');
-    expect(html).toContain('data-testid="context-filters"');
-    const pills = [...html.matchAll(/data-filter="([a-z-]+)"/g)].map((m) => m[1]);
-    expect(pills).toEqual(['all', 'waiting', 'in-context', 'removed', 'not-admitted']);
+    expect(html).toContain('data-testid="context-legend"');
+    const tones = [...html.matchAll(/data-tone="([a-z]+)" aria-pressed/g)].map((m) => m[1]);
+    expect(tones).toEqual(['entered', 'removed', 'waiting', 'lifecycle']);
     expect(html).toContain('data-testid="context-timeline"');
     expect(html).toContain('data-testid="context-people"');
     expect(html).toContain('data-testid="pull-roster"');
@@ -68,12 +68,20 @@ describe('<ContextView>', () => {
     expect(html).toContain('data-testid="propose-form"');
   });
 
-  it('starts on All and can start on a filter', () => {
-    expect(render()).toContain('aria-selected="true" data-filter="all"');
-    const html = render({ initialFilter: 'waiting' });
-    expect(html).toContain('aria-selected="true" data-filter="waiting"');
-    expect((html.match(/data-entry="waiting"/g) ?? []).length).toBe(view.items.filter((i) => i.state === 'waiting').length);
-    expect(html).not.toContain('data-entry="entered"');
+  it('opens waiting items by default (they need a vote) and keeps everything else closed', () => {
+    const html = render();
+    const waiting = view.items.filter((i) => i.state === 'waiting').length;
+    expect((html.match(/data-testid="row-detail"/g) ?? []).length).toBe(waiting);
+    expect((html.match(/data-expanded="true"/g) ?? []).length).toBe(waiting);
+  });
+
+  it('starts with nothing spotlighted and can start on a colour, which dims the other rows', () => {
+    expect(render()).toContain('aria-pressed="false" title="Spotlight entered points"');
+    const html = render({ initialSpotlight: 'waiting' });
+    expect(html).toContain('gov-legend-chip--active');
+    expect(html).toContain('data-dim="true"');
+    expect(html).toContain('data-entry="waiting"');
+    expect(html).toContain('data-entry="entered"');
   });
 
   it('shows the notification when something changed since the viewer last looked, and nothing when everything was seen', () => {

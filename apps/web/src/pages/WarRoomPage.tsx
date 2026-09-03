@@ -40,6 +40,8 @@ import { useAdvanceStage } from '@landfall/warroom-ui';
 import { useHumanEvent } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
+import { ContextView } from '@landfall/warroom-ui';
+import { IncidentSubTabs } from '@landfall/warroom-ui';
 import { VettingPanel } from '@landfall/warroom-ui';
 
 import { OnCallPanel } from '@landfall/warroom-ui';
@@ -66,11 +68,19 @@ export function WarRoomPage({
   slug,
   incident,
   initialSub = null,
+  view = 'canvas',
 }: {
   slug: string;
   incident: string;
   /** Feature 20260817-095429 (FR-013): `?sub=<humanActorId>` from the URL. */
   initialSub?: string | null;
+  /**
+   * Design revision 2026-09-03: the Context tab is a view OF the war room,
+   * not a page you leave it for. Same header, same chat panel; only the
+   * column beside the chat changes (`canvas` → the widget wall, `context` →
+   * the main-context timeline).
+   */
+  view?: 'canvas' | 'context';
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
@@ -128,10 +138,11 @@ export function WarRoomPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSub]);
   React.useEffect(() => {
+    if (view !== 'canvas') return; // the Context tab keeps its own address
     const target = href.warroom(slug, incident, subTab !== 'all' ? subTab : null);
     const current = `${window.location.pathname}${window.location.search}`;
     if (current !== target) window.history.replaceState(window.history.state, '', target);
-  }, [slug, incident, subTab]);
+  }, [slug, incident, subTab, view]);
   // Feature 20260817-095429 (FR-007/FR-014/FR-018): the human decision events.
   const resolveCtl = useResolveIncident(slug, incident);
   // Feature 20260818 (incident-lifecycle-workflows): lifecycle stage advance.
@@ -160,8 +171,8 @@ export function WarRoomPage({
     enabled: Boolean(getAccessToken()),
   });
   const orgName = meQuery.data?.sessionOrganization?.name ?? null;
-  // Feature 20260903-101046: the viewer's own actor id, for the governance
-  // widget's author-only "Withdraw" on a waiting finding. Display-only; the
+  // Feature 20260903-101046: the viewer's own actor id, for the Context
+  // tab's author-only "Withdraw" on a waiting finding. Display-only; the
   // server enforces authorship.
   const viewerHumanActorId = React.useMemo(() => tokenSubject(getAccessToken()) ?? undefined, []);
 
@@ -332,26 +343,26 @@ export function WarRoomPage({
             selfMonitoring={meta.selfMonitoring}
             votesNeeded={attention.counts.total}
             onOpenAttention={onOpenAttention}
+            stageSlot={
+              <StageControl
+                stage={meta.stage}
+                archived={archived}
+                pending={stageCtl.pending}
+                error={stageCtl.error}
+                onAdvance={stageCtl.advance}
+                compact
+              />
+            }
             resolveSlot={
-              <>
-                <StageControl
-                  stage={meta.stage}
-                  archived={archived}
-                  pending={stageCtl.pending}
-                  error={stageCtl.error}
-                  onAdvance={stageCtl.advance}
-                  compact
-                />
-                <ResolveControl
-                  status={meta.status}
-                  archived={archived}
-                  pending={resolveCtl.pending}
-                  error={resolveCtl.error}
-                  onResolve={resolveCtl.resolve}
-                  onReopen={resolveCtl.reopen}
-                  compact
-                />
-              </>
+              <ResolveControl
+                status={meta.status}
+                archived={archived}
+                pending={resolveCtl.pending}
+                error={resolveCtl.error}
+                onResolve={resolveCtl.resolve}
+                onReopen={resolveCtl.reopen}
+                compact
+              />
             }
           />
           <div className="wr-body">
@@ -377,6 +388,16 @@ export function WarRoomPage({
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
               onMarkApplied={onMarkApplied}
             />
+            {view === 'context' ? (
+              <main className="wr-canvas" data-testid="context-tab">
+                <IncidentSubTabs slug={slug} incident={incident} active="context" />
+                <div className="wr-context">
+                  <div className="wr-context-inner">
+                    <ContextView slug={slug} incident={incident} viewerHumanActorId={viewerHumanActorId} />
+                  </div>
+                </div>
+              </main>
+            ) : (
             <CanvasPanel
               slug={slug}
               incident={incident}
@@ -394,7 +415,6 @@ export function WarRoomPage({
               onPin={onPin}
               onUnpin={onUnpin}
               subNotice={subNotice}
-              governance={{ viewerHumanActorId }}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas
@@ -409,6 +429,7 @@ export function WarRoomPage({
                 </>
               }
             />
+            )}
           </div>
           {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
           {shareOpen && (

@@ -19,7 +19,10 @@ import React, { useState } from 'react';
 import { Chip } from '../ds';
 import { useWarroomStore } from './state/warroomStore';
 
-const HINTS = ['Beacon, what changed in the last hour?', 'Beacon, summarize the impact so far'];
+// Design revision 2026-09-03: one hint, not a row of chips plus a paragraph.
+// The guidance FR-005 asks for (address Beacon by name; Org Memory is a
+// different surface) is the same line, kept short.
+const HINT = 'Beacon, what changed in the last hour?';
 
 interface ComposerProps {
   onSend: (text: string) => void;
@@ -47,7 +50,7 @@ export function Composer({ onSend, sending }: ComposerProps): React.ReactElement
           onKeyDown={(e) => {
             if (e.key === 'Enter') submit();
           }}
-          placeholder="Address Beacon directly (e.g. “Beacon, check…”), or reshape the canvas…"
+          placeholder="Address Beacon by name, or reshape the canvas…"
         />
         <button
           type="button"
@@ -68,16 +71,13 @@ export function Composer({ onSend, sending }: ComposerProps): React.ReactElement
           ›
         </button>
       </div>
-      <div className="wr-hints">
-        {HINTS.map((h) => (
-          <Chip key={h} dashed onClick={() => setDraft(h)}>
-            try: "{h}"
-          </Chip>
-        ))}
-      </div>
       <div className="wr-composer-guidance">
-        Start a message with <b>Beacon</b> (or <code>@agent</code>) to ask it something directly. Looking for
-        past incidents or team knowledge instead? Check <b>Org Memory</b> — not this chat.
+        <Chip dashed onClick={() => setDraft(HINT)}>
+          try: "{HINT}"
+        </Chip>
+        <span>
+          Start with <b>Beacon</b> to ask the agent directly · past incidents live in <b>Org Memory</b>, not here.
+        </span>
       </div>
     </div>
   );

@@ -8,6 +8,22 @@
   gap: 4px;
   padding: 8px 18px 0;
   background: var(--sf);
+  border-bottom: 1px solid var(--hair);
+}
+/* The view's one-line note at the right end of the strip (design revision
+   2026-09-03: it used to be a header row of its own under the tabs). */
+.wr-subtab-trailing {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 7px;
+  font-size: 11px;
+  color: var(--t3);
+  min-width: 0;
+}
+.wr-subtab-trailing .wr-canvas-count {
+  margin-left: 0;
 }
 .wr-subtab {
   padding: 7px 12px;

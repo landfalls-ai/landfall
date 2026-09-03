@@ -4,15 +4,15 @@ import { StageControl } from './StageControl';
 const noop = (): void => undefined;
 
 describe('<StageControl> (feature 20260818, incident-lifecycle-workflows)', () => {
-  it('a null stage reads as Triggered and offers advance to Converge', () => {
+  it('a null stage reads as Triggered and offers advance to Converging', () => {
     const html = renderToStaticMarkup(<StageControl stage={null} onAdvance={noop} />);
     expect(html).toContain('Triggered');
-    expect(html).toContain('Converge');
+    expect(html).toContain('Converging');
   });
-  it('converging offers advance to Mitigate', () => {
+  it('converging offers advance to Mitigating', () => {
     const html = renderToStaticMarkup(<StageControl stage="converging" onAdvance={noop} />);
-    expect(html).toContain('Converge');
-    expect(html).toContain('Mitigate');
+    expect(html).toContain('Converging');
+    expect(html).toContain('Mitigating');
   });
   it('landfall offers no further advance', () => {
     const html = renderToStaticMarkup(<StageControl stage="landfall" onAdvance={noop} />);

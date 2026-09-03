@@ -15,10 +15,12 @@ const NEXT_STAGE: Record<LifecycleStage, LifecycleStage | null> = {
   landfall: null,
 };
 
+// Design revision 2026-09-03: the current stage reads as a state
+// ("Mitigating"), the step forward as a destination ("→ Landfall").
 const STAGE_LABEL: Record<LifecycleStage, string> = {
   triggered: 'Triggered',
-  converging: 'Converge',
-  mitigating: 'Mitigate',
+  converging: 'Converging',
+  mitigating: 'Mitigating',
   landfall: 'Landfall',
 };
 

@@ -79,9 +79,10 @@ export function MainContextArchitectureDoc(): React.ReactElement {
       <p>
         Every incident has a <strong>Context</strong> tab beside Canvas, Postmortem, Comms and
         Status. The tab itself carries the number of items waiting for a vote and a dot when
-        something entered, left or is newly waiting since you last opened it. The canvas keeps one
-        protected line at the top (counts, gate, waiting badge, the same notice, and a link to the
-        tab) that no prompt, agent or drag can remove or reorder.
+        something entered, left or is newly waiting since you last opened it. The tab opens inside
+        the same war room, with the same header and the same chat beside it, so switching from the
+        canvas is a content swap rather than a change of screen. When something is waiting on you,
+        the header says so in one chip that takes you straight here.
       </p>
       <p>The Context tab shows, without a click:</p>
       <ul>
@@ -91,17 +92,20 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           to report-only or off, the status line says so in words.
         </li>
         <li>
-          A <strong>vertical timeline</strong>, newest first: a centre line with a time bubble for
-          each point and a card beside it, alternating sides. Every item still waiting for a vote
-          sits on the timeline at the time it was proposed with a pulsing bubble; every entry,
-          removal, restoration, rejection and withdrawal is a point, as are the declaration and each
-          lifecycle stage. Filter pills narrow it to Waiting, In context, Removed or Not admitted.
+          One <strong>timeline</strong>, newest first, on a single rail. Each point carries a
+          coloured marker for what it is: green for an entry or restoration, red for a removal or
+          rejection, a grey ring for an item still waiting for a vote (placed at the time it was
+          proposed), and a small dot for the declaration, each lifecycle stage and a withdrawal. A
+          legend above the rail shows the count of each colour; clicking one spotlights that kind
+          and dims the rest, so the order of events never disappears.
         </li>
         <li>
-          A card is the item's one-line row: kind, statement, level, tally, and, for a waiting item,
-          its two vote buttons. A chevron opens the detail: proposer, stated confidence, the bar it
-          must meet, everyone who has taken a position with their reason, the agent evidence
-          (labelled as not counted), flag / vote out / restore, and the full{' '}
+          An item is a card whose head shows what happened, the item's state, a one-line preview
+          and when. Clicking it opens the statement, who raised it and at what level and stated
+          confidence, the bar it must meet, the tally, and the controls that apply: the two vote
+          buttons on a waiting item (open by default, since it needs you), flag / vote out on an
+          item in context, restore on a removed one. A further disclosure opens the record: every
+          position with its reason, the agent evidence (labelled as not counted), and the full{' '}
           <strong>history</strong>: when it entered, why (the bar it met, the majority that accepted
           it, an administrator's override, or that it was grandfathered from before the gate was
           switched on), each verification, and, for a removed item, who flagged it, who voted it out
