@@ -92,9 +92,18 @@ steps need a human. What was checked, and how:
   history, *Vote out* stays disabled until a reason is typed; the legend dims rather than removes;
   the canvas has no governance row and the header chip navigates to the tab; Postmortem renders in
   the shell with its note and actions in the tab strip.
-- **Deployed dev (`dev.landfalls.ai`), real data**: NOT yet walked. The Claude Code browser
-  session lands on the sign-in page and must not enter credentials; an operator signs in first,
-  then the pass covers: open a live incident → Canvas shows two header rows only → Context tab
-  → legend counts match the status line → a waiting item votes and the tally updates in a second
-  browser → Postmortem / Comms / Status keep the header and chat. Tick here when done: [ ]
+- **Deployed (`app.landfalls.ai`, the operator's signed-in session; use this host, not
+  `dev.landfalls.ai`), real data, 2026-09-03 after #2163 deployed**: Landfall 148
+  (`core-api-db-cpu-high`, open, one item waiting on the operator). Canvas: one incident header
+  row (LIVE, id, status, stage, "1 waiting on you", elapsed, mic, Share, muted "Investigation
+  complete", Resolve) and the tab strip with "built by the agent · 2 widgets"; no main-context
+  row. Context: status line `0 in context · 1 waiting · 0 removed`, legend `Entered 0 · Removed 0
+  · Waiting 1 · Lifecycle 5` matches; three stage points, a withdrawal, the waiting finding OPEN
+  with its statement, `finding · corroborated · raised by Diagnosis Agent`, the bar, `1 for · 0
+  against`, Relevant / Not relevant; the record disclosure shows jhonny's position and the
+  history; spotlighting *Waiting* dims the lifecycle points. Postmortem, Comms and Status render
+  inside the same shell with their note and actions in the tab strip. Found and fixed: a
+  withdrawn point read "Withdrawn —" because the server strips a withdrawn statement (FR-012).
+  Deliberately NOT done on real data: casting the operator's vote. Still unverified by a human:
+  the second-browser realtime tally (§3/§7) and the MCP pull (§6). [x] single-browser pass
 

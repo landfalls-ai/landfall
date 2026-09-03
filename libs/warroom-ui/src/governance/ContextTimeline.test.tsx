@@ -84,6 +84,17 @@ describe('<ContextTimeline>', () => {
     expect(html).toContain('Incident declared');
   });
 
+  it('a withdrawn point is the bare label when the server stripped the statement (FR-012)', () => {
+    const entries = buildTimelineEntries({
+      items: [{ ...view.items[0], ref: { kind: 'finding', seq: 11 }, state: 'withdrawn', statement: '' }],
+      transitions: [{ seq: 12, at: NOW, kind: 'withdrawn', item: { kind: 'finding', seq: 11 }, label: 'Withdrawn' }],
+    });
+    const html = render({ entries });
+    expect(html).toContain('gov-tl-point');
+    expect(html).toContain('>Withdrawn<');
+    expect(html).not.toContain('Withdrawn —');
+  });
+
   it('labels a card with what happened at that point, not the item’s current state', () => {
     // finding:3 entered, was removed, then restored: three cards, three labels
     const html = render();
