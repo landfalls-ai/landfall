@@ -11,6 +11,8 @@
 // "Approve" again, never inherit an older version's "already executed" state.
 import type { IncidentEvent } from '../api/incidents';
 
+/** `applied-externally` is the only live stage (suggest-only remediation,
+ * 20260903-223324); the others fold historical timelines only. */
 export type RemediationStage = 'approved' | 'executing' | 'executed' | 'failed' | 'applied-externally';
 
 export interface RemediationStatus {

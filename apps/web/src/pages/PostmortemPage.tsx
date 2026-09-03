@@ -185,11 +185,12 @@ export function PostmortemPage({
                 <span style={{ flex: 1, minWidth: 200 }}>{r.description ?? r.remediationId}</span>
                 <Badge
                   small
-                  tone={r.status === 'failed' ? 'danger' : r.status === 'executed' ? 'success' : 'neutral'}
+                  tone={r.status === 'failed' ? 'danger' : r.status === 'executed' || r.status === 'applied-externally' ? 'success' : 'neutral'}
                 >
-                  {r.status}
+                  {r.status === 'proposed' ? 'suggested' : r.status === 'applied-externally' ? 'applied externally' : r.status}
                   {r.simulated ? ' · simulated' : ''}
                 </Badge>
+                {r.appliedBy && <span className="ds-muted">by {r.appliedBy}</span>}
                 {r.approvedBy && <span className="ds-muted">approved by {r.approvedBy}</span>}
                 {r.executor && <span className="ds-muted">by {r.executor}</span>}
               </div>

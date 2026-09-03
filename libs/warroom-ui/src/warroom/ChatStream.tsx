@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import type { IncidentEvent } from '../api/incidents';
 import { AGENT_NAME } from '../lib/format';
 import { renderMessage, renderQueryGroup } from './messageRenderers';
-import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup } from './coalesceQueries';
 import { answersFor, attachAutoReplies } from './answers';
@@ -65,9 +65,13 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     // 20260903-223324 (US2): no `agent.widget.*` row is a chat item any more —
     // feature 024's "being built" narration and the "✦ Added" chip are folded
     // into the single WidgetBuildIndicator below the rows.
-    const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.');
+    // 20260903-223324 (US1): `agent.remediation.proposed` is not a row either;
+    // the promoted `remediation.proposed` is the one suggestion line.
+    const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.') && e.type !== 'agent.remediation.proposed';
     const isEdge = EDGE_STREAM.includes(e.type);
-    const isRemediation = e.type.startsWith('remediation.');
+    // 20260903-223324 (US1): only a suggestion and the record that it was applied
+    // outside Landfall are rows; approved/executing/executed/failed are historical.
+    const isRemediation = e.type === 'remediation.proposed' || e.type === 'remediation.applied-externally';
     const isChat = e.type === 'chat.message';
     // Feature 20260817-095429: pin/unpin system lines (FR-014).
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
@@ -130,10 +134,6 @@ interface ChatStreamProps {
   /** 20260822-beacon-core-loop-hardening (Story 4): threaded into renderMessage's
    * RenderContext — gates the "not directed at Beacon" chat indicator. */
   incidentOpen?: boolean;
-  /** #1034: two distinct steps, not one combined action. */
-  onApprove: (remediationId: string, version: string) => void;
-  onExecute: (remediationId: string) => void;
-  approvePendingId: string | null;
   /** Feature 029: seqs quarantined (voted-wrong) — hidden from the main feed. */
   quarantinedSeqs?: Set<number>;
   /** Feature 029: flag a specific feed event as wrong/misleading context. */
@@ -145,8 +145,6 @@ interface ChatStreamProps {
    * shadow every claim is admitted, so these rows are all present in the feed —
    * this only badges them. Empty in every mode but shadow. */
   shadowExcludedSeqs?: Set<number>;
-  /** Feature 20260817-095429 (FR-018): record a proposal as applied outside the room. */
-  onMarkApplied?: (sourceSeq: number) => void;
   /** 20260903-223324 (US2): host override for the widget-build indicator's
    * "show" — a host whose Context tab unmounts the canvas returns to it first. */
   onShowWidget?: (widgetId: string) => void;
@@ -157,14 +155,10 @@ export function ChatStream({
   investigation,
   archived = false,
   incidentOpen,
-  onApprove,
-  onExecute,
-  approvePendingId,
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
-  onMarkApplied,
   onShowWidget,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
@@ -173,7 +167,6 @@ export function ChatStream({
   // #1034: over the FULL event list, not the subTab-filtered feed — approval
   // is incident-wide, not per-member, so a proposal's status must resolve the
   // same regardless of which sub-investigation trail is currently in view.
-  const remediationStatus = useMemo(() => deriveRemediationStatus(events), [events]);
   // Feature 20260817-095429: applied-externally records (FR-018) and
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
@@ -226,13 +219,8 @@ export function ChatStream({
         const e = row;
         const seq = e.seq ?? i;
         const message = renderMessage(e, seq, {
-          onApprove,
-          onExecute,
-          approvePendingId,
-          remediationStatus,
           onFlashWidget: flashWidget,
           appliedExternally,
-          onMarkApplied,
           answers,
           onJumpTo: jumpTo,
           incidentOpen,

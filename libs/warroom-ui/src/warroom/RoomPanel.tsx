@@ -20,10 +20,6 @@ interface RoomPanelProps {
   /** 20260822-beacon-core-loop-hardening (Story 4): not resolved/closed/
    * archived — gates the "not directed at Beacon" chat indicator. */
   incidentOpen?: boolean;
-  /** #1034: two distinct steps, not one combined action. */
-  onApprove: (remediationId: string, version: string) => void;
-  onExecute: (remediationId: string) => void;
-  approvePendingId: string | null;
   onSend: (text: string) => void;
   sending: boolean;
   /** Feature 029: quarantined seqs hidden from the feed + a flag handler. */
@@ -34,8 +30,6 @@ interface RoomPanelProps {
   admittedClaimSeqs?: Set<number>;
   /** #253: claims an enabled admission gate would have held. Badge only. */
   shadowExcludedSeqs?: Set<number>;
-  /** Feature 20260817-095429 (FR-018). */
-  onMarkApplied?: (sourceSeq: number) => void;
   /** 20260903-223324 (US2): see ChatStream.onShowWidget. */
   onShowWidget?: (widgetId: string) => void;
 }
@@ -47,16 +41,12 @@ export function RoomPanel({
   investigation,
   archived = false,
   incidentOpen,
-  onApprove,
-  onExecute,
-  approvePendingId,
   onSend,
   sending,
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
-  onMarkApplied,
   onShowWidget,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
@@ -130,14 +120,10 @@ export function RoomPanel({
         investigation={investigation}
         archived={archived}
         incidentOpen={incidentOpen}
-        onApprove={onApprove}
-        onExecute={onExecute}
-        approvePendingId={approvePendingId}
         quarantinedSeqs={quarantinedSeqs}
         onFlag={onFlag}
         admittedClaimSeqs={admittedClaimSeqs}
         shadowExcludedSeqs={shadowExcludedSeqs}
-        onMarkApplied={onMarkApplied}
         onShowWidget={onShowWidget}
       />
       <Composer onSend={onSend} sending={sending} />

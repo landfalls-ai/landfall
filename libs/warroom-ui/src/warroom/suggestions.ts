@@ -1,0 +1,121 @@
+// suggestions.ts — the remediation SUGGESTIONS a room currently holds, derived
+// from the timeline (feature 20260903-223324, user story 1). Landfall never
+// approves or runs a remediation; the Remediation canvas widget's footer lists
+// these and carries the one "mark applied externally" control.
+//
+// Derived here rather than imported from @landfall/dual-track: this lib has no
+// runtime dependency on the other workspace libraries (see api/warroom.ts's
+// `import type` rationale), and the footer needs each proposal event's own seq,
+// which the applied-externally record is keyed by.
+import type { IncidentEvent } from '../api/incidents';
+import type { AppliedExternally, RemediationStatus } from './remediationStatus';
+
+/** The canvas widget id the dual-track projection upserts (libs/dual-track/src/widget.ts). */
+export const REMEDIATION_WIDGET_ID = 'w-remediation';
+
+export type SuggestionTrack = 'fast-stabilization' | 'production-mitigation' | 'edge' | 'other';
+
+export type SuggestionState =
+  | 'open'
+  | 'applied-externally'
+  | 'no-action'
+  // Historical only: timelines recorded before suggest-only remediation.
+  | 'executed'
+  | 'failed';
+
+export interface Suggestion {
+  /** Seq of the proposal event itself (`remediation.proposed` / `edge.action.proposed`). */
+  seq: number;
+  track: SuggestionTrack;
+  /** Present for `remediation.proposed`; absent for an edge companion's suggestion. */
+  remediationId?: string;
+  version?: string;
+  description: string;
+  /** What the change would touch (the proposal's `dryRunPreview`), if stated. */
+  scope?: string;
+  blastRadius?: string;
+  undo?: string;
+  /** Who suggested it: the agent, a workflow step, a member, or a member's companion. */
+  by: string;
+  state: SuggestionState;
+  applied?: AppliedExternally;
+}
+
+export const TRACK_LABEL: Record<SuggestionTrack, string> = {
+  'fast-stabilization': 'fast fix',
+  'production-mitigation': 'durable fix',
+  edge: 'suggested by a companion',
+  other: 'suggestion',
+};
+
+function str(v: unknown): string | undefined {
+  return typeof v === 'string' && v ? v : undefined;
+}
+
+function isNoAction(p: Record<string, unknown>): boolean {
+  return p.insufficientEvidence === true || p.kind === 'none' || p.dryRunPreview === '(no action)';
+}
+
+/**
+ * The latest `remediation.proposed` per track (a lane is superseded by its next
+ * proposal, exactly as the dual-track projection does), untracked proposals each
+ * on their own, plus every `edge.action.proposed`, in seq order.
+ */
+export function deriveSuggestions(
+  events: readonly IncidentEvent[],
+  appliedExternally: Map<number, AppliedExternally>,
+  remediationStatus: Map<string, RemediationStatus>,
+  agentName: string,
+): Suggestion[] {
+  const ordered = [...events].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  const byLane = new Map<string, Suggestion>();
+  const edge: Suggestion[] = [];
+
+  for (const e of ordered) {
+    if (e.seq == null) continue;
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    if (e.type === 'edge.action.proposed') {
+      const who = str(p.displayName) ?? str(p.humanActorId) ?? 'an investigator';
+      const applied = appliedExternally.get(e.seq);
+      edge.push({
+        seq: e.seq,
+        track: 'edge',
+        description: str(p.description) ?? '',
+        by: `${who}'s agent`,
+        state: applied ? 'applied-externally' : 'open',
+        applied,
+      });
+      continue;
+    }
+    if (e.type !== 'remediation.proposed') continue;
+    const remediationId = str(p.remediationId);
+    if (!remediationId) continue;
+    const track: SuggestionTrack =
+      p.track === 'fast-stabilization' || p.track === 'production-mitigation' ? p.track : 'other';
+    const by = p.origin === 'workflow' ? 'A workflow step' : str(p.humanActorId) ? 'A member' : agentName;
+    const applied = appliedExternally.get(e.seq);
+    const stage = remediationStatus.get(remediationId);
+    const version = str(p.version);
+    let state: SuggestionState = 'open';
+    if (isNoAction(p)) state = 'no-action';
+    else if (applied || (stage?.stage === 'applied-externally' && stage.version === version)) state = 'applied-externally';
+    else if (stage && stage.version === version && stage.stage === 'executed') state = 'executed';
+    else if (stage && stage.version === version && stage.stage === 'failed') state = 'failed';
+    const lane = track === 'other' ? `other:${remediationId}` : track;
+    byLane.set(lane, {
+      seq: e.seq,
+      track,
+      remediationId,
+      version,
+      description: str(p.description) ?? '',
+      scope: str(p.dryRunPreview),
+      blastRadius: str(p.blastRadius),
+      undo: str(p.undo),
+      by,
+      state,
+      applied,
+    });
+  }
+
+  return [...byLane.values(), ...edge].sort((a, b) => a.seq - b.seq);
+}

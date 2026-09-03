@@ -12,6 +12,8 @@ import { useWarroomStore } from './state/warroomStore';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { CardActions } from './CardActions';
+import { RemediationFooter } from './RemediationFooter';
+import { REMEDIATION_WIDGET_ID } from './suggestions';
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -154,7 +156,7 @@ function trailLine(e: IncidentEvent): string {
     case 'edge.finding': return `${isNote(p) ? '◇ note' : '◆ finding'} — ${String(p.text ?? '')}`;
     case 'edge.hypothesis': return `? hypothesis — ${String(p.statement ?? '')}`;
     case 'edge.query': return `✓ queried ${String(p.source ?? '')}/${String(p.operation ?? '')} · ${String(p.resource ?? '')}`;
-    case 'edge.action.proposed': return `◇ proposed — ${String(p.description ?? '')} (needs approval)`;
+    case 'edge.action.proposed': return `◇ suggested — ${String(p.description ?? '')}`;
     case 'edge.widget': return `▦ widget — ${String(p.title ?? '')}`;
     default: return e.type;
   }
@@ -244,6 +246,10 @@ interface CanvasPanelProps {
   pinnedWidgets?: WidgetVM[];
   onPin?: (sourceSeq: number) => void;
   onUnpin?: (sourceSeq: number) => void;
+  /** 20260903-223324 (US1): the Remediation widget's footer — whether the
+   * incident is open and how to record a suggestion as applied outside Landfall. */
+  incidentOpen?: boolean;
+  onMarkApplied?: (sourceSeq: number, remediationId?: string) => void;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
 }
@@ -265,6 +271,8 @@ export function CanvasPanel({
   pinnedWidgets = [],
   onPin,
   onUnpin,
+  incidentOpen,
+  onMarkApplied,
   subNotice = null,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
@@ -294,6 +302,11 @@ export function CanvasPanel({
           <CardActions title={w.title} expanded={() => <div className="wg-body"><WidgetBody widget={w} /></div>}>
             {extra}
           </CardActions>
+        }
+        footer={
+          w.id === REMEDIATION_WIDGET_ID ? (
+            <RemediationFooter events={events} incidentOpen={incidentOpen} onMarkApplied={onMarkApplied} />
+          ) : undefined
         }
       />
     ),
