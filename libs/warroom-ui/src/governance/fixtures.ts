@@ -189,6 +189,9 @@ export const transitions: Transition[] = [
   { seq: 30, at: '2026-09-03T10:30:00.000Z', kind: 'entered', item: { kind: 'finding', seq: 25 }, label: 'Entered: dns' },
   { seq: 36, at: '2026-09-03T10:36:00.000Z', kind: 'rejected', item: { kind: 'proposal', proposalId: 'p-9', openedAtSeq: 33, decidedAtSeq: 36 }, label: 'Rejected: cdn-edge-9' },
   { seq: 40, at: '2026-09-03T10:40:00.000Z', kind: 'removed', item: { kind: 'finding', seq: 3 }, label: 'Removed: rollback' },
+  // The withdrawn finding's own point (FR-012): the server labels it bare
+  // and strips the statement, so the timeline renders the label alone.
+  { seq: 44, at: '2026-09-03T10:45:00.000Z', kind: 'withdrawn', item: { kind: 'finding', seq: 11 }, label: 'Withdrawn' },
   { seq: 45, at: '2026-09-03T10:50:00.000Z', kind: 'restored', item: { kind: 'finding', seq: 3 }, label: 'Restored: rollback' },
 ];
 

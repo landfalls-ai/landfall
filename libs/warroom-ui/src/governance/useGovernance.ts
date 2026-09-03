@@ -89,6 +89,9 @@ export interface UseGovernance {
   /** The view's load error, or the most recent action's failure (a 400 on a
    * reasonless vote-out surfaces here), whichever is standing. */
   error: Error | null;
+  /** An action is in flight (one mutation serves them all). The vote buttons
+   * disable on it so a double click cannot send two positions. */
+  pending: boolean;
   supportFinding: (seq: number, reason?: string) => void;
   contestFinding: (seq: number, reason?: string) => void;
   voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => void;
@@ -127,6 +130,7 @@ export function useGovernance(slug: string, incident: string): UseGovernance {
     view,
     isLoading,
     error: queryError ?? action.error ?? null,
+    pending: action.isPending,
     supportFinding: (seq, reason) => action.mutate(() => calls.supportFinding(seq, reason)),
     contestFinding: (seq, reason) => action.mutate(() => calls.contestFinding(seq, reason)),
     voteProposal: (proposalId, position, reason) => action.mutate(() => calls.voteProposal(proposalId, position, reason)),

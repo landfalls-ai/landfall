@@ -196,6 +196,7 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
         open={open}
         onToggle={toggle}
         spotlight={spotlight}
+        pending={gov.pending || withdraw.isPending}
         selected={selectedRef ?? undefined}
         onSelect={onSelect}
       />

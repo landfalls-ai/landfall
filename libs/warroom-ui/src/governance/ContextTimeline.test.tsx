@@ -111,6 +111,27 @@ describe('<ContextTimeline>', () => {
     expect(render()).not.toContain('data-dim=');
   });
 
+  it('shows the viewer’s standing vote as the pressed button, with what the vote did, and disables both while a vote is in flight', () => {
+    // vic supports finding 7 in the fixture; Dana has not voted on it.
+    const vic = render({ open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-vic' });
+    expect(vic).toMatch(/aria-pressed="true"[^>]*title="Your vote"[^>]*>✓ Relevant/);
+    expect(vic).toContain('data-testid="vote-effect"');
+    expect(vic).toContain('You voted relevant');
+    const dana = render({ open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-dana' });
+    expect(dana).not.toMatch(/aria-pressed="true"[^>]*>✓ Relevant/);
+    expect(dana).not.toContain('data-testid="vote-effect"');
+    const busy = render({ open: new Set(['waiting:finding:7']), pending: true });
+    expect(busy).toMatch(/<button[^>]*disabled[^>]*>✓ Relevant/);
+    expect(busy).toMatch(/<button[^>]*disabled[^>]*>✕ Not relevant/);
+  });
+
+  it('a "not relevant" vote says the item stays, held out, rather than vanishing', () => {
+    const contested = { ...view, items: view.items.map((i) => (i.ref.kind === 'finding' && i.ref.seq === 7 ? { ...i, positions: [{ by: { displayName: 'Dana Ops', kind: 'member' as const, humanActorId: 'h-dana' }, position: 'oppose' as const, at: NOW }] } : i)) };
+    const html = render({ entries: buildTimelineEntries(contested), open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-dana' });
+    expect(html).toMatch(/aria-pressed="true"[^>]*>✕ Not relevant/);
+    expect(html).toContain('You voted not relevant · it stays here, held out of the main context');
+  });
+
   it('marks the selected item’s card', () => {
     const html = render({ selected: { kind: 'finding', seq: 7 } });
     expect(html).toContain('gov-tl-card--selected');
