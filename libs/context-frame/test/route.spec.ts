@@ -14,6 +14,7 @@ import {
   RANK_EXCLUSIONARY,
   RANK_SPECULATIVE,
   routeEvent,
+  type MainContextEntry,
   type RoomRoutingContext,
   type RouteParticipant,
 } from '../src/route';
@@ -106,14 +107,16 @@ describe('rung 0 — author suppression fires FIRST and unconditionally (FR-017)
   });
 });
 
-describe('rung 1 — the interrupt allow-list is CLOSED at exactly four members (FR-019)', () => {
-  it('has exactly four rules, with four distinct triggers and four distinct rule ids', () => {
-    // Structural, like `PRODUCT_FLOOR.maxAgentOnlyClass`. If a fifth is ever
+describe('rung 1 — the interrupt allow-list is CLOSED at exactly five members (FR-019, FR-021)', () => {
+  it('has exactly five rules, with five distinct triggers and five distinct rule ids', () => {
+    // Structural, like `PRODUCT_FLOOR.maxAgentOnlyClass`. If a sixth is ever
     // added, this fails and whoever added it has to justify it against FR-019
-    // rather than discovering later that interruptions doubled.
-    expect(INTERRUPT_RULES).toHaveLength(4);
-    expect(new Set(INTERRUPT_RULES.map((r) => r.trigger)).size).toBe(4);
-    expect(new Set(INTERRUPT_RULES.map((r) => r.ruleId)).size).toBe(4);
+    // rather than discovering later that interruptions doubled. The fifth
+    // (`pulled-item-retracted`, Main-Context Governance FR-021) was justified
+    // in research R5 and is the only member whose tier a tenant setting moves.
+    expect(INTERRUPT_RULES).toHaveLength(5);
+    expect(new Set(INTERRUPT_RULES.map((r) => r.trigger)).size).toBe(5);
+    expect(new Set(INTERRUPT_RULES.map((r) => r.ruleId)).size).toBe(5);
   });
 
   it('`interrupt` is unreachable from the class→tier mapping — the ONLY path to it is a rule', () => {
@@ -186,6 +189,158 @@ describe('rung 1 — the interrupt allow-list is CLOSED at exactly four members 
       payload: { humanActorId: 'u-dana', action: 'rm -rf' },
     };
     expect(routeEvent(systemEvent, dana(), room(), defaultInterruptPolicy(), opts).tier).not.toBe('suppressed');
+  });
+});
+
+describe('rung 1 — `pulled-item-retracted`: a retraction reaches the agents that pulled the item (FR-021)', () => {
+  // The room: one finding (anchor seq 5) that ENTERED the main context at seq
+  // 7, authored/corroborated by Rae, and one accepted proposal (anchor 8,
+  // entered at 9) whose subject is the `origin-rollback` line.
+  const finding = {
+    enteredAtSeq: 7,
+    contributors: new Set(['human:u-rae']),
+    kind: 'finding' as const,
+    statement: 'origin pool unhealthy on 3 hosts',
+  };
+  const proposal = {
+    enteredAtSeq: 9,
+    subject: 'origin-rollback',
+    contributors: new Set(['human:u-rae']),
+    kind: 'proposal' as const,
+    statement: 'roll the origin back to 14:02',
+  };
+  const governed = (over: Partial<RoomRoutingContext> = {}): RoomRoutingContext =>
+    room({ mainContextEntries: new Map<number, MainContextEntry>([[5, finding], [8, proposal]]), ...over });
+
+  /** The derived row the vetting service appends when the tally crosses —
+   * SYSTEM-authored, naming the item in `targetSeq`. */
+  const retractedFinding: FrameEvent = {
+    seq: 20,
+    type: 'context.quarantined',
+    actorType: 'system',
+    occurredAt: '2026-08-31T11:59:30.000Z',
+    payload: { targetSeq: 5, trigger: 'tally', rejectionReason: 'contradicted by the access log' },
+  };
+  const retractedProposal: FrameEvent = { ...retractedFinding, seq: 21, payload: { ...retractedFinding.payload, targetSeq: 8 } };
+
+  /** Dana pulled the main context at seq 12 — after both items entered. */
+  const pulledDana = (over: Partial<RouteParticipant> = {}): RouteParticipant => dana({ pulledThroughSeq: 12, ...over });
+  const mode = (retractionMode: string) => mergeInterruptPolicy(defaultInterruptPolicy(), { retractionMode: retractionMode as never });
+
+  it('urgency-routing + a dependency (held line is the proposal subject) → interrupt, naming the mode and the line', () => {
+    const holder = pulledDana({ heldLineKeys: new Set(['origin-rollback']) });
+    const decision = routeEvent(retractedProposal, holder, governed(), mode('urgency-routing'), opts);
+    expect(decision.tier).toBe('interrupt');
+    expect(decision.trigger).toBe('pulled-item-retracted');
+    expect(decision.ruleId).toBe('route.interrupt.pulled-item-retracted.v1');
+    const why = decision.contributions.join(' | ');
+    expect(why).toContain('was retracted: roll the origin back to 14:02');
+    expect(why).toContain('retraction delivery mode: urgency-routing');
+    expect(why).toContain('origin-rollback');
+  });
+
+  it('urgency-routing + a dependency (the participant contributed to the finding) → interrupt', () => {
+    const contributor = pulledDana({ humanActorId: 'u-rae', displayName: 'Rae' });
+    const decision = routeEvent(retractedFinding, contributor, governed(), mode('urgency-routing'), opts);
+    expect(decision.tier).toBe('interrupt');
+    expect(decision.trigger).toBe('pulled-item-retracted');
+    expect(decision.contributions.join(' | ')).toContain('you contributed to it');
+  });
+
+  it('urgency-routing + NO dependency → next-turn, still on the retraction rule, and it spends nothing', () => {
+    const bystander = pulledDana({ heldLineKeys: new Set(['dns-propagation']) });
+    const decision = routeEvent(retractedFinding, bystander, governed(), mode('urgency-routing'), opts);
+    expect(decision.tier).toBe('next-turn');
+    expect(decision.trigger).toBe('pulled-item-retracted');
+    expect(decision.ruleId).toBe('route.interrupt.pulled-item-retracted.v1');
+    expect(decision.contributions.join(' | ')).toContain('nothing you hold or contributed depends on it');
+    // Not a budget decision: a next-turn from the rule's own tier is not a demotion.
+    expect(decision.trigger).not.toBe('budget-exhausted');
+  });
+
+  it('always-interrupt → interrupt for every agent that pulled it, dependency or not', () => {
+    const bystander = pulledDana();
+    const decision = routeEvent(retractedFinding, bystander, governed(), mode('always-interrupt'), opts);
+    expect(decision.tier).toBe('interrupt');
+    expect(decision.trigger).toBe('pulled-item-retracted');
+    expect(decision.contributions.join(' | ')).toContain('retraction delivery mode: always-interrupt');
+  });
+
+  it('next-interaction → next-turn even for the participant whose line depends on it', () => {
+    const holder = pulledDana({ heldLineKeys: new Set(['origin-rollback']) });
+    const decision = routeEvent(retractedProposal, holder, governed(), mode('next-interaction'), opts);
+    expect(decision.tier).toBe('next-turn');
+    expect(decision.trigger).toBe('pulled-item-retracted');
+    expect(decision.contributions.join(' | ')).toContain('retraction delivery mode: next-interaction');
+  });
+
+  it('a garbage mode resolves to the shipped default rather than a fourth behaviour', () => {
+    const holder = pulledDana({ heldLineKeys: new Set(['origin-rollback']) });
+    const bystander = pulledDana();
+    expect(routeEvent(retractedProposal, holder, governed(), mode('shout'), opts).tier).toBe('interrupt');
+    expect(routeEvent(retractedProposal, bystander, governed(), mode('shout'), opts).tier).toBe('next-turn');
+  });
+
+  it('a participant who NEVER pulled — or pulled before the item entered — is not retracted from: the normal classification applies', () => {
+    // No pull at all.
+    const never = dana({ heldLineKeys: new Set(['origin-rollback']) });
+    const a = routeEvent(retractedProposal, never, governed(), mode('always-interrupt'), opts);
+    expect(a.trigger).not.toBe('pulled-item-retracted');
+    expect(a.tier).toBe('available-on-read');
+    // Pulled at seq 6: the finding entered at 7, so their agent never had it.
+    const early = dana({ pulledThroughSeq: 6, humanActorId: 'u-rae' });
+    const b = routeEvent(retractedFinding, early, governed(), mode('always-interrupt'), opts);
+    expect(b.trigger).not.toBe('pulled-item-retracted');
+    expect(b.tier).toBe('available-on-read');
+    // And a room with no governance projection at all routes as it always has.
+    const c = routeEvent(retractedFinding, pulledDana(), room(), mode('always-interrupt'), opts);
+    expect(c.trigger).not.toBe('pulled-item-retracted');
+  });
+
+  it("the deciding voter's OWN agent still receives the retraction — rung 0a runs before author suppression", () => {
+    // The derived row carries the deciding voter as its actor, in both shapes
+    // a suppression check reads: the row stamp and the edge payload fields.
+    const decidedByDana: FrameEvent = {
+      seq: 22,
+      type: 'context.quarantined',
+      actorType: 'human',
+      actorId: 'u-dana',
+      occurredAt: '2026-08-31T11:59:30.000Z',
+      payload: { humanActorId: 'u-dana', agentInstanceId: 'agent-a', displayName: 'Dana R.', targetSeq: 5, trigger: 'tally' },
+    };
+    // Human mode: addressed across every session she has.
+    const human = routeEvent(decidedByDana, pulledDana(), governed(), mode('always-interrupt'), opts);
+    expect(human.tier).toBe('interrupt');
+    expect(human.trigger).toBe('pulled-item-retracted');
+    // Agent-session mode: the very session the vote was cast through.
+    const session = routeEvent(decidedByDana, pulledDana({ agentInstanceId: 'agent-a' }), governed(), mode('always-interrupt'), opts);
+    expect(session.tier).toBe('interrupt');
+    expect(session.trigger).toBe('pulled-item-retracted');
+    // And the exemption is on the rule FIRING, not on the event type: a
+    // quarantine she decided of an item she never pulled is still suppressed.
+    const unpulled = routeEvent(decidedByDana, dana(), governed(), mode('always-interrupt'), opts);
+    expect(unpulled.tier).toBe('suppressed');
+    expect(unpulled.ruleId).toBe('route.author-suppression.v1');
+  });
+
+  it('the budget clamp still demotes an interrupt-tier retraction to next-turn, and fails closed on an unknown budget', () => {
+    const spent = pulledDana({ interruptsSpent: DEFAULT_MAX_INTERRUPTS_PER_PARTICIPANT });
+    const exhausted = routeEvent(retractedFinding, spent, governed(), mode('always-interrupt'), opts);
+    expect(exhausted.tier).toBe('next-turn');
+    expect(exhausted.trigger).toBe('budget-exhausted');
+    expect(exhausted.ruleId).toBe('route.budget.exhausted.v1');
+    expect(exhausted.contributions.join(' | ')).toContain('was retracted');
+
+    const unknown = routeEvent(retractedFinding, pulledDana(), governed({ budgetUnknown: true }), mode('always-interrupt'), opts);
+    expect(unknown.tier).toBe('next-turn');
+    expect(unknown.ruleId).toBe('route.budget.fail-closed.v1');
+  });
+
+  it('is invariant under the clock, like every other rung', () => {
+    const holder = pulledDana({ heldLineKeys: new Set(['origin-rollback']) });
+    const a = routeEvent(retractedProposal, holder, governed(), mode('urgency-routing'), { ...opts, now: NOW });
+    const b = routeEvent(retractedProposal, holder, governed(), mode('urgency-routing'), { ...opts, now: NOW + 86_400_000 });
+    expect([a.tier, a.trigger, a.ruleId, a.rank]).toEqual([b.tier, b.trigger, b.ruleId, b.rank]);
   });
 });
 

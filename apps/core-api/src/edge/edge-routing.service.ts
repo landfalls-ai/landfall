@@ -41,8 +41,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   EDGE_INTERRUPT_DELIVERED,
+  resolveRetractionDeliveryMode,
   type Attribution,
   type IncidentDelivery,
+  type RetractionDeliveryMode,
   type RoutingDecision,
   type TimelineEvent,
 } from '@landfall/contracts';
@@ -53,6 +55,7 @@ import {
   toClaimLikes,
   type FrameEvent,
   type InterruptPolicy,
+  type MainContextEntry,
   type RouteParticipant,
   type RoomRoutingContext,
 } from '@landfall/context-frame';
@@ -60,9 +63,12 @@ import { heldLines, ruledOutLineKeys, type EdgeTimelineEvent } from '@landfall/e
 import { classifyClaims } from '@landfall/mcp-gateway';
 import {
   DEFAULT_POLICY,
+  GOVERNANCE_EVENT_TYPES,
   projectAttention,
   projectClaims,
+  projectGovernance,
   type ActorRef,
+  type ContextItem,
   type VettingEvent,
 } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
@@ -76,7 +82,8 @@ import {
 } from './edge-routing.report';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
-import { admittedOnly, excludeQuarantined, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { agentVisible, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { toRosterInput, toVettingEvents } from '../vetting/governance.service';
 import { projectState } from '../incidents/incident-events';
 import { RealtimePublisher, type AddressedRouter } from '../realtime/realtime.publisher';
 import { JoinedHumansService, type JoinedHuman } from './joined-humans.service';
@@ -99,6 +106,18 @@ export interface DeliveryOutcome {
 const MAX_SPEND_ATTEMPTS = 6;
 
 /**
+ * Main-Context Governance FR-021: what the retraction rule and the delivery
+ * envelope need about the room's main context, projected ONCE per routed
+ * event from the FULL timeline (see {@link EdgeRoutingService.mainContext}).
+ */
+interface MainContextFold {
+  /** `anchorSeq` → the ladder's entry shape. */
+  entries: ReadonlyMap<number, MainContextEntry>;
+  /** `anchorSeq` → the projected item, for the removal trail on the wire. */
+  items: ReadonlyMap<number, ContextItem>;
+}
+
+/**
  * Event types that must NEVER be routed.
  *
  * ⚠️ `edge.interrupt.delivered` IS ON THIS LIST BECAUSE OF A REAL LOOP, NOT FOR
@@ -108,7 +127,11 @@ const MAX_SPEND_ATTEMPTS = 6;
  * answer independently: the record of an interruption is bookkeeping, and
  * interrupting somebody to tell them they were interrupted is absurd.
  */
-const UNROUTABLE_TYPES: ReadonlySet<string> = new Set<string>([EDGE_INTERRUPT_DELIVERED]);
+const UNROUTABLE_TYPES: ReadonlySet<string> = new Set<string>([
+  EDGE_INTERRUPT_DELIVERED,
+  // `governance.pulled` records that an agent RECEIVED context: bookkeeping, never routed (FR-018).
+  GOVERNANCE_EVENT_TYPES.pulled,
+]);
 
 @Injectable()
 export class EdgeRoutingService implements AddressedRouter {
@@ -239,6 +262,10 @@ export class EdgeRoutingService implements AddressedRouter {
 
     const gate = await this.gate.effectiveGate(slug);
     const roster = this.joinedHumans.foldRoster(timeline, nowMs);
+    // FR-021: projected from the FULL timeline, not a participant's visible
+    // set — `agentVisible` drops both the quarantined item and every
+    // `governance.pulled` row, and the retraction rule needs exactly those.
+    const mainContext = this.mainContext(timeline, gate, roster, nowIso);
     // ⚠️ ADDRESSED DELIVERY IS FOR PARTICIPANTS WITH AN ATTACHED AGENT SESSION,
     // AND THAT NARROWING IS A DECISION RATHER THAN AN OMISSION.
     //
@@ -262,7 +289,7 @@ export class EdgeRoutingService implements AddressedRouter {
     setActiveSpanAttribute('edge.route.budget_unknown', budgetUnknown);
     if (recipients.length === 0) return [];
 
-    const policy = this.policyFor();
+    const policy = await this.policyFor(tenantId);
     const outcomes: DeliveryOutcome[] = [];
 
     for (const human of recipients) {
@@ -275,6 +302,7 @@ export class EdgeRoutingService implements AddressedRouter {
           timeline,
           gate,
           policy,
+          mainContext,
           budgetUnknown,
           nowMs,
           nowIso,
@@ -327,23 +355,136 @@ export class EdgeRoutingService implements AddressedRouter {
     return {
       incidentId,
       computedAt: new Date().toISOString(),
-      interrupts: rollUpInterrupts(timeline, this.policyFor().maxInterruptsPerParticipant),
+      interrupts: rollUpInterrupts(timeline, (await this.policyFor(tenantId)).maxInterruptsPerParticipant),
       duplicateInvestigation: measureDuplicateInvestigation(timeline),
     };
   }
 
   /**
-   * FR-020's ceiling for this incident.
+   * The interrupt policy for this incident: FR-020's ceiling and FR-021's
+   * retraction delivery mode.
    *
-   * The per-incident override has no storage yet — there is no admin surface and
-   * no column for it, and inventing one here would be a write path with no
-   * reader. So this returns the shipped default THROUGH `mergeInterruptPolicy`
-   * rather than around it: the merge and its structural cap are on the decision
-   * path from day one, so the day a stored override arrives it is one argument,
-   * not a new code path that has never been exercised.
+   * The per-incident CEILING override has no storage yet — there is no admin
+   * surface and no column for it, and inventing one here would be a write path
+   * with no reader. So this returns the shipped default THROUGH
+   * `mergeInterruptPolicy` rather than around it: the merge and its structural
+   * cap are on the decision path from day one, so the day a stored override
+   * arrives it is one argument, not a new code path that has never been
+   * exercised.
+   *
+   * The RETRACTION MODE is the first stored override to arrive, and it is an
+   * organization column (`organizations.retraction_delivery_mode`,
+   * `contracts/governance-settings.md`). It is read here through `withTenant`
+   * rather than via `OrganizationsService.getRetractionDeliveryMode` because
+   * importing `OrganizationsModule` into `EdgeModule` closes a module cycle
+   * (`EdgeModule → OrganizationsModule → DemoModule → DiagnosisModule →
+   * VettingModule → EdgeModule`) of exactly the shape this module's own header
+   * warns takes the whole app graph down and is only caught by the integration
+   * suite. Same one-line read, same `withTenant` idiom as `slugFor` above.
+   *
+   * Fails QUIET, not open: an unreadable column yields the shipped default
+   * (`urgency-routing`), which is the ladder's own judgment — never the loud
+   * `always-interrupt`.
    */
-  private policyFor(override?: Partial<InterruptPolicy>): InterruptPolicy {
-    return mergeInterruptPolicy(defaultInterruptPolicy(), override);
+  private async policyFor(tenantId: string, override?: Partial<InterruptPolicy>): Promise<InterruptPolicy> {
+    const retractionMode = await this.retractionModeFor(tenantId);
+    return mergeInterruptPolicy(defaultInterruptPolicy(), { ...override, retractionMode });
+  }
+
+  private async retractionModeFor(tenantId: string): Promise<RetractionDeliveryMode> {
+    try {
+      const org = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.organization.findUnique({ where: { id: tenantId }, select: { retractionDeliveryMode: true } }),
+      );
+      return resolveRetractionDeliveryMode(org?.retractionDeliveryMode);
+    } catch (error) {
+      this.logger.warn(
+        `routing: retraction delivery mode unreadable for tenant ${tenantId}; using the default: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return resolveRetractionDeliveryMode(undefined);
+    }
+  }
+
+  /**
+   * FR-021's main-context fold: `projectGovernance` over the FULL timeline,
+   * with the same gate and roster the governance view itself passes
+   * (`governance.service.ts`), so "what is in the main context" is one answer.
+   * Only items that ENTERED (have an `entry`) are keyed — a waiting item was
+   * never pulled as main context and has nothing to be retracted from.
+   *
+   * ⚠️ AGENT CONTRIBUTOR KEYS ARE EXPANDED TO THEIR OWNING HUMAN. A finding an
+   * agent staged keys its author as `agent:<agentInstanceId>`; the participant
+   * the ladder routes to is the HUMAN. Every `edge.participant.joined` binds an
+   * instance to its human, so `agent:<instance>` is mapped onto
+   * `human:<owner>` here — "my agent authored it" is "I contributed to it" for
+   * FR-021's dependency test, and the ladder never has to know instance ids.
+   */
+  private mainContext(
+    timeline: readonly TimelineEvent[],
+    gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>,
+    roster: ReturnType<JoinedHumansService['foldRoster']>,
+    nowIso: string,
+  ): MainContextFold {
+    const projection = projectGovernance(toVettingEvents(timeline), {
+      gate: {
+        mode: gate.mode,
+        ...(gate.policy ? { policy: gate.policy } : {}),
+        ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      },
+      roster: toRosterInput(roster),
+      now: nowIso,
+    });
+
+    const ownerOfAgent = new Map<string, string>();
+    for (const e of timeline) {
+      if (e.type !== 'edge.participant.joined') continue;
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      if (typeof p.agentInstanceId === 'string' && p.agentInstanceId && typeof p.humanActorId === 'string' && p.humanActorId) {
+        ownerOfAgent.set(p.agentInstanceId, p.humanActorId);
+      }
+    }
+
+    const entries = new Map<number, MainContextEntry>();
+    const items = new Map<number, ContextItem>();
+    for (const item of projection.items) {
+      if (!item.entry) continue;
+      const contributors = new Set<string>(item.contributorKeys);
+      for (const key of item.contributorKeys) {
+        if (!key.startsWith('agent:')) continue;
+        const owner = ownerOfAgent.get(key.slice('agent:'.length));
+        if (owner) contributors.add(`human:${owner}`);
+      }
+      entries.set(item.anchorSeq, {
+        enteredAtSeq: item.entry.atSeq,
+        ...(item.subject ? { subject: item.subject } : {}),
+        contributors,
+        kind: item.kind,
+        statement: item.statement,
+      });
+      items.set(item.anchorSeq, item);
+    }
+    return { entries, items };
+  }
+
+  /**
+   * FR-021's "had pulled": the highest `throughSeq` any of this human's agent
+   * sessions recorded in a `governance.pulled` row, across ALL their agents.
+   * Folded from the FULL timeline — `agentVisible` strips pull rows as
+   * bookkeeping. `undefined` when no session of theirs ever pulled.
+   */
+  private pulledThroughSeq(timeline: readonly TimelineEvent[], humanActorId: string): number | undefined {
+    let max: number | undefined;
+    for (const e of timeline) {
+      if (e.type !== GOVERNANCE_EVENT_TYPES.pulled) continue;
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      if (p.humanActorId !== humanActorId) continue;
+      const through = typeof p.throughSeq === 'number' && Number.isFinite(p.throughSeq) ? p.throughSeq : undefined;
+      if (through === undefined) continue;
+      if (max === undefined || through > max) max = through;
+    }
+    return max;
   }
 
   /**
@@ -364,6 +505,7 @@ export class EdgeRoutingService implements AddressedRouter {
     timeline: TimelineEvent[],
     gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>,
     policy: InterruptPolicy,
+    mainContext: MainContextFold,
     budgetUnknown: boolean,
     nowMs: number,
     nowIso: string,
@@ -379,6 +521,7 @@ export class EdgeRoutingService implements AddressedRouter {
           timeline,
           gate,
           policy,
+          mainContext,
           budgetUnknown,
           nowMs,
           nowIso,
@@ -404,20 +547,20 @@ export class EdgeRoutingService implements AddressedRouter {
     timeline: TimelineEvent[],
     gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>,
     policy: InterruptPolicy,
+    mainContext: MainContextFold,
     budgetUnknown: boolean,
     nowMs: number,
     nowIso: string,
   ): Promise<DeliveryOutcome> {
     const viewer: ViewerRef = { humanActorId: human.humanActorId, kind: human.kind };
 
-    // ⚠️ QUARANTINE, THEN ADMISSION, IN THAT ORDER — the single expression
-    // `vetting/context-filter.ts:20` requires of *"any new place that assembles
-    // context for an agent"*, and this is such a place: what it decides ends up
-    // inside a responder's agent context window. Written out rather than routed
-    // through `RoomStateService` because that class's own `visible()` is private
-    // and the composed call IS the house pattern — four call sites already write
-    // exactly this line.
-    const visible = admittedOnly(excludeQuarantined(timeline as unknown as SeqRow[]), viewer, {
+    // ⚠️ BOOKKEEPING, THEN QUARANTINE, THEN ADMISSION — the one `agentVisible`
+    // chokepoint `vetting/context-filter.ts` requires of *"any new place that
+    // assembles context for an agent"*, and this is such a place: what it
+    // decides ends up inside a responder's agent context window. Called here
+    // rather than routed through `RoomStateService` because that class's own
+    // `visible()` is private and the chokepoint call IS the house pattern.
+    const visible = agentVisible(timeline as unknown as SeqRow[], viewer, {
       policy: gate.policy,
       gateEnabled: gate.gateEnabled,
       gateEnabledAt: gate.gateEnabledAt,
@@ -443,7 +586,8 @@ export class EdgeRoutingService implements AddressedRouter {
       };
     }
 
-    const room = this.roomContext(visible, human, gate, event, nowIso, budgetUnknown);
+    const room = this.roomContext(visible, human, gate, event, nowIso, budgetUnknown, mainContext);
+    const pulledThroughSeq = this.pulledThroughSeq(timeline, human.humanActorId);
     const participant: RouteParticipant = {
       humanActorId: human.humanActorId,
       displayName: human.displayName,
@@ -454,6 +598,7 @@ export class EdgeRoutingService implements AddressedRouter {
           .map((c) => c.lineKey),
       ),
       interruptsSpent: this.interruptsSpent(timeline, human.humanActorId),
+      ...(pulledThroughSeq !== undefined ? { pulledThroughSeq } : {}),
     };
 
     let decision = routeEvent(routed, participant, room, policy, {
@@ -518,6 +663,10 @@ export class EdgeRoutingService implements AddressedRouter {
         occurredAt: routed.occurredAt ?? nowIso,
         payload: routed.payload ?? {},
       },
+      // FR-021: present iff the retraction rule decided this delivery — a
+      // budget demotion of it keeps the block (the trigger changes, the cause
+      // does not), which is why the check is on the RULE, not the trigger.
+      ...retractionBlock(decision, routed, mainContext),
     };
 
     this.publisher.publishAddressedDelivery(
@@ -549,6 +698,7 @@ export class EdgeRoutingService implements AddressedRouter {
     event: TimelineEvent,
     nowIso: string,
     budgetUnknown: boolean,
+    mainContext: MainContextFold,
   ): RoomRoutingContext {
     const gateEnabled = gatePolicy.gateEnabled;
     const vettingEvents = visible as unknown as VettingEvent[];
@@ -617,6 +767,7 @@ export class EdgeRoutingService implements AddressedRouter {
       ruledOutLineKeys: ruledOutLineKeys(visible as unknown as EdgeTimelineEvent[]),
       priorSeverity,
       ...(budgetUnknown ? { budgetUnknown: true } : {}),
+      mainContextEntries: mainContext.entries,
     };
   }
 
@@ -692,6 +843,46 @@ export class EdgeRoutingService implements AddressedRouter {
     );
     return false;
   }
+}
+
+/**
+ * FR-021's `retraction` block for the wire (`IncidentDeliverySchema`): the
+ * item's kind and statement, and its latest `RemovalTrail` — flagger, voters
+ * with reasons, trigger, rejection reason — so the agent is told WHY, in
+ * display names only (the trail is already built that way by
+ * `projectGovernance`). Empty when the decision was not the retraction rule's.
+ * When the projection carries no trail yet (the quarantine row landed ahead of
+ * a vote the fold can see), the row's own reason is carried rather than
+ * nothing: an agent told "retracted" with no why is what FR-021 forbids.
+ */
+function retractionBlock(
+  decision: RoutingDecision,
+  routed: FrameEvent,
+  mainContext: MainContextFold,
+): Pick<IncidentDelivery, 'retraction'> {
+  if (decision.ruleId !== 'route.interrupt.pulled-item-retracted.v1') return {};
+  const targetSeq = (routed.payload ?? {})['targetSeq'];
+  if (typeof targetSeq !== 'number') return {};
+  const item = mainContext.items.get(targetSeq);
+  if (!item) return {};
+  const latest = item.removals.length ? item.removals[item.removals.length - 1] : undefined;
+  const p = (routed.payload ?? {}) as Record<string, unknown>;
+  const removal: Record<string, unknown> = latest
+    ? { ...latest }
+    : {
+        quarantinedAt: routed.occurredAt ?? '',
+        quarantinedAtSeq: routed.seq ?? -1,
+        trigger: typeof p.trigger === 'string' ? p.trigger : 'tally',
+        rejectionReason: typeof p.rejectionReason === 'string' ? p.rejectionReason : '',
+        votes: [],
+      };
+  return {
+    retraction: {
+      kind: item.kind,
+      statement: item.statement.slice(0, 4000),
+      removal,
+    },
+  };
 }
 
 /** The display name the roster already resolved for an actor id — never a raw

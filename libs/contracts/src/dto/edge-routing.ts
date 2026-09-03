@@ -60,7 +60,9 @@ export type DeliveryTier = (typeof DELIVERY_TIERS)[number];
  * no weight retune, no config value and no tenant setting can promote a fifth
  * class into an interruption.
  *
- * ⚠️ TWO OF THESE FOUR ARE INERT AT SHIP, and the router ships with them
+ * (Five since Main-Context Governance, feature 20260903-101046: `pulled-item-retracted`.)
+ *
+ * ⚠️ TWO OF THE ORIGINAL FOUR ARE INERT AT SHIP, and the router ships with them
  * EXPLICITLY DISABLED rather than approximated (FR-019, `/speckit.plan`
  * correction 6). `own-line-ruled-out` needs both the `LineClaim` entity (T051)
  * and the `line.ruled_out` event (T083); `libs/context-frame/src/brief.ts:20-24`

@@ -18,6 +18,18 @@ import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
+import {
+  RETRACTION_DELIVERY_MODES,
+  resolveRetractionDeliveryMode,
+  type GovernanceSettingsPatch,
+  type RetractionDeliveryMode,
+} from '@landfall/contracts';
+
+/** `GET/PATCH /o/:slug/governance-settings` (Main-Context Governance FR-021). */
+export interface GovernanceSettingsView {
+  retractionDeliveryMode: RetractionDeliveryMode;
+  retractionDeliveryModes: RetractionDeliveryMode[];
+}
 import { randomUUID } from 'node:crypto';
 import { DemoSeedService } from '../demo/demo-seed.service';
 import { AnalyticsService } from '../analytics/analytics.service';
@@ -99,6 +111,13 @@ export class OrganizationsService {
             ownerUserId,
             slug: dto.slug,
             name: dto.name,
+            // Main-Context Governance FR-027: a new organization starts with the
+            // admission gate ENFORCING, written explicitly rather than left NULL
+            // so the row says what it means (schema comment on `admissionPolicy`:
+            // NULL is "never configured"). `enabledAt` is the grandfathering
+            // cutoff (`libs/vetting/src/claims.ts:271`); for a brand-new org
+            // nothing predates it.
+            admissionPolicy: { enabled: true, mode: 'on', enabledAt: new Date().toISOString(), kinds: {} },
           },
         });
 
@@ -350,6 +369,81 @@ export class OrganizationsService {
     );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return { guestJoinEnabled: org.guestJoinEnabled };
+  }
+
+  /** Read the org-wide governance settings (Main-Context Governance FR-021). */
+  async getGovernanceSettings(slug: string): Promise<GovernanceSettingsView> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { retractionDeliveryMode: true },
+      }),
+    );
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return {
+      retractionDeliveryMode: resolveRetractionDeliveryMode(org.retractionDeliveryMode),
+      retractionDeliveryModes: [...RETRACTION_DELIVERY_MODES],
+    };
+  }
+
+  /**
+   * Main-Context Governance FR-021 (T049): the organization's retraction
+   * delivery mode by TENANT ID, for a caller that already resolved tenancy
+   * (the routing path resolves it exactly once, research R9). NULL, a legacy
+   * value or garbage all resolve to `'urgency-routing'` — the closed enum is
+   * the contract, so a column value that skipped validation still yields a
+   * legal mode. The slug-keyed admin view is {@link getGovernanceSettings}.
+   */
+  async getRetractionDeliveryMode(tenantId: string): Promise<RetractionDeliveryMode> {
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { retractionDeliveryMode: true },
+      }),
+    );
+    return resolveRetractionDeliveryMode(org?.retractionDeliveryMode);
+  }
+
+  /**
+   * Change the org-wide governance settings (admin-gated at the controller).
+   * The global AuditInterceptor records the PATCH; this ALSO writes a semantic
+   * `governance.settings.changed` row with before/after, so the audit view can
+   * say what changed without decoding a URL (the `mcp.tool.call` precedent).
+   */
+  async setGovernanceSettings(slug: string, patch: GovernanceSettingsPatch, actorId: string): Promise<GovernanceSettingsView> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const before = await this.getGovernanceSettings(slug);
+    const after: GovernanceSettingsView = {
+      ...before,
+      ...(patch.retractionDeliveryMode ? { retractionDeliveryMode: patch.retractionDeliveryMode } : {}),
+    };
+    if (after.retractionDeliveryMode !== before.retractionDeliveryMode) {
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.organization.update({ where: { id: tenantId }, data: { retractionDeliveryMode: after.retractionDeliveryMode } }),
+      );
+      try {
+        await this.audit.record({
+          tenantId,
+          actorType: 'human',
+          actorId,
+          action: 'governance.settings.changed',
+          targetType: 'organization',
+          targetId: slug,
+          outcome: 'allowed',
+          metadata: {
+            setting: 'retractionDeliveryMode',
+            before: before.retractionDeliveryMode,
+            after: after.retractionDeliveryMode,
+          },
+        });
+      } catch {
+        // Best-effort, like every semantic audit write; the interceptor row exists regardless.
+      }
+    }
+    return after;
   }
 
   /** Set the org-wide guest-join setting (admin-gated at the controller). */
