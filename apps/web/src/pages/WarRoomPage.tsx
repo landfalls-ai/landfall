@@ -41,7 +41,7 @@ import { useHumanEvent } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
 import { ContextView } from '@landfall/warroom-ui';
-import { IncidentSubTabs } from '@landfall/warroom-ui';
+import { IncidentSubTabs, type IncidentTab } from '@landfall/warroom-ui';
 import { VettingPanel } from '@landfall/warroom-ui';
 
 import { OnCallPanel } from '@landfall/warroom-ui';
@@ -69,18 +69,22 @@ export function WarRoomPage({
   incident,
   initialSub = null,
   view = 'canvas',
+  doc,
 }: {
   slug: string;
   incident: string;
   /** Feature 20260817-095429 (FR-013): `?sub=<humanActorId>` from the URL. */
   initialSub?: string | null;
   /**
-   * Design revision 2026-09-03: the Context tab is a view OF the war room,
-   * not a page you leave it for. Same header, same chat panel; only the
-   * column beside the chat changes (`canvas` → the widget wall, `context` →
-   * the main-context timeline).
+   * Design revision 2026-09-03: every tab is a view OF the war room, not a
+   * page you leave it for. Same header, same chat panel; only the column
+   * beside the chat changes (`canvas` → the widget wall, `context` → the
+   * main-context timeline, the three document tabs → `doc.children`).
    */
-  view?: 'canvas' | 'context';
+  view?: IncidentTab;
+  /** The document tabs' content and their one-line note / actions, which ride
+   * the tab strip's right end (`DocShell` builds this). */
+  doc?: { note?: React.ReactNode; actions?: React.ReactNode; width?: number; children: React.ReactNode };
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
@@ -90,7 +94,7 @@ export function WarRoomPage({
   useWarroomOpened(
     incident,
     events.some((e) => e.type === 'demo.marked'),
-    events.length > 0,
+    events.length > 0 && view === 'canvas',
   );
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
@@ -388,12 +392,24 @@ export function WarRoomPage({
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
               onMarkApplied={onMarkApplied}
             />
-            {view === 'context' ? (
-              <main className="wr-canvas" data-testid="context-tab">
-                <IncidentSubTabs slug={slug} incident={incident} active="context" />
+            {view !== 'canvas' ? (
+              <main className="wr-canvas" data-testid={`${view}-tab`}>
+                <IncidentSubTabs
+                  slug={slug}
+                  incident={incident}
+                  active={view}
+                  trailing={
+                    doc && (doc.note || doc.actions) ? (
+                      <>
+                        {doc.note && <span className="doc-note">{doc.note}</span>}
+                        {doc.actions}
+                      </>
+                    ) : undefined
+                  }
+                />
                 <div className="wr-context">
-                  <div className="wr-context-inner">
-                    <ContextView slug={slug} incident={incident} viewerHumanActorId={viewerHumanActorId} />
+                  <div className={view === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner'} style={view === 'context' ? undefined : { maxWidth: doc?.width ?? 780 }}>
+                    {view === 'context' ? <ContextView slug={slug} incident={incident} viewerHumanActorId={viewerHumanActorId} /> : doc?.children}
                   </div>
                 </div>
               </main>

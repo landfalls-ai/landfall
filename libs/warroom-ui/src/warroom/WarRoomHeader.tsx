@@ -372,7 +372,7 @@ export function WarRoomHeader({
                 <AgentMark /> Agent investigating…
               </>
             ) : (
-              '✓ investigation complete'
+              '✓ Investigation complete'
             )}
           </span>
         )}

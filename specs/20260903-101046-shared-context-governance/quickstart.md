@@ -77,4 +77,12 @@ pnpm nx test warroom-ui                 # protected lane, widget rendering, real
 pnpm nx test scribe                     # main-context section, determinism
 pnpm nx test core-api                   # pull dedupe, flaggable types, settings, unroutable
 pnpm nx run core-api:test:integration   # pulls on frame/delta/events, migration 0053, isolation
+pnpm nx run web:build && pnpm exec playwright test --config apps/web/playwright.config.ts governance tour
+                                        # T076: the Context tab end to end against the real bundle, API stubbed
 ```
+
+## 11. Deployed-dev browser pass (2026-09-03, design revision, PRs #2162 / #2163)
+Recorded here because §3–§9 were written for the pre-revision widget and the two-profile / MCP
+steps need a human. What was checked in a real browser on `dev.landfalls.ai` after the merge:
+(filled in below by the session that ran it)
+
