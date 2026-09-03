@@ -256,6 +256,19 @@ Suggested build order, each slice independently testable and shippable:
   during implementation): moving their grandfathering line forward would have admitted every claim
   the gate was holding.
 
+## Verification status (2026-09-03)
+
+| Check | Result |
+|---|---|
+| Typecheck + lint, 13 touched projects | green |
+| Unit suites, 12 touched projects (core-api 1626, warroom-ui 305, vetting 341, contracts 158, context-frame 67, mcp-gateway 294, scribe 76, edge 711, web 137) | green |
+| Integration (Testcontainers): governance-view 5, context-pull 8, governance-vote-flow 5, governance-history 4, governance-removal 6, retraction-delivery 3, governance-settings 6, admission 14, realtime-vetting-filter 5, scribe 2, postmortem-redaction 11, edge-vetting-quorum 8, attention 11, edge-context-frame 5 | green |
+| Migration replay (persistence suite, 0053 included) | 12/12 |
+| Web bundle (`nx build web`) | green |
+| Pre-existing failures, unrelated: `edge-context-enforcement` + `incident-lifecycle` (spawn the v0.1.1 Node CLI bridge), `org-memory` 2 LLM-driven cases | not caused here |
+| Local stack (`PORT=3002 ADMISSION_GATE_ENABLED=true`, migration 0053 applied to the local DB) | API and web boot clean |
+| Browser walkthrough (quickstart §3–§9), SC-007 timing, Playwright e2e | **not done**: the Chrome extension could not render `localhost:5173` in this session (error page on three attempts while curl returned 200); T074–T076 remain open for a session with a working browser |
+
 ## Risks and open items (stated, not hidden)
 
 - **Behavior change for every customer (FR-027)**: the gate turns enforcing everywhere. Existing
