@@ -55,3 +55,24 @@ Open the harness's war room in the browser and check, in order:
 Repeat steps 1 to 3 and 5 on `https://app.landfalls.ai` (per the operator's standing rule, never
 `dev.landfalls.ai`), then confirm `GET /o/landfall/incidents/<id>/remediation/tracks` on
 `https://api-dev.landfalls.ai` shows the lane status.
+
+## Verified
+
+**2026-09-03, feature worktree, before the PR**
+
+- Unit and structural: `warroom-ui` 353, `web` 137, `core-api` 1632, `remediation` 9, `dual-track`,
+  `scribe` 77, `product-analytics` 176, `mcp-gateway` 294, `oncall`, `diagnosis-agent`,
+  `incident-sim`, `edge-consolidation` all green; `typecheck` and `lint` green across the same
+  14 projects.
+- End-to-end (`apps/web/test/e2e/suggest-only.e2e.ts`, real `vite preview` bundle, API stubbed
+  at the network boundary): one widget-build line and no per-widget rows; one suggestion line per
+  lane; no Approve / Not yet / Run now / dry-run anywhere; the Remediation widget footer lists
+  both lanes; marking one applied externally POSTs `remediation.applied-externally` with
+  `sourceSeq` + `remediationId`, the chat gains the record line, the footer names who did it and
+  keeps the control only for the other lane; the indicator's show button flashes the newest card.
+  3/3 passed. (The pre-existing `org-memory.e2e.ts` fails on `dev` too: it clicks a Settings tab
+  that was renamed to Grandbo. Not touched here.)
+- Integration (Testcontainers): the four rewritten specs (`remediation`, `dual-track`,
+  `mcp-connector`, `incident-lifecycle`) — result recorded in the PR description.
+- The Ollama-backed harness pass (steps 1–3 and 5 above against a live local model) is folded
+  into the post-merge check on `app.landfalls.ai`, where a real Beacon run already exists.

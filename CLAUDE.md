@@ -3,17 +3,19 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260903-101046-shared-context-governance/plan.md` (Main-Context
-Governance Visibility). Merged to `dev` in PR #2156 (2026-09-03), 77/80 tasks; the 3 open tasks
-(T074 timing check, T075 browser walkthrough, T076 Playwright e2e) need a session with a working
-browser and `tasks.md` is the live status. **Behavior change shipped with it: the admission gate is
-enforcing for every organization** (migration 0053, `ADMISSION_GATE_ENABLED` defaults `true`; an
-admin can set Report-only/Off under Settings → Governance). One CLI follow-up is owed in
-`landfalls-ai/landfall-cli` (frame reads send `agentInstanceId`; render `awaitingDecision`),
-recorded in that feature's `research.md` R10. Full record lives in the feature's own
+**Active plan:** `specs/20260903-223324-suggest-only-remediation-quiet-widgets/plan.md`
+(Suggest-Only Remediation and a Quiet Widget Indicator), on `dev` since 2026-09-03. **Behavior
+change shipped with it: Landfall never approves or runs a remediation** (constitution v2.0.0,
+Principle V redefined): the approve/execute lane, its adapters and `REMEDIATION_ALLOW_PROD` are
+gone; the two routes answer 410 Gone for installed CLIs; a suggestion is one chat line and the
+Remediation canvas widget's footer carries the only control ("Mark applied externally"); widget
+creation is one derived indicator line in chat, never per-widget rows. One CLI follow-up is owed
+in `landfalls-ai/landfall-cli` (remove `landfall remediation approve`; reword `propose_action`),
+recorded in that feature's `research.md` R8. Full record lives in the feature's own
 `spec.md`/`plan.md`/`research.md`/`data-model.md`/`tasks.md`; not duplicated here. The previous
-active plan, Landfall Edge (`specs/20260831-105509-landfall-edge/`), keeps its 6 open
-managed-deployment tasks waiting on Apple Developer enrollment or a real MDM tenant.
+active plan, Main-Context Governance (`specs/20260903-101046-shared-context-governance/`), keeps
+its 3 open browser-walkthrough tasks; Landfall Edge (`specs/20260831-105509-landfall-edge/`) keeps
+its 6 open managed-deployment tasks waiting on Apple Developer enrollment or a real MDM tenant.
 
 Per-feature history is not tracked in this file — each feature's own `specs/NNN-*/plan.md`
 (or `specs/YYYYMMDD-*/plan.md`) is the record of what it did and why. This file only points
