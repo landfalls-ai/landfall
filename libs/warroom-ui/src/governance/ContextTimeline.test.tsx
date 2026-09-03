@@ -1,9 +1,10 @@
-// ContextTimeline.test.tsx — the Context tab's vertical timeline (operator
-// direction 2026-09-03): newest first, a bubble per point, cards alternating
-// sides, waiting items on the timeline with a pulsing bubble.
+// ContextTimeline.test.tsx — the Context tab's single-rail feed (design
+// revision 2026-09-03): newest first, a coloured marker per point, item cards
+// that expand on click, lifecycle points as one plain line, a spotlight that
+// dims rather than removes.
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ContextTimeline, applyFilter, buildTimelineEntries } from './ContextTimeline';
+import { ContextTimeline, buildTimelineEntries, countByTone, toneOf } from './ContextTimeline';
 import type { ItemActions } from './ItemList';
 import { NOW, view } from './fixtures';
 
@@ -28,51 +29,80 @@ describe('buildTimelineEntries', () => {
     for (const e of entries.filter((e) => e.kind === 'waiting')) expect(e.item?.state).toBe('waiting');
   });
 
-  it('filters by section and keeps declaration/stage points only under All', () => {
+  it('colours every kind and counts each colour for the legend', () => {
+    expect(toneOf('entered')).toBe('entered');
+    expect(toneOf('restored')).toBe('entered');
+    expect(toneOf('removed')).toBe('removed');
+    expect(toneOf('rejected')).toBe('removed');
+    expect(toneOf('waiting')).toBe('waiting');
+    for (const k of ['declared', 'stage', 'withdrawn'] as const) expect(toneOf(k)).toBe('lifecycle');
     const entries = buildTimelineEntries(view);
-    expect(applyFilter(entries, 'all')).toBe(entries);
-    expect(applyFilter(entries, 'waiting').every((e) => e.item?.state === 'waiting')).toBe(true);
-    expect(applyFilter(entries, 'removed').every((e) => e.item?.state === 'removed')).toBe(true);
-    expect(applyFilter(entries, 'in-context').some((e) => !e.item)).toBe(false);
+    const counts = countByTone(entries);
+    expect(counts.entered + counts.removed + counts.waiting + counts.lifecycle).toBe(entries.length);
+    expect(counts.waiting).toBe(view.items.filter((i) => i.state === 'waiting').length);
   });
 });
 
 describe('<ContextTimeline>', () => {
   const render = (over: Partial<React.ComponentProps<typeof ContextTimeline>> = {}) =>
     renderToStaticMarkup(
-      <ContextTimeline entries={buildTimelineEntries(view)} actions={actions} now={NOW} expanded={new Set()} onToggleExpanded={() => undefined} {...over} />,
+      <ContextTimeline entries={buildTimelineEntries(view)} actions={actions} now={NOW} open={new Set()} onToggle={() => undefined} {...over} />,
     );
 
-  it('renders a bubble per entry, cards alternating left and right, and a pulsing bubble for waiting items', () => {
+  it('renders one rail row per entry with a coloured marker, and a card for every item point', () => {
     const html = render();
     const entries = buildTimelineEntries(view);
-    expect((html.match(/class="gov-tl-bubble/g) ?? []).length).toBe(entries.length);
-    const sides = [...html.matchAll(/data-side="(left|right)"/g)].map((m) => m[1]);
-    expect(sides.slice(0, 4)).toEqual(['left', 'right', 'left', 'right']);
-    expect(html).toContain('gov-tl-bubble--waiting');
+    expect((html.match(/class="gov-tl-row"/g) ?? []).length).toBe(entries.length);
+    expect(html).toContain('gov-tl-marker--entered');
+    expect(html).toContain('gov-tl-marker--removed');
+    expect(html).toContain('gov-tl-marker--waiting');
+    expect(html).toContain('gov-tl-marker--lifecycle');
     expect(html).toContain('Waiting for a vote');
     expect(html).toContain('Entered the main context');
+    expect((html.match(/class="gov-tl-card"/g) ?? []).length).toBe(entries.filter((e) => e.item && toneOf(e.kind) !== 'lifecycle').length);
   });
 
-  it('a card is the item’s compact row: statement, tally, inline vote buttons for waiting items, no detail until expanded', () => {
+  it('a closed card is its head only (caption, state, a one-line preview, when); opening it reveals the statement, the vote and the controls', () => {
     const html = render();
-    expect(html).toContain('origin latency rose');
-    expect(html).toContain('data-testid="tally"');
-    expect(html).toContain('✓ Relevant');
+    expect(html).toContain('gov-tl-preview');
     expect(html).not.toContain('data-testid="row-detail"');
-    const expanded = render({ expanded: new Set(['finding:7']) });
-    expect((expanded.match(/data-testid="row-detail"/g) ?? []).length).toBe(1);
+    expect(html).not.toContain('✓ Relevant');
+    const opened = render({ open: new Set(['waiting:finding:7']) });
+    expect((opened.match(/data-testid="row-detail"/g) ?? []).length).toBe(1);
+    expect(opened).toContain('origin latency rose');
+    expect(opened).toContain('data-testid="tally"');
+    expect(opened).toContain('✓ Relevant');
+    expect(opened).toContain('raised by');
+    // the record (positions, evidence, history) is a further disclosure
+    expect(opened).toContain('Positions, evidence and history');
+    expect(opened).not.toContain('data-testid="item-history"');
   });
 
-  it('points without an item (declaration, stage) render as plain captions', () => {
+  it('points without an item (declaration, stage, withdrawal) render as one plain line, never a card', () => {
     const html = render();
-    expect(html).toContain('gov-tl-card--point');
+    expect(html).toContain('gov-tl-point');
     expect(html).toContain('Incident declared');
   });
 
-  it('marks the selected item’s bubble', () => {
+  it('labels a card with what happened at that point, not the item’s current state', () => {
+    // finding:3 entered, was removed, then restored: three cards, three labels
+    const html = render();
+    expect(html).toContain('>restored<');
+    expect(html).toContain('>removed<');
+    expect(html).toContain('>entered<');
+  });
+
+  it('spotlighting a colour dims every other row instead of removing it', () => {
+    const entries = buildTimelineEntries(view);
+    const html = render({ spotlight: 'waiting' });
+    expect((html.match(/class="gov-tl-row"/g) ?? []).length).toBe(entries.length);
+    expect((html.match(/data-dim="true"/g) ?? []).length).toBe(entries.filter((e) => toneOf(e.kind) !== 'waiting').length);
+    expect(render()).not.toContain('data-dim=');
+  });
+
+  it('marks the selected item’s card', () => {
     const html = render({ selected: { kind: 'finding', seq: 7 } });
-    expect(html).toContain('gov-tl-bubble--selected');
+    expect(html).toContain('gov-tl-card--selected');
   });
 
   it('says so when there is nothing yet', () => {

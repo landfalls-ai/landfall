@@ -12,7 +12,6 @@ import { useWarroomStore } from './state/warroomStore';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { CardActions } from './CardActions';
-import { MainContextBar } from '../governance/MainContextBar';
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -247,14 +246,6 @@ interface CanvasPanelProps {
   onUnpin?: (sourceSeq: number) => void;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
-  /**
-   * Main-Context Governance (feature 20260903-101046, FR-003a): when set, the
-   * governance widget is mounted as a PROTECTED wall item — first on every
-   * viewer's canvas, never reorderable, resizable or removable, ignoring the
-   * saved layout. `CanvasWall`'s protected lane is the mechanism; this prop
-   * only decides whether the room has one.
-   */
-  governance?: { viewerHumanActorId?: string; canVote?: boolean } | null;
 }
 
 export function CanvasPanel({
@@ -275,7 +266,6 @@ export function CanvasPanel({
   onPin,
   onUnpin,
   subNotice = null,
-  governance = null,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -338,21 +328,29 @@ export function CanvasPanel({
     const others = otherInvestigators(events, sub.humanActorId);
     return (
       <main className="wr-canvas">
-        <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
-        <div className="wr-canvas-head">
-          <SectionLabel>Sub-investigation · {who}</SectionLabel>
-          <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
-          {/* feature 115 (US2): visible BEFORE any scrolling — the immediate
-              indicator the reported gap asked for. Present only when there's
-              something to show (SC-003: no misleading "0 artifacts" badge). */}
-          {sub.artifacts.length > 0 && (
-            <span className="wr-canvas-count">
-              {sub.artifacts.length} artifact{sub.artifacts.length === 1 ? '' : 's'} shared
-            </span>
-          )}
-          {/* Feature 031 US4: the shared back control, always top-right. */}
-          <BackButton onBack={onExitSub} label="Back to the shared canvas" />
-        </div>
+        {/* Design revision 2026-09-03: the sub-investigation's own line (who,
+            artifact count, the back control) sits at the end of the tab strip
+            rather than on a header row of its own. */}
+        <IncidentSubTabs
+          slug={slug}
+          incident={incident}
+          active="canvas"
+          trailing={
+            <>
+              <SectionLabel>Sub-investigation · {who}</SectionLabel>
+              {/* feature 115 (US2): visible BEFORE any scrolling — the immediate
+                  indicator the reported gap asked for. Present only when there's
+                  something to show (SC-003: no misleading "0 artifacts" badge). */}
+              {sub.artifacts.length > 0 && (
+                <span className="wr-canvas-count">
+                  {sub.artifacts.length} artifact{sub.artifacts.length === 1 ? '' : 's'} shared
+                </span>
+              )}
+              {/* Feature 031 US4: the shared back control, always top-right. */}
+              <BackButton onBack={onExitSub} label="Back to the shared canvas" />
+            </>
+          }
+        />
         <CanvasWall
           slug={slug}
           incident={incident}
@@ -384,37 +382,33 @@ export function CanvasPanel({
   const total = widgets.length + pinnedWidgets.length;
   return (
     <main className="wr-canvas">
-      <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
-      <div className="wr-canvas-head">
-        <span className="wr-canvas-sub">
-          ✦ built by the agent from this conversation · reshape it by prompt
-        </span>
-        {hasContent && (
-          <span className="wr-canvas-count">
-            {total} widget{total === 1 ? '' : 's'}
-            {pinnedWidgets.length > 0 ? ` · ${pinnedWidgets.length} pinned` : ''}
-          </span>
-        )}
-      </div>
+      {/* Design revision 2026-09-03: the canvas note and the widget count ride
+          the tab strip's right end; the canvas used to open with two header
+          rows of its own (this note, then the main-context line) under the
+          tabs. The main context now lives entirely on the Context tab, whose
+          tab badge and the header's "waiting on you" chip carry the signal. */}
+      <IncidentSubTabs
+        slug={slug}
+        incident={incident}
+        active="canvas"
+        trailing={
+          <>
+            <span className="wr-canvas-sub">✦ built by the agent · reshape it by prompt</span>
+            {hasContent && (
+              <span className="wr-canvas-count">
+                {total} widget{total === 1 ? '' : 's'}
+                {pinnedWidgets.length > 0 ? ` · ${pinnedWidgets.length} pinned` : ''}
+              </span>
+            )}
+          </>
+        }
+      />
       {subNotice && <div className="wr-sub-notice">{subNotice}</div>}
       <CanvasWall
         slug={slug}
         incident={incident}
         scope="shared"
         items={[
-          ...(governance
-            ? [
-                {
-                  id: 'w-governance',
-                  protected: true as const,
-                  render: () => (
-                    <div className="wr-governance-widget" data-testid="governance-widget">
-                      <MainContextBar slug={slug} incident={incident} />
-                    </div>
-                  ),
-                },
-              ]
-            : []),
           ...widgets.map((w) => widgetItem(w)),
           ...pinnedWidgets.map((w) => widgetItem(w, pinAction(w))),
           ...artifacts.map(artifactItem),

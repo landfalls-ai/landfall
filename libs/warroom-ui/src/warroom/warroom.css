@@ -180,23 +180,26 @@
   }
 }
 
-.wr-stat {
-  text-align: right;
-}
-.wr-stat-label {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 9px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--t3);
-}
-.wr-stat-value {
+/* Design revision 2026-09-03: the elapsed clock is one mono value in the
+   actions cluster — no "ELAPSED" eyebrow above it. */
+.wr-elapsed {
   font-family: var(--mono);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--t1);
+  color: var(--t2);
+  white-space: nowrap;
+}
+/* A run in progress / a concluded run: a status, not a button. */
+.wr-investigation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--t3);
+  white-space: nowrap;
+}
+.wr-investigation[data-state='running'] {
+  color: var(--t2);
 }
 
 /* Feature 048 — the incident id renders a shimmer skeleton instead of a
@@ -385,17 +388,39 @@
   color: var(--t3);
 }
 
-/* presence strip */
+/* presence strip — one line: title, live note, collapse */
 .wr-presence {
   flex: none;
-  padding: 12px 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--hair);
 }
 .wr-presence-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 9px;
+  gap: 10px;
+}
+.wr-room-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t1);
+}
+.wr-room-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--t3);
+  white-space: nowrap;
+}
+.wr-room-note-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t3);
+}
+.wr-room-note-dot--live {
+  background: var(--gn);
 }
 .wr-tiles {
   display: grid;
@@ -768,9 +793,15 @@
   gap: 6px;
   margin-top: 8px;
 }
-/* Feature 20260818-202035 (US2, T014, FR-005): persistent chat-guidance line. */
+/* Feature 20260818-202035 (US2, T014, FR-005): persistent chat-guidance line —
+   one line under the input (design revision 2026-09-03): a hint chip and a
+   short sentence, wrapping on narrow panels. */
 .wr-composer-guidance {
   margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
   font-size: 11px;
   line-height: 1.4;
   color: var(--t3);
@@ -799,15 +830,8 @@
    framed them as places you leave the incident to reach). */
 /* .wr-subtabs / .wr-subtab styles moved to features/shared/subtabs.css —
    the strip is shared with the doc pages now (IncidentSubTabs.tsx). */
-.wr-canvas-head {
-  flex: none;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--hair);
-  background: var(--sf);
-}
+/* Design revision 2026-09-03: `.wr-canvas-head` is gone — the note and the
+   count ride the tab strip (`.wr-subtab-trailing`, subtabs.css). */
 .wr-canvas-sub {
   font-size: 11px;
   color: var(--t3);
@@ -843,6 +867,17 @@
 .wr-tile--selected {
   border-color: var(--ac2);
   box-shadow: 0 0 0 1px var(--ac2) inset;
+}
+/* The Context tab's column (design revision 2026-09-03): the timeline in the
+   canvas's place, centred at a reading width, scrolling on its own. */
+.wr-context {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 24px 32px;
+}
+.wr-context-inner {
+  max-width: 760px;
+  margin: 0 auto;
 }
 .wr-wall {
   flex: 1 1 auto;
