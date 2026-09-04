@@ -25,8 +25,8 @@ async function stubApi(page: Page, role: 'owner' | 'responder'): Promise<{ expor
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (p === '/me') return json(ME);
     if (p === '/me/organizations') return json([{ slug: SLUG, name: 'Acme', role }]);
-    if (p === '/me/assistants') return json({ items: [] });
-    if (p === '/me/api-keys') return json({ items: [] });
+    if (p === '/me/assistants') return json({ assistants: [] });
+    if (p === '/me/api-keys') return json({ keys: [] });
     if (p.endsWith('/organization')) return json({ id: 't-1', slug: SLUG, name: 'Acme' });
     if (p.endsWith('/admins')) return json([{ displayName: 'Dana Ops' }, { displayName: 'Ravi IC' }]);
     if (p.endsWith('/metrics')) return json({ openIncidents: 0, resolvedIncidents: 0, totalIncidents: 0, bySeverity: {}, byStatus: {} });
@@ -37,10 +37,14 @@ async function stubApi(page: Page, role: 'owner' | 'responder'): Promise<{ expor
     if (p.endsWith('/guest-join')) return role === 'owner' ? json({ enabled: false }) : json({ error: 'forbidden' }, 403);
     if (p.endsWith('/audit/export')) {
       stub.exports.push(url.search);
-      return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'content-disposition': 'attachment; filename="audit-acme-2026-09-04.csv"' }, body: 'occurredAt,actorType\r\n' });
+      return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'content-disposition': 'attachment; filename="audit-acme-2026-09-04.csv"', 'access-control-expose-headers': 'Content-Disposition, X-Landfall-Export-Capped' }, body: 'occurredAt,actorType\r\n' });
     }
     if (p.endsWith('/audit')) return role === 'owner' ? json(AUDIT) : json({ error: 'forbidden' }, 403);
-    if (p.endsWith('/identity-provider') || p.endsWith('/domains') || p.endsWith('/sso')) return role === 'owner' ? json({}) : json({ error: 'forbidden' }, 403);
+    if (role !== 'owner' && (p.endsWith('/identity-provider') || p.endsWith('/domains') || p.endsWith('/sso') || p.endsWith('/sso-policy'))) return json({ error: 'forbidden' }, 403);
+    if (p.endsWith('/identity-provider')) return json({ error: 'not configured' }, 404);
+    if (p.endsWith('/domains')) return json([]);
+    if (p.endsWith('/sso-policy')) return json({ ssoRequired: false, jitProvisioningEnabled: false, defaultRoleId: null, ownerBreakGlassAvailable: true });
+    if (p.endsWith('/sso')) return json({ ssoEnabled: false });
     return json({});
   });
   return stub;

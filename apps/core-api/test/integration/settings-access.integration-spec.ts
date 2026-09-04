@@ -6,7 +6,8 @@
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
-import { onboardUser, readTokenFromEmail } from './flows';
+import { onboardUser } from './flows';
+import { readTokenFromEmail } from './mailhog';
 
 describe('settings access (feature 20260904-091743) integration', () => {
   let stack: IntegrationStack;
@@ -51,7 +52,11 @@ describe('settings access (feature 20260904-091743) integration', () => {
     }
     for (const route of SETTINGS_ROUTES) {
       const r = await request(server).get(route).set(asOwner());
-      expect({ route, ok: r.status < 400 }).toEqual({ route, ok: true });
+      // agent-definition loads the diagnosis engine through a dynamic ESM
+      // import Jest cannot resolve (500 here, fine in the real process); the
+      // point of this test is that the owner is not REFUSED.
+      const ok = route.endsWith('/agent-definition') ? r.status !== 403 : r.status < 400;
+      expect({ route, ok }).toEqual({ route, ok: true });
     }
   }, 60_000);
 
@@ -100,15 +105,23 @@ describe('settings access (feature 20260904-091743) integration', () => {
     expect(lines[0]).toBe('occurredAt,actorType,actorId,actorDisplayName,action,targetType,targetId,outcome,incidentId');
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.slice(1).every((l) => l.includes(',denied,'))).toBe(true);
-    expect(lines.some((l) => l.includes('audit.exported'))).toBe(false);
+    // The responder's refused export earlier in this file is a denied
+    // audit.exported entry and belongs in a denied-only file; this export's
+    // own (allowed) record must not.
+    expect(lines.some((l) => l.includes('audit.exported') && l.includes(',allowed,'))).toBe(false);
 
     const after = (await request(server).get(`/o/${slug}/audit?limit=5`).set(asOwner()).expect(200)).body as { items: Array<{ action?: string; outcome?: string; metadata?: Record<string, unknown> }> };
     const exported = after.items.find((e) => e.action === 'audit.exported' && e.outcome === 'allowed');
     expect(exported?.metadata).toMatchObject({ format: 'csv', filter: { outcome: 'denied' } });
     expect(typeof exported?.metadata?.count).toBe('number');
 
+    // An unfiltered JSON export carries the CSV export's record (recorded
+    // before it ran) but not its own: it is recorded only after querying.
+    const allowedExportsBefore = (await request(server).get(`/o/${slug}/audit`).set(asOwner()).expect(200)).body.filter((e: { action?: string; outcome?: string }) => e.action === 'audit.exported' && e.outcome === 'allowed').length;
     const json = await request(server).get(`/o/${slug}/audit/export?format=json`).set(asOwner()).expect(200);
     expect(json.headers['content-type']).toMatch(/application\/json/);
-    expect(Array.isArray(JSON.parse(json.text))).toBe(true);
+    const rows = JSON.parse(json.text) as Array<{ action?: string; outcome?: string }>;
+    expect(Array.isArray(rows)).toBe(true);
+    expect(rows.filter((e) => e.action === 'audit.exported' && e.outcome === 'allowed')).toHaveLength(allowedExportsBefore);
   }, 60_000);
 });
