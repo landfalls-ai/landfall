@@ -199,7 +199,7 @@ export async function runWidgetWindowRequeryCheck(accessToken: string, orgSlug: 
     body: { widgetIds: ids.slice(0, 40), window: { lookback: '15m' } },
   });
   if (!raw.ok) {
-    return makeCheck({ id: 'widget-window-requery', verdict: 'fail', evidence: { status: raw.status }, shortfall: `POST widgets/data returned ${raw.status}: ${(await raw.text()).slice(0, 200)}`, durationMs: Date.now() - start, genuineEvidence: false });
+    return makeCheck({ id: 'widget-window-requery', verdict: 'fail', evidence: {}, shortfall: `POST widgets/data returned ${raw.status}: ${(await raw.text()).slice(0, 200)}`, durationMs: Date.now() - start, genuineEvidence: false });
   }
   const res = (await raw.json()) as { window: { label: string }; widgets: Record<string, { status: string; error?: { message?: string } }> };
   const failed = Object.entries(res.widgets).filter(([, w]) => w.status === 'failed');
@@ -207,8 +207,8 @@ export async function runWidgetWindowRequeryCheck(accessToken: string, orgSlug: 
   return makeCheck({
     id: 'widget-window-requery',
     verdict: ok ? 'pass' : 'fail',
-    evidence: { window: res.window.label, widgets: ids.length },
-    shortfall: ok ? null : `window "${res.window.label}"; failed: ${failed.map(([id, w]) => `${id} (${w.error?.message ?? 'unknown'})`).join(', ') || 'none'}`,
+    evidence: {},
+    shortfall: ok ? null : `window "${res.window.label}" over ${ids.length} widget(s); failed: ${failed.map(([id, w]) => `${id} (${w.error?.message ?? 'unknown'})`).join(', ') || 'none'}`,
     durationMs: Date.now() - start,
     genuineEvidence: ok,
   });
