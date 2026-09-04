@@ -304,7 +304,8 @@ describe('EdgeService.contribute — an agent share is proposed to the main cont
     await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'note', { text: 'just a note' });
     await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'query', { source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'rds' });
     await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'action', { description: 'roll back', dryRunPreview: 'x' });
-    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', { title: 'w', widgetType: 'statusList', data: {} });
+    // 20260904-130050: a widget names a catalog type and carries data that matches it (an unknown type is refused before the gate is even consulted).
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', { title: 'w', widgetType: 'stat', data: { value: 1 } });
     expect(appended(contextDriver).some((r) => r.payload['gated'] === true)).toBe(false);
     expect(staging.stageContribution).not.toHaveBeenCalled();
   });
