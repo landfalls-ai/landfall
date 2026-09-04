@@ -64,6 +64,7 @@ import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { GrandboPage } from '../features/grandbo/GrandboPage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
+import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
 import { Billing } from '../billing/Billing';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
@@ -540,6 +541,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                 {settingsSection === 'governance' && (
                   <>
                     <AdmissionPolicyConfig slug={slug} />
+                    <AdminAdmitConfig slug={slug} />
                     <RetractionDeliveryConfig slug={slug} />
                   </>
                 )}

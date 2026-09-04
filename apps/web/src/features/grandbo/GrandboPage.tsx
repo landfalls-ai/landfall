@@ -199,8 +199,10 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
           <h1 style={{ marginTop: 6 }}>Grandbo</h1>
           <p className="muted" style={{ marginBottom: 0 }}>
             What this organization has learned across past incidents — extracted only from corroborated findings,
-            never raw chatter, plus whatever an admin has added by hand. A downgraded entry stays visible: knowing
-            a wrong conclusion was later corrected is itself worth keeping.
+            never raw chatter, plus whatever an admin has added by hand. Each entry is filed under what its
+            finding was about (a service, an alert, a vendor, or the incident it came from), and an entry whose
+            finding never entered its incident's main context is marked downgraded with that reason. A downgraded
+            entry stays visible: knowing a wrong conclusion was later corrected is itself worth keeping.
           </p>
         </div>
         <img

@@ -30,6 +30,8 @@ interface RoomPanelProps {
   admittedClaimSeqs?: Set<number>;
   /** #253: claims an enabled admission gate would have held. Badge only. */
   shadowExcludedSeqs?: Set<number>;
+  /** Feature 20260904-095747 (D1): edge rows whose claim is still waiting. */
+  stagedSourceSeqs?: Set<number>;
   /** 20260903-223324 (US2): see ChatStream.onShowWidget. */
   onShowWidget?: (widgetId: string) => void;
 }
@@ -47,6 +49,7 @@ export function RoomPanel({
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
+  stagedSourceSeqs,
   onShowWidget,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
@@ -124,6 +127,7 @@ export function RoomPanel({
         onFlag={onFlag}
         admittedClaimSeqs={admittedClaimSeqs}
         shadowExcludedSeqs={shadowExcludedSeqs}
+        stagedSourceSeqs={stagedSourceSeqs}
         onShowWidget={onShowWidget}
       />
       <Composer onSend={onSend} sending={sending} />

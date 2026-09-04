@@ -36,6 +36,7 @@ import { RoomStateService } from './room-state.port';
 import { PostgresContextDriver } from './postgres-context-driver';
 import { resolveContextDriver } from './resolve-context-driver';
 import { CONTEXT_DRIVER } from './context-driver.token';
+import { EdgeStagingService } from './edge-staging.service';
 import { ContextPullService } from './context-pull.service';
 
 @Module({
@@ -164,6 +165,7 @@ import { ContextPullService } from './context-pull.service';
     // events route reaches it through `ModuleRef` rather than a module import,
     // since IncidentsModule ← EdgeModule is already the direction of that edge.
     ContextPullService,
+    EdgeStagingService,
     {
       provide: CONTEXT_DRIVER,
       useFactory: resolveContextDriver,

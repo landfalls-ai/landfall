@@ -19,6 +19,7 @@ import { OrgMemoryRepository } from './org-memory.repository';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { OrgMemoryExtractionService } from './org-memory-extraction.service';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
+import { OrgMemoryBackfillService } from './org-memory-backfill.service';
 import { OrgMemoryAdminController } from './org-memory-admin.controller';
 import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from './org-memory-summary.controller';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
@@ -32,6 +33,10 @@ import { embeddingProviderFactory } from './org-memory-embedding.provider';
     OrgMemoryReadService,
     OrgMemoryExtractionService,
     OrgMemoryDowngradeService,
+    // Feature 20260904-095747 (FR-019): registered AFTER the two reactors so
+    // its `onModuleInit` runs after the extraction subscriber's; it is a
+    // one-pass, idempotent-by-state sweep, not a subscriber.
+    OrgMemoryBackfillService,
     SessionAuthGuard,
     // 20260823-grandbo-memory-architecture (research.md R8/R9): selected per
     // LANDFALL_AGENT_PROVIDER, mirroring model.mjs's own chat-model branch.

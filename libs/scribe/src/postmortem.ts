@@ -9,6 +9,7 @@ import {
   buildDecisions,
   buildMainContextSection,
   buildWrongContextSummary,
+  deriveEngagementOpen,
   isClaimEvent,
   isProposalEvent,
   isVettingEvent,
@@ -16,8 +17,12 @@ import {
   projectGovernance,
   projectProposals,
   projectVetting,
+  type AdmissionPolicy,
+  type Claim,
+  type ClaimsProjection,
   type GateMode,
   type GovernanceRosterInput,
+  type VettingProjection,
 } from '@landfall/vetting';
 // Landfall Edge T182/T183: the `ruledOut` and `ownership` section builders live
 // in the lib that owns `line.*`/`LineClaim`, exactly as the vetting sections
@@ -69,14 +74,47 @@ function s(v: unknown): string { return v == null ? '' : String(v); }
  * the clock, so an absent `now` derives nothing time-based.
  */
 export interface PostmortemGovernanceOptions {
-  gate?: { mode: GateMode; gateEnabledAt?: string };
+  /** `policy` added by feature 20260904-095747 (FR-016): the organization's
+   * effective admission policy, so the record's entry reasons and bars are
+   * computed against the same bars the live Context tab uses. */
+  gate?: { mode: GateMode; gateEnabledAt?: string; policy?: AdmissionPolicy };
   roster?: GovernanceRosterInput;
+  now?: string;
+}
+
+/**
+ * What the headline and the "considered, not admitted" appendix need that the
+ * timeline does not carry (feature 20260904-095747, D4, FR-013/FR-016).
+ *
+ * The same shape `projectClaims` takes in core-api (`AdmissionService`, the
+ * org-memory extraction reactor): the EFFECTIVE gate (product switch AND tenant
+ * mode), the tenant's policy, when the gate was switched on (grandfathering),
+ * and the injected clock for decay. Absent, the fold uses `projectClaims`'s own
+ * defaults (gate on, base policy, no decay), which is the conservative reading:
+ * only a materialized `claim.admitted` counts. `GovernanceService.optionsFor`
+ * supplies the real values, so the record and the Context tab never disagree
+ * about what was in the main context.
+ */
+export interface PostmortemAdmissionOptions {
+  gateEnabled: boolean;
+  policy?: AdmissionPolicy;
+  gateEnabledAt?: string;
   now?: string;
 }
 
 export interface BuildPostmortemOptions {
   governance?: PostmortemGovernanceOptions;
+  admission?: PostmortemAdmissionOptions;
 }
+
+/** The three `reason` texts a considered hypothesis can carry when no claim
+ * explains it in its own words (FR-014). Exported so the renderers and the
+ * specs pin the same strings. */
+export const HEADLINE_REASONS = {
+  neverProposed: 'never proposed to the main context',
+  withdrawn: 'withdrawn from the main context by its author',
+  removed: 'removed from the main context',
+} as const;
 
 /**
  * Build the current postmortem draft from an incident's timeline events.
@@ -170,6 +208,9 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         const h: Hypothesis = {
           statement: s(p.statement),
           confidence: typeof p.confidence === 'number' ? p.confidence : undefined,
+          // feature 20260904-095747 (D4): the seq is the join key to the claim
+          // that cites this hypothesis; without it nothing can headline.
+          ...(typeof e.seq === 'number' ? { seq: e.seq } : {}),
           // #1301: carry #1032's self-flag through instead of dropping it.
           ...(p.unsupported === true ? { unsupported: true } : {}),
           ...(Array.isArray(p.evidenceDenied)
@@ -233,7 +274,11 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         // not just the central Diagnosis Agent's — so the executive summary can
         // promote the best-supported explanation regardless of who found it.
         if (e.type === 'edge.hypothesis') {
-          hypotheses.push({ statement: s(p.statement), confidence: typeof p.confidence === 'number' ? p.confidence : undefined });
+          hypotheses.push({
+            statement: s(p.statement),
+            confidence: typeof p.confidence === 'number' ? p.confidence : undefined,
+            ...(typeof e.seq === 'number' ? { seq: e.seq } : {}),
+          });
         }
         break;
       }
@@ -388,18 +433,97 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     }
   }
 
-  // root cause = highest-confidence SUPPORTED hypothesis; the rest are
-  // "considered". #1301: an unsupported hypothesis (all cited evidence denied,
-  // per #1032's sanitizer) never outranks a supported one on raw self-assigned
-  // confidence — an unsupported guess must not win the headline over honest
-  // silence or a weaker-but-evidenced explanation.
+  // ── feature 20260904-095747 (D4, FR-013/FR-014): ONE claims projection ──
+  //
+  // Built here, once, with the organization's real gate (`options.admission`),
+  // and shared by the headline mapping below AND the "considered, not admitted"
+  // appendix further down. Before this the appendix ran its own `projectClaims`
+  // with the default gate, so in a report-only or gate-off organization it
+  // could disagree with what the Context tab (and now the headline) said was
+  // in the main context. Frozen for the draft (`engagementOpen: false`) exactly
+  // as 034's appendix always was; the flag is informational to the fold and
+  // changes no admission state.
+  const claimsProjection: ClaimsProjection | undefined = hasClaims
+    ? projectClaims(events, {
+        engagementOpen: false,
+        ...(options?.admission
+          ? {
+              gateEnabled: options.admission.gateEnabled,
+              ...(options.admission.policy ? { policy: options.admission.policy } : {}),
+              ...(options.admission.gateEnabledAt ? { gateEnabledAt: options.admission.gateEnabledAt } : {}),
+              ...(options.admission.now ? { now: options.admission.now } : {}),
+            }
+          : {}),
+      })
+    : undefined;
+  // The vetting projection is likewise built once: 029's wrong-context section
+  // reads it below, and the headline needs its quarantine set and reasons.
+  const vettingProjection: VettingProjection | undefined = hasVetting
+    ? projectVetting(events, { incidentOpen: false })
+    : undefined;
+  const admittedSeqs = new Set(claimsProjection?.admittedSeqs ?? []);
+  const quarantinedSeqs = new Set(vettingProjection?.quarantinedSeqs ?? []);
+  // hypothesis seq → every claim whose provenance cites it. The diagnosis agent
+  // stages exactly one such claim per hypothesis and reuses it on re-proposal,
+  // but a human may stage another citing the same hypothesis, so this is a
+  // list, and eligibility is "any of them is in the main context".
+  const claimsByHypothesisSeq = new Map<number, Claim[]>();
+  for (const c of claimsProjection?.claims ?? []) {
+    for (const r of c.provenance ?? []) {
+      if (r.sourceType !== 'hypothesis' || typeof r.sourceSeq !== 'number') continue;
+      const list = claimsByHypothesisSeq.get(r.sourceSeq) ?? [];
+      list.push(c);
+      claimsByHypothesisSeq.set(r.sourceSeq, list);
+    }
+  }
+  const inContext = (c: Claim): boolean => admittedSeqs.has(c.seq) && !quarantinedSeqs.has(c.seq);
+  /** Headline-eligible: a claim citing this hypothesis is admitted and not
+   * quarantined, under the organization's real gate. */
+  const headlineEligible = (seq: number | undefined): boolean =>
+    typeof seq === 'number' && (claimsByHypothesisSeq.get(seq) ?? []).some(inContext);
+  /** Why a hypothesis never entered (FR-014): the staged claim's shortfall in
+   * its own words, the quarantine's rejection reason, the author's withdrawal,
+   * or the plain fact that nobody ever proposed it. */
+  const reasonFor = (seq: number | undefined): string => {
+    const claims = typeof seq === 'number' ? (claimsByHypothesisSeq.get(seq) ?? []) : [];
+    if (claims.length === 0) return HEADLINE_REASONS.neverProposed;
+    // Prefer the claim that got furthest: a quarantined admission over a
+    // staged one over a withdrawal, so the reason names the last thing that
+    // happened to the strongest attempt.
+    const quarantined = claims.find((c) => quarantinedSeqs.has(c.seq));
+    if (quarantined) {
+      const item = vettingProjection?.items.find((i) => i.targetSeq === quarantined.seq);
+      return item?.rejectionReason ? `${HEADLINE_REASONS.removed}: ${item.rejectionReason}` : HEADLINE_REASONS.removed;
+    }
+    const staged = claims.find((c) => c.state === 'staged');
+    if (staged) return staged.outcome?.shortfall?.text || 'waiting for the main context';
+    const withdrawn = claims.find((c) => c.state === 'withdrawn');
+    if (withdrawn) return HEADLINE_REASONS.withdrawn;
+    return HEADLINE_REASONS.neverProposed;
+  };
+
+  // root cause = highest-confidence SUPPORTED hypothesis AMONG THOSE IN THE
+  // MAIN CONTEXT; the rest are "considered". #1301: an unsupported hypothesis
+  // (all cited evidence denied, per #1032's sanitizer) never outranks a
+  // supported one on raw self-assigned confidence — an unsupported guess must
+  // not win the headline over honest silence or a weaker-but-evidenced
+  // explanation. Feature 20260904-095747 (D4): admission is the gate BEFORE
+  // ranking — Landfall 150's record called an unadmitted agent hypothesis the
+  // root cause at 70% confidence; a hypothesis the room never accepted is not
+  // a finding, however confident its author was.
   const ranked = [...hypotheses].sort(
     (a, b) =>
       Number(a.unsupported === true) - Number(b.unsupported === true) ||
       (b.confidence ?? 0) - (a.confidence ?? 0),
   );
-  const rootCause = ranked[0];
-  const considered = ranked.slice(1);
+  const rootCause = ranked.find((h) => headlineEligible(h.seq));
+  const rootCauseEstablished = rootCause !== undefined;
+  const considered: Hypothesis[] = ranked
+    .filter((h) => h !== rootCause)
+    .map((h) => (headlineEligible(h.seq) ? h : { ...h, reason: reasonFor(h.seq) }));
+  // The SAME fold @landfall/vetting freezes admission on (latest `status.changed`
+  // wins), so the summary's tense can never disagree with the gate's open/closed.
+  const incidentClosed = !deriveEngagementOpen(events);
 
   const widgetList = [...widgets.values()];
   const participantList = [...participants.values()];
@@ -434,27 +558,29 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     if (kind) entry.actorKind = kind;
   }
 
-  const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList);
+  const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList, incidentClosed);
   const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
   const onCall = onCallLatest ? buildOnCallSection(onCallLatest, participantList, pagedResponderIds, channelMirroredCount, onCallChannelRef) : undefined;
   // feature 029: at close (or any draft) the wrong-context section lists every
   // flagged/down-voted item with poster, outcome, and rejection reason. Present
   // only when the timeline carried vetting events. Vetting is frozen for the
   // draft (incidentOpen:false) — the summary is an end-of-incident projection.
-  const wrongContext: WrongContextSection | undefined = hasVetting
-    ? buildWrongContextSummary(projectVetting(events, { incidentOpen: false }))
+  const wrongContext: WrongContextSection | undefined = vettingProjection
+    ? buildWrongContextSummary(vettingProjection)
     : undefined;
   // feature 034: the SEGREGATED "considered, not admitted" appendix — 100% of
   // the claims that never earned admission, by content, plus a count of the
   // author-withdrawn ones. Produced only when the timeline carried claim events,
   // and frozen for the draft (engagementOpen:false) exactly as 029's section is.
+  // Feature 20260904-095747: built from the SAME projection the headline used,
+  // so the two agree under a report-only or gate-off organization's real gate.
   //
   // Note what is NOT here: this section is not folded into `timeline`,
   // `rootCause` or `consideredHypotheses`. Laundering an unadmitted claim into
   // the findings is precisely the thing the gate exists to prevent, and it is
   // never included in any agent-context assembly (FR-036).
-  const consideredNotAdmitted: ConsideredNotAdmittedSection | undefined = hasClaims
-    ? buildConsideredNotAdmitted(projectClaims(events, { engagementOpen: false }))
+  const consideredNotAdmitted: ConsideredNotAdmittedSection | undefined = claimsProjection
+    ? buildConsideredNotAdmitted(claimsProjection)
     : undefined;
   // feature 113: the artifact LISTING itself reuses @landfall/artifacts'
   // existing projectArtifacts verbatim (already dedupe- and disambiguation-
@@ -478,6 +604,8 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   const mainContext: MainContextSection | undefined = hasGovernance
     ? buildMainContextSection(
         projectGovernance(events, {
+          // FR-016: mode, policy and enabled-at all come from the caller, so a
+          // report-only org's entries read `gate-shadow` here as they do live.
           gate: options?.governance?.gate ?? { mode: 'on' },
           roster: options?.governance?.roster ?? { members: [], joinedHumanCount: 0 },
           ...(options?.governance?.now ? { now: options.governance.now } : {}),
@@ -492,7 +620,10 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     // and an empty string would read as "resolved to nothing".
     ...(displayId && displayId.trim() ? { displayId: displayId.trim() } : {}),
     summary,
-    rootCause,
+    rootCauseEstablished,
+    // Absent, not `undefined`-valued, when nothing headlines: the serialized
+    // record then has no `rootCause` key, matching the contract.
+    ...(rootCause ? { rootCause } : {}),
     consideredHypotheses: considered,
     timeline,
     widgets: widgetList,
@@ -586,7 +717,14 @@ function buildVoiceSection(segments: Array<{ speaker: string; startMs: number; e
   };
 }
 
-function buildSummary(rootCause: Hypothesis | undefined, widgets: number, participants: number, remediations: RemediationLedgerEntry[]): string {
+/** The two sentences an unestablished root cause prints (FR-015), by tense:
+ * a closed incident's record is final, an open draft may still change. */
+export const NO_ROOT_CAUSE_SENTENCE = {
+  closed: 'No root cause was established.',
+  open: 'No root cause has been established yet.',
+} as const;
+
+function buildSummary(rootCause: Hypothesis | undefined, widgets: number, participants: number, remediations: RemediationLedgerEntry[], incidentClosed: boolean): string {
   if (!rootCause && !widgets && !participants && remediations.length === 0) {
     return 'No incident activity recorded yet.';
   }
@@ -596,9 +734,13 @@ function buildSummary(rootCause: Hypothesis | undefined, widgets: number, partic
   // #1301: an unsupported hypothesis is reported as exactly that — never as an
   // unqualified "likely root cause (N% confidence)". The denied resources are
   // named so a reader who never saw the room knows what the claim rests on.
+  // Feature 20260904-095747 (FR-015): with no hypothesis in the main context
+  // the record says so in words, in the tense the incident's status warrants.
   parts.push(
     !rootCause
-      ? 'Root cause not yet determined.'
+      ? incidentClosed
+        ? NO_ROOT_CAUSE_SENTENCE.closed
+        : NO_ROOT_CAUSE_SENTENCE.open
       : rootCause.unsupported === true
         ? `Root cause not established — the leading hypothesis ("${rootCause.statement}") is unsupported: its cited evidence was denied${rootCause.evidenceDenied?.length ? ` (${rootCause.evidenceDenied.join(', ')})` : ''}.`
         : `Likely root cause: ${rootCause.statement}${rootCause.confidence != null ? ` (${Math.round(rootCause.confidence * 100)}% confidence)` : ''}.`,

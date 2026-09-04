@@ -15,9 +15,9 @@ import React from 'react';
 
 import { AgentMark, Badge } from '../ds';
 import type { ContextItem, ContextItemRef, GovernanceProjection, TransitionKind } from '../api/governance';
-import { ItemControls, ItemDetail, LEVEL_TONE, WaitingVoteButtons, viewerPosition, voteEffectText, type ItemActions } from './ItemList';
+import { ItemControls, ItemDetail, LEVEL_TONE, WaitingVoteButtons, isOwnClaim, viewerPosition, voteEffectText, type ItemActions } from './ItemList';
 import { barText } from './ItemHistory';
-import { actorName, clockTime, confidenceText, refKey, relativeTime } from './format';
+import { clockTime, confidenceText, proposerLabel, refKey, relativeTime } from './format';
 import { sectionOf } from './status';
 import './governance.css';
 
@@ -116,6 +116,10 @@ export interface ContextTimelineProps {
   actions: ItemActions;
   canVote?: boolean;
   viewerHumanActorId?: string;
+  /** Feature 20260904-095747 (D2): passed through to `ItemControls`, which
+   * renders "Admit" on a waiting finding only when both are true. */
+  viewerIsAdmin?: boolean;
+  adminAdmitEnabled?: boolean;
   now: string;
   /** Entry keys (`TimelineEntry.key`) whose card is open. One item can sit
    * at several points (entered, removed, restored); each opens on its own. */
@@ -139,6 +143,8 @@ function TimelineCard({
   actions,
   canVote,
   viewerHumanActorId,
+  viewerIsAdmin,
+  adminAdmitEnabled,
   now,
   pending,
 }: {
@@ -151,6 +157,8 @@ function TimelineCard({
   actions: ItemActions;
   canVote: boolean;
   viewerHumanActorId?: string;
+  viewerIsAdmin?: boolean;
+  adminAdmitEnabled?: boolean;
   now: string;
   pending: boolean;
 }): React.ReactElement {
@@ -160,7 +168,7 @@ function TimelineCard({
   const section = sectionOf(item);
   const proposer = item.proposer;
   const mine = section === 'waiting' ? viewerPosition(item, viewerHumanActorId) : undefined;
-  const effect = section === 'waiting' ? voteEffectText(item, mine) : null;
+  const effect = section === 'waiting' ? voteEffectText(item, mine, isOwnClaim(item, viewerHumanActorId)) : null;
   return (
     <article className={`gov-tl-card${selected ? ' gov-tl-card--selected' : ''}`} data-item={key} data-expanded={open}>
       <button type="button" className="gov-tl-head" aria-expanded={open} onClick={onToggle} title={open ? 'Collapse' : 'Show the statement, the vote and the record'}>
@@ -189,8 +197,7 @@ function TimelineCard({
               </Badge>
             )}
             <span>
-              raised by {proposer.kind === 'agent' && <AgentMark />} {actorName(proposer)}
-              {proposer.kind === 'agent' && (proposer.viaAgent || proposer.agentLabel) ? ` via ${proposer.agentLabel ?? proposer.viaAgent}` : ''}
+              raised by {proposer.kind === 'agent' && <AgentMark />} {proposerLabel(proposer)}
             </span>
             {item.statedConfidence !== undefined && <span title="Confidence the proposer stated; not a vote, not a level">· stated {confidenceText(item.statedConfidence)}</span>}
             {item.subject && <span>· {item.subject}</span>}
@@ -203,7 +210,17 @@ function TimelineCard({
             {section === 'waiting' && (
               <WaitingVoteButtons item={item} actions={actions} canVote={canVote} reason={reason} viewerHumanActorId={viewerHumanActorId} pending={pending} />
             )}
-            <ItemControls item={item} section={section} actions={actions} canVote={canVote} viewerHumanActorId={viewerHumanActorId} reason={reason} onReason={setReason} />
+            <ItemControls
+              item={item}
+              section={section}
+              actions={actions}
+              canVote={canVote}
+              viewerHumanActorId={viewerHumanActorId}
+              viewerIsAdmin={viewerIsAdmin}
+              adminAdmitEnabled={adminAdmitEnabled}
+              reason={reason}
+              onReason={setReason}
+            />
           </div>
           {effect && (
             <p className="gov-tl-vote-note" data-testid="vote-effect" role="status">
@@ -226,7 +243,21 @@ function TimelineCard({
   );
 }
 
-export function ContextTimeline({ entries, actions, canVote = true, viewerHumanActorId, now, open, onToggle, spotlight = null, pending = false, selected, onSelect }: ContextTimelineProps): React.ReactElement {
+export function ContextTimeline({
+  entries,
+  actions,
+  canVote = true,
+  viewerHumanActorId,
+  viewerIsAdmin = false,
+  adminAdmitEnabled = false,
+  now,
+  open,
+  onToggle,
+  spotlight = null,
+  pending = false,
+  selected,
+  onSelect,
+}: ContextTimelineProps): React.ReactElement {
   if (entries.length === 0) {
     return (
       <p className="ds-muted" data-testid="context-timeline-empty" style={{ textAlign: 'center', fontSize: 13 }}>
@@ -271,6 +302,8 @@ export function ContextTimeline({ entries, actions, canVote = true, viewerHumanA
                 actions={actions}
                 canVote={canVote}
                 viewerHumanActorId={viewerHumanActorId}
+                viewerIsAdmin={viewerIsAdmin}
+                adminAdmitEnabled={adminAdmitEnabled}
                 now={now}
                 pending={pending}
               />

@@ -1,0 +1,11 @@
+-- Feature 20260904-095747 (main-context integrity), decision D2: whether an
+-- organization's admins may admit a waiting main-context item directly, with a
+-- reason, from the Context tab (research.md R2, data-model.md §2).
+--
+-- One additive, NULLABLE scalar column on `organizations`, following the
+-- single-value-settings-are-scalar-columns convention that 0053's
+-- `retraction_delivery_mode` set. NULL means "never configured" and resolves to
+-- the default, ON, in `AdmissionGateService.adminAdmitEnabled()`; it is
+-- deliberately NOT backfilled, so an organization that never chose stays
+-- distinguishable from one that chose the value the default happens to be.
+ALTER TABLE "organizations" ADD COLUMN "admin_admit_enabled" BOOLEAN;

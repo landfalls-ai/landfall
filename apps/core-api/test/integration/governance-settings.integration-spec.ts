@@ -75,6 +75,7 @@ describe('governance settings — GET/PATCH /o/:slug/governance-settings (FR-021
     expect(res.body).toEqual({
       retractionDeliveryMode: 'urgency-routing',
       retractionDeliveryModes: ['urgency-routing', 'always-interrupt', 'next-interaction'],
+      adminAdmitEnabled: true, // feature 20260904-095747 (D2): default on
     });
   });
 
