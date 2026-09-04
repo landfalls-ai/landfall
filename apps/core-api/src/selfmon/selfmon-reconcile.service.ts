@@ -23,6 +23,7 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import Redis from 'ioredis';
 import {
   CloudWatchClient,
   DescribeAlarmHistoryCommand,
@@ -57,13 +58,19 @@ export class SelfMonReconcileService {
   private readonly logger = new Logger(SelfMonReconcileService.name);
 
   /**
-   * In-memory, and it RESETS TO NULL ON RESTART. Deliberate: a freshly restarted
-   * replica then correctly reports "coverage unverified since restart" rather
-   * than inheriting a stale "healthy". A monitoring surface whose default
-   * reading is a green tick is the exact illusion US3 exists to prevent.
+   * The last sweep's stamp lives in Redis, written by whichever process runs
+   * the sweep and read by whichever process answers `GET .../coverage`. In the
+   * deployed stack those are DIFFERENT containers (the API runs with
+   * `BACKGROUND_ROLES=none`, the worker owns `sweeps`), so an in-process field
+   * here could never be observed by the API and the Incidents banner read
+   * "sweep stale" permanently (2026-09-03 error sweep on dev). The stamp
+   * expires after three intervals, so a worker that stops sweeping still shows
+   * as stale, and a process that cannot reach Redis falls back to its own
+   * in-memory copy (which resets on restart, the original US3 posture).
    */
   private lastSweepAt: Date | null = null;
   private lastGapDetectedAt: Date | null = null;
+  private stampClient: Redis | null = null;
 
   private client: CloudWatchClient | null = null;
 
@@ -73,20 +80,61 @@ export class SelfMonReconcileService {
     private readonly audit: AuditService,
   ) {}
 
-  getLastSweepAt(): Date | null {
-    return this.lastSweepAt;
+  async getLastSweepAt(): Promise<Date | null> {
+    return (await this.readStamp()).lastSweepAt;
   }
 
-  getLastGapDetectedAt(): Date | null {
-    return this.lastGapDetectedAt;
+  async getLastGapDetectedAt(): Promise<Date | null> {
+    return (await this.readStamp()).lastGapDetectedAt;
   }
 
-  /** `true` when the sweep has never run here, or ran more than 2 intervals ago. */
-  isSweepStale(now: number = Date.now()): boolean {
-    return (
-      this.lastSweepAt === null ||
-      now - this.lastSweepAt.getTime() > 2 * RECONCILE_INTERVAL_MS
-    );
+  /** `true` when no sweep has been recorded, or the last one ran more than 2 intervals ago. */
+  async isSweepStale(now: number = Date.now()): Promise<boolean> {
+    const last = (await this.readStamp()).lastSweepAt;
+    return last === null || now - last.getTime() > 2 * RECONCILE_INTERVAL_MS;
+  }
+
+  private stampKey(): string {
+    return `selfmon:sweep:${this.config.selfMonitoring.orgSlug || 'default'}`;
+  }
+
+  private redis(): Redis | null {
+    if (this.stampClient) return this.stampClient;
+    try {
+      this.stampClient = new Redis(this.config.redisUrl, { maxRetriesPerRequest: 1, lazyConnect: true, enableOfflineQueue: false });
+      this.stampClient.on('error', (error) => this.logger.warn(`self-monitoring sweep stamp: ${error.message}`));
+    } catch (error) {
+      this.logger.warn(`self-monitoring sweep stamp: no Redis client (${error instanceof Error ? error.message : String(error)})`);
+      this.stampClient = null;
+    }
+    return this.stampClient;
+  }
+
+  private async writeStamp(): Promise<void> {
+    const client = this.redis();
+    if (!client) return;
+    try {
+      const body = JSON.stringify({ lastSweepAt: this.lastSweepAt?.toISOString() ?? null, lastGapDetectedAt: this.lastGapDetectedAt?.toISOString() ?? null });
+      await client.set(this.stampKey(), body, 'PX', 3 * RECONCILE_INTERVAL_MS);
+    } catch (error) {
+      this.logger.warn(`self-monitoring sweep stamp not written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async readStamp(): Promise<{ lastSweepAt: Date | null; lastGapDetectedAt: Date | null }> {
+    const local = { lastSweepAt: this.lastSweepAt, lastGapDetectedAt: this.lastGapDetectedAt };
+    const client = this.redis();
+    if (!client) return local;
+    try {
+      const raw = await client.get(this.stampKey());
+      if (!raw) return local;
+      const parsed = JSON.parse(raw) as { lastSweepAt?: string | null; lastGapDetectedAt?: string | null };
+      const toDate = (v: string | null | undefined): Date | null => (v ? new Date(v) : null);
+      return { lastSweepAt: toDate(parsed.lastSweepAt) ?? local.lastSweepAt, lastGapDetectedAt: toDate(parsed.lastGapDetectedAt) ?? local.lastGapDetectedAt };
+    } catch (error) {
+      this.logger.warn(`self-monitoring sweep stamp not read: ${error instanceof Error ? error.message : String(error)}`);
+      return local;
+    }
   }
 
   /**
@@ -141,6 +189,7 @@ export class SelfMonReconcileService {
           `self-monitoring reconciliation found ${gaps.length} unrecorded alarm transition(s)`,
         );
       }
+      await this.writeStamp();
     } catch (error) {
       // A failing sweep must NOT update `lastSweepAt` — leaving it stale is what
       // makes the failure visible through `GET .../coverage`.

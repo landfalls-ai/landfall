@@ -126,6 +126,9 @@ export function vettingCachesFor(type: string | null | undefined): VettingCache[
  * war room that polls. So the poll is retained and made *conditional* rather
  * than removed.
  */
+/** How long a vetting-family answer stays fresh for a second subscriber (see useLiveRoom). */
+export const VETTING_STALE_MS = 5_000;
+
 export function vettingRefetchInterval(realtimeConnected: boolean): number | false {
   return realtimeConnected ? false : VETTING_POLL_FALLBACK_MS;
 }

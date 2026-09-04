@@ -261,12 +261,12 @@ ${api_domains} {
 		reverse_proxy core-api:3001
 	}
 
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-	}
+	# No `header` block here: core-api's helmet middleware (apps/core-api/src/main.ts)
+	# already sets Strict-Transport-Security, X-Content-Type-Options, X-Frame-Options
+	# and Referrer-Policy on every response. A second set from Caddy produced two
+	# X-Frame-Options values (DENY and SAMEORIGIN) and two Referrer-Policy values on
+	# the same response, and a browser picks one of them arbitrarily (error sweep,
+	# 2026-09-03). The sandbox host below keeps its block: LocalStack has no helmet.
 
 	encode gzip
 }

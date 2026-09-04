@@ -48,6 +48,9 @@ type Row = {
  */
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Rows the unpaged `GET /o/:slug/audit` answers at most (newest first, then reversed to ascending). */
+export const AUDIT_BARE_CAP = 1000;
+
 @Injectable()
 export class AuditQueryService {
   constructor(
@@ -59,8 +62,11 @@ export class AuditQueryService {
     const tenantId = await this.resolveTenantId(slug);
     await requireOrgAdmin(this.prisma, this.audit, tenantId, callerUserId, 'audit.read');
     return withTenant(this.prisma, tenantId, async (tx) => {
-      const rows = await tx.auditLogEntry.findMany({ where: this.where(tenantId, filter), orderBy: { occurredAt: 'asc' } });
-      return rows.map((row) => this.toContract(row));
+      // The unpaged shape kept for its remaining callers, but capped: on dev this
+      // answered the whole log (22,497 rows) as one array (2026-09-04). The newest
+      // AUDIT_BARE_CAP rows, still ascending. Anything larger is the paged route.
+      const rows = await tx.auditLogEntry.findMany({ where: this.where(tenantId, filter), orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: AUDIT_BARE_CAP });
+      return rows.reverse().map((row) => this.toContract(row));
     });
   }
 

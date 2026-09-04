@@ -192,10 +192,13 @@ export class OrgSignInService {
       // A password fallback here would re-create exactly the privilege
       // confusion 043's FR-050 exists to remove.
       await this.recordUnavailable(organization?.id ?? null, slug, resolution.operatorError);
-      return { methods: [] };
+      return { methods: [], federationAvailable: this.config.tenantIdp.enabled };
     }
 
-    return { methods: resolution.branches.map((branch) => this.project(branch, slug)) };
+    return {
+      methods: resolution.branches.map((branch) => this.project(branch, slug)),
+      federationAvailable: this.config.tenantIdp.enabled,
+    };
   }
 
   /**
