@@ -175,6 +175,17 @@ export async function overrideClaim(slug: string, incident: string, seq: number,
   await fetchVoid(`${base(slug, incident)}/${seq}/override`, { method: 'POST', body: input });
 }
 
+/** `POST …/claims/:seq/admit` — an ADMIN admits a waiting item directly, with
+ * a required reason (feature 20260904-095747, D2 / FR-007;
+ * `contracts/admin-admit.md`). Admin-only server-side (403 for a member) and
+ * refused with a 409 naming the setting when the organization has turned
+ * direct admission off; the Context tab shows the control only when both
+ * hold, but neither is decided here. The reason is what the history and the
+ * postmortem print as "admitted by <admin>: <reason>". */
+export async function adminAdmitClaim(slug: string, incident: string, seq: number, reason: string): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/${seq}/admit`, { method: 'POST', body: { reason } });
+}
+
 // ---- tenant policy administration (admin-gated) --------------------------
 
 export async function getAdmissionPolicy(slug: string): Promise<AdmissionPolicyView> {

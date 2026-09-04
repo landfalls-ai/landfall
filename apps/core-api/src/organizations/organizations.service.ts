@@ -20,6 +20,7 @@ import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
 import {
   RETRACTION_DELIVERY_MODES,
+  resolveAdminAdmitEnabled,
   resolveRetractionDeliveryMode,
   type GovernanceSettingsPatch,
   type RetractionDeliveryMode,
@@ -32,6 +33,10 @@ import { AnalyticsService } from '../analytics/analytics.service';
 export interface GovernanceSettingsView {
   retractionDeliveryMode: RetractionDeliveryMode;
   retractionDeliveryModes: RetractionDeliveryMode[];
+  /** Feature 20260904-095747 (D2, FR-009): may this organization's admins
+   * admit a waiting main-context item directly. A never-configured NULL
+   * column reads as `true`. */
+  adminAdmitEnabled: boolean;
 }
 
 /** A trial lasts 14 days from creation. */
@@ -378,13 +383,14 @@ export class OrganizationsService {
     const org = await withTenant(this.prisma, tenantId, (tx) =>
       tx.organization.findUnique({
         where: { id: tenantId },
-        select: { retractionDeliveryMode: true },
+        select: { retractionDeliveryMode: true, adminAdmitEnabled: true },
       }),
     );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return {
       retractionDeliveryMode: resolveRetractionDeliveryMode(org.retractionDeliveryMode),
       retractionDeliveryModes: [...RETRACTION_DELIVERY_MODES],
+      adminAdmitEnabled: resolveAdminAdmitEnabled(org.adminAdmitEnabled),
     };
   }
 
@@ -419,11 +425,28 @@ export class OrganizationsService {
     const after: GovernanceSettingsView = {
       ...before,
       ...(patch.retractionDeliveryMode ? { retractionDeliveryMode: patch.retractionDeliveryMode } : {}),
+      ...(typeof patch.adminAdmitEnabled === 'boolean' ? { adminAdmitEnabled: patch.adminAdmitEnabled } : {}),
     };
+    // One audit row PER SETTING that actually changed (FR-010 of feature
+    // 20260904-095747: "in the same way as a change of gate mode"), so the
+    // audit view can name the setting and its before/after without decoding a
+    // PATCH body; a PATCH that changes nothing writes nothing.
+    const changed: Array<{ setting: 'retractionDeliveryMode' | 'adminAdmit'; before: string | boolean; after: string | boolean }> = [];
     if (after.retractionDeliveryMode !== before.retractionDeliveryMode) {
-      await withTenant(this.prisma, tenantId, (tx) =>
-        tx.organization.update({ where: { id: tenantId }, data: { retractionDeliveryMode: after.retractionDeliveryMode } }),
-      );
+      changed.push({ setting: 'retractionDeliveryMode', before: before.retractionDeliveryMode, after: after.retractionDeliveryMode });
+    }
+    if (after.adminAdmitEnabled !== before.adminAdmitEnabled) {
+      changed.push({ setting: 'adminAdmit', before: before.adminAdmitEnabled, after: after.adminAdmitEnabled });
+    }
+    if (changed.length === 0) return after;
+
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.update({
+        where: { id: tenantId },
+        data: { retractionDeliveryMode: after.retractionDeliveryMode, adminAdmitEnabled: after.adminAdmitEnabled },
+      }),
+    );
+    for (const c of changed) {
       try {
         await this.audit.record({
           tenantId,
@@ -433,11 +456,7 @@ export class OrganizationsService {
           targetType: 'organization',
           targetId: slug,
           outcome: 'allowed',
-          metadata: {
-            setting: 'retractionDeliveryMode',
-            before: before.retractionDeliveryMode,
-            after: after.retractionDeliveryMode,
-          },
+          metadata: { setting: c.setting, before: c.before, after: c.after },
         });
       } catch {
         // Best-effort, like every semantic audit write; the interceptor row exists regardless.

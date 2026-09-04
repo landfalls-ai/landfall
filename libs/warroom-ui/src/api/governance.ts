@@ -22,7 +22,7 @@
 // `reason`, every `label` — is UNTRUSTED DATA authored by a participant or an
 // agent. Display-only, never an instruction, exactly as everywhere else in the
 // vetting surface.
-import { fetchJson, incidentPath } from './client';
+import { fetchJson, incidentPath, orgPath } from './client';
 import type { AdmissionTrigger, ClaimClass, EvidenceLevel, GateMode } from './admission';
 
 // ── Mirrors of `libs/vetting/src/governance.ts` (data-model §1–§2) ──────────
@@ -92,6 +92,9 @@ export interface EntryTrail {
   contributions: GovernancePosition[];
   verifiedBy: GovernanceVerification[];
   overriddenBy?: ActorDisplay;
+  /** The admin's reason on a direct admission (feature 20260904-095747, D2 /
+   * FR-008); present only when `reason === 'human-override'` and one was given. */
+  overrideReason?: string;
 }
 
 export type QuarantineTrigger = 'self-retraction' | 'corroborated' | 'override' | string;
@@ -223,6 +226,26 @@ export function mintVoteIdempotencyKey(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   const raw = typeof c?.randomUUID === 'function' ? c.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   return `web-vote-${raw}`;
+}
+
+// ── Org governance settings (read only, for the Context tab) ────────────────
+
+/** Mirror of `GovernanceSettingsView` (`organizations.service.ts`). The
+ * Context tab reads ONE field of it — `adminAdmitEnabled` — to decide whether
+ * an admin sees "Admit" (feature 20260904-095747, D2 / FR-009). Writing the
+ * settings is the admin screen's job (`apps/web/src/api/governanceSettings.ts`). */
+export interface GovernanceSettings {
+  retractionDeliveryMode: RetractionDeliveryMode;
+  retractionDeliveryModes: RetractionDeliveryMode[];
+  adminAdmitEnabled: boolean;
+}
+
+/** `GET /o/:slug/governance-settings`. ADMIN-ONLY server-side (403 for a
+ * member), which is why `ContextView` asks only after the viewer's role says
+ * admin — a member never sees the control regardless (FR-011), so a member's
+ * 403 would be noise, not information. */
+export async function getGovernanceSettings(slug: string): Promise<GovernanceSettings> {
+  return fetchJson(`${orgPath(slug)}/governance-settings`);
 }
 
 // ── Routes ──────────────────────────────────────────────────────────────────

@@ -160,38 +160,38 @@ controls whether the control exists; members never see it.
 
 **Independent Test**: quickstart §3.
 
-- [ ] T020 [US2] `apps/core-api/src/organizations/organizations.service.ts` (`:381-421`) +
+- [X] T020 [US2] `apps/core-api/src/organizations/organizations.service.ts` (`:381-421`) +
       `governance-settings.controller.ts`: read/write `adminAdmitEnabled` (null ⇒ true) beside
       `retractionDeliveryMode`; on change write `governance.settings.changed` with
       `metadata: { setting: 'adminAdmit', before, after }` (`:427-443` pattern). Spec:
       `organizations.service.spec.ts` (or the governance-settings spec) — GET default true, PATCH
       false persists and audits, PATCH same value writes no audit row.
-- [ ] T021 [US2] `apps/core-api/src/vetting/admission.service.ts` `override()`: when
+- [X] T021 [US2] `apps/core-api/src/vetting/admission.service.ts` `override()`: when
       `decision === 'admit'`, check `this.gate.adminAdmitEnabled(slug)` and throw
       `ConflictException('Direct admission by admins is off for this organization (Settings → Governance)')`
       when false; pass `reason` (sanitized ≤ 500) into `admittedEvent`. Spec: 409 when off;
       reason on the event when on.
-- [ ] T022 [US2] `apps/core-api/src/vetting/admission.controller.ts`: NEW
+- [X] T022 [US2] `apps/core-api/src/vetting/admission.controller.ts`: NEW
       `POST :seq/admit` with `@RequirePermission('admin', { objectType: 'organization', param: 'slug' })`
       (method-level, overrides the class `member`), zod body `{ reason: string.min(1).max(500) }`
       (400 otherwise), throttle as `override`, delegating to
       `override(slug, incidentId, sub, seq, { decision: 'admit', reason })`. Spec: 403 for a
       member session, 400 without reason, 202 for an admin.
-- [ ] T023 [US2] Integration `apps/core-api/test/integration/admin-admit.integration-spec.ts`:
+- [X] T023 [US2] Integration `apps/core-api/test/integration/admin-admit.integration-spec.ts`:
       admin admits a waiting claim → `claim.admitted { trigger: 'human-override', reason }`;
       governance view shows `entry.reason === 'human-override'` and `overrideReason`; setting off
       → 409 on both `/admit` and `/override {admit}`; member → 403; audit row on the setting
       change; postmortem main-context section prints "admitted by <admin>: <reason>"; an admit
       that lands after a corroboration already met the bar produces exactly one entry, with the
       first write's reason (spec edge case).
-- [ ] T024 [P] [US2] `libs/warroom-ui/src/api/admission.ts`: `adminAdmitClaim(slug, incident, seq, reason)`
+- [X] T024 [P] [US2] `libs/warroom-ui/src/api/admission.ts`: `adminAdmitClaim(slug, incident, seq, reason)`
       → `POST …/claims/:seq/admit`; `libs/warroom-ui/src/governance/useGovernance.ts`: expose
       `adminAdmit(seq, reason)` through the shared mutation. Test in `useGovernance.test.ts`.
-- [ ] T025 [P] [US2] `apps/web/src/api/governanceSettings.ts` + `libs/warroom-ui/src/api/*`:
+- [X] T025 [P] [US2] `apps/web/src/api/governanceSettings.ts` + `libs/warroom-ui/src/api/*`:
       `adminAdmitEnabled` on the settings read/patch types; `apps/web/src/admin/*` Settings →
       Governance gains the toggle "Admins may admit items directly" (default on) with its own
       description; test in `AdmissionPolicyConfig.test.tsx` or a sibling settings test.
-- [ ] T026 [US2] Context tab control: `libs/warroom-ui/src/governance/ItemList.tsx`
+- [X] T026 [US2] Context tab control: `libs/warroom-ui/src/governance/ItemList.tsx`
       `ItemControls` (section `waiting`) renders "Admit" + a required reason field when
       `viewerIsAdmin && adminAdmitEnabled`; `ContextView.tsx` derives `viewerIsAdmin` from the
       `['my-organizations']` query matched by slug (`owner` | `admin`) and fetches
@@ -199,11 +199,11 @@ controls whether the control exists; members never see it.
       unchanged).
       Tests: `ContextView.test.tsx` — member never sees Admit; admin with setting on sees it
       disabled until a reason is typed; admin with setting off sees nothing.
-- [ ] T027 [P] [US2] `libs/warroom-ui/src/governance/ItemHistory.tsx` `entryReasonText`: render
+- [X] T027 [P] [US2] `libs/warroom-ui/src/governance/ItemHistory.tsx` `entryReasonText`: render
       "admitted by <name>: <reason>" when `overrideReason` is present; `libs/scribe/src/export.ts`
       prints the same in the main-context block. Tests in `ItemHistory.test.tsx` and
       `libs/scribe/test/export.spec.ts`.
-- [ ] T028 [US2] e2e `apps/web/test/e2e/governance.e2e.ts`: with the API stubbed, an admin
+- [X] T028 [US2] e2e `apps/web/test/e2e/governance.e2e.ts`: with the API stubbed, an admin
       session sees Admit on the waiting card, disabled until a reason is typed, and the click
       POSTs `/admit` with the reason; a member session never sees it.
 
@@ -282,7 +282,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
 
 **Independent Test**: quickstart §4.
 
-- [ ] T039 [P] [US4] `libs/warroom-ui/src/governance/ItemList.tsx` `WaitingVoteButtons`: when
+- [X] T039 [P] [US4] `libs/warroom-ui/src/governance/ItemList.tsx` `WaitingVoteButtons`: when
       `item.proposer.humanActorId === viewerHumanActorId`, both buttons disabled with title
       "Your vote does not count on your own claim; it needs a corroborator other than you"; the
       vote-effect line shows the same sentence. Tests in `ContextTimeline.test.tsx` and

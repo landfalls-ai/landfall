@@ -24,7 +24,7 @@
 // the 1s fallback while it is down, so a degraded room degrades rather than
 // freezes.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { positionClaim, stageClaim, type ClaimClass } from '../api/admission';
+import { adminAdmitClaim, positionClaim, stageClaim, type ClaimClass } from '../api/admission';
 import { getGovernance, voteProposal, type ContextItem, type ContextItemKind, type GovernanceProjection, type ProposalVotePosition } from '../api/governance';
 import { flagContext, restoreContext, voteContext, type ContextItemKind as VettingTargetKind } from '../api/vetting';
 import { claimsKey } from '../warroom/hooks/useAdmission';
@@ -64,12 +64,18 @@ export interface GovernanceCalls {
   keepItem: (anchorSeq: number) => Promise<void>;
   restoreItem: (anchorSeq: number, reason: string) => Promise<void>;
   stage: (statement: string, claimClass: ClaimClass, confidence?: number) => Promise<void>;
+  /** An ADMIN's direct admission of a waiting finding, reason required
+   * (feature 20260904-095747, D2 / FR-007). The admin route, not `override`:
+   * the server's guard asks for the org `admin` relation there, and answers
+   * 409 naming the setting when direct admission is off. */
+  adminAdmit: (seq: number, reason: string) => Promise<void>;
 }
 
 /** The action → route mapping, with no React in it. The hook wraps each of
  * these in one mutation; a test can call them against a mocked `../api/*`. */
 export function governanceCalls(slug: string, incident: string): GovernanceCalls {
   return {
+    adminAdmit: (seq, reason) => adminAdmitClaim(slug, incident, seq, reason),
     supportFinding: (seq, reason) => positionClaim(slug, incident, seq, { position: 'corroborate', ...(reason ? { reason } : {}) }),
     contestFinding: (seq, reason) => positionClaim(slug, incident, seq, { position: 'contest', ...(reason ? { reason } : {}) }),
     voteProposal: async (proposalId, position, reason) => {
@@ -100,6 +106,7 @@ export interface UseGovernance {
   keepItem: (anchorSeq: number) => void;
   restoreItem: (anchorSeq: number, reason: string) => void;
   stage: (statement: string, claimClass: ClaimClass, confidence?: number) => void;
+  adminAdmit: (seq: number, reason: string) => void;
 }
 
 export function useGovernance(slug: string, incident: string): UseGovernance {
@@ -139,5 +146,6 @@ export function useGovernance(slug: string, incident: string): UseGovernance {
     keepItem: (anchorSeq) => action.mutate(() => calls.keepItem(anchorSeq)),
     restoreItem: (anchorSeq, reason) => action.mutate(() => calls.restoreItem(anchorSeq, reason)),
     stage: (statement, claimClass, confidence) => action.mutate(() => calls.stage(statement, claimClass, confidence)),
+    adminAdmit: (seq, reason) => action.mutate(() => calls.adminAdmit(seq, reason)),
   };
 }

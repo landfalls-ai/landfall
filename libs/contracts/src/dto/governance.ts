@@ -66,6 +66,20 @@ export function resolveAdminAdmitEnabled(stored: boolean | null | undefined): bo
 }
 export type GovernanceSettingsPatch = z.infer<typeof GovernanceSettingsPatchSchema>;
 
+/** `POST /o/:slug/incidents/:incidentId/claims/:seq/admit` (feature
+ * 20260904-095747, D2 / FR-007, `contracts/admin-admit.md`): an admin's direct
+ * admission of a waiting item. The reason is REQUIRED — it is what the item's
+ * history, the timeline and the postmortem print as "admitted by <admin>:
+ * <reason>" (FR-008) — and bounded to the same 500 chars every other free-text
+ * reason on the claim surface gets. `.strict()` so a stray `decision` or
+ * `agentInstanceId` is a 400 rather than silently ignored. */
+export const AdminAdmitBodySchema = z
+  .object({
+    reason: z.string().trim().min(1, 'reason required').max(500),
+  })
+  .strict();
+export type AdminAdmitBody = z.infer<typeof AdminAdmitBodySchema>;
+
 /** The one new timeline event type. */
 export const GOVERNANCE_EVENT_TYPES = {
   pulled: 'governance.pulled',

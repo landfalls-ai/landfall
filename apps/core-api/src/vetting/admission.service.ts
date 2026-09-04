@@ -48,6 +48,11 @@ import { ParticipantActorService } from './participant-actor.service';
 
 const ADMISSION_ACTOR = 'admission-service';
 
+/** The refusal an admin sees when direct admission is off for their
+ * organization (feature 20260904-095747, D2 / FR-009, `contracts/admin-admit.md`).
+ * Names the setting so the reader knows where to turn it back on. */
+export const ADMIN_ADMIT_OFF_MESSAGE = 'Direct admission by admins is off for this organization (Settings → Governance)';
+
 // The gate resolution itself moved to AdmissionGateService — see that file's
 // header for why. Re-exported here so existing importers are unaffected.
 export type { EffectiveGate, StoredAdmissionPolicy };
@@ -85,14 +90,25 @@ export class AdmissionService {
       contradicts?: number[];
       confidence?: number;
       agentInstanceId?: string;
+      /** Feature 20260904-095747 (FR-006): reuse a still-staged claim by the
+       * same author with the identical statement instead of staging twice. */
+      reuseIfStaged?: boolean;
     },
-  ): Promise<{ ok: true; claimSeq: number; state: string }> {
+  ): Promise<{ ok: true; claimSeq: number; state: string; reused?: true }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
     const statement = sanitizeText(body.statement, 2000);
     if (!statement) throw new BadRequestException('statement required');
 
     const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    if (body.reuseIfStaged) {
+      const sameAuthor = (a: { humanActorId?: string; agentInstanceId?: string; kind?: string }): boolean =>
+        a.kind === actor.kind && a.humanActorId === actor.humanActorId && (a.agentInstanceId ?? '') === (actor.agentInstanceId ?? '');
+      const existing = projectClaims(tl as unknown as VettingEvent[], { gateEnabled: true }).claims.find(
+        (c) => c.state === 'staged' && c.statement === statement && sameAuthor(c.author),
+      );
+      if (existing) return { ok: true, claimSeq: existing.seq, state: 'staged', reused: true };
+    }
     const ev = stagedEvent(
       {
         // FR-018 / research.md D11: an ABSENT class is inferred CONSERVATIVELY —
@@ -177,11 +193,29 @@ export class AdmissionService {
     // controller"; an incident-scoped edge session is exactly that, so the
     // assumption is now an assertion.
     this.participants.assertHumanDecision(actor, 'overriding an admission decision');
+    const reason = sanitizeText(body.reason, 500);
+    if (body.decision === 'admit') {
+      // Feature 20260904-095747 (D2, FR-009): direct admission is an ORG
+      // SETTING, default on. The check lives HERE, not only on the dedicated
+      // `/admit` route, so the legacy `/override {admit}` path cannot bypass
+      // it. Read through the gate service (Prisma + RLS) rather than
+      // OrganizationsService, which would close a module cycle (research R2).
+      if (!(await this.gate.adminAdmitEnabled(slug))) {
+        throw new ConflictException(ADMIN_ADMIT_OFF_MESSAGE);
+      }
+      // Spec edge case: an admit racing a corroboration that already met the
+      // bar enters ONCE, with whichever write landed first. A claim whose
+      // latest decision is already `claim.admitted` is left as it is — no
+      // second entry, no second reason.
+      if (this.latestDecisionType(tl, claimSeq) === CLAIM_EVENT_TYPES.admitted) {
+        return { ok: true, state: 'admitted' };
+      }
+    }
     const at = new Date().toISOString();
     const ev =
       body.decision === 'admit'
-        ? admittedEvent({ claimSeq, trigger: 'human-override', actor }, at)
-        : demotedEvent({ claimSeq, trigger: 'human-override', shortfall: { text: sanitizeText(body.reason, 500) || 'Demoted by a human override.', missing: {} }, actor }, at);
+        ? admittedEvent({ claimSeq, trigger: 'human-override', actor, ...(reason ? { reason } : {}) }, at)
+        : demotedEvent({ claimSeq, trigger: 'human-override', shortfall: { text: reason || 'Demoted by a human override.', missing: {} }, actor }, at);
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true, state: body.decision === 'admit' ? 'admitted' : 'staged' };
   }

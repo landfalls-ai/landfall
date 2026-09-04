@@ -117,17 +117,18 @@ describe('<ContextTimeline>', () => {
     expect(vic).toMatch(/aria-pressed="true"[^>]*title="Your vote"[^>]*>✓ Relevant/);
     expect(vic).toContain('data-testid="vote-effect"');
     expect(vic).toContain('You voted relevant');
-    const dana = render({ open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-dana' });
-    expect(dana).not.toMatch(/aria-pressed="true"[^>]*>✓ Relevant/);
-    expect(dana).not.toContain('data-testid="vote-effect"');
+    // kim has not voted on it (dana is its proposer, see the own-claim rule below)
+    const kim = render({ open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-kim' });
+    expect(kim).not.toMatch(/aria-pressed="true"[^>]*>✓ Relevant/);
+    expect(kim).not.toContain('data-testid="vote-effect"');
     const busy = render({ open: new Set(['waiting:finding:7']), pending: true });
     expect(busy).toMatch(/<button[^>]*disabled[^>]*>✓ Relevant/);
     expect(busy).toMatch(/<button[^>]*disabled[^>]*>✕ Not relevant/);
   });
 
   it('a "not relevant" vote says the item stays, held out, rather than vanishing', () => {
-    const contested = { ...view, items: view.items.map((i) => (i.ref.kind === 'finding' && i.ref.seq === 7 ? { ...i, positions: [{ by: { displayName: 'Dana Ops', kind: 'member' as const, humanActorId: 'h-dana' }, position: 'oppose' as const, at: NOW }] } : i)) };
-    const html = render({ entries: buildTimelineEntries(contested), open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-dana' });
+    const contested = { ...view, items: view.items.map((i) => (i.ref.kind === 'finding' && i.ref.seq === 7 ? { ...i, positions: [{ by: { displayName: 'Kim', kind: 'member' as const, humanActorId: 'h-kim' }, position: 'oppose' as const, at: NOW }] } : i)) };
+    const html = render({ entries: buildTimelineEntries(contested), open: new Set(['waiting:finding:7']), viewerHumanActorId: 'h-kim' });
     expect(html).toMatch(/aria-pressed="true"[^>]*>✕ Not relevant/);
     expect(html).toContain('You voted not relevant · it stays here, held out of the main context');
   });
@@ -150,5 +151,22 @@ describe('an agent-proposed item names the agent and the human it acts for (feat
       <ContextTimeline entries={entries} actions={actions} now={NOW} open={new Set(entries.map((e) => e.key))} onToggle={() => undefined} />,
     );
     expect(html).toContain('Claude Code (agent) via Dana Ops');
+  });
+});
+
+describe('your own claim (feature 20260904-095747, D3)', () => {
+  it('disables both vote buttons with the reason and says the vote does not count, by hand or through your agent', () => {
+    const entries = buildTimelineEntries(view);
+    // finding 7 is proposed by Dana (h-dana); the agent proposal p-1 is Beacon acting for Dana
+    const html = renderToStaticMarkup(
+      <ContextTimeline entries={entries} actions={actions} now={NOW} open={new Set(['waiting:finding:7', 'waiting:proposal:p-1'])} onToggle={() => undefined} viewerHumanActorId="h-dana" />,
+    );
+    expect(html).toMatch(/<button[^>]*disabled[^>]*title="Your vote does not count on your own claim[^"]*"[^>]*>✓ Relevant/);
+    expect(html).toContain('Your vote does not count on your own claim; it needs a corroborator other than you.');
+    // someone else's item keeps its buttons enabled
+    const vic = renderToStaticMarkup(
+      <ContextTimeline entries={entries} actions={actions} now={NOW} open={new Set(['waiting:finding:7'])} onToggle={() => undefined} viewerHumanActorId="h-vic" />,
+    );
+    expect(vic).not.toMatch(/<button[^>]*disabled[^>]*>✓ Relevant/);
   });
 });
