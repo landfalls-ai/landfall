@@ -78,6 +78,17 @@ export function WidgetsDoc(): React.ReactElement {
         ))}
 
         <h2 id="windows">Time windows</h2>
+        <figure data-screenshot="toolbar">
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">War room · Canvas · window and live controls</div>
+            </div>
+            <img src="/images/widgets/toolbar.png" alt="The canvas toolbar: a Window select on Incident window, the resolved window label, a Live checkbox with an interval select on every 15s, a Refresh now button, and the status line updated 3s ago with the live widget count." />
+          </div>
+        </figure>
         <p>
           One control row above the cards scopes every query-backed widget. The default is the
           incident window: from 30 minutes before the incident opened until now. A window can be at

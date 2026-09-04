@@ -168,3 +168,22 @@ Recorded after the review runs (see plan's Constitution Check post-design note).
 12. `keepPreviousData` does not keep a per-widget last-good inside a 200; the hook keeps its own last-good map.
 13. Env is `VITE_API_BASE`/`VITE_WS_BASE` and `CORE_API_BASE_URL` (harness). Toolbar goes in `CanvasWall`'s `before` slot, not `IncidentSubTabs.trailing`.
 16. `partial-data` conflates a refused source with an empty window; the batched result surfaces the provider's `error` text.
+
+## R13. Verification notes (2026-09-04, worktree core-api on port 3002, web on 5174)
+
+- The signed-query pipeline works end to end: the local model's `add_widget` calls carried
+  `getMetricStatistics`/`getMetricData` params verbatim, the module rendered them with real
+  timestamps, and the batched `POST widgets/data` re-queried every validated widget for
+  `{ lookback: '15m' }` in one call (`widget-window-requery: PASS`).
+- LocalStack's `GetMetricData` answers five `MetricDataQueries` (one per region) in one call, so
+  the demo resolver key and the agent's own per-region read both produce five labeled series; the
+  agent built a `geo` widget from that read on its second run.
+- Alert dedup (PR #2168) folds a re-triggered scenario into the still-open room, so a second
+  harness invocation reports on the previous room's state and its second diagnose returns 409.
+  A clean ledger needs the previous room resolved first (or a distinct distribution id).
+- The harness's `investigator-contribution-visible` check spawns the operator's brew-installed
+  `landfall` binary; its background bridge did not publish the finding within the check's 30 s on
+  either run and no contribution reached the server. Outside this feature; recorded for the
+  harness owner.
+- After the fault phase passes, every region reads normal; the map's points now carry the
+  window's peak as detail so the map still tells the story after recovery.
