@@ -103,8 +103,10 @@ another human, see the observation enter and reach the second agent.
       without `contributionKind: 'note'` and kind `hypothesis`, set `gated: true` on the body
       before `contributionEvent`; after the append (and after `touchPresence`), call
       `this.staging.stageContribution({ slug, incidentId, humanActorId, agentInstanceId, kind,
-      edgeSeq, statement, confidence })` best-effort (errors logged with the edge seq, never
-      thrown). Unit spec `edge.service.spec.ts`: marker set for finding/hypothesis, not for
+      edgeSeq, statement, confidence })` best-effort: an error is logged at `warn` with tenant,
+      incident and edge seq and counted on a `landfall_edge_staging_failures_total` metric, never
+      thrown (the gated marker already keeps the row hidden; FR-001 is then visible in telemetry,
+      not silent). Unit spec `edge.service.spec.ts`: marker set for finding/hypothesis, not for
       note/query/action/widget/capture; staging invoked with the edge seq.
 - [ ] T013 [US1] NEW `apps/core-api/src/edge/edge-staging.service.ts` (`EdgeStagingService`,
       provided in `EdgeModule`): resolves `AdmissionService` via
@@ -131,7 +133,9 @@ another human, see the observation enter and reach the second agent.
       frame and delta omit both edge rows; A's frame lists both under `awaitingDecision`; human B
       corroborates the observation → `claim.admitted`; B's next frame carries the edge row; a
       `note` stages nothing; a post to a resolved incident records the contribution and no claim;
-      gate `off` → both enter with `gate-off`.
+      gate `off` → both enter with `gate-off`; gate `shadow` → both enter with `gate-shadow`
+      (FR-005); an agent joined for a GUEST human stages a claim attributed to the guest, and only
+      an org member's corroboration meets a causal bar (spec edge case).
 - [ ] T017 [P] [US1] Web badge: NEW pure `libs/warroom-ui/src/warroom/stagedBadge.ts`
       (sibling of `shadowBadge.ts`) mapping `useAdmission().staged[].provenance[].sourceSeq` →
       claim; `ChatStream` / `messageRenderers.tsx` render "waiting for the room" on an edge
@@ -177,7 +181,9 @@ controls whether the control exists; members never see it.
       admin admits a waiting claim → `claim.admitted { trigger: 'human-override', reason }`;
       governance view shows `entry.reason === 'human-override'` and `overrideReason`; setting off
       → 409 on both `/admit` and `/override {admit}`; member → 403; audit row on the setting
-      change; postmortem main-context section prints "admitted by <admin>: <reason>".
+      change; postmortem main-context section prints "admitted by <admin>: <reason>"; an admit
+      that lands after a corroboration already met the bar produces exactly one entry, with the
+      first write's reason (spec edge case).
 - [ ] T024 [P] [US2] `libs/warroom-ui/src/api/admission.ts`: `adminAdmitClaim(slug, incident, seq, reason)`
       → `POST …/claims/:seq/admit`; `libs/warroom-ui/src/governance/useGovernance.ts`: expose
       `adminAdmit(seq, reason)` through the shared mutation. Test in `useGovernance.test.ts`.
@@ -189,7 +195,8 @@ controls whether the control exists; members never see it.
       `ItemControls` (section `waiting`) renders "Admit" + a required reason field when
       `viewerIsAdmin && adminAdmitEnabled`; `ContextView.tsx` derives `viewerIsAdmin` from the
       `['my-organizations']` query matched by slug (`owner` | `admin`) and fetches
-      `GET governance-settings` only then; `WarRoomPage.tsx` passes what `ContextView` needs.
+      `GET governance-settings` only then (both inside `ContextView`; `WarRoomPage.tsx` is
+      unchanged).
       Tests: `ContextView.test.tsx` — member never sees Admit; admin with setting on sees it
       disabled until a reason is typed; admin with setting off sees nothing.
 - [ ] T027 [P] [US2] `libs/warroom-ui/src/governance/ItemHistory.tsx` `entryReasonText`: render
