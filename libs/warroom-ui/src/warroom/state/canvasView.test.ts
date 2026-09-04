@@ -11,7 +11,7 @@ describe('canvasView (feature 20260904-130050)', () => {
 
   it('turns a choice into the request window the batched call sends', () => {
     expect(requestWindowFor('15m', undefined, NOW)).toEqual({ lookback: '15m' });
-    expect(requestWindowFor('incident', '2026-09-04T14:32:00Z', NOW)).toEqual({ from: '2026-09-04T14:02:00.000Z', to: '2026-09-04T15:00:00.000Z' });
+    expect(requestWindowFor('incident', '2026-09-04T14:32:00Z', NOW)).toBeUndefined(); // the server computes and labels it
     expect(requestWindowFor({ from: 'a', to: 'b' }, undefined, NOW)).toEqual({ from: 'a', to: 'b' });
     expect(windowKeyFor('1h')).toBe('1h');
     expect(windowKeyFor({ from: 'a', to: 'b' })).toBe('a..b');

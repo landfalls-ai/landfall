@@ -31,13 +31,14 @@ export function isPreset(w: CanvasWindowChoice): w is WindowPreset {
   return typeof w === 'string';
 }
 
-/** The request window the batched data call sends for a choice (incident → absolute, computed from the open time). */
-export function requestWindowFor(choice: CanvasWindowChoice, openedAt: string | undefined, now: number = Date.now()): TimeWindow {
+/** The request window the batched data call sends for a choice. The incident
+ * window sends NONE: the server computes it from the incident's own open time
+ * and labels it "incident window", so the toolbar and every card agree. */
+export function requestWindowFor(choice: CanvasWindowChoice, openedAt: string | undefined, now: number = Date.now()): TimeWindow | undefined {
+  void openedAt;
+  void now;
   if (!isPreset(choice)) return { from: choice.from, to: choice.to };
-  if (choice === 'incident') {
-    const w = incidentWindow(openedAt, now);
-    return { from: w.from, to: w.to };
-  }
+  if (choice === 'incident') return undefined;
   const preset = WINDOW_PRESETS.find((p) => p.key === choice);
   return { lookback: preset?.lookback ?? '1h' };
 }
