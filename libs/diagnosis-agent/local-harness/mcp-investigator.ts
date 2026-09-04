@@ -82,13 +82,25 @@ export class McpProcess {
     });
   }
 
-  /** tools/call convenience — returns the tool's text content. */
+  /** tools/call convenience — returns the tool's text content. A JSON-RPC level
+   * error (e.g. `unknown tool`) THROWS: it used to read as an empty, successful
+   * result, which is how the contribution check reported "posted" for a tool the
+   * bridge-mode CLI does not expose (2026-09-04, canvas widgets v3 verification). */
   async call(name: string, args: Record<string, unknown> = {}): Promise<string> {
     const res = await this.request('tools/call', { name, arguments: args });
+    const rpcError = res['error'] as { message?: string } | undefined;
+    if (rpcError) throw new Error(`tool ${name} failed: ${rpcError.message ?? JSON.stringify(rpcError)}`);
     const result = res['result'] as { content?: Array<{ text?: string }>; isError?: boolean };
     const text = result?.content?.[0]?.text ?? '';
     if (result?.isError) throw new Error(`tool ${name} errored: ${text}`);
     return text;
+  }
+
+  /** The tool names the CLI exposes in THIS composition (8 with the background bridge, 16 without). */
+  async listTools(): Promise<string[]> {
+    const res = await this.request('tools/list', {});
+    const tools = (res['result'] as { tools?: Array<{ name: string }> } | undefined)?.tools ?? [];
+    return tools.map((t) => t.name);
   }
 
   async stop(): Promise<void> {
