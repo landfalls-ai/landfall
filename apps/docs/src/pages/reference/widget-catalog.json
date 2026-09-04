@@ -352,7 +352,7 @@
       "options": {
         "window": false,
         "queryBacked": false,
-        "dataOnly": true
+        "dataOnly": false
       },
       "layout": {
         "wide": false,
