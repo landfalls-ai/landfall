@@ -9,11 +9,13 @@ Existing shape `ExternalTriggerRef { system, id, deliveryId, url? }`, now also p
 
 | system | id | deliveryId | url |
 |---|---|---|---|
-| `datadog` | `datadog:alert:<alert_id>` or `datadog:title:<sha256(title\|sorted tags)>` | `event_id` or `sha256(alert_type\|alert_transition\|title\|body\|tags)` | `link` |
-| `cloudwatch` | `cloudwatch:<AlarmArn>` or `cloudwatch:<AWSAccountId>:<Region>:<AlarmName>` | `<StateChangeTime>\|<NewStateValue>` or `sha256(body)` | none |
+| `datadog` | `datadog:alert:<alert_id>` or `datadog:title:<sha256(title\|sorted tags)>` | `event_id` (`provider`) or `sha256(alert_type\|alert_transition\|title\|body\|tags)` (`derived`) | `link` |
+| `cloudwatch` | `cloudwatch:<AlarmArn>` or `cloudwatch:<AWSAccountId>:<Region>:<AlarmName>` | `<StateChangeTime>\|<NewStateValue>` (`provider`) or `sha256(body)` (`derived`) | none |
 
 Validation: `id` and `deliveryId` are non-empty strings; the `datadog:title:` and `datadog:alert:`
-prefixes keep the two identity kinds from colliding.
+prefixes keep the two identity kinds from colliding. `NormalizedTrigger.deliveryIdSource`
+(`'provider' | 'derived'`) says whether the delivery id came from the provider; only a provider id
+is a replay key.
 
 ## 2. Delivery kind (derived at normalization, not stored as such)
 
@@ -42,9 +44,15 @@ are present for opened, attached and recorded; for ignored, `incidentId` is empt
 ## 6. Open-room lookup
 
 `incident.triggered` rows on `timeline_events` for the tenant with `externalRef.system` and
-`externalRef.id` equal, joined to `incidents` with `status` not in the resolved set
-(`DEFAULT_RESOLVED_STATUSES`) and not `archived`, newest `occurred_at` first. Serialized per
-`(tenant, externalRef.id)` by a transaction-scoped advisory lock.
+`externalRef.id` equal, joined to `incidents` with lower-cased `status` not in
+`DEFAULT_RESOLVED_STATUSES` (`@landfall/org-metrics`) and not `archived`, newest `occurred_at`
+first. A tenant-scoped scan filtered on `type` (no JSONB index exists; same cost as the
+Alertmanager and PagerDuty lookups). The decision is serialized per `(tenant, externalRef.id)` by a
+transaction-scoped advisory lock held only for the decision.
+
+## 6a. Overview metrics
+
+`computeIncidentMetrics` (`libs/org-metrics`) treats status `archived` as not open.
 
 ## 7. Cleanup archive entry
 

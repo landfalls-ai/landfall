@@ -67,7 +67,7 @@ titled "[core-api] Log volume above expected on dev", `source: datadog`, `entity
 | | Source field | Fallback |
 |---|---|---|
 | alert identity | `alert_id` → `datadog:alert:<id>` | `datadog:title:<sha256(title \| sorted tags)>` |
-| delivery identity | `event_id` (`$ID`) | `sha256(alert_type \| alert_transition \| title \| body \| tags)` |
+| delivery identity | `event_id` (`$ID`), `deliveryIdSource: 'provider'` | `sha256(alert_type \| alert_transition \| title \| body \| tags)`, `deliveryIdSource: 'derived'` (never a replay key: a re-notify with an unchanged message hashes the same and must still be recorded as a repeat) |
 | kind | `alert_transition`: Triggered/Re-Triggered/Warn/Re-Warn → trigger or repeat; Recovered → recovery; No Data → no-data | `alert_type`: error/warning → trigger; success → recovery; info → no-data |
 
 `Re-Triggered`/`Re-Warn` and a `Triggered` that finds an open room are both "repeat" at decision
@@ -78,13 +78,15 @@ time; the normalizer emits `trigger`, the decision downgrades to `repeat` when a
 | | Source field | Fallback |
 |---|---|---|
 | alert identity | `AlarmArn` → `cloudwatch:<arn>` | `cloudwatch:<AWSAccountId>:<Region>:<AlarmName>` |
-| delivery identity | `StateChangeTime \| NewStateValue` | `sha256(body)` |
+| delivery identity | `StateChangeTime \| NewStateValue`, `'provider'` | `sha256(body)`, `'derived'` |
 | kind | `NewStateValue`: ALARM → trigger; OK → recovery; INSUFFICIENT_DATA → no-data | trigger |
 
 Both land on the existing `externalRef` shape (`system`, `id`, `deliveryId`, `url` from Datadog's
 `link`), so no new contract field is needed on the trigger entry. `NormalizedTrigger` gains
-`externalRef?` and `kind?` (`'trigger' | 'recovery' | 'no-data'`); every other normalizer leaves
-them undefined and is untouched (FR-010).
+`externalRef?`, `deliveryIdSource?: 'provider' | 'derived'` and `kind?` (`'trigger' | 'recovery' |
+'no-data'`); every other normalizer leaves them undefined and is untouched (FR-010). The
+`'provider' | 'derived'` distinction mirrors `NormalizedOpsgenieAction.actionAtSource: 'receipt'`
+(`triggers.types.ts:78-110`), the codebase's existing way of saying "this value was made up here".
 
 **Alternative rejected**: an `AlertIdentity` table keyed by provider id (the Opsgenie link-table
 shape). The trigger entry already carries the identity and the JSONB lookup is what Alertmanager
@@ -93,30 +95,51 @@ and PagerDuty use; a table would be a second source of truth for one query.
 ## R4. The decision (open, attach, record, ignore)
 
 `TriggersService.ingestAutomated` becomes: if `normalized.externalRef` is absent (every other
-source), call `ingest()` as today. Otherwise, inside one `withTenant` transaction:
+source), call `ingest()` as today. Otherwise the DECISION runs inside one short `withTenant`
+transaction and the WRITE runs after it, exactly the split `PagerDutyWebhookService.decide()`
+makes (`pagerduty.service.ts:147-201`: lock, replay check, lookup, return; the append happens
+outside). `withTenant` is a Prisma interactive transaction with the default 5 s timeout
+(`libs/persistence/src/tenant/with-tenant.ts:36-40`, no `transactionOptions` on `PrismaService`),
+and `ingest()` opens its own transactions plus an OpenFGA write, so holding the lock across it
+would time out after opening the room and 5xx the provider into a retry: the bug being fixed.
 
+Decision transaction:
 1. `pg_advisory_xact_lock(hashtext('trigger:<tenant>:<externalRef.id>'))` (FR-009).
 2. Find the open room: `incident.triggered` with matching `externalRef.system` + `id`, joined to
-   `incidents` whose `status` is not in the resolved set and not `archived`, newest first.
-3. Replay check on that room: any `incident.triggered` / `trigger.repeated` /
-   `trigger.recovered` whose `externalRef.deliveryId` equals this delivery's → `attached`
-   (kind trigger/repeat) or `ignored` (kind recovery/no-data), append nothing.
-4. Then by kind:
-   - trigger, room found → append `trigger.repeated` → `attached`;
-   - trigger, no room → `ingest()` with `externalRef` → `opened` (the create runs in its own
-     transaction inside the lock's scope, so a concurrent delivery waits, then finds the room);
-   - recovery, room found → append `trigger.recovered` → `recorded`; no room → `ignored`;
-   - no-data, room found → append `trigger.repeated` with `kind: 'no-data'` → `recorded`; no room
-     → `ignored`.
+   `incidents` whose lower-cased `status` is not in `DEFAULT_RESOLVED_STATUSES` (from
+   `@landfall/org-metrics`, already imported by `incidents.service.ts:27`) and not `archived`,
+   newest first (the vocabulary `join-before-create.resolver.ts:144` already composes).
+3. Replay check, ONLY when `deliveryIdSource === 'provider'`: any `incident.triggered` /
+   `trigger.repeated` / `trigger.recovered` on that room whose `externalRef.deliveryId` equals this
+   delivery's → decision `replay`.
+4. Return `{ existingIncidentId | null, replay }`.
 
-Appends use the PagerDuty `appendAtNextSeq` shape (moved into a small shared helper in
-`triggers.service.ts` so PagerDuty and this path use one copy). Actor is the provider
-(`datadog` / `cloudwatch`), matching how `ingest()` already names the actor.
+Then, outside the transaction, by kind:
+- replay → `attached` (kind trigger) or `ignored`/`replay` (recovery, no-data), nothing appended;
+- trigger, room found → append `trigger.repeated` → `attached`;
+- trigger, no room → `ingest()` with `externalRef` → `opened`;
+- recovery, room found → append `trigger.recovered` → `recorded`; no room → `ignored`;
+- no-data, room found → append `trigger.repeated` with `kind: 'no-data'` → `recorded`; no room
+  → `ignored`.
 
-**Response**: `TriggerResult` gains `outcome: 'opened' | 'attached' | 'recorded' | 'ignored'` and
-`reason?` (for ignored). The controller sets 201 for `opened` and 200 otherwise via
-`@Res({ passthrough: true })`, the same technique the Alertmanager controller uses for its
-outcome-dependent status.
+**Residual race, recorded**: between the decision "no room" and `ingest()` appending
+`incident.triggered` (which is what the next decision finds), a second first delivery for the same
+alert can also decide "open". The Alertmanager path (`triggers.service.ts:367-376`) and PagerDuty
+(`pagerduty.service.ts:140-146`) record the same window; Datadog re-notifies minutes apart and
+CloudWatch sends one message per state change, so the window is not reached in practice. Closing
+it would mean appending the two seed events inside the create transaction (a refactor of
+`ingest()` and `IncidentsService.create`), deliberately out of scope.
+
+Appends use PagerDuty's `appendAtNextSeq` shape (three attempts on the `expectedSeq stale`
+`ConflictException`, `incidents.service.ts:462`), moved into `TriggersService` as
+`appendFollowUpAtNextSeq` and used by PagerDuty and this path (the `selfmon` and `opsgenie-link`
+copies stay where they are). Actor is the provider (`datadog` / `cloudwatch`).
+
+**Response**: `TriggerResult` gains `outcome` and `reason?`; `ingest()` itself sets
+`outcome: 'opened'` so every existing caller (manual, edge, PagerDuty) is covered in one place.
+The controller keeps `@HttpCode(200)` and sets `response.statusCode = 201` for `opened` through
+`@Res({ passthrough: true })`, the technique `pagerduty.controller.ts:52-73` and
+`selfmon.controller.ts:75` use (the Alertmanager controller uses a fixed 202).
 
 ## R5. Events, rendering, record
 
@@ -126,13 +149,14 @@ Two new event types in `libs/contracts/src/trigger-events.ts` next to `TRIGGER_E
 - `trigger.recovered` — payload `{ source, externalRef, occurredAt, message, state? }`
 
 Rendering (all verified sites): `messageRenderers.tsx` has no case for provider follow-ups today
-(`pagerduty.resolved` renders nothing, `default: return null`); the two new types get a
-`SystemLine` each and join `ChatStream.filterChatEvents`'s allowlist. `StatusPage.tsx:66-90`
+(`pagerduty.resolved` renders nothing, `default: break` then `return null`); the two new types get
+a `SystemLine` each and join `ChatStream.filterChatEvents`'s allowlist. `StatusPage.tsx:68`
 builds its live feed from `FEED_TYPES` (findings and hypotheses); the recovery joins it, and the
 header gains a one-line "alert recovered 12:41 · room still open" when the latest of
 `trigger.recovered` / `trigger.repeated(kind repeat)` is a recovery. `libs/scribe/src/postmortem.ts`
-gains timeline kinds `alert-repeated` and `alert-recovered` (the record already folds other
-provider entries by type).
+has no case for any provider follow-up (`pagerduty.*`, `opsgenie.*` are not folded either); the
+two new types get their own cases producing timeline kinds `alert-repeated` and `alert-recovered`
+(`kind` is a plain string, `libs/scribe/src/types.ts:72`).
 
 ## R6. Documentation (integration definition of done)
 
@@ -146,23 +170,44 @@ provider entries by type).
 
 ## R7. Backlog cleanup (FR-012)
 
-A maintenance script, not an endpoint: `scripts/maintenance/archive-duplicate-alert-incidents.mjs`
-(repo root `scripts/` is where one-off operator scripts live). It reads the organization's
-incidents through the public API with the operator's token (paginated `GET /o/:slug/incidents`,
-`?limit=200&cursor=`), groups open ones by the fallback identity (title plus entity, since the
-pre-feature rooms carry no tags), keeps the newest per group, skips any room whose timeline has a
-human event (`chat.message`, `edge.participant.joined`, `claim.*`, `widget.pinned`,
-`status.changed`, `stage.changed`, `remediation.applied-externally`) and lists it, and archives the
-rest by appending `status.changed { status: 'archived', reason: 'duplicate-alert', keptIncidentId }`
-through the ordinary human-only append route (so the record names the operator). `--dry-run`
-prints the plan; a second real run finds nothing to do. The token comes from the CLI's cached
-session on the operator's machine (`external/landfall-cli`'s `getCachedAccessToken`), the
-established way to act as the operator from a script.
+A maintenance script, not an endpoint: `tools/archive-duplicate-alert-incidents.ts` (the repo's
+one-off operator scripts live in `tools/`, e.g. `tools/mark-organization-internal.ts`, run with
+ts-node; there is no `scripts/` directory). It reads the organization's incidents through the
+public API with the operator's token (paginated `GET /o/:slug/incidents?limit=200&cursor=`,
+`{ items, nextCursor }`), groups open ones by the fallback identity (title plus entity, since the
+pre-feature rooms carry no tags), keeps the newest per group, reads each candidate's timeline and
+skips (and prints) any room that has an entry whose `actorType` is `human` or `edge` (the
+actor-based test `apps/core-api/src/edge/provisional.ts:124-137` already uses for "did anyone act
+here"; system and agent entries do not protect a room), and archives the rest by appending
+`status.changed { status: 'archived', reason: 'duplicate-alert', keptIncidentId }` through the
+ordinary human-only append route (so the record names the operator; `status.changed` is human-only
+but not admin-gated, `incidents.controller.ts:115-118`). `--dry-run` prints the plan; a second real
+run finds nothing to do.
+
+Token: the CLI is Go and caches the operator's session at
+`$XDG_CONFIG_HOME/landfall/credentials.json` (default `~/.config/landfall/credentials.json`) with
+keys `access_token`, `refresh_token`, `expires_at` (millisecond epoch), `org_slug`
+(`external/landfall-cli/internal/auth/credentials.go:34,73-96,128-144`). The script reads that
+file (honouring `XDG_CONFIG_HOME`, refusing an expired token) with `LANDFALL_TOKEN` as the
+override. The older memory note pointing at a Node `getCachedAccessToken` is stale and is
+corrected with this feature.
+
+**Archived must not count as open (FR-013).** `computeIncidentMetrics` sets
+`open: resolvedAt === null` with `DEFAULT_RESOLVED_STATUSES = ['resolved','closed','mitigated',
+'recovered','done']` (`libs/org-metrics/src/metrics.ts:86`, `types.ts:59`), so an archived room is
+still counted open by the overview tile (`OrgDashboardPage.tsx:443`) and coloured open by the list
+(`:207`). The war-room side already treats archived as ended (`libs/warroom-ui/src/lib/incidentEnd.ts:12-19`,
+`join-before-create.resolver.ts:144`). Decision: `computeIncidentMetrics` treats `archived` as
+not open (unit test in `libs/org-metrics`), and the list's status regex includes `archiv`. This
+also corrects the provisional sweep's archived rooms, counted open today.
 
 ## R8. What is deliberately not in scope
 
 - Automatic resolution on recovery (an organization setting later; Principle V precedent kept).
 - Alertmanager's unbounded attach lookup (left as recorded in its own header).
 - Any change to the Datadog *source* connection (telemetry reads), to the ingest token, or to the
-  `trigger-ingest` deployable's routing: it imports `TriggersModule` (`ingest-app.module.ts:23`),
-  so it picks up the decision with no change of its own.
+  `trigger-ingest` deployable's routing. Caddy routes the bare `/triggers` to `trigger-ingest:3012`
+  (`Caddyfile.tftpl:131-133`), which runs the core-api image with `APP_ENTRY: trigger-ingest.main.js`
+  and imports `TriggersModule` (`ingest-app.module.ts:23`); `deploy-aws-dev.yml` pulls and
+  restarts every service (`:154-155`), so the fix ships through the trigger-ingest process on the
+  normal dev deploy. The dev verification hits that process, not core-api.

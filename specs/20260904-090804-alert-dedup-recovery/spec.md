@@ -67,7 +67,10 @@ says so.
    delivers the alarm again (a second ALARM transition, or a replayed delivery), **Then** it
    attaches to the open room.
 6. **Given** two deliveries for the same never-seen alert arrive within the same second, **When**
-   both are processed, **Then** at most one incident opens; the other attaches.
+   both are processed, **Then** the open decision is taken one at a time per alert, a replayed
+   delivery (same provider event id) never opens a second incident, and the remaining window
+   between deciding to open and the new room becoming findable is recorded as a known residual
+   race, the same one the Alertmanager and PagerDuty paths already document.
 
 ---
 
@@ -169,10 +172,10 @@ duplicate alert notification and names the incident it duplicated.
   never opens twice.
 - The organization's incident cap or an ingest-token revocation behaves as today; attach and
   recover never bypass the token check.
-- The cleanup must never touch an incident a human has since interacted with (a chat message, a
-  joined investigator, a claim, a vote, a pin, a status or stage change): such a room is a real
-  investigation even if its alert was a duplicate; it is listed for a human instead of archived.
-  An automatic agent run that started on its own from the duplicate alert is not human activity.
+- The cleanup must never touch an incident a person or their companion has acted in (any
+  timeline entry with a human or edge actor): such a room is a real investigation even if its
+  alert was a duplicate; it is listed for a human instead of archived. An automatic agent run that
+  started on its own from the duplicate alert is not human activity.
 
 ## Requirements *(mandatory)*
 
@@ -211,8 +214,12 @@ duplicate alert notification and names the incident it duplicated.
   never opened.
 - **FR-008**: The war room chat, the Status page's live feed and the post-incident record MUST show
   repeat and recovery entries as system lines with the provider name, the time and the message.
-- **FR-009**: Concurrent first deliveries for the same alert MUST result in at most one open
-  incident (a serialization around the open decision, per organization and alert identity).
+- **FR-009**: The open/attach decision MUST be serialized per organization and alert identity,
+  and a replayed delivery (same provider-supplied delivery id) MUST never open a second incident.
+  The window between deciding to open and the new room becoming findable is a documented residual
+  race (as on the Alertmanager and PagerDuty paths), not a guarantee; a delivery id derived from
+  the payload's content (no provider id) is never used as a replay key, because a re-notification
+  with an unchanged message must still be recorded as a repeat.
 - **FR-010**: Alertmanager, PagerDuty, Opsgenie, GitHub, Sentry and Coralogix behavior MUST be
   unchanged.
 
@@ -228,9 +235,12 @@ duplicate alert notification and names the incident it duplicated.
 - **FR-012**: A one-time, idempotent cleanup MUST archive, on the operator's organization, every
   open incident that shares an alert identity (title-and-tags fallback) with another open incident
   for the same alert, keeping the most recent, writing a reason and the kept incident id on each
-  archive entry, and skipping any room with human activity (chat, joined investigator, claim, vote,
-  pin, status or stage change), listing those for a human instead; an automatic agent run alone
-  does not protect a room.
+  archive entry, and skipping any room in which a person or a person's companion acted (any
+  timeline entry whose actor is human or edge), listing those for a human instead; entries by the
+  system or an automatic agent run alone do not protect a room.
+- **FR-013**: An archived incident MUST NOT count as open in the organization overview and the
+  incident list's status colouring (today the overview counts archived rooms as open, which is
+  why archiving alone would not fix the number).
 
 ### Key Entities
 
@@ -251,9 +261,9 @@ duplicate alert notification and names the incident it duplicated.
   recovery, re-trigger) produce exactly one open incident with all ten recorded on its timeline.
 - **SC-002**: A CloudWatch alarm cycling ALARM → OK → ALARM while its room stays open produces one
   incident; ALARM → OK with no open room produces zero.
-- **SC-003**: After the backlog cleanup, the operator organization's open-incident count equals
-  its number of distinct open situations (verified against the list by title and identity), and a
-  second run archives nothing.
+- **SC-003**: After the backlog cleanup, the operator organization's open-incident count (which
+  no longer counts archived rooms) equals its number of distinct open situations (verified against
+  the list by title and identity), and a second run archives nothing.
 - **SC-004**: The three docs pages carry the new content, verified by reading them on the deployed
   docs site.
 - **SC-005**: Zero regressions in the existing trigger integration tests for the other six sources.

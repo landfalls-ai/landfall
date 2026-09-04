@@ -19,8 +19,10 @@ incidents service), renderer cases for the two new system lines, scribe timeline
 pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand apps/core-api/test/integration/trigger-dedup.integration-spec.ts
 ```
 
-Drives `POST /triggers` with a real ingest token: trigger → 201 opened; same body → 200 attached
-and one `trigger.repeated`; recovery → 200 recorded and one `trigger.recovered`, status unchanged;
+Drives `POST /triggers` (served in dev by the `trigger-ingest` process) with a real ingest token:
+trigger → 201 opened; same body with the same `event_id` → 200 attached and nothing appended
+(replay); a new `event_id` → one `trigger.repeated`; no `event_id`, unchanged body twice → two
+repeats; recovery → 200 recorded and one `trigger.recovered`, status unchanged;
 recovery for an unknown alert → 200 ignored; re-trigger → attached; resolve the room by a human,
 trigger again → 201 opened as a new incident; CloudWatch ALARM/OK/ALARM cycle; two concurrent
 first deliveries → one incident; other sources' existing specs untouched.
@@ -37,7 +39,8 @@ live feed.
    organization's ingest token (issued from Settings) and confirm `opened` then `attached`; send
    the recovery shape and confirm `recorded`; open the room on `app.landfalls.ai` and read the
    three lines.
-2. Run the cleanup: `node scripts/maintenance/archive-duplicate-alert-incidents.mjs --org landfall
-   --dry-run`, review, then without `--dry-run`; the overview's open count drops to the distinct
-   situations; run again and confirm nothing archives.
+2. Run the cleanup: `pnpm exec ts-node tools/archive-duplicate-alert-incidents.ts --org landfall
+   --dry-run` (token from `~/.config/landfall/credentials.json`, the Go CLI's cache, or
+   `LANDFALL_TOKEN`), review, then without `--dry-run`; the overview's open count (which no longer
+   counts archived rooms) drops to the distinct situations; run again and confirm nothing archives.
 3. Read the three docs pages on `docs.landfalls.ai`.

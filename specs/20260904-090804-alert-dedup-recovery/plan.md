@@ -21,7 +21,7 @@ Research is in [research.md](research.md), verified against the source.
 **Testing**: Jest unit, Testcontainers integration (`trigger*.integration-spec.ts`), Playwright stubbed e2e
 **Target Platform**: unchanged
 **Project Type**: monorepo web application
-**Performance Goals**: one extra indexed JSONB lookup and one advisory lock per Datadog/CloudWatch delivery; other sources unaffected
+**Performance Goals**: one extra tenant-scoped timeline lookup (no JSONB index exists; same shape as the Alertmanager and PagerDuty lookups) and one short advisory lock per Datadog/CloudWatch delivery; other sources unaffected
 **Constraints**: no change to the public route, token or documented body shapes beyond additive fields; a provider's recovery never resolves a room (Principle V precedent in `pagerduty.service.ts`)
 **Scale/Scope**: about 18 files: normalizer + types, service decision, controller status, contracts, two renderers, Status page, scribe, three docs pages, tests, one maintenance script
 
@@ -54,12 +54,14 @@ specs/20260904-090804-alert-dedup-recovery/
 
 ```text
 libs/contracts/src/trigger-events.ts               # MODIFIED: TRIGGER_EVENT_TYPES + payload schemas for trigger.repeated / trigger.recovered; TriggerResult.outcome/reason
-apps/core-api/src/triggers/triggers.types.ts        # MODIFIED: NormalizedTrigger.externalRef?, kind?
+apps/core-api/src/triggers/triggers.types.ts        # MODIFIED: NormalizedTrigger.externalRef?, deliveryIdSource?, kind?
 apps/core-api/src/triggers/normalize.ts             # MODIFIED: Datadog + CloudWatch identity, deliveryId, kind (sha256 via node:crypto)
 apps/core-api/src/triggers/normalize-datadog.spec.ts, normalize-cloudwatch.spec.ts   # NEW
-apps/core-api/src/triggers/triggers.service.ts      # MODIFIED: ingestAutomated decision (lock, open-room lookup, replay, append); shared appendAtNextSeq
+apps/core-api/src/triggers/triggers.service.ts      # MODIFIED: ingestAutomated decision (short lock tx: lookup + replay), then open/append outside; outcome set in ingest(); shared appendFollowUpAtNextSeq
+libs/org-metrics/src/metrics.ts (+ test)             # MODIFIED: archived is not open (FR-013)
+apps/web/src/pages/OrgDashboardPage.tsx             # MODIFIED: list status colouring treats archived as ended
 apps/core-api/src/triggers/triggers.service.dedup.spec.ts   # NEW (fake incidents/prisma, decision table)
-apps/core-api/src/triggers/triggers.controller.ts   # MODIFIED: 201 opened / 200 otherwise via passthrough response
+apps/core-api/src/triggers/triggers.controller.ts   # MODIFIED: @HttpCode(200) + statusCode 201 for opened via @Res({passthrough}) (pagerduty.controller.ts pattern)
 apps/core-api/src/triggers/pagerduty.service.ts     # MODIFIED: uses the shared appendAtNextSeq (behavior identical)
 apps/core-api/src/triggers/resolve.ts               # MODIFIED: the `state=OK` sev4 branch is unreachable for opens (comment only; kept for safety)
 apps/core-api/test/integration/trigger-dedup.integration-spec.ts   # NEW
@@ -68,13 +70,18 @@ apps/web/src/pages/StatusPage.tsx                   # MODIFIED: recovery in the 
 libs/scribe/src/postmortem.ts (+ test)              # MODIFIED: alert-repeated / alert-recovered kinds
 apps/web/test/e2e/alert-recovery.e2e.ts             # NEW
 apps/docs/src/pages/integrations/Datadog.tsx, CloudwatchAlerts.tsx, architecture/Integrations.tsx   # MODIFIED
-scripts/maintenance/archive-duplicate-alert-incidents.mjs   # NEW (dry-run, idempotent)
+tools/archive-duplicate-alert-incidents.ts          # NEW (ts-node like tools/mark-organization-internal.ts; token from ~/.config/landfall/credentials.json or LANDFALL_TOKEN; dry-run, idempotent)
 ```
 
 **Structure Decision**: existing layout. The decision stays in `TriggersService` next to the
 Alertmanager one rather than in a new service, because the two are the same shape and share the
-lookup query; the shared `appendAtNextSeq` moves out of the PagerDuty service into the triggers
-service so there is one copy.
+lookup query; PagerDuty's `appendAtNextSeq` moves into the triggers service and PagerDuty calls
+it (the `selfmon` and `opsgenie-link` copies are left alone).
+
+**Post-review note (2026-09-04)**: the senior design review's four must-fix findings are folded
+in: decision-only lock transaction with the residual race recorded; archived rooms no longer
+counted open (FR-013); the cleanup script lives in `tools/` and reads the Go CLI's credentials
+file; a derived delivery id is never a replay key.
 
 ## Phase ordering for `/speckit-tasks`
 
