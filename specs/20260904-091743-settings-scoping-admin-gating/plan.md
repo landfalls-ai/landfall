@@ -16,7 +16,7 @@ log tab with filters, paging and a recorded CSV/JSON export. Research is in
 
 **Language/Version**: TypeScript 5.6 / Node 22; NestJS core-api; React + Vite web and docs
 **Primary Dependencies**: `@landfall/auth` guards, Prisma, `@tanstack/react-query`
-**Storage**: existing `audit_log_entries`, `memberships`, `users`; no migration
+**Storage**: existing `audit_log_entries`, `memberships`, `users`; one additive index migration on `audit_log_entries` (`tenant_id, occurred_at desc`) for paging
 **Testing**: Jest unit + structural, Testcontainers integration, Playwright stubbed e2e
 **Constraints**: no role model change; no billing work; audit chain untouched (reads and one new recorded action only)
 **Scale/Scope**: about 22 files across core-api (organizations, audit, diagnosis), web (rail, routes, dashboard, settings, a new page, a new panel), docs
@@ -39,7 +39,8 @@ log tab with filters, paging and a recorded CSV/JSON export. Research is in
 apps/core-api/src/
 ├── organizations/org-admin.ts (+ spec)             # NEW: requireOrgAdmin (moved from audit-query), used by audit + admins list
 ├── organizations/organizations.controller.ts/.service.ts   # MODIFIED: GET /o/:slug/admins
-├── audit/audit-query.service.ts (+ spec)          # MODIFIED: paging, outcome filter, desc order, display names, export
+├── audit/audit-query.service.ts (+ spec)          # MODIFIED: paged envelope only when limit/cursor is sent (array otherwise), outcome filter, display names, export; resolved user id
+libs/persistence/prisma/migrations/<next>_audit_log_tenant_occurred_at_idx   # NEW: @@index([tenantId, occurredAt(sort: Desc)])
 ├── audit/audit.controller.ts                      # MODIFIED: list params + GET audit/export (csv/json, cap, recorded)
 ├── audit/audit-csv.ts (+ spec)                    # NEW: CSV writer (escaping)
 ├── diagnosis/agent-definition.controller.ts       # MODIFIED: GET → admin
@@ -51,11 +52,12 @@ apps/web/src/
 ├── app/useMyRole.ts (+ test)                      # NEW
 ├── shell/AppRail.tsx                              # MODIFIED: Settings only for admins; "Your settings" link; foot icon navigates
 ├── pages/YourSettingsPage.tsx (+ test)            # NEW: Profile / Connected assistants / API keys, role shown
-├── features/settings/ProfileSettings.tsx          # MODIFIED: form extracted as ProfilePanel; modal retired; UserMenu navigates
+├── features/settings/ProfileSettings.tsx          # MODIFIED: form extracted as ProfilePanel; modal retired
+├── features/settings/UserMenu.tsx                  # DELETED (no importer)
 ├── features/settings/SecurityPanel.tsx            # MODIFIED: personal panels removed; pointer to Your settings
 ├── features/settings/SettingsManagedByAdmins.tsx (+ test)   # NEW
 ├── features/settings/AuditLogPanel.tsx (+ test)   # NEW: filters in address, table, load more, export
-├── api/audit.ts, api/organizations.ts             # MODIFIED/NEW: list envelope, export fetch, admins list
+├── api/audit.ts (MODIFIED), api/organizations.ts (NEW, re-exported from api/index.ts)   # paged list, export fetch, admins list
 ├── pages/OrgDashboardPage.tsx, SecuritySettingsPage.tsx   # MODIFIED: gate + Audit log section + `section` in address
 └── App.tsx                                        # MODIFIED: 'me' route
 apps/web/test/e2e/settings-scoping.e2e.ts          # NEW
@@ -65,6 +67,15 @@ apps/docs/src/pages/Administration.tsx, nav.ts, App.tsx, DocsIndex.tsx   # NEW p
 **Structure Decision**: existing layout; the personal area is a page in `apps/web/src/pages` like
 the other route kinds; the admin check lives with organizations since it is about membership, not
 audit.
+
+**Post-review note (2026-09-04)**: the senior design review's four must-fix findings are folded
+in: guard refusals are not recorded (FR-003 scoped to service-level checks); the real role keys
+(`owner, admin, billing_admin, responder, viewer`, or none); the audit route keeps its array
+response unless paging is requested, so the six existing consumers are untouched; the
+`escalation-config GET` rationale corrected (kept member because unverifiable, not because a panel
+reads it). Also folded: resolved user ids for the admin check, guest/edge gating of the role read,
+the paging index, export ordering, `UserMenu` deletion, `RailSection` and `App.tsx` route wiring,
+`replaceState` for the settings address.
 
 ## Phase ordering
 

@@ -5,7 +5,7 @@
 | Viewer | Rail | Organization Settings address | Your settings |
 |---|---|---|---|
 | owner / admin | Home, Incidents, Integrations, Grandbo, **Settings**, Your settings | tabs General, Members, Security & SSO, Billing, Governance, Workflows, Beacon, **Audit log** | Profile, Connected assistants, API keys |
-| member | Home, Incidents, Integrations, Grandbo, Your settings | "Organization settings are managed by your admins" + admins' names, no form | same |
+| any other role (billing admin, responder, viewer, none) | Home, Incidents, Integrations, Grandbo, Your settings | "Organization settings are managed by your admins" + admins' names, no form | same |
 | guest / edge session | unchanged (neither) | unchanged | unchanged |
 
 `?security=1&slug=…` follows the same rule as `tab=settings`.
@@ -16,12 +16,14 @@
 |---|---|---|
 | `GET /o/:slug/agent-definition` | member | **admin** (only the Beacon settings panel reads it) |
 | `GET /o/:slug/admins` | (new) | member; `[{ displayName }]` for active owners and admins |
-| `GET /o/:slug/audit` | owner/admin (service check), all rows ascending | owner/admin; `?from&to&actorId&actorType&outcome&incidentId&limit&cursor`; `{ items: AuditLogEntry[], nextCursor }`, newest first; `actorDisplayName` on human actors |
-| `GET /o/:slug/audit/export` | (new) | owner/admin; `?format=csv\|json` + the same filters; ≤ 10,000 entries; `Content-Disposition: attachment; filename="audit-<slug>-<date>.<ext>"`; records `audit.exported` |
+| `GET /o/:slug/audit` | owner/admin (service check), all rows ascending | unchanged without `limit`/`cursor` (bare array, ascending, existing callers); with `limit` or `cursor`: `?from&to&actorId&actorType&outcome&incidentId`, `{ items: AuditLogEntry[], nextCursor }`, newest first; `actorDisplayName` on human actors |
+| `GET /o/:slug/audit/export` | (new) | owner/admin; `?format=csv\|json` + the same filters; buffered, ≤ 10,000 entries (`X-Landfall-Export-Capped: true` when cut); `Content-Disposition: attachment; filename="audit-<slug>-<date>.<ext>"`; records `audit.exported` after querying, before sending |
 | every other settings route | admin | unchanged; a structural test pins it |
 
 A refused audit read or export records a denied entry (`audit.read` / `audit.exported`), as the
-read already does today.
+read already does today; a refusal by the route guard on the other settings routes is not recorded
+(platform behavior, unchanged). Admin checks use the RESOLVED user id (`MeService.resolveUserId`),
+not the raw session subject.
 
 ## Audit entry (list view)
 

@@ -4,8 +4,10 @@ No schema change.
 
 ## 1. Organization role (existing)
 
-`Membership.role.key`: `owner | admin | member` (`libs/persistence/src/seed/default-roles.ts`).
-Client reads it from `GET /me/organizations` (`role: string | null`). `isAdmin = role ∈ {owner, admin}`.
+`Membership.role.key`: `owner | admin | billing_admin | responder | viewer`, or no role
+(`libs/persistence/src/seed/default-roles.ts:10-16`; `Membership.roleId` nullable). Client reads it
+from `GET /me/organizations` (`role: string | null`, the raw key). `isAdmin = role ∈ {owner, admin}`.
+Display labels: Owner, Admin, Billing admin, Responder, Viewer, and "Member" when null.
 
 ## 2. Admins list (new read)
 
@@ -17,9 +19,10 @@ part, never a raw id.
 
 `AuditLogEntry` rows (`audit_log_entries`). The list view adds `actorDisplayName?` (human actors
 only, resolved from `users`). Filters: `from`, `to` (ISO), `actorId`, `actorType`, `outcome`
-(`allowed | denied`), `incidentId` (metadata path). Order: `occurredAt desc, id desc`. Paging:
-`limit` (1–500, default 100), `cursor` (opaque, `base64(occurredAt|id)`), response
-`{ items, nextCursor }`.
+(`allowed | denied`), `incidentId` (metadata path). Without `limit`/`cursor` the route keeps its
+existing bare-array ascending response (existing callers). With `limit` (1–500) or `cursor`
+(opaque, `base64(occurredAt|id)`): order `occurredAt desc, id desc`, response `{ items, nextCursor }`.
+New index: `@@index([tenantId, occurredAt(sort: Desc)])` on `audit_log_entries` (migration).
 
 ## 4. Audit export (new action, recorded)
 
@@ -27,8 +30,9 @@ only, resolved from `users`). Filters: `from`, `to` (ISO), `actorId`, `actorType
 same order. CSV columns: `occurredAt, actorType, actorId, actorDisplayName, action, targetType,
 targetId, outcome, incidentId`. JSON: array of the list-view entries. Recorded as an audit entry
 `action: 'audit.exported'`, `targetType: 'organization'`, `metadata: { format, filter, count, capped }`,
-actor = the admin, before the response body is sent. A refused export records
-`action: 'audit.exported', outcome: 'denied'`.
+actor = the admin: rows are queried first, then the entry is recorded, then the body is sent (so
+the file never contains its own entry). A refused export records `action: 'audit.exported',
+outcome: 'denied'`.
 
 ## 5. Routes (client)
 

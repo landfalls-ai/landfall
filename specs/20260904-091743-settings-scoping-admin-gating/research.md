@@ -48,10 +48,17 @@ is `audit_log_entries` (`schema.prisma:1263`, hash-chained, `metadata` JSON, ind
 
 ## R2. Decisions
 
-**Role on the client.** A `useMyRole(slug)` hook over the existing `['my-organizations']` query
-(same key `OrgSwitcher.tsx:36` uses, so no extra request) returning `'owner' | 'admin' | 'member' |
-null` and `isAdmin`. Owner and admin are both "admin" for the UI, matching `ADMIN_ROLE_KEYS`.
-Rejected: a new `/me` field; the organization list already carries the role and is already cached.
+**Role on the client.** A `useMyRole(slug)` hook over the `['my-organizations']` query (the key
+`OrgSwitcher.tsx:36` uses; that query is fetched only while the switcher is open, so this adds one
+request per session, cached afterwards). `GET /me/organizations` returns `role: membership.role?.key
+?? null` (`organizations.service.ts:292`): the raw role key, one of the seeded `owner, admin,
+billing_admin, responder, viewer` (`libs/persistence/src/seed/default-roles.ts:10-16`; there is no
+`member` key, and `Membership.roleId` is nullable, `schema.prisma:455`). The hook returns `{ role:
+string | null, isAdmin: role === 'owner' || role === 'admin', isLoading }`. The query and the
+"Your settings" link are gated on `useCurrentUser().available` so a guest or edge session (which
+`/me*` rejects, `session-auth.guard.ts:170-176`) never fires it. `billing_admin` keeps its server
+rights (`billing.service.ts:363-383`) but is not an admin for the settings area: recorded, no
+billing work. Rejected: a new `/me` field.
 
 **Who the admins are.** For the non-admin explanation page, a small read `GET /o/:slug/admins`
 returning `[{ displayName }]` for active owner/admin memberships, any member may read (names only,
@@ -59,38 +66,67 @@ nothing else about the members). Added to `organizations.controller.ts` (`@Contr
 Rejected: reusing the invitations list (admin-only, and it lists invitees, not admins).
 
 **Personal area.** A page, not a modal: route kind `'me'` (`?me=1&slug=<slug>&tab=profile|assistants|api-keys`)
-in `app/routes.ts`, rendered by a new `YourSettingsPage` that reuses the profile form,
-`ConnectedAssistants` and `ApiKeys` as they are. The rail's foot icon and a new "Your settings"
-rail link both navigate there; `ProfileSettings` modal is retired (`UserMenu.tsx` navigates too).
-`railSection.ts` gains `'me'`.
+parsed before `org` in `app/routes.ts:70-79` (`me` is unused today), rendered by a new
+`YourSettingsPage` inside `RequireSession` and the `.shell` chrome (the `orgShellPage` switch in
+`App.tsx:140-178`), reusing the profile form, `ConnectedAssistants` and `ApiKeys` as they are.
+The rail's foot icon and a new "Your settings" rail link both navigate there; the
+`ProfileSettings` modal is retired and `UserMenu.tsx`, which nothing imports, is deleted.
+`'me'` is added to the `RailSection` union in `AppRail.tsx:53` and to `railSectionFor`.
 
 **Organization area.** `AppRail` shows the Settings link only when `isAdmin`; `OrgDashboardPage`
 renders `SettingsManagedByAdmins` (explanation + admins list) instead of the sections when the
 viewer is not an admin, for every `tab=settings` address and for `?security=1`. `SecurityPanel`
 drops the two personal panels and shows a one-line pointer to Your settings.
 
-**Server tightening (FR-003).** Two settings-only reads currently admit members and are tightened
-to admin: `agent-definition GET` (its only client is `BeaconSettings.tsx`, verified by grep) and
-nothing else: `escalation-config GET` is read by the war room's on-call panel and `slo GET` by the
-dashboard, so both stay member. A structural test lists the settings controllers and asserts each
-route is admin-gated, with the two member reads named as the allowed exceptions. The audit
-`requireAdmin` moves into `apps/core-api/src/organizations/org-admin.ts` (`requireOrgAdmin`) so the
-audit read, export and the admins list share one implementation; invitations and SCIM keep their
-copies (out of scope, noted).
+**Server tightening (FR-003).** One settings-only read currently admits members and is tightened
+to admin: `agent-definition GET` (its only client is `BeaconSettings.tsx:35`, verified by grep).
+`escalation-config GET` stays member: no client in this repo calls it and the controller's own
+comment says any member may read (`escalation-config.controller.ts:22-25`); a client outside the
+repo (the Go CLI submodule, uninitialized here) may depend on it, so it is left alone rather than
+tightened on an unverified assumption. `slo GET` is read by the dashboard's `SloPanel`
+(`OrgDashboardPage.tsx:456`) and stays member. A structural test lists the settings controllers
+and asserts each route is admin-gated, with those two member reads named as the allowed
+exceptions. The audit `requireAdmin` moves into `apps/core-api/src/organizations/org-admin.ts`
+(`requireOrgAdmin`) so the audit read, export and the admins list share one implementation, and
+it takes a RESOLVED user id: the session `sub` is not the `User.id` for Keycloak-issued sessions
+(`me.service.ts:143-146`), so the controllers resolve through `MeService.resolveUserId` first,
+exactly as `MeController.listOrganizations` does (`me.controller.ts:47-52`). Invitations and SCIM
+keep their copies (out of scope, noted).
 
-**Audit list and export.** `GET /o/:slug/audit` gains `outcome`, `limit` (default 100, max 500),
-`cursor` (opaque `occurredAt|id`), descending order, and `actorDisplayName` for human actors
-(one `user.findMany` over the page's actor ids; `users` is a global table, the same read
-`incidents.service.ts` already does to stamp display names). `GET /o/:slug/audit/export?format=csv|json`
-plus the same filters streams up to 10,000 entries (constant `AUDIT_EXPORT_CAP`) as
-`text/csv` or `application/json` with a `Content-Disposition` filename, and records
-`audit.exported { format, filter, count, capped }` with the admin as actor before responding.
-Rejected: a background export job (the cap keeps a synchronous export small; a job is a later
-addition if organizations outgrow it).
+**Denied reads are not recorded by the guard.** `PoliciesGuard` throws without writing audit
+(`libs/auth/src/policies.guard.ts:99,143,152`) and `AuditInterceptor` skips reads and never runs
+when a guard throws (`libs/observability/src/audit/audit.interceptor.ts:116-118`). Only
+service-level checks record denials today (audit read, invitations, billing). The spec's FR-003 is
+scoped to that: refusals through `requireOrgAdmin` are recorded; guard refusals are not. Making the
+guard record denials is a platform-wide change and is not in this feature.
 
-**Client audit tab.** `AuditLogPanel` under Settings (`tab=audit`): filters (from, to, actor,
+**Audit list and export.** The existing `GET /o/:slug/audit` keeps its bare-array, ascending
+response for callers that send no paging parameter: `GitHubConnection.tsx:107-110` and five
+integration specs (`audit`, `governance-settings`, `integration-config-durability`,
+`signals-audit-attribution`, `selfmon-security`) assert that shape and order, and the OpenAPI
+source (`specs/001-base-infrastructure/contracts/openapi.yaml:222`) describes it. When `limit` or
+`cursor` is present the route answers the paged envelope `{ items, nextCursor }`, newest first,
+with the added `outcome` filter and `actorDisplayName` for human actors (one `users.findMany` over
+the page's actor ids; `users` is global, `incidents.service.ts:274,500` already reads it
+cross-tenant; fields `displayName`, `email`). `AuditLogEntry` already carries `id` and `metadata`
+(`libs/contracts/src/dto/audit.ts:8-23`); only `actorDisplayName?` and `incidentId?` are added.
+`GET /o/:slug/audit/export?format=csv|json` plus the same filters returns a buffered, capped file
+(`AUDIT_EXPORT_CAP = 10000`) as `text/csv` or `application/json` with a `Content-Disposition`
+filename; the rows are queried first, then `audit.exported { format, filter, count, capped }` is
+recorded with the admin as actor, then the body is sent, so the export never contains its own
+entry and `count` is exact. Keyset paging per tenant on `occurredAt desc, id desc` has no
+supporting index (`schema.prisma:1279-1280` indexes `tenantId` and `actorId` only): a migration
+adding `@@index([tenantId, occurredAt(sort: Desc)])` is included (the local DB is db-push based;
+dev/prod take it through the normal migration path). No CSV writer exists to reuse (verified),
+so `audit-csv.ts` is written. Rejected: a background export job (the cap keeps a synchronous
+export small).
+
+**Client audit tab.** `AuditLogPanel` under Settings (`section=audit`): filters (from, to, actor,
 outcome, incident) mirrored in the address, table newest first, "load more", and two export
-buttons that fetch the file and hand it to the browser as a download.
+buttons that fetch the file and hand it to the browser as a download. `settingsSection` is local
+state (`OrgDashboardPage.tsx:364`) and the page remounts on every `navigate()` (URL-snapshot key,
+`App.tsx:196-219`), so the section and the filters are read from the address on mount and written
+with `history.replaceState`, never `navigate()`, or every keystroke would remount the panel.
 
 **Docs.** New page `apps/docs/src/pages/Administration.tsx` ("Organization and personal settings":
 who sees what, the audit log and export) registered in `nav.ts` under "Get started", `App.tsx`

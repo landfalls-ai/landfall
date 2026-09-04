@@ -66,8 +66,10 @@ refused by the server.
    listing the admins' display names, with no form and no Save control.
 4. **Given** that member's session, **When** any organization-level settings read or write is
    attempted (SSO, identity provider, domains, guest join, governance, admission policy, workflows,
-   Beacon instructions, integrations, ingest token, audit log), **Then** the server refuses it and
-   records the refusal in the audit log.
+   Beacon instructions, integrations, ingest token, audit log), **Then** the server refuses it; the
+   refusals the platform records today (the audit log read and export, invitations, the admins
+   list) stay recorded, and a refusal by the permission guard itself is not (recording guard
+   denials platform-wide is its own change, out of scope here).
 5. **Given** a member who is an admin of one organization and a plain member of another, **When**
    they switch organizations, **Then** the rail entry and the Settings page follow the role in the
    organization they are in.
@@ -160,8 +162,11 @@ refused.
 - **FR-002**: A member who is not an admin who reaches an organization Settings address MUST see
   an explanation page naming the organization's admins, with no settings form.
 - **FR-003**: Every organization-level settings read and write MUST be refused by the server for a
-  non-admin session and the refusal recorded in the audit log. Where a route today admits any
-  member for a read that only the settings area uses, it MUST be tightened to admins.
+  non-admin session. Refusals that go through a service-level admin check (audit read and export,
+  the admins list, invitations) MUST be recorded in the audit log, as the audit read is today;
+  refusals by the permission guard are not recorded (a platform-wide change, out of scope). Where a
+  route today admits any member for a read that only the settings area uses, it MUST be tightened
+  to admins.
 - **FR-004**: The organization Settings tabs MUST contain organization-level matters only:
   General, Members, Security & SSO (identity provider, domain claims, SSO policy), Billing,
   Governance, Workflows, Beacon, Audit log.
@@ -173,7 +178,8 @@ refused.
 - **FR-006**: Connected assistants and API keys MUST move out of the organization Security & SSO
   tab into the personal area; their behavior and data MUST be unchanged, and the Security & SSO tab
   MUST point to the personal area for them.
-- **FR-007**: The personal area MUST show the member's role in the current organization.
+- **FR-007**: The personal area MUST show the member's role in the current organization, using
+  the organization's actual role names (owner, admin, billing admin, responder, viewer).
 
 **Audit log**
 
@@ -186,7 +192,7 @@ refused.
   maximum number of entries, and each export MUST be recorded in the audit log with the format,
   filter and entry count.
 - **FR-011**: Audit log reads and exports MUST be refused for non-admin sessions and the refusal
-  recorded.
+  recorded (the existing service-level check).
 
 **Documentation**
 
@@ -195,8 +201,9 @@ refused.
 
 ### Key Entities
 
-- **Organization role**: owner, admin, member, as the organization membership records it today.
-  Owner and admin are "admins" for this feature.
+- **Organization role**: the organization's seeded roles are owner, admin, billing admin,
+  responder and viewer; a membership may also carry no role. Owner and admin are "admins" for
+  this feature; everyone else is a member.
 - **Organization setting**: any configuration owned by the organization (identity, sign-in,
   guests, governance, workflows, agent instructions, integrations, ingest tokens, billing,
   members, audit).
@@ -212,7 +219,7 @@ refused.
 
 - **SC-001**: A non-admin member cannot reach any organization settings form through the UI, and
   every organization-settings route refuses their session: verified by a browser walkthrough and by
-  automated tests that probe each route as a member.
+  automated tests that probe each route as a member (a responder in the tests).
 - **SC-002**: An admin completes the same organization settings tasks as before with no change in
   outcome, and finds connected assistants and API keys under Your settings within one click.
 - **SC-003**: An admin reviews the last 7 days of denied actions and exports them in under one
@@ -222,14 +229,18 @@ refused.
 
 ## Assumptions
 
-- Roles stay as they are (owner, admin, member, from the organization's role table); no new role.
+- Roles stay as they are (owner, admin, billing admin, responder, viewer, from the organization's
+  role table; a membership may carry no role); no new role.
 - "Admin" in the UI means owner or admin, matching the server's existing owner/admin rule for
-  invitations and the audit query.
+  invitations and the audit query. A billing admin who is not an owner or admin keeps the server
+  rights they have today (subscription changes) but does not see the organization Settings area;
+  recorded as accepted under the standing no-billing-work rule.
 - The audit log's contents and retention are unchanged; this feature adds reading, filtering and
   export, plus recording the export itself.
 - Export is a server-produced file (CSV or JSON) fetched by the browser; the cap is a fixed,
   documented number per export.
 - The organization Members tab (invitations) already refuses non-admins on the server and stays
   under the organization area.
+- Guest and companion (edge) sessions never see either area; the role read is skipped for them.
 - Billing stays under the organization area, admin-only, with no other change (standing rule: no
   billing or payment work).
