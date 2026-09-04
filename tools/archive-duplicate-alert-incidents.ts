@@ -76,13 +76,31 @@ function readToken(): string {
 interface IncidentItem { id: string; title?: string | null; status?: string | null; createdAt?: string; entity?: { kind?: string; id?: string } | null }
 interface TimelineEvent { seq: number; type: string; actorType?: string; payload?: Record<string, unknown> }
 
+// The deployed edge limits one IP to 60 requests per 10 s; a sequential sweep
+// over a few hundred rooms trips it in under two seconds. Pace every call and
+// wait out a 429 instead of failing the whole run.
+const MIN_GAP_MS = 220;
+let lastCallAt = 0;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
 async function api<T>(base: string, token: string, path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${base}${path}`, {
-    ...init,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(init.headers ?? {}) },
-  });
-  if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path} → ${res.status} ${(await res.text()).slice(0, 200)}`);
-  return (await res.json()) as T;
+  for (let attempt = 0; ; attempt += 1) {
+    const wait = lastCallAt + MIN_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCallAt = Date.now();
+    const res = await fetch(`${base}${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(init.headers ?? {}) },
+    });
+    if (res.status === 429 && attempt < 5) {
+      const retryAfter = Number(res.headers.get('retry-after') ?? '') || 10;
+      console.error(`429 on ${path}; waiting ${retryAfter}s`);
+      await sleep(retryAfter * 1000);
+      continue;
+    }
+    if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path} → ${res.status} ${(await res.text()).slice(0, 200)}`);
+    return (await res.json()) as T;
+  }
 }
 
 async function listAllIncidents(base: string, token: string, org: string): Promise<IncidentItem[]> {

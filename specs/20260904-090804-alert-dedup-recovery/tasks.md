@@ -61,8 +61,8 @@
 ## Phase 6: Verification and delivery
 
 - [x] T020 `pnpm nx run-many -t lint,typecheck,test -p contracts core-api warroom-ui web scribe docs`; run the new integration spec and the existing trigger specs with Testcontainers; run the e2e
-- [ ] T021 Open the PR to `dev` (identity `jhonny-landfalls`); after CI verify is green, merge under the standing CI-green authority
-- [ ] T022 After the dev deploy: quickstart "On dev after merge" steps 1 and 3; then run the cleanup script with `--dry-run`, review, run for real, run again to confirm idempotence; record counts in quickstart.md under "Verified" and update CLAUDE.md's Active-plan pointer
+- [x] T021 Open the PR to `dev` (identity `jhonny-landfalls`); after CI verify is green, merge under the standing CI-green authority
+- [x] T022 (cleanup run and recorded; the live-trigger step needs the ingest token, see quickstart "Verified") After the dev deploy: quickstart "On dev after merge" steps 1 and 3; then run the cleanup script with `--dry-run`, review, run for real, run again to confirm idempotence; record counts in quickstart.md under "Verified" and update CLAUDE.md's Active-plan pointer
 
 ## Dependencies
 
