@@ -221,10 +221,17 @@ export class DashboardsService {
   ): Promise<WidgetDataResult> {
     const fetchedAt = new Date().toISOString();
     const bounds = { fromMs: window.fromMs, toMs: window.toMs };
-    const versioned = dash?.widgets.find((w) => w.id === widgetId);
-    if (versioned) {
+    const versionedIndex = dash?.widgets.findIndex((w) => w.id === widgetId) ?? -1;
+    const versioned = versionedIndex >= 0 ? dash?.widgets[versionedIndex] : undefined;
+    if (versioned && dash) {
       if (!versioned.moduleId) return { widgetId, type: versioned.type, status: 'failed', error: { kind: 'no-module', message: 'widget failed to build' }, fetchedAt };
-      const rendered = await this.engine.renderWidgetWith(tenantId, actor, versioned.moduleId, versioned.type, { sourceId: 0, operationId: 0, resourceId: 0, tenantId: 0 }, bounds);
+      // Same rebuild-on-miss and per-tenant cache as agent widgets (review round 2):
+      // the version recorded the module id and hash; the name is deterministic.
+      const ensured = await this.engine.ensureVersionedModule(versioned.moduleId, tenantId, versioned.type, `${dash.incidentId}-${versionedIndex}-${versioned.type}`, versioned.hash);
+      if (!ensured.ok) return { widgetId, type: versioned.type, status: 'failed', error: { kind: 'module-unavailable', message: ensured.error }, fetchedAt };
+      const descriptor = { sourceId: 0, operationId: 0, resourceId: 0, tenantId: 0 };
+      const key = WidgetDataCache.key({ tenantId, moduleId: versioned.moduleId, descriptor, fromMs: bounds.fromMs, toMs: bounds.toMs });
+      const rendered = await this.cache.getOrCompute(key, () => this.engine.renderWidgetWith(tenantId, actor, versioned.moduleId as string, versioned.type, descriptor, bounds));
       return this.toResult(widgetId, versioned.type, rendered, fetchedAt);
     }
     // feature 005: agent-built widgets live on the timeline (agent.widget.*), not in

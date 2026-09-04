@@ -290,8 +290,11 @@ export function buildTools(ctx, ports) {
       if (prior && prior.count >= MAX_WIDGET_ATTEMPTS) {
         return `REJECTED: already attempted this resource ${prior.count} times; check_widget_status for the last error.`;
       }
-      if (prior && prior.lastParams && prior.lastParams.widgetType === i.widgetType && prior.lastParams.transform === i.transform && prior.stage !== 'ok') {
-        return 'REJECTED: identical retry — vary widgetType or transform, or check_widget_status if you believe it already succeeded.';
+      // "Identical" means the whole read: type, transform, window, groupBy and params
+      // (a different window on the same resource is a different widget, not a retry).
+      const sameRead = (a) => a && a.widgetType === i.widgetType && a.transform === i.transform && JSON.stringify(a.window ?? null) === JSON.stringify(i.window ?? null) && (a.groupBy ?? null) === (i.groupBy ?? null) && JSON.stringify(a.params ?? null) === JSON.stringify(i.params ?? null);
+      if (prior && sameRead(prior.lastParams) && prior.stage !== 'ok') {
+        return 'REJECTED: identical retry — vary widgetType, transform, window or params, or check_widget_status if you believe it already succeeded.';
       }
 
       const spec = buildWidgetSpec(ctx, i);
@@ -301,7 +304,8 @@ export function buildTools(ctx, ports) {
       }
 
       const count = (prior?.count ?? 0) + 1;
-      widgetAttempts.set(i.resource, { count, stage: 'pending', widgetId: spec.widgetId, lastParams: { widgetType: i.widgetType, transform: i.transform } });
+      const lastParams = { widgetType: i.widgetType, transform: i.transform, window: i.window, groupBy: i.groupBy, params: i.params };
+      widgetAttempts.set(i.resource, { count, stage: 'pending', widgetId: spec.widgetId, lastParams });
       // Per-widget outcome: several widgets can be built from ONE resource (a chart
       // and a map from the same read), and check_widget_status(widgetId) must answer
       // for that widget, not the resource's latest (senior review of PR #2180).
@@ -320,14 +324,14 @@ export function buildTools(ctx, ports) {
             stage: outcome.ok ? 'ok' : (outcome.stage ?? 'build'),
             lastError: outcome.ok ? undefined : outcome.error,
             widgetId: spec.widgetId,
-            lastParams: { widgetType: i.widgetType, transform: i.transform },
+            lastParams,
           });
           widgetStatus.set(spec.widgetId, { stage: outcome.ok ? 'ok' : (outcome.stage ?? 'build'), lastError: outcome.ok ? undefined : outcome.error, resource: i.resource, count });
         },
         () => {
           // already logged by the port itself; record SOMETHING so check_widget_status
           // doesn't report 'pending' forever for a request that actually errored.
-          widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', widgetId: spec.widgetId, lastParams: { widgetType: i.widgetType, transform: i.transform } });
+          widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', widgetId: spec.widgetId, lastParams });
           widgetStatus.set(spec.widgetId, { stage: 'build', lastError: 'widget task failed', resource: i.resource, count });
         },
       );

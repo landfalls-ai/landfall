@@ -73,3 +73,24 @@ describe('DashboardsService.getWidgetsData', () => {
     expect(res.widgets['w-a']).toMatchObject({ status: 'no-data', error: { message: expect.stringContaining('not-configured') } });
   });
 });
+
+describe('DashboardsService.getWidgetsData — dashboard-version widgets (review round 2)', () => {
+  const version = { type: 'dashboard.version.created', seq: 1, occurredAt: '2026-09-04T14:32:00Z', payload: { incidentId: 'inc-1', version: 1, widgets: [{ id: 'inc-1-w0', type: 'chart', title: 'c', moduleId: 'mod-v', hash: 'sha256:v' }], layout: [], provenance: [] } };
+
+  it('rebuilds a missing version module by its deterministic name and caches renders per tenant', async () => {
+    const h = harness([version]);
+    const engine = h.engine as unknown as { ensureVersionedModule: jest.Mock };
+    engine.ensureVersionedModule = jest.fn(async () => ({ ok: true }));
+    await h.svc.getWidgetsData('acme', 'inc-1', ['inc-1-w0'], 'u1', { lookback: '1h' });
+    await h.svc.getWidgetsData('acme', 'inc-1', ['inc-1-w0'], 'u2', { lookback: '1h' });
+    expect(engine.ensureVersionedModule).toHaveBeenCalledWith('mod-v', 'tenant-acme', 'chart', 'inc-1-0-chart', 'sha256:v');
+    expect(h.engine.renderWidgetWith).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the widget when the version module cannot be rebuilt', async () => {
+    const h = harness([version]);
+    (h.engine as unknown as { ensureVersionedModule: jest.Mock }).ensureVersionedModule = jest.fn(async () => ({ ok: false, error: 'rebuilt artifact hash does not match the hash recorded at build time' }));
+    const res = await h.svc.getWidgetsData('acme', 'inc-1', ['inc-1-w0'], 'u1', { lookback: '1h' });
+    expect(res.widgets['inc-1-w0']).toMatchObject({ status: 'failed', error: { kind: 'module-unavailable' } });
+  });
+});

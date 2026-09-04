@@ -232,6 +232,22 @@ export class DashboardsEngine {
   }
 
   /**
+   * Feature 20260904-130050: the dashboard-version (feature 003) widget path's
+   * rebuild-on-miss. Those modules are the honest template under a deterministic
+   * name (`${incidentId}-${index}-${type}`) with a fixed scope, so a rebuild lands
+   * under the same id; the artifact hash the version recorded is asserted.
+   */
+  async ensureVersionedModule(moduleId: string, tenantId: string, type: string, widgetName: string, expectedHash: string | undefined): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (this.hasModule(moduleId)) return { ok: true };
+    if (!expectedHash) return { ok: false, error: 'module is not loaded and the dashboard version recorded no artifact hash to verify a rebuild against' };
+    const rebuilt = await this.buildWidget(tenantId, type, widgetName);
+    if (!rebuilt.ok || !rebuilt.moduleId) return { ok: false, error: rebuilt.error ?? 'rebuild failed' };
+    if (rebuilt.moduleId !== moduleId) return { ok: false, error: `rebuilt module id ${rebuilt.moduleId} does not match ${moduleId}` };
+    if (rebuilt.hash !== expectedHash) return { ok: false, error: 'rebuilt artifact hash does not match the hash recorded at build time' };
+    return { ok: true };
+  }
+
+  /**
    * Feature 20260904-130050 (rebuild-on-miss, research.md R8 + review finding 4):
    * the registry is per process, so a widget built before a restart has no module
    * here. Rebuild it from the durable build inputs the timeline recorded; the

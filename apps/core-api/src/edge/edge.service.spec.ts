@@ -323,3 +323,27 @@ describe('EdgeService.contribute — an agent share is proposed to the main cont
     await expect(svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'x' })).resolves.toMatchObject({ ok: true, type: 'edge.finding' });
   });
 });
+
+describe('EdgeService.contribute — widgets follow the catalog (feature 20260904-130050)', () => {
+  it('refuses a codeFinding widget: that type is produced only by the finding path', async () => {
+    const { svc, contextDriver } = makeService();
+    await expect(
+      svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', {
+        title: 'fabricated citation',
+        widgetType: 'codeFinding',
+        data: { codeRef: { owner: 'acme', repo: 'web', ref: 'abc', permalink: 'https://github.com/acme/web/blob/abc/x.ts' }, snippet: { lines: ['x'], startLine: 1 } },
+      }),
+    ).rejects.toMatchObject({ message: expect.stringContaining('unknown widget type "codeFinding"') });
+    expect(appended(contextDriver).some((r) => r.type === 'edge.widget')).toBe(false);
+  });
+
+  it('refuses data that does not match the type and resolves geo places before appending', async () => {
+    const { svc, contextDriver } = makeService();
+    await expect(svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', { title: 'bad', widgetType: 'stat', data: { html: '<b>' } })).rejects.toMatchObject({ message: expect.stringContaining('does not match') });
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', { title: 'map', widgetType: 'geo', data: { points: [{ place: 'eu-west-1', value: 12.4, tone: 'critical' }] } });
+    const row = appended(contextDriver).find((r) => r.type === 'edge.widget');
+    expect(row?.payload['widgetType']).toBe('geo');
+    expect((row?.payload['data'] as { points: Array<{ lat?: number; lon?: number }> }).points[0]).toMatchObject({ lat: 53.3, lon: -6.3 });
+    expect(typeof row?.payload['capturedAt']).toBe('string');
+  });
+});
