@@ -8,7 +8,7 @@
 // shapes it for RENDERING at the last step.
 
 import { WIDGET_TYPES, type WidgetType } from '../contracts/widget-contracts';
-import { WIDGET_LIMITS } from '@landfall/widget-catalog';
+import { TONES, WIDGET_LIMITS } from '@landfall/widget-catalog';
 
 export type RawShape = 'metric-series' | 'scalar' | 'log-events' | 'trail-events' | 'metric-list' | 'unknown';
 
@@ -368,7 +368,9 @@ export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOp
         const peak = peaks[i];
         const detail = Number.isFinite(peak.v) && peak.v > lasts[i] * 1.5 ? `peak ${fmt(peak.v)}${unit ?? ''} at ${peak.t.slice(11, 16)} UTC` : undefined;
         const peakTone = detail ? toneByRank(peak.v, [baseline, peak.v, ...lasts]) : 'good';
-        const worseThanNow = ['good', 'warning', 'serious', 'critical'].indexOf(peakTone) > ['good', 'warning', 'serious', 'critical'].indexOf(tone);
+        // Severity rank is the catalog's own TONES order (good < warning < serious < critical; neutral last).
+        const rank = (t: string): number => (t === 'neutral' ? -1 : (TONES as readonly string[]).indexOf(t));
+        const worseThanNow = rank(peakTone) > rank(tone);
         return {
           place: s.label,
           value: lasts[i],

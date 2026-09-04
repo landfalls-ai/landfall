@@ -117,3 +117,27 @@ describe('WorldMap peak rings', () => {
     expect(html).toContain('eu-west-1 · peak 12.40% at 11:24 UTC');
   });
 });
+
+describe('WorldMap label priority (review of #2181)', () => {
+  it('a place that is still down keeps its label over a recovered neighbor', () => {
+    const html = renderToStaticMarkup(
+      <WorldMap
+        data={{
+          points: [
+            // Frankfurt recovered (quiet tone with a peak) and Ireland still critical: ~23px apart, inside the crowding box
+            { place: 'eu-central-1', value: 0.3, tone: 'good', peakTone: 'critical', detail: 'peak 3.20% at 11:22 UTC' },
+            { place: 'eu-west-1', value: 12.4, unit: '%', tone: 'critical' },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain('eu-west-1 · 12.4%');
+    expect(html).not.toContain('eu-central-1 · peak');
+  });
+
+  it('an author-requested pulse on a quiet tone is drawn in the tone color', () => {
+    const html = renderToStaticMarkup(<WorldMap data={{ points: [{ place: 'us-east-1', value: 1, tone: 'good', pulse: true }] }} />);
+    expect(html).toContain('data-affected="true"');
+    expect(html).toContain('fill="var(--viz-good)"');
+  });
+});

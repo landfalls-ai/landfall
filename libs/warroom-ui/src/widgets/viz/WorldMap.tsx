@@ -37,15 +37,28 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
   const points = resolved.points as GeoPoint[];
   const placed = points.filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number');
   const unplaced = points.filter((p) => !(typeof p.lat === 'number' && typeof p.lon === 'number'));
-  let labels = 0;
+  const affected = (p: GeoPoint): boolean => p.tone === 'warning' || p.tone === 'serious' || p.tone === 'critical' || p.pulse === true;
+  const recovered = (p: GeoPoint): boolean => !affected(p) && p.peakTone !== undefined && p.peakTone !== 'good' && p.peakTone !== 'neutral';
+  const fmtPoint = (p: GeoPoint): string => (p.value !== undefined ? `${p.place} · ${fmt(p.value, p.unit ?? resolved.unit)}` : p.place);
+  const labelFor = (p: GeoPoint): string | undefined => p.label ?? (affected(p) ? fmtPoint(p) : recovered(p) && p.detail ? `${p.place} · ${p.detail}` : undefined);
   // Labels never pile up: a point whose label would sit within ~90px of an
   // already-labeled point stays unlabeled on the map (the legend still names it).
+  // Slots are reserved in PRIORITY order, currently affected places first, then
+  // recovered ones, then the rest, independent of paint order: a place that is
+  // still down never loses its label to a recovered neighbor (review of #2181).
+  const labelPriority = [...placed].sort((a, b) => Number(affected(b)) - Number(affected(a)) || Number(recovered(b)) - Number(recovered(a)));
   const labeledAt: Array<[number, number]> = [];
-  const affected = (p: GeoPoint): boolean => p.tone === 'warning' || p.tone === 'serious' || p.tone === 'critical';
-  // Affected places draw last (on top) and are listed first.
+  const labeled = new Set<GeoPoint>();
+  for (const p of labelPriority) {
+    if (!labelFor(p) || labeled.size >= MAX_LABELS) continue;
+    const [x, y] = project(p.lon as number, p.lat as number, w, h);
+    if (labeledAt.some(([lx, ly]) => Math.abs(lx - x) < 90 && Math.abs(ly - y) < 16)) continue;
+    labeledAt.push([x, y]);
+    labeled.add(p);
+  }
+  // Affected places paint last (on top) and are listed first.
   const drawOrder = [...placed].sort((a, b) => Number(affected(a)) - Number(affected(b)));
   const legendOrder = [...points].sort((a, b) => Number(affected(b)) - Number(affected(a)));
-  const fmtPoint = (p: GeoPoint): string => (p.value !== undefined ? `${p.place} · ${fmt(p.value, p.unit ?? resolved.unit)}` : p.place);
   return (
     <div className="wg-geo">
       <div ref={ref} className="wg-geo-map" style={{ height: h }}>
@@ -58,17 +71,11 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
           {drawOrder.map((p, i) => {
             const [x, y] = project(p.lon as number, p.lat as number, w, h);
             const hot = affected(p);
+            // A pulse the author asked for is drawn in the tone color even on a quiet tone.
             const color = hot ? toneColor(p.tone) : 'var(--viz-map-quiet)';
-            const crowded = labeledAt.some(([lx, ly]) => Math.abs(lx - x) < 90 && Math.abs(ly - y) < 16);
-            // An affected place is labeled with its value even when the author gave no label;
-            // a recovered place with an elevated peak is labeled with the peak.
-            const wasHot = !hot && p.peakTone !== undefined && p.peakTone !== 'good' && p.peakTone !== 'neutral';
-            const label = p.label ?? (hot ? fmtPoint(p) : wasHot && p.detail ? `${p.place} · ${p.detail}` : undefined);
-            const showLabel = Boolean(label) && labels < MAX_LABELS && !crowded;
-            if (showLabel) {
-              labels += 1;
-              labeledAt.push([x, y]);
-            }
+            const wasHot = recovered(p);
+            const label = labelFor(p);
+            const showLabel = labeled.has(p);
             const flip = x > w - 130;
             return (
               <g key={p.id ?? `${p.place}-${i}`} className={`wg-geo-point${hot ? ' wg-geo-point--affected' : ''}`} data-place={p.place} data-affected={hot ? 'true' : undefined}>
