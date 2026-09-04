@@ -43,6 +43,7 @@ import type {
   SessionScope,
   ToolResult,
 } from './types';
+import { catalogForAgents } from '@landfall/widget-catalog';
 
 /** Build the standard MCP text-content result from a JSON-serializable view. */
 function ok(view: unknown): ToolResult {
@@ -148,6 +149,11 @@ export async function dispatchTool(
   //     both non-read-only and dispatchable, and only with `mcp:ack`.
   if (!isReadOnlyTool(name) && name !== 'acknowledge_incident') {
     return err(`not permitted: ${sanitizeToolName(name)} would change state`);
+  }
+
+  // Feature 20260904-130050: static catalog read, no reader, no incident.
+  if (name === 'describe_widget_types') {
+    return ok({ types: catalogForAgents() });
   }
 
   if (name === 'list_incidents') {

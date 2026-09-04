@@ -36,6 +36,10 @@ export interface CloudFront5xxOptions {
 export interface CloudFront5xxRefs {
   distributionId: string;
   faultRegion: string;
+  /** Feature 20260904-130050: the edge regions that get their own `5xxErrorRate` series. */
+  regions: readonly string[];
+  /** Per-region 5xx during the fault (percent); everything not listed is at baseline. */
+  faultRegionRates: Record<string, number>;
   cloudfrontNamespace: string;
   albNamespace: string;
   deployNamespace: string;
@@ -69,6 +73,8 @@ export function cloudfront5xxRefs(opts: CloudFront5xxOptions = {}): CloudFront5x
   return {
     distributionId,
     faultRegion,
+    regions: EDGE_REGIONS,
+    faultRegionRates: faultRegionRates(faultRegion),
     cloudfrontNamespace: CLOUDFRONT_NAMESPACE,
     albNamespace: ALB_NAMESPACE,
     deployNamespace: DEPLOY_NAMESPACE,
@@ -82,6 +88,41 @@ export function cloudfront5xxRefs(opts: CloudFront5xxOptions = {}): CloudFront5x
     wafLogGroup: `/landfall/waf/${distributionId}`,
     deployLogGroup: `/landfall/deployments/web-edge`,
   };
+}
+
+/**
+ * Feature 20260904-130050: the edge regions the scenario reports 5xx for, one
+ * `5xxErrorRate` series each (dimensions DistributionId + Region=<region>), so the
+ * canvas can show a per-region chart and the geo map. The `Region: Global` series
+ * stays untouched — the alarm, the demo keys and the eval all key on it.
+ */
+export const EDGE_REGIONS = ['eu-west-1', 'eu-central-1', 'us-east-1', 'us-west-2', 'ap-southeast-1'] as const;
+const REGION_BASELINE = 0.2;
+
+/** The fault's per-region 5xx: concentrated in the fault region, elevated next door. */
+export function faultRegionRates(faultRegion: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of EDGE_REGIONS) out[r] = r === 'us-east-1' ? 0.4 : 0.3;
+  out[faultRegion] = 12.4;
+  if (faultRegion === 'eu-west-1') out['eu-central-1'] = 3.2;
+  return out;
+}
+
+function regional(refs: CloudFront5xxRefs, phase: 'baseline' | 'fault' | 'recovery'): MetricSeriesSpec[] {
+  return refs.regions.map((region) => {
+    const value = phase === 'fault' ? refs.faultRegionRates[region] ?? REGION_BASELINE : phase === 'recovery' ? 0.3 : REGION_BASELINE;
+    return {
+      namespace: refs.cloudfrontNamespace,
+      metricName: refs.fivexxMetric,
+      unit: 'Percent',
+      dimensions: [
+        { Name: 'DistributionId', Value: refs.distributionId },
+        { Name: 'Region', Value: region },
+      ],
+      value,
+      jitter: Math.max(0.02, value * 0.06),
+    };
+  });
 }
 
 /** CloudFront metric series builder bound to the shared dimensions. */
@@ -155,6 +196,7 @@ export function cloudfront5xxScenario(opts: CloudFront5xxOptions = {}): Scenario
       cf(refs, refs.fivexxMetric, 'Percent', 0.2, 0.05),
       cf(refs, refs.cacheHitMetric, 'Percent', 92, 1),
       cf(refs, refs.originP99Metric, 'Milliseconds', 40, 3),
+      ...regional(refs, 'baseline'),
     ],
     targetHealth: {
       namespace: refs.albNamespace,
@@ -171,6 +213,7 @@ export function cloudfront5xxScenario(opts: CloudFront5xxOptions = {}): Scenario
       cf(refs, refs.fivexxMetric, 'Percent', 6, 0.4),
       cf(refs, refs.cacheHitMetric, 'Percent', 78, 2),
       cf(refs, refs.originP99Metric, 'Milliseconds', 160, 8),
+      ...regional(refs, 'fault'),
     ],
     targetHealth: {
       namespace: refs.albNamespace,
@@ -225,6 +268,7 @@ export function cloudfront5xxScenario(opts: CloudFront5xxOptions = {}): Scenario
       cf(refs, refs.fivexxMetric, 'Percent', 0.2, 0.05),
       cf(refs, refs.cacheHitMetric, 'Percent', 92, 1),
       cf(refs, refs.originP99Metric, 'Milliseconds', 40, 3),
+      ...regional(refs, 'recovery'),
     ],
     targetHealth: {
       namespace: refs.albNamespace,
@@ -238,5 +282,9 @@ export function cloudfront5xxScenario(opts: CloudFront5xxOptions = {}): Scenario
     key: 'cloudfront-5xx',
     entity,
     phases: [baseline, fault, recovery],
+    rootCause: 'the 14:32 web-edge deploy left the origin ALB target group with 2/6 healthy hosts, so CloudFront returned 5xx concentrated in eu-west-1',
+    // Feature 20260904-130050: the canvas is expected to show the trend (chart), the
+    // load balancer's health as a number (stat) and WHERE the errors are (geo).
+    expectedWidgetKinds: ['chart', 'stat', 'geo'],
   };
 }

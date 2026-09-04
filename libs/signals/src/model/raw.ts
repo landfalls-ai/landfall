@@ -56,6 +56,9 @@ export interface OperationDescriptor {
   description: string;
   /** Brief per-param hints (`paramName` → hint), advisory only. */
   params: Record<string, string>;
+  /** Feature 20260904-130050: how this operation names its time-range params, when it
+   * takes a window (see `model/window.ts`'s static table, which is the source of truth). */
+  window?: import('./window').WindowSpec;
 }
 
 /**

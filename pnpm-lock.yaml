@@ -167,6 +167,9 @@ importers:
       '@landfall/tenant-idp':
         specifier: workspace:*
         version: link:../../libs/tenant-idp
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../../libs/widget-catalog
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.4.3)
@@ -430,6 +433,9 @@ importers:
       '@landfall/warroom-ui':
         specifier: workspace:*
         version: link:../../libs/warroom-ui
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../../libs/widget-catalog
       '@tanstack/react-query':
         specifier: ^5.101.4
         version: 5.101.4(react@18.3.1)
@@ -524,6 +530,9 @@ importers:
 
   libs/contracts:
     dependencies:
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
       zod:
         specifier: ^3.23.0
         version: 3.25.76
@@ -542,6 +551,9 @@ importers:
       '@landfall/signals':
         specifier: workspace:*
         version: link:../signals
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
     devDependencies:
       wabt:
         specifier: ^1.0.39
@@ -549,6 +561,9 @@ importers:
 
   libs/diagnosis-agent:
     dependencies:
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
       '@strands-agents/sdk':
         specifier: ^1.10.0
         version: 1.10.0(@aws-sdk/client-s3@3.1093.0)(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-metrics@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-node@2.10.0(@opentelemetry/api@1.9.1))(@smithy/types@4.17.2)(express@5.2.1)(openai@6.48.0(@aws-sdk/credential-provider-node@3.972.76)(@smithy/signature-v4@5.6.12)(ws@8.21.1)(zod@4.4.3))(zod@4.4.3)
@@ -561,7 +576,11 @@ importers:
 
   libs/dual-track: {}
 
-  libs/edge-consolidation: {}
+  libs/edge-consolidation:
+    dependencies:
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
 
   libs/edge-redaction: {}
 
@@ -610,7 +629,11 @@ importers:
         specifier: ^7.0.0
         version: 7.19.0
 
-  libs/mcp-gateway: {}
+  libs/mcp-gateway:
+    dependencies:
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
 
   libs/observability:
     dependencies:
@@ -777,6 +800,9 @@ importers:
       '@landfall/signals':
         specifier: workspace:*
         version: link:../signals
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -827,6 +853,9 @@ importers:
       '@dnd-kit/utilities':
         specifier: ^3.2.2
         version: 3.2.2(react@18.3.1)
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
       '@tanstack/react-query':
         specifier: ^5.101.4
         version: 5.101.4(react@18.3.1)
@@ -852,6 +881,8 @@ importers:
       '@types/react-dom':
         specifier: ^18.3.0
         version: 18.3.7(@types/react@18.3.31)
+
+  libs/widget-catalog: {}
 
   tools/workspace-plugin:
     dependencies:

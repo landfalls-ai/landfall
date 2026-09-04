@@ -14,15 +14,16 @@
 // host's numeric extraction + transform work unchanged. A resource the hook does
 // not recognize (or no hook) passes through exactly as before.
 
-import type { PluginRegistry } from '@landfall/signals';
+import { applyWindow, windowDescriptorFor, type PluginRegistry } from '@landfall/signals';
 import type { CallerContext, DataProxy, Invocation, RawData } from '../ports/ports';
 
 /** How the host maps a scope-resource key to a concrete live provider call. */
 export interface ResolvedResource {
   operation: string;
   params: Record<string, unknown>;
-  /** `metric` → normalize Datapoints to `{Value}` sorted by time; `log` → pass raw. */
-  kind: 'metric' | 'log';
+  /** `metric` → normalize Datapoints to `{Value}` sorted by time; `metric-data` (GetMetricData,
+   * several labeled series) and `log` → pass raw. */
+  kind: 'metric' | 'metric-data' | 'log';
 }
 
 export type ResourceResolver = (invocation: Invocation) => ResolvedResource | null;
@@ -36,7 +37,14 @@ export class SignalsDataProxy implements DataProxy {
   async fetch(ctx: CallerContext, invocation: Invocation): Promise<RawData> {
     const mapped = this.resolveResource?.(invocation) ?? null;
     const operation = mapped?.operation ?? invocation.operation;
-    const params = mapped?.params ?? invocation.params;
+    // 20260904-130050: the host's window OVERWRITES the provider's time params on the
+    // generic route (the canonical resolver already read `invocation.window`); it is
+    // applied here, after the resource key is stripped, so a module can never widen
+    // a read past what the viewer chose. `resource` is a scope key, not a provider
+    // param: it is dropped before the SDK sees the params.
+    const { resource: _resource, ...rest } = invocation.params as { resource?: unknown } & Record<string, unknown>;
+    void _resource;
+    const params = mapped?.params ?? (invocation.window ? applyWindow(windowDescriptorFor(invocation.source, operation), rest, invocation.window) : rest);
 
     const res = (await this.registry.invoke(
       invocation.source,
@@ -51,6 +59,7 @@ export class SignalsDataProxy implements DataProxy {
         tenantId: ctx.tenantId,
         actorId: ctx.actorId,
         ...(ctx.connectionId ? { connectionId: ctx.connectionId } : {}),
+        ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
       },
     )) as RawData;
 

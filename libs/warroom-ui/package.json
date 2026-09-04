@@ -9,6 +9,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@landfall/widget-catalog": "workspace:*",
     "@tanstack/react-query": "^5.101.4",
     "marked": "^12.0.2",
     "react": "^18.3.0",

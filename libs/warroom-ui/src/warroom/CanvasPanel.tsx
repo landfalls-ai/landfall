@@ -252,6 +252,12 @@ interface CanvasPanelProps {
   onMarkApplied?: (sourceSeq: number, remediationId?: string) => void;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
+  /** 20260904-130050: the window + live control row, rendered first in the wall. */
+  toolbar?: React.ReactNode;
+  /** 20260904-130050: a refresh cycle is in flight (query-backed cards dim). */
+  fetching?: boolean;
+  /** 20260904-130050: re-query the canvas now (one batched call). */
+  onRefresh?: () => void;
 }
 
 export function CanvasPanel({
@@ -274,6 +280,9 @@ export function CanvasPanel({
   incidentOpen,
   onMarkApplied,
   subNotice = null,
+  toolbar = null,
+  fetching = false,
+  onRefresh,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -298,6 +307,8 @@ export function CanvasPanel({
         flash={flashWidgetId === w.id}
         quarantinedSeqs={quarantinedSeqs}
         chrome={chrome}
+        fetching={fetching && Boolean(w.moduleId)}
+        onRefresh={onRefresh}
         actions={
           <CardActions title={w.title} expanded={() => <div className="wg-body"><WidgetBody widget={w} /></div>}>
             {extra}
@@ -428,6 +439,7 @@ export function CanvasPanel({
         ]}
         before={
           <>
+            {toolbar}
             {extra}
             {!hasContent && (
               <div className="wr-wall-empty">

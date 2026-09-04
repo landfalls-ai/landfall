@@ -18,7 +18,9 @@ describe('no agent-facing surface can name a widget id for mutation (T022)', () 
   it('AddWidgetInputSchema has no widgetId / remove / reorder keys', () => {
     const keys = Object.keys(AddWidgetInputSchema.shape);
     for (const k of MUTATION_KEYS) expect(keys).not.toContain(k);
-    expect(keys.sort()).toEqual(['rationale', 'resource', 'title', 'transform', 'widgetType']);
+    // 20260904-130050: the widget carries the same read as query_metric plus a window
+    // and a grouping hint — still no id, no remove, no reorder.
+    expect(keys.sort()).toEqual(['account', 'connection', 'groupBy', 'operation', 'params', 'rationale', 'resource', 'source', 'title', 'transform', 'widgetType', 'window']);
     // A widgetId slipped into the input is dropped, not accepted (zod strips unknown keys).
     const parsed = AddWidgetInputSchema.parse({ widgetType: 'stat', title: 't', resource: 'r', rationale: 'why', widgetId: 'gov', remove: true });
     expect(parsed).not.toHaveProperty('widgetId');

@@ -84,6 +84,9 @@ export interface ContextFrame {
   incident: FrameIncidentSummary;
   brief: FrameBrief;
   participants: FrameParticipant[];
+  /** Feature 20260904-130050: the widget types a joining agent may share, with
+   * what each is for (the agent view of @landfall/widget-catalog). Static. */
+  widgetCatalog?: Array<{ type: string; label: string; purpose: string; bestFor: string[]; dataShape: string }>;
 }
 
 export type DeltaClass = 'addressed' | 'substantive' | 'routine';

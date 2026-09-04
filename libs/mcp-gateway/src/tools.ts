@@ -39,6 +39,21 @@ const INCIDENT_ARG = {
  * history and the two org-wide memory reads — are feature 081's. */
 export const READ_TOOLS: readonly ToolDescriptor[] = [
   {
+    // Feature 20260904-130050 (FR-023): the widget catalog, read-only and static —
+    // what each canvas widget type is for and the data shape it renders, the same
+    // catalog the investigator agent and the local bridge use. No incident
+    // argument; it reads nothing about any incident.
+    name: 'describe_widget_types',
+    title: 'Describe widget types',
+    description:
+      'List the war-room canvas widget types (stat, chart, table, log view, timeline, world map, code finding) ' +
+      'with what each is for, what it is best for, and the data shape it renders. Static reference data; ' +
+      'this connector cannot create widgets.',
+    requiredScope: 'mcp:read',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'list_incidents',
     title: 'List ongoing incidents',
     description:

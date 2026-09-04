@@ -36,6 +36,9 @@ function toVm(e: EdgeWidgetEvent): WidgetVM & { humanActorId: string } {
     status: Object.keys(data).length ? 'rendered' : 'no-data',
     data,
     resource: `shared by ${label}`,
+    // 20260904-130050: data-only, so a snapshot — badged with its capture time.
+    refresh: 'snapshot',
+    capturedAt: typeof p.capturedAt === 'string' ? p.capturedAt : e.occurredAt,
     sourceSeq: typeof e.seq === 'number' ? e.seq : undefined,
     humanActorId: String(p.humanActorId ?? ''),
     attribution: {

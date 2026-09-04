@@ -18,7 +18,11 @@ const ALB_DIMS = [
 const PAY_DIMS = [{ Name: 'Service', Value: 'payments' }];
 const DDB_DIMS = [{ Name: 'TableName', Value: 'fraud-scores' }];
 
+/** Default trailing window when a render carries none (pre-v3 callers). */
 const LOOKBACK_MS = 3 * 60 * 60 * 1000;
+
+/** The demo scenario's edge regions (libs/simulation cloudfront-5xx emits one series each). */
+export const DEMO_REGIONS = ['eu-west-1', 'eu-central-1', 'us-east-1', 'us-west-2', 'ap-southeast-1'] as const;
 
 interface MetricRef { namespace: string; metricName: string; dimensions: Array<{ Name: string; Value: string }> }
 interface LogRef { logGroupName: string }
@@ -51,6 +55,10 @@ const LOGS: Record<string, LogRef> = {
 export function buildLiveResourceResolver(now: () => number = Date.now): ResourceResolver {
   return (invocation) => {
     const resource = String((invocation.params as { resource?: unknown }).resource ?? '');
+    // 20260904-130050: the host's window wins; the trailing default only serves
+    // pre-v3 render paths that carry none.
+    const fromMs = invocation.window?.fromMs ?? now() - LOOKBACK_MS;
+    const toMs = invocation.window?.toMs ?? now();
     const metric = METRICS[resource];
     if (metric) {
       return {
@@ -60,10 +68,32 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
           Namespace: metric.namespace,
           MetricName: metric.metricName,
           Dimensions: metric.dimensions,
-          StartTime: new Date(now() - LOOKBACK_MS),
-          EndTime: new Date(now()),
+          StartTime: new Date(fromMs),
+          EndTime: new Date(toMs),
           Period: 60,
           Statistics: ['Average'],
+        },
+      };
+    }
+    // 20260904-130050: the demo scenario's per-region 5xx split, one GetMetricData
+    // query per edge region so the chart/map get one labeled series per region.
+    if (resource === 'cloudfront/5xxErrorRateByRegion') {
+      return {
+        kind: 'metric-data',
+        operation: 'getMetricData',
+        params: {
+          StartTime: new Date(fromMs),
+          EndTime: new Date(toMs),
+          MetricDataQueries: DEMO_REGIONS.map((region, i) => ({
+            Id: `r${i}`,
+            Label: region,
+            MetricStat: {
+              Metric: { Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate', Dimensions: [{ Name: 'DistributionId', Value: DIST }, { Name: 'Region', Value: region }] },
+              Period: 60,
+              Stat: 'Average',
+            },
+            ReturnData: true,
+          })),
         },
       };
     }
@@ -72,7 +102,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
       return {
         kind: 'log',
         operation: 'filterLogEvents',
-        params: { logGroupName: log.logGroupName, startTime: now() - LOOKBACK_MS, limit: 50 },
+        params: { logGroupName: log.logGroupName, startTime: fromMs, endTime: toMs, limit: 50 },
       };
     }
     return null;

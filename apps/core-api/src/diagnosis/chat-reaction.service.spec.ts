@@ -13,6 +13,7 @@
 // `loadDiagnosisEngine` are module-mocked; every other dependency is a
 // hand-built fake with an in-memory event log faithfully replicating
 // `appendSystemEvent`'s optimistic-concurrency semantics.
+import type { WidgetBuildService } from '../dashboards/widget-build.service';
 import { ChatReactionService } from './chat-reaction.service';
 import type { NatsEventBus, DomainEvent } from '@landfall/events';
 import type { IncidentsService } from '../incidents/incidents.service';
@@ -74,7 +75,9 @@ function makeDeps() {
   const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: false })) } as unknown as AdmissionService;
   const orgMemory = { findRelevant: jest.fn(async () => []) } as unknown as OrgMemoryReadService;
   const rateWindow = { tryAcquire: jest.fn(async () => true) } as unknown as SharedRateWindow;
-  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, rateWindow);
+  // 20260904-130050: the shared widget build path; the chat path used to append an empty card.
+  const widgetBuild = { buildAndRender: jest.fn(async () => ({ ok: true })) } as unknown as WidgetBuildService;
+  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, widgetBuild, rateWindow);
   return { svc, incidents, events, config, rateWindow };
 }
 

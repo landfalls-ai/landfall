@@ -77,7 +77,7 @@ describe('EVAL — feature-005 template CodeGenerator (real executed data, no LL
     const r = await run('last-value', [10, 20, 33], 'stat');
     expect(r.outcome).toBe('ok');
     expect(r.data?.series).toEqual([33]);
-    expect(shapeWidgetData('stat', r.data!.series)).toEqual({ value: 33 });
+    expect(shapeWidgetData('stat', r.data!.series)).toMatchObject({ value: 33 });
   });
 
   it('rate: produces the first differences (length n-1)', async () => {

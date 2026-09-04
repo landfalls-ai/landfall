@@ -2,9 +2,9 @@
 // 003, T050). Mirrors the incidents controller's /o/:slug guard pattern; every
 // mutation is audited automatically by the global AuditInterceptor. Read-only
 // with respect to external systems (constitution V).
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { BuildDashboardSchema, type BuildDashboard } from '@landfall/contracts';
+import { BuildDashboardSchema, WidgetsDataSchema, type BuildDashboard, type WidgetsDataBody } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { DashboardsService } from './dashboards.service';
@@ -53,7 +53,22 @@ export class DashboardsController {
     @Param('incidentId') incidentId: string,
     @Param('widgetId') widgetId: string,
     @Req() req: SessionRequest,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    return this.dashboards.getWidgetData(slug, incidentId, widgetId, req.user!.sub);
+    const window = from && to ? { from, to } : undefined;
+    return this.dashboards.getWidgetData(slug, incidentId, widgetId, req.user!.sub, window);
+  }
+
+  /** Feature 20260904-130050: one call per refresh cycle for the whole canvas. */
+  @Post('widgets/data')
+  @HttpCode(200)
+  async widgetsData(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body(new ZodValidationPipe(WidgetsDataSchema)) body: WidgetsDataBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.dashboards.getWidgetsData(slug, incidentId, body.widgetIds, req.user!.sub, body.window);
   }
 }

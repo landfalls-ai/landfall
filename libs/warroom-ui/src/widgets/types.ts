@@ -1,56 +1,20 @@
-// The browser-side view of the widget data contracts (feature 003, US3).
-// Mirrors @landfall/dashboard-engine's widget-contracts shapes WITHOUT importing
-// the engine (which is Node-only: crypto/worker_threads). The engine validates
-// produced data against these shapes server-side before it is ever pushed here;
-// the renderer treats every string as text — no HTML is ever injected.
+// The browser-side view of the widget data contracts. Feature 20260904-130050
+// (canvas widgets v3): the per-type data shapes and the type list come from
+// @landfall/widget-catalog (browser-safe, dependency-free) — the ONE source the
+// engine validates against server-side. The renderer treats every string as text;
+// no HTML is ever injected.
+import type {
+  ChartData,
+  CodeFindingData,
+  GeoData,
+  LogViewData,
+  StatData,
+  TableData,
+  TimelineData,
+  WidgetType,
+} from '@landfall/widget-catalog';
 
-export type WidgetType = 'stat' | 'chart' | 'table' | 'logView' | 'timeline';
-
-export interface StatData {
-  value: number;
-  unit?: string;
-  decimals?: number;
-  delta?: number;
-  trend?: 'up' | 'down' | 'flat';
-}
-export interface ChartData {
-  series: Array<{
-    label: string;
-    unit?: string;
-    decimals?: number;
-    points: Array<{ t: string; v: number }>;
-  }>;
-}
-export interface TableData {
-  columns: Array<{ key: string; label: string; type: 'string' | 'number' | 'time' }>;
-  rows: Array<Record<string, string | number>>;
-}
-export interface LogViewData {
-  lines: Array<{ t?: string; level?: string; message: string; fields?: Record<string, unknown> }>;
-  truncated?: boolean;
-}
-export interface TimelineData {
-  events: Array<{ t: string; label: string; kind?: string; detail?: string }>;
-}
-
-/** Feature 20260818-202035 (US4): the `codeFinding` widget's data — snapshot
- * at finding time (Clarification Q3), never re-fetched on render. Mirrors
- * `CodeRefSchema`/`CodeFindingWidgetPayloadSchema` in `libs/contracts`, and
- * the shape `codeRefLabel()` (`messageRenderers.tsx`) already renders from
- * for the chat-message badge — same data, two presentations. */
-export interface CodeFindingData {
-  codeRef: {
-    owner: string;
-    repo: string;
-    ref: string;
-    path?: string;
-    lineStart?: number;
-    lineEnd?: number;
-    pullRequestNumber?: number;
-    permalink: string;
-  };
-  snippet: { lines: string[]; startLine: number };
-}
+export type { ChartData, CodeFindingData, GeoData, LogViewData, StatData, TableData, TimelineData, WidgetType };
 
 export interface Provenance {
   moduleId: string;
@@ -63,7 +27,7 @@ export interface RenderableWidget {
   id: string;
   type: WidgetType;
   title: string;
-  data: StatData | ChartData | TableData | LogViewData | TimelineData;
+  data: StatData | ChartData | TableData | LogViewData | TimelineData | GeoData;
   provenance: Provenance;
   /** true when showing last-good data after a failed refresh (US4). */
   stale?: boolean;
@@ -71,6 +35,13 @@ export interface RenderableWidget {
 }
 
 export type WidgetStatus = 'pending' | 'rendered' | 'no-data' | 'failed';
+
+/**
+ * Feature 20260904-130050: what the card's badge says about freshness. Exactly
+ * one of these per card, and `live` ONLY while the widget is in the batched
+ * refresh cycle with its last fetch ok (FR-014).
+ */
+export type WidgetRefreshState = 'live' | 'stale' | 'snapshot' | 'building';
 
 /**
  * The unified view-model every widget renderer consumes — produced either
@@ -106,6 +77,12 @@ export interface WidgetVM {
   versions?: WidgetVM[];
   /** Feature 20260817-095429: this edge widget is pinned to the shared canvas. */
   pinned?: boolean;
+  /** Feature 20260904-130050: the window the data was read for (card head chip). */
+  window?: { from: string; to: string; label: string };
+  /** When the data shown was fetched (query-backed) or captured (data-only). */
+  fetchedAt?: string;
+  capturedAt?: string;
+  refresh?: WidgetRefreshState;
 }
 
 /** Adapter: dashboard-stream widget → view-model. */
