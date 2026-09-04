@@ -322,14 +322,21 @@ export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOp
     case 'geo': {
       const lasts = series.map((s) => last(s.points) ?? 0);
       const unit = series[0]?.unit ?? opts.unit;
+      const fmt = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(2));
       const points = series.map((s, i) => {
         const tone = toneByRank(lasts[i], lasts);
-        const shown = Number.isInteger(lasts[i]) ? String(lasts[i]) : lasts[i].toFixed(2);
+        // The window's peak rides along as detail: after recovery every place reads
+        // normal, and the peak is what still says where the incident WAS.
+        let peak = -Infinity;
+        let peakAt = '';
+        for (const p of s.points) if (p.v > peak) { peak = p.v; peakAt = p.t; }
+        const detail = Number.isFinite(peak) && peak > lasts[i] * 1.5 ? `peak ${fmt(peak)}${unit ?? ''} at ${peakAt.slice(11, 16)} UTC` : undefined;
         return {
           place: s.label,
           value: lasts[i],
           tone,
-          ...(tone === 'critical' ? { pulse: true, label: `${s.label} · ${shown}${unit ?? ''}` } : {}),
+          ...(detail ? { detail } : {}),
+          ...(tone === 'critical' ? { pulse: true, label: `${s.label} · ${fmt(lasts[i])}${unit ?? ''}` } : {}),
         };
       });
       return { points, ...(unit ? { unit } : {}) };

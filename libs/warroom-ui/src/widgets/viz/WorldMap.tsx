@@ -73,10 +73,11 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
         {points.map((p, i) => {
           const isPlaced = typeof p.lat === 'number' && typeof p.lon === 'number';
           return (
-            <span key={p.id ?? `${p.place}-${i}`} className="wg-geo-legend-item">
+            <span key={p.id ?? `${p.place}-${i}`} className="wg-geo-legend-item" title={p.detail}>
               <span className="wg-geo-legend-dot" style={{ background: toneColor(p.tone) }} />
               <code>{p.place}</code>
               {p.value !== undefined && <b style={{ color: toneColor(p.tone) }}>{fmt(p.value, p.unit ?? resolved.unit)}</b>}
+              {p.detail && <span className="wg-geo-detail">{p.detail}</span>}
               {!isPlaced && <span className="wg-geo-unplaced">unplaced</span>}
             </span>
           );
