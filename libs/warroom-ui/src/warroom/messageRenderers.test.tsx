@@ -255,3 +255,23 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
     expect(render({ seq: 9, type: 'remediation.applied-externally', payload: { sourceSeq: 7, displayName: 'Dana Ops' } })).toContain('suggestion #7 was applied externally');
   });
 });
+
+// 20260904-090804 (alert dedup and recovery): repeat and recovery lines.
+describe('renderMessage — trigger.repeated / trigger.recovered (feature 20260904-090804)', () => {
+  const ref = { system: 'datadog', id: 'datadog:alert:42', deliveryId: 'evt-2' };
+  it('renders a repeat as one system line naming the provider', () => {
+    const html = render({ seq: 5, type: 'trigger.repeated', occurredAt: '2026-09-04T09:46:00Z', payload: { source: 'datadog', externalRef: ref, occurredAt: '2026-09-04T09:46:00Z', message: 'p99 still above 2s', kind: 'repeat' } });
+    expect(html).toContain('Datadog notified again');
+    expect(html).toContain('p99 still above 2s');
+  });
+  it('renders no-data distinctly', () => {
+    const html = render({ seq: 6, type: 'trigger.repeated', payload: { source: 'cloudwatch', externalRef: ref, occurredAt: 'x', message: 'insufficient data', kind: 'no-data' } });
+    expect(html).toContain('CloudWatch reports no data');
+  });
+  it('renders a recovery as a success line that says the room stays open', () => {
+    const html = render({ seq: 7, type: 'trigger.recovered', payload: { source: 'datadog', externalRef: ref, occurredAt: 'x', message: 'p99 back under 2s' } });
+    expect(html).toContain('Datadog reports the alert recovered');
+    expect(html).toContain('room still open');
+    expect(html).toContain('wr-sysline--success');
+  });
+});

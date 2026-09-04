@@ -2,7 +2,7 @@
 // persisted — a trigger is normalized, resolved to an entity + proposed
 // severity, and then seeded onto the incident timeline. See data-model.md.
 
-import type { TriggerSource } from '@landfall/contracts';
+import type { ExternalTriggerRef, TriggerSource } from '@landfall/contracts';
 
 /**
  * A Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger,
@@ -26,6 +26,23 @@ export interface NormalizedTrigger {
   rawSummary: string;
   /** The original payload, retained for provenance. */
   rawPayload: Record<string, unknown>;
+  /**
+   * 20260904-090804 (alert dedup and recovery): the alert's identity (`id`,
+   * the ATTACH key) and this delivery's identity (`deliveryId`), when the
+   * source can state them — Datadog and CloudWatch today. Absent for every
+   * other automated source, which keeps their behavior unchanged.
+   */
+  externalRef?: ExternalTriggerRef;
+  /**
+   * Whether `externalRef.deliveryId` came from the provider (an event id, a
+   * state-change time) or was derived here from the payload's content. Only a
+   * provider id is a replay key: a re-notification with an unchanged message
+   * hashes identically and must still be recorded as a repeat. Same shape as
+   * `NormalizedOpsgenieAction.actionAtSource`.
+   */
+  deliveryIdSource?: 'provider' | 'derived';
+  /** What the delivery says happened. Absent means `trigger`. */
+  kind?: 'trigger' | 'recovery' | 'no-data';
 }
 
 /**

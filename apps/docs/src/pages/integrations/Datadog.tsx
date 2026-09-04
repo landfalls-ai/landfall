@@ -230,11 +230,30 @@ export function DatadogDoc(): React.ReactElement {
           <pre className="mono">{`{
   "title": "$ALERT_TITLE",
   "alert_type": "$ALERT_TYPE",
+  "alert_transition": "$ALERT_TRANSITION",
+  "alert_id": "$ALERT_ID",
+  "event_id": "$ID",
   "priority": "$ALERT_PRIORITY",
   "body": "$EVENT_MSG",
   "tags": ["service:$TAGS[service]", "env:$TAGS[env]"],
   "link": "$LINK"
 }`}</pre>
+          <div className="callout">
+            <span className="callout-label">One room per alert, not per notification</span>
+            <p style={{ margin: 0 }}>
+              <span className="mono">alert_id</span> tells Landfall <em>which</em> alert a
+              notification is about, so a monitor that re-notifies while it stays in alert lands
+              in the room it already opened instead of opening another.{' '}
+              <span className="mono">alert_transition</span> tells it <em>what happened</em>:
+              a <span className="mono">Recovered</span> notification is recorded on the open room
+              (the room stays open until a person resolves it) and never opens an incident.{' '}
+              <span className="mono">event_id</span> lets a redelivered notification be recognised
+              and not recorded twice. A webhook configured before these three fields existed still
+              works: Landfall then identifies the alert by its title and tags for as long as the
+              room is open, and reads <span className="mono">alert_type: success</span> as the
+              recovery.
+            </p>
+          </div>
           <div className="callout warn">
             <span className="callout-label">Why the tags line looks like that</span>
             <p style={{ margin: 0 }}>
@@ -256,7 +275,8 @@ export function DatadogDoc(): React.ReactElement {
             Add <span className="mono">@webhook-landfall</span> to the monitor's notification
             message. Everything else is an ordinary monitor. When it alerts, Datadog records the
             delivery under <strong>Notifications</strong>, which is the first place to look if no
-            incident appears.
+            incident appears. Repeats and the recovery land on the room the first alert opened;
+            once a person has resolved that room, the next alert opens a new one.
           </p>
           <figure>
             <div className="browser-frame">
