@@ -34,7 +34,7 @@ import {
   projectPresence,
   type EdgeTimelineEvent,
 } from '@landfall/edge-consolidation';
-import { projectAttention, projectGovernance, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
+import { GOVERNANCE_EVENT_TYPES, projectAttention, projectGovernance, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
 import { projectTracks } from '@landfall/dual-track';
 import { dueHandoffWarning, joinStates, projectRoster, projectScheduleResolution, type OnCallResponder } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
@@ -394,7 +394,7 @@ export class McpIncidentReader implements IncidentReader {
     const visible = this.visibleTo(scope, tl.events, gate);
     const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
     const derived = deriveInvestigation(visible);
-    await this.recordConnectorPull(scope, incident, tl.events, gate.gateEnabled);
+    await this.recordConnectorPull(scope, incident, tl.raw, gate.gateEnabled);
 
     const live = visible.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
     const windowed = (
@@ -443,7 +443,7 @@ export class McpIncidentReader implements IncidentReader {
   async managerBrief(scope: SessionScope, incident: ResolvedIncident): Promise<ManagerBriefView> {
     const tl = await this.timeline(scope, incident);
     const gate = await this.admission.effectiveGate(scope.slug);
-    await this.recordConnectorPull(scope, incident, tl.events, gate.gateEnabled);
+    await this.recordConnectorPull(scope, incident, tl.raw, gate.gateEnabled);
     const vetting = projectVetting(tl.events as unknown as VettingEvent[]);
     const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
     const claimsProjection = projectClaims(tl.events as unknown as VettingEvent[], {
@@ -778,18 +778,30 @@ export class McpIncidentReader implements IncidentReader {
     incident: ResolvedIncident,
   ): Promise<{
     events: TimelineEventDto[];
+    /** Everything, bookkeeping included — only the pull recorder wants this,
+     * because its own dedupe folds the `governance.pulled` rows. */
+    raw: TimelineEventDto[];
     startedAt: string;
     lastUpdated: string;
     coverage: BriefCoverage;
   }> {
     const all = await this.incidents.getTimeline(scope.slug, incident.incidentId);
     const truncated = all.length > TIMELINE_WINDOW;
-    const events = truncated ? all.slice(-TIMELINE_WINDOW) : all;
+    const raw = truncated ? all.slice(-TIMELINE_WINDOW) : all;
+    // Feature 20260904-095747 (D8): a connector read RECORDS a pull, so without
+    // this the reader's own bookkeeping row would come back inside its next
+    // answer — inflating `eventsConsidered` past the number of events the brief
+    // actually folds, and moving `lastUpdated` when nothing about the incident
+    // had changed. `agentVisible` already drops these rows everywhere else; the
+    // count and the timestamp must agree with it, or a manager reading twice
+    // sees the incident "update" itself because they looked at it.
+    const events = raw.filter((e) => e.type !== GOVERNANCE_EVENT_TYPES.pulled);
     const startedAt = all[0]?.occurredAt ?? new Date().toISOString();
     let lastUpdated = startedAt;
     for (const e of events) if ((e.occurredAt ?? '') > lastUpdated) lastUpdated = e.occurredAt ?? '';
     return {
       events,
+      raw,
       startedAt,
       lastUpdated,
       coverage: {

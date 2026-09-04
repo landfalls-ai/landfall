@@ -1359,16 +1359,32 @@ describe('hosted manager connector (feature 042) — end to end', () => {
         id: string;
         displayId: string;
       };
+      // Feature 20260904-095747 (D7): the create already declared this incident
+      // at seq 0, so the title-setting declaration lands at the head.
+      const head = (
+        await request(server).get(`/o/${slugA}/incidents/${inc.id}/events`).set(authA).expect(200)
+      ).body as Array<{ seq: number }>;
       await request(server)
         .post(`/o/${slugA}/incidents/${inc.id}/events`)
         .set(authA)
-        .send({ type: 'incident.opened', expectedSeq: 0, payload: { title, status: 'open', severity: 'sev-2' } })
+        .send({
+          type: 'incident.opened',
+          expectedSeq: head.length ? Math.max(...head.map((e) => e.seq)) + 1 : 0,
+          payload: { title, status: 'open', severity: 'sev-2' },
+        })
         .expect(201);
       return inc;
     }
 
-    /** An agent-authored, staged claim — never corroborated by this call alone. */
-    async function stageAgentClaim(id: string, seq: number, claimClass: string, statement: string): Promise<void> {
+    /** An agent-authored, staged claim — never corroborated by this call alone.
+     * Returns the seq it landed on: since feature 20260904-095747 (D7) the
+     * incident is declared at seq 0 by its own create, so the claim's seq is
+     * read from the head rather than counted from the title event. */
+    async function stageAgentClaim(id: string, claimClass: string, statement: string): Promise<number> {
+      const head = (
+        await request(server).get(`/o/${slugA}/incidents/${id}/events`).set(authA).expect(200)
+      ).body as Array<{ seq: number }>;
+      const seq = head.length ? Math.max(...head.map((e) => e.seq)) + 1 : 0;
       await request(server)
         .post(`/o/${slugA}/incidents/${id}/events`)
         .set(authA)
@@ -1388,6 +1404,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
           },
         })
         .expect(201);
+      return seq;
     }
 
     beforeAll(async () => {
@@ -1407,7 +1424,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       // `correlation` on the `incident` kind (kinds.ts) needs one corroborator
       // plus a human in the chain — staged and left uncorroborated here, so
       // it can never cross regardless of gate mode.
-      await stageAgentClaim(inc.id, 1, 'correlation', 'the 5xx spike tracks the origin rollback');
+      await stageAgentClaim(inc.id, 'correlation', 'the 5xx spike tracks the origin rollback');
 
       await setGateMode('off');
       const offBrief = toolBody(
@@ -1439,8 +1456,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       // would otherwise admit this claim for free and prove nothing about
       // real corroboration-based admission.
       await setGateMode('on');
-      const seq = 1;
-      await stageAgentClaim(inc.id, seq, 'correlation', 'the 5xx spike tracks the origin rollback');
+      const seq = await stageAgentClaim(inc.id, 'correlation', 'the 5xx spike tracks the origin rollback');
 
       // The owner corroborates through the real HTTP surface — the same
       // admission path `admission.integration-spec.ts`'s US1 test uses.
@@ -1469,7 +1485,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       // `causal` on the `incident` kind needs TWO corroborators plus both a
       // human and a member in the chain (kinds.ts) — left at zero, it can
       // never cross.
-      await stageAgentClaim(inc.id, 1, 'causal', 'the CDN origin rollback caused the 5xx spike');
+      await stageAgentClaim(inc.id, 'causal', 'the CDN origin rollback caused the 5xx spike');
 
       const brief = toolBody(
         await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
