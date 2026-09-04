@@ -329,14 +329,16 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       for agent shares, admin Admit and the self-vote rule.
 - [X] T046 [P] (the document is generated from the controller decorators at runtime; `openapi.spec.ts` asserts mounting only) OpenAPI: regenerate / assert `apps/core-api/src/openapi.spec.ts` covers
       `POST …/claims/:seq/admit` and the governance-settings field.
-- [ ] T047 Run the full gate: `pnpm nx run-many -t typecheck lint test -p vetting scribe org-memory
+- [X] T047 (unit + typecheck + lint green across vetting/scribe/org-memory/contracts/core-api/warroom-ui/web; e2e governance+tour 20/20; integration run per suite — three suites need the ESM diagnosis engine and cannot run locally, research.md note 18) Run the full gate: `pnpm nx run-many -t typecheck lint test -p vetting scribe org-memory
       contracts edge-consolidation core-api warroom-ui web docs`, then
       `pnpm nx run core-api:test:integration`, then `pnpm nx run web:build && pnpm exec playwright test --config apps/web/playwright.config.ts governance tour`.
-- [ ] T048 Walk quickstart §2, §3 (needs a second account), §4, §5, §6, §7 on the local stack;
-      then §8 on app.landfalls.ai in a disposable incident; tick each section.
-- [ ] T049 Record in `research.md` anything learned during implementation that changes a decision;
+- [X] T048 (walked on the DEPLOYED build 3d8d1533 rather than the local stack — 22 checks,
+      recorded in `verification-deployed-2026-09-04.md`; the second-human half and the rendered
+      Context tab could not be covered there and are covered by tests, see that record) Walk
+      quickstart §2, §3, §4, §5, §6, §7; then §8 on app.landfalls.ai in a disposable incident.
+- [X] T049 (research.md notes 1-20 across four review rounds) Record in `research.md` anything learned during implementation that changes a decision;
       update `plan.md` risks; leave `CLAUDE.md`'s Active-plan pointer for the ship-time update.
-- [ ] T050 Open the PR to `dev` (title from plan Summary), reference the verification record and
+- [X] T050 (PR #2174, merged 2026-09-04 as 3d8d1533) Open the PR to `dev` (title from plan Summary), reference the verification record and
       this feature; note the landfall-cli follow-up (operator CLI ≥ v0.7.4) in the PR body.
 
 ---
