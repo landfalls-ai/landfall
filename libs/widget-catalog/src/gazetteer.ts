@@ -166,12 +166,13 @@ export interface GeoPointLike {
   lon?: number;
 }
 
-/** Fill lat/lon (and a label when absent) for every point that names a known place. */
+/** Fill lat/lon for every point that names a known place. Labels are the author's:
+ * a map that labels every point is unreadable (the legend row names them all). */
 export function resolveGeoPlaces<P extends GeoPointLike, T extends { points: P[] }>(data: T): T {
   const points = data.points.map((p) => {
     if (typeof p.lat === 'number' && typeof p.lon === 'number') return p;
     const hit = resolvePlace(p.place);
-    return hit ? { ...p, lat: hit.lat, lon: hit.lon, label: p.label ?? `${p.place} · ${hit.label}` } : p;
+    return hit ? { ...p, lat: hit.lat, lon: hit.lon } : p;
   });
   return { ...data, points };
 }

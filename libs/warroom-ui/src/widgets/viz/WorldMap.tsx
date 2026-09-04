@@ -32,6 +32,9 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
   const placed = points.filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number');
   const unplaced = points.filter((p) => !(typeof p.lat === 'number' && typeof p.lon === 'number'));
   let labels = 0;
+  // Labels never pile up: a point whose label would sit within ~90px of an
+  // already-labeled point stays unlabeled on the map (the legend still names it).
+  const labeledAt: Array<[number, number]> = [];
   return (
     <div className="wg-geo">
       <div ref={ref} className="wg-geo-map" style={{ height: h }}>
@@ -44,8 +47,12 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
           {placed.map((p, i) => {
             const [x, y] = project(p.lon as number, p.lat as number, w, h);
             const color = toneColor(p.tone);
-            const showLabel = Boolean(p.label) && labels < MAX_LABELS;
-            if (showLabel) labels += 1;
+            const crowded = labeledAt.some(([lx, ly]) => Math.abs(lx - x) < 90 && Math.abs(ly - y) < 16);
+            const showLabel = Boolean(p.label) && labels < MAX_LABELS && !crowded;
+            if (showLabel) {
+              labels += 1;
+              labeledAt.push([x, y]);
+            }
             const flip = x > w - 130;
             return (
               <g key={p.id ?? `${p.place}-${i}`} className="wg-geo-point" data-place={p.place}>
