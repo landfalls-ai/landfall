@@ -25,21 +25,20 @@ import React from 'react';
 import { SsoConfig } from '../../admin/SsoConfig';
 import { IdentityProviderSettings } from './IdentityProviderSettings';
 import { DomainClaims } from './DomainClaims';
-import { ConnectedAssistants } from './ConnectedAssistants';
-import { ApiKeys } from './ApiKeys';
+import { href } from '../../app/routes';
 
 export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
   return (
     <>
       <IdentityProviderSettings slug={slug} />
       <DomainClaims slug={slug} />
-      {/* Feature 042 — the hosted connector: where to find its URL, and how to
-          cut a connection without needing the assistant app. */}
-      <ConnectedAssistants slug={slug} />
-      {/* Feature 103 — same personal-credential shape as ConnectedAssistants
-          above: reachable by any member, not admin-gated. */}
-      <ApiKeys slug={slug} />
       <SsoConfig slug={slug} />
+      {/* Feature 20260904-091743: connected assistants and API keys are
+          personal credentials, managed under Your settings, not here. */}
+      <p className="muted small">
+        Your own connected assistants and API keys live under{' '}
+        <a href={href.me(slug, 'assistants')}>Your settings</a>.
+      </p>
       <section className="card">
         <h2>Break-glass access</h2>
         {/* FR-043, surfaced in the organization's security settings exactly as

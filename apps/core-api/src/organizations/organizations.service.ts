@@ -25,6 +25,7 @@ import {
   type RetractionDeliveryMode,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { listOrgAdmins, type OrgAdminView } from './org-admin';
 import { DemoSeedService } from '../demo/demo-seed.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 
@@ -224,6 +225,14 @@ export class OrganizationsService {
    * Returns the organization for `slug`, enforcing that `userId` is a member.
    * 404 if no such org; 403 if the caller is not a member.
    */
+  /** Feature 20260904-091743: owners and admins by display name, for members. */
+  async listAdmins(slug: string, userId: string): Promise<OrgAdminView[]> {
+    await this.getBySlug(slug, userId); // 404 unknown org, 403 non-member
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    return listOrgAdmins(this.prisma, tenantId);
+  }
+
   async getBySlug(slug: string, userId: string): Promise<Organization> {
     // slug -> id is pre-tenant (it is what decides the tenant), so it goes
     // through the SECURITY DEFINER resolver; the row itself is ordinary tenant

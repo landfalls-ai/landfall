@@ -1,11 +1,11 @@
 // agent-definition.controller.ts — feature 20260819 (Org-Editable Agent
-// Definitions, "Beacon"). Two permission levels on the SAME controller,
-// deliberately per-method (senior review M2): reading the real default is
-// not sensitive — it's the exact text this feature's own User Story 1
-// publishes for anyone to see — so GET is `member`-gated, mirroring
-// ScribeController's own read gate ("any org member may work an incident").
-// Writing a custom override is an org-wide behavior change, so PUT stays
-// `admin`-gated, same bar as every other org-settings write in this codebase.
+// Definitions, "Beacon"). Both routes are `admin`-gated since feature
+// 20260904-091743 (organization settings for admins): the only client of the
+// read is the Settings → Beacon panel, which is itself an admin-only area now,
+// and a settings-only read that any member could hit was exactly the kind of
+// route that let a member land on a form they could not save. (Feature
+// 20260819 originally kept GET at `member`; nothing outside the settings panel
+// ever read it.)
 import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -17,7 +17,7 @@ export class AgentDefinitionController {
   constructor(private readonly agentDefinition: AgentDefinitionService) {}
 
   @Get()
-  @RequirePermission('member', { objectType: 'organization', param: 'slug' })
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   get(@Param('slug') slug: string): Promise<AgentDefinitionView> {
     return this.agentDefinition.get(slug);
   }

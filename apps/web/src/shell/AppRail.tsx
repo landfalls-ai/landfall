@@ -38,8 +38,9 @@ import { UserIcon } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { handleLinkClick } from '../app/navigate';
 import { useCurrentUser } from '../app/useCurrentUser';
+import { useMyRole } from '../app/useMyRole';
+import { navigate } from '../app/navigate';
 import { useOrgName } from '../features/org/useOrgName';
-import { ProfileSettings } from '../features/settings/ProfileSettings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
 import { HomeIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
@@ -47,10 +48,20 @@ import grandboMark from '../assets/figures-catalogue/grandbo-mark.svg';
 import beaconMark from '../assets/sprites/beacon-mark.svg';
 import './shell.css';
 
+/** Feature 20260904-091743: the "Your settings" glyph, stroked like its siblings. */
+function PersonIcon(): React.ReactElement {
+  return (
+    <svg className="rail-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <circle cx="8" cy="5.5" r="2.75" />
+      <path d="M2.75 13.5c.6-2.7 2.5-4 5.25-4s4.65 1.3 5.25 4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Which rail destination is currently open. `App.tsx` derives it from the
  * route (`shell/railSection.ts`). Grandbo epic: `'grandbo'` added — a
  * dedicated, top-level destination (FR-001), not a Settings sub-tab. */
-export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | null;
+export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'me' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
@@ -101,8 +112,11 @@ function RailLink({ href: to, label, icon, active }: RailLinkProps): React.React
 
 export function AppRail({ slug, orgName, section = null }: AppRailProps): React.ReactElement {
   const me = useCurrentUser();
+  // Feature 20260904-091743: the organization Settings entry is for owners and
+  // admins; every member gets "Your settings". Guests and companions (no
+  // resolvable user) get neither, and the role read is never fired for them.
+  const role = useMyRole(slug);
   const resolvedOrgName = useOrgName(slug);
-  const [profileOpen, setProfileOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState(isRailExpanded);
   const name = orgName?.trim() || resolvedOrgName?.trim() || slug;
@@ -223,21 +237,25 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
           }
           active={section === 'grandbo'}
         />
-        <RailLink
-          href={`${href.org(slug)}&tab=settings`}
-          label="Settings"
-          icon={<SettingsIcon />}
-          active={section === 'settings'}
-        />
+        {role.isAdmin && (
+          <RailLink
+            href={`${href.org(slug)}&tab=settings`}
+            label="Settings"
+            icon={<SettingsIcon />}
+            active={section === 'settings'}
+          />
+        )}
+        {me.available && (
+          <RailLink href={href.me(slug)} label="Your settings" icon={<PersonIcon />} active={section === 'me'} />
+        )}
       </div>
 
       <div className="rail-foot">
         {me.available && me.initials ? (
-          <UserIcon initials={me.initials} name={me.name} onClick={() => setProfileOpen(true)} />
+          <UserIcon initials={me.initials} name={me.name} onClick={() => navigate(href.me(slug))} />
         ) : null}
       </div>
 
-      {profileOpen && <ProfileSettings onClose={() => setProfileOpen(false)} />}
       {switcherOpen && <OrgSwitcher currentSlug={slug} onClose={() => setSwitcherOpen(false)} />}
     </nav>
   );

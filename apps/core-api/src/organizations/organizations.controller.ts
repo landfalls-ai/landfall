@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
 import type { Organization } from '@landfall/contracts';
+import type { OrgAdminView } from './org-admin';
 import {
   SessionAuthGuard,
   type SessionRequest,
@@ -23,5 +24,20 @@ export class OrganizationsController {
     @Req() req: SessionRequest,
   ): Promise<Organization> {
     return this.organizations.getBySlug(slug, req.user!.sub);
+  }
+
+  /**
+   * Feature 20260904-091743: the organization's owners and admins by display
+   * name, for the "organization settings are managed by your admins" page.
+   * Any active member may read it; it exposes names only. Membership is
+   * checked the way `getOrganization` checks it.
+   */
+  @Get('admins')
+  @UseGuards(SessionAuthGuard)
+  async listAdmins(
+    @Param('slug') slug: string,
+    @Req() req: SessionRequest,
+  ): Promise<OrgAdminView[]> {
+    return this.organizations.listAdmins(slug, req.user!.sub);
   }
 }

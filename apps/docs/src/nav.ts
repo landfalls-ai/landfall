@@ -60,6 +60,14 @@ export const PAGES: DocPage[] = [
       'Three commands and about five minutes to turn the coding agent you already use (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf) into a live investigator in your team’s shared war room.',
   },
   {
+    path: '/administration',
+    label: 'Organization and personal settings',
+    section: 'Get started',
+    title: 'Organization and personal settings · Landfall Docs',
+    description:
+      'Who can reach organization settings (owners and admins), what every member manages under Your settings, and how admins review and export the audit log.',
+  },
+  {
     path: '/claude-code',
     label: 'Using Claude Code',
     section: 'Get started',
