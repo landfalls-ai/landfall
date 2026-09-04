@@ -271,7 +271,7 @@
     {
       "type": "geo",
       "label": "World map",
-      "purpose": "Regions or points of presence on a world map, colored by status, to show WHERE an incident is.",
+      "purpose": "Regions or points of presence on a world map: affected places stand out in their status color, healthy ones stay quiet, to show WHERE an incident is.",
       "bestFor": [
         "error rate by region",
         "edge locations affected",

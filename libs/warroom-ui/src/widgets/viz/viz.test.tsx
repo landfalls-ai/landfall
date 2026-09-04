@@ -42,7 +42,10 @@ describe('WorldMap', () => {
     expect(html).toContain('eu-west-1 · 12.4% 5xx');
     expect(html).toContain('unplaced');
     expect(html).toContain('fill="var(--viz-critical)"');
-    expect(html).toContain('fill="var(--viz-good)"');
+    // healthy places are quiet markers, never a saturated green highlight
+    expect(html).not.toContain('fill="var(--viz-good)"');
+    expect(html).toContain('fill="var(--viz-map-quiet)"');
+    expect(html).toContain('data-affected="true"');
     expect((html.match(/<circle/g) ?? []).length).toBeGreaterThan(300); // land dots
   });
 });

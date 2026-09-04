@@ -1,9 +1,15 @@
 // WorldMap — feature 20260904-130050 (FR-007). The geo widget: the design's
 // dotted world (land rasterized from the bundled simplified outline), one point
-// per place in its status color, a pulsing ring on critical points, labels, and a
-// legend row that lists EVERY point with its value — placed or "unplaced". Places
-// resolve client-side too (data-only widgets from edge agents carry names, not
+// per place, a pulsing ring on critical points, labels, and a legend row that
+// lists EVERY point with its value — placed or "unplaced". Places resolve
+// client-side too (data-only widgets from edge agents carry names, not
 // coordinates). Static markup renders fully; the pulse is an SVG <animate>.
+//
+// Only AFFECTED places are highlighted. A place whose tone is good (or none) is
+// a small quiet marker: the map answers "where is the incident", and a healthy
+// region drawn in saturated green reads as a highlight it is not (operator
+// review, 2026-09-04). Warning, serious and critical places get the full color,
+// a larger marker and a label; the legend still names every place.
 import React from 'react';
 import { landDots, project, resolveGeoPlaces, type GeoData, type GeoPoint } from '@landfall/widget-catalog';
 import { toneColor } from './palette';
@@ -35,6 +41,11 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
   // Labels never pile up: a point whose label would sit within ~90px of an
   // already-labeled point stays unlabeled on the map (the legend still names it).
   const labeledAt: Array<[number, number]> = [];
+  const affected = (p: GeoPoint): boolean => p.tone === 'warning' || p.tone === 'serious' || p.tone === 'critical';
+  // Affected places draw last (on top) and are listed first.
+  const drawOrder = [...placed].sort((a, b) => Number(affected(a)) - Number(affected(b)));
+  const legendOrder = [...points].sort((a, b) => Number(affected(b)) - Number(affected(a)));
+  const fmtPoint = (p: GeoPoint): string => (p.value !== undefined ? `${p.place} · ${fmt(p.value, p.unit ?? resolved.unit)}` : p.place);
   return (
     <div className="wg-geo">
       <div ref={ref} className="wg-geo-map" style={{ height: h }}>
@@ -44,18 +55,21 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
               <circle key={i} cx={x} cy={y} r={1.4} />
             ))}
           </g>
-          {placed.map((p, i) => {
+          {drawOrder.map((p, i) => {
             const [x, y] = project(p.lon as number, p.lat as number, w, h);
-            const color = toneColor(p.tone);
+            const hot = affected(p);
+            const color = hot ? toneColor(p.tone) : 'var(--viz-map-quiet)';
             const crowded = labeledAt.some(([lx, ly]) => Math.abs(lx - x) < 90 && Math.abs(ly - y) < 16);
-            const showLabel = Boolean(p.label) && labels < MAX_LABELS && !crowded;
+            // An affected place is labeled with its value even when the author gave no label.
+            const label = p.label ?? (hot ? fmtPoint(p) : undefined);
+            const showLabel = Boolean(label) && labels < MAX_LABELS && !crowded;
             if (showLabel) {
               labels += 1;
               labeledAt.push([x, y]);
             }
             const flip = x > w - 130;
             return (
-              <g key={p.id ?? `${p.place}-${i}`} className="wg-geo-point" data-place={p.place}>
+              <g key={p.id ?? `${p.place}-${i}`} className={`wg-geo-point${hot ? ' wg-geo-point--affected' : ''}`} data-place={p.place} data-affected={hot ? 'true' : undefined}>
                 {p.pulse && (
                   <circle cx={x} cy={y} r={6} fill="none" stroke={color} strokeWidth={1.5} className="wg-geo-pulse">
                     <animate attributeName="r" values="5;20" dur="1.8s" repeatCount="indefinite" />
@@ -63,12 +77,12 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
                   </circle>
                 )}
                 {p.pulse && <circle cx={x} cy={y} r={8} fill={color} fillOpacity={0.18} />}
-                <circle cx={x} cy={y} r={p.pulse ? 4.5 : 3.5} fill={color}>
+                <circle cx={x} cy={y} r={p.pulse ? 4.5 : hot ? 3.5 : 2.2} fill={color}>
                   <title>{`${p.place}${p.value !== undefined ? ` · ${fmt(p.value, p.unit ?? resolved.unit)}` : ''}${p.detail ? ` · ${p.detail}` : ''}`}</title>
                 </circle>
                 {showLabel && (
-                  <text x={flip ? x - 10 : x + 10} y={y - 8} textAnchor={flip ? 'end' : 'start'} className="wg-geo-label" fill={color}>
-                    {p.label}
+                  <text x={flip ? x - 10 : x + 10} y={y - 8} textAnchor={flip ? 'end' : 'start'} className="wg-geo-label" fill={hot ? color : 'var(--t2)'}>
+                    {label}
                   </text>
                 )}
               </g>
@@ -77,13 +91,13 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
         </svg>
       </div>
       <div className="wg-geo-legend">
-        {points.map((p, i) => {
+        {legendOrder.map((p, i) => {
           const isPlaced = typeof p.lat === 'number' && typeof p.lon === 'number';
           return (
-            <span key={p.id ?? `${p.place}-${i}`} className="wg-geo-legend-item" title={p.detail}>
-              <span className="wg-geo-legend-dot" style={{ background: toneColor(p.tone) }} />
+            <span key={p.id ?? `${p.place}-${i}`} className={`wg-geo-legend-item${affected(p) ? ' wg-geo-legend-item--affected' : ''}`} title={p.detail}>
+              <span className="wg-geo-legend-dot" style={{ background: affected(p) ? toneColor(p.tone) : 'var(--viz-map-quiet)' }} />
               <code>{p.place}</code>
-              {p.value !== undefined && <b style={{ color: toneColor(p.tone) }}>{fmt(p.value, p.unit ?? resolved.unit)}</b>}
+              {p.value !== undefined && <b style={{ color: affected(p) ? toneColor(p.tone) : 'var(--t2)' }}>{fmt(p.value, p.unit ?? resolved.unit)}</b>}
               {p.detail && <span className="wg-geo-detail">{p.detail}</span>}
               {!isPlaced && <span className="wg-geo-unplaced">unplaced</span>}
             </span>

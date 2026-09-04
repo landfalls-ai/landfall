@@ -703,3 +703,8 @@
   flex-wrap: wrap;
   row-gap: 4px;
 }
+
+.wg-geo-legend-item--affected code,
+.wg-geo-legend-item--affected b {
+  font-weight: 700;
+}
