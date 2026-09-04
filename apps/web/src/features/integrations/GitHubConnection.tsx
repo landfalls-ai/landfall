@@ -11,7 +11,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
-import { DOCS_BASE, getGithubInstallUrl, listAudit, patchConnectionConfig, removeConnection } from '../../api';
+import { DOCS_BASE, getGithubInstallUrl, listAuditPage, patchConnectionConfig, removeConnection } from '../../api';
 import { filterGithubAuditEntries } from './githubAuditFilter';
 
 const CONNECTION_ID = 'default';
@@ -102,9 +102,11 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
   // webhook) already writes to — filtered client-side to this connection's
   // own entries (githubAuditFilter.ts, T038). Not fetched until connected;
   // there is nothing to show before that.
+  // The newest 500 entries through the paged route (the unpaged one used to
+  // answer the whole log, and its ascending order made the ten shown the OLDEST).
   const auditQuery = useQuery({
     queryKey: ['integrations', slug, 'github', 'audit'],
-    queryFn: () => listAudit(slug),
+    queryFn: async () => (await listAuditPage(slug, {}, null, 500)).items,
     enabled: connected,
   });
   const githubAuditEntries = filterGithubAuditEntries(auditQuery.data ?? []).slice(0, 10);

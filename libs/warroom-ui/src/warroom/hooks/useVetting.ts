@@ -15,7 +15,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { flagContext, getPathConfidence, getVetting, overrideContext, restoreContext, voteContext, votePath, type ContextItemKind, type OverrideDecision, type PathConfidence, type VettingProjection, type VoteStance } from '../../api/vetting';
 import { eventsKey } from './useIncidentEvents';
-import { vettingRefetchInterval } from '../vettingRealtime';
+import { vettingRefetchInterval, VETTING_STALE_MS } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
 
 export const vettingKey = (slug: string, incident: string): [string, string, string] => ['vetting', slug, incident];
@@ -46,12 +46,20 @@ export function useVetting(slug: string, incident: string): UseVetting {
   const { data: vetting } = useQuery({
     queryKey: vettingKey(slug, incident),
     queryFn: () => getVetting(slug, incident),
+    // Realtime pushes invalidate this; a fresh mount within a few seconds
+    // (a second subscriber, a tab switch) reuses the cached answer instead of
+    // adding to the room-open fan-out (2026-09-03 error sweep).
+    staleTime: VETTING_STALE_MS,
     refetchInterval: vettingRefetchInterval(realtimeConnected),
     refetchIntervalInBackground: true,
   });
   const { data: paths } = useQuery({
     queryKey: pathsKey(slug, incident),
     queryFn: () => getPathConfidence(slug, incident),
+    // Realtime pushes invalidate this; a fresh mount within a few seconds
+    // (a second subscriber, a tab switch) reuses the cached answer instead of
+    // adding to the room-open fan-out (2026-09-03 error sweep).
+    staleTime: VETTING_STALE_MS,
     refetchInterval: vettingRefetchInterval(realtimeConnected),
     refetchIntervalInBackground: true,
   });

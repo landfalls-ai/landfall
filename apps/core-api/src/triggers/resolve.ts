@@ -290,6 +290,10 @@ function resolveSeverity(trigger: NormalizedTrigger): {
   }
 
   // cloudwatch
+  // 20260904-090804: an OK transition is recorded on the open room (or
+  // ignored) and no longer opens an incident, so this branch is reached only
+  // when severity is resolved for something other than an open (kept for the
+  // rare hand-built payload and for old timelines that were opened this way).
   if (state === 'OK') {
     return { severity: 'sev4', basis: 'cloudwatch state=OK (recovered)' };
   }

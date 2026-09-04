@@ -20,7 +20,7 @@ older readers ignore them.
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `admin_admit_enabled` | `BOOLEAN NULL` | `NULL` (read as `true`) | Migration `0054_admin_admit_setting`. Exposed as `adminAdmitEnabled` on `GET/PATCH /o/:slug/governance-settings`. |
+| `admin_admit_enabled` | `BOOLEAN NULL` | `NULL` (read as `true`) | Migration `0055_admin_admit_setting`. Exposed as `adminAdmitEnabled` on `GET/PATCH /o/:slug/governance-settings`. |
 
 ## 3. Governance projection (libs/vetting/src/governance.ts)
 

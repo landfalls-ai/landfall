@@ -3,6 +3,7 @@ import { AuditModule as ObservabilityAuditModule } from '@landfall/observability
 import { AuditController } from './audit.controller';
 import { AuditQueryService } from './audit-query.service';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { OnboardingModule } from '../onboarding/onboarding.module';
 
 /**
  * Audit query module (US9/T082). Exposes the owner/admin-only, tenant-scoped
@@ -11,7 +12,9 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
  * PersistenceModule + AppConfigModule for Prisma and the session guard.
  */
 @Module({
-  imports: [ObservabilityAuditModule],
+  // Feature 20260904-091743: `MeService` resolves the session subject to the
+  // `User.id` the membership check needs.
+  imports: [ObservabilityAuditModule, OnboardingModule],
   controllers: [AuditController],
   providers: [AuditQueryService, SessionAuthGuard],
 })

@@ -1,29 +1,29 @@
-import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
-import type { AuditLogEntry } from '@landfall/contracts';
-import {
-  SessionAuthGuard,
-  type SessionRequest,
-} from '../onboarding/session-auth.guard';
-import { AuditQueryService } from './audit-query.service';
+import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { ServerResponse } from 'node:http';
+import type { AuditLogEntry, AuditLogPage } from '@landfall/contracts';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { MeService } from '../onboarding/me.service';
+import { AuditQueryService, type AuditQueryFilter } from './audit-query.service';
+import { toCsv } from './audit-csv';
 
 /**
- * Tenant audit-log query endpoint (US9/T082). Guarded by the native session;
- * owner/admin authorization and tenant scoping are enforced in
- * {@link AuditQueryService}.
+ * Tenant audit-log endpoints (US9/T082; feature 20260904-091743 adds the paged
+ * view and the export). Guarded by the native session; owner/admin
+ * authorization and tenant scoping are enforced in {@link AuditQueryService}
+ * against the RESOLVED user id (the session subject is not the `User.id` for a
+ * Keycloak-issued session; `MeController.listOrganizations` resolves the same way).
  */
 @Controller()
 export class AuditController {
-  constructor(private readonly audit: AuditQueryService) {}
+  constructor(
+    private readonly audit: AuditQueryService,
+    private readonly me: MeService,
+  ) {}
 
   /**
-   * `GET /o/:slug/audit` — the tenant's audit entries, optionally filtered by
-   * `actorId`, `actorType`, `incidentId` and an `occurredAt` window
-   * (`from`/`to`, ISO-8601). Owner/admin only; never returns another
-   * tenant's entries.
-   *
-   * `actorType`/`incidentId` (feature 20260823-105523, SC-002) exist so a
-   * reviewer can find "every agent-initiated proxied call for this
-   * incident" without downloading the whole log and filtering client-side.
+   * Without `limit`/`cursor`: the original bare array, oldest first (existing
+   * callers). With either: `{ items, nextCursor }`, newest first, with display
+   * names for human actors.
    */
   @Get('o/:slug/audit')
   @UseGuards(SessionAuthGuard)
@@ -33,15 +33,67 @@ export class AuditController {
     @Query('actorId') actorId?: string,
     @Query('actorType') actorType?: string,
     @Query('incidentId') incidentId?: string,
+    @Query('outcome') outcome?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
-  ): Promise<AuditLogEntry[]> {
-    return this.audit.query(req.user!.sub, slug, {
-      actorId: actorId || undefined,
-      actorType: actorType || undefined,
-      incidentId: incidentId || undefined,
-      from: this.audit.parseDate(from, 'from'),
-      to: this.audit.parseDate(to, 'to'),
-    });
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ): Promise<AuditLogEntry[] | AuditLogPage> {
+    const userId = await this.resolve(req);
+    const filter = this.filter({ actorId, actorType, incidentId, outcome, from, to });
+    if (limit === undefined && cursor === undefined) {
+      return this.audit.query(userId, slug, filter);
+    }
+    const parsedLimit = limit === undefined ? undefined : Number(limit);
+    if (parsedLimit !== undefined && (!Number.isInteger(parsedLimit) || parsedLimit < 1)) {
+      throw new BadRequestException('limit must be a positive integer');
+    }
+    return this.audit.queryPage(userId, slug, filter, { limit: parsedLimit, cursor: cursor || undefined });
+  }
+
+  /** CSV or JSON, newest first, capped; the export itself is recorded. */
+  @Get('o/:slug/audit/export')
+  @UseGuards(SessionAuthGuard)
+  async exportFile(
+    @Param('slug') slug: string,
+    @Req() req: SessionRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+    @Query('format') format?: string,
+    @Query('actorId') actorId?: string,
+    @Query('actorType') actorType?: string,
+    @Query('incidentId') incidentId?: string,
+    @Query('outcome') outcome?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<string> {
+    const fmt = format === 'json' ? 'json' : format === 'csv' || format === undefined ? 'csv' : null;
+    if (!fmt) throw new BadRequestException('format must be csv or json');
+    const userId = await this.resolve(req);
+    const { rows, capped } = await this.audit.exportRows(userId, slug, this.filter({ actorId, actorType, incidentId, outcome, from, to }), fmt);
+    const date = new Date().toISOString().slice(0, 10);
+    response.setHeader('Content-Type', fmt === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8');
+    response.setHeader('Content-Disposition', `attachment; filename="audit-${slug}-${date}.${fmt}"`);
+    if (capped) response.setHeader('X-Landfall-Export-Capped', 'true');
+    return fmt === 'csv' ? toCsv(rows) : JSON.stringify(rows);
+  }
+
+  private async resolve(req: SessionRequest): Promise<string> {
+    const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
+    if (!userId) throw new NotFoundException('User not found');
+    return userId;
+  }
+
+  private filter(q: { actorId?: string; actorType?: string; incidentId?: string; outcome?: string; from?: string; to?: string }): AuditQueryFilter {
+    if (q.outcome !== undefined && q.outcome !== '' && q.outcome !== 'allowed' && q.outcome !== 'denied') {
+      throw new BadRequestException('outcome must be allowed or denied');
+    }
+    return {
+      actorId: q.actorId || undefined,
+      actorType: q.actorType || undefined,
+      incidentId: q.incidentId || undefined,
+      outcome: q.outcome === 'allowed' || q.outcome === 'denied' ? q.outcome : undefined,
+      from: this.audit.parseDate(q.from || undefined, 'from'),
+      to: this.audit.parseDate(q.to || undefined, 'to'),
+    };
   }
 }

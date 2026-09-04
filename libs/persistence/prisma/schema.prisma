@@ -1283,6 +1283,8 @@ model AuditLogEntry {
 
   @@index([tenantId])
   @@index([actorId])
+  /// Feature 20260904-091743: keyset paging of the audit log, newest first, per tenant.
+  @@index([tenantId, occurredAt(sort: Desc)])
   @@map("audit_log_entries")
 }
 

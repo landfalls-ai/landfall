@@ -384,6 +384,14 @@ module "secrets" {
     # "local.all_secrets will be known only after apply". The secrets module's own header
     # says exactly this, and reserves `generated_values` for the unfiltered case.
     MCP_GATEWAY_ENABLED = "true"
+    # Customer federation (feature 043/104: own identity provider, domain
+    # claims, SSO policy). The flag mounts the routes for the whole deployment;
+    # WHICH organization may use them is the `sso` entitlement on its plan
+    # (billing/entitlements.guard.ts): today only the `team` plan carries it,
+    # so only the landfalls organization can configure a provider (operator
+    # decision 2026-09-04). A starter organization gets the plan-upgrade
+    # refusal, never a form that 404s.
+    TENANT_IDP_ENABLED = "true"
     # ChatGPT capability aliases stay OFF until live verification (US5) shows
     # that client actually needs them — adding capability surface speculatively
     # is the opposite of what a public endpoint wants.

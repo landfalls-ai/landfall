@@ -78,7 +78,7 @@ locals {
   })
 
   config_files = {
-    "docker-compose-yml"        = base64gzip(local.docker_compose_rendered)
+    "docker-compose-yml"         = base64gzip(local.docker_compose_rendered)
     "otel-collector-config-yaml" = local.otel_collector_config_rendered
     "prometheus-yml"             = local.prometheus_config_rendered
     "prometheus-rules-yml"       = local.prometheus_rules_rendered
@@ -156,6 +156,17 @@ resource "aws_instance" "observability" {
     Name        = "landfall-${var.environment}-observability"
     environment = var.environment
     project     = "landfall"
+  }
+
+  # The AMI is looked up as "most recent" at plan time, so every Amazon Linux
+  # release would force a destroy-and-recreate of this instance on the next
+  # apply (seen 2026-09-04: a targeted production plan wanted to replace the
+  # Keycloak box, ami-0cb4805a67d37bd33 -> ami-0ac62d2d72afdce51). The lookup
+  # still picks the newest image for a NEW instance; an existing one keeps the
+  # image it booted from. Rotate deliberately with `terraform taint` or by
+  # removing this block for one apply.
+  lifecycle {
+    ignore_changes = [ami]
   }
 }
 

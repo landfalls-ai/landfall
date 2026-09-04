@@ -69,6 +69,13 @@ async function stubApi(page: Page): Promise<{ patchBodies: unknown[]; deletedIds
     if (p.endsWith('/claims')) return json(CLAIMS);
     if (p.endsWith('/admission-policy')) return json(ADMISSION_POLICY);
 
+    // The Grandbo page reads the member-facing entries route (paired
+    // `sourceIncidents`, `canAdminister` for the edit/delete controls); the bare
+    // admin list stays for the older admin API.
+    if (p === `/o/${SLUG}/memory/entries` && req.method() === 'GET') {
+      const { sourceIncidentIds, ...rest } = ENTRY;
+      return json({ entries: [{ ...rest, sourceIncidents: sourceIncidentIds.map((incidentId) => ({ incidentId, incidentDisplayId: 'ACME-1' })) }], canAdminister: true });
+    }
     if (p === `/o/${SLUG}/memory` && req.method() === 'GET') {
       return json({ entries: [ENTRY] });
     }
@@ -97,13 +104,14 @@ test.describe('feature 054 — org memory admin panel', () => {
     const { patchBodies, deletedIds } = await stubApi(page);
     await signIn(page);
 
-    await page.goto(`/?org=1&slug=${SLUG}&tab=settings`);
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-    await page.getByRole('button', { name: 'Org Memory' }).click();
+    // Organization memory moved from a Settings tab to its own top-level
+    // Grandbo destination (the rail's "Grandbo" entry, `tab=grandbo`).
+    await page.goto(`/?org=1&slug=${SLUG}&tab=grandbo`);
+    await expect(page.getByRole('heading', { name: 'Grandbo' })).toBeVisible();
 
     await expect(page.getByText('checkout-api intermittent 5xx under load')).toBeVisible();
-    await expect(page.getByText('established')).toBeVisible();
-    await expect(page.getByText('active')).toBeVisible();
+    await expect(page.getByText('established', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('active', { exact: true }).first()).toBeVisible();
 
     // Edit
     await page.getByRole('button', { name: 'Edit' }).click();
@@ -132,15 +140,14 @@ test.describe('feature 054 — org memory admin panel', () => {
       if (url.pathname.endsWith('/claims')) return json(CLAIMS);
       if (url.pathname.endsWith('/admission-policy')) return json(ADMISSION_POLICY);
       if (url.pathname.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
-      if (url.pathname === `/o/${SLUG}/memory`) {
+      if (url.pathname === `/o/${SLUG}/memory` || url.pathname === `/o/${SLUG}/memory/entries`) {
         return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden' }) });
       }
       return json({});
     });
 
-    await page.goto(`/?org=1&slug=${SLUG}&tab=settings`);
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-    await page.getByRole('button', { name: 'Org Memory' }).click();
+    await page.goto(`/?org=1&slug=${SLUG}&tab=grandbo`);
+    await expect(page.getByRole('heading', { name: 'Grandbo' })).toBeVisible();
 
     await expect(page.getByText('You do not have access to this.')).toBeVisible();
     await expect(page.getByText('forbidden', { exact: true })).not.toBeVisible();

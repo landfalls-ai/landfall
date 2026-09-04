@@ -156,6 +156,10 @@ async function bootstrap() {
       allowLocalhostInDev: process.env.NODE_ENV !== 'production',
     }),
     credentials: true,
+    // Feature 20260904-091743: the audit export's filename and cap flag ride on
+    // response headers the SPA reads from a cross-origin fetch. Without this
+    // the browser hides them and the download falls back to a generic name.
+    exposedHeaders: ['Content-Disposition', 'X-Landfall-Export-Capped'],
   });
 
   // The OpenAPI document, when `OPENAPI_DOCS_ENABLED=true` (task #407). Mounted

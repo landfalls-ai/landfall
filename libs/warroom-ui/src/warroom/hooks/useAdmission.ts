@@ -15,7 +15,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getClaims, overrideClaim, positionClaim, stageClaim, verifyClaim, withdrawClaim, type Claim, type ClaimClass, type ClaimsView, type Position } from '../../api/admission';
 import { eventsKey } from './useIncidentEvents';
-import { vettingRefetchInterval } from '../vettingRealtime';
+import { vettingRefetchInterval, VETTING_STALE_MS } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
 import { stagedSourceSeqsFrom } from '../stagedBadge';
 import { shadowExcludedFrom } from '../shadowBadge';
@@ -81,6 +81,10 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
   const { data } = useQuery({
     queryKey: claimsKey(slug, incident),
     queryFn: () => getClaims(slug, incident),
+    // Realtime pushes invalidate this; a fresh mount within a few seconds
+    // (a second subscriber, a tab switch) reuses the cached answer instead of
+    // adding to the room-open fan-out (2026-09-03 error sweep).
+    staleTime: VETTING_STALE_MS,
     refetchInterval: vettingRefetchInterval(realtimeConnected),
     refetchIntervalInBackground: true,
   });

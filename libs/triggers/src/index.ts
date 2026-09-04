@@ -16,3 +16,5 @@ export * from './alertmanager';
 // `TriggerSource` deliberately still carries no Slack (spec.md FR-056's
 // item-3 note, and `slack.ts`'s own header).
 export * from './slack';
+// 20260904-090804 (alert dedup and recovery): the backlog cleanup's pure planning half.
+export * from './duplicate-alerts';

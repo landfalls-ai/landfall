@@ -29,7 +29,7 @@ integration tests in `apps/core-api/test/integration/*.integration-spec.ts`, e2e
 - [X] T001 Read `research.md` "Review" section end to end and confirm the tree matches its
       file:line claims at the current `dev` head (`git log -1 origin/dev`); note any drift at the
       top of this file before starting.
-- [X] T002 [P] Add migration `libs/persistence/prisma/migrations/0054_admin_admit_setting/migration.sql`
+- [X] T002 [P] Add migration `libs/persistence/prisma/migrations/0055_admin_admit_setting/migration.sql`
       (`ALTER TABLE organizations ADD COLUMN admin_admit_enabled BOOLEAN NULL;`) and the Prisma
       field `adminAdmitEnabled Boolean? @map("admin_admit_enabled")` next to
       `retractionDeliveryMode` in `libs/persistence/prisma/schema.prisma`; run

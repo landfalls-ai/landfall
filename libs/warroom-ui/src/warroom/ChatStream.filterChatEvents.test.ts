@@ -92,3 +92,17 @@ describe('filterChatEvents — widget build rows are gone (feature 20260903-2233
     expect(filterChatEvents([...widgetRows, finding], 'all').map((e) => e.seq)).toEqual([5]);
   });
 });
+
+// 20260904-090804: provider repeats and recoveries are rows on the all tab.
+describe('filterChatEvents — trigger follow-ups (feature 20260904-090804)', () => {
+  const rows: IncidentEvent[] = [
+    { seq: 0, type: 'trigger.repeated', payload: { source: 'datadog', kind: 'repeat', message: 'again' } },
+    { seq: 1, type: 'trigger.recovered', payload: { source: 'datadog', message: 'recovered' } },
+  ];
+  it('admits both on the all tab', () => {
+    expect(filterChatEvents(rows, 'all').map((e) => e.seq)).toEqual([0, 1]);
+  });
+  it('keeps them off a member sub-tab (they are organization-level, not a member trail)', () => {
+    expect(filterChatEvents(rows, 'user-1')).toEqual([]);
+  });
+});

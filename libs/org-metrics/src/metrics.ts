@@ -83,7 +83,10 @@ export function computeIncidentMetrics(
     timeToResolveMs: durationMs(openedAt, resolvedAt),
     status,
     severity,
-    open: resolvedAt === null,
+    // 20260904-090804 (FR-013): an archived room is over even though `archived`
+    // is not a resolution (it never enters TTR). The war-room side already
+    // treats it as ended (`libs/warroom-ui/src/lib/incidentEnd.ts`).
+    open: resolvedAt === null && (status ?? '').toLowerCase() !== 'archived',
   };
 }
 

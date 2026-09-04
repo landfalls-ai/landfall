@@ -30,6 +30,7 @@ import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
+import { AdministrationDoc } from './pages/Administration';
 import { EdgeManagedDeploymentDoc } from './pages/deploy/EdgeManagedDeployment';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
@@ -72,6 +73,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
+  '/administration': () => <AdministrationDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,
 };

@@ -84,7 +84,9 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     // already passes via `isRemediation` above (same event type, just a new
     // `origin`), so nothing extra is needed for that half.
     const isWorkflow = e.type === 'stage.changed' || e.type === 'workflow.finding';
-    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus && !isWorkflow) return false;
+    // 20260904-090804: a provider's repeat / recovery on an already-open room.
+    const isTriggerFollowUp = e.type === 'trigger.repeated' || e.type === 'trigger.recovered';
+    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus && !isWorkflow && !isTriggerFollowUp) return false;
     if (subTab !== 'all') {
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;

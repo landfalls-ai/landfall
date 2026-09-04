@@ -664,13 +664,29 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(stable(one)).toBe(stable(two));
     });
 
-    it('with the corroboration gate OFF (the shipped default), asserts nothing on corroboration grounds (SC-005)', async () => {
+    it('with the corroboration gate ON (the shipped default since PR #2156), says so and still admits nothing unvetted', async () => {
       const brief = toolBody(
         await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Acme 1' } }),
       );
       expect(JSON.stringify(brief)).not.toContain('admitted-claim');
-      expect(String(brief.confidenceNote)).toContain('has not enabled corroboration');
+      expect(String(brief.confidenceNote)).toContain('has corroboration enabled');
       expect(brief.impact).toEqual({ unknown: true });
+    });
+
+    it('with the corroboration gate switched OFF by the admin, asserts nothing on corroboration grounds (SC-005)', async () => {
+      // The gate has been enforcing by default for every organization since
+      // migration 0053; an admin turns it off under Settings → Governance.
+      await request(server).patch(`/o/${slugA}/admission-policy`).set(authA).send({ mode: 'off' }).expect(200);
+      try {
+        const brief = toolBody(
+          await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Acme 1' } }),
+        );
+        expect(JSON.stringify(brief)).not.toContain('admitted-claim');
+        expect(String(brief.confidenceNote)).toContain('has not enabled corroboration');
+        expect(brief.impact).toEqual({ unknown: true });
+      } finally {
+        await request(server).patch(`/o/${slugA}/admission-policy`).set(authA).send({ mode: 'on' }).expect(200);
+      }
     });
 
     it('refuses a capability outside the catalog before touching any reader (SC-007)', async () => {

@@ -56,6 +56,10 @@ import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
 import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
+import { SettingsManagedByAdmins } from '../features/settings/SettingsManagedByAdmins';
+import { AuditLogPanel } from '../features/settings/AuditLogPanel';
+import { useMyRole } from '../app/useMyRole';
+import { useOrgName } from '../features/org/useOrgName';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { GrandboPage } from '../features/grandbo/GrandboPage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
@@ -87,12 +91,26 @@ const TAB_TITLE: Record<Tab, string> = {
 // The rail's active-section mapping for `?tab=…` lives in
 // `shell/railSection.ts` now — `App.tsx` owns the rail.
 
+/** Feature 20260904-091743: the settings section lives in the address (`&section=`)
+ * so an audit-log view can be shared; written with `replaceState`, never a
+ * navigation (which would remount the page). */
+function readSectionFromUrl(): SettingsSection {
+  const requested = new URLSearchParams(window.location.search).get('section');
+  return SETTINGS_SECTIONS.some((s) => s.id === requested) ? (requested as SettingsSection) : 'general';
+}
+function writeSectionToUrl(section: SettingsSection): void {
+  const p = new URLSearchParams(window.location.search);
+  if (section === 'general') p.delete('section');
+  else p.set('section', section);
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}?${p.toString()}`);
+}
+
 function readTabFromUrl(): Tab {
   const requested = new URLSearchParams(window.location.search).get('tab');
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'governance';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'governance' | 'audit';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
@@ -111,6 +129,9 @@ const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   // General — a first-class, discoverable settings area, matching the
   // original ask ("org ability to control its agents definitions").
   { id: 'beacon', label: 'Beacon' },
+  // Feature 20260904-091743: the organization's audit log with export, for
+  // owners and admins (the whole settings area is theirs now).
+  { id: 'audit', label: 'Audit log' },
   // Feature 054's "memory" tab lived here (Story 6). Grandbo epic (FR-003):
   // relocated to its own top-level `grandbo` tab — this content has exactly
   // one home now, not two.
@@ -205,7 +226,7 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
             fontSize: 12,
             fontWeight: 600,
             color:
-              incident.status && /resolv|closed|mitigat|recover/i.test(incident.status)
+              incident.status && /resolv|closed|mitigat|recover|archiv/i.test(incident.status)
                 ? 'var(--gn)'
                 : 'var(--am)',
           }}
@@ -362,7 +383,16 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
   // `?tab=…`), so the tab is read once from the URL — there is no in-page
   // tab switcher to keep in sync anymore.
   const [tab] = useState<Tab>(readTabFromUrl);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+  const [settingsSection, setSettingsSectionState] = useState<SettingsSection>(readSectionFromUrl);
+  const setSettingsSection = (s: SettingsSection): void => {
+    writeSectionToUrl(s);
+    setSettingsSectionState(s);
+  };
+  // Feature 20260904-091743: the organization Settings area is for owners and
+  // admins; everyone else sees who their admins are. Until the role is known,
+  // nothing is shown rather than a form that may then vanish.
+  const role = useMyRole(slug);
+  const orgName = useOrgName(slug);
 
   const metricsQuery = useQuery({
     queryKey: ['org-metrics', slug],
@@ -491,7 +521,8 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
 
             {tab === 'grandbo' && <GrandboPage slug={slug} />}
 
-            {tab === 'settings' && (
+            {tab === 'settings' && role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} orgName={orgName} />}
+            {tab === 'settings' && role.isAdmin && (
               <>
                 <nav className="od-tabs" style={{ marginBottom: 16 }}>
                   {SETTINGS_SECTIONS.map((s) => (
@@ -557,6 +588,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                 {settingsSection === 'billing' && <Billing slug={slug} />}
                 {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
                 {settingsSection === 'beacon' && <BeaconSettings slug={slug} />}
+                {settingsSection === 'audit' && <AuditLogPanel slug={slug} />}
               </>
             )}
           </div>

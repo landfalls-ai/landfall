@@ -92,7 +92,7 @@ libs/
 ├── scribe/src/{postmortem,export,types}.ts
 ├── org-memory/src/{subject,extraction,types}.ts   # subject.ts NEW
 ├── contracts/src/dto/governance.ts         # PULL_CHANNELS/PULL_ROUTES + governance-settings schema
-├── persistence/prisma/{schema.prisma, migrations/0054_admin_admit_setting/}
+├── persistence/prisma/{schema.prisma, migrations/0055_admin_admit_setting/}
 └── warroom-ui/src/{governance/*,warroom/hooks/useAdmission.ts,api/*}
 apps/web/src/{features/grandbo/GrandboPage.tsx, admin/*, api/governanceSettings.ts, test/e2e/governance.e2e.ts}
 apps/docs/src/pages/architecture/{MainContext,OrgMemory}.tsx

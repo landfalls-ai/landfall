@@ -29,6 +29,8 @@ export function railSectionFor(route: Route): RailSection {
       return 'integrations';
     case 'security':
       return 'settings';
+    case 'me':
+      return 'me';
     default:
       return null;
   }
