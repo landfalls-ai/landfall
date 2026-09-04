@@ -164,19 +164,16 @@ export interface GeoPointLike {
   label?: string;
   lat?: number;
   lon?: number;
-  [k: string]: unknown;
 }
 
 /** Fill lat/lon (and a label when absent) for every point that names a known place. */
-export function resolveGeoPlaces<T extends { points: GeoPointLike[] }>(data: T): T {
-  return {
-    ...data,
-    points: data.points.map((p) => {
-      if (typeof p.lat === 'number' && typeof p.lon === 'number') return p;
-      const hit = resolvePlace(p.place);
-      return hit ? { ...p, lat: hit.lat, lon: hit.lon, label: p.label ?? `${p.place} · ${hit.label}` } : p;
-    }),
-  };
+export function resolveGeoPlaces<P extends GeoPointLike, T extends { points: P[] }>(data: T): T {
+  const points = data.points.map((p) => {
+    if (typeof p.lat === 'number' && typeof p.lon === 'number') return p;
+    const hit = resolvePlace(p.place);
+    return hit ? { ...p, lat: hit.lat, lon: hit.lon, label: p.label ?? `${p.place} · ${hit.label}` } : p;
+  });
+  return { ...data, points };
 }
 
 export function gazetteerSize(): number {

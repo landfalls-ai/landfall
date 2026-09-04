@@ -12,7 +12,7 @@ import type { Scenario } from '@landfall/simulation';
 import { bootstrap, CORE_API_BASE_URL, type Session } from './bootstrap';
 import { releaseLock } from './lock';
 import { runInvestigationCheck } from './checks/investigation';
-import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck } from './checks/dashboard';
+import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck, runCanvasV3WidgetsCheck, runWidgetWindowRequeryCheck } from './checks/dashboard';
 import { runChatReplyCheck } from './checks/chat';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
@@ -96,6 +96,18 @@ async function runScenarioChecks(session: Session, scenarioKey: string): Promise
     ...(await isolated('dashboard-live-update', () =>
       runDashboardLiveUpdateCheck(session.accessToken, session.orgSlug, incidentId),
     )),
+  );
+
+  // Feature 20260904-130050 (FR-028): only scenarios that expect a geo widget
+  // (today: cloudfront-5xx) carry the canvas-v3 expectation; every scenario gets
+  // the windowed re-query check because every query-backed widget must honor it.
+  if ((scenario.expectedWidgetKinds ?? []).includes('geo')) {
+    checks.push(
+      ...(await isolated('canvas-v3-widgets', () => runCanvasV3WidgetsCheck(session.accessToken, session.orgSlug, incidentId))),
+    );
+  }
+  checks.push(
+    ...(await isolated('widget-window-requery', () => runWidgetWindowRequeryCheck(session.accessToken, session.orgSlug, incidentId))),
   );
 
   checks.push(

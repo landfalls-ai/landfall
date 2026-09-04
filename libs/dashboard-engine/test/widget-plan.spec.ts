@@ -56,7 +56,8 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
   it('a scalar → stat; unknown → table; the pool is the widget-contract types', () => {
     expect(suggestWidgetType(classifyRaw(42))).toBe('stat');
     expect(suggestWidgetType(classifyRaw({ weird: true }))).toBe('table');
-    expect([...WIDGET_POOL].sort()).toEqual(['chart', 'logView', 'stat', 'table', 'timeline']);
+    // 20260904-130050: the pool is the widget catalog (geo and codeFinding included).
+    expect([...WIDGET_POOL].sort()).toEqual(['chart', 'codeFinding', 'geo', 'logView', 'stat', 'table', 'timeline']);
   });
 
   it('does not assume a numeric series: a log payload does NOT become fake numbers', () => {

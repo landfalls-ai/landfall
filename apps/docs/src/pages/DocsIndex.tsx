@@ -224,6 +224,14 @@ export function DocsIndex(): React.ReactElement {
             Open a Landfall incident automatically the moment a Sentry issue-alert fires.
           </div>
         </a>
+        <a className="doc-card" href="/reference/widgets">
+          <div className="dc-cap">Reference · Canvas</div>
+          <div className="dc-title">Canvas widgets</div>
+          <div className="dc-desc">
+            Every widget type the canvas renders, the time-window control, and what live, stale and
+            snapshot mean on a card.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/prometheus">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Prometheus</div>

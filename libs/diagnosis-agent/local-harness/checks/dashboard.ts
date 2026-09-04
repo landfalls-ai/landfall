@@ -130,3 +130,86 @@ export async function runDashboardLiveUpdateCheck(
     genuineEvidence: false,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Feature 20260904-130050 (canvas widgets v3, FR-028 / SC-001): the canvas of a
+// CloudFront investigation must show the load balancer, the per-region split and
+// WHERE the errors are — all with data, all produced by the agent alone. Read
+// from the same `agent.widget.executed` payloads as the check above.
+// ---------------------------------------------------------------------------
+
+const LB_PATTERN = /alb|loadbalancer|load balancer|healthyhost|target/i;
+const REGION_PATTERN = /eu-west|us-east|eu-central|us-west|ap-southeast/i;
+
+function nonEmpty(data: unknown): boolean {
+  return data !== undefined && data !== null && JSON.stringify(data) !== '{}' && JSON.stringify(data) !== '[]';
+}
+
+export function evaluateCanvasV3(widgets: TimelineEvent[]): { ok: boolean; missing: string[] } {
+  const missing: string[] = [];
+  const executed = widgets.filter((w) => w.type === 'agent.widget.executed' && nonEmpty(w.payload?.data));
+  const provenanceText = (w: TimelineEvent): string => {
+    const p = w.payload ?? {};
+    const prov = (p.provenance ?? {}) as Record<string, unknown>;
+    return `${String(p.title ?? '')} ${String(prov.resource ?? '')} ${JSON.stringify((prov as { params?: unknown }).params ?? '')}`;
+  };
+  const lb = executed.some((w) => LB_PATTERN.test(provenanceText(w)));
+  if (!lb) missing.push('(a) a load-balancer widget with data');
+  const regional = executed.some((w) => {
+    const d = (w.payload?.data ?? {}) as { series?: Array<{ label?: string }>; points?: unknown[] };
+    if (w.payload?.type === 'chart') return (d.series ?? []).filter((s) => REGION_PATTERN.test(String(s.label ?? ''))).length >= 2;
+    if (w.payload?.type === 'geo') return (d.points ?? []).length >= 2;
+    return false;
+  });
+  if (!regional) missing.push('(b) a per-region chart (2+ region series) or a 2+ point geo widget');
+  const geo = executed.some((w) => {
+    const d = (w.payload?.data ?? {}) as { points?: Array<{ value?: unknown }> };
+    return w.payload?.type === 'geo' && (d.points ?? []).some((p) => typeof p.value === 'number');
+  });
+  if (!geo) missing.push('(c) a geo widget with a valued point');
+  return { ok: missing.length === 0, missing };
+}
+
+export async function runCanvasV3WidgetsCheck(accessToken: string, orgSlug: string, incidentId: string): Promise<Check> {
+  const start = Date.now();
+  const timeline = await getTimeline(accessToken, orgSlug, incidentId);
+  const result = evaluateCanvasV3(timeline);
+  const last = timeline.filter((e) => e.type === 'agent.widget.executed').slice(-1)[0];
+  return makeCheck({
+    id: 'canvas-v3-widgets',
+    verdict: result.ok ? 'pass' : 'fail',
+    evidence: { seq: last?.seq },
+    shortfall: result.ok ? null : `missing: ${result.missing.join('; ')}`,
+    durationMs: Date.now() - start,
+    genuineEvidence: result.ok,
+  });
+}
+
+/** FR-010 / SC-003: re-query every validated widget against a 15-minute window in ONE call. */
+export async function runWidgetWindowRequeryCheck(accessToken: string, orgSlug: string, incidentId: string): Promise<Check> {
+  const start = Date.now();
+  const timeline = await getTimeline(accessToken, orgSlug, incidentId);
+  const ids = [...new Set(timeline.filter((e) => e.type === 'agent.widget.validated' && e.payload?.moduleId).map((e) => String(e.payload?.widgetId)))];
+  if (!ids.length) {
+    return makeCheck({ id: 'widget-window-requery', verdict: 'fail', evidence: {}, shortfall: 'no validated (query-backed) widgets to re-query', durationMs: Date.now() - start, genuineEvidence: false });
+  }
+  const raw = await api(`/o/${orgSlug}/incidents/${incidentId}/widgets/data`, {
+    method: 'POST',
+    token: accessToken,
+    body: { widgetIds: ids.slice(0, 40), window: { lookback: '15m' } },
+  });
+  if (!raw.ok) {
+    return makeCheck({ id: 'widget-window-requery', verdict: 'fail', evidence: { status: raw.status }, shortfall: `POST widgets/data returned ${raw.status}: ${(await raw.text()).slice(0, 200)}`, durationMs: Date.now() - start, genuineEvidence: false });
+  }
+  const res = (await raw.json()) as { window: { label: string }; widgets: Record<string, { status: string; error?: { message?: string } }> };
+  const failed = Object.entries(res.widgets).filter(([, w]) => w.status === 'failed');
+  const ok = /15/.test(res.window.label) && failed.length === 0;
+  return makeCheck({
+    id: 'widget-window-requery',
+    verdict: ok ? 'pass' : 'fail',
+    evidence: { window: res.window.label, widgets: ids.length },
+    shortfall: ok ? null : `window "${res.window.label}"; failed: ${failed.map(([id, w]) => `${id} (${w.error?.message ?? 'unknown'})`).join(', ') || 'none'}`,
+    durationMs: Date.now() - start,
+    genuineEvidence: ok,
+  });
+}

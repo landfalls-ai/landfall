@@ -1,0 +1,144 @@
+// Widgets.tsx — feature 20260904-130050 (FR-029): the canvas widget catalog, the
+// time windows and the badge states. Rendered from `widget-catalog.json`, a
+// snapshot of libs/widget-catalog (this site imports no workspace lib; the
+// snapshot is asserted equal to the catalog by widget-catalog's docs-snapshot
+// test, so the page cannot drift from what the canvas renders).
+import React from 'react';
+import { OnThisPage } from '../../components/OnThisPage';
+import catalog from './widget-catalog.json';
+
+interface CatalogEntry {
+  type: string;
+  label: string;
+  purpose: string;
+  bestFor: string[];
+  dataShape: string;
+  example: Record<string, unknown>;
+  options: { window: boolean; maxSeries?: number; groupBy?: boolean; queryBacked: boolean; dataOnly: boolean };
+}
+
+const TYPES = (catalog as { types: CatalogEntry[] }).types;
+const PRESETS = (catalog as { presets: Array<{ key: string; label: string; lookback?: string }> }).presets;
+
+export function WidgetsDoc(): React.ReactElement {
+  return (
+    <div className="content-row">
+      <div className="content-narrow">
+        <div className="eyebrow">Reference · Canvas</div>
+        <h1>Canvas widgets</h1>
+        <p className="lead">
+          The war room's canvas is built by the investigator agent from what it reads. Every card is
+          one of the widget types below, rendered from validated data, and every query-backed card
+          re-reads its source for the window you choose.
+        </p>
+
+        <h2 id="types">Widget types</h2>
+        <p>
+          The same catalog drives the agent's <span className="mono">add_widget</span> tool, the
+          bridge's <span className="mono">share_with_room</span> widget argument, the hosted
+          connector's <span className="mono">describe_widget_types</span> read and the canvas
+          renderer. Adding a type anywhere means adding it here.
+        </p>
+        {TYPES.map((t) => (
+          <section key={t.type} id={`type-${t.type}`}>
+            <h3>
+              {t.label} <span className="mono">{t.type}</span>
+            </h3>
+            <p>{t.purpose}</p>
+            <ul>
+              {t.bestFor.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+            <p>
+              {t.options.queryBacked ? 'Can be backed by a signed query that re-reads live.' : 'Data only: captured once, never re-read.'}
+              {t.options.window ? ' Follows the canvas time window.' : ''}
+              {t.options.maxSeries ? ` Up to ${t.options.maxSeries} series; the rest fold into one "other".` : ''}
+            </p>
+            <figure data-screenshot={t.type}>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">War room · Canvas · {t.label}</div>
+                </div>
+                <img src={`/images/widgets/${t.type}.png`} alt={`The ${t.label} widget as it renders on the canvas.`} />
+              </div>
+            </figure>
+            <p className="small">Data shape</p>
+            <pre>
+              <code>{t.dataShape}</code>
+            </pre>
+            <p className="small">Example</p>
+            <pre>
+              <code>{JSON.stringify(t.example, null, 2)}</code>
+            </pre>
+          </section>
+        ))}
+
+        <h2 id="windows">Time windows</h2>
+        <p>
+          One control row above the cards scopes every query-backed widget. The default is the
+          incident window: from 30 minutes before the incident opened until now. A window can be at
+          most 7 days; reversed or future ranges are refused with the reason.
+        </p>
+        <ul>
+          {PRESETS.map((p) => (
+            <li key={p.key}>
+              <span className="mono">{p.label}</span>
+              {p.lookback ? ` (${p.lookback} ending now, slides while live)` : ' (fixed start, slides while live)'}
+            </li>
+          ))}
+          <li>
+            <span className="mono">Custom</span>: an absolute start and end.
+          </li>
+        </ul>
+        <p>
+          An agent may give a widget its own default window (for example the five minutes it looked
+          at); the card names it in its head and the canvas control overrides it while selected.
+        </p>
+
+        <h2 id="badges">Live, snapshot, stale</h2>
+        <p>Each card carries exactly one freshness badge, and it never claims more than it knows.</p>
+        <ul>
+          <li>
+            <span className="mono">building</span>: the agent requested the widget and the build is
+            still running.
+          </li>
+          <li>
+            <span className="mono">live · updated Ns ago</span>: the widget is in the refresh cycle
+            and its last read succeeded. Live refreshes every 5, 15, 30 or 60 seconds, in one request
+            for the whole canvas, and can be turned off.
+          </li>
+          <li>
+            <span className="mono">stale · last good</span>: the last refresh failed; the card keeps
+            the data it last had and says why.
+          </li>
+          <li>
+            <span className="mono">snapshot · HH:MM</span>: data-only widgets (shared by an edge
+            agent, the investigation status, a code finding) captured at that time and never re-read.
+          </li>
+        </ul>
+        <p>
+          While a refresh is in flight the previous render stays visible, dimmed; a refresh button on
+          each query-backed card and on the toolbar re-reads immediately. Widgets survive a server
+          restart: the durable record carries everything needed to rebuild them.
+        </p>
+
+        <h2 id="agents">Agents</h2>
+        <p>
+          The investigator agent puts a widget on the canvas with the same source, operation,
+          parameters and connection it read with, plus the window it looked at and a grouping hint
+          when values split by region or zone. It picks the type from this catalog, which it can ask
+          for at any time with <span className="mono">describe_widget_types</span>. Your own coding
+          agent, connected through the bridge, shares data-only widgets of any type here with{' '}
+          <span className="mono">share_with_room</span>; the bridge exposes the same catalog. The
+          world map places regions, edge locations, cities and countries by name, so a widget only
+          has to say <span className="mono">eu-west-1</span> or <span className="mono">DUB</span>.
+        </p>
+      </div>
+      <OnThisPage />
+    </div>
+  );
+}

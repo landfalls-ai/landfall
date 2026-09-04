@@ -1,39 +1,111 @@
-import { useQueries } from '@tanstack/react-query';
-import { getWidgetData } from '../../api/warroom';
-import { fromProjected, type ProjWidget, type WidgetStatus, type WidgetVM } from '../../widgets';
+// useLiveWidgets — feature 005 (US3) live per-viewer refresh, rebuilt by feature
+// 20260904-130050 (FR-010, FR-013, FR-014, FR-015): ONE batched request per
+// refresh cycle for every query-backed widget (moduleId), against the viewer's
+// chosen window, on the viewer's chosen interval; previous data is held while a
+// refetch is in flight; a widget whose refresh failed keeps its last good data
+// and is marked stale (the hook keeps its own last-good map — a per-widget
+// failure arrives inside a 200, which react-query's keepPreviousData cannot see);
+// data-only widgets are snapshots and never enter the cycle. The credential wall
+// still re-runs server-side per render (with a short per-tenant cache).
+import React from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { getWidgetsData, type WidgetDataResult, type WidgetsDataResponse } from '../../api/warroom';
+import { fromProjected, type ProjWidget, type WidgetVM } from '../../widgets';
+import { requestWindowFor, windowKeyFor, type CanvasView } from '../state/canvasView';
+
+export const MAX_LIVE_WIDGETS = 40;
+
+export interface LiveWidgetsResult {
+  widgets: WidgetVM[];
+  isFetching: boolean;
+  fetchedAt?: string;
+  window?: WidgetsDataResponse['window'];
+  refetch: () => void;
+  /** How many widgets are in the refresh cycle. */
+  liveCount: number;
+}
+
+export type LastGood = Map<string, { data: Record<string, unknown>; fetchedAt?: string; window?: WidgetVM['window'] }>;
+
+function windowVm(w: { from: string; to: string } | undefined, label: string | undefined): WidgetVM['window'] | undefined {
+  return w ? { from: w.from, to: w.to, label: label ?? '' } : undefined;
+}
 
 /**
- * US3 — live per-viewer refresh: for every validated widget, re-resolve its
- * data from GET widgets/:id/data on a 15s interval (the credential wall
- * re-runs per viewer each call). Query-cache keys give latest-wins for free.
- * Live data is merged over the timeline projection (live wins once present).
+ * Pure merge of the batched response over the timeline projection. Exported and
+ * tested on its own: the badge honesty rules (FR-014) live here.
  */
-export function useLiveWidgets(
-  slug: string,
-  incident: string,
+export function mergeLiveWidgets(
   projected: ProjWidget[],
+  response: WidgetsDataResponse | undefined,
+  lastGood: LastGood,
+  inCycle: Set<string>,
 ): WidgetVM[] {
-  const validated = projected.filter((w) => w.moduleId);
-  const results = useQueries({
-    queries: validated.map((w) => ({
-      queryKey: ['widget-data', slug, incident, w.widgetId] as const,
-      queryFn: () => getWidgetData(slug, incident, w.widgetId),
-      refetchInterval: 15000,
-      refetchIntervalInBackground: true,
-    })),
-  });
-  const liveById = new Map<string, { status: WidgetStatus; data: Record<string, unknown> | null; error?: string }>();
-  validated.forEach((w, i) => {
-    const d = results[i]?.data;
-    if (!d) return;
-    const status = ((d.status as WidgetStatus | undefined) ?? (d.error ? 'failed' : 'rendered')) as WidgetStatus;
-    liveById.set(w.widgetId, { status, data: d.data ?? null, error: d.error?.message });
-  });
   return projected.map((w) => {
     const vm = fromProjected(w);
-    const live = liveById.get(w.widgetId);
-    return live
-      ? { ...vm, status: live.status, data: live.data, error: live.error ?? vm.error }
-      : vm;
+    if (!w.moduleId) {
+      // Data-only (status, remediation, code finding, older stream widgets): a snapshot.
+      return { ...vm, refresh: vm.status === 'pending' ? 'building' : 'snapshot', capturedAt: vm.capturedAt ?? w.fetchedAt };
+    }
+    const live: WidgetDataResult | undefined = response?.widgets[w.widgetId];
+    if (!live) {
+      // Not in this cycle (not requested, or the first response has not landed):
+      // whatever the timeline carries is a snapshot until a live result arrives.
+      const good = lastGood.get(w.widgetId);
+      return good
+        ? { ...vm, status: 'rendered', data: good.data, fetchedAt: good.fetchedAt, window: good.window, refresh: inCycle.has(w.widgetId) ? 'stale' : 'snapshot' }
+        : { ...vm, refresh: vm.status === 'pending' ? 'building' : 'snapshot', fetchedAt: w.fetchedAt, window: vm.window };
+    }
+    const label = response?.window.label;
+    if (live.status === 'rendered' && live.data) {
+      return { ...vm, status: 'rendered', data: live.data, error: undefined, stale: false, refresh: 'live', fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window, label) };
+    }
+    if (live.status === 'no-data') {
+      return { ...vm, status: 'no-data', data: null, error: live.error?.message, stale: false, refresh: 'live', fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window ?? response?.window, label) };
+    }
+    // failed: keep the last good data if any, mark stale with the reason
+    const good = lastGood.get(w.widgetId);
+    if (good) {
+      return { ...vm, status: 'rendered', data: good.data, error: live.error?.message ?? 'refresh failed', stale: true, refresh: 'stale', fetchedAt: good.fetchedAt, window: good.window };
+    }
+    return { ...vm, status: 'failed', error: live.error?.message ?? vm.error ?? 'widget failed', refresh: 'stale', window: windowVm(live.window, label) };
   });
+}
+
+export function useLiveWidgets(slug: string, incident: string, projected: ProjWidget[], view?: CanvasView, openedAt?: string): LiveWidgetsResult {
+  const live = view?.live ?? true;
+  const intervalMs = view?.intervalMs ?? 15000;
+  const choice = view?.window ?? 'incident';
+  const ids = React.useMemo(() => projected.filter((w) => w.moduleId).map((w) => w.widgetId).slice(0, MAX_LIVE_WIDGETS), [projected]);
+  const idsKey = ids.join(',');
+  const windowKey = windowKeyFor(choice);
+  const lastGood = React.useRef<LastGood>(new Map());
+
+  const query = useQuery({
+    queryKey: ['widgets-data', slug, incident, idsKey, windowKey] as const,
+    queryFn: () => getWidgetsData(slug, incident, ids, requestWindowFor(choice, openedAt)),
+    enabled: ids.length > 0,
+    refetchInterval: live ? intervalMs : false,
+    refetchIntervalInBackground: true,
+    placeholderData: keepPreviousData,
+  });
+
+  // Remember the last good data per widget across cycles and window changes.
+  const response = query.data;
+  React.useEffect(() => {
+    if (!response) return;
+    for (const [id, r] of Object.entries(response.widgets)) {
+      if (r.status === 'rendered' && r.data) {
+        lastGood.current.set(id, { data: r.data, fetchedAt: r.fetchedAt ?? response.fetchedAt, window: windowVm(r.window, response.window.label) });
+      }
+    }
+  }, [response]);
+
+  const inCycle = React.useMemo(() => new Set(ids), [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const widgets = React.useMemo(() => mergeLiveWidgets(projected, response, lastGood.current, inCycle), [projected, response, inCycle]);
+  const refetch = React.useCallback(() => {
+    void query.refetch();
+  }, [query]);
+
+  return { widgets, isFetching: query.isFetching, fetchedAt: response?.fetchedAt, window: response?.window, refetch, liveCount: ids.length };
 }

@@ -1,0 +1,94 @@
+// Feature 20260904-130050: the renderers, rendered to static markup (no jsdom),
+// with the catalog's own examples — the same payloads the docs page shows.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { WIDGET_CATALOG, type ChartData } from '@landfall/widget-catalog';
+import { TimeSeriesChart, isTimeAxis, niceTicks, timeTicks } from './TimeSeriesChart';
+import { WorldMap } from './WorldMap';
+import { ChartBody, GeoBody, LogViewBody, StatBody, TableBody, TimelineBody } from '../bodies';
+import { toneFromLevel, toneFromValue } from './palette';
+
+const chart = WIDGET_CATALOG.chart.example as unknown as ChartData;
+
+describe('TimeSeriesChart', () => {
+  it('draws two series in two fixed-order colors, a legend-free plot, ticks, a threshold and a marker', () => {
+    const html = renderToStaticMarkup(<TimeSeriesChart series={chart.series} thresholds={chart.thresholds} markers={chart.markers} />);
+    expect(html).toContain('stroke="var(--viz-1)"');
+    expect(html).toContain('stroke="var(--viz-2)"');
+    expect(html).toContain('alert · 5%');
+    expect(html).toContain('deploy #4127');
+    expect((html.match(/wg-axis-label/g) ?? []).length).toBeGreaterThanOrEqual(4);
+    expect(html).not.toContain('index axis');
+  });
+
+  it('falls back to an index axis when points carry no timestamps', () => {
+    const html = renderToStaticMarkup(<TimeSeriesChart series={[{ label: 's', points: [{ t: '0', v: 1 }, { t: '1', v: 2 }, { t: '2', v: 3 }] }]} />);
+    expect(html).toContain('index axis');
+    expect(isTimeAxis([{ label: 's', points: [{ t: '0', v: 1 }] }])).toBe(false);
+  });
+
+  it('produces nice ticks', () => {
+    expect(niceTicks(0, 13.4, 3)).toEqual([0, 5, 10]);
+    expect(timeTicks(Date.parse('2026-09-04T14:02:00Z'), Date.parse('2026-09-04T14:47:00Z')).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('WorldMap', () => {
+  it('places named regions, pulses the critical one, and lists an unplaced place', () => {
+    const data = { unit: '%', points: [...(WIDGET_CATALOG.geo.example as { points: never[] }).points, { place: 'atlantis', value: 1 }] };
+    const html = renderToStaticMarkup(<WorldMap data={data} />);
+    expect(html).toContain('data-place="eu-west-1"');
+    expect(html).toContain('data-place="us-east-1"');
+    expect(html).toContain('wg-geo-pulse');
+    expect(html).toContain('eu-west-1 · 12.4% 5xx');
+    expect(html).toContain('unplaced');
+    expect(html).toContain('fill="var(--viz-critical)"');
+    expect(html).toContain('fill="var(--viz-good)"');
+    expect((html.match(/<circle/g) ?? []).length).toBeGreaterThan(300); // land dots
+  });
+});
+
+describe('bodies render the catalog examples', () => {
+  it('stat: tone color, delta pill, baseline, sparkline', () => {
+    const html = renderToStaticMarkup(<StatBody data={WIDGET_CATALOG.stat.example} />);
+    expect(html).toContain('var(--viz-critical)');
+    expect(html).toContain('↑ 22×');
+    expect(html).toContain('baseline 0.3%');
+    expect(html).toContain('wg-spark');
+  });
+  it('chart: legend for two series', () => {
+    const html = renderToStaticMarkup(<ChartBody data={WIDGET_CATALOG.chart.example} />);
+    expect(html).toContain('wg-legend');
+    expect(html).toContain('eu-west-1');
+  });
+  it('table: status pill and share bar', () => {
+    const html = renderToStaticMarkup(<TableBody data={WIDGET_CATALOG.table.example} />);
+    expect(html).toContain('wg-pill--critical');
+    expect(html).toContain('wg-share-fill');
+    expect(html).toContain('18.2%');
+  });
+  it('table: reveals all rows instead of silently truncating', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ a: i }));
+    const html = renderToStaticMarkup(<TableBody data={{ columns: [{ key: 'a', label: 'A', type: 'number' }], rows }} />);
+    expect(html).toContain('show all 12 rows');
+  });
+  it('logView: level dot and timestamp', () => {
+    const html = renderToStaticMarkup(<LogViewBody data={WIDGET_CATALOG.logView.example} />);
+    expect(html).toContain('wg-log-level');
+    expect(html).toContain('wg-log-time');
+  });
+  it('timeline: kind badge and correlated pill', () => {
+    const html = renderToStaticMarkup(<TimelineBody data={WIDGET_CATALOG.timeline.example} />);
+    expect(html).toContain('DEPLOY');
+    expect(html).toContain('correlated · 0.94');
+    expect(html).toContain('wg-timeline-row--correlated');
+  });
+  it('geo: the map', () => {
+    expect(renderToStaticMarkup(<GeoBody data={WIDGET_CATALOG.geo.example} />)).toContain('wg-geo-map');
+  });
+  it('tones from values and levels', () => {
+    expect(toneFromValue(502)).toBe('critical');
+    expect(toneFromValue('429')).toBe('warning');
+    expect(toneFromValue('healthy')).toBe('good');
+    expect(toneFromLevel('ERROR')).toBe('critical');
+  });
+});

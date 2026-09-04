@@ -309,6 +309,14 @@ export const PAGES: DocPage[] = [
       'How Grandbo, Landfall’s institutional memory, decides which past incidents are relevant to a new one: hybrid lexical + vector retrieval fused with Reciprocal Rank Fusion.',
   },
   {
+    path: '/reference/widgets',
+    label: 'Canvas widgets',
+    section: 'Reference',
+    title: 'Canvas widgets: types, time windows, live and snapshot · Landfall Docs',
+    description:
+      'Every widget type the war-room canvas can render (stat, time series, table, log view, timeline, world map, code finding), the time-window control, the live and snapshot badges, and how agents add widgets.',
+  },
+  {
     path: '/cli',
     label: 'landfall CLI',
     section: 'Reference',

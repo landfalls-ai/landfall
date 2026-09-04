@@ -526,6 +526,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual(
         [
+          'describe_widget_types', // 20260904-130050: the static widget catalog
           'get_incident_status',
           'get_investigation_summary',
           'get_manager_brief',
