@@ -329,7 +329,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       for agent shares, admin Admit and the self-vote rule.
 - [X] T046 [P] (the document is generated from the controller decorators at runtime; `openapi.spec.ts` asserts mounting only) OpenAPI: regenerate / assert `apps/core-api/src/openapi.spec.ts` covers
       `POST …/claims/:seq/admit` and the governance-settings field.
-- [X] T047 (unit + typecheck + lint green across vetting/scribe/org-memory/contracts/core-api/warroom-ui/web; e2e governance+tour 20/20; integration run per suite — three suites need the ESM diagnosis engine and cannot run locally, research.md note 18) Run the full gate: `pnpm nx run-many -t typecheck lint test -p vetting scribe org-memory
+- [X] T047 (unit + typecheck + lint green across vetting/scribe/org-memory/contracts/core-api/warroom-ui/web; e2e governance+tour 20/20; integration run per suite — three suites need the ESM diagnosis engine and cannot run locally, research.md note 18; the first FULL CI run after the merge then found four more suites this feature broke, repaired in the follow-up, see verification-deployed-2026-09-04.md) Run the full gate: `pnpm nx run-many -t typecheck lint test -p vetting scribe org-memory
       contracts edge-consolidation core-api warroom-ui web docs`, then
       `pnpm nx run core-api:test:integration`, then `pnpm nx run web:build && pnpm exec playwright test --config apps/web/playwright.config.ts governance tour`.
 - [X] T048 (walked on the DEPLOYED build 3d8d1533 rather than the local stack — 22 checks,

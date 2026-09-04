@@ -45,3 +45,30 @@ Not separately measured. The share path returned within the ordinary request bud
 call in this walk, and staging is awaited inside `contribute()`. A 2,000-event room was not
 constructed on the deployed environment; if the p95 ever regresses, the staging call moves after
 the response, as recorded in `research.md` note 8.
+
+## The first full integration run, after the merge
+
+`ci.yml` was dispatched against `dev` at `3d8d1533` — the first Testcontainers run in CI for some
+time, since that job is skipped on an ordinary push. It went red, and **four suites were red
+because of this feature**. They were not among the nineteen run before the merge, which is the
+gap worth recording: the suites this feature's behaviour changes would touch were chosen by
+subject, and these four assert the old behaviour from a distance.
+
+| Suite | Why it broke | Repair |
+| --- | --- | --- |
+| `metrics`, `incident-metrics-projection` | Both appended `incident.opened` at seq 0, which the server's own declaration now occupies (D7). The failure was in `beforeAll`, so unrelated tests in the same file failed with it. | Both helpers read the head, the pattern the other nine specs already took. |
+| `edge-context-frame` | An agent-authored claim was admitted by the owning human's own corroboration, which D1/D3 now excludes from the bar. | Admitted through the admin's Admit with a reason, the shipped path for a room with no second human. |
+| `us1-cross-participant` | The contribution was posted as `summary`, a field `contributionEvent` drops, so that finding had always landed with empty words; the new empty-proposal check turned a silent nothing into a 400. | Sends `text`, which is what the CLI sends. |
+
+Not this feature, checked rather than assumed:
+
+- **`opsgenie-ingest`** — "spends exactly one lookup on a well-formed secret matching no
+  organization" now sees an extra `$queryRaw` ahead of the org lookup. It reproduces locally, and
+  this feature touches nothing in the ingest path; the last commit to add a `$queryRaw` there is
+  the alert-dedup feature (#2168). **Worth its own ticket**: that test exists to pin the cost
+  ceiling of a refused delivery, and the ceiling has moved.
+- **`slack-bridge-vote`, `diagnosis-run-concurrency`** — pass locally; CI flakes.
+- **`vetting`, `chat-reaction`, org-memory's two chat tests, and the A2/A4/A5/A6 harness
+  assertions** — all reach the diagnosis engine's ESM entry point or a live agent path, and fail
+  the same way in CI and locally (`research.md` note 18).
+
