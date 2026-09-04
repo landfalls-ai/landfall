@@ -23,7 +23,7 @@ describe('gazetteer', () => {
   it('fills coordinates for points that name a place and leaves unknown ones unplaced', () => {
     const out = resolveGeoPlaces({ points: [{ place: 'eu-west-1', value: 12.4 }, { place: 'nowhere' }, { place: 'x', lat: 1, lon: 2 }] });
     expect(out.points[0]).toMatchObject({ lat: 53.3, lon: -6.3 });
-    expect(out.points[0].label).toBeUndefined();
+    expect((out.points[0] as { label?: string }).label).toBeUndefined();
     expect(out.points[1].lat).toBeUndefined();
     expect(out.points[2]).toMatchObject({ lat: 1, lon: 2 });
   });
