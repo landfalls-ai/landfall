@@ -1,3 +1,7 @@
+// The hook's data modules reach the Vite-only API client (`import.meta`),
+// which Jest cannot compile; only the pure helpers are under test here.
+jest.mock('../api/me', () => ({ getMyOrganizations: jest.fn() }));
+jest.mock('./useCurrentUser', () => ({ useCurrentUser: jest.fn() }));
 import { roleLabel, ADMIN_ROLES } from './useMyRole';
 
 describe('useMyRole helpers (feature 20260904-091743)', () => {
