@@ -20,6 +20,7 @@ import {
   type MemoryEventType,
   type MemoryWrite,
   type ExistingEntryForExtraction,
+  type SourceClaimRef,
 } from '@landfall/org-memory';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
 
@@ -131,14 +132,18 @@ export class OrgMemoryRepository {
       });
   }
 
-  /** Every entry the extraction fold needs to see, in the narrow shape it wants. */
+  /** Every entry the extraction fold needs to see, in the narrow shape it
+   * wants — including, since feature 20260904-095747 (D6), the source claims
+   * each entry has rested on, so `buildMemoryWrites` can match a re-extracted
+   * claim to its entry before falling back to the subject key. */
   async listExistingForExtraction(tenantId: string): Promise<ExistingEntryForExtraction[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.orgMemoryEntry.findMany({
         where: { tenantId, status: 'active' },
-        select: { id: true, subjectType: true, subjectKey: true, status: true, confidence: true, title: true, summary: true },
+        select: { id: true, subjectType: true, subjectKey: true, status: true, confidence: true, title: true, summary: true, sourceIncidentIds: true },
       }),
     );
+    const refs = await this.sourceClaimRefsByEntry(tenantId, rows.map((r) => r.id));
     return rows.map((r) => ({
       id: r.id,
       subjectType: r.subjectType as ExistingEntryForExtraction['subjectType'],
@@ -147,7 +152,52 @@ export class OrgMemoryRepository {
       confidence: r.confidence as ExistingEntryForExtraction['confidence'],
       title: r.title,
       summary: r.summary,
+      sourceClaimRefs: refs.get(r.id) ?? [],
+      sourceIncidentIds: r.sourceIncidentIds,
     }));
+  }
+
+  /**
+   * Every ACTIVE entry that rests on at least one source claim, with those
+   * claims — the backfill's input (feature 20260904-095747, FR-019). An entry
+   * with no `sourceClaimRef` on any event (a manual admin entry) is not
+   * returned: it never came from a claim, so admission has nothing to say
+   * about it. Downgraded/conflicted/deleted entries are excluded here, which
+   * is what makes the backfill idempotent by state (research R5).
+   */
+  async listActiveSourceClaimRefs(tenantId: string): Promise<Array<{ entryId: string; refs: SourceClaimRef[] }>> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryEntry.findMany({ where: { tenantId, status: 'active' }, select: { id: true } }),
+    );
+    const refs = await this.sourceClaimRefsByEntry(tenantId, rows.map((r) => r.id));
+    return rows.flatMap((r) => {
+      const list = refs.get(r.id);
+      return list && list.length ? [{ entryId: r.id, refs: list }] : [];
+    });
+  }
+
+  /** The `sourceClaimRef`s recorded on `entryIds`' events, grouped by entry.
+   * Filtered in code rather than with a JSON-null predicate: the volume is one
+   * organization's memory events, and Prisma's nullable-Json filter shapes
+   * are the kind of thing that is easy to get subtly wrong. */
+  private async sourceClaimRefsByEntry(tenantId: string, entryIds: string[]): Promise<Map<string, SourceClaimRef[]>> {
+    const out = new Map<string, SourceClaimRef[]>();
+    if (entryIds.length === 0) return out;
+    const events = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryEvent.findMany({
+        where: { tenantId, entryId: { in: entryIds } },
+        select: { entryId: true, sourceClaimRef: true },
+        orderBy: { seq: 'asc' },
+      }),
+    );
+    for (const e of events) {
+      const ref = e.sourceClaimRef as Partial<SourceClaimRef> | null;
+      if (!ref || typeof ref.incidentId !== 'string' || typeof ref.seq !== 'number') continue;
+      const list = out.get(e.entryId) ?? [];
+      if (!list.some((r) => r.incidentId === ref.incidentId && r.seq === ref.seq)) list.push({ incidentId: ref.incidentId, seq: ref.seq });
+      out.set(e.entryId, list);
+    }
+    return out;
   }
 
   /** Every entry (any status) for the admin view (Story 6 — FR-012). */
@@ -363,12 +413,25 @@ export class OrgMemoryRepository {
    * wrong-state bug — but only the writer whose read is still current moves
    * the projection; a loser's update is a no-op rather than an overwrite of
    * whatever the winner already wrote. */
-  async downgrade(tenantId: string, entryId: string): Promise<void> {
+  async downgrade(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void> {
     const current = await this.getById(tenantId, entryId);
     if (!current) return;
     const status = nextStatus(current.status, 'memory.entry.downgraded');
     if (!status) return; // already downgraded, or not in a downgradeable status
-    const seq = await this.appendEventWithRetry(tenantId, entryId, 'memory.entry.downgraded', 'system:downgrade-detector', null, null, {});
+    // Feature 20260904-095747 (FR-019): the reason and the actor ride on the
+    // event so the Grandbo page can say WHY an entry was downgraded ("never
+    // entered the main context", from the backfill) rather than only that it
+    // was. The downgrade detector's call site is unchanged and keeps its
+    // original actor and an empty payload.
+    const seq = await this.appendEventWithRetry(
+      tenantId,
+      entryId,
+      'memory.entry.downgraded',
+      opts?.actor ?? 'system:downgrade-detector',
+      null,
+      null,
+      opts?.reason ? { reason: opts.reason } : {},
+    );
     const result = await withTenant(this.prisma, tenantId, (tx) =>
       tx.orgMemoryEntry.updateMany({ where: { id: entryId, tenantId, status: current.status }, data: { status, revision: seq } }),
     );

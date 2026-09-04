@@ -58,12 +58,32 @@ export interface ScribeEvent {
 export interface Hypothesis {
   statement: string;
   confidence?: number;
+  /**
+   * The timeline seq of the hypothesis event itself (`agent.hypothesis.raised`
+   * or `edge.hypothesis`), feature 20260904-095747 (D4, FR-013).
+   *
+   * WHY: a hypothesis is headline-eligible only when a claim whose provenance
+   * is `{ sourceType: 'hypothesis', sourceSeq: <this seq> }` was admitted to
+   * the main context and not quarantined. That mapping is exactly how the
+   * diagnosis agent stages a hypothesis (`diagnosis.service.ts`,
+   * `stageClaimForHypothesis`), so the seq is the one key that joins the two
+   * event families. Absent only on a hand-built hypothesis with no event.
+   */
+  seq?: number;
   /** #1301: carried verbatim from `sanitizeHypothesisEvidence` (#1032) — a
    * hypothesis whose every cited resource was denied. The postmortem must
    * never present it as an unqualified conclusion. */
   unsupported?: boolean;
   /** The denied resources, named wherever the hypothesis is shown. */
   evidenceDenied?: string[];
+  /**
+   * Present on a CONSIDERED hypothesis that never entered the main context
+   * (feature 20260904-095747, FR-014): the staged claim's shortfall text,
+   * "never proposed to the main context" when no claim cites it, or the
+   * rejection / quarantine reason otherwise. Absent on the headline and on an
+   * admitted hypothesis that was merely outranked.
+   */
+  reason?: string;
 }
 
 export interface TimelineEntry {
@@ -224,6 +244,17 @@ export interface PostmortemDraft {
    */
   displayId?: string;
   summary: string;
+  /**
+   * Whether the record has a root cause at all (feature 20260904-095747, D4,
+   * FR-013/FR-015). `false` means no hypothesis was in the main context at the
+   * time of the read, so `rootCause` is absent and `summary` opens with
+   * "No root cause was established." (closed incident) or "No root cause has
+   * been established yet." (open draft). A hypothesis that was raised but never
+   * admitted, however confident its author was, never headlines.
+   */
+  rootCauseEstablished: boolean;
+  /** Present only when established: the highest-ranked hypothesis whose claim
+   * is admitted and not quarantined. */
   rootCause?: Hypothesis;
   consideredHypotheses: Hypothesis[];
   timeline: TimelineEntry[];

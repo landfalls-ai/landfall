@@ -74,6 +74,16 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         could reproduce it. The level is an explanation, not a score, and nothing in Landfall
         averages the two.
       </p>
+      <p>
+        Two rules keep that honest. Your vote on your own claim, whether you proposed it by hand or
+        through your agent, is accepted and counts for nothing: the card says so and its vote
+        buttons are disabled, because a bar is met by a corroborator other than you. And when an
+        organization's admins may <strong>admit</strong> an item directly (Settings → Governance,
+        on by default and audited when changed), an admin can enter a waiting item with a reason;
+        the item's history and the post-incident record then read "admitted by &lt;admin&gt;:
+        &lt;reason&gt;" rather than a bar that was met. This is how a room with one human member
+        gets anything into the main context without lowering its bars.
+      </p>
 
       <h2 id="widget">Where it is visible: the Context tab</h2>
       <p>
@@ -198,6 +208,14 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         have not entered are absent from every other agent's context, and a removed item leaves
         agent context the moment the quarantine lands.
       </p>
+      <p>
+        What an agent <em>shares</em> follows the same rule. A finding an agent posts into the room
+        is proposed to the main context as an observation, and a hypothesis as a causal claim,
+        attributed to the agent acting for its investigator; the agent's stated confidence travels
+        with it as a signal. Members see the share in the chat with a "waiting for the room" badge
+        and vote on it from the Context tab; other agents receive it only once the room admits it.
+        A note is the exception: it stays a plain feed item and never reaches the main context.
+      </p>
 
       <h2 id="record">The post-incident record</h2>
       <p>
@@ -206,6 +224,16 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         who pulled it, and, if it was removed, who removed it and why. Withdrawn items appear as a
         count only, never as content. The same redaction pass that protects the rest of the record
         applies to vote reasons.
+      </p>
+      <p>
+        The record's headline follows the same rule. A hypothesis becomes the root cause only when
+        the claim proposing it was admitted to the main context and not later removed; the executive
+        summary is drawn from that hypothesis alone. Hypotheses that never entered, including ones an
+        agent shared, are listed under "Considered, not admitted" with the reason they did not enter:
+        what the claim was still missing, that it was removed, or that nobody ever proposed it. When
+        nothing entered, the record says plainly that no root cause was established. Entry reasons
+        and proposal bars in the record are computed with the organization's actual gate mode and the
+        room's actual joined-human count, so they match the live Context tab.
       </p>
 
       <h2 id="design">Why it is built this way</h2>

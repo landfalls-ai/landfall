@@ -12,6 +12,10 @@ import { IncidentsModule } from '../incidents/incidents.module';
 // client and a second object-store binding, which is the thing feature 051's
 // ObjectStoreModule extraction exists to prevent (SC-011).
 import { ArtifactsModule } from '../artifacts/artifacts.module';
+// Feature 20260904-095747 (D4, research R4): `GovernanceService.optionsFor`
+// supplies the real gate and roster the record is folded with. No cycle:
+// nothing in VettingModule's import chain (Edge → Triggers → Diagnosis →
+// OrgMemory) imports ScribeModule — only AppModule and DemoModule do.
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { ScribeController } from './scribe.controller';
 import { ScribeService } from './scribe.service';

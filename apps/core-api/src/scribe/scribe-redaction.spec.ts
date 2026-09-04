@@ -16,6 +16,7 @@ import { ALL_REDACTORS, REDACTION_MARKER, type Redactor } from '@landfall/edge-r
 import { ScribeService } from './scribe.service';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { ArtifactsService } from '../artifacts/artifacts.service';
+import type { GovernanceService } from '../vetting/governance.service';
 
 interface FakeEvent {
   seq: number;
@@ -45,7 +46,16 @@ function serviceOver(events: FakeEvent[], shared: unknown[] = []) {
       return { artifactId: 'art-1', filename: body.filename, size: 1 };
     }),
   } as unknown as ArtifactsService;
-  return new ScribeService(incidents, artifacts);
+  // Feature 20260904-095747: the gate/roster seam. Enforcing, empty room —
+  // the fold's own defaults — so nothing in this file's assertions depends on
+  // admission state.
+  const governance = {
+    optionsFor: jest.fn().mockResolvedValue({
+      governance: { gate: { mode: 'on', policy: undefined }, roster: { members: [], joinedHumanCount: 0 }, now: '2026-07-23T10:10:00.000Z' },
+      admission: { gateEnabled: true, now: '2026-07-23T10:10:00.000Z' },
+    }),
+  } as unknown as GovernanceService;
+  return new ScribeService(incidents, artifacts, { get: () => governance } as never);
 }
 
 const ev = (seq: number, type: string, payload: Record<string, unknown>): FakeEvent => ({

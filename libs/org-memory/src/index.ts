@@ -14,5 +14,6 @@ export { buildMemoryWrites, contentDiffers } from './extraction';
 export { computeTags, matchRelevantEntries, fuseRankings, CANDIDATE_POOL } from './relevance';
 export type { EmbeddingProvider } from './embedding';
 export { isSourceClaimStillAdmitted } from './downgrade';
+export { deriveSubject, type DerivedSubject, type SubjectSourceEvent } from './subject';
 export { computeOrgMemorySummary } from './summary';
 export { nextStatus } from './state-machine';

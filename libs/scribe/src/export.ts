@@ -47,6 +47,11 @@ import type {
   ValidityWindow,
 } from './types';
 
+/** What the file's "Root cause" section says when `rootCauseEstablished` is
+ * false (feature 20260904-095747, FR-015). Exported so the spec pins it. */
+export const NO_ROOT_CAUSE_EXPORT_LINE =
+  '_None established: no hypothesis entered the main context. See "Considered hypotheses" for what was raised and why it never entered._';
+
 /** The bytes-plus-metadata an export produces, ready for `upload_artifact`. */
 export interface RenderedRecord {
   filename: string;
@@ -207,7 +212,17 @@ function mainContextBlock(e: MainContextSectionEntry): string[] {
     out.push(
       `- Verified by: ${e.entry.verifiedBy.length ? e.entry.verifiedBy.map((v) => `${v.outcome} at ${cell(v.at)}`).join('; ') : 'none'}`,
     );
-    if (e.entry.overriddenBy) out.push(`- Overridden by: ${cell(e.entry.overriddenBy)}`);
+    // Feature 20260904-095747 (D2 / FR-008): an admin's direct admission
+    // prints "admitted by <admin>: <reason>" — the same sentence the item's
+    // history shows in the room (`entryReasonText`), so the record and the
+    // live view agree word for word.
+    if (e.entry.overriddenBy) {
+      out.push(
+        e.entry.overrideReason
+          ? `- Overridden by: admitted by ${cell(e.entry.overriddenBy)}: ${cell(e.entry.overrideReason)}`
+          : `- Overridden by: ${cell(e.entry.overriddenBy)}`,
+      );
+    }
   } else {
     out.push('- Entered: never');
   }
@@ -291,12 +306,23 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
             ? ` (${Math.round(draft.rootCause.confidence * 100)}% confidence)`
             : ''),
     );
+  } else if (draft.rootCauseEstablished === false) {
+    // Feature 20260904-095747 (D4, FR-015): the file says in words that
+    // nothing headlines, rather than silently omitting the section. The
+    // executive summary above already carries the tensed sentence ("was" for
+    // a closed incident, "has been ... yet" for an open draft); this line is
+    // tense-neutral so the two never contradict each other.
+    lines.push('', '## Root cause', '', NO_ROOT_CAUSE_EXPORT_LINE);
   }
 
   lines.push(
     ...section(
       'Considered hypotheses',
-      draft.consideredHypotheses.map((h) => `- ${h.statement}${h.unsupported ? ' _(unsupported)_' : ''}`),
+      // FR-014: a hypothesis that never entered the main context carries the
+      // reason it did not, in the claim's own words where there was one.
+      draft.consideredHypotheses.map(
+        (h) => `- ${h.statement}${h.unsupported ? ' _(unsupported)_' : ''}${h.reason ? ` (not established: ${h.reason})` : ''}`,
+      ),
     ),
   );
 

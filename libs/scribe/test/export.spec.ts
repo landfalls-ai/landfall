@@ -14,7 +14,7 @@
 //     hand-written `'inc-export-1'` as the incident id and assert it was echoed
 //     back — a fake that looked like a display id, which is exactly why it did
 //     not notice that the real value in production is a Postgres uuid.
-import { buildPostmortem, renderPostmortemMarkdown, type ScribeEvent } from '../src';
+import { buildPostmortem, NO_ROOT_CAUSE_EXPORT_LINE, renderPostmortemMarkdown, type PostmortemDraft, type ScribeEvent } from '../src';
 import { GOVERNANCE_EVENT_TYPES, admittedEvent, flaggedEvent, positionEvent, quarantinedEvent, stagedEvent, votedEvent } from '@landfall/vetting';
 
 /** A REAL-SHAPED incident primary key. The point of the shape is that a test
@@ -183,6 +183,23 @@ describe('renderPostmortemMarkdown (T190)', () => {
       expect(section).toContain('Final state: **removed**');
     });
 
+    it('prints "admitted by <admin>: <reason>" on an admin admit — the same sentence the room shows (feature 20260904-095747 T027, FR-008)', () => {
+      const admitted = [
+        ev('edge.participant.joined', { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' }, 1),
+        wrap(stagedEvent({ claimClass: 'causal', statement: 'the 14:02 rollback caused the spike', actor: danaAgent }, at(2)), 2),
+        wrap(admittedEvent({ claimSeq: 2, trigger: 'human-override', reason: 'confirmed on the LB health panel', actor: lee }, at(3)), 3),
+      ];
+      const { content } = renderPostmortemMarkdown(buildPostmortem(INC, admitted, DISPLAY_ID));
+      const section = content.slice(content.indexOf('## Main context'));
+      expect(section).toContain('reason `human-override`');
+      expect(section).toContain('Overridden by: admitted by Lee SRE: confirmed on the LB health panel');
+      // Without a reason the line is the pre-existing one: no ": undefined".
+      const reasonless = [admitted[0], admitted[1], wrap(admittedEvent({ claimSeq: 2, trigger: 'human-override', actor: lee }, at(3)), 3)];
+      const plain = renderPostmortemMarkdown(buildPostmortem(INC, reasonless, DISPLAY_ID)).content;
+      expect(plain).toContain('Overridden by: Lee SRE');
+      expect(plain).not.toContain('admitted by Lee SRE:');
+    });
+
     it('prints no raw actor id anywhere in the file', () => {
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, governed(), DISPLAY_ID));
       expect(content).not.toMatch(/\bu-(dana|lee|kim)\b/);
@@ -198,5 +215,68 @@ describe('renderPostmortemMarkdown (T190)', () => {
       const noGovernance = renderPostmortemMarkdown(buildPostmortem(INC, [ev('agent.finding', { text: 'origin 502s' }, 1)], DISPLAY_ID));
       expect(noGovernance.content).not.toContain('## Main context');
     });
+  });
+});
+
+// ── feature 20260904-095747 (D4, T030): the file says what the page says ────
+//
+// FR-015: when nothing headlines, the export prints that in words rather than
+// silently dropping the section. FR-014: each considered hypothesis that never
+// entered the main context carries its reason. Both are read straight off the
+// draft — the renderer derives nothing (research R4: the export prints the same
+// fields, no format change beyond the sentence and the per-hypothesis reason).
+describe('20260904-095747: unestablished root cause and considered-hypothesis reasons', () => {
+  const at = (n: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + n * 1000).toISOString();
+  const BOT = { humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Diagnosis Agent', kind: 'agent' as const };
+  const propose = (hypothesisSeq: number, claimSeq: number): ScribeEvent => {
+    const b = stagedEvent(
+      { claimClass: 'causal', statement: `Hypothesis (seq ${hypothesisSeq})`, provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: 'q' }], actor: BOT },
+      at(claimSeq),
+    );
+    return { seq: claimSeq, type: b.type, payload: b.payload };
+  };
+
+  it('prints the no-root-cause line when rootCauseEstablished is false, and no "## Root cause" statement', () => {
+    const draft = buildPostmortem(INC, [
+      { seq: 1, type: 'agent.hypothesis.raised', occurredAt: at(1), payload: { statement: 'never accepted', confidence: 0.9 } },
+      propose(1, 10),
+      { seq: 11, type: 'status.changed', occurredAt: at(11), payload: { status: 'resolved' } },
+    ], DISPLAY_ID);
+    expect(draft.rootCauseEstablished).toBe(false);
+    const { content } = renderPostmortemMarkdown(draft);
+    expect(content).toContain('## Root cause');
+    expect(content).toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(content).toContain('No root cause was established.');
+    // the hypothesis is listed as considered, with the staged claim's shortfall
+    const reason = draft.consideredHypotheses[0].reason!;
+    expect(reason.length).toBeGreaterThan(0);
+    expect(content).toContain(`- never accepted (not established: ${reason})`);
+    // and it is nowhere presented as the root cause
+    expect(content.indexOf('## Root cause')).toBeLessThan(content.indexOf('## Considered hypotheses'));
+    expect(content.split('## Considered hypotheses')[0]).not.toContain('never accepted');
+  });
+
+  it('prints the reason only for a hypothesis that never entered — an admitted, outranked one has none', () => {
+    const draft: PostmortemDraft = {
+      incidentId: INC,
+      displayId: DISPLAY_ID,
+      summary: 'Likely root cause: A.',
+      rootCauseEstablished: true,
+      rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
+      consideredHypotheses: [
+        { statement: 'B admitted but outranked', confidence: 0.5, seq: 2 },
+        { statement: 'C never proposed', confidence: 0.9, seq: 3, reason: 'never proposed to the main context' },
+      ],
+      timeline: [],
+      widgets: [],
+      participants: [],
+      remediations: [],
+      artifacts: [],
+    };
+    const { content } = renderPostmortemMarkdown(draft);
+    expect(content).toContain('## Root cause\n\nA (80% confidence)');
+    expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(content).toContain('- B admitted but outranked\n');
+    expect(content).toContain('- C never proposed (not established: never proposed to the main context)');
   });
 });

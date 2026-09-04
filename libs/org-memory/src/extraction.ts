@@ -84,13 +84,49 @@ export function contentDiffers(existingSummary: string, proposedSummary: string)
   return true;
 }
 
+/**
+ * The existing entry a candidate revises, if any — feature 20260904-095747
+ * (D6, research R5): matched by `sourceClaimRef` FIRST, then by
+ * `subjectType::subjectKey`.
+ *
+ * WHY the order matters: extraction now re-runs on a later close and derives
+ * subjects from the claim's provenance rather than from statement words. An
+ * entry written under the old tag-derived key (`other` / `foo-bar-baz`) and the
+ * same claim re-extracted under `service` / `checkout-api` are the SAME fact;
+ * matching by the claim that produced it revises that entry instead of leaving
+ * two beside each other. The subject match stays for a genuinely new claim
+ * about an already-known subject (a second incident about the same service).
+ */
 function findExisting(
   existingEntries: readonly ExistingEntryForExtraction[],
-  subjectType: CandidateMemoryFact['subjectType'],
-  subjectKey: string,
+  candidate: CandidateMemoryFact,
 ): ExistingEntryForExtraction | undefined {
+  const ref = candidate.sourceClaimRef;
+  const byClaim = existingEntries.find(
+    (e) =>
+      e.status === 'active' &&
+      (e.sourceClaimRefs ?? []).some((r) => r.incidentId === ref.incidentId && r.seq === ref.seq),
+  );
+  if (byClaim) return byClaim;
   return existingEntries.find(
-    (e) => e.status === 'active' && e.subjectType === subjectType && e.subjectKey === subjectKey,
+    (e) => e.status === 'active' && e.subjectType === candidate.subjectType && e.subjectKey === candidate.subjectKey,
+  );
+}
+
+/**
+ * A re-extraction that changes nothing — same title, same summary (modulo
+ * formatting), same confidence, from an incident the entry already credits —
+ * proposes no write. Without this, every re-run on a later close (feature
+ * 20260904-095747's per-close marker) would bump the entry's revision for no
+ * reason. A candidate from a NEW incident still revises, because attribution
+ * to that incident is itself new information.
+ */
+function isUnchanged(existing: ExistingEntryForExtraction, candidate: CandidateMemoryFact, memoryConfidence: 'established' | 'unconfirmed'): boolean {
+  return (
+    existing.title === candidate.title &&
+    normalize(existing.summary) === normalize(candidate.summary) &&
+    existing.confidence === memoryConfidence &&
+    (existing.sourceIncidentIds ?? []).includes(candidate.sourceIncidentId)
   );
 }
 
@@ -124,8 +160,10 @@ export function buildMemoryWrites(
     const memoryConfidence: 'established' | 'unconfirmed' =
       candidate.confidence === 'established' ? 'established' : 'unconfirmed';
 
-    const existing = findExisting(existingEntries, candidate.subjectType, candidate.subjectKey);
+    const existing = findExisting(existingEntries, candidate);
     const pending = pendingBySubject.get(key);
+
+    if (existing && isUnchanged(existing, candidate, memoryConfidence)) continue;
 
     if (!existing && !pending) {
       writes.push({
@@ -161,11 +199,29 @@ export function buildMemoryWrites(
           sourceIncidentId: candidate.sourceIncidentId,
           sourceClaimRef: candidate.sourceClaimRef,
         });
+        continue;
       }
-      // A conflict against a same-batch pending `create` is deliberately not
-      // representable (there is no persisted entryId yet to flag) — the
-      // second candidate's content simply does not overwrite the first's;
-      // it is dropped rather than silently winning or losing the batch.
+      // Two DIFFERENT established facts about the same subject in one batch
+      // (feature 20260904-095747, spec US3 AS4: "two admitted claims about
+      // checkout-api" are two entries filed under that service). Before real
+      // subjects existed every claim had its own tag-derived key and this
+      // branch was unreachable in practice; it used to DROP the second
+      // candidate, because a conflict against a not-yet-persisted entry has
+      // no id to flag. They are distinct claims (distinct `sourceClaimRef`s),
+      // so each gets its own entry; a later incident that contests either one
+      // still lands as a `conflict` through the persisted path above.
+      writes.push({
+        kind: 'create',
+        subjectType: candidate.subjectType,
+        subjectKey: candidate.subjectKey,
+        tags: candidate.tags,
+        title: candidate.title,
+        summary: candidate.summary,
+        confidence: memoryConfidence,
+        sourceIncidentId: candidate.sourceIncidentId,
+        sourceClaimRef: candidate.sourceClaimRef,
+      });
+      pendingBySubject.set(key, { title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
       continue;
     }
 

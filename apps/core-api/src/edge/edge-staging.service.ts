@@ -20,7 +20,8 @@
 // resolved room; there is simply nothing left to propose to.
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { AdmissionService } from '../vetting/admission.service';
+import type { AdmissionService } from '../vetting/admission.service';
+import { ADMISSION_SERVICE } from '../vetting/injection-tokens';
 
 export interface StageContributionInput {
   slug: string;
@@ -62,7 +63,7 @@ export class EdgeStagingService {
     const statement = String(input.statement ?? '').trim();
     if (!statement) return { staged: false, reason: 'empty' };
     try {
-      const admission = this.moduleRef.get(AdmissionService, { strict: false });
+      const admission = this.moduleRef.get<AdmissionService>(ADMISSION_SERVICE, { strict: false });
       const out = await admission.stage(input.slug, input.incidentId, input.humanActorId, {
         claimClass: classForContribution(input.kind),
         statement,

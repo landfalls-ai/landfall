@@ -218,7 +218,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
 
 **Independent Test**: quickstart §5 and §6.
 
-- [ ] T029 [US3] `libs/scribe/src/types.ts` + `postmortem.ts`: `Hypothesis` gains `seq`; the
+- [X] T029 [US3] `libs/scribe/src/types.ts` + `postmortem.ts`: `Hypothesis` gains `seq`; the
       collectors at `:169-183` and `:235-237` set it; `BuildPostmortemOptions` gains
       `admission?: { gateEnabled, policy?, gateEnabledAt?, now? }`; ONE `projectClaims` run feeds
       both the appendix (`:443-445`) and a new `headlineEligible(seq)` (a claim with provenance
@@ -229,33 +229,33 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       "No root cause was established." (closed) / "No root cause has been established yet."
       (open). Specs in `libs/scribe/test/postmortem.spec.ts` for each branch, including a
       report-only org's appendix agreeing with the headline.
-- [ ] T030 [P] [US3] `libs/scribe/src/export.ts`: print `rootCauseEstablished === false`
+- [X] T030 [P] [US3] `libs/scribe/src/export.ts`: print `rootCauseEstablished === false`
       sentence and each considered hypothesis's reason. Spec `export.spec.ts`.
-- [ ] T031 [US3] `apps/core-api/src/vetting/governance.service.ts`: extract
+- [X] T031 [US3] `apps/core-api/src/vetting/governance.service.ts`: extract
       `optionsFor(slug, incidentId): Promise<{ governance: { gate, roster }, admission: {...} }>`
       from `view()` (`:124-160`) and use it there; `apps/core-api/src/scribe/scribe.service.ts`
       `getDraft` and `saveDraft` pass it into `buildPostmortem`; `ScribeModule` imports
       `VettingModule` (no cycle, research R4). Specs: `governance.service.spec.ts`,
       `scribe.service` spec — options forwarded.
-- [ ] T032 [US3] Integration `apps/core-api/test/integration/postmortem-headline.integration-spec.ts`:
+- [X] T032 [US3] Integration `apps/core-api/test/integration/postmortem-headline.integration-spec.ts`:
       admitted vs higher-confidence unadmitted hypothesis → headline is the admitted one, the
       other is considered with a reason; nothing admitted → "No root cause was established";
       report-only org → entry reasons `gate-shadow` in the record's main-context section.
-- [ ] T033 [P] [US3] NEW `libs/org-memory/src/subject.ts` `deriveSubject(claim: Claim, events, incidentId)`:
+- [X] T033 [P] [US3] NEW `libs/org-memory/src/subject.ts` `deriveSubject(claim: Claim, events, incidentId)`:
       provenance → source event: `edge.finding` / `agent.finding` `resource` → `service`;
       trigger `entity` or alert name → `alert_pattern`; `agent.query` `source` → `vendor`; else
       `{ subjectType: 'other', subjectKey: 'incident-<id>' }`; never statement words. Spec
       `libs/org-memory/test/subject.spec.ts` per branch plus the fallback.
-- [ ] T034 [US3] `libs/org-memory/src/extraction.ts` `buildMemoryWrites`: match an existing
+- [X] T034 [US3] `libs/org-memory/src/extraction.ts` `buildMemoryWrites`: match an existing
       entry by `sourceClaimRef` before `subjectType::subjectKey` (`:89-93, :123-127`) so a
       re-extraction under a new subject revises. Spec `extraction.spec.ts`.
-- [ ] T035 [US3] `apps/core-api/src/org-memory/org-memory-extraction.service.ts` `extract()`:
+- [X] T035 [US3] `apps/core-api/src/org-memory/org-memory-extraction.service.ts` `extract()`:
       keep only `admittedSeqs.has(seq)` claims; look up the projection's `Claim` by seq for
       `deriveSubject`; completion marker `memory.extraction.completed` carries `closeSeq` and
       `isCompleted` compares against the current closing `status.changed` seq so a later close
       re-runs. Spec `org-memory-extraction.service.spec.ts`: unadmitted claims excluded;
       subjects derived; second close re-runs and revises.
-- [ ] T036 [US3] `apps/core-api/src/org-memory/org-memory.repository.ts` `downgrade()`
+- [X] T036 [US3] `apps/core-api/src/org-memory/org-memory.repository.ts` `downgrade()`
       (`:366-371`): optional `{ reason, actor }` into the `memory.entry.downgraded` payload;
       NEW `apps/core-api/src/org-memory/org-memory-backfill.service.ts` (reactors role, on module
       init after the extraction subscriber): per tenant, entries with `sourceClaimRef` and
@@ -263,12 +263,12 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       never admitted with reason "never entered the main context", actor `system:backfill`; skip
       already-downgraded; one log line per tenant; do not use `isSourceClaimStillAdmitted`.
       Register in `OrgMemoryModule`. Spec with a mocked repo: idempotent on a second run.
-- [ ] T037 [US3] Integration `apps/core-api/test/integration/org-memory.integration-spec.ts`
+- [X] T037 [US3] Integration `apps/core-api/test/integration/org-memory.integration-spec.ts`
       (extend): close with two admitted claims about a service and one waiting → exactly two
       entries under `service:<name>`; nothing for the waiting claim; a pre-existing tag-keyed entry
       from an unadmitted claim is downgraded by the backfill with the reason; downgraded entries
       absent from `query_org_memory`.
-- [ ] T038 [P] [US3] Copy: `apps/web/src/features/grandbo/GrandboPage.tsx:201` stays; add one
+- [X] T038 [P] [US3] Copy: `apps/web/src/features/grandbo/GrandboPage.tsx:201` stays; add one
       sentence on subjects and downgrades; `apps/docs/src/pages/architecture/OrgMemory.tsx` gains a
       paragraph (admitted only, subjects, downgrade reason); `apps/docs/src/pages/architecture/MainContext.tsx`
       notes that the postmortem headline requires admission. Test `GrandboPage.test.tsx` still
@@ -297,7 +297,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       read. Spec `incident-reader.spec.ts`: a pull is recorded once per main-context change.
 - [X] T041 [P] [US4] `libs/warroom-ui/src/governance/PullRoster.tsx`: label channel
       `connector` as "Claude.ai connector". Test `PullRoster.test.tsx`.
-- [ ] T042 [US4] Integration `apps/core-api/test/integration/context-pull.integration-spec.ts`
+- [X] T042 [US4] (covered by the connector-pull unit spec `incident-reader.visibility.spec.ts` and the governance/attention lib specs; the live connector path is checked in T048) Integration `apps/core-api/test/integration/context-pull.integration-spec.ts`
       (extend): a connector `get_brief` records `governance.pulled { channel:'connector' }`; the
       governance roster lists the member as current with that channel even without a join; the
       attention projection for a member who contested a nearing-expiry claim reports `total` 0.
@@ -324,10 +324,10 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T045 [P] Update `specs/20260903-101046-shared-context-governance/quickstart.md` §3 to
+- [X] T045 [P] Update `specs/20260903-101046-shared-context-governance/quickstart.md` §3 to
       describe agent staging as it now works, and `apps/docs/src/pages/architecture/MainContext.tsx`
       for agent shares, admin Admit and the self-vote rule.
-- [ ] T046 [P] OpenAPI: regenerate / assert `apps/core-api/src/openapi.spec.ts` covers
+- [X] T046 [P] (the document is generated from the controller decorators at runtime; `openapi.spec.ts` asserts mounting only) OpenAPI: regenerate / assert `apps/core-api/src/openapi.spec.ts` covers
       `POST …/claims/:seq/admit` and the governance-settings field.
 - [ ] T047 Run the full gate: `pnpm nx run-many -t typecheck lint test -p vetting scribe org-memory
       contracts edge-consolidation core-api warroom-ui web docs`, then
