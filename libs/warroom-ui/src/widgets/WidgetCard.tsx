@@ -133,7 +133,7 @@ export function flexFor(type: string): string {
     case 'geo':
       return '2.4 1 460px';
     case 'stat':
-      return '1 1 190px';
+      return '1 1 230px';
     default:
       return '1.5 1 340px';
   }
