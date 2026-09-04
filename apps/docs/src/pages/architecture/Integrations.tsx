@@ -161,6 +161,39 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         GitHub routes through this pipeline, and how the deploy-critical-workflow opt-in keeps a
         flaky CI run from opening a war room on its own.
       </p>
+      <h3 id="open-attach-record">One room per alert: open, attach, record, ignore</h3>
+      <p>
+        A delivery that carries an alert identity (a Datadog <span className="mono">alert_id</span>,
+        or the monitor title and tags when the webhook predates it; a CloudWatch alarm ARN; an
+        Alertmanager group key; a PagerDuty or Opsgenie incident id) is decided one at a time per
+        alert, against the rooms that are still open:
+      </p>
+      <ul>
+        <li>
+          <strong>Open</strong>: a trigger for an alert with no open room opens one, exactly as
+          before.
+        </li>
+        <li>
+          <strong>Attach</strong>: a trigger or re-notification for an alert whose room is open is
+          recorded on that room as a repeat; nothing else changes.
+        </li>
+        <li>
+          <strong>Record</strong>: a recovery (Datadog <span className="mono">Recovered</span>,
+          CloudWatch <span className="mono">OK</span>) is written on the open room as a fact. The
+          room stays open: a provider saying its alert stopped is not the same as the incident
+          being over, and resolving is a person's decision, the same rule PagerDuty resolutions
+          follow.
+        </li>
+        <li>
+          <strong>Ignore</strong>: a recovery or no-data notification for an alert with no open
+          room is accepted and does nothing; a redelivered notification is recognised by its
+          provider event id and never recorded twice.
+        </li>
+      </ul>
+      <p>
+        Once a person resolves or archives a room, the next trigger for the same alert is a new
+        situation and opens a new room.
+      </p>
       <p>
         {/* 20260824-otel-collector: Opsgenie's own credential is a static per-organization shared
             secret header, not a signature — grouped with the signature-verified family below
@@ -177,9 +210,11 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         route instead
         (<span className="mono">POST /triggers</span>), authenticated by a per-tenant bearer
         ingest token rather than a per-delivery signature, with the provider identified from the
-        body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup, so a
-        redelivery opens a second incident), and steps 1-2 are the ingest token's uniform-401
-        refusal rather than a signature check; step 3 (normalize, then resolve) is identical. See{' '}
+        body's own shape. Steps 1-2 are the ingest token's uniform-401 refusal rather than a
+        signature check; step 3 (normalize, then resolve) is identical; and step 4 is the
+        open / attach / record / ignore decision below for Datadog and CloudWatch, which state an
+        alert identity (Coralogix and Sentry do not yet, so a redelivery from those two still opens
+        a second incident). See{' '}
         <a href="/integrations/datadog">Datadog</a>,{' '}
         <a href="/integrations/coralogix">Coralogix</a>,{' '}
         <a href="/integrations/cloudwatch-alerts">CloudWatch alerts</a>, or{' '}

@@ -225,7 +225,7 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
             fontSize: 12,
             fontWeight: 600,
             color:
-              incident.status && /resolv|closed|mitigat|recover/i.test(incident.status)
+              incident.status && /resolv|closed|mitigat|recover|archiv/i.test(incident.status)
                 ? 'var(--gn)'
                 : 'var(--am)',
           }}

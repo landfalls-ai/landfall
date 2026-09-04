@@ -114,7 +114,13 @@ aws cloudwatch put-metric-alarm --alarm-name <your-alarm> \\
         <h2 id="forwarder">3. Deploy the forwarder Lambda</h2>
         <p>
           Subscribed to the SNS topic, forwarding the alarm's own JSON straight through. No
-          reshaping needed, since it already carries the exact fields Landfall expects.
+          reshaping needed, since it already carries the exact fields Landfall expects, including
+          the two that keep one alarm to one room: the alarm's ARN is the identity, so a second{' '}
+          <span className="mono">ALARM</span> transition attaches to the room the first one opened;
+          an <span className="mono">OK</span> transition is recorded on that room as a recovery and
+          never opens an incident (the room stays open until a person resolves it); and{' '}
+          <span className="mono">INSUFFICIENT_DATA</span> is recorded on an open room or ignored.
+          A redelivered message (same state-change time) is recognised and not recorded twice.
         </p>
         <CodeBlock title="index.mjs">
           {`export const handler = async (event) => {

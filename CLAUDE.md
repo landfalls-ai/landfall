@@ -3,19 +3,19 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260903-223324-suggest-only-remediation-quiet-widgets/plan.md`
-(Suggest-Only Remediation and a Quiet Widget Indicator), on `dev` since 2026-09-03. **Behavior
-change shipped with it: Landfall never approves or runs a remediation** (constitution v2.0.0,
-Principle V redefined): the approve/execute lane, its adapters and `REMEDIATION_ALLOW_PROD` are
-gone; the two routes answer 410 Gone for installed CLIs; a suggestion is one chat line and the
-Remediation canvas widget's footer carries the only control ("Mark applied externally"); widget
-creation is one derived indicator line in chat, never per-widget rows. One CLI follow-up is owed
-in `landfalls-ai/landfall-cli` (remove `landfall remediation approve`; reword `propose_action`),
-recorded in that feature's `research.md` R8. Full record lives in the feature's own
-`spec.md`/`plan.md`/`research.md`/`data-model.md`/`tasks.md`; not duplicated here. The previous
-active plan, Main-Context Governance (`specs/20260903-101046-shared-context-governance/`), keeps
-its 3 open browser-walkthrough tasks; Landfall Edge (`specs/20260831-105509-landfall-edge/`) keeps
-its 6 open managed-deployment tasks waiting on Apple Developer enrollment or a real MDM tenant.
+**Active plan:** `specs/20260904-091743-settings-scoping-admin-gating/plan.md` (organization
+settings for admins, personal settings for members, audit log with export). Merged to `dev` in
+PR #2169 (2026-09-04); every organization-settings route is owner/admin only, members get a
+"managed by your admins" page, and the Audit log tab exports CSV/JSON (capped at 10,000, the
+export itself recorded). The two features merged just before it, alert dedup/recovery
+(`specs/20260904-090804-alert-dedup-recovery/`, PR #2168, one room per Datadog/CloudWatch alert,
+94 duplicate rooms archived on dev on 2026-09-04) and suggest-only remediation
+(`specs/20260903-223324-suggest-only-remediation-quiet-widgets/`, PR #2166, constitution v2.0.0),
+keep their own records. The dedup quickstart's live-trigger step still needs the operator
+organization's ingest token (never rotate it: the real Datadog webhook uses it). Main-context
+governance (`specs/20260903-101046-shared-context-governance/`, PR #2156) keeps 3 open browser
+tasks; Landfall Edge (`specs/20260831-105509-landfall-edge/`) keeps its 6 managed-deployment tasks
+waiting on Apple Developer enrollment or a real MDM tenant.
 
 Per-feature history is not tracked in this file — each feature's own `specs/NNN-*/plan.md`
 (or `specs/YYYYMMDD-*/plan.md`) is the record of what it did and why. This file only points

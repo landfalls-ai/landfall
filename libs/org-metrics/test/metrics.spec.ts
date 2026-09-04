@@ -26,6 +26,19 @@ describe('computeIncidentMetrics (019b)', () => {
     expect(m.status).toBe('resolved');
   });
 
+  it('an archived incident is not open, and archiving is not a resolution (20260904-090804, FR-013)', () => {
+    const m = computeIncidentMetrics(
+      incident('i-archived', [
+        ['incident.opened', T(9), { status: 'open', severity: 'sev3' }],
+        ['status.changed', T(9, 5), { status: 'archived', reason: 'duplicate-alert' }],
+      ]),
+    );
+    expect(m.open).toBe(false);
+    expect(m.status).toBe('archived');
+    expect(m.resolvedAt).toBeNull();
+    expect(m.timeToResolveMs).toBeNull();
+  });
+
   it('open incident (never resolved) → open=true, TTR null, TTA set', () => {
     const m = computeIncidentMetrics(
       incident('i2', [

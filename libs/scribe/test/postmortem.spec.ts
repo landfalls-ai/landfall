@@ -582,6 +582,18 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     expect(entry?.actor).toBe('Dana Ops');
   });
 
+  it('a provider repeat and recovery are timeline entries with the provider as actor (20260904-090804)', () => {
+    const d = buildPostmortem(INC, [
+      ev('incident.triggered', { source: 'datadog', title: 't', entity: { kind: 'service', id: 'checkout' }, rawSummary: 'x', ingest: 'token' }, 0),
+      ev('trigger.repeated', { source: 'datadog', kind: 'repeat', message: 'p99 still above 2s', externalRef: { system: 'datadog', id: 'a', deliveryId: 'b' }, occurredAt: 'x' }, 1),
+      ev('trigger.recovered', { source: 'datadog', message: 'p99 back under 2s', externalRef: { system: 'datadog', id: 'a', deliveryId: 'c' }, occurredAt: 'x' }, 2),
+    ]);
+    const kinds = d.timeline.map((t) => t.kind);
+    expect(kinds).toContain('alert-repeated');
+    expect(kinds).toContain('alert-recovered');
+    expect(d.timeline.find((t) => t.kind === 'alert-recovered')).toMatchObject({ actor: 'datadog', text: 'datadog reported the alert recovered: p99 back under 2s' });
+  });
+
   it('keeps the raw id when NOTHING in the timeline ever named that actor', () => {
     // The honest failure. Printing "Participant" for two different approvers
     // would make an approval-gated ledger unable to say who approved what.

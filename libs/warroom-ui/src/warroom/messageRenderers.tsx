@@ -46,6 +46,30 @@ export function codeRefLabel(ref: {
 /** The server stamps `displayName` from the user's profile, falling back to
  * the email (#1305). For a room line, the local part reads as a name; the
  * domain does not. Never an id. */
+/** Display name of an alert provider (20260904-090804). */
+export function providerLabel(source: string): string {
+  switch (source) {
+    case 'datadog':
+      return 'Datadog';
+    case 'cloudwatch':
+      return 'CloudWatch';
+    case 'alertmanager':
+      return 'Alertmanager';
+    case 'pagerduty':
+      return 'PagerDuty';
+    case 'opsgenie':
+      return 'Opsgenie';
+    case 'coralogix':
+      return 'Coralogix';
+    case 'sentry':
+      return 'Sentry';
+    case 'github':
+      return 'GitHub';
+    default:
+      return source || 'The alert source';
+  }
+}
+
 export function friendlyName(name: string): string {
   const t = name.trim();
   const at = t.indexOf('@');
@@ -595,6 +619,31 @@ export function renderMessage(
     // loop's own events. Before this, every `oncall.*` type fell all the way
     // through to `return null` below — User Story 3's "loud, never silent"
     // was true of the raw timeline but invisible to a human reading the room.
+    // 20260904-090804 (alert dedup and recovery): a provider's repeat or
+    // recovery for an alert whose room is already open. One system line each;
+    // a recovery never changes the room's status (resolution stays human).
+    case 'trigger.repeated': {
+      const provider = providerLabel(String(p.source ?? ''));
+      const msg = String(p.message ?? '');
+      return (
+        <SystemLine key={key}>
+          ⟳ {provider} {p.kind === 'no-data' ? 'reports no data' : 'notified again'}
+          {msg ? ` · ${msg}` : ''}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+    case 'trigger.recovered': {
+      const provider = providerLabel(String(p.source ?? ''));
+      const msg = String(p.message ?? '');
+      return (
+        <SystemLine key={key} tone="success">
+          ✓ {provider} reports the alert recovered{msg ? ` · ${msg}` : ''}
+          {time ? ` · ${time}` : ''} · room still open until a human resolves it
+        </SystemLine>
+      );
+    }
+
     case 'oncall.escalation.paged': {
       const level = typeof p.level === 'number' ? p.level : null;
       const responderIds = Array.isArray(p.responderIds) ? (p.responderIds as string[]) : [];

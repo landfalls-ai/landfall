@@ -1,11 +1,15 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { Prisma, PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
+import { DEFAULT_RESOLVED_STATUSES } from '@landfall/org-metrics';
 import {
   TRIGGER_EVENT_TYPES,
   type ExternalTriggerRef,
   type IncidentTriggeredPayload,
+  type TriggerIgnoredReason,
+  type TriggerRecoveredPayload,
+  type TriggerRepeatedPayload,
   type SeverityProposedPayload,
   type TriggerResult,
 } from '@landfall/contracts';
@@ -203,12 +207,231 @@ export class TriggersService {
     return { secret: rawSecret };
   }
 
-  /** Ingest an automated (ingest-token) trigger and seed an incident. */
+  /**
+   * Ingest an automated (ingest-token) trigger: open, attach, record, or ignore
+   * (20260904-090804, alert dedup and recovery).
+   *
+   * A source that states no alert identity (`normalized.externalRef` absent —
+   * every automated source but Datadog and CloudWatch today) opens an incident
+   * exactly as before. For the two that do, the DECISION runs in one short
+   * tenant transaction ({@link decideForExternalRef}: advisory lock, open-room
+   * lookup, replay check) and the WRITE runs after it — the same split
+   * `PagerDutyWebhookService.decide()` makes. Holding the lock across
+   * {@link ingest} would time out Prisma's 5 s interactive transaction while
+   * the room was already created elsewhere, and the provider's retry would then
+   * open the duplicate this feature exists to prevent.
+   *
+   * KNOWN RESIDUAL RACE, recorded rather than papered over (same posture as
+   * `ingestAlertmanager` and `PagerDutyWebhookService.decide`): between this
+   * decision's "no open room" and `ingest()` appending the `incident.triggered`
+   * entry a later decision finds, a second FIRST delivery for the same alert can
+   * also decide to open. Datadog re-notifies minutes apart and CloudWatch sends
+   * one message per state change, so the window is not reached in practice;
+   * closing it fully means appending the seed events inside the create
+   * transaction, a refactor of `ingest()` deliberately out of this feature's
+   * scope. A REPLAYED delivery (same provider-supplied delivery id) never opens
+   * twice: that is the check the lock does cover.
+   *
+   * A recovery never resolves the room. A provider saying its alert recovered is
+   * a fact about the provider; closing the war room is a human's decision — the
+   * rule `PagerDutyWebhookService.appendFollowUp` already records.
+   */
   async ingestAutomated(
     normalized: NormalizedTrigger,
     org: TriggerOrg,
   ): Promise<TriggerResult> {
-    return this.ingest(normalized, org, normalized.source, 'token');
+    const ref = normalized.externalRef;
+    if (!ref) {
+      return this.ingest(normalized, org, normalized.source, 'token');
+    }
+    const kind = normalized.kind ?? 'trigger';
+    const decision = await this.decideForExternalRef(org.id, ref, normalized.deliveryIdSource === 'provider');
+
+    if (decision.replay && decision.existingIncidentId) {
+      return kind === 'trigger'
+        ? this.followUpResult(normalized, org, decision.existingIncidentId, 'attached')
+        : this.ignoredResult(normalized, org, 'replay');
+    }
+
+    if (!decision.existingIncidentId) {
+      if (kind === 'trigger') {
+        return this.ingest(normalized, org, normalized.source, 'token', true, ref);
+      }
+      return this.ignoredResult(normalized, org, 'no-open-incident');
+    }
+
+    const incidentId = decision.existingIncidentId;
+    if (kind === 'recovery') {
+      const payload: TriggerRecoveredPayload = {
+        source: normalized.source,
+        externalRef: ref,
+        occurredAt: normalized.occurredAt,
+        message: normalized.rawSummary,
+        ...(normalized.severityHints.state ? { state: normalized.severityHints.state } : {}),
+      };
+      await this.appendFollowUpAtNextSeq(org, incidentId, TRIGGER_EVENT_TYPES.TRIGGER_RECOVERED, { ...payload }, normalized.source);
+      await this.recordFollowUp(org, incidentId, normalized, 'recovered');
+      return this.followUpResult(normalized, org, incidentId, 'recorded');
+    }
+
+    const payload: TriggerRepeatedPayload = {
+      source: normalized.source,
+      externalRef: ref,
+      occurredAt: normalized.occurredAt,
+      message: normalized.rawSummary,
+      kind: kind === 'no-data' ? 'no-data' : 'repeat',
+      ...(normalized.severityHints.state ? { state: normalized.severityHints.state } : {}),
+    };
+    await this.appendFollowUpAtNextSeq(org, incidentId, TRIGGER_EVENT_TYPES.TRIGGER_REPEATED, { ...payload }, normalized.source);
+    await this.recordFollowUp(org, incidentId, normalized, payload.kind);
+    return this.followUpResult(normalized, org, incidentId, kind === 'trigger' ? 'attached' : 'recorded');
+  }
+
+  /**
+   * The decision transaction for an identity-bearing delivery. Serialized per
+   * `(tenant, alert identity)` by a transaction-scoped advisory lock; finds the
+   * newest incident whose trigger entry carries this identity and whose status
+   * is neither resolved (the metrics fold's vocabulary) nor archived; then, only
+   * for a provider-supplied delivery id, checks whether that delivery was
+   * already recorded on the room (trigger entry, repeat, or recovery).
+   *
+   * The explicit `tenant_id` predicate is not redundant with RLS (see
+   * `findAlertmanagerIncidentByGroupKey`'s note).
+   */
+  private async decideForExternalRef(
+    tenantId: string,
+    ref: ExternalTriggerRef,
+    providerDeliveryId: boolean,
+  ): Promise<{ existingIncidentId: string | null; replay: boolean }> {
+    const endedStatuses = [...DEFAULT_RESOLVED_STATUSES, 'archived'].map((x) => x.toLowerCase());
+    return withTenant(this.prisma, tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`trigger:${tenantId}:${ref.id}`}))`;
+      const rows = await tx.$queryRaw<Array<{ incident_id: string }>>(
+        Prisma.sql`
+          SELECT e.incident_id
+          FROM timeline_events e
+          JOIN incidents i ON i.id = e.incident_id
+          WHERE e.tenant_id = ${tenantId}::uuid
+            AND e.type = 'incident.triggered'
+            AND e.payload->'externalRef'->>'system' = ${ref.system}
+            AND e.payload->'externalRef'->>'id' = ${ref.id}
+            AND (i.status IS NULL OR lower(i.status) NOT IN (${Prisma.join(endedStatuses)}))
+          ORDER BY e.occurred_at DESC
+          LIMIT 1
+        `,
+      );
+      const existingIncidentId = rows.length > 0 ? rows[0].incident_id : null;
+      if (!existingIncidentId || !providerDeliveryId) {
+        return { existingIncidentId, replay: false };
+      }
+      const replayRows = await tx.$queryRaw<Array<{ one: number }>>(
+        Prisma.sql`
+          SELECT 1 AS one
+          FROM timeline_events e
+          WHERE e.tenant_id = ${tenantId}::uuid
+            AND e.incident_id = ${existingIncidentId}::uuid
+            AND e.type IN ('incident.triggered', 'trigger.repeated', 'trigger.recovered')
+            AND e.payload->'externalRef'->>'deliveryId' = ${ref.deliveryId}
+          LIMIT 1
+        `,
+      );
+      return { existingIncidentId, replay: replayRows.length > 0 };
+    });
+  }
+
+  /**
+   * Append a follow-up (repeat, recovery, PagerDuty escalation/resolution) at
+   * the next free seq, retrying the optimistic-concurrency 409
+   * `IncidentsService.appendSystemEvent` raises when another writer took it.
+   * One copy, shared with `PagerDutyWebhookService` (20260904-090804); same
+   * three-attempt bound as feature 040's `SelfMonService.appendAtNextSeq`.
+   */
+  async appendFollowUpAtNextSeq(
+    org: TriggerOrg,
+    incidentId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    actorId: string,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incidentId,
+          { type, expectedSeq: await this.nextSeq(org.id, incidentId), payload },
+          actorId,
+        );
+        return;
+      } catch (error) {
+        const conflict =
+          error instanceof ConflictException ||
+          (error instanceof Error && /expectedSeq stale/i.test(error.message));
+        if (!conflict || attempt === 2) {
+          throw error;
+        }
+      }
+    }
+  }
+
+  /** The next timeline sequence number for an incident (optimistic concurrency). */
+  private async nextSeq(tenantId: string, incidentId: string): Promise<number> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.timelineEvent.aggregate({
+        where: { incidentId, tenantId },
+        _max: { seq: true },
+      }),
+    );
+    const max = rows._max.seq;
+    return max === null || max === undefined ? 0 : Number(max) + 1;
+  }
+
+  private async recordFollowUp(
+    org: TriggerOrg,
+    incidentId: string,
+    normalized: NormalizedTrigger,
+    kind: 'repeat' | 'no-data' | 'recovered',
+  ): Promise<void> {
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'system',
+      actorId: normalized.source,
+      action: 'trigger.followed-up',
+      targetType: 'incident',
+      targetId: incidentId,
+      outcome: 'allowed',
+      metadata: { source: normalized.source, kind, externalRef: normalized.externalRef ?? null },
+    });
+  }
+
+  private followUpResult(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    incidentId: string,
+    outcome: 'attached' | 'recorded',
+  ): TriggerResult {
+    const { entity, proposedSeverity } = resolveTrigger(normalized);
+    return {
+      outcome,
+      incidentId,
+      tenantId: org.id,
+      entity: { kind: entity.kind, id: entity.id },
+      proposedSeverity,
+      workspaceUrl: `${this.config.webBaseUrl}/o/${org.slug}/incidents/${incidentId}`,
+    };
+  }
+
+  private ignoredResult(normalized: NormalizedTrigger, org: TriggerOrg, reason: TriggerIgnoredReason): TriggerResult {
+    const { entity, proposedSeverity } = resolveTrigger(normalized);
+    this.logger.debug(`Trigger (${normalized.source}) ignored for tenant ${org.id}: ${reason}`);
+    return {
+      outcome: 'ignored',
+      reason,
+      incidentId: '',
+      tenantId: org.id,
+      entity: { kind: entity.kind, id: entity.id },
+      proposedSeverity,
+      workspaceUrl: '',
+    };
   }
 
   /**
@@ -534,6 +757,7 @@ export class TriggersService {
     }
 
     return {
+      outcome: 'opened',
       incidentId: incident.id,
       tenantId: org.id,
       entity: { kind: entity.kind, id: entity.id },

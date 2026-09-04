@@ -216,7 +216,9 @@ describe('trigger gateway (feature 002 US1) integration', () => {
     await request(server)
       .post('/triggers')
       .set('Authorization', `Bearer ${rotated}`)
-      .send(cloudWatchAlarm)
+      // 20260904-090804: a distinct alarm, so this opens (201) rather than
+      // attaching to the room the first test's identical alarm already opened.
+      .send({ ...cloudWatchAlarm, AlarmName: 'cloudfront-5xx-high-after-rotation' })
       .expect(201);
   });
 
