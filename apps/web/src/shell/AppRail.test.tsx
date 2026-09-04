@@ -10,7 +10,9 @@ jest.mock('../app/useCurrentUser', () => ({
   useCurrentUser: () => ({ available: true, initials: 'JP', name: 'Jonathan' }),
 }));
 jest.mock('../features/org/useOrgName', () => ({ useOrgName: () => 'Northwind Traders' }));
-jest.mock('../features/settings/ProfileSettings', () => ({ ProfileSettings: () => null }));
+let mockRole: { role: string | null; isAdmin: boolean; isLoading: boolean; ready: boolean } = { role: 'owner', isAdmin: true, isLoading: false, ready: true };
+jest.mock('../app/useMyRole', () => ({ useMyRole: () => mockRole }));
+jest.mock('../app/navigate', () => ({ navigate: jest.fn(), handleLinkClick: jest.fn() }));
 jest.mock('./OrgSwitcher', () => ({ OrgSwitcher: () => null }));
 
 function render(props: Parameters<typeof AppRail>[0] = { slug: 'acme' }): string {
@@ -18,9 +20,10 @@ function render(props: Parameters<typeof AppRail>[0] = { slug: 'acme' }): string
 }
 
 describe('AppRail destinations', () => {
-  it('orders them Home, Incidents, Integrations, Grandbo, Settings — Settings last', () => {
+  it('orders them Home, Incidents, Integrations, Grandbo, Settings, Your settings', () => {
+    mockRole = { role: 'owner', isAdmin: true, isLoading: false, ready: true };
     const html = render();
-    const order = ['Home', 'Incidents', 'Integrations', 'Grandbo', 'Settings'].map((label) =>
+    const order = ['Home', 'Incidents', 'Integrations', 'Grandbo', 'Settings', 'Your settings'].map((label) =>
       html.indexOf(`>${label}</span>`),
     );
     expect(order.every((i) => i >= 0)).toBe(true);
@@ -32,7 +35,7 @@ describe('AppRail destinations', () => {
     // Three RailIcons glyphs (Home/Integrations/Settings). Incidents and
     // Grandbo are <img> sprite crops, so they are deliberately not counted
     // here — they match `rail-icon rail-icon--figure`, not a bare `rail-icon`.
-    expect(html.match(/class="rail-icon"/g)).toHaveLength(3);
+    expect(html.match(/class="rail-icon"/g)).toHaveLength(4); // Home, Integrations, Settings, Your settings
     expect(html).toContain('stroke="currentColor"');
     for (const glyph of ['⌂', '⚠', '⇄', '⚙', '◈']) {
       expect(html).not.toContain(glyph);
@@ -71,5 +74,21 @@ describe('AppRail org identity', () => {
 
   it('ignores a blank override and keeps the resolved name', () => {
     expect(render({ slug: 'acme', orgName: '   ' })).toContain('Northwind Traders');
+  });
+});
+
+// Feature 20260904-091743: organization Settings is for owners and admins.
+describe('AppRail settings scoping (feature 20260904-091743)', () => {
+  it('hides the organization Settings entry from a member who is not an admin, keeps Your settings', () => {
+    mockRole = { role: 'responder', isAdmin: false, isLoading: false, ready: true };
+    const html = render();
+    expect(html).not.toContain('>Settings</span>');
+    expect(html).toContain('>Your settings</span>');
+  });
+  it('shows both entries to an admin', () => {
+    mockRole = { role: 'admin', isAdmin: true, isLoading: false, ready: true };
+    const html = render();
+    expect(html).toContain('>Settings</span>');
+    expect(html).toContain('>Your settings</span>');
   });
 });

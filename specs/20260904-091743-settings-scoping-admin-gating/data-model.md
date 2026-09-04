@@ -1,6 +1,6 @@
 # Data Model: Organization Settings for Admins, Personal Settings for Members
 
-No schema change.
+One additive index migration on `audit_log_entries` (`tenant_id, occurred_at desc`); no table or column change.
 
 ## 1. Organization role (existing)
 
