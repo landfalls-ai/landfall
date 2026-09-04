@@ -410,3 +410,39 @@ Independent review of spec + plan + research + data-model + contracts against th
   `governance.ts:372`; harmless.
 - Line drift: `admittedOnly` is `context-filter.ts:145-192`; the routing filter is
   `edge-routing.service.ts:563`; `GovernanceService.view` is `:124-160`.
+
+## Implementation notes (T049, 2026-09-04)
+
+What implementation changed against the plan, recorded so the plan stays the record:
+
+1. **Lazy resolution needs tokens, not classes.** `ModuleRef.get(AdmissionService)` from
+   `edge/` and `ModuleRef.get(GovernanceService)` from `scribe/` still required the class
+   VALUE, which re-created the require ring at module load (`app-module-graph.spec.ts`:
+   "ParticipantActorService (?, PrismaService)"). `apps/core-api/src/vetting/injection-tokens.ts`
+   exports two dependency-free Symbols; `VettingModule` aliases them with `useExisting`; the two
+   callers import the classes as types only. `ScribeModule` no longer imports `VettingModule`
+   (research R4's "no cycle" held for module imports but not for the require graph through
+   `demo-auto-archive.service`).
+2. **The gated marker is stamped on the built payload**, not the request body:
+   `contributionEvent` copies only the fields it knows per kind, so a body field would have been
+   dropped (`edge.service.ts`).
+3. **A web-declared incident occupies seq 0.** Nine integration specs assumed an empty timeline
+   after `POST /incidents` and appended at `expectedSeq: 0`; they now read the head (the pattern
+   `governance-view.integration-spec.ts` already used). The demo seeder passes `source: 'demo'`
+   so its own scripted `incident.opened` does not collide.
+4. **Extraction on re-close** adds `closeSeq` to the completion marker; legacy markers without it
+   are read by position, so nothing already extracted is re-extracted as new. `buildMemoryWrites`
+   now also allows two distinct established facts about one subject in one batch (the previous
+   fold dropped the second, which US3 AS4 would have failed).
+5. **`deriveSubject`** treats `edge.query` like `agent.query` (same `source` field); the backfill
+   treats a `claim.verified`-succeeded claim as in context (conservative, mirrors the downgrade
+   detector).
+6. **`optionsFor` reads the timeline itself**, so a record read costs two timeline reads; accepted
+   for the record (a rare, human-paced read), noted for a future single-load refactor.
+7. **`PostmortemPage.tsx` does not yet render `consideredHypotheses[].reason`**; the record and
+   the export carry it, the page shows the summary sentence and the "Considered, not admitted"
+   appendix (which lists the staged claims with their bars). Follow-up: print the reason inline.
+8. **Not measured (T019):** staging cost on a 2,000-event room; the contribution's own response is
+   returned before staging runs is NOT true — staging is awaited inside `contribute()` after
+   presence is touched, so the CLI's response includes it. Measured on the deployed app at T048
+   instead; if the p95 regresses, the call moves after the response.

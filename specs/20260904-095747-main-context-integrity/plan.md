@@ -132,8 +132,12 @@ default-deny setting check are the two security-relevant additions and both are 
    and triggers append `incident.triggered`, so nothing double-declares. `appendEventInTx` skips
    `appendEvent`'s post-commit fan-out (`postgres-context-driver.ts:202-205`): verify realtime
    still delivers the declaration or accept first-load visibility (R6).
-6. Staging adds several timeline reads to the contribution path; measure on the local harness
-   (quickstart §9) before calling the parent feature's 300 ms budget met (R1).
+6. Staging adds several timeline reads to the contribution path and is awaited inside the
+   contribution request; measured on the deployed app at T048 (research "Implementation notes"
+   item 8). If the p95 regresses, the staging call moves after the response.
+7. Lazy `ModuleRef` resolution across modules must go through the Symbol tokens in
+   `vetting/injection-tokens.ts`; a class-value import re-creates the boot-time ring
+   (implementation notes item 1).
 4. Changing the postmortem headline rule re-ranks existing records on read (the record is a
    fold): Landfall 148's headline becomes "no root cause was established" because its
    hypothesis is still waiting. Accepted by the operator's decision 4; called out in the docs.
