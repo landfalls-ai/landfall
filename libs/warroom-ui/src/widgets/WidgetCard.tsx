@@ -164,8 +164,8 @@ interface WidgetCardProps {
   chrome?: WidgetCardChrome;
   /** 20260904-130050: a refresh is in flight for this card (dims, keeps the frame). */
   fetching?: boolean;
-  /** 20260904-130050: re-query this card now (query-backed cards only). */
-  onRefresh?: (widgetId: string) => void;
+  /** 20260904-130050: re-query the canvas now (one batched call; shown on query-backed cards). */
+  onRefresh?: () => void;
   /** Injected clock for deterministic tests. */
   now?: number;
 }
@@ -215,7 +215,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, actions, footer, ch
         <SourceBadge sourceId={widgetSource(widget)} />
         {statusBadge(widget, quarantined, now)}
         {refreshable && (
-          <button type="button" className="wg-action wg-refresh" title="Refresh now" aria-label="Refresh this widget" onClick={() => onRefresh?.(widget.id)}>
+          <button type="button" className="wg-action wg-refresh" title="Refresh the canvas now" aria-label="Refresh the canvas now" onClick={() => onRefresh?.()}>
             ↻
           </button>
         )}

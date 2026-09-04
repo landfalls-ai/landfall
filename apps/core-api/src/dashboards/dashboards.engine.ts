@@ -93,6 +93,13 @@ export function isEmptyMetricResult(
   return setEmpty && data.series.length === 0;
 }
 
+/** Stable JSON of a signed scope (sorted keys) for equality checks. */
+export function canonicalScope(scope: Scope): string {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v;
+  return JSON.stringify(sort(scope));
+}
+
 function asType(type: string): WidgetType {
   return (WIDGET_TYPES as readonly string[]).includes(type) ? (type as WidgetType) : 'chart';
 }
@@ -236,12 +243,21 @@ export class DashboardsEngine {
    * old identity.
    */
   async ensureModule(moduleId: string, build: BuildInputs | undefined, expectedHash: string | undefined): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (this.hasModule(moduleId)) return { ok: true };
+    // A loaded module must be THIS widget's: the live scope has to agree with the
+    // scope the timeline recorded for it (same-id builds from another room would
+    // otherwise render under this widget's identity — senior review of PR #2180).
+    if (this.hasModule(moduleId)) {
+      if (!build) return { ok: true };
+      const live = this.registry.getManifest(moduleId)?.scope;
+      if (live && canonicalScope(live) === canonicalScope(build.scope)) return { ok: true };
+      // Disagreement: rebuild from THIS widget's recorded inputs (deterministic, same id).
+    }
     if (!build) return { ok: false, error: 'module is not loaded and the widget has no recorded build inputs' };
+    if (!expectedHash) return { ok: false, error: 'module is not loaded and the widget has no recorded artifact hash to verify a rebuild against' };
     const rebuilt = await this.buildAgentWidget(build.scope.tenantId, { intent: build.intent, scope: build.scope, transform: build.transform });
     if (!rebuilt.ok || !rebuilt.moduleId) return { ok: false, error: rebuilt.error ?? 'rebuild failed' };
     if (rebuilt.moduleId !== moduleId) return { ok: false, error: `rebuilt module id ${rebuilt.moduleId} does not match ${moduleId}` };
-    if (expectedHash && rebuilt.hash !== expectedHash) {
+    if (rebuilt.hash !== expectedHash) {
       return { ok: false, error: 'rebuilt artifact hash does not match the hash recorded at build time' };
     }
     return { ok: true };

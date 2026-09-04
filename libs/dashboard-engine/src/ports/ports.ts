@@ -14,6 +14,9 @@ export interface CallerContext {
    * widget reads. Comes from the SIGNED, DURABLE descriptor — like `tenantId`,
    * never from module input, and never re-inferred at render time. */
   connectionId?: string;
+  /** Feature 20260904-130050: the member account under a management connection,
+   * from the SIGNED `scope.query.account` — never from module input. */
+  accountId?: string;
 }
 
 /**

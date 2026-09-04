@@ -26,7 +26,7 @@ export function buildTools(ctx, ports) {
   // Keyed by resource (not widgetId — buildWidgetSpec's id is a deterministic function
   // of the resource, so they're 1:1; research.md R2a's S10 correction).
   const widgetAttempts = new Map();
-  const widgetIdToResource = new Map();
+  const widgetStatus = new Map();
   // 20260904-130050: widgetId → resource. Attempts stay keyed by RESOURCE (the
   // retry cap is about not looping on one read); ids are no longer derived from
   // the resource, so check_widget_status(widgetId) maps back through this.
@@ -236,9 +236,10 @@ export function buildTools(ctx, ports) {
   // query-backed types. codeFinding is deliberately NOT buildable here: it has no
   // queryable resource (see contracts/codefinding-widget.md).
   const catalog = Array.isArray(ctx.widgetCatalog) && ctx.widgetCatalog.length ? ctx.widgetCatalog : null;
-  const buildableTypes = catalog
-    ? catalog.filter((c) => c.options?.queryBacked !== false && c.type !== 'codeFinding').map((c) => c.type)
-    : [...FALLBACK_WIDGET_TYPES];
+  const fromCatalog = catalog ? catalog.filter((c) => c.options?.queryBacked !== false && c.type !== 'codeFinding').map((c) => c.type) : [];
+  // An empty derived list would turn z.enum into a refuse-everything gate for the
+  // whole run; the fallback list is the floor.
+  const buildableTypes = fromCatalog.length ? fromCatalog : [...FALLBACK_WIDGET_TYPES];
 
   const windowSchema = z
     .union([
@@ -279,11 +280,9 @@ export function buildTools(ctx, ports) {
     // refuses to keep retrying a widget that structurally cannot ever resolve.
     callback: (i) => {
       if (!isScopedResource(ctx, i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
-      if (i.source && i.operation && !inScope(i.source, i.operation, i.resource)) {
-        return `REJECTED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope (the source must advertise the operation).`;
-      }
-
-      const spec = buildWidgetSpec(ctx, i);
+      // The EFFECTIVE triple is checked — the defaults `buildWidgetSpec` fills in
+      // count, so omitting `source` or `operation` cannot slip an out-of-scope
+      // pairing into a signed, periodically executed read (senior review of PR #2180).
       const prior = widgetAttempts.get(i.resource);
       if (prior?.stage === 'scope') {
         return 'REJECTED: this resource has no possible widget rendering — do not retry it.';
@@ -295,9 +294,18 @@ export function buildTools(ctx, ports) {
         return 'REJECTED: identical retry — vary widgetType or transform, or check_widget_status if you believe it already succeeded.';
       }
 
+      const spec = buildWidgetSpec(ctx, i);
+      const q = spec.request.query;
+      if (!inScope(q.source, q.operation, q.resource)) {
+        return `REJECTED: ${q.source}/${q.operation}/${q.resource} is outside this incident's scope (the source must advertise the operation).`;
+      }
+
       const count = (prior?.count ?? 0) + 1;
       widgetAttempts.set(i.resource, { count, stage: 'pending', widgetId: spec.widgetId, lastParams: { widgetType: i.widgetType, transform: i.transform } });
-      widgetIdToResource.set(spec.widgetId, i.resource);
+      // Per-widget outcome: several widgets can be built from ONE resource (a chart
+      // and a map from the same read), and check_widget_status(widgetId) must answer
+      // for that widget, not the resource's latest (senior review of PR #2180).
+      widgetStatus.set(spec.widgetId, { stage: 'pending', resource: i.resource, count });
 
       // Fire-and-forget from the model's own turn (unchanged latency characteristic —
       // research.md R2a: awaiting the full build here would block every widget call on
@@ -314,11 +322,13 @@ export function buildTools(ctx, ports) {
             widgetId: spec.widgetId,
             lastParams: { widgetType: i.widgetType, transform: i.transform },
           });
+          widgetStatus.set(spec.widgetId, { stage: outcome.ok ? 'ok' : (outcome.stage ?? 'build'), lastError: outcome.ok ? undefined : outcome.error, resource: i.resource, count });
         },
         () => {
           // already logged by the port itself; record SOMETHING so check_widget_status
           // doesn't report 'pending' forever for a request that actually errored.
           widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', widgetId: spec.widgetId, lastParams: { widgetType: i.widgetType, transform: i.transform } });
+          widgetStatus.set(spec.widgetId, { stage: 'build', lastError: 'widget task failed', resource: i.resource, count });
         },
       );
 
@@ -338,9 +348,9 @@ export function buildTools(ctx, ports) {
       resource: z.string().optional().describe('the resource you passed to add_widget (answers for its latest widget)'),
     }),
     callback: (i) => {
-      const resource = i.resource ?? (i.widgetId ? widgetIdToResource.get(i.widgetId) : undefined);
-      const attempt = resource ? widgetAttempts.get(resource) : undefined;
-      const id = attempt?.widgetId ?? i.widgetId;
+      // By widgetId: that widget's own outcome. By resource: the latest widget on it.
+      const attempt = i.widgetId ? widgetStatus.get(i.widgetId) : i.resource ? widgetAttempts.get(i.resource) : undefined;
+      const id = i.widgetId ?? attempt?.widgetId;
       if (!attempt) return JSON.stringify({ status: 'never-attempted', attempts: 0 });
       const status = attempt.stage === 'pending' ? 'pending' : attempt.stage === 'ok' ? 'ok' : 'failed';
       return JSON.stringify({

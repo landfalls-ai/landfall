@@ -81,7 +81,10 @@ interface ValidatedRecord {
   window?: TimeWindow;
 }
 
-const WIDGET_EVENT_TYPES = ['agent.widget.validated', 'agent.widget.failed', 'incident.opened', VERSION_EVENT] as const;
+// `incident.opened` is the web-declared open; a trigger-created incident (the
+// common path) carries `incident.triggered` at seq 0 instead. Both anchor the
+// incident window; failing both, the earliest event in hand does.
+const WIDGET_EVENT_TYPES = ['agent.widget.validated', 'agent.widget.failed', 'incident.opened', 'incident.triggered', VERSION_EVENT] as const;
 
 @Injectable()
 export class DashboardsService {
@@ -167,7 +170,7 @@ export class DashboardsService {
     const tenantId = await this.resolveTenantId(slug);
     const timeline = await this.incidents.getTimelineByTenant(tenantId, incidentId, undefined, WIDGET_EVENT_TYPES);
 
-    const opened = timeline.find((e) => e.type === 'incident.opened');
+    const opened = timeline.find((e) => e.type === 'incident.opened' || e.type === 'incident.triggered') ?? timeline[0];
     const resolved = this.resolveWindow(window, opened?.occurredAt ? String(opened.occurredAt) : undefined);
 
     const versions = timeline.filter((e) => e.type === VERSION_EVENT).map((e) => e.payload as unknown as DashboardVersionView);

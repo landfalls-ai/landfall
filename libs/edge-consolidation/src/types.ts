@@ -63,8 +63,9 @@ export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
  * `{widgetType,title,data}` payload the web renders as escaped text — never
  * code, never data descriptors, never resolved server-side.
  */
-// Feature 20260904-130050: every data-only catalog type (geo, timeline and
-// codeFinding included), read from the one widget catalog.
+// Feature 20260904-130050: every data-only catalog type (geo and timeline included),
+// read from the one widget catalog. codeFinding is NOT among them: it is produced
+// only by the finding path (a real finding seq, a server-built permalink).
 export const EDGE_WIDGET_TYPES: readonly WidgetType[] = dataOnlyTypes();
 export type EdgeWidgetType = WidgetType;
 

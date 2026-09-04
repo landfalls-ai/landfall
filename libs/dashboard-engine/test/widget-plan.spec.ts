@@ -66,3 +66,66 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
     expect((asChart.series as Array<{ points: unknown[] }>)[0].points).toHaveLength(0); // no fabricated points
   });
 });
+
+// ---------------------------------------------------------------------------
+// 20260904-130050 (canvas widgets v3): timestamped multi-series extraction and
+// per-type shaping — the cases the senior review of PR #2180 named.
+// ---------------------------------------------------------------------------
+import { extractSeriesSet, foldSeries, shapeSeriesSet, toneByRank } from '../src/widget-plan/widget-plan';
+
+describe('extractSeriesSet (feature 20260904-130050)', () => {
+  it('reads CloudWatch GetMetricData as one labeled series per query, sorted by time', () => {
+    const raw = { MetricDataResults: [{ Id: 'r0', Label: 'eu-west-1', Timestamps: ['2026-09-04T14:01:00Z', '2026-09-04T14:00:00Z'], Values: [12.4, 0.3] }, { Id: 'r1', Label: 'us-east-1', Timestamps: ['2026-09-04T14:00:00Z'], Values: [0.4] }] };
+    const set = extractSeriesSet(raw);
+    expect(set.map((s) => s.label)).toEqual(['eu-west-1', 'us-east-1']);
+    expect(set[0].points.map((p) => p.v)).toEqual([0.3, 12.4]);
+  });
+
+  it('reads Datadog pointlists (ms) and Prometheus matrices (s) with real timestamps', () => {
+    const dd = extractSeriesSet({ series: [{ scope: 'region:eu', pointlist: [[1788522000000, 1.5], [1788522060000, null]], unit: '%' }] });
+    expect(dd[0]).toMatchObject({ label: 'region:eu', unit: '%', points: [{ t: '2026-09-04T11:40:00.000Z', v: 1.5 }] });
+    const prom = extractSeriesSet({ data: { resultType: 'matrix', result: [{ metric: { __name__: 'up', job: 'api' }, values: [[1788522000, '1'], [1788522060, '0']] }] } });
+    expect(prom[0].label).toBe('up{job=api}');
+    expect(prom[0].points).toHaveLength(2);
+  });
+
+  it('treats a Loki log-stream result as logs, not as a series, and never throws on nanosecond stamps', () => {
+    const streams = { data: { resultType: 'streams', result: [{ stream: { app: 'web' }, values: [['1788522000123456789', 'GET /api 502']] }] } };
+    expect(extractSeriesSet(streams)).toEqual([]);
+    const lokiMetric = { data: { resultType: 'matrix', result: [{ metric: { app: 'web' }, values: [['1788522000123456789', '3']] }] } };
+    const set = extractSeriesSet(lokiMetric);
+    expect(set[0].points[0]).toEqual({ t: '2026-09-04T11:40:00.123Z', v: 3 });
+    const mixed = { data: { resultType: 'matrix', result: [{ metric: {}, values: [[1788522000, 'not a number']] }] } };
+    expect(extractSeriesSet(mixed)).toEqual([]);
+  });
+});
+
+describe('shapeSeriesSet caps and tones (feature 20260904-130050)', () => {
+  const series = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `s${i}`, points: [{ t: '2026-09-04T14:00:00Z', v: i }] }));
+
+  it('folds beyond eight series for a chart only; a map keeps up to sixty places; rows keep hundreds', () => {
+    expect(foldSeries(series(15)).series).toHaveLength(8);
+    const chart = shapeSeriesSet('chart', series(15)) as { series: unknown[]; folded: number };
+    expect(chart.series).toHaveLength(8);
+    expect(chart.folded).toBe(8);
+    const geo = shapeSeriesSet('geo', series(15)) as { points: unknown[]; legend?: string };
+    expect(geo.points).toHaveLength(15);
+    expect(geo.legend).toBeUndefined();
+    const bigGeo = shapeSeriesSet('geo', series(70)) as { points: Array<{ value: number }>; legend?: string };
+    expect(bigGeo.points).toHaveLength(60);
+    expect(bigGeo.points[0].value).toBe(69); // largest first
+    expect(bigGeo.legend).toContain('10 more places');
+    const table = shapeSeriesSet('table', series(15)) as { rows: unknown[] };
+    expect(table.rows).toHaveLength(15);
+  });
+
+  it('tones rank against the smallest member; a negative floor cannot mark everything critical; one member is always good', () => {
+    expect(toneByRank(12.4, [12.4, 3.2, 0.4, 0.3])).toBe('critical');
+    expect(toneByRank(3.2, [12.4, 3.2, 0.4, 0.3])).toBe('critical');
+    expect(toneByRank(0.4, [12.4, 3.2, 0.4, 0.3])).toBe('good');
+    expect(toneByRank(3, [-2, 3, 4, 5])).toBe('warning');
+    expect(toneByRank(5, [-2, 3, 4, 5])).toBe('critical');
+    expect(toneByRank(-2, [-2, 3, 4, 5])).toBe('good');
+    expect(toneByRank(99, [99])).toBe('good');
+  });
+});

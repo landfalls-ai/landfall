@@ -138,7 +138,9 @@ export const WIDGET_CATALOG: Record<WidgetType, WidgetCatalogEntry> = {
       codeRef: { provider: 'github', owner: 'acme', repo: 'web-edge', ref: '9f3c1e2a', path: 'src/origin.ts', lineStart: 41, lineEnd: 44, permalink: 'https://github.com/acme/web-edge/blob/9f3c1e2a/src/origin.ts#L41-L44' },
       snippet: { startLine: 41, lines: ['const ttl = 120;', 'export const origin = alb("web-edge-tg", { ttl });'] },
     },
-    options: { window: false, queryBacked: false, dataOnly: true },
+    // Produced ONLY by the finding path (a real finding seq, a server-built permalink;
+    // contracts/codefinding-widget.md): never posted as data by an agent.
+    options: { window: false, queryBacked: false, dataOnly: false },
     layout: { wide: false, defaultHeight: 260 },
   },
 };
@@ -165,7 +167,7 @@ export function queryBackedTypes(): WidgetType[] {
   return WIDGET_TYPES.filter((t) => WIDGET_CATALOG[t].options.queryBacked);
 }
 
-/** The types a data-only contributor (edge agent, status widget) may post. */
+/** The types a data-only contributor (edge agent, status widget) may post — never codeFinding. */
 export function dataOnlyTypes(): WidgetType[] {
   return WIDGET_TYPES.filter((t) => WIDGET_CATALOG[t].options.dataOnly);
 }

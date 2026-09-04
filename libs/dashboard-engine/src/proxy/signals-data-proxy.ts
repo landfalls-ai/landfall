@@ -59,6 +59,7 @@ export class SignalsDataProxy implements DataProxy {
         tenantId: ctx.tenantId,
         actorId: ctx.actorId,
         ...(ctx.connectionId ? { connectionId: ctx.connectionId } : {}),
+        ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
       },
     )) as RawData;
 

@@ -145,16 +145,18 @@ export interface RawSeries {
 
 const MAX_SERIES = 8;
 
+/** Epoch in seconds, milliseconds, microseconds or nanoseconds (Loki) → ISO; undefined when not a time. */
 function iso(t: unknown): string | undefined {
   if (t instanceof Date) return Number.isNaN(t.getTime()) ? undefined : t.toISOString();
   if (typeof t === 'number') {
-    // seconds vs milliseconds: anything under 1e11 is seconds (before 5138 AD)
-    const ms = t < 1e11 ? t * 1000 : t;
-    return new Date(ms).toISOString();
+    if (!Number.isFinite(t) || t < 0) return undefined;
+    // Magnitude tells the unit: s (< 1e11, before 5138 AD), ms (< 1e14), µs (< 1e17), ns.
+    const ms = t < 1e11 ? t * 1000 : t < 1e14 ? t : t < 1e17 ? t / 1e3 : t / 1e6;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
   }
   if (typeof t === 'string') {
-    const n = Number(t);
-    if (Number.isFinite(n) && /^\d+(\.\d+)?$/.test(t)) return iso(n);
+    if (/^\d+(\.\d+)?$/.test(t)) return iso(Number(t));
     const ms = Date.parse(t);
     return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
   }
@@ -220,8 +222,12 @@ export function extractSeriesSet(raw: unknown): RawSeries[] {
       return [{ label, ...(typeof s.unit === 'string' ? { unit: s.unit } : {}), points: sortPoints(points) }];
     });
   }
-  // Prometheus / Loki matrix (`data.result[].values` = [[epoch-s, "v"], ...])
+  // Prometheus / Loki matrix (`data.result[].values` = [[epoch-s, "v"], ...]). A Loki
+  // `streams` result carries LOG LINES in the value slot, not numbers: it is a log
+  // shape for the planner, never a series (a nanosecond stamp + a line used to
+  // reach `new Date(...)` and throw; senior review of PR #2180).
   const data = isObj(r.data) ? r.data : undefined;
+  if (data && data.resultType === 'streams') return [];
   if (data && arr(data.result).length && (data.resultType === 'matrix' || data.resultType === 'vector' || arr(data.result).some((x) => isObj(x) && (Array.isArray(x.values) || Array.isArray(x.value))))) {
     return arr(data.result).flatMap((x) => {
       if (!isObj(x)) return [];
@@ -229,11 +235,11 @@ export function extractSeriesSet(raw: unknown): RawSeries[] {
       const points = rows.flatMap((p) => {
         if (!Array.isArray(p) || p.length < 2) return [];
         const t = iso(p[0]);
-        const v = Number(p[1]);
+        const v = typeof p[1] === 'number' ? p[1] : typeof p[1] === 'string' && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(p[1].trim()) ? Number(p[1]) : NaN;
         return t && Number.isFinite(v) ? [{ t, v }] : [];
       });
-      return [{ label: promLabel(x.metric), points: sortPoints(points) }];
-    });
+      return [{ label: promLabel(x.metric ?? x.stream), points: sortPoints(points) }];
+    }).filter((s) => s.points.length > 0);
   }
   // Legacy numeric envelope
   if (Array.isArray(r.series) && (r.series as unknown[]).every((v) => typeof v === 'number')) {
@@ -242,11 +248,14 @@ export function extractSeriesSet(raw: unknown): RawSeries[] {
   return [];
 }
 
-/** Keep the first MAX_SERIES; fold the rest into one summed "other" series. */
-export function foldSeries(all: RawSeries[]): { series: RawSeries[]; folded: number } {
-  if (all.length <= MAX_SERIES) return { series: all, folded: 0 };
-  const keep = all.slice(0, MAX_SERIES - 1);
-  const rest = all.slice(MAX_SERIES - 1);
+const MAX_GEO_SERIES = 60;
+const MAX_ROW_SERIES = 500;
+
+/** Keep the first `cap`; fold the rest into one summed "other" series (charts only). */
+export function foldSeries(all: RawSeries[], cap: number = MAX_SERIES): { series: RawSeries[]; folded: number } {
+  if (all.length <= cap) return { series: all, folded: 0 };
+  const keep = all.slice(0, cap - 1);
+  const rest = all.slice(cap - 1);
   const sums = new Map<string, number>();
   for (const s of rest) for (const p of s.points) sums.set(p.t, (sums.get(p.t) ?? 0) + p.v);
   keep.push({ label: `other (${rest.length})`, points: sortPoints([...sums.entries()].map(([t, v]) => ({ t, v }))) });
@@ -257,14 +266,29 @@ function last(points: Array<{ v: number }>): number | undefined {
   return points.length ? points[points.length - 1].v : undefined;
 }
 
-/** Tone by how far a value sits above the set's smallest (a relative, honest heuristic). */
+/**
+ * Tone by how far a value sits above the set's smallest (a relative, honest
+ * heuristic for a split whose members share a unit). Positive sets compare
+ * ratios to the minimum; a set that reaches zero or below (a rate, an anomaly
+ * band) compares position within the range instead, so a negative minimum
+ * cannot make every positive member "critical" (senior review of PR #2180).
+ * A single-member set is always "good": there is nothing to rank against.
+ */
 export function toneByRank(value: number, values: number[]): 'good' | 'warning' | 'critical' {
   const finite = values.filter((v) => Number.isFinite(v));
-  if (!finite.length) return 'good';
+  if (finite.length < 2 || !Number.isFinite(value)) return 'good';
   const min = Math.min(...finite);
-  const base = Math.max(min, 1e-9);
-  if (value >= base * 5 && value - min > 0.5) return 'critical';
-  if (value >= base * 2 && value - min > 0.1) return 'warning';
+  const max = Math.max(...finite);
+  if (min > 0) {
+    if (value >= min * 5 && value - min > 0.5) return 'critical';
+    if (value >= min * 2 && value - min > 0.1) return 'warning';
+    return 'good';
+  }
+  const range = max - min;
+  if (range <= 0) return 'good';
+  const pos = (value - min) / range;
+  if (pos >= 0.8 && range > 0.5) return 'critical';
+  if (pos >= 0.5 && range > 0.1) return 'warning';
   return 'good';
 }
 
@@ -283,7 +307,17 @@ export interface ShapeOptions {
  */
 export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOptions = {}): Record<string, unknown> | undefined {
   if (!all.length) return undefined;
-  const { series, folded } = foldSeries(all);
+  // The fold is a CHART rule (eight fixed-order colors). A map keeps up to 60
+  // places (largest last value first, the rest dropped and counted); rows keep
+  // up to 500 series (senior review of PR #2180: one cap for every type folded
+  // real edge locations into an unplaceable "other").
+  const byLast = (a: RawSeries, b: RawSeries): number => (last(b.points) ?? -Infinity) - (last(a.points) ?? -Infinity);
+  const { series, folded } =
+    type === 'chart'
+      ? foldSeries(all)
+      : type === 'geo'
+        ? { series: all.length > MAX_GEO_SERIES ? [...all].sort(byLast).slice(0, MAX_GEO_SERIES) : all, folded: Math.max(0, all.length - MAX_GEO_SERIES) }
+        : { series: all.slice(0, MAX_ROW_SERIES), folded: Math.max(0, all.length - MAX_ROW_SERIES) };
   switch (type) {
     case 'chart':
       return {
@@ -339,7 +373,7 @@ export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOp
           ...(tone === 'critical' ? { pulse: true, label: `${s.label} · ${fmt(lasts[i])}${unit ?? ''}` } : {}),
         };
       });
-      return { points, ...(unit ? { unit } : {}) };
+      return { points, ...(unit ? { unit } : {}), ...(folded ? { legend: `${folded} more place${folded === 1 ? '' : 's'} not shown` } : {}) };
     }
     case 'timeline':
       return { events: series.flatMap((s) => s.points.slice(-50).map((p) => ({ t: p.t, label: `${s.label}: ${p.v}` }))) };

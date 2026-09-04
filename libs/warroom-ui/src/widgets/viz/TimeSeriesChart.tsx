@@ -81,13 +81,21 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
   const [ref, width] = useMeasure<HTMLDivElement>(600);
   const gradId = React.useId().replace(/:/g, '');
   const [hover, setHover] = React.useState<Hover | null>(null);
-  const drawable = series.filter((s) => s.points.length > 0);
+  const drawable = series.filter((s) => s.points.length > 0 && s.points.every((p) => Number.isFinite(p.v)));
   const timeAxis = isTimeAxis(drawable);
 
   const w = Math.max(120, width);
   const h = height;
   const iw = w - PAD.l - PAD.r;
   const ih = h - PAD.t - PAD.b;
+
+  if (!drawable.length) {
+    return (
+      <div ref={ref} className="wg-tschart wg-tschart--empty" style={{ height: h }}>
+        <div className="wg-empty">No points in this window.</div>
+      </div>
+    );
+  }
 
   // x domain
   let x0: number;
@@ -108,7 +116,8 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
   const dataMin = ys.length ? Math.min(...ys) : 0;
   const dataMax = ys.length ? Math.max(...ys) : 1;
   const y0 = yAxis?.min ?? Math.min(0, dataMin);
-  const y1 = yAxis?.max ?? (dataMax > y0 ? dataMax + (dataMax - y0) * 0.12 : y0 + 1);
+  let y1 = yAxis?.max ?? (dataMax > y0 ? dataMax + (dataMax - y0) * 0.12 : y0 + 1);
+  if (!(y1 > y0)) y1 = y0 + 1; // a declared or degenerate domain never divides by zero
 
   const X = (t: number): number => PAD.l + ((t - x0) / (x1 - x0)) * iw;
   const Y = (v: number): number => PAD.t + ih - ((v - y0) / (y1 - y0)) * ih;

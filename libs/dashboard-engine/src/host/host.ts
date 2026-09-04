@@ -178,12 +178,18 @@ export class PanelHost {
     // host's window (never the module's) is handed to the proxy.
     let raw: RawData;
     try {
-      raw = await this.deps.proxy.fetch(session, {
-        source,
-        operation,
-        params: { ...(manifest.scope.query?.params ?? {}), resource },
-        ...(req.window ? { window: req.window } : {}),
-      });
+      raw = await this.deps.proxy.fetch(
+        // The signed member account (multi-account management connections) rides the
+        // context like the connection does — a read is executed under the account it
+        // was signed for, or not at all.
+        { ...session, ...(manifest.scope.query?.account ? { accountId: manifest.scope.query.account } : {}) },
+        {
+          source,
+          operation,
+          params: { ...(manifest.scope.query?.params ?? {}), resource },
+          ...(req.window ? { window: req.window } : {}),
+        },
+      );
     } catch (e) {
       return fail({ kind: 'runtime-throw', message: `data fetch failed: ${(e as Error).message}` }, provenance);
     }
@@ -194,8 +200,16 @@ export class PanelHost {
     // 20260904-130050: every timestamped series the provider returned, not just a
     // flat number list. The transform still runs over plain f64 arrays (ABI
     // unchanged) — once per series, in one isolated run.
-    const seriesSet = extractSeriesSet(raw.raw);
-    const values = seriesSet.length ? seriesSet[0].points.map((p) => p.v) : extractValues(raw.raw);
+    let seriesSet: RawSeries[];
+    let values: number[];
+    try {
+      seriesSet = extractSeriesSet(raw.raw);
+      values = seriesSet.length ? seriesSet[0].points.map((p) => p.v) : extractValues(raw.raw);
+    } catch (e) {
+      // Shaping the RAW is host code over an untrusted payload: it fails the render
+      // structurally, never the caller (the host's own "never throw" rule).
+      return fail({ kind: 'runtime-throw', message: `raw shape not understood: ${(e as Error).message}` }, provenance);
+    }
     const totalIn = seriesSet.length ? seriesSet.reduce((n, s) => n + s.points.length, 0) : values.length;
     if (totalIn * 8 > limits.maxOutputBytes) {
       return fail({ kind: 'output-too-large', message: `input ${totalIn * 8}B exceeds ${limits.maxOutputBytes}B` }, provenance);

@@ -629,7 +629,11 @@ importers:
         specifier: ^7.0.0
         version: 7.19.0
 
-  libs/mcp-gateway: {}
+  libs/mcp-gateway:
+    dependencies:
+      '@landfall/widget-catalog':
+        specifier: workspace:*
+        version: link:../widget-catalog
 
   libs/observability:
     dependencies:

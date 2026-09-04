@@ -213,8 +213,11 @@ export function WarRoomPage({
     return opened?.occurredAt ? String(opened.occurredAt) : undefined;
   }, [events]);
   const liveWidgets = useLiveWidgets(slug, incident, projected, canvasView.view, incidentOpenedAt);
+  // A query-backed card whose refresh failed stays visible with its failed badge
+  // (responders must see a source that is down); a widget that never built at all
+  // (no module) stays off the canvas as before.
   const widgets = liveWidgets.widgets
-    .filter((w) => w.status === 'rendered' || w.status === 'pending' || w.status === 'no-data')
+    .filter((w) => w.status === 'rendered' || w.status === 'pending' || w.status === 'no-data' || (w.status === 'failed' && Boolean(w.moduleId)))
     .map((w) => overlayFindingCount(w, findingCount));
   const canvasToolbar = (
     <CanvasToolbar
@@ -475,7 +478,7 @@ export function WarRoomPage({
               subNotice={subNotice}
               toolbar={canvasToolbar}
               fetching={liveWidgets.isFetching}
-              onRefresh={() => liveWidgets.refetch()}
+              onRefresh={liveWidgets.refetch}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

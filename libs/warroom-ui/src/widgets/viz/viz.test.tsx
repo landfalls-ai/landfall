@@ -92,3 +92,16 @@ describe('bodies render the catalog examples', () => {
     expect(toneFromLevel('ERROR')).toBe('critical');
   });
 });
+
+describe('TimeSeriesChart guards (senior review of PR #2180)', () => {
+  it('renders an empty state instead of NaN coordinates when every series is empty', () => {
+    const html = renderToStaticMarkup(<TimeSeriesChart series={[{ label: 'a', points: [] }]} />);
+    expect(html).toContain('No points in this window');
+    expect(html).not.toContain('NaN');
+  });
+  it('a degenerate declared y range still draws', () => {
+    const html = renderToStaticMarkup(<TimeSeriesChart series={[{ label: 'a', points: [{ t: '2026-09-04T14:00:00Z', v: 5 }, { t: '2026-09-04T14:05:00Z', v: 5 }] }]} yAxis={{ min: 5, max: 5 }} />);
+    expect(html).not.toContain('NaN');
+    expect(html).toContain('<path');
+  });
+});

@@ -129,6 +129,15 @@ export function WidgetsDoc(): React.ReactElement {
           <li>
             <span className="mono">snapshot · HH:MM</span>: data-only widgets (shared by an edge
             agent, the investigation status, a code finding) captured at that time and never re-read.
+            With Live off, every query-backed card is a snapshot of its last read.
+          </li>
+          <li>
+            <span className="mono">no data in this window</span>: the source answered with no points
+            for the selected window; try the incident window.
+          </li>
+          <li>
+            <span className="mono">failed</span>: the read failed and nothing good was ever shown for
+            this window; the reason is on the card.
           </li>
         </ul>
         <p>

@@ -256,8 +256,8 @@ interface CanvasPanelProps {
   toolbar?: React.ReactNode;
   /** 20260904-130050: a refresh cycle is in flight (query-backed cards dim). */
   fetching?: boolean;
-  /** 20260904-130050: re-query one card now. */
-  onRefresh?: (widgetId: string) => void;
+  /** 20260904-130050: re-query the canvas now (one batched call). */
+  onRefresh?: () => void;
 }
 
 export function CanvasPanel({

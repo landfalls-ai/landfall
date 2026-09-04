@@ -192,3 +192,22 @@ Recorded after the review runs (see plan's Constitution Check post-design note).
   group ARN that does not exist (and a 2024 time range, which the window overwrote), so the read
   returned no datapoints; that used to render as a stat of 0 with an empty sparkline and now
   renders as "no data in this window" (`isEmptyMetricResult`).
+
+## R14. PR #2180 review round 1 (2026-09-04, four concurrent automated reviews on `b51b3cc`)
+
+Every blocking finding was adopted:
+
+- Loki `streams` results (nanosecond stamps + log lines) no longer reach the series extractor; epoch stamps in s/ms/µs/ns all parse; raw shaping runs inside the host's structured-failure path.
+- Last-good data is keyed by widget AND window; with Live off, cards are snapshots and the toolbar reports zero live widgets; a query-backed card whose refresh failed stays on the canvas with its failed badge.
+- `codeFinding` is not a data-only type an agent may post (`dataOnlyTypes()` excludes it; the edge path refuses it).
+- `check_widget_status(widgetId)` answers for that widget; the retry cap stays per resource.
+- `libs/mcp-gateway` declares the (pure) catalog dependency and its no-network test says so.
+- The signed member account rides the caller context into the credential proxy.
+- `add_widget` checks the EFFECTIVE triple after defaults; the default operation follows what the source advertises.
+- Series caps are per type: charts fold at eight, maps keep sixty places (largest last value first), rows keep hundreds.
+- The incident window anchors on `incident.triggered` as well as `incident.opened`, else the earliest event in hand.
+- Rebuild-on-miss refuses without a recorded hash, and a loaded module whose live scope disagrees with the widget's recorded scope is rebuilt from the widget's own inputs; widget ids (and so module ids) include the incident.
+- The chart renders an empty state for empty series and never divides by a zero range; tones handle sets that reach zero or below and single members.
+- Unit specs added for `widget-request`, `WidgetDataCache`, `WidgetBuildService`, `DashboardsService.getWidgetsData`, the agent tool cases, the raw-shape edge cases, the window-scoped merge and the chart guards.
+
+Pipeline note for the operator: the `PR-review` routine fired four times on one `pull_request` event (two of its own runs flagged this and applied `needs-human`); the trigger wiring should be checked for duplicate deliveries.

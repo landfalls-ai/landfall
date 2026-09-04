@@ -61,7 +61,7 @@ export function CanvasToolbar({ view, onWindow, onLive, onRefresh, openedAt, fet
         <span className="wr-toolbar-label">Window</span>
         <select
           className="wr-toolbar-select"
-          value={custom ? 'custom' : (view.window as string)}
+          value={custom || editing ? 'custom' : (view.window as string)}
           onChange={(e) => {
             const v = e.target.value;
             if (v === 'custom') {

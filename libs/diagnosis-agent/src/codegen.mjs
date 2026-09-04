@@ -58,10 +58,27 @@ function fnv(s) {
  * source shared ONE id — the canvas folded them into a single card (senior design
  * review, finding 3). Same request → same id (a re-run replaces, never duplicates).
  */
-export function widgetIdFor(title, resource, query, window, groupBy) {
+export function widgetIdFor(title, resource, query, window, groupBy, incidentId) {
   const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'widget';
-  const key = JSON.stringify({ resource, query, window: window ?? null, groupBy: groupBy ?? null });
-  return `w-${slug}-${fnv(key).slice(0, 6)}`;
+  // The incident is part of the identity: the module id derives from this id, so
+  // two rooms building a same-titled widget over the same read must never share
+  // a module (senior review of PR #2180).
+  const key = JSON.stringify({ incidentId: incidentId ?? null, resource, query, window: window ?? null, groupBy: groupBy ?? null });
+  return `w-${slug}-${fnv(key)}`;
+}
+
+/**
+ * The operation a widget reads with when the agent named none: the type's usual
+ * operation if the source advertises it, else the first metric read the source
+ * does advertise (the fixture/eval scope only advertises getMetricStatistics).
+ */
+export function defaultOperationFor(ctx, source, widgetType) {
+  const cap = (ctx.scope.capabilities ?? []).find((c) => c.source === source);
+  const advertised = new Set((cap?.operations ?? []).map((o) => o.operation));
+  const preferred = OP_FOR[widgetType] ?? 'getMetricStatistics';
+  if (!advertised.size || advertised.has(preferred)) return preferred;
+  const fallbacks = widgetType === 'logView' || widgetType === 'timeline' ? ['filterLogEvents', 'listLogs', 'queryRange', 'query'] : ['getMetricStatistics', 'getMetricData', 'queryMetrics', 'rangeQuery'];
+  return fallbacks.find((op) => advertised.has(op)) ?? preferred;
 }
 
 export function buildWidgetSpec(ctx, req) {
@@ -69,7 +86,7 @@ export function buildWidgetSpec(ctx, req) {
   // source/operation/params/connection/account — plus its window and grouping hint.
   // The legacy resource-only call keeps its defaults (capability prefix, OP_FOR).
   const source = req.source ?? widgetSource(ctx, req.resource);
-  const operation = req.operation ?? OP_FOR[req.widgetType] ?? 'getMetricStatistics';
+  const operation = req.operation ?? defaultOperationFor(ctx, source, req.widgetType);
   const query = {
     source,
     operation,
@@ -78,7 +95,7 @@ export function buildWidgetSpec(ctx, req) {
     ...(req.connection ? { connection: req.connection } : {}),
     ...(req.account ? { account: req.account } : {}),
   };
-  const widgetId = widgetIdFor(req.title, req.resource, query, req.window, req.groupBy);
+  const widgetId = widgetIdFor(req.title, req.resource, query, req.window, req.groupBy, ctx.incidentId);
   return {
     widgetId,
     type: req.widgetType,

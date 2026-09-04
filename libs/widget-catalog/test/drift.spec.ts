@@ -30,7 +30,7 @@ describe('widget type drift across surfaces', () => {
       expect(e.dataShape).toContain('{');
       expect(e.layout.defaultHeight).toBeGreaterThan(100);
     }
-    expect(dataOnlyTypes()).toEqual([...WIDGET_TYPES]);
+    expect(dataOnlyTypes()).toEqual(WIDGET_TYPES.filter((t) => t !== 'codeFinding'));
     expect(queryBackedTypes()).not.toContain('codeFinding');
   });
 
