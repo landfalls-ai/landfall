@@ -187,3 +187,8 @@ Recorded after the review runs (see plan's Constitution Check post-design note).
   harness owner.
 - After the fault phase passes, every region reads normal; the map's points now carry the
   window's peak as detail so the map still tells the story after recovery.
+- Chat-built widgets now go through the shared build path: asked in chat for the ALB healthy host
+  count as a stat, the agent requested it and it rendered within a minute. Its read named a target
+  group ARN that does not exist (and a 2024 time range, which the window overwrote), so the read
+  returned no datapoints; that used to render as a stat of 0 with an empty sparkline and now
+  renders as "no data in this window" (`isEmptyMetricResult`).

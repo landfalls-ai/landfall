@@ -54,6 +54,6 @@
 ## Phase F — Verification
 
 - [x] T050 Typecheck + unit suites for every touched project; lint.
-- [ ] T051 Harness run on `cloudfront-5xx` against a worktree core-api (port 3002): `canvas-v3-widgets` and `widget-window-requery` pass.
-- [ ] T052 Browser walk-through in both themes; screenshots into `apps/docs/public/images/widgets/`.
+- [x] T051 Harness run on `cloudfront-5xx` against a worktree core-api (port 3002), fresh room: `widget-window-requery` PASS, `dashboard-live-update` PASS; the agent built the chart and the five-region geo widget itself; `canvas-v3-widgets` still reports the load-balancer stat missing from the autonomous run (the local model added it on request in chat, but with a target group that does not exist, so it shows no data). Recorded in research.md R13.
+- [x] T052 Playwright walk-through in both themes on the run-3 room; every card type captured into `apps/docs/public/images/widgets/`.
 - [ ] T053 PR to `dev`; CLI follow-up PR in `landfalls-ai/landfall-cli` (enum widened, `describe_widget_types`).

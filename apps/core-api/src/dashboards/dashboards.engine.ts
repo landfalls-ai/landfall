@@ -78,6 +78,21 @@ export interface RenderedWidget {
   connection?: { connectionId?: string; resolved: boolean; evidence?: string };
 }
 
+/**
+ * A metric-shaped result (numeric series, no planner-shaped payload) with no
+ * points at all. Exported for its own spec; log/event shapes are never "empty
+ * metrics" (the planner shapes them, and an empty log list is honest as is).
+ */
+export function isEmptyMetricResult(
+  type: WidgetType,
+  data: { series: number[]; shape?: string; shaped?: Record<string, unknown>; seriesSet?: Array<{ points: unknown[] }> },
+): boolean {
+  if (type === 'logView' || type === 'timeline' || type === 'codeFinding') return false;
+  if (data.shape && data.shape !== 'metric-series' && data.shape !== 'scalar') return false;
+  const setEmpty = !data.seriesSet || data.seriesSet.every((s) => s.points.length === 0);
+  return setEmpty && data.series.length === 0;
+}
+
 function asType(type: string): WidgetType {
   return (WIDGET_TYPES as readonly string[]).includes(type) ? (type as WidgetType) : 'chart';
 }
@@ -267,6 +282,13 @@ export class DashboardsEngine {
     const windowOut = window ? { from: new Date(window.fromMs).toISOString(), to: new Date(window.toMs).toISOString() } : undefined;
     if (result.outcome !== 'ok' || !result.data) {
       return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
+    }
+    // 20260904-130050: a metric read that answered with NO datapoints is "no data in
+    // this window", never a zero (a stat of 0 with an empty sparkline was observed
+    // live on a chat-built ALB widget whose read named a target group that does
+    // not exist). Same outcome as an unavailable source: partial-data → no-data.
+    if (isEmptyMetricResult(type, result.data)) {
+      return { error: { kind: 'partial-data', message: 'no datapoints in this window' }, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
     }
     // Feature 013: NON-numeric raw shapes (logs/events/lists) render from the
     // planner's raw-derived data; metric shapes use the transformed series.
