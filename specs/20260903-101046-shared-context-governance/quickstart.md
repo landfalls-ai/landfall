@@ -23,9 +23,14 @@ Open the app, declare an incident (or run the harness:
 declaration point.
 
 ## 3. US1 — a finding waits, and is voted in
-Stage a finding as a member from the widget's "Propose to main context" input, or from a joined
-agent through the real MCP tools (`mcp__landfall__join_war_room` with the room's `/j/<code>` link,
-then `share_with_room`). The item appears under **Waiting** with proposer, stated confidence, bar
+Stage a finding as a member from the Context tab's "Propose to main context" input, or from a
+joined agent through the real MCP tools (`mcp__landfall__join_war_room` with the room's
+`/j/<code>` link, then `share_with_room`). **Agent shares go through the gate since feature
+20260904-095747 (D1)**: a plain finding is proposed as an observation, a hypothesis as a causal
+claim, the agent's stated confidence rides as a signal, and other agents receive the share only
+once it is admitted (members see it in the feed with a "waiting for the room" badge). Before that
+feature an agent's share bypassed the gate entirely (verification-2026-09-04.md, D1). The item
+appears under **Waiting** with proposer ("<agent> (agent) via <human>"), stated confidence, bar
 ("needs 1 corroboration, one human") and tally.
 Open the room as a second member (a second browser profile, or the guest join link) and press
 **Relevant** on the item. The tally updates in both browsers within a second; the item moves to

@@ -308,7 +308,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
 
 **Independent Test**: quickstart §7.
 
-- [ ] T043 [US5] `apps/core-api/src/incidents/incidents.service.ts` `create()`: for
+- [X] T043 [US5] `apps/core-api/src/incidents/incidents.service.ts` `create()`: for
       `source === 'manual'`, append `incident.opened { title? }` via `appendEventInTx` inside the
       creating transaction (`:218-220`), `actorType: 'human'`, actor = the declaring user. Confirm
       demo (`demo.marked`) and trigger (`incident.triggered`) paths are untouched. Verify
@@ -317,7 +317,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       and `apps/core-api/test/integration/incident-lifecycle.integration-spec.ts` (extend) —
       governance `status.declaredAt` set and a `declared` transition present for a web-declared
       incident.
-- [ ] T044 [P] [US5] e2e `apps/web/test/e2e/governance.e2e.ts`: the stubbed governance view for a
+- [X] T044 [P] [US5] e2e `apps/web/test/e2e/governance.e2e.ts`: the stubbed governance view for a
       web-declared incident carries the declaration; the Context tab shows "Incident declared".
 
 ---

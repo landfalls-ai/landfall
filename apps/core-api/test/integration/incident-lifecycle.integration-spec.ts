@@ -68,6 +68,7 @@ import {
   type ToolCallLogEntry,
 } from '@landfall/incident-sim';
 import type { TimelineEvent } from '@landfall/contracts';
+import type { GovernanceProjection } from '@landfall/vetting';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { contribute, edgeTimeline, joinEdgeAgent, typeHistogram, uploadArtifact, type EdgeSession } from './edge-join';
 import { onboardUser } from './flows';
@@ -348,5 +349,57 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
       expect(r.verdict === 'pass' || r.verdict === 'fail').toBe(true);
       expect(r.evidence.seq !== undefined || r.evidence.dbRow !== undefined).toBe(true);
     }
+  });
+
+  // Feature 20260904-095747 (main-context integrity), US5 / FR-021, T043:
+  // the OTHER way an incident comes to exist. The trigger path above declares
+  // through its own `incident.triggered`; a hand-declared incident (the web's
+  // `POST /o/:slug/incidents`, no body) used to have NO first event at all, so
+  // its governance view carried no `status.declaredAt` and no "Incident
+  // declared" point. `IncidentsService.create()` now appends `incident.opened`
+  // at seq 0, as the declaring human, inside the creating transaction.
+  it('T043 (US5): a web-declared incident is declared — governance carries declaredAt and a declared transition; the trigger path is unchanged', async () => {
+    const declared = await postA(`/o/${slug}/incidents`).expect(201);
+    const declaredId = declared.body.id as string;
+    expect(declaredId).toBeTruthy();
+
+    // The declaration is the incident's FIRST event, attributed to the human
+    // who declared it, with the per-org number stamped in (feature 031).
+    const timeline = (await getA(`/o/${slug}/incidents/${declaredId}/events`).expect(200)).body as TimelineEvent[];
+    expect(timeline.length).toBeGreaterThanOrEqual(1);
+    const first = timeline[0]!;
+    expect(first.seq).toBe(0);
+    expect(first.type).toBe('incident.opened');
+    expect(first.actorType).toBe('human');
+    expect(first.actorId).toBe(ownerUserId);
+    expect((first.payload as { number?: number }).number).toBe(declared.body.number);
+    // The fold sets the projected status from the declaration (incident-events.ts).
+    const state = (await getA(`/o/${slug}/incidents/${declaredId}/state`).expect(200)).body as { state: { status: string | null } };
+    expect(state.state.status).toBe('open');
+
+    // The governance projection derives both from that event (governance.ts).
+    const view = (await getA(`/o/${slug}/incidents/${declaredId}/governance`).expect(200)).body as GovernanceProjection;
+    expect(view.status.declaredAt).toBe(first.occurredAt);
+    const declaredTransitions = view.transitions.filter((t) => t.kind === 'declared');
+    expect(declaredTransitions).toHaveLength(1);
+    expect(declaredTransitions[0]).toMatchObject({ seq: 0, at: first.occurredAt, kind: 'declared', label: 'Incident declared' });
+
+    // A second `incident.opened` from a client (the web's LiveIncident dev
+    // surface, or an older client that still declares itself) is not a 409
+    // at the NEXT seq and does not re-declare: the first wins.
+    await postA(`/o/${slug}/incidents/${declaredId}/events`, { type: 'incident.opened', expectedSeq: 1, payload: { title: 'Declared from the web' } }).expect(201);
+    const again = (await getA(`/o/${slug}/incidents/${declaredId}/governance`).expect(200)).body as GovernanceProjection;
+    expect(again.status.declaredAt).toBe(first.occurredAt);
+    expect(again.transitions.filter((t) => t.kind === 'declared')).toHaveLength(1);
+
+    // The trigger-created incident from the harness above: still exactly one
+    // declaration, from `incident.triggered` at seq 0 — no `incident.opened`
+    // was added in front of it.
+    const triggered = (await getA(`/o/${slug}/incidents/${incidentId}/events`).expect(200)).body as TimelineEvent[];
+    expect(triggered[0]?.type).toBe('incident.triggered');
+    expect(triggered.some((e) => e.type === 'incident.opened')).toBe(false);
+    const triggeredView = (await getA(`/o/${slug}/incidents/${incidentId}/governance`).expect(200)).body as GovernanceProjection;
+    expect(triggeredView.status.declaredAt).toBe(triggered[0]?.occurredAt);
+    expect(triggeredView.transitions.filter((t) => t.kind === 'declared')).toHaveLength(1);
   });
 });
