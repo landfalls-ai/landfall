@@ -214,6 +214,16 @@ export function buildTools(ctx, ports) {
         await consultOrgMemory(i.statement);
       }
       ports.hypothesis(i);
+      // 20260904-130050: the hypothesis is recorded regardless (never a rejection
+      // loop on a weaker model), but an EMPTY canvas is called out in the reply so
+      // the model spends one more turn putting its reads on the canvas.
+      if (widgetAttempts.size === 0) {
+        return (
+          'ok — recorded. The canvas is still EMPTY: before you conclude, call add_widget with the reads you made — ' +
+          'the incident metric over time as "chart", a "geo" map when values split by region/zone/location (one series per place), ' +
+          'and the dependent component\'s health (e.g. a load balancer\'s healthy host count) as "stat".'
+        );
+      }
       return 'ok';
     },
   });

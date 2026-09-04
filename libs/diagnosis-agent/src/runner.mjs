@@ -87,7 +87,14 @@ export function renderWidgetCatalog(ctx) {
     .map((c) => `  - ${c.type}: ${c.purpose} Best for: ${(c.bestFor ?? []).slice(0, 3).join('; ')}.`);
   return (
     '\nWidget types you can add with add_widget (pass the same read you made, plus its window):\n' +
-    lines.join('\n')
+    lines.join('\n') +
+    '\nCanvas checklist — before you raise your hypothesis the canvas must show, at minimum: ' +
+    '(1) the incident\'s own metric over time as a "chart", built from the same read you made; ' +
+    '(2) when that metric, its dimensions or the logs split by region, zone or location, a "geo" widget from ONE read that returns one ' +
+    'series per place (for a CloudWatch-style source: getMetricData with one MetricDataQueries entry per place, Label set to the ' +
+    'place name, groupBy "Region"), plus the same read as a "chart"; ' +
+    '(3) the health of the dependent component the incident names (a load balancer\'s healthy host count, a pool size, a queue depth) ' +
+    'as a "stat". A canvas with only the status card is not finished.'
   );
 }
 

@@ -426,7 +426,7 @@ test('post_finding without codeRef/snippet: unchanged text-only finding, no code
 
   const result = await postFinding.invoke({ text: 'error rate spiked', resource: 'cloudfront/5xxErrorRate' });
 
-  assert.equal(result, 'ok');
+  assert.match(result, /^ok/);
   assert.deepEqual(received, { text: 'error rate spiked', resource: 'cloudfront/5xxErrorRate' });
   assert.ok(!('codeRef' in received));
   assert.ok(!('snippet' in received));
@@ -581,7 +581,7 @@ test('raise_hypothesis: self-satisfies the org-memory guard on first call when t
 
   const result = await raiseHypothesis.invoke({ statement: 'a leaked connection pool', confidence: 0.8, evidence: ['cloudfront/5xxErrorRate'] });
 
-  assert.equal(result, 'ok');
+  assert.match(result, /^ok/);
   assert.deepEqual(orgMemoryCalls, ['a leaked connection pool'], 'the guard must consult org memory itself, using the statement as topic, when the model skipped it');
   assert.ok(hypothesisPosted, 'the hypothesis must still be posted — no rejection, no stall');
   assert.equal(narrated.length, 1);
@@ -621,6 +621,6 @@ test('raise_hypothesis: the self-satisfying fallback still works when ports.orgM
 
   const result = await raiseHypothesis.invoke({ statement: 'x', confidence: 0.5, evidence: [] });
 
-  assert.equal(result, 'ok');
+  assert.match(result, /^ok/);
   assert.ok(hypothesisPosted, 'must never stall just because org memory is unavailable');
 });
