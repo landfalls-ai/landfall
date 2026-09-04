@@ -211,3 +211,20 @@ Every blocking finding was adopted:
 - Unit specs added for `widget-request`, `WidgetDataCache`, `WidgetBuildService`, `DashboardsService.getWidgetsData`, the agent tool cases, the raw-shape edge cases, the window-scoped merge and the chart guards.
 
 Pipeline note for the operator: the `PR-review` routine fired four times on one `pull_request` event (two of its own runs flagged this and applied `needs-human`); the trigger wiring should be checked for duplicate deliveries.
+
+## R15. Follow-ups after the merge (2026-09-04)
+
+- **Investigator-contribution check, root cause.** R13 called this "outside this feature"; it was not.
+  The installed CLI runs in bridge mode, whose surface is `share_with_room` with no `post_finding`;
+  the harness asked for `post_finding`, the CLI answered a JSON-RPC `unknown tool` error, and the
+  harness driver read that error as an empty successful result. Fixed: the driver throws on a
+  JSON-RPC error, the check lists the tools and shares through `share_with_room` when that is the
+  verb, and waits a full minute for the bridge worker. Re-run on the run-3 room: the shared finding
+  landed (gated, as the main-context feature intends) in 2 s and the check passes.
+- **Map highlights.** The operator asked why every region on the map was highlighted: the read
+  returns one series per edge region and the fault had already recovered, so all five were green.
+  The map now keeps healthy places as small quiet markers and highlights only warning, serious and
+  critical ones, labeled with their value and listed first in the legend.
+- **Local database drift.** The main-context feature's migration 0055 (`admin_admit_enabled`) had
+  not been applied to the shared local database, so organization creation returned 500; applied
+  with a single `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.

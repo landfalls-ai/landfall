@@ -192,7 +192,7 @@ function validateGeo(d: Record<string, unknown>, e: string[]): void {
   if (d.points.length > MAX_GEO_POINTS) e.push(`geo.points exceeds ${MAX_GEO_POINTS}`);
   d.points.forEach((p, i) => {
     if (!isObject(p)) return e.push(`geo.points[${i}] must be an object`);
-    closed(p, ['id', 'place', 'label', 'lat', 'lon', 'value', 'unit', 'tone', 'pulse', 'detail'], `geo.points[${i}]`, e);
+    closed(p, ['id', 'place', 'label', 'lat', 'lon', 'value', 'unit', 'tone', 'pulse', 'detail', 'peakTone'], `geo.points[${i}]`, e);
     if (!isString(p.place) || !p.place) e.push(`geo.points[${i}].place must be a non-empty string`);
     optString(p, 'id', `geo.points[${i}]`, e);
     optString(p, 'label', `geo.points[${i}]`, e);
@@ -201,6 +201,7 @@ function validateGeo(d: Record<string, unknown>, e: string[]): void {
     optNumber(p, 'value', `geo.points[${i}]`, e);
     optString(p, 'unit', `geo.points[${i}]`, e);
     if (!isTone(p.tone)) e.push(`geo.points[${i}].tone invalid`);
+    if (!isTone(p.peakTone)) e.push(`geo.points[${i}].peakTone invalid`);
     if (p.pulse !== undefined && !isBool(p.pulse)) e.push(`geo.points[${i}].pulse must be a boolean`);
     optString(p, 'detail', `geo.points[${i}]`, e);
   });

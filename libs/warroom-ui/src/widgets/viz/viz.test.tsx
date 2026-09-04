@@ -42,7 +42,10 @@ describe('WorldMap', () => {
     expect(html).toContain('eu-west-1 · 12.4% 5xx');
     expect(html).toContain('unplaced');
     expect(html).toContain('fill="var(--viz-critical)"');
-    expect(html).toContain('fill="var(--viz-good)"');
+    // healthy places are quiet markers, never a saturated green highlight
+    expect(html).not.toContain('fill="var(--viz-good)"');
+    expect(html).toContain('fill="var(--viz-map-quiet)"');
+    expect(html).toContain('data-affected="true"');
     expect((html.match(/<circle/g) ?? []).length).toBeGreaterThan(300); // land dots
   });
 });
@@ -103,5 +106,14 @@ describe('TimeSeriesChart guards (senior review of PR #2180)', () => {
     const html = renderToStaticMarkup(<TimeSeriesChart series={[{ label: 'a', points: [{ t: '2026-09-04T14:00:00Z', v: 5 }, { t: '2026-09-04T14:05:00Z', v: 5 }] }]} yAxis={{ min: 5, max: 5 }} />);
     expect(html).not.toContain('NaN');
     expect(html).toContain('<path');
+  });
+});
+
+describe('WorldMap peak rings', () => {
+  it('draws a dashed ring, not a highlight, for a recovered place with an elevated peak', () => {
+    const html = renderToStaticMarkup(<WorldMap data={{ points: [{ place: 'eu-west-1', value: 0.3, tone: 'good', peakTone: 'critical', detail: 'peak 12.40% at 11:24 UTC' }, { place: 'us-east-1', value: 0.3, tone: 'good' }] }} />);
+    expect(html).toContain('data-peak-tone="critical"');
+    expect(html).not.toContain('data-affected="true"');
+    expect(html).toContain('eu-west-1 · peak 12.40% at 11:24 UTC');
   });
 });

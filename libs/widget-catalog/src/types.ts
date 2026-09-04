@@ -85,6 +85,9 @@ export interface GeoPoint {
   tone?: Tone;
   pulse?: boolean;
   detail?: string;
+  /** The tone the place reached at its PEAK inside the window, when worse than `tone`
+   * (drawn as a ring: "was affected", never "is affected"). */
+  peakTone?: Tone;
 }
 export interface GeoData {
   points: GeoPoint[];
