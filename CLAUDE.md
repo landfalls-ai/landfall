@@ -11,8 +11,7 @@ refresh cycle; modules rebuild after a restart from the timeline; `describe_widg
 for the investigator agent, the bridge (via the context frame) and the hosted connector. A CLI
 follow-up branch `widget-catalog-v3` in `landfalls-ai/landfall-cli` is sequenced after it.
 The feature merged just before it, main-context integrity
-(`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), **Behavior change
-shipped with it: every finding or hypothesis an external agent shares is staged through the
+(`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), shipped a **behavior change**: every finding or hypothesis an external agent shares is staged through the
 admission gate** and reaches other agents' context only once admitted; an org admin can admit
 directly with a required reason, controlled by "Admins may admit items directly" under Settings
 → Governance (migration `0055`, default on, audited); the postmortem headline and org memory take
