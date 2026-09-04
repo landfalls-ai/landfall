@@ -191,11 +191,17 @@ anything above it.
   part of FR-001 by asking the same question both typed and spoken and comparing the
   answers, since whether a client's voice mode invokes connector tools at all is a fact
   about that client, not about Landfall, and must be observed rather than assumed.
-- **FR-003**: The operator MUST decide and record which URL the directory submission will
-  present — either a genuine `envs/prod` deployment, or an explicit, recorded decision to
-  submit against the current `api.landfalls.ai` alias — before FR-001's round trip is
-  treated as the final pre-submission verification, because the submission's own "every
-  tool personally run" step must exercise the URL that will actually be submitted.
+- **FR-003**: The submission presents **`https://api.landfalls.ai`**. *Decided
+  2026-09-04, operator, recorded here rather than left implicit.* There is no separate
+  production deployment and none is planned for this submission: the environment
+  Terraform still calls `dev` is the one this project runs live and treats as
+  production, which is what `deploy/aws/envs/dev/main.tf` already records ("this
+  environment IS production", the reason `module "budget_action"` uses a `MANUAL`
+  approval model, settled as Q2 of feature 092). The branch named `main` is a release
+  branch nothing deploys from. FR-001's round trip therefore counts as the final
+  pre-submission verification when it is run against `api.landfalls.ai`, satisfying the
+  portal's "every tool personally run against the submitted URL" step. Revisit only if a
+  genuine `envs/prod` apply is created before filing.
 - **FR-004**: A publicly hosted Privacy Policy page MUST exist, linked from `apps/docs`,
   before either directory submission is filed.
 - **FR-005**: Branding assets — icon, tagline (≤55 characters), description (≤2000
@@ -235,7 +241,7 @@ process and documentation over infrastructure that already exists in full (featu
   matrix, with voice explicitly recorded as working, not working, or not applicable per
   client. Currently: 0 of 3.
 - **SC-002**: A production-URL decision (FR-003) is written down as a specific, dated
-  choice, not left implicit. Currently: undecided.
+  choice, not left implicit. Currently: **met** — `api.landfalls.ai`, decided 2026-09-04.
 - **SC-003**: A Claude Connectors Directory submission is filed and reaches a recorded
   review outcome (approved / changes-requested / rejected) — filing alone does not
   satisfy this criterion, an outcome does. Currently: not filed.

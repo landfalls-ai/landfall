@@ -126,11 +126,17 @@ surfaced two things worth recording rather than silently carrying forward unchan
    `api.landfalls.ai` as a DNS alias — `deploy/aws/modules/dns` + `static_site` — onto
    the **same** EC2 instance and Caddy site block as `api-dev.landfalls.ai`
    (`api-dev.landfalls.ai, api.landfalls.ai {` is one Caddy block per feature 092's
-   research). So the *URL* no longer visibly says "dev," but the *environment* behind it
-   is still the interim, cost-capped evaluation deployment from feature 035 — not a real
-   `envs/prod` apply with its own RDS/HA posture. Whether that distinction matters for a
-   directory submission is a judgment call this research does not make; FR-003 names it
-   as an explicit open decision rather than assuming the alias alone resolves it.
+   research). So the *URL* no longer visibly says "dev," and the environment behind it
+   is not merely the interim evaluation deployment from feature 035 either: feature 092
+   settled that question as its Q2, and `deploy/aws/envs/dev/main.tf` carries the answer
+   in the comments above `module "static_site_web"` / `module "dns_record_api_stable"`
+   ("this environment IS production") and on `module "budget_action"`, whose `MANUAL`
+   approval model exists *because* of that promotion. It is not an `envs/prod` apply with
+   a separate RDS/HA posture, and there is no plan to create one for this submission —
+   this environment is what the project runs live and treats as production, and the
+   branch named `main` is a release branch nothing deploys from. FR-003 records that as
+   the decision (2026-09-04) rather than reopening it; a future `envs/prod` apply would be
+   the only reason to revisit.
 2. **The tool-annotations gap that document flagged is confirmed closed** (PR #1312,
    already noted in that document as done) — re-verified present in the current
    `tools.ts`, not just claimed.

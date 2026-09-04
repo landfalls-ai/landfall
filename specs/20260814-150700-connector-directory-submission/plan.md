@@ -132,8 +132,9 @@ locks in what gets tested).
    cannot be created by this plan.
 6. **Re-run the User-Story-1 round trip against the final URL from step 2** — the
    portal's "Test & launch" step requires every tool to have been personally run against
-   the URL actually submitted; a round trip against `dev` from step 1 does not satisfy
-   this if step 2 lands on a different URL.
+   the URL actually submitted. Since FR-003 records `api.landfalls.ai` as that URL, and
+   that is the environment step 1 already exercises, step 1's round trip satisfies this
+   as it stands; re-run it only if the URL changes before filing.
 7. **Review the 7 compliance acknowledgments** (FR-007) against current behavior and
    current policy text — see `directory-submission.md` for the working notes, re-verify
    rather than trust them if this plan is more than a few months old.
