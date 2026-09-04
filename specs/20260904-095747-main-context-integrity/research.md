@@ -488,3 +488,22 @@ and fixed in the same PR:
     runnable locally; the first-run demo seed is now disabled for every integration suite
     (`bootstrap.ts`, `FIRST_RUN_DEMO_ENABLED=false`), which removed the local-only incident
     number offset the seed's race produced.
+
+### Fourth automated review round (PR #2174, 2026-09-04)
+
+19. **`managerBrief` and `list_open_decisions` still read the raw timeline.** `summary()` and
+    `sharedContext()` were routed through `agentVisible`, but both ownership reads still folded
+    the unfiltered timeline through `projectActivitySummary`, whose `describe()` renders a
+    finding's verbatim text into `ownership.engaged[].doing` — the gated words reaching the
+    connector by another door. There is now ONE `visibleTo(scope, events, gate)` helper in
+    `incident-reader.ts` and every agent-facing read in the file uses it; a structural test
+    fails the build if a call site ever passes `tl.events` to `ownershipOf` again.
+20. **A same-batch candidate could be dropped after a revise.** `buildMemoryWrites` ended each
+    iteration with an unconditional `pendingBySubject.set(key, { index: pending?.index ?? -1 })`,
+    which ran after the revise branch too and planted a cache entry with no write behind it. A
+    later candidate for the same subject then read that entry as "already pending" (skipping
+    `create`) and folded into index -1 (writing nothing) — the fact vanished with no write and
+    no log. Each branch now records its own pending index, and the fold rewrites the pending
+    write in place KEEPING ITS KIND, so folding into a revise can no longer abandon the entry
+    that revise was correcting. Three tests cover it; two fail against the previous code.
+

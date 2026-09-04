@@ -339,12 +339,7 @@ export class McpIncidentReader implements IncidentReader {
     // the phase and the "who is doing what" lines are derived from the rows
     // this connector may see — a gated finding must not show up as a count.
     const gate = await this.admission.effectiveGate(scope.slug);
-    const visible = agentVisible(tl.events as unknown as SeqRow[], { humanActorId: scope.sub, kind: 'agent' }, {
-      policy: gate.policy,
-      gateEnabled: gate.gateEnabled,
-      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-      now: new Date().toISOString(),
-    }) as unknown as TimelineEventDto[];
+    const visible = this.visibleTo(scope, tl.events, gate);
     const derived = deriveInvestigation(visible);
     const whosDoingWhat = projectActivitySummary(toEdgeEvents(visible), Date.now()).map((i) => ({
       who: i.displayName || 'Investigator',
@@ -387,12 +382,7 @@ export class McpIncidentReader implements IncidentReader {
     // acts for the claim's own author. `managerBrief` is not routed here: it
     // hands out classified claims and governance items only.
     const gate = await this.admission.effectiveGate(scope.slug);
-    const visible = agentVisible(tl.events as unknown as SeqRow[], { humanActorId: scope.sub, kind: 'agent' }, {
-      policy: gate.policy,
-      gateEnabled: gate.gateEnabled,
-      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-      now: new Date().toISOString(),
-    }) as unknown as TimelineEventDto[];
+    const visible = this.visibleTo(scope, tl.events, gate);
     const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
     const derived = deriveInvestigation(visible);
     await this.recordConnectorPull(scope, incident, tl.events, gate.gateEnabled);
@@ -511,7 +501,10 @@ export class McpIncidentReader implements IncidentReader {
         proposedCount: proposals.filter((p) => p.status === 'proposed').length,
         appliedExternallyCount: proposals.filter((p) => p.status === 'applied-externally').length,
       },
-      ownership: this.ownershipOf(tl.events),
+      // The gated rows are dropped first (D1): `ownershipOf` renders each
+      // participant's latest activity verbatim, so it reads the visible
+      // timeline, never the raw one.
+      ownership: this.ownershipOf(this.visibleTo(scope, tl.events, gate)),
       pendingDecisions: this.pendingDecisionsOf(tl.events),
       attention,
       governance: { items: governance.items, readerHumanActorId: scope.sub },
@@ -624,11 +617,14 @@ export class McpIncidentReader implements IncidentReader {
 
   async openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView> {
     const tl = await this.timeline(scope, incident);
+    const gate = await this.admission.effectiveGate(scope.slug);
     const pendingDecisions = this.pendingDecisionsOf(tl.events);
     return {
       incident: incident.ref.displayId,
       pendingDecisions,
-      ownership: this.ownershipOf(tl.events),
+      // Same reason as `managerBrief`: a gated finding's words must not reach
+      // this read through a participant's "doing" line (D1).
+      ownership: this.ownershipOf(this.visibleTo(scope, tl.events, gate)),
       note: pendingDecisionsNote(pendingDecisions),
     };
   }
@@ -751,6 +747,27 @@ export class McpIncidentReader implements IncidentReader {
       }
     }
     return null;
+  }
+
+  /**
+   * Feature 20260904-095747 (D1): the rows this connector session may see.
+   * ONE helper for every read in this file that folds over the timeline, so a
+   * new read cannot quietly reintroduce the raw-timeline leak the fourth
+   * review of PR #2174 found in `managerBrief`/`list_open_decisions`: a gated
+   * edge finding's verbatim text reaching `ownership.engaged[].doing` through
+   * `projectActivitySummary`'s `describe()` while no human had admitted it.
+   */
+  private visibleTo(
+    scope: SessionScope,
+    events: TimelineEventDto[],
+    gate: { policy?: unknown; gateEnabled: boolean; gateEnabledAt?: string },
+  ): TimelineEventDto[] {
+    return agentVisible(events as unknown as SeqRow[], { humanActorId: scope.sub, kind: 'agent' }, {
+      policy: gate.policy as never,
+      gateEnabled: gate.gateEnabled,
+      ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    }) as unknown as TimelineEventDto[];
   }
 
   /**

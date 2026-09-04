@@ -235,42 +235,54 @@ export function buildMemoryWrites(
       continue;
     }
 
+    // The content every branch below writes — identical whichever write kind
+    // carries it, so the three paths cannot drift apart.
+    const content = {
+      subjectType: candidate.subjectType,
+      subjectKey: candidate.subjectKey,
+      title: candidate.title,
+      summary: candidate.summary,
+      confidence: memoryConfidence,
+      sourceIncidentId: candidate.sourceIncidentId,
+      sourceClaimRef: candidate.sourceClaimRef,
+    };
+
     if (existing) {
       // The candidate's subject, not the entry's: when the match came through
       // `sourceClaimRef` the entry may still be filed under a pre-D6 tag-derived
       // key, and this revise is what moves it (see the `revise` variant's doc).
-      writes.push({
-        kind: 'revise',
-        entryId: existing.id,
-        subjectType: candidate.subjectType,
-        subjectKey: candidate.subjectKey,
-        title: candidate.title,
-        summary: candidate.summary,
-        confidence: memoryConfidence,
-        sourceIncidentId: candidate.sourceIncidentId,
-        sourceClaimRef: candidate.sourceClaimRef,
-      });
-    } else {
-      // Revising a same-batch pending create: fold in place, no new write —
-      // the eventual `create` write above already carries this subject's
-      // latest content once we update it here.
-      const idx = pending ? pending.index : -1;
-      if (idx >= 0) {
-        writes[idx] = {
-          kind: 'create',
-          subjectType: candidate.subjectType,
-          subjectKey: candidate.subjectKey,
-          tags: candidate.tags,
-          title: candidate.title,
-          summary: candidate.summary,
-          confidence: memoryConfidence,
-          sourceIncidentId: candidate.sourceIncidentId,
-          sourceClaimRef: candidate.sourceClaimRef,
-        };
-        pendingBySubject.set(key, { index: idx, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
-      }
+      writes.push({ kind: 'revise', entryId: existing.id, ...content });
+      // This subject now HAS a pending write, and the cache must point at it.
+      // An unconditional `{ index: pending?.index ?? -1 }` used to run here
+      // instead, planting a phantom entry with no write behind it: a later
+      // same-batch candidate for the same subject then read `pending` as
+      // truthy (so it skipped `create`) and folded into index -1 (so it wrote
+      // nothing at all) — the fact vanished with no create, revise, conflict
+      // or log. Reported by the fourth automated review of PR #2174.
+      pendingBySubject.set(key, { index: writes.length - 1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+      continue;
     }
-    pendingBySubject.set(key, { index: pending?.index ?? -1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+
+    // No persisted entry: fold into this batch's own pending write for the
+    // subject when there is one, KEEPING ITS KIND — folding a `revise` into a
+    // `create` would abandon the entry that revise was correcting and file a
+    // duplicate beside it. With nothing foldable, the fact gets its own create
+    // rather than being dropped.
+    const pendingIdx = pending && pending.index >= 0 ? pending.index : -1;
+    const prior = pendingIdx >= 0 ? writes[pendingIdx] : undefined;
+    if (prior?.kind === 'revise') {
+      writes[pendingIdx] = { ...prior, ...content };
+    } else if (prior?.kind === 'create') {
+      writes[pendingIdx] = { ...prior, ...content, tags: candidate.tags };
+    } else {
+      writes.push({ kind: 'create', ...content, tags: candidate.tags });
+    }
+    pendingBySubject.set(key, {
+      index: prior ? pendingIdx : writes.length - 1,
+      title: candidate.title,
+      summary: candidate.summary,
+      confidence: memoryConfidence,
+    });
   }
 
   return writes;

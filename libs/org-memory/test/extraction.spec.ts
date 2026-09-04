@@ -280,6 +280,51 @@ describe('buildMemoryWrites — matching by sourceClaimRef first (20260904-09574
   });
 });
 
+describe('buildMemoryWrites — a revise and a second candidate for the same subject in one batch (PR #2174, fourth review)', () => {
+  // The entry is filed under its stale pre-D6 key, so ONLY the claim-ref match
+  // finds it: candidate A revises it under the real subject, and candidate B
+  // derives the same real subject but a different claim, so neither the
+  // claim-ref match nor the (stale-snapshot) subject match finds anything for
+  // B. B used to read A's phantom pending entry as "already pending" and then
+  // fold into index -1 — writing nothing at all.
+  const stale = () =>
+    existing({
+      id: 'entry-old',
+      subjectType: 'other',
+      subjectKey: 'checkout-api-5xx-load',
+      sourceClaimRefs: [{ incidentId: 'incident-1', seq: 10 }],
+      sourceIncidentIds: ['incident-1'],
+    });
+
+  it('the second candidate is never silently dropped: it folds into the revise, which keeps its entryId', () => {
+    // A refines the entry rather than contradicting it, so it is a revise.
+    const a = candidate({ summary: 'checkout-api returns 5xx once concurrent requests exceed ~200 rps. Root cause: pool exhaustion.', sourceClaimRef: { incidentId: 'incident-1', seq: 10 } });
+    const b = candidate({ summary: 'checkout-api returns 5xx once concurrent requests exceed ~200 rps. Root cause: pool exhaustion.', sourceClaimRef: { incidentId: 'incident-1', seq: 12 } });
+    const writes = buildMemoryWrites([a, b], [stale()]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ kind: 'revise', entryId: 'entry-old', subjectType: 'service', subjectKey: 'checkout-api' });
+    // the fold carries the LATEST candidate's attribution, and never turns the
+    // revise into a create (which would abandon the entry it was correcting)
+    expect((writes[0] as { sourceClaimRef: { seq: number } }).sourceClaimRef.seq).toBe(12);
+  });
+
+  it('a merely working-theory second candidate still lands, rather than falling through every branch', () => {
+    const a = candidate({ summary: 'checkout-api returns 5xx once concurrent requests exceed ~200 rps. Root cause: pool exhaustion.', sourceClaimRef: { incidentId: 'incident-1', seq: 10 } });
+    const b = candidate({ confidence: 'working-theory', summary: 'checkout-api may also be slow on cold start.', sourceClaimRef: { incidentId: 'incident-1', seq: 14 } });
+    const writes = buildMemoryWrites([a, b], [stale()]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ kind: 'revise', entryId: 'entry-old' });
+    expect((writes[0] as { summary: string }).summary).toContain('cold start');
+  });
+
+  it('two DIFFERENT established facts still become the revise plus its own entry, not one folded write', () => {
+    const a = candidate({ summary: 'checkout-api returns 5xx once concurrent requests exceed ~200 rps. Root cause: pool exhaustion.', sourceClaimRef: { incidentId: 'incident-1', seq: 10 } });
+    const b = candidate({ summary: 'checkout-api retries amplified the load on the database.', sourceClaimRef: { incidentId: 'incident-1', seq: 12 } });
+    const writes = buildMemoryWrites([a, b], [stale()]);
+    expect(writes.map((w) => w.kind)).toEqual(['revise', 'create']);
+  });
+});
+
 describe('buildMemoryWrites — three same-subject candidates in one batch (PR #2174 review, finding 3)', () => {
   it('a continuation of the SECOND established fact folds into the second create, never the first', () => {
     const a = candidate({ subjectType: 'service', subjectKey: 'checkout-api', title: 'A', summary: 'build 4471 introduced an unindexed query on checkout-api', confidence: 'established', sourceClaimRef: { incidentId: 'i', seq: 1 } });
