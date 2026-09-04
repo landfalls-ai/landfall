@@ -270,9 +270,6 @@ importers:
 
   apps/docs:
     dependencies:
-      '@landfall/widget-catalog':
-        specifier: workspace:*
-        version: link:../../libs/widget-catalog
       posthog-js:
         specifier: ^1.201.1
         version: 1.409.5
@@ -632,11 +629,7 @@ importers:
         specifier: ^7.0.0
         version: 7.19.0
 
-  libs/mcp-gateway:
-    dependencies:
-      '@landfall/widget-catalog':
-        specifier: workspace:*
-        version: link:../widget-catalog
+  libs/mcp-gateway: {}
 
   libs/observability:
     dependencies:
