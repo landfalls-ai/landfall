@@ -150,7 +150,6 @@
     --viz-grid: #2c2c2a;
     --viz-axis: #383835;
     --viz-map-dot: rgba(255, 255, 255, 0.14);
-  --viz-map-quiet: rgba(255, 255, 255, 0.45);
     --viz-map-quiet: rgba(255, 255, 255, 0.45);
     color-scheme: dark;
   }
@@ -207,5 +206,6 @@
   --viz-grid: #2c2c2a;
   --viz-axis: #383835;
   --viz-map-dot: rgba(255, 255, 255, 0.14);
+  --viz-map-quiet: rgba(255, 255, 255, 0.45);
   color-scheme: dark;
 }

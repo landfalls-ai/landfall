@@ -27,6 +27,15 @@ describe('visualization palette', () => {
     expect(seriesColorVar(8)).toBe('var(--viz-other)');
   });
 
+  it('the map marker tokens are declared once per theme block (light, dark media, dark toggle)', () => {
+    const css = readFileSync(join(__dirname, '../../warroom-ui/src/ds/tokens.css'), 'utf8');
+    for (const name of ['--viz-map-dot', '--viz-map-quiet']) {
+      expect((css.match(new RegExp(`${name}:`, 'g')) ?? []).length).toBe(3);
+    }
+    const toggleBlock = css.slice(css.indexOf(":root[data-theme='dark']"));
+    expect(toggleBlock).toContain('--viz-map-quiet: rgba(255, 255, 255, 0.45)');
+  });
+
   it('warroom-ui tokens.css carries exactly these values in both modes', () => {
     const css = readFileSync(join(__dirname, '../../warroom-ui/src/ds/tokens.css'), 'utf8');
     for (const mode of ['light', 'dark'] as const) {
