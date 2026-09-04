@@ -27,6 +27,15 @@ export const TRIGGER_EVENT_TYPES = {
   OPSGENIE_ALERT_ACKNOWLEDGED: 'opsgenie.alert.acknowledged',
   /** Opsgenie says the linked alert was closed (story #207, FR-008). */
   OPSGENIE_ALERT_CLOSED: 'opsgenie.alert.closed',
+  /**
+   * 20260904-090804 (alert dedup and recovery): a provider notified again about
+   * an alert that already has an open room (or reported no data). Appended to
+   * the existing room; never opens one, never changes status or severity.
+   */
+  TRIGGER_REPEATED: 'trigger.repeated',
+  /** The provider reports the alert recovered. Recorded on the open room;
+   * resolving the incident stays a human decision (PagerDuty precedent). */
+  TRIGGER_RECOVERED: 'trigger.recovered',
 } as const;
 
 /** Union of the feature-002 timeline event type strings. */
@@ -210,13 +219,43 @@ export const ManualTriggerSchema = z.object({
 export type ManualTrigger = z.infer<typeof ManualTriggerSchema>;
 
 /** Response of every trigger ingest path, per trigger-api.yaml `TriggerResult`. */
+/**
+ * 20260904-090804: what the ingest decided. `opened` answers 201, the rest 200.
+ * `ignored` carries a `reason` and empty `incidentId`/`workspaceUrl`.
+ */
+export type TriggerOutcome = 'opened' | 'attached' | 'recorded' | 'ignored';
+export type TriggerIgnoredReason = 'no-open-incident' | 'replay';
+
 export interface TriggerResult {
+  outcome: TriggerOutcome;
+  reason?: TriggerIgnoredReason;
   incidentId: string;
   tenantId: string;
   entity: EventEntityRef;
   proposedSeverity: string;
   workspaceUrl: string;
 }
+
+/** `trigger.repeated` payload (20260904-090804). */
+export const TriggerRepeatedPayloadSchema = z.object({
+  source: TriggerSourceSchema,
+  externalRef: ExternalTriggerRefSchema,
+  occurredAt: z.string(),
+  message: z.string(),
+  kind: z.enum(['repeat', 'no-data']),
+  state: z.string().optional(),
+});
+export type TriggerRepeatedPayload = z.infer<typeof TriggerRepeatedPayloadSchema>;
+
+/** `trigger.recovered` payload (20260904-090804). */
+export const TriggerRecoveredPayloadSchema = z.object({
+  source: TriggerSourceSchema,
+  externalRef: ExternalTriggerRefSchema,
+  occurredAt: z.string(),
+  message: z.string(),
+  state: z.string().optional(),
+});
+export type TriggerRecoveredPayload = z.infer<typeof TriggerRecoveredPayloadSchema>;
 
 /** `change.detected` payload. */
 export const ChangeDetectedPayloadSchema = z.object({

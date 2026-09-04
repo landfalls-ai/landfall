@@ -62,7 +62,6 @@ libs/org-metrics/src/metrics.ts (+ test)             # MODIFIED: archived is not
 apps/web/src/pages/OrgDashboardPage.tsx             # MODIFIED: list status colouring treats archived as ended
 apps/core-api/src/triggers/triggers.service.dedup.spec.ts   # NEW (fake incidents/prisma, decision table)
 apps/core-api/src/triggers/triggers.controller.ts   # MODIFIED: @HttpCode(200) + statusCode 201 for opened via @Res({passthrough}) (pagerduty.controller.ts pattern)
-apps/core-api/src/triggers/pagerduty.service.ts     # MODIFIED: uses the shared appendAtNextSeq (behavior identical)
 apps/core-api/src/triggers/resolve.ts               # MODIFIED: the `state=OK` sev4 branch is unreachable for opens (comment only; kept for safety)
 apps/core-api/test/integration/trigger-dedup.integration-spec.ts   # NEW
 libs/warroom-ui/src/warroom/messageRenderers.tsx, ChatStream.tsx (+ tests)   # MODIFIED: two system lines, allowlist
@@ -75,8 +74,8 @@ tools/archive-duplicate-alert-incidents.ts          # NEW (ts-node like tools/ma
 
 **Structure Decision**: existing layout. The decision stays in `TriggersService` next to the
 Alertmanager one rather than in a new service, because the two are the same shape and share the
-lookup query; PagerDuty's `appendAtNextSeq` moves into the triggers service and PagerDuty calls
-it (the `selfmon` and `opsgenie-link` copies are left alone).
+lookup query; the follow-up append helper is added to the triggers service with PagerDuty's
+shape, and PagerDuty keeps its own copy (its spec mocks the incidents service directly).
 
 **Post-review note (2026-09-04)**: the senior design review's four must-fix findings are folded
 in: decision-only lock transaction with the residual race recorded; archived rooms no longer

@@ -343,6 +343,19 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         });
         break;
       }
+      // 20260904-090804 (alert dedup and recovery): a provider's repeat or
+      // recovery on an already-open room, as timeline entries with the provider
+      // as actor. Neither changes status; resolution stays a human decision.
+      case 'trigger.repeated': {
+        const provider = s(p.source) || 'alert source';
+        timeline.push({ seq: e.seq, at, kind: 'alert-repeated', text: `${provider} ${p.kind === 'no-data' ? 'reported no data' : 'notified again'}${s(p.message) ? `: ${s(p.message)}` : ''}`, actor: provider, actorKind: 'agent' });
+        break;
+      }
+      case 'trigger.recovered': {
+        const provider = s(p.source) || 'alert source';
+        timeline.push({ seq: e.seq, at, kind: 'alert-recovered', text: `${provider} reported the alert recovered${s(p.message) ? `: ${s(p.message)}` : ''}`, actor: provider, actorKind: 'agent' });
+        break;
+      }
       default:
         // feature 029: fold the vetting event family. The quorum/summary logic
         // lives in @landfall/vetting (single source of truth); here we only note

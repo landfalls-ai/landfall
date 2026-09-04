@@ -4,7 +4,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getIncidentEvents, listCommsMessages, getOnCallJoinStates } from '../api';
-import { AgentMark, Badge, SectionLabel, StatusDot, severityTone, statusTone } from '@landfall/warroom-ui';
+import { AgentMark, Badge, SectionLabel, StatusDot, providerLabel, severityTone, statusTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { useElapsed } from '@landfall/warroom-ui';
@@ -65,22 +65,30 @@ export function StatusPage({
 
   // Live investigation feed (022): findings + hypotheses from EVERY participant —
   // the central diagnosis agent and each member's edge agent — newest first.
-  const FEED_TYPES = ['edge.finding', 'edge.hypothesis', 'agent.finding', 'agent.hypothesis.raised'];
+  // 20260904-090804: a provider's recovery is part of the live feed too.
+  const FEED_TYPES = ['edge.finding', 'edge.hypothesis', 'agent.finding', 'agent.hypothesis.raised', 'trigger.recovered'];
   const findings = (events ?? [])
     .filter((e) => FEED_TYPES.includes(e.type))
     .map((e) => {
       const p = e.payload as Record<string, unknown>;
       const isEdge = e.type.startsWith('edge.');
+      const isRecovery = e.type === 'trigger.recovered';
       // feature 024: attribute by the resolved name, never the raw humanActorId.
       // Feature 20260817-095429 (FR-001): through the ONE shared helper, so this
       // page reads "jhonny · edge-agent" exactly like the chat does.
-      const who = isEdge ? attributionLabel(attributionFromPayload(p)) : AGENT_NAME;
-      const kind = e.type.includes('hypothesis') ? 'hypothesis' : isNote(p) ? 'note' : 'finding';
-      const text = String(p.text ?? p.statement ?? '');
+      const who = isRecovery ? providerLabel(String(p.source ?? '')) : isEdge ? attributionLabel(attributionFromPayload(p)) : AGENT_NAME;
+      const kind = isRecovery ? 'recovery' : e.type.includes('hypothesis') ? 'hypothesis' : isNote(p) ? 'note' : 'finding';
+      const text = isRecovery ? `Alert recovered${p.message ? `: ${String(p.message)}` : ''}` : String(p.text ?? p.statement ?? '');
       return { seq: e.seq, at: e.occurredAt, who, kind, text };
     })
     .filter((f) => f.text)
     .reverse();
+  // 20260904-090804: the latest provider follow-up, when it is a recovery on a
+  // room that is still open, gets one line under the status (the room stays
+  // open until a person resolves it).
+  const lastFollowUp = [...(events ?? [])].reverse().find((e) => e.type === 'trigger.recovered' || e.type === 'trigger.repeated');
+  const recoveredAt = lastFollowUp?.type === 'trigger.recovered' ? lastFollowUp.occurredAt : null;
+  const recoveredBy = lastFollowUp?.type === 'trigger.recovered' ? providerLabel(String((lastFollowUp.payload as Record<string, unknown>).source ?? '')) : '';
 
   return (
     <DocShell
@@ -127,6 +135,11 @@ export function StatusPage({
               onReopen={resolveCtl.reopen}
               compact
             />
+          </p>
+        )}
+        {recoveredAt && !resolved && (
+          <p className="doc-prose sp-recovered" data-testid="alert-recovered-line" style={{ margin: '6px 0 0' }}>
+            <StatusDot tone="success" /> {recoveredBy} reports the alert recovered {fmtTime(recoveredAt)} · room still open
           </p>
         )}
       </div>
