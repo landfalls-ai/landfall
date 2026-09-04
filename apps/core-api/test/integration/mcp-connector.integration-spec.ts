@@ -358,6 +358,33 @@ describe('hosted manager connector (feature 042) — end to end', () => {
   // generic events endpoint (the MCP surface only ever exposes the display id).
   let acmeIncidentId = '';
 
+  /** Append at the current timeline head, retrying the optimistic-concurrency
+   * 409 (the helper the governance specs carry). Feature 20260904-095747
+   * (FR-021): `POST /o/:slug/incidents` declares the incident itself with an
+   * `incident.opened` at seq 0, so nothing here may assume seq 0 is free; the
+   * title-setting `incident.opened` each seed appends is the web's second
+   * declaration and lands at the head. */
+  const postEvent = async (
+    slug: string,
+    auth: { Authorization: string },
+    incidentId: string,
+    type: string,
+    payload: unknown,
+  ): Promise<number> => {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const tl = (await request(server).get(`/o/${slug}/incidents/${incidentId}/events`).set(auth).expect(200))
+        .body as Array<{ seq?: number }>;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const res = await request(server)
+        .post(`/o/${slug}/incidents/${incidentId}/events`)
+        .set(auth)
+        .send({ type, expectedSeq, payload });
+      if (res.status === 201) return expectedSeq;
+      if (res.status !== 409) throw new Error(`postEvent(${type}) -> ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    throw new Error(`postEvent(${type}): still conflicting after 8 attempts`);
+  };
+
   beforeAll(async () => {
     process.env.MCP_GATEWAY_ENABLED = 'true';
     process.env.MCP_TOKEN_SECRET = 'integration-test-MCP-secret-distinct-from-session';
@@ -399,28 +426,23 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     const inc = (await request(server).post(`/o/${slugA}/incidents`).set(authA).expect(201))
       .body as { id: string };
     acmeIncidentId = inc.id;
-    const ev = async (seq: number, type: string, payload: unknown) =>
-      request(server)
-        .post(`/o/${slugA}/incidents/${inc.id}/events`)
-        .set(authA)
-        .send({ type, expectedSeq: seq, payload })
-        .expect(201);
-    await ev(0, 'incident.opened', {
+    const ev = (type: string, payload: unknown) => postEvent(slugA, authA, inc.id, type, payload);
+    await ev('incident.opened', {
       title: 'Checkout errors for EU customers',
       status: 'open',
       severity: 'sev-1',
     });
-    await ev(1, 'agent.finding', {
+    await ev('agent.finding', {
       text: '5xx rate rose from 0.2% to 14% at 14:02',
       displayName: 'Diagnosis Agent',
       kind: 'agent',
     });
-    await ev(2, 'agent.hypothesis.raised', {
+    await ev('agent.hypothesis.raised', {
       statement: 'A CDN origin configuration change at 13:58 is causing the 5xx errors.',
       displayName: 'Diagnosis Agent',
       kind: 'agent',
     });
-    await ev(3, 'agent.remediation.proposed', {
+    await ev('agent.remediation.proposed', {
       description: 'Roll the CDN origin back to the previous configuration',
       dryRunPreview: 'EU edge traffic; no data change',
       displayName: 'Diagnosis Agent',
@@ -430,15 +452,11 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     // A second ongoing incident in Globex, so cross-tenant checks are real.
     const incB = (await request(server).post(`/o/${slugB}/incidents`).set(authB).expect(201))
       .body as { id: string };
-    await request(server)
-      .post(`/o/${slugB}/incidents/${incB.id}/events`)
-      .set(authB)
-      .send({
-        type: 'incident.opened',
-        expectedSeq: 0,
-        payload: { title: 'Globex billing outage', status: 'open', severity: 'sev-2' },
-      })
-      .expect(201);
+    await postEvent(slugB, authB, incB.id, 'incident.opened', {
+      title: 'Globex billing outage',
+      status: 'open',
+      severity: 'sev-2',
+    });
   });
 
   afterAll(async () => {
@@ -791,15 +809,11 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       // A second incident in Acme, so "another incident in the same org" exists.
       const other = (await request(server).post(`/o/${slugA}/incidents`).set(authA).expect(201))
         .body as { id: string };
-      await request(server)
-        .post(`/o/${slugA}/incidents/${other.id}/events`)
-        .set(authA)
-        .send({
-          type: 'incident.opened',
-          expectedSeq: 0,
-          payload: { title: 'A different Acme incident', status: 'open', severity: 'sev-3' },
-        })
-        .expect(201);
+      await postEvent(slugA, authA, other.id, 'incident.opened', {
+        title: 'A different Acme incident',
+        status: 'open',
+        severity: 'sev-3',
+      });
 
       const { client } = await connectClient(baseUrl, slugA, sessionA, { incidentNumber: 1 });
 
@@ -894,19 +908,11 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       const open = async (title: string): Promise<string> => {
         const inc = (await request(server).post(`/o/${slugC}/incidents`).set(authC).expect(201))
           .body as { id: string };
-        await request(server)
-          .post(`/o/${slugC}/incidents/${inc.id}/events`)
-          .set(authC)
-          .send({ type: 'incident.opened', expectedSeq: 0, payload: { title, status: 'open', severity: 'sev-2' } })
-          .expect(201);
+        await postEvent(slugC, authC, inc.id, 'incident.opened', { title, status: 'open', severity: 'sev-2' });
         return inc.id;
       };
       const close = async (id: string, status: string, reason: string): Promise<void> => {
-        await request(server)
-          .post(`/o/${slugC}/incidents/${id}/events`)
-          .set(authC)
-          .send({ type: 'status.changed', expectedSeq: 1, payload: { status, reason } })
-          .expect(201);
+        await postEvent(slugC, authC, id, 'status.changed', { status, reason });
       };
 
       // Initech 1 — feature 036's demo shape: auto-archived, synthetic.

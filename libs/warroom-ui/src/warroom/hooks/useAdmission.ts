@@ -17,6 +17,7 @@ import { getClaims, overrideClaim, positionClaim, stageClaim, verifyClaim, withd
 import { eventsKey } from './useIncidentEvents';
 import { vettingRefetchInterval, VETTING_STALE_MS } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
+import { stagedSourceSeqsFrom } from '../stagedBadge';
 import { shadowExcludedFrom } from '../shadowBadge';
 
 export const claimsKey = (slug: string, incident: string): [string, string, string] => ['claims', slug, incident];
@@ -37,6 +38,8 @@ export interface UseAdmission {
   verify: (seq: number) => void;
   withdraw: (seq: number) => void;
   override: (seq: number, decision: 'admit' | 'demote', reason?: string) => void;
+  /** Feature 20260904-095747 (D1): edge rows that are sources of still-staged claims. */
+  stagedSourceSeqs: Set<number>;
 }
 
 const EMPTY: ClaimsView = {
@@ -102,13 +105,16 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
   });
 
   const claims = data ?? EMPTY;
+  const admittedClaims = claims.claims.filter((c) => c.state === 'admitted');
+  const stagedClaims = claims.claims.filter((c) => c.state === 'staged');
   return {
     claims,
-    admitted: claims.claims.filter((c) => c.state === 'admitted'),
-    staged: claims.claims.filter((c) => c.state === 'staged'),
+    admitted: admittedClaims,
+    staged: stagedClaims,
     admittedSeqs: new Set(claims.admittedSeqs),
     staleSeqs: new Set(claims.staleSeqs),
     shadowExcludedSeqs: shadowExcludedFrom(claims),
+    stagedSourceSeqs: stagedSourceSeqsFrom({ staged: stagedClaims, admitted: admittedClaims }),
     stage: (input) => stageM.mutate(input),
     position: (seq, position, reason) => positionM.mutate({ seq, position, reason }),
     verify: (seq) => verifyM.mutate(seq),

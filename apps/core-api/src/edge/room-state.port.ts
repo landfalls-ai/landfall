@@ -265,6 +265,9 @@ export class RoomStateService {
       // exactly as it always did): version = asOfSeq + 1.
       version: headSeq + 1,
       asOfSeq: headSeq,
+      // Feature 20260904-095747 (D1, FR-003): an agent's frame carries only
+      // the claims that agent may see — entered, or its own human's.
+      ...(viewer ? { viewer: { humanActorId: viewer.humanActorId, agentInstanceId: viewer.agentInstanceId } } : {}),
     });
 
     if (viewer) {

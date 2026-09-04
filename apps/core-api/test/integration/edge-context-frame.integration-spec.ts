@@ -109,11 +109,16 @@ describe('war-room context frame (feature 116) integration', () => {
       .send({ claimClass: 'observation', statement: 'origin pool unhealthy on 3 hosts', agentInstanceId: a.agentInstanceId })
       .expect(202);
     const claimSeq = staged.body.claimSeq as number;
-    // a human corroboration from the owner's OWN web session admits it (gate on)
+    // Feature 20260904-095747 (D1/D3): the claim is AGENT-authored, and that
+    // agent acts for this very owner, so the owner's own corroboration is
+    // excluded from the bar exactly as the author's is — "a corroborator other
+    // than you" means the same whether you proposed by hand or through your
+    // agent. In a room with no second human the shipped way in is the admin's
+    // own Admit, with a reason on the record (D2).
     await request(server)
-      .post(`/o/${slug}/incidents/${id}/claims/${claimSeq}/position`)
+      .post(`/o/${slug}/incidents/${id}/claims/${claimSeq}/admit`)
       .set(auth())
-      .send({ position: 'corroborate', reason: 'confirmed independently' })
+      .send({ reason: 'confirmed independently against the origin dashboard' })
       .expect(202);
 
     const frame = (await request(server).get(`/o/${slug}/incidents/${id}/edge/context/frame`).set(bearer(a.edgeToken)).expect(200)).body as Frame;

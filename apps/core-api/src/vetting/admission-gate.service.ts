@@ -24,7 +24,8 @@ import {
   type GateMode,
 } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import { resolveAdminAdmitEnabled } from '@landfall/contracts';
 
 /** The tenant's stored settings shape (one nullable JSON column, FR-028). */
 export interface StoredAdmissionPolicy {
@@ -108,5 +109,23 @@ export class AdmissionGateService {
     // `gateEnabled` is ENFORCEMENT, so shadow reports false — every caller that
     // already branches on it then treats shadow as off with no edit at all.
     return { policy, gateEnabled: mode === 'on', mode, ...enabledAt };
+  }
+
+  /**
+   * Feature 20260904-095747 (D2): may this organization's admins admit a
+   * waiting main-context item directly? Read inside the tenant (RLS default-
+   * denies a bare slug read of `organizations` under `landfall_app`); a NULL
+   * column is the never-configured default, ON.
+   */
+  async adminAdmitEnabled(slug: string): Promise<boolean> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) return resolveAdminAdmitEnabled(null);
+    // FAIL CLOSED (review of PR #2174): a read failure propagates and the
+    // admit is refused with it. It must never collapse into "never
+    // configured", which resolves to the PERMISSIVE default.
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId }, select: { adminAdmitEnabled: true } }),
+    );
+    return resolveAdminAdmitEnabled(org?.adminAdmitEnabled ?? null);
   }
 }

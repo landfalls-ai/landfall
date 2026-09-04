@@ -346,3 +346,22 @@ describe('engagement close freezes admission', () => {
     expect(projectClaims(tl, { now: T(10) }).engagementOpen).toBe(false);
   });
 });
+
+describe('feature 20260904-095747 (D2) — an admin override carries its reason into history', () => {
+  it('folds `reason` from claim.admitted into the human-override decision, and only there', () => {
+    const tl = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'build 4471 introduced an unindexed query', actor: bot2 }, T(5))),
+      wrap(admittedEvent({ claimSeq: 0, trigger: 'human-override', actor: dana, reason: 'reproduced on staging' }, T(6))),
+    ];
+    const p = projectClaims(tl, { now: T(10) });
+    const decision = p.claims[0].history.find((h) => h.state === 'admitted');
+    expect(decision).toMatchObject({ trigger: 'human-override', reason: 'reproduced on staging' });
+    // a bar-met admission never carries a reason
+    const barMet = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'p95 rose', actor: dana }, T(5))),
+      wrap(admittedEvent({ claimSeq: 0, trigger: 'bar-met', actor: ravi, reason: 'ignored' }, T(6))),
+    ];
+    const q = projectClaims(barMet, { now: T(10) });
+    expect(q.claims[0].history.find((h) => h.state === 'admitted')?.reason).toBeUndefined();
+  });
+});

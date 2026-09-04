@@ -239,6 +239,9 @@ export function admittedEvent(input: AdmitInput, at: string): BuiltEvent {
       claimSeq: input.claimSeq,
       trigger: input.trigger,
       ...(input.outcomeSnapshot ? { outcomeSnapshot: input.outcomeSnapshot } : {}),
+      // Feature 20260904-095747 (D2): an admin's reason for a direct admission
+      // rides the derived event, so history and the record can say why.
+      ...(input.reason ? { reason: String(input.reason).slice(0, 500) } : {}),
     },
   };
 }

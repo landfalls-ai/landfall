@@ -133,11 +133,27 @@ describe('OrgMemoryRepository — embedAndStore wiring across all four write sit
     embed.mockClear();
     vectorUpdates.length = 0;
 
-    await repo.applyWrite(TENANT, { kind: 'revise', entryId, title: 'revised title', summary: 'revised summary', confidence: 'established', sourceIncidentId: 'inc-2', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test');
+    await repo.applyWrite(TENANT, { kind: 'revise', entryId, subjectType: 'service', subjectKey: 'x', title: 'revised title', summary: 'revised summary', confidence: 'established', sourceIncidentId: 'inc-2', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test');
     await new Promise((r) => setImmediate(r));
 
     expect(embed).toHaveBeenCalledWith('revised title\nrevised summary');
     expect(vectorUpdates).toHaveLength(1);
+  });
+
+  it('applyWrite revise: migrates the entry to the subject on the write (20260904-095747 R5, PR #2174 review) — a stale tag-derived key does not survive a re-extraction', async () => {
+    const { prisma, entries } = makeFakePrisma();
+    const { provider } = mockProvider(async () => [0.1]);
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    await repo.applyWrite(TENANT, { kind: 'create', title: 'checkout-api 5xx', summary: 'pool exhaustion', confidence: 'established', subjectType: 'other', subjectKey: 'checkout-api-5xx-load', tags: [], sourceIncidentId: 'inc-1', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test');
+    await new Promise((r) => setImmediate(r));
+    const entryId = [...entries.keys()][0];
+    expect(entries.get(entryId)).toMatchObject({ subjectType: 'other', subjectKey: 'checkout-api-5xx-load' });
+
+    await repo.applyWrite(TENANT, { kind: 'revise', entryId, subjectType: 'service', subjectKey: 'checkout-api', title: 'checkout-api 5xx', summary: 'pool exhaustion', confidence: 'established', sourceIncidentId: 'inc-1', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test');
+    await new Promise((r) => setImmediate(r));
+
+    expect(entries.get(entryId)).toMatchObject({ subjectType: 'service', subjectKey: 'checkout-api', status: 'active', revision: 2 });
   });
 
   it('createManual: triggers embed with the manual entry\'s title+summary', async () => {

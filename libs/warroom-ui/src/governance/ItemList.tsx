@@ -43,6 +43,10 @@ export interface ItemActions {
   keepItem: (anchorSeq: number) => void;
   restoreItem: (anchorSeq: number, reason: string) => void;
   withdrawFinding?: (seq: number) => void;
+  /** An ADMIN's direct admission of a waiting finding, reason required
+   * (feature 20260904-095747, D2 / FR-007). Rendered only when the host says
+   * the viewer is an org admin AND the org setting is on. */
+  adminAdmit?: (seq: number, reason: string) => void;
 }
 
 export interface ItemListProps {
@@ -172,9 +176,41 @@ export interface ItemControlsProps {
   viewerHumanActorId?: string;
   reason: string;
   onReason: (v: string) => void;
+  /** The viewer is an organization admin (`owner` | `admin` on
+   * `GET /me/organizations`). Feature 20260904-095747, D2 / FR-011: a member
+   * never sees "Admit", whatever the setting says. Default `false`. */
+  viewerIsAdmin?: boolean;
+  /** The org's "Admins may admit items directly" setting (FR-009). Default
+   * `false`: with no answer from the server there is no control. */
+  adminAdmitEnabled?: boolean;
 }
 
-export function ItemControls({ item, section, actions, canVote, viewerHumanActorId, reason, onReason }: ItemControlsProps): React.ReactElement | null {
+/** The admin's direct-admission control (feature 20260904-095747, D2 / FR-007).
+ * Its OWN reason field, separate from the vote reason above it: a vote reason
+ * is optional, this one is required, and one input cannot honestly say both.
+ * "Admit" stays disabled until a reason is typed — the server answers 400 to
+ * a reasonless admit, so the button follows the server's rule rather than
+ * inventing one (the "Vote out" pattern, FR-019). */
+function AdminAdmitControl({ seq, adminAdmit }: { seq: number; adminAdmit: (seq: number, reason: string) => void }): React.ReactElement {
+  const [reason, setReason] = React.useState('');
+  const trimmed = reason.trim();
+  return (
+    <span className="gov-admin-admit" data-testid="admin-admit" style={{ display: 'flex', gap: 6, alignItems: 'center', flexBasis: '100%' }}>
+      <ReasonInput value={reason} onChange={setReason} placeholder="reason to admit (required)" required />
+      <Button
+        variant="ghost"
+        small
+        disabled={!trimmed}
+        title={trimmed ? 'Admit this item to the main context now (admin)' : 'A reason is required to admit'}
+        onClick={() => adminAdmit(seq, trimmed)}
+      >
+        ⏎ Admit
+      </Button>
+    </span>
+  );
+}
+
+export function ItemControls({ item, section, actions, canVote, viewerHumanActorId, reason, onReason, viewerIsAdmin = false, adminAdmitEnabled = false }: ItemControlsProps): React.ReactElement | null {
   const trimmed = reason.trim();
   const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
   const isFinding = item.ref.kind === 'finding';
@@ -194,6 +230,11 @@ export function ItemControls({ item, section, actions, canVote, viewerHumanActor
           <Button variant="ghost" small title="Withdraw this finding (author only)" onClick={() => actions.withdrawFinding?.(findingSeq!)}>
             ⌫ Withdraw
           </Button>
+        )}
+        {/* Admin admit is a CLAIM route (`…/claims/:seq/admit`): findings only.
+            Both conditions are the host's answers, never inferred here. */}
+        {isFinding && viewerIsAdmin && adminAdmitEnabled && actions.adminAdmit && (
+          <AdminAdmitControl seq={findingSeq!} adminAdmit={actions.adminAdmit} />
         )}
       </>
     );
@@ -245,6 +286,14 @@ export function ItemControls({ item, section, actions, canVote, viewerHumanActor
   return <Badge small tone="neutral">{item.state}</Badge>;
 }
 
+export const OWN_CLAIM_TITLE = 'Your vote does not count on your own claim; it needs a corroborator other than you';
+
+/** Whether the viewer proposed this item themselves or through their own agent
+ * (feature 20260904-095747, D3): the bar excludes both the same way. */
+export function isOwnClaim(item: Pick<ContextItem, 'proposer'>, viewerHumanActorId?: string): boolean {
+  return Boolean(viewerHumanActorId && item.proposer.humanActorId === viewerHumanActorId);
+}
+
 /** The viewer's standing position on an item, if the host knows who they are.
  * One live vote per person: voting again replaces it (FR-007). */
 export function viewerPosition(item: Pick<ContextItem, 'positions'>, viewerHumanActorId?: string): 'support' | 'oppose' | undefined {
@@ -275,10 +324,14 @@ export function WaitingVoteButtons({
   pending?: boolean;
 }): React.ReactElement | null {
   if (item.state !== 'waiting') return null;
-  const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
+  // Feature 20260904-095747 (D3, FR-012): your vote on your own claim — by hand
+  // or through your agent — is accepted by the server and counts for nothing,
+  // so the buttons say so instead of pretending.
+  const own = isOwnClaim(item, viewerHumanActorId);
+  const voteTitle = !canVote ? NO_VOTE_TITLE : own ? OWN_CLAIM_TITLE : undefined;
   const r = reason?.trim() ? reason.trim() : undefined;
   const mine = viewerPosition(item, viewerHumanActorId);
-  const disabled = !canVote || pending;
+  const disabled = !canVote || pending || own;
   const pair = (
     yes: { label: string; title: string; onClick: () => void },
     no: { label: string; title: string; onClick: () => void },
@@ -325,7 +378,8 @@ export function WaitingVoteButtons({
  * against) until it is corroborated, withdrawn, or expires. Without this, the
  * only trace of a vote was the tally changing (operator report 2026-09-03:
  * "clicking reject doesn't do anything"). */
-export function voteEffectText(item: Pick<ContextItem, 'kind' | 'tally' | 'bar'>, mine: 'support' | 'oppose' | undefined): string | null {
+export function voteEffectText(item: Pick<ContextItem, 'kind' | 'tally' | 'bar'>, mine: 'support' | 'oppose' | undefined, own = false): string | null {
+  if (own) return 'Your vote does not count on your own claim; it needs a corroborator other than you.';
   if (!mine) return null;
   if (item.kind === 'proposal') {
     return mine === 'support'

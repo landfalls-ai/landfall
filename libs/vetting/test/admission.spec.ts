@@ -313,3 +313,19 @@ describe('pure and total', () => {
     expect(out.admit).toBe(false);
   });
 });
+
+describe('feature 20260904-095747 (D1 review, finding 14) — the owning human of an agent-staged claim is not its corroborator', () => {
+  const danasAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' };
+  it('excludes the owning human like the author, counts another member', () => {
+    const c = claim({ class: 'observation', author: danasAgent });
+    const ownerOnly = decideAdmission(c, { ...noEvidence, positions: [corr(dana)] }, POLICY, NOW);
+    expect(ownerOnly.admit).toBe(false);
+    const other = decideAdmission(c, { ...noEvidence, positions: [corr(ravi)] }, POLICY, NOW);
+    expect(other.admit).toBe(true);
+  });
+  it('leaves a human-authored claim exactly as before (the author alone is excluded)', () => {
+    const c = claim({ class: 'observation', author: dana });
+    expect(decideAdmission(c, { ...noEvidence, positions: [corr(dana)] }, POLICY, NOW).admit).toBe(false);
+    expect(decideAdmission(c, { ...noEvidence, positions: [corr(ravi)] }, POLICY, NOW).admit).toBe(true);
+  });
+});

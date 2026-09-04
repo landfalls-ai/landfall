@@ -56,6 +56,16 @@ export type MemoryWrite =
   | {
       kind: 'revise';
       entryId: string;
+      /**
+       * The subject the revised entry is filed under, feature 20260904-095747
+       * (D6, research R5; PR #2174 review). A candidate matched to an entry by
+       * `sourceClaimRef` may carry a newly derived real subject while the entry
+       * still sits under a stale tag-derived key (`other` / `foo-bar-baz`); the
+       * revise moves the entry, so a later incident deriving the same real
+       * subject finds it instead of creating a duplicate beside it.
+       */
+      subjectType: MemorySubjectType;
+      subjectKey: string;
       title: string;
       summary: string;
       confidence: MemoryConfidence;
@@ -112,6 +122,19 @@ export interface ExistingEntryForExtraction {
   /** The entry's current content, for the conflict check (R5/US5). */
   title: string;
   summary: string;
+  /**
+   * Every source claim this entry's content has rested on (its `created` /
+   * `revised` events' `sourceClaimRef`s), feature 20260904-095747 (D6,
+   * research R5). `buildMemoryWrites` matches a candidate to an existing entry
+   * by this BEFORE the subject key, so a re-extraction of the same claim under
+   * a newly derived subject revises the entry instead of creating a second one
+   * beside the old tag-keyed one. Optional so a caller that never recorded
+   * refs (a hand-built fixture) still folds by subject alone.
+   */
+  sourceClaimRefs?: SourceClaimRef[];
+  /** The incidents already attributed to this entry, so an identical
+   * re-extraction from one of them is a no-op rather than a revision. */
+  sourceIncidentIds?: string[];
 }
 
 /** Input to {@link buildMemoryWrites} — a candidate subject already identified

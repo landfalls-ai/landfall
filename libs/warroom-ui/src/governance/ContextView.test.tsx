@@ -7,6 +7,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 jest.mock('../api/governance');
 jest.mock('../api/admission');
 jest.mock('../api/vetting');
+// Feature 20260904-095747 (D2): the role read. Automocked like the rest; the
+// admin tests SEED the query cache instead of resolving a fetch, because a
+// static render never subscribes a query (nothing fetches, nothing resolves).
+jest.mock('../api/me', () => ({
+  ...jest.requireActual('../api/me'),
+  getMyOrganizations: jest.fn(() => new Promise(() => undefined)),
+}));
 jest.mock('./useGovernance', () => ({
   ...jest.requireActual('./useGovernance'),
   useGovernance: jest.fn(),
@@ -34,12 +41,27 @@ function hook(over: Partial<UseGovernance> = {}): UseGovernance {
     keepItem: jest.fn(),
     restoreItem: jest.fn(),
     stage: jest.fn(),
+    adminAdmit: jest.fn(),
     ...over,
   };
 }
 
-function render(props: Partial<React.ComponentProps<typeof ContextView>> = {}): string {
+/** What the shell's `['my-organizations']` query and the admin-only
+ * governance-settings read would have put in the cache (feature
+ * 20260904-095747, D2). `role` is `membership.role.key`. */
+interface Seed {
+  role?: 'owner' | 'admin' | 'member' | 'billing_admin' | null;
+  adminAdmitEnabled?: boolean;
+}
+
+function render(props: Partial<React.ComponentProps<typeof ContextView>> = {}, seed?: Seed): string {
   const qc = new QueryClient();
+  if (seed) {
+    qc.setQueryData(['my-organizations'], [{ slug: 'other', name: 'Other', role: 'owner' }, { slug: 'acme', name: 'Acme', role: seed.role ?? null }]);
+    if (seed.adminAdmitEnabled !== undefined) {
+      qc.setQueryData(['governance-settings', 'acme'], { retractionDeliveryMode: 'urgency-routing', retractionDeliveryModes: [], adminAdmitEnabled: seed.adminAdmitEnabled });
+    }
+  }
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <ContextView slug="acme" incident="inc-41" now={NOW} initialSeen={markerFor(view)} markSeenOnOpen={false} {...props} />
@@ -112,5 +134,50 @@ describe('<ContextView>', () => {
 
   it('never prints a raw human actor id', () => {
     expect(render()).not.toContain('h-dana');
+  });
+});
+
+describe('<ContextView> — admin Admit (feature 20260904-095747 T026, D2 / FR-007, FR-009, FR-011)', () => {
+  const ADMIT = 'data-testid="admin-admit"';
+
+  it('a member never sees Admit, whatever the setting says', () => {
+    expect(render({}, { role: 'member', adminAdmitEnabled: true })).not.toContain(ADMIT);
+    expect(render({}, { role: 'billing_admin', adminAdmitEnabled: true })).not.toContain(ADMIT);
+    expect(render({}, { role: null, adminAdmitEnabled: true })).not.toContain(ADMIT);
+    // No role answer at all (the query has not resolved): nothing.
+    expect(render()).not.toContain(ADMIT);
+  });
+
+  it('an admin with the setting on sees Admit on the waiting FINDING only, disabled until a reason is typed', () => {
+    const html = render({}, { role: 'admin', adminAdmitEnabled: true });
+    // One waiting finding (seq 7) and one waiting proposal in the fixture; the
+    // admin route is a claim route, so exactly one control renders.
+    expect((html.match(/data-testid="admin-admit"/g) ?? []).length).toBe(1);
+    expect(html).toContain('placeholder="reason to admit (required)"');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*title="A reason is required to admit"[^>]*>[^<]*Admit<\/button>/);
+    // The finding card carries it; the proposal card does not. (Newest first:
+    // the proposal, anchored later, sits ABOVE the finding in the feed.)
+    const cardOf = (key: string): string => {
+      const start = html.indexOf(`data-item="${key}"`);
+      return html.slice(start, html.indexOf('</article>', start));
+    };
+    expect(cardOf('finding:7')).toContain(ADMIT);
+    expect(cardOf('proposal:p-1')).not.toContain(ADMIT);
+  });
+
+  it('the owner counts as an admin (the org owner is written as FGA admin)', () => {
+    expect(render({}, { role: 'owner', adminAdmitEnabled: true })).toContain(ADMIT);
+  });
+
+  it('an admin with the setting off sees nothing', () => {
+    expect(render({}, { role: 'admin', adminAdmitEnabled: false })).not.toContain(ADMIT);
+    // And with the setting not yet read: still nothing — the setting is read, never assumed.
+    expect(render({}, { role: 'admin' })).not.toContain(ADMIT);
+  });
+
+  it('the admin sees the ordinary vote controls as well: Admit is an addition, not a replacement', () => {
+    const html = render({}, { role: 'admin', adminAdmitEnabled: true });
+    expect(html).toContain('✓ Relevant');
+    expect(html).toContain('placeholder="reason for your vote (optional)"');
   });
 });

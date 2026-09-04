@@ -44,6 +44,22 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         </div>
       </div>
 
+      <h2 id="what-enters">What enters, and under which subject</h2>
+      <p>
+        When an incident closes, only the claims that were in its main context at that moment are
+        extracted, at the confidence the room established for them. A finding that was raised but
+        never admitted, however confident its author was, is not stored, not as a lead and not as
+        an unconfirmed note. Each entry is filed under what its finding was about, read from the
+        finding's own structured origin rather than from the words of the statement: the service a
+        finding cited, the alert that opened the incident, the vendor a query ran against, or, when
+        none of those can be identified, the incident it came from. If an incident is reopened and
+        closed again, extraction runs again for that close and revises the existing entry rather
+        than creating a second one. Entries written before this rule existed are checked against
+        the same gate on startup: any entry whose finding never entered the main context is marked
+        downgraded with the reason "never entered the main context". It stays visible on the
+        Grandbo page, and it is never offered to a new incident as established.
+      </p>
+
       <h2 id="delegation">Delegation: agent code never touches storage</h2>
       <p>
         Beacon's own instructions name one step: call <span className="mono">

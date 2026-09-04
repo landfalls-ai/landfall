@@ -110,6 +110,14 @@ export interface AssembleFrameOptions {
    * one the verdict will actually be computed against. Absent means unknown;
    * the bar then reads against zero joined humans, never a guessed number. */
   joinedHumanCount?: number;
+  /** Feature 20260904-095747 (D1, FR-003): who is reading the frame. A read
+   * with an `agentInstanceId` is an AGENT receiving the main context, and it
+   * receives a claim that has not entered only when its own human staged it
+   * (by hand, or through this very agent) — the rule `agentVisible` applies
+   * to the claim's content row, applied here to the claim's statement, which
+   * would otherwise leak through `workingTheory`/`awaitingDecision`. Absent,
+   * or without an instance id (a human's read), nothing is narrowed. */
+  viewer?: { humanActorId?: string; agentInstanceId?: string };
 }
 
 /** The prefix every plain-text rendering of an awaiting item carries (FR-010,
@@ -198,8 +206,18 @@ export function assembleFrame(
   };
   const classified = classifyClaims(toClaimLikes(claimsProjection.claims), confidenceInputs);
 
+  const viewer = opts.viewer;
+  const narrowed = Boolean(viewer?.agentInstanceId?.trim());
+  const ownClaim = (seq: number): boolean => {
+    const author = claimBySeq.get(seq)?.author;
+    if (!author || !viewer?.humanActorId || author.humanActorId !== viewer.humanActorId) return false;
+    return author.kind !== 'agent' || (author.agentInstanceId ?? '') === (viewer.agentInstanceId ?? '');
+  };
+  const claimVisible = (seq: number): boolean => !narrowed || confidenceInputs.admittedSeqs.has(seq) || ownClaim(seq);
+
   const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [], awaitingDecision: [] };
   for (const claim of classified) {
+    if (!claimVisible(claim.seq)) continue;
     const byName = authorDisplayName(claimBySeq.get(claim.seq)?.author);
     if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName));
     else brief.workingTheory.push(briefItemFor(claim, byName));
@@ -245,7 +263,7 @@ export function assembleFrame(
     now: opts.nowIso,
     incidentOpen: opts.incidentOpen,
   });
-  brief.awaitingDecision = awaitingDecisionFrom(governance.items);
+  brief.awaitingDecision = awaitingDecisionFrom(governance.items.filter((it) => it.ref.kind !== 'finding' || claimVisible(it.ref.seq)));
 
   return {
     version: opts.version,

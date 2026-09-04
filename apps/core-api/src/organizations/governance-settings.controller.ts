@@ -1,8 +1,11 @@
 // governance-settings.controller.ts — the org-wide governance settings this
 // feature adds (Main-Context Governance, feature 20260903-101046, FR-021;
-// `contracts/governance-settings.md`). Today that is ONE setting: how an agent
-// is told that a main-context item it had pulled was voted out. The admission
-// gate's own mode keeps its existing route (`admission-policy.controller.ts`).
+// `contracts/governance-settings.md`). Two settings: how an agent is told that
+// a main-context item it had pulled was voted out, and — feature
+// 20260904-095747 (D2, FR-009, `contracts/admin-admit.md`) — whether admins
+// may admit a waiting item directly (`adminAdmitEnabled`, default on). The
+// admission gate's own mode keeps its existing route
+// (`admission-policy.controller.ts`).
 //
 // Same OpenFGA-admin gate and the same global AuditInterceptor as the guest-join
 // setting; PLUS a semantic `governance.settings.changed` audit row written by the

@@ -167,6 +167,18 @@ export async function startStack(
     // Point config at the containers BEFORE the Nest app (and its zod-validated
     // AppConfigModule) is constructed.
     process.env.NODE_ENV = 'test';
+    // The first-run demo seed (feature 036) is fire-and-forget at org
+    // creation. In CI it never runs (no `.env`); on a dev machine whose `.env`
+    // enables it, it races the suite's own first incident and prepends a demo
+    // incident to every organization — shifting every `{Org} N` number and
+    // every incident count a suite asserts (`incident-number`,
+    // `incident-metrics-rebuild`, `mcp-connector`). `.env` never overrides a
+    // variable already set, so this pins every suite to the CI branch.
+    process.env.FIRST_RUN_DEMO_ENABLED = 'false';
+    // Same reason: the admission gate is enforcing by default for every
+    // organization (migration 0053) and the suites are written against that
+    // shipped default; a dev `.env` that turns it off must not reach them.
+    process.env.ADMISSION_GATE_ENABLED = 'true';
     // Disable the OpenTelemetry SDK in integration tests: no exporter, no
     // instrumentation overhead, and no spans emitted to a (non-existent)
     // collector. Tracing must never break or slow the app when disabled.
@@ -382,6 +394,18 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     ]);
 
     process.env.NODE_ENV = 'test';
+    // The first-run demo seed (feature 036) is fire-and-forget at org
+    // creation. In CI it never runs (no `.env`); on a dev machine whose `.env`
+    // enables it, it races the suite's own first incident and prepends a demo
+    // incident to every organization — shifting every `{Org} N` number and
+    // every incident count a suite asserts (`incident-number`,
+    // `incident-metrics-rebuild`, `mcp-connector`). `.env` never overrides a
+    // variable already set, so this pins every suite to the CI branch.
+    process.env.FIRST_RUN_DEMO_ENABLED = 'false';
+    // Same reason: the admission gate is enforcing by default for every
+    // organization (migration 0053) and the suites are written against that
+    // shipped default; a dev `.env` that turns it off must not reach them.
+    process.env.ADMISSION_GATE_ENABLED = 'true';
     process.env.OTEL_SDK_DISABLED = 'true';
     process.env.DATABASE_URL = pg.databaseUrl;
     process.env.NATS_URL = nats.natsUrl;

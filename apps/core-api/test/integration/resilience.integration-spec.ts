@@ -55,13 +55,16 @@ describe('resilience + statelessness (US10) cross-instance integration', () => {
     incidentId = created.body.id as string;
     expect(incidentId).toBeDefined();
 
-    // Commit one durable event (seq 0) via replica A.
+    // Feature 20260904-095747 (FR-021): the create above already committed the
+    // declaration (`incident.opened`, seq 0) in the same transaction as the
+    // row. Commit one more durable event (seq 1) via replica A through the
+    // events API, so both write paths are exercised on A.
     await request(serverA)
       .post(`/o/${slug}/incidents/${incidentId}/events`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
         type: 'incident.opened',
-        expectedSeq: 0,
+        expectedSeq: 1,
         payload: { title: 'Primary region degraded', severity: 'sev2' },
       })
       .expect(201);
@@ -87,9 +90,9 @@ describe('resilience + statelessness (US10) cross-instance integration', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
     const events = timeline.body as TimelineEventMsg[];
-    expect(events).toHaveLength(1);
-    expect(events[0].seq).toBe(0);
-    expect(events[0].type).toBe('incident.opened');
+    expect(events).toHaveLength(2);
+    expect(events.map((e) => e.seq)).toEqual([0, 1]);
+    expect(events.map((e) => e.type)).toEqual(['incident.opened', 'incident.opened']);
   }, 30_000);
 
   it('T085/SC-013/FR-040: after replica A is lost, replica B keeps serving with zero committed-state loss', async () => {
@@ -107,18 +110,18 @@ describe('resilience + statelessness (US10) cross-instance integration', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
     const events = timeline.body as TimelineEventMsg[];
-    expect(events).toHaveLength(1);
-    expect(events[0].seq).toBe(0);
-    expect(events[0].type).toBe('incident.opened');
+    expect(events).toHaveLength(2);
+    expect(events.map((e) => e.seq)).toEqual([0, 1]);
+    expect(events.map((e) => e.type)).toEqual(['incident.opened', 'incident.opened']);
 
     // Continuity of writes: B accepts a NEW event now that A is gone, and the
-    // append lands on the same durable stream (seq 1) with no data loss.
+    // append lands on the same durable stream (seq 2) with no data loss.
     await request(serverB)
       .post(`/o/${slug}/incidents/${incidentId}/events`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
         type: 'severity.changed',
-        expectedSeq: 1,
+        expectedSeq: 2,
         payload: { severity: 'sev1' },
       })
       .expect(201);
@@ -128,8 +131,8 @@ describe('resilience + statelessness (US10) cross-instance integration', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
     const afterEvents = after.body as TimelineEventMsg[];
-    expect(afterEvents).toHaveLength(2);
-    expect(afterEvents.map((e) => e.seq)).toEqual([0, 1]);
-    expect(afterEvents[1].type).toBe('severity.changed');
+    expect(afterEvents).toHaveLength(3);
+    expect(afterEvents.map((e) => e.seq)).toEqual([0, 1, 2]);
+    expect(afterEvents[2].type).toBe('severity.changed');
   }, 60_000);
 });

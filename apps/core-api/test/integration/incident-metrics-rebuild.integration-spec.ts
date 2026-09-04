@@ -51,7 +51,9 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
     return (res.body as { id: string }).id;
   }
 
-  async function append(slug: string, id: string, type: string, expectedSeq: number, payload: Record<string, unknown>) {
+  // Feature 20260904-095747 (D7): a web-declared incident's seq 0 is the server's own
+// `incident.opened`; the spec's titled declaration lands at 1 and later events shift by one.
+async function append(slug: string, id: string, type: string, expectedSeq: number, payload: Record<string, unknown>) {
     await request(server)
       .post(`/o/${slug}/incidents/${id}/events`)
       .set(authHeader())
@@ -65,19 +67,19 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
     const tenantId = await resolveTenantId(prisma, slug);
 
     const a = await createIncident(slug);
-    await append(slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(slug, a, 'status.changed', 1, { status: 'resolved' });
+    await append(slug, a, 'incident.opened', 1, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(slug, a, 'status.changed', 2, { status: 'resolved' });
     const b = await createIncident(slug);
-    await append(slug, b, 'incident.opened', 0, { title: 'B', status: 'open', severity: 'sev2' });
-    await append(slug, b, 'status.changed', 1, { status: 'acknowledged' });
-    await createIncident(slug); // event-less
+    await append(slug, b, 'incident.opened', 1, { title: 'B', status: 'open', severity: 'sev2' });
+    await append(slug, b, 'status.changed', 2, { status: 'acknowledged' });
+    await createIncident(slug); // only the server's declaration (feature 20260904-095747, D7)
 
     const metricsBefore = (await request(server).get(`/o/${slug}/metrics`).set(authHeader()).expect(200)).body;
 
     const snapshot = await withTenant(prisma, tenantId, (tx) =>
       tx.incidentMetrics.findMany({ where: { tenantId }, orderBy: { incidentId: 'asc' } }),
     );
-    expect(snapshot.length).toBe(3);
+    expect(snapshot.length).toBe(3); // one row per incident, seeded in the create transaction (FR-003)
 
     await withTenant(prisma, tenantId, (tx) => tx.incidentMetrics.deleteMany({ where: { tenantId } }));
     const afterDelete = await withTenant(prisma, tenantId, (tx) => tx.incidentMetrics.count({ where: { tenantId } }));
@@ -106,10 +108,10 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
     const tenantId = await resolveTenantId(prisma, slug);
 
     const a = await createIncident(slug);
-    await append(slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(slug, a, 'status.changed', 1, { status: 'resolved' });
+    await append(slug, a, 'incident.opened', 1, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(slug, a, 'status.changed', 2, { status: 'resolved' });
     const b = await createIncident(slug);
-    await append(slug, b, 'incident.opened', 0, { title: 'B', status: 'open', severity: 'sev1' });
+    await append(slug, b, 'incident.opened', 1, { title: 'B', status: 'open', severity: 'sev1' });
 
     const cleanBefore = await incidents.checkIncidentMetrics(slug);
     expect(cleanBefore).toEqual([]);
@@ -123,7 +125,7 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
     expect(disagreements).toHaveLength(1);
     expect(disagreements[0]?.incidentId).toBe(a);
     expect(disagreements[0]?.rowLastSeq).toBe(0);
-    expect(disagreements[0]?.timelineMaxSeq).toBe(1);
+    expect(disagreements[0]?.timelineMaxSeq).toBe(2);
 
     const rebuiltCount = await incidents.rebuildIncidentMetrics(slug, { incidentId: a });
     expect(rebuiltCount).toBe(1);
@@ -138,12 +140,12 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
     const tenantId = await resolveTenantId(prisma, slug);
 
     const a = await createIncident(slug);
-    await append(slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(slug, a, 'incident.opened', 1, { title: 'A', status: 'open', severity: 'sev1' });
 
     await withTenant(prisma, tenantId, (tx) => tx.incidentMetrics.delete({ where: { incidentId: a } }));
 
     const disagreements = await incidents.checkIncidentMetrics(slug);
-    expect(disagreements).toEqual([{ incidentId: a, rowLastSeq: null, timelineMaxSeq: 0 }]);
+    expect(disagreements).toEqual([{ incidentId: a, rowLastSeq: null, timelineMaxSeq: 1 }]);
   }, 60_000);
 
   it('FR-008: a stale (earlier-prefix) write never overwrites a row already reflecting a later prefix', async () => {
@@ -152,13 +154,13 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
     const tenantId = await resolveTenantId(prisma, slug);
 
     const a = await createIncident(slug);
-    await append(slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(slug, a, 'status.changed', 1, { status: 'resolved' });
+    await append(slug, a, 'incident.opened', 1, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(slug, a, 'status.changed', 2, { status: 'resolved' });
 
     const rowAfterTwoAppends = await withTenant(prisma, tenantId, (tx) =>
       tx.incidentMetrics.findUniqueOrThrow({ where: { incidentId: a } }),
     );
-    expect(rowAfterTwoAppends.lastSeq).toBe(1n);
+    expect(rowAfterTwoAppends.lastSeq).toBe(2n);
     expect(rowAfterTwoAppends.open).toBe(false);
 
     // Simulate a late-arriving concurrent writer whose fold only saw seq 0
@@ -190,8 +192,8 @@ describe('incident metrics rebuild + consistency check (feature 047 US3) integra
       tx.incidentMetrics.findUniqueOrThrow({ where: { incidentId: a } }),
     );
     // The stale write (lastSeq=0) must NOT have overwritten the row already
-    // reflecting lastSeq=1 — the longer prefix's fold still wins.
-    expect(rowAfterStaleWrite.lastSeq).toBe(1n);
+    // reflecting lastSeq=2 — the longer prefix's fold still wins.
+    expect(rowAfterStaleWrite.lastSeq).toBe(2n);
     expect(rowAfterStaleWrite.open).toBe(false);
     expect(rowAfterStaleWrite.status).toBe('resolved');
   }, 60_000);

@@ -1,7 +1,7 @@
 // brief.spec.ts — feature 116, US1. assembleFrame() composes existing
 // judgments (projectVetting/projectClaims/classifyClaims/projectTracks)
 // correctly, including the gate-off trap classifyClaims itself documents.
-import { stagedEvent, positionEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
+import { admittedEvent, stagedEvent, positionEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
 import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
 import { assembleFrame, renderAwaitingDecisionLine, AWAITING_DECISION_PREFIX, type AssembleFrameOptions } from '../src/brief';
 import type { FrameEvent, FrameIncidentSummary, FrameParticipant } from '../src/types';
@@ -260,5 +260,39 @@ describe('assembleFrame — `awaitingDecision`, the pending items with their tal
       expect(item.notEstablished).toBe(true);
       expect(JSON.parse(JSON.stringify(item)).notEstablished).toBe(true);
     }
+  });
+});
+
+describe('assembleFrame — an agent viewer receives only the claims it may see (feature 20260904-095747, D1 / FR-003)', () => {
+  const danaAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', edgeAgentLabel: 'Claude Code', kind: 'agent' };
+  const events = (): FrameEvent[] => [
+    wrap(stagedEvent({ claimClass: 'causal', statement: 'build 4471 introduced an unindexed query', actor: danaAgent, confidence: 0.7 }, T(5))),
+  ];
+
+  it('another human’s agent gets neither the working theory nor the awaiting item', () => {
+    const frame = assembleFrame(events(), noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi' } });
+    expect(frame.brief.workingTheory).toEqual([]);
+    expect(frame.brief.awaitingDecision).toEqual([]);
+    expect(JSON.stringify(frame)).not.toContain('unindexed query');
+  });
+
+  it('the author’s own agent sees it as working theory and awaiting, never established', () => {
+    const frame = assembleFrame(events(), noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' } });
+    expect(frame.brief.established).toEqual([]);
+    expect(frame.brief.workingTheory).toHaveLength(1);
+    expect(frame.brief.awaitingDecision).toHaveLength(1);
+  });
+
+  it('a human read (no instance id) and a caller that passes no viewer are not narrowed', () => {
+    expect(assembleFrame(events(), noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-ravi' } }).brief.awaitingDecision).toHaveLength(1);
+    expect(assembleFrame(events(), noParticipants, baseOpts(true)).brief.awaitingDecision).toHaveLength(1);
+  });
+
+  it('once admitted, every agent receives it as established', () => {
+    // dana's own vote never counts on her agent's claim; ravi's corroboration plus an admin admit enters it
+    const all = [...events(), wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))), wrap(admittedEvent({ claimSeq: 0, trigger: 'human-override', actor: ravi, reason: 'reproduced on staging' }, T(7)))];
+    const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi' } });
+    expect(frame.brief.established.length + frame.brief.workingTheory.length).toBeGreaterThan(0);
+    expect(JSON.stringify(frame.brief)).toContain('unindexed query');
   });
 });

@@ -3,19 +3,25 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260904-091743-settings-scoping-admin-gating/plan.md` (organization
-settings for admins, personal settings for members, audit log with export). Merged to `dev` in
-PR #2169 (2026-09-04); every organization-settings route is owner/admin only, members get a
-"managed by your admins" page, and the Audit log tab exports CSV/JSON (capped at 10,000, the
-export itself recorded). The two features merged just before it, alert dedup/recovery
-(`specs/20260904-090804-alert-dedup-recovery/`, PR #2168, one room per Datadog/CloudWatch alert,
-94 duplicate rooms archived on dev on 2026-09-04) and suggest-only remediation
-(`specs/20260903-223324-suggest-only-remediation-quiet-widgets/`, PR #2166, constitution v2.0.0),
-keep their own records. The dedup quickstart's live-trigger step still needs the operator
-organization's ingest token (never rotate it: the real Datadog webhook uses it). Main-context
-governance (`specs/20260903-101046-shared-context-governance/`, PR #2156) keeps 3 open browser
-tasks; Landfall Edge (`specs/20260831-105509-landfall-edge/`) keeps its 6 managed-deployment tasks
-waiting on Apple Developer enrollment or a real MDM tenant.
+**Active plan:** `specs/20260904-095747-main-context-integrity/plan.md` (main-context integrity).
+Merged to `dev` in PR #2174 (2026-09-04, commit `3d8d1533`), all 50 tasks. **Behavior change
+shipped with it: every finding or hypothesis an external agent shares is staged through the
+admission gate** and reaches other agents' context only once admitted; an org admin can admit
+directly with a required reason, controlled by "Admins may admit items directly" under Settings
+→ Governance (migration `0055`, default on, audited); the postmortem headline and org memory take
+admitted claims only, memory subjects come from a claim's origin rather than statement tags; a
+web-declared incident now carries its own `incident.opened` at seq 0. Deployed walkthrough:
+`verification-deployed-2026-09-04.md` in that feature's directory. One CLI follow-up is owed in
+`landfalls-ai/landfall-cli` (the installed CLI must be v0.7.4+ to consume `/j/` share links).
+The features merged just before it keep their own records: settings scoping
+(`specs/20260904-091743-settings-scoping-admin-gating/`, PR #2169), alert dedup/recovery
+(`specs/20260904-090804-alert-dedup-recovery/`, PR #2168 — its quickstart's live-trigger step
+still needs the operator organization's ingest token, never rotate it: the real Datadog webhook
+uses it), and suggest-only remediation
+(`specs/20260903-223324-suggest-only-remediation-quiet-widgets/`, PR #2166, constitution v2.0.0).
+Main-context governance (`specs/20260903-101046-shared-context-governance/`, PR #2156) keeps 3
+open browser tasks; Landfall Edge (`specs/20260831-105509-landfall-edge/`) keeps its 6
+managed-deployment tasks waiting on Apple Developer enrollment or a real MDM tenant.
 
 Per-feature history is not tracked in this file — each feature's own `specs/NNN-*/plan.md`
 (or `specs/YYYYMMDD-*/plan.md`) is the record of what it did and why. This file only points

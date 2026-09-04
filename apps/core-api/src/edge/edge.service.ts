@@ -39,6 +39,7 @@ import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-e
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
 import { mergeRedactionMarkers, redactCaptureServerSide } from './capture-redaction';
 import { resolveGeoPlaces, validateWidgetData } from '@landfall/widget-catalog';
+import { EdgeStagingService } from './edge-staging.service';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -55,6 +56,7 @@ export class EdgeService {
     // Circular by construction — see room-state.port.ts's matching comment.
     @Inject(forwardRef(() => RoomStateService)) private readonly roomState: RoomStateService,
     private readonly signalsProxyGrants: SignalsProxyGrantService,
+    private readonly staging: EdgeStagingService,
   ) {}
 
   /**
@@ -219,7 +221,24 @@ export class EdgeService {
       contributionBody = { ...contributionBody, capturedAt: new Date().toISOString() };
     }
 
+    // Feature 20260904-095747 (D1): a finding that is not a note, and a
+    // hypothesis, are PROPOSALS to the main context. The row is stamped gated
+    // at append so `agentVisible` hides it from every other agent from the
+    // instant it exists (even if the staging below fails or lags), and the
+    // claim is staged right after through the real admission write path.
+    // Decided from the OUTER, server-validated `kind` only (senior review of
+    // PR #2174, finding 1): a note is its own kind, and a body field echoing
+    // "note" on a finding must not talk the row out of the gate.
+    const proposal = kind === 'hypothesis' || kind === 'finding';
+    const statement = String(kind === 'hypothesis' ? contributionBody['statement'] ?? '' : contributionBody['text'] ?? '').trim();
+    // A proposal with no words could be gated but never staged (nothing to
+    // cite), leaving a row nobody — not even its author — would ever see.
+    // Refused up front instead (review of PR #2174).
+    if (proposal && !statement) throw new BadRequestException(`a ${kind} needs ${kind === 'hypothesis' ? 'a statement' : 'text'}`);
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, contributionBody);
+    // `contributionEvent` copies the fields it knows per kind; the marker is
+    // stamped on the built payload so it cannot be dropped by that shaping.
+    if (proposal) (ev.payload as Record<string, unknown>)['gated'] = true;
     const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId, idempotencyKey);
     // Feature 20260818-202035 (US4, T027; widened by the feature 20260819
     // follow-up that closes research.md D4's documented gap — the live
@@ -240,11 +259,30 @@ export class EdgeService {
         findingSeq,
         ev.payload['codeRef'] as Record<string, unknown>,
         ev.payload['snippet'] as Record<string, unknown>,
+        proposal,
       );
     }
     // Feature 116: the SAME description text projectActivitySummary's own fold
     // has always derived for this event type — see describeActivity's header.
-    await this.touchPresence(tenantId, incidentId, actor, describeActivity(ev.type, ev.payload));
+    // Feature 20260904-095747 (D1, review of PR #2174): presence is ONE live
+    // list every viewer reads unfiltered, so a gated share's words must not
+    // travel through it. The roster says the agent shared something that is
+    // waiting; the words wait with the row, behind `agentVisible`.
+    await this.touchPresence(tenantId, incidentId, actor, proposal ? `${kind} shared, waiting for the room` : describeActivity(ev.type, ev.payload));
+    if (proposal) {
+      // Best-effort by design: the row is already gated, so a failure here
+      // hides rather than leaks (research R1). Never fails the contribution.
+      await this.staging.stageContribution({
+        slug,
+        incidentId,
+        humanActorId,
+        agentInstanceId,
+        kind: kind as 'finding' | 'hypothesis',
+        edgeSeq: findingSeq,
+        statement,
+        ...(typeof contributionBody['confidence'] === 'number' ? { confidence: contributionBody['confidence'] as number } : {}),
+      });
+    }
     // `seq` is returned (Landfall Edge T035) so a client that RETRIED after a
     // timeout can tell that it got its original entry back rather than a second
     // one. Without it, a replay and a fresh append are indistinguishable to the
@@ -277,12 +315,18 @@ export class EdgeService {
     findingSeq: number,
     codeRef: Record<string, unknown>,
     snippet: Record<string, unknown>,
+    gated: boolean,
   ): Promise<void> {
     try {
       const evs = buildCodeFindingWidgetEvents(findingSeq, codeRef, snippet);
       if (!evs) return; // malformed snippet — no widget rather than a broken one
-      await this.append(tenantId, incidentId, 'agent.widget.requested', evs.requested, humanActorId);
-      await this.append(tenantId, incidentId, 'agent.widget.executed', evs.executed, humanActorId);
+      // Feature 20260904-095747 (D1, review of PR #2174 finding 1): the widget
+      // carries the finding's own snippet, so it is gated WITH the finding —
+      // stamped to follow the source row's seq through `agentVisible` and the
+      // realtime filter, delivered exactly when the finding is.
+      const marker = gated ? { gated: true, gatedSourceSeq: findingSeq } : {};
+      await this.append(tenantId, incidentId, 'agent.widget.requested', { ...evs.requested, ...marker }, humanActorId);
+      await this.append(tenantId, incidentId, 'agent.widget.executed', { ...evs.executed, ...marker }, humanActorId);
     } catch (e) {
       this.logger.warn(`codeFinding widget emission failed for finding seq ${findingSeq}: ${(e as Error).message}`);
     }

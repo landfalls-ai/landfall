@@ -430,6 +430,7 @@ export function WarRoomPage({
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
+              stagedSourceSeqs={admission.stagedSourceSeqs}
             />
             {view !== 'canvas' ? (
               <main className="wr-canvas" data-testid={`${view}-tab`}>

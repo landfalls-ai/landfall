@@ -163,7 +163,12 @@ describe('US1 (T042): a timeline entry reaches every other joined participant', 
         .send({
           agentInstanceId,
           kind: 'finding',
-          summary: 'CloudFront origin rolled back at 14:02',
+          // `text` is the field a finding carries (`contributionEvent`'s own
+          // whitelist, and what the CLI sends). This used to say `summary`,
+          // which that whitelist drops — the finding landed with empty words
+          // and the assertions below never noticed. Feature 20260904-095747
+          // refuses an empty finding outright, which is what surfaced it.
+          text: 'CloudFront origin rolled back at 14:02',
           // T035's client-supplied key. Sent because Landfall Edge always sends
           // one, and a replay must return the original seq rather than a second
           // entry.

@@ -50,7 +50,7 @@ function base(a: ActorRef) {
 function joined(a: ActorRef, minute: number): VettingEvent {
   return ev('edge.participant.joined', base(a), minute);
 }
-function pulled(a: ActorRef, throughSeq: number, minute: number, channel: 'agent-session' | 'edge-companion' = 'agent-session'): VettingEvent {
+function pulled(a: ActorRef, throughSeq: number, minute: number, channel: 'agent-session' | 'edge-companion' | 'connector' = 'agent-session'): VettingEvent {
   return ev(GOVERNANCE_EVENT_TYPES.pulled, { ...base(a), channel, route: 'delta', throughSeq }, minute);
 }
 
@@ -348,5 +348,63 @@ describe('buildMainContextSection (FR-026)', () => {
 
   it('states the empty case in words', () => {
     expect(buildMainContextSection(projectGovernance([], { gate: { mode: 'on' } })).note).toBe('No item entered the main context.');
+  });
+});
+
+describe('feature 20260904-095747 — override reason, connector pulls, roster from pulls', () => {
+  it('carries the admin’s reason on an override entry (D2)', () => {
+    const events: VettingEvent[] = [];
+    events.push(ev('incident.opened', { title: 'x' }, 0));
+    events.push(joined(dana, 1), joined(lee, 1));
+    const staged = built(stagedEvent({ claimClass: 'causal', statement: 'build 4471 caused it', actor: dana }, at(2)), 2);
+    events.push(staged);
+    events.push(built(admittedEvent({ claimSeq: staged.seq!, trigger: 'human-override', actor: lee, reason: 'reproduced on staging' }, at(3)), 3));
+    const g = projectGovernance(events, { gate: { mode: 'on' }, roster });
+    const item = g.items.find((i) => i.ref.kind === 'finding' && i.ref.seq === staged.seq)!;
+    expect(item.state).toBe('in-context');
+    expect(item.entry).toMatchObject({ reason: 'human-override', overrideReason: 'reproduced on staging' });
+    expect(item.entry!.overriddenBy?.displayName).toBe('Lee SRE');
+    const section = buildMainContextSection(g);
+    expect(JSON.stringify(section)).toContain('reproduced on staging');
+  });
+
+  it('lists a member whose only activity is a connector pull, current, with the connector channel (D8)', () => {
+    const connector: ActorRef = { humanActorId: 'u-kim', agentInstanceId: 'connector:grant-1', displayName: 'Kim', kind: 'agent' };
+    const events: VettingEvent[] = [];
+    events.push(ev('incident.opened', { title: 'x' }, 0));
+    events.push(joined(dana, 1));
+    const staged = built(stagedEvent({ claimClass: 'observation', statement: 'p95 rose', actor: dana }, at(2)), 2);
+    events.push(staged);
+    const admitted = built(admittedEvent({ claimSeq: staged.seq!, trigger: 'bar-met', actor: lee }, at(3)), 3);
+    events.push(admitted);
+    events.push(pulled(connector, admitted.seq!, 4, 'connector'));
+    // Kim never joined: the default roster (from joins) does not know her.
+    const g = projectGovernance(events, { gate: { mode: 'on' } });
+    const kim = g.roster.find((r) => r.member.humanActorId === 'u-kim');
+    expect(kim).toBeDefined();
+    expect(kim!.current).toBe(true);
+    expect(kim!.leaseLive).toBe(false);
+    expect(kim!.agents[0]).toMatchObject({ agentInstanceId: 'connector:grant-1', channel: 'connector' });
+    const item = g.items.find((i) => i.ref.kind === 'finding' && i.ref.seq === staged.seq)!;
+    expect(item.pulls[0]).toMatchObject({ channel: 'connector' });
+  });
+});
+
+describe('an agent-authored claim: the owning human is not a corroborator (feature 20260904-095747, D1/D3)', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+  it('keeps the owning human’s vote out of positions and the tally; another member’s counts', () => {
+    const events: VettingEvent[] = [
+      built(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: danaAgent, provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'RDS CPU at 91%' }] }, at(1)), 1),
+      built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: dana }, at(2)), 2),
+    ];
+    const own = projectGovernance(events, { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(own.state).toBe('waiting');
+    expect(own.positions).toEqual([]);
+    expect(own.tally.for).toBe(0);
+
+    const other = projectGovernance([...events, built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: lee }, at(3)), 3)], { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(other.tally.for).toBe(1);
   });
 });

@@ -322,7 +322,11 @@ function expiringRelation(claim: Claim, me: string): ExpiringRelation | undefine
   if (voterKey(claim.author) === me) return 'authored';
   const mine = (claim.positions ?? []).find((p) => p?.actor && voterKey(p.actor) === me);
   if (!mine) return undefined;
-  return mine.position === 'contest' ? 'contested' : 'corroborated';
+  // Feature 20260904-095747 (D8): a claim you only CONTESTED lapsing is not
+  // something waiting on you — you already said no. Only what you authored or
+  // corroborated can lose its place in a way that is yours to act on.
+  if (mine.position === 'contest') return undefined;
+  return 'corroborated';
 }
 
 function normalizeRatio(raw: number | undefined): number {
