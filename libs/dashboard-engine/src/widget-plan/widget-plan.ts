@@ -90,10 +90,256 @@ export function extractForWidget(raw: unknown, type: WidgetType): Record<string,
     case 'table': {
       const rows = tableRows(raw);
       const columns = rows.length
-        ? Object.keys(rows[0]).map((k) => ({ key: k, label: k, type: typeof rows[0][k] === 'number' ? 'number' : 'text' }))
-        : [{ key: 'value', label: 'value', type: 'text' }];
-      return { columns, rows };
+        ? Object.keys(rows[0]).map((k) => ({ key: k, label: k, type: typeof rows[0][k] === 'number' ? 'number' : 'string' }))
+        : [{ key: 'value', label: 'value', type: 'string' }];
+      return { columns, rows: rows.map(cellsOnly) };
     }
+    case 'geo': {
+      // 20260904-130050: a non-metric payload (log events with a region field, a
+      // list) becomes one point per distinct place, counted.
+      const events = isObj(raw) ? (arr(raw.events).length ? arr(raw.events) : arr(raw.Events)) : [];
+      const counts = new Map<string, number>();
+      for (const e of events) {
+        const place = placeOf(e);
+        if (place) counts.set(place, (counts.get(place) ?? 0) + 1);
+      }
+      return { points: [...counts.entries()].map(([place, value]) => ({ place, value })) };
+    }
+    case 'codeFinding':
+      // Never query-backed (contracts/codefinding-widget.md).
+      return { codeRef: { owner: '', repo: '', ref: '', permalink: 'https://invalid.example' }, snippet: { lines: [], startLine: 1 } };
+  }
+}
+
+/** Table cells must be string | number | {v, tone}; stringify anything else. */
+function cellsOnly(row: Record<string, unknown>): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(row)) out[k] = typeof v === 'number' ? v : String(v ?? '');
+  return out;
+}
+
+const PLACE_KEYS = ['region', 'Region', 'edge', 'edgeLocation', 'x-edge-location', 'location', 'pop', 'az', 'availabilityZone', 'AvailabilityZone', 'country', 'city'];
+function placeOf(e: unknown): string | undefined {
+  if (!isObj(e)) return undefined;
+  for (const k of PLACE_KEYS) if (typeof e[k] === 'string' && e[k]) return e[k] as string;
+  const msg = typeof e.message === 'string' ? e.message : '';
+  const m = /\b(?:region|edge|pop|az)[=:]\s*([a-z]{2}-[a-z]+-\d[a-z]?|[A-Z]{3}\d*(?:-[A-Z0-9]+)?)/i.exec(msg);
+  return m ? m[1] : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Feature 20260904-130050 (canvas widgets v3): timestamped, multi-series extraction.
+// `extractSeries` above (feature 013) returns bare numbers and only the FIRST
+// MetricDataResult — that is why charts had an index axis and a getMetricData
+// widget rendered empty (review.md finding 2). `extractSeriesSet` keeps every
+// series a provider returned, with its label and real timestamps, for the shapes
+// the connected providers actually emit. Nothing here is normalized before the
+// agent sees it — this only shapes the RAW for rendering.
+// ---------------------------------------------------------------------------
+
+export interface RawSeries {
+  label: string;
+  unit?: string;
+  points: Array<{ t: string; v: number }>;
+}
+
+const MAX_SERIES = 8;
+
+function iso(t: unknown): string | undefined {
+  if (t instanceof Date) return Number.isNaN(t.getTime()) ? undefined : t.toISOString();
+  if (typeof t === 'number') {
+    // seconds vs milliseconds: anything under 1e11 is seconds (before 5138 AD)
+    const ms = t < 1e11 ? t * 1000 : t;
+    return new Date(ms).toISOString();
+  }
+  if (typeof t === 'string') {
+    const n = Number(t);
+    if (Number.isFinite(n) && /^\d+(\.\d+)?$/.test(t)) return iso(n);
+    const ms = Date.parse(t);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+  }
+  return undefined;
+}
+
+function sortPoints(points: Array<{ t: string; v: number }>): Array<{ t: string; v: number }> {
+  return points.slice().sort((a, b) => a.t.localeCompare(b.t));
+}
+
+function promLabel(metric: unknown): string {
+  if (!isObj(metric)) return 'series';
+  const name = typeof metric.__name__ === 'string' ? metric.__name__ : '';
+  const rest = Object.entries(metric)
+    .filter(([k]) => k !== '__name__')
+    .map(([k, v]) => `${k}=${String(v)}`)
+    .join(',');
+  return rest ? (name ? `${name}{${rest}}` : rest) : name || 'series';
+}
+
+/** Every timestamped series a raw provider payload carries (empty for non-metric shapes). */
+export function extractSeriesSet(raw: unknown): RawSeries[] {
+  if (typeof raw === 'number') return [{ label: 'value', points: [{ t: new Date().toISOString(), v: raw }] }];
+  if (Array.isArray(raw) && raw.every((v) => typeof v === 'number')) {
+    return [{ label: 'series', points: raw.map((v, i) => ({ t: String(i), v })) }];
+  }
+  if (!isObj(raw)) return [];
+  const r = raw;
+  // CloudWatch GetMetricStatistics (already normalized by the proxy to {Timestamp, Value}, or native)
+  if (arr(r.Datapoints).length) {
+    const points = arr(r.Datapoints).flatMap((d) => {
+      if (!isObj(d)) return [];
+      const t = iso(d.Timestamp);
+      const v = num(d.Value ?? d.Average ?? d.Sum ?? d.Maximum ?? d.Minimum);
+      return t ? [{ t, v }] : [];
+    });
+    const label = typeof r.Label === 'string' && r.Label ? r.Label : 'series';
+    return [{ label, points: sortPoints(points) }];
+  }
+  // CloudWatch GetMetricData
+  if (arr(r.MetricDataResults).length) {
+    return arr(r.MetricDataResults).flatMap((m) => {
+      if (!isObj(m)) return [];
+      const ts = arr(m.Timestamps);
+      const vs = arr(m.Values);
+      const points = ts.flatMap((t, i) => {
+        const at = iso(t);
+        return at && i < vs.length ? [{ t: at, v: num(vs[i]) }] : [];
+      });
+      return [{ label: String(m.Label ?? m.Id ?? 'series'), points: sortPoints(points) }];
+    });
+  }
+  // Datadog v1 queryMetrics
+  if (arr(r.series).length && arr(r.series).some((s) => isObj(s) && Array.isArray(s.pointlist))) {
+    return arr(r.series).flatMap((s) => {
+      if (!isObj(s)) return [];
+      const points = arr(s.pointlist).flatMap((p) => {
+        if (!Array.isArray(p) || p.length < 2) return [];
+        const t = iso(p[0]);
+        return t && p[1] !== null ? [{ t, v: num(p[1]) }] : [];
+      });
+      const label = String(s.scope ?? s.metric ?? s.expression ?? 'series');
+      return [{ label, ...(typeof s.unit === 'string' ? { unit: s.unit } : {}), points: sortPoints(points) }];
+    });
+  }
+  // Prometheus / Loki matrix (`data.result[].values` = [[epoch-s, "v"], ...])
+  const data = isObj(r.data) ? r.data : undefined;
+  if (data && arr(data.result).length && (data.resultType === 'matrix' || data.resultType === 'vector' || arr(data.result).some((x) => isObj(x) && (Array.isArray(x.values) || Array.isArray(x.value))))) {
+    return arr(data.result).flatMap((x) => {
+      if (!isObj(x)) return [];
+      const rows = Array.isArray(x.values) ? arr(x.values) : Array.isArray(x.value) ? [x.value] : [];
+      const points = rows.flatMap((p) => {
+        if (!Array.isArray(p) || p.length < 2) return [];
+        const t = iso(p[0]);
+        const v = Number(p[1]);
+        return t && Number.isFinite(v) ? [{ t, v }] : [];
+      });
+      return [{ label: promLabel(x.metric), points: sortPoints(points) }];
+    });
+  }
+  // Legacy numeric envelope
+  if (Array.isArray(r.series) && (r.series as unknown[]).every((v) => typeof v === 'number')) {
+    return [{ label: 'series', points: (r.series as number[]).map((v, i) => ({ t: String(i), v })) }];
+  }
+  return [];
+}
+
+/** Keep the first MAX_SERIES; fold the rest into one summed "other" series. */
+export function foldSeries(all: RawSeries[]): { series: RawSeries[]; folded: number } {
+  if (all.length <= MAX_SERIES) return { series: all, folded: 0 };
+  const keep = all.slice(0, MAX_SERIES - 1);
+  const rest = all.slice(MAX_SERIES - 1);
+  const sums = new Map<string, number>();
+  for (const s of rest) for (const p of s.points) sums.set(p.t, (sums.get(p.t) ?? 0) + p.v);
+  keep.push({ label: `other (${rest.length})`, points: sortPoints([...sums.entries()].map(([t, v]) => ({ t, v }))) });
+  return { series: keep, folded: rest.length };
+}
+
+function last(points: Array<{ v: number }>): number | undefined {
+  return points.length ? points[points.length - 1].v : undefined;
+}
+
+/** Tone by how far a value sits above the set's smallest (a relative, honest heuristic). */
+export function toneByRank(value: number, values: number[]): 'good' | 'warning' | 'critical' {
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (!finite.length) return 'good';
+  const min = Math.min(...finite);
+  const base = Math.max(min, 1e-9);
+  if (value >= base * 5 && value - min > 0.5) return 'critical';
+  if (value >= base * 2 && value - min > 0.1) return 'warning';
+  return 'good';
+}
+
+export interface ShapeOptions {
+  window?: { from: string; to: string };
+  unit?: string;
+  groupBy?: string;
+}
+
+/**
+ * Render-ready data for `type` from a timestamped series set. Chart keeps every
+ * series; stat takes the first series' last value and a sparkline; table lists one
+ * row per series (last/min/max/avg); geo makes one point per series, named by
+ * its label (a region split arrives as one series per region); timeline/logView
+ * fall back to a per-point listing.
+ */
+export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOptions = {}): Record<string, unknown> | undefined {
+  if (!all.length) return undefined;
+  const { series, folded } = foldSeries(all);
+  switch (type) {
+    case 'chart':
+      return {
+        series: series.map((s) => ({ label: s.label, ...(s.unit ?? opts.unit ? { unit: s.unit ?? opts.unit } : {}), points: s.points })),
+        ...(opts.window ? { window: opts.window } : {}),
+        ...(folded ? { folded } : {}),
+      };
+    case 'stat': {
+      const first = series[0];
+      const value = last(first.points) ?? 0;
+      const baseline = first.points.length > 1 ? first.points[0].v : undefined;
+      const out: Record<string, unknown> = { value, spark: first.points.slice(-24).map((p) => p.v) };
+      if (first.unit ?? opts.unit) out.unit = first.unit ?? opts.unit;
+      if (baseline !== undefined) {
+        out.baseline = baseline;
+        out.delta = value - baseline;
+        out.trend = value > baseline ? 'up' : value < baseline ? 'down' : 'flat';
+      }
+      return out;
+    }
+    case 'table':
+      return {
+        columns: [
+          { key: 'series', label: opts.groupBy ?? 'series', type: 'string' },
+          { key: 'last', label: 'last', type: 'number' },
+          { key: 'min', label: 'min', type: 'number' },
+          { key: 'max', label: 'max', type: 'number' },
+          { key: 'avg', label: 'avg', type: 'number' },
+        ],
+        rows: series.map((s) => {
+          const vs = s.points.map((p) => p.v);
+          const avg = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : 0;
+          return { series: s.label, last: last(s.points) ?? 0, min: vs.length ? Math.min(...vs) : 0, max: vs.length ? Math.max(...vs) : 0, avg: Math.round(avg * 1000) / 1000 };
+        }),
+      };
+    case 'geo': {
+      const lasts = series.map((s) => last(s.points) ?? 0);
+      const unit = series[0]?.unit ?? opts.unit;
+      const points = series.map((s, i) => {
+        const tone = toneByRank(lasts[i], lasts);
+        const shown = Number.isInteger(lasts[i]) ? String(lasts[i]) : lasts[i].toFixed(2);
+        return {
+          place: s.label,
+          value: lasts[i],
+          tone,
+          ...(tone === 'critical' ? { pulse: true, label: `${s.label} · ${shown}${unit ?? ''}` } : {}),
+        };
+      });
+      return { points, ...(unit ? { unit } : {}) };
+    }
+    case 'timeline':
+      return { events: series.flatMap((s) => s.points.slice(-50).map((p) => ({ t: p.t, label: `${s.label}: ${p.v}` }))) };
+    case 'logView':
+      return { lines: series.flatMap((s) => s.points.slice(-100).map((p) => ({ t: p.t, message: `${s.label} ${p.v}` }))) };
+    case 'codeFinding':
+      return undefined;
   }
 }
 

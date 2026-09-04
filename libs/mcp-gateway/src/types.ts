@@ -312,7 +312,8 @@ export type ReadToolName =
   | 'get_org_history'
   | 'list_closed_incidents'
   | 'query_org_memory'
-  | 'get_org_memory_summary';
+  | 'get_org_memory_summary'
+  | 'describe_widget_types';
 
 export type WriteToolName = 'acknowledge_incident';
 

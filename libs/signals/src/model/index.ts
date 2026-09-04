@@ -3,3 +3,4 @@
 // the raw provenance envelope + plugin descriptors.
 export * from './entity';
 export * from './raw';
+export * from './window';

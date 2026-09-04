@@ -43,7 +43,7 @@ function actualTools() {
 test('T026 zero-write: the tool set has NO write/execute tool (agents propose, never execute)', () => {
   // exactly the known capability-scoped set
   assert.deepEqual([...TOOL_NAMES].sort(), [
-    'add_widget', 'check_widget_status', 'discover_log_groups', 'discover_metrics', 'post_finding',
+    'add_widget', 'check_widget_status', 'describe_widget_types', 'discover_log_groups', 'discover_metrics', 'post_finding',
     'propose_remediation', 'query_metric', 'query_org_memory', 'raise_hypothesis', 'read_room_activity',
   ]);
   // no tool name implies a state-changing / external write
@@ -381,8 +381,10 @@ test('20260822-beacon-core-loop-hardening: check_widget_status is appended last,
   const names = actualTools().map((t) => t.name);
   assert.equal(names[2], 'query_metric');
   assert.equal(names[8], 'query_org_memory');
-  assert.equal(names[names.length - 1], 'check_widget_status');
-  assert.equal(names.length, 10);
+  assert.equal(names[9], 'check_widget_status');
+  // 20260904-130050: describe_widget_types is appended after it, same rule.
+  assert.equal(names[names.length - 1], 'describe_widget_types');
+  assert.equal(names.length, 11);
 });
 
 // ---------------------------------------------------------------------------

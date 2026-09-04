@@ -41,8 +41,44 @@ function widgetSource(ctx, resource) {
   return (prefixed ?? caps[0])?.source;
 }
 
+/** A small, stable, dependency-free hash (FNV-1a, 32-bit) for widget ids. */
+function fnv(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/**
+ * 20260904-130050: the widget id is derived from the TITLE plus a hash of the read
+ * (resource, query, window, groupBy). It used to be `'w-' + resource`, which since
+ * feature 112's generic `${source}/query` resources meant every widget on one
+ * source shared ONE id — the canvas folded them into a single card (senior design
+ * review, finding 3). Same request → same id (a re-run replaces, never duplicates).
+ */
+export function widgetIdFor(title, resource, query, window, groupBy) {
+  const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'widget';
+  const key = JSON.stringify({ resource, query, window: window ?? null, groupBy: groupBy ?? null });
+  return `w-${slug}-${fnv(key).slice(0, 6)}`;
+}
+
 export function buildWidgetSpec(ctx, req) {
-  const widgetId = 'w-' + req.resource.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  // 20260904-130050: the widget carries the SAME read as query_metric — the agent's
+  // source/operation/params/connection/account — plus its window and grouping hint.
+  // The legacy resource-only call keeps its defaults (capability prefix, OP_FOR).
+  const source = req.source ?? widgetSource(ctx, req.resource);
+  const operation = req.operation ?? OP_FOR[req.widgetType] ?? 'getMetricStatistics';
+  const query = {
+    source,
+    operation,
+    resource: req.resource,
+    ...(req.params && typeof req.params === 'object' ? { params: req.params } : {}),
+    ...(req.connection ? { connection: req.connection } : {}),
+    ...(req.account ? { account: req.account } : {}),
+  };
+  const widgetId = widgetIdFor(req.title, req.resource, query, req.window, req.groupBy);
   return {
     widgetId,
     type: req.widgetType,
@@ -50,8 +86,10 @@ export function buildWidgetSpec(ctx, req) {
     dataContractRef: `${req.widgetType}@1`,
     // what feature-003's CodeGenerator template compiles to a signed WASM module:
     request: {
-      query: { source: widgetSource(ctx, req.resource), operation: OP_FOR[req.widgetType] ?? 'getMetricStatistics', resource: req.resource },
+      query,
       transform: transformFor(req.widgetType, req.transform),
+      ...(req.window ? { window: req.window } : {}),
+      ...(req.groupBy ? { groupBy: req.groupBy } : {}),
     },
     rationale: req.rationale,
     provenance: { resource: req.resource },

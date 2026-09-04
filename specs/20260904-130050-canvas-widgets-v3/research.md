@@ -151,3 +151,20 @@ opening message (like `renderScope`). The drift test lives in `libs/widget-catal
 ## R12. Senior design review
 
 Recorded after the review runs (see plan's Constitution Check post-design note).
+
+**Ran 2026-09-04 (independent agent, file:line evidence for every claim). Six must-fix, six should-fix, all adopted:**
+
+1. Two RunContext builders, not one: `diagnosis.service.ts` and `chat-reaction.service.ts` both assemble `ctx`; `verification.service.ts` does not. Fix: one `buildAgentCtx` helper injects `widgetCatalog` in both; `scenario.mjs` keeps the `tools.mjs` fallback list.
+2. Chat-initiated widgets were never built (`chat-reaction.service.ts:402` appends an honest `no-data` note and never calls the private `buildAndRenderWidget`). Fix: extract `WidgetBuildService` used by both ports; quickstart step 5 now holds.
+3. `widgetId = 'w-' + resource` (`codegen.mjs:45`) collides on generic `${source}/query` resources: one card per source. Fix: id = `w-` + slug(title) + short hash of (query, window, groupBy); attempts and `check_widget_status` keyed by widgetId (resource accepted as a lookup).
+4. `moduleId` is `sha256(code.name|tenant)` with `code.name = w-${title}` (`build-pipeline.ts:132`, `template-generator.ts:124`): same-title widgets share a module, and with a signed query one would render the other's. Fix: `WidgetIntent.name = widgetId` feeds the template name; rebuild-on-miss asserts the rebuilt hash equals `validated.sha256` and refuses otherwise. `EphemeralKeyProvider` is per process, so old manifests can never verify; the hash is the cross-process anchor.
+5. The proxy cannot read `OperationDescriptor.window` from `TenantPluginRegistry` (`list()`/`get()` throw; `listFor` resolves credentials). Fix: static `OPERATION_WINDOWS` + `windowDescriptorFor(source, operation)` in `@landfall/signals`; param names verified (CloudWatch `StartTime/EndTime` dates, `startTime/endTime` ms; Datadog `from/to` s and RFC3339; Prometheus `start/end/step`; Loki `start/end`; Coralogix `startDate/endDate`; Grafana `from/to`).
+6. `mapWidgetRequest` gets only `resources` and skips the check when empty. Fix: it receives `capabilities`, the pairing check applies when they are present, and an empty resource list rejects.
+7. `runTransform` spawns a Worker per call. Fix: `runTransformMany` instantiates once and loops; output cap over the total.
+8. A single widget render costs two timeline loads and three slug resolves. Fix: the batch reads the timeline once via `getTimelineByTenant` with a type filter. The catalog route needs its own controller (prefix differs). Cache honesty: a hit skips the per-actor render and audit; recorded, keyed by tenant + connection + module + window bucket.
+9. `sanitizeWidgetType` coerces unknown to `stat`; refusal belongs in `EdgeService.contribute` (400). The frame is built in `edge/room-state.port.ts` via `assembleFrame`; `ContextFrame` is a plain interface, additive field safe.
+10. New MCP read tool touches `ReadToolName`, `READ_TOOLS`, `dispatchTool`, and three tests (`tools.spec.ts`, `mcp-connector.integration-spec.ts`, `tools.test.mjs` `TOOL_NAMES`).
+11. `agent-no-widget-mutation.spec.ts` asserts the exact `add_widget` key set; `sandbox-worker` imports `WIDGET_TYPES`; `shapeWidgetData` needs `geo`/`codeFinding` arms.
+12. `keepPreviousData` does not keep a per-widget last-good inside a 200; the hook keeps its own last-good map.
+13. Env is `VITE_API_BASE`/`VITE_WS_BASE` and `CORE_API_BASE_URL` (harness). Toolbar goes in `CanvasWall`'s `before` slot, not `IncidentSubTabs.trailing`.
+16. `partial-data` conflates a refused source with an empty window; the batched result surfaces the provider's `error` text.

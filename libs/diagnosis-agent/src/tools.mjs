@@ -13,6 +13,11 @@ import { buildGithubPermalink } from './github-permalink.mjs';
 // threaded through a config surface (research.md N8 notes this as a real, deferred nit).
 const MAX_WIDGET_ATTEMPTS = 3;
 
+// 20260904-130050: the fallback widget type list for runs whose ctx carries no
+// catalog (the fixture/eval path). MUST equal the catalog's query-backed types —
+// libs/widget-catalog/test/drift.spec.ts reads this file and asserts it.
+export const FALLBACK_WIDGET_TYPES = Object.freeze(['stat', 'chart', 'table', 'logView', 'timeline', 'geo']);
+
 export function buildTools(ctx, ports) {
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
 
@@ -21,6 +26,10 @@ export function buildTools(ctx, ports) {
   // Keyed by resource (not widgetId — buildWidgetSpec's id is a deterministic function
   // of the resource, so they're 1:1; research.md R2a's S10 correction).
   const widgetAttempts = new Map();
+  const widgetIdToResource = new Map();
+  // 20260904-130050: widgetId → resource. Attempts stay keyed by RESOURCE (the
+  // retry cap is about not looping on one read); ids are no longer derived from
+  // the resource, so check_widget_status(widgetId) maps back through this.
 
   // 20260822-beacon-core-loop-hardening (Story 3, research.md R3): whether org
   // memory has been consulted at least once THIS run — set by query_org_memory's own
@@ -209,29 +218,47 @@ export function buildTools(ctx, ports) {
     },
   });
 
+  // 20260904-130050 (canvas widgets v3): the widget types the model may build come
+  // from the ONE widget catalog, injected by core-api as `ctx.widgetCatalog`
+  // (the ESM engine cannot import a workspace TypeScript lib — research.md R11).
+  // The fallback list serves the fixture/eval path (`scenario.mjs`), and the
+  // widget-catalog lib's drift test asserts it still matches the catalog's
+  // query-backed types. codeFinding is deliberately NOT buildable here: it has no
+  // queryable resource (see contracts/codefinding-widget.md).
+  const catalog = Array.isArray(ctx.widgetCatalog) && ctx.widgetCatalog.length ? ctx.widgetCatalog : null;
+  const buildableTypes = catalog
+    ? catalog.filter((c) => c.options?.queryBacked !== false && c.type !== 'codeFinding').map((c) => c.type)
+    : [...FALLBACK_WIDGET_TYPES];
+
+  const windowSchema = z
+    .union([
+      z.object({ lookback: z.string().describe('a relative window ending now, e.g. "15m", "1h", "24h" (max 7d)') }),
+      z.object({ from: z.string().describe('ISO-8601 start'), to: z.string().describe('ISO-8601 end') }),
+    ])
+    .optional()
+    .describe('the window the widget reads by default (the canvas control can override it); omit for the incident window');
+
   const add_widget = tool({
     name: 'add_widget',
     description:
-      'Add a dashboard widget that visualizes a finding. The dashboard engine compiles + sandboxes it — this ' +
-      'REQUESTS the build; it does not confirm success. The build happens in the background: call ' +
-      'check_widget_status(resource) afterward to learn the real outcome before relying on it, especially before ' +
-      'telling anyone the widget exists. A resource that fails will be retried automatically (a different ' +
-      'widgetType/transform) up to a few times unless it has no possible rendering path at all.',
+      'Add a dashboard widget that visualizes a read you made. Pass the SAME source/operation/resource/params/' +
+      'connection you used with query_metric, so the canvas shows exactly what you looked at, plus the window ' +
+      'you looked at and a groupBy hint when the values split by region/zone/service. Choose widgetType from ' +
+      'describe_widget_types (chart for a metric over time, stat for one current number, geo when values are ' +
+      'keyed by a place, table for ranked rows, logView for lines, timeline for events). The dashboard engine ' +
+      'compiles + sandboxes it — this REQUESTS the build; it does not confirm success. Call ' +
+      'check_widget_status afterward (with the returned widgetId) before telling anyone the widget exists.',
     inputSchema: z.object({
-      // Feature 20260818-202035 (US4): deliberately NOT widened to include
-      // 'codeFinding' — corrected mid-implementation from the original T024
-      // task description. This tool's whole contract is "visualize a scope
-      // RESOURCE" (isScopedResource check, buildWidgetSpec's query-driven
-      // codegen pipeline) — a codeFinding widget has no queryable resource,
-      // only a code snippet, so accepting the value here would let a model
-      // pair widgetType:'codeFinding' with an unrelated scope resource and
-      // silently produce a bogus metric-query widget spec through this path.
-      // codeFinding widgets are produced entirely outside this tool (T027,
-      // the edge-consolidation → core-api finding path) — see
-      // contracts/codefinding-widget.md.
-      widgetType: z.enum(['chart', 'stat', 'table', 'logView', 'timeline']),
-      title: z.string(),
-      resource: z.string().describe('a scope resource to visualize'),
+      widgetType: z.enum(buildableTypes),
+      title: z.string().describe('a short, specific card title (e.g. "5xx rate by region")'),
+      source: z.string().optional().describe('the source you read from (defaults to the resource\'s capability)'),
+      operation: z.string().optional().describe('the operation you read with (defaults by widget type)'),
+      resource: z.string().describe('a scope resource to visualize (the provenance key)'),
+      params: z.record(z.string(), z.unknown()).optional().describe('the provider params you read with, verbatim; time params are managed by the window'),
+      connection: z.string().optional().describe("which of the source's connections, when it has more than one"),
+      account: z.string().optional().describe('member account id, only under a management connection that declares it'),
+      window: windowSchema,
+      groupBy: z.string().optional().describe('what the series split by, for labels (e.g. "Region", "AvailabilityZone")'),
       transform: z.enum(['passthrough', 'clamp-negative', 'last-value', 'rate']).default('passthrough'),
       rationale: z.string(),
     }),
@@ -239,10 +266,14 @@ export function buildTools(ctx, ports) {
     // real fix — this tool used to report "created" unconditionally, before the real
     // (async, fire-and-forget) build had even run. It now reports honestly (a request
     // was made, not a confirmed success), tracks real outcomes as they land, and
-    // refuses to keep retrying a resource that structurally cannot ever resolve.
+    // refuses to keep retrying a widget that structurally cannot ever resolve.
     callback: (i) => {
       if (!isScopedResource(ctx, i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
+      if (i.source && i.operation && !inScope(i.source, i.operation, i.resource)) {
+        return `REJECTED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope (the source must advertise the operation).`;
+      }
 
+      const spec = buildWidgetSpec(ctx, i);
       const prior = widgetAttempts.get(i.resource);
       if (prior?.stage === 'scope') {
         return 'REJECTED: this resource has no possible widget rendering — do not retry it.';
@@ -250,13 +281,13 @@ export function buildTools(ctx, ports) {
       if (prior && prior.count >= MAX_WIDGET_ATTEMPTS) {
         return `REJECTED: already attempted this resource ${prior.count} times; check_widget_status for the last error.`;
       }
-      if (prior && prior.lastParams && prior.lastParams.widgetType === i.widgetType && prior.lastParams.transform === i.transform) {
+      if (prior && prior.lastParams && prior.lastParams.widgetType === i.widgetType && prior.lastParams.transform === i.transform && prior.stage !== 'ok') {
         return 'REJECTED: identical retry — vary widgetType or transform, or check_widget_status if you believe it already succeeded.';
       }
 
-      const spec = buildWidgetSpec(ctx, i);
       const count = (prior?.count ?? 0) + 1;
-      widgetAttempts.set(i.resource, { count, stage: 'pending', lastParams: { widgetType: i.widgetType, transform: i.transform } });
+      widgetAttempts.set(i.resource, { count, stage: 'pending', widgetId: spec.widgetId, lastParams: { widgetType: i.widgetType, transform: i.transform } });
+      widgetIdToResource.set(spec.widgetId, i.resource);
 
       // Fire-and-forget from the model's own turn (unchanged latency characteristic —
       // research.md R2a: awaiting the full build here would block every widget call on
@@ -270,39 +301,57 @@ export function buildTools(ctx, ports) {
             count,
             stage: outcome.ok ? 'ok' : (outcome.stage ?? 'build'),
             lastError: outcome.ok ? undefined : outcome.error,
+            widgetId: spec.widgetId,
             lastParams: { widgetType: i.widgetType, transform: i.transform },
           });
         },
         () => {
           // already logged by the port itself; record SOMETHING so check_widget_status
           // doesn't report 'pending' forever for a request that actually errored.
-          widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', lastParams: { widgetType: i.widgetType, transform: i.transform } });
+          widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', widgetId: spec.widgetId, lastParams: { widgetType: i.widgetType, transform: i.transform } });
         },
       );
 
-      return `widget ${spec.widgetId} (${i.widgetType}) requested — call check_widget_status("${i.resource}") to confirm it actually rendered before relying on it`;
+      return `widget ${spec.widgetId} (${i.widgetType}) requested — call check_widget_status("${spec.widgetId}") to confirm it actually rendered before relying on it`;
     },
   });
 
   const check_widget_status = tool({
     name: 'check_widget_status',
     description:
-      'Check the REAL outcome of a widget you previously requested with add_widget, for a given resource. A ' +
-      '"pending" result is the common, expected result immediately after add_widget — the build pipeline is ' +
-      'genuinely slow (several sequential steps). Do something else now and check again later; do not immediately ' +
-      're-call this in a tight loop.',
-    inputSchema: z.object({ resource: z.string().describe('the same resource you passed to add_widget') }),
+      'Check the REAL outcome of a widget you previously requested with add_widget, by the widgetId it returned ' +
+      '(a resource is accepted too and answers for the latest widget on it). A "pending" result is the common, ' +
+      'expected result immediately after add_widget — the build pipeline is genuinely slow (several sequential ' +
+      'steps). Do something else now and check again later; do not immediately re-call this in a tight loop.',
+    inputSchema: z.object({
+      widgetId: z.string().optional().describe('the widgetId add_widget returned'),
+      resource: z.string().optional().describe('the resource you passed to add_widget (answers for its latest widget)'),
+    }),
     callback: (i) => {
-      const attempt = widgetAttempts.get(i.resource);
+      const resource = i.resource ?? (i.widgetId ? widgetIdToResource.get(i.widgetId) : undefined);
+      const attempt = resource ? widgetAttempts.get(resource) : undefined;
+      const id = attempt?.widgetId ?? i.widgetId;
       if (!attempt) return JSON.stringify({ status: 'never-attempted', attempts: 0 });
       const status = attempt.stage === 'pending' ? 'pending' : attempt.stage === 'ok' ? 'ok' : 'failed';
       return JSON.stringify({
+        widgetId: id,
         status,
         attempts: attempt.count,
         ...(attempt.lastError ? { lastError: attempt.lastError } : {}),
         ...(status === 'failed' && attempt.stage !== 'ok' ? { stage: attempt.stage } : {}),
       });
     },
+  });
+
+  // 20260904-130050 (FR-021): the catalog on demand — what each widget type is for,
+  // what it renders and which options it supports. Static, trusted, read-only.
+  const describe_widget_types = tool({
+    name: 'describe_widget_types',
+    description:
+      'Describe the canvas widget types you can add: purpose, what each is best for, the data shape it renders ' +
+      'and the options it supports (window, groupBy, series cap). Read this before choosing a widgetType.',
+    inputSchema: z.object({}),
+    callback: () => JSON.stringify({ types: catalog ?? FALLBACK_WIDGET_TYPES.map((type) => ({ type })) }),
   });
 
   // feature 022 — the shared room is a data source too: what other investigators
@@ -378,6 +427,7 @@ export function buildTools(ctx, ports) {
     propose_remediation,
     query_org_memory,
     check_widget_status,
+    describe_widget_types,
   ];
 }
 
@@ -395,4 +445,5 @@ export const TOOL_NAMES = Object.freeze([
   'propose_remediation', // SUGGEST-ONLY — a human applies it outside Landfall; the agent cannot execute
   'query_org_memory',    // read (organizational memory — Grandbo epic, research.md R4)
   'check_widget_status', // read (own per-run state — 20260822-beacon-core-loop-hardening)
+  'describe_widget_types', // read (the static widget catalog — 20260904-130050)
 ]);

@@ -121,7 +121,8 @@ export class TemplateCodeGenerator implements CodeGenerator {
 
   // eslint-disable-next-line @typescript-eslint/require-await
   async generate(intent: WidgetIntent, _priorError?: string): Promise<GeneratedCode> {
-    const name = intent.title ? `w-${intent.title}` : 'widget';
+    // 20260904-130050: `intent.name` (the widget id) wins — a title is not unique.
+    const name = intent.name ?? (intent.title ? `w-${intent.title}` : 'widget');
     return templateModule(name, this.transform);
   }
 }

@@ -15,7 +15,7 @@
 //   6. audit the execution with full provenance
 
 import { DESCRIPTOR_SLOTS } from '../abi/abi';
-import { classifyRaw, planWidget } from '../widget-plan/widget-plan';
+import { classifyRaw, extractSeriesSet, planWidget, shapeSeriesSet, type RawSeries } from '../widget-plan/widget-plan';
 import type { WidgetType } from '../contracts/widget-contracts';
 import type { ModuleRegistry } from '../registry/registry';
 import { sha256 } from '../signing/signing';
@@ -45,6 +45,9 @@ export interface RenderRequest {
   /** Feature 013: the widget type to shape the RAW payload for (raw-shape planner).
    * When omitted, the planner suggests a type from the detected shape. */
   widgetType?: WidgetType;
+  /** Feature 20260904-130050: the bounded window this render reads. Host-resolved,
+   * never from the module; the proxy writes it into the provider's own time params. */
+  window?: { fromMs: number; toMs: number };
 }
 
 /** Extract a numeric array from a RAW provider payload (host owns raw->memory marshalling). */
@@ -170,10 +173,17 @@ export class PanelHost {
       );
     }
 
-    // (4) fetch RAW data through the credential proxy (host-side)
+    // (4) fetch RAW data through the credential proxy (host-side). 20260904-130050:
+    // the SIGNED query params ride along under the descriptor's resource, and the
+    // host's window (never the module's) is handed to the proxy.
     let raw: RawData;
     try {
-      raw = await this.deps.proxy.fetch(session, { source, operation, params: { resource } });
+      raw = await this.deps.proxy.fetch(session, {
+        source,
+        operation,
+        params: { ...(manifest.scope.query?.params ?? {}), resource },
+        ...(req.window ? { window: req.window } : {}),
+      });
     } catch (e) {
       return fail({ kind: 'runtime-throw', message: `data fetch failed: ${(e as Error).message}` }, provenance);
     }
@@ -181,18 +191,40 @@ export class PanelHost {
     if (raw.partial) {
       return fail({ kind: 'partial-data', message: raw.error ?? 'source unavailable' }, provenance);
     }
-    const values = extractValues(raw.raw);
-    if (values.length * 8 > limits.maxOutputBytes) {
-      return fail({ kind: 'output-too-large', message: `input ${values.length * 8}B exceeds ${limits.maxOutputBytes}B` }, provenance);
+    // 20260904-130050: every timestamped series the provider returned, not just a
+    // flat number list. The transform still runs over plain f64 arrays (ABI
+    // unchanged) — once per series, in one isolated run.
+    const seriesSet = extractSeriesSet(raw.raw);
+    const values = seriesSet.length ? seriesSet[0].points.map((p) => p.v) : extractValues(raw.raw);
+    const totalIn = seriesSet.length ? seriesSet.reduce((n, s) => n + s.points.length, 0) : values.length;
+    if (totalIn * 8 > limits.maxOutputBytes) {
+      return fail({ kind: 'output-too-large', message: `input ${totalIn * 8}B exceeds ${limits.maxOutputBytes}B` }, provenance);
     }
 
     // (5) transform in the sandbox (output-capped)
     let produced: number[];
     let rawLen: number;
+    let transformed: RawSeries[] = [];
     try {
-      const out = await this.isolation.runTransform(artifact, values, limits.wallMs);
-      produced = out.produced;
-      rawLen = out.rawLen;
+      if (seriesSet.length > 1 || (seriesSet.length === 1 && seriesSet[0].points.length)) {
+        const runner = this.isolation.runTransformMany
+          ? this.isolation.runTransformMany(artifact, seriesSet.map((s) => s.points.map((p) => p.v)), limits.wallMs)
+          : Promise.all(seriesSet.map((s) => this.isolation.runTransform(artifact, s.points.map((p) => p.v), limits.wallMs)));
+        const outs = await runner;
+        rawLen = outs.reduce((n, o) => n + o.rawLen, 0);
+        transformed = seriesSet.map((s, i) => {
+          const out = outs[i]?.produced ?? [];
+          // A transform may shorten the series (rate drops the first point); the
+          // produced values align to the TAIL of the timestamps.
+          const ts = s.points.slice(s.points.length - out.length);
+          return { ...s, points: out.map((v, j) => ({ t: ts[j]?.t ?? String(j), v })) };
+        });
+        produced = outs[0]?.produced ?? [];
+      } else {
+        const out = await this.isolation.runTransform(artifact, values, limits.wallMs);
+        produced = out.produced;
+        rawLen = out.rawLen;
+      }
     } catch (e) {
       const kind = e instanceof TimeoutError ? 'timeout' : 'runtime-throw';
       return fail({ kind, message: `transform failed: ${(e as Error).message}` }, provenance);
@@ -221,7 +253,10 @@ export class PanelHost {
     let shaped: Record<string, unknown> | undefined;
     if (shape !== 'metric-series' && shape !== 'scalar') {
       shaped = planWidget(raw.raw, req.widgetType).data;
+    } else if (transformed.length && req.widgetType) {
+      const window = req.window ? { from: new Date(req.window.fromMs).toISOString(), to: new Date(req.window.toMs).toISOString() } : undefined;
+      shaped = shapeSeriesSet(req.widgetType, transformed, { window, groupBy: manifest.scope.query?.groupBy });
     }
-    return { outcome: 'ok', data: { series: produced, shape, shaped }, provenance, resourceUsage: { wallMs } };
+    return { outcome: 'ok', data: { series: produced, shape, shaped, seriesSet: transformed }, provenance, resourceUsage: { wallMs } };
   }
 }

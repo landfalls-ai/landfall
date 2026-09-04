@@ -121,6 +121,8 @@ export function contributionEvent(
           // carried it: one of the four publishable kinds could never be
           // attributed. Found by the feature's senior design review.
           publishedVia: sanitizePublishedVia(body.publishedVia),
+          // 20260904-130050: when the snapshot was taken (the card's "snapshot · HH:MM").
+          ...(typeof body.capturedAt === 'string' ? { capturedAt: body.capturedAt } : {}),
         },
       };
     case 'capture':
@@ -183,10 +185,16 @@ function sanitizeConfidence(v: unknown): 'low' | 'medium' | 'high' | undefined {
   return v === 'low' || v === 'medium' || v === 'high' ? v : undefined;
 }
 
+/** Feature 20260904-130050: exported so `EdgeService.contribute` can REFUSE an
+ * unknown type (400 with the catalog list) before this event is ever built. */
+export function isEdgeWidgetType(raw: unknown): raw is EdgeWidgetType {
+  return (EDGE_WIDGET_TYPES as readonly string[]).includes(String(raw));
+}
+
 function sanitizeWidgetType(raw: unknown): EdgeWidgetType {
-  return (EDGE_WIDGET_TYPES as readonly string[]).includes(String(raw))
-    ? (String(raw) as EdgeWidgetType)
-    : 'stat';
+  // Coercion only for callers that skipped the service-level refusal (tests,
+  // projections of old events); the live path refuses first.
+  return isEdgeWidgetType(raw) ? raw : 'stat';
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

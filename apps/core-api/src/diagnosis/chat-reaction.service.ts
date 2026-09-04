@@ -30,6 +30,9 @@ import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
 import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
+import { WidgetBuildService } from '../dashboards/widget-build.service';
+import type { AgentWidgetSpec } from '../dashboards/widget-request';
+import { catalogForAgents } from '@landfall/widget-catalog';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -61,6 +64,8 @@ export class ChatReactionService implements OnModuleInit {
     private readonly signals: SignalsService,
     private readonly admission: AdmissionService,
     private readonly orgMemory: OrgMemoryReadService,
+    // Feature 20260904-130050: the one widget build path shared with the full run.
+    private readonly widgetBuild: WidgetBuildService,
     // Feature 20260818-202035 (T002/T007): the cross-instance-safe replacement
     // for the in-process `recent` Map this file used to keep — see
     // shared-rate-window.ts's own docblock for why that was a real
@@ -341,6 +346,8 @@ export class ChatReactionService implements OnModuleInit {
         capabilities: liveScope.capabilities,
         resources: deriveLiveResources(capabilitySources(liveScope.capabilities), engine.SCENARIO.ctx.scope.resources),
       },
+      // Feature 20260904-130050: same catalog as the full investigation's ctx.
+      widgetCatalog: catalogForAgents(),
     };
 
     // Every tool call the model makes narrates to the SAME agent.query timeline
@@ -409,15 +416,20 @@ export class ChatReactionService implements OnModuleInit {
       // renders as "No data for the incident window.") rather than either a
       // fabricated result or a silently swallowed request — never claim data
       // that was never actually fetched.
-      widget: (w: { widgetId: string; type: string; title: string }) => {
-        this.appendOcc(slug, incidentId, 'agent.widget.requested', { widgetId: w.widgetId, widgetType: w.type, title: w.title }).catch(() => undefined);
-        this.appendOcc(slug, incidentId, 'agent.widget.executed', {
-          widgetId: w.widgetId,
-          type: w.type,
-          status: 'no-data',
-          data: { note: 'Widgets from a direct chat reply are not rendered with live data yet — ask a full investigation to build this one.' },
-        }).catch((err: Error) => this.logger.warn(`agent.widget.executed append failed: ${err.message}`));
-      },
+      // Feature 20260904-130050: a directed chat turn builds widgets through the
+      // SAME shared pipeline as a full investigation (`WidgetBuildService`:
+      // codegen → validate → sign → sandbox-execute against credential-proxied
+      // data). Until now this port appended an honest but empty `no-data` card,
+      // so "show me X" in chat could never put data on the canvas (senior
+      // design review, finding 2). Fire-and-forget like the full run's port; the
+      // real outcome threads back to add_widget/check_widget_status.
+      widget: (w: AgentWidgetSpec) =>
+        this.widgetBuild
+          .buildAndRender(tenantId, ctx.scope, w, (type, payload) => this.appendOcc(slug, incidentId, type, payload), AGENT_ACTOR)
+          .catch((err: Error) => {
+            this.logger.warn(`chat widget build failed: ${err.message}`);
+            return { ok: false, stage: 'build' as const, error: err.message };
+          }),
       hypothesis: (h: Record<string, unknown>) => {
         this.appendOcc(slug, incidentId, 'agent.hypothesis.raised', h).catch((err: Error) => this.logger.warn(`agent.hypothesis.raised append failed: ${err.message}`));
       },

@@ -16,11 +16,13 @@ import { TenantSignalsModule } from '../signals/tenant-signals.module';
 import { DashboardsController } from './dashboards.controller';
 import { DashboardsEngine } from './dashboards.engine';
 import { DashboardsService } from './dashboards.service';
+import { WidgetBuildService } from './widget-build.service';
+import { WidgetCatalogController } from './widget-catalog.controller';
 
 @Module({
   imports: [IncidentsModule, TenantSignalsModule],
-  controllers: [DashboardsController],
-  providers: [DashboardsService, DashboardsEngine, SessionAuthGuard],
-  exports: [DashboardsService, DashboardsEngine],
+  controllers: [DashboardsController, WidgetCatalogController],
+  providers: [DashboardsService, DashboardsEngine, WidgetBuildService, SessionAuthGuard],
+  exports: [DashboardsService, DashboardsEngine, WidgetBuildService],
 })
 export class DashboardsModule {}

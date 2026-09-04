@@ -1,5 +1,6 @@
 // types.ts — the actor model + edge event vocabulary for consolidating multiple
 // members' edge agents onto one incident timeline (feature 006).
+import { dataOnlyTypes, type WidgetType } from '@landfall/widget-catalog';
 
 /** Participant kind — drives how a name is sourced and shown (feature 024). */
 export type ParticipantKind = 'member' | 'guest' | 'agent';
@@ -62,8 +63,10 @@ export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
  * `{widgetType,title,data}` payload the web renders as escaped text — never
  * code, never data descriptors, never resolved server-side.
  */
-export const EDGE_WIDGET_TYPES = ['stat', 'chart', 'table', 'logView'] as const;
-export type EdgeWidgetType = (typeof EDGE_WIDGET_TYPES)[number];
+// Feature 20260904-130050: every data-only catalog type (geo, timeline and
+// codeFinding included), read from the one widget catalog.
+export const EDGE_WIDGET_TYPES: readonly WidgetType[] = dataOnlyTypes();
+export type EdgeWidgetType = WidgetType;
 
 /** A minimal timeline event shape the projections read (subset of TimelineEventDto). */
 export interface EdgeTimelineEvent {

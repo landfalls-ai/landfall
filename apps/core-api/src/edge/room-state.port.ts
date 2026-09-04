@@ -21,6 +21,7 @@ import {
 import type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
 import { DEFAULT_STALE_MS } from '@landfall/edge-consolidation';
 import type { PullChannel } from '@landfall/contracts';
+import { catalogForAgents } from '@landfall/widget-catalog';
 import { DEFAULT_POLICY, type QuarantinePolicy } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
 import {
@@ -269,7 +270,10 @@ export class RoomStateService {
     if (viewer) {
       await this.pulls.record({ tenantId, incidentId, actor: viewer, route: 'frame', headSeq, channel, timeline: tl, gateEnabled: gate.gateEnabled });
     }
-    return frame;
+    // Feature 20260904-130050 (FR-023): the widget catalog rides the frame so a
+    // bridge session (and its `describe_widget_types` tool) knows every type it
+    // may share without another round trip. Static, trusted, additive.
+    return { ...frame, widgetCatalog: catalogForAgents().map((c) => ({ type: c.type, label: c.label, purpose: c.purpose, bestFor: c.bestFor, dataShape: c.dataShape })) };
   }
 
   /** The viewer's visible timeline — bookkeeping, then quarantine, then

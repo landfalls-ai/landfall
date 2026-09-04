@@ -26,6 +26,8 @@ import {
   type ActorRef,
   type ContributionKind,
   type ParticipantKind,
+  isEdgeWidgetType,
+  EDGE_WIDGET_TYPES,
 } from '@landfall/edge-consolidation';
 import { PrismaService } from '@landfall/persistence';
 import { ContextDriverConflictError, ContextDriverNotFoundError, type ContextDriver, type ContextScope } from '@landfall/cxi';
@@ -36,6 +38,7 @@ import { CONTEXT_DRIVER } from './context-driver.token';
 import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-events';
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
 import { mergeRedactionMarkers, redactCaptureServerSide } from './capture-redaction';
+import { resolveGeoPlaces, validateWidgetData } from '@landfall/widget-catalog';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -196,6 +199,24 @@ export class EdgeService {
           `server-side capture redaction removed ${redaction.serverRedactionCount} value(s) a client did not`,
         );
       }
+    }
+
+    // Feature 20260904-130050 (FR-024): an edge widget names a catalog type and its
+    // data MUST match that type's closed contract — refused here, before the event
+    // exists, with the shape error (the old path silently coerced an unknown type
+    // to `stat` and appended whatever object arrived). Geo places resolve to
+    // coordinates server-side so older readers see a placed point.
+    if (kind === 'widget') {
+      const widgetType = body.widgetType;
+      if (!isEdgeWidgetType(widgetType)) {
+        throw new BadRequestException(`unknown widget type "${String(widgetType)}" (known: ${EDGE_WIDGET_TYPES.join(', ')})`);
+      }
+      const check = validateWidgetData(widgetType, body.data);
+      if (!check.ok) throw new BadRequestException(`widget data does not match the "${widgetType}" contract: ${check.errors[0]}`);
+      if (widgetType === 'geo') {
+        contributionBody = { ...body, data: resolveGeoPlaces(body.data as { points: Array<{ place: string; lat?: number; lon?: number; label?: string }> }) };
+      }
+      contributionBody = { ...contributionBody, capturedAt: new Date().toISOString() };
     }
 
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, contributionBody);
