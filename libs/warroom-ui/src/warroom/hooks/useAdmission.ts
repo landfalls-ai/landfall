@@ -101,14 +101,16 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
   });
 
   const claims = data ?? EMPTY;
+  const admittedClaims = claims.claims.filter((c) => c.state === 'admitted');
+  const stagedClaims = claims.claims.filter((c) => c.state === 'staged');
   return {
     claims,
-    admitted: claims.claims.filter((c) => c.state === 'admitted'),
-    staged: claims.claims.filter((c) => c.state === 'staged'),
+    admitted: admittedClaims,
+    staged: stagedClaims,
     admittedSeqs: new Set(claims.admittedSeqs),
     staleSeqs: new Set(claims.staleSeqs),
     shadowExcludedSeqs: shadowExcludedFrom(claims),
-    stagedSourceSeqs: stagedSourceSeqsFrom({ staged: claims.claims.filter((c) => c.state === 'staged') }),
+    stagedSourceSeqs: stagedSourceSeqsFrom({ staged: stagedClaims, admitted: admittedClaims }),
     stage: (input) => stageM.mutate(input),
     position: (seq, position, reason) => positionM.mutate({ seq, position, reason }),
     verify: (seq) => verifyM.mutate(seq),

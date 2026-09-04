@@ -205,7 +205,10 @@ export class EdgeService {
     // at append so `agentVisible` hides it from every other agent from the
     // instant it exists (even if the staging below fails or lags), and the
     // claim is staged right after through the real admission write path.
-    const proposal = kind === 'hypothesis' || (kind === 'finding' && contributionBody['contributionKind'] !== 'note');
+    // Decided from the OUTER, server-validated `kind` only (senior review of
+    // PR #2174, finding 1): a note is its own kind, and a body field echoing
+    // "note" on a finding must not talk the row out of the gate.
+    const proposal = kind === 'hypothesis' || kind === 'finding';
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, contributionBody);
     // `contributionEvent` copies the fields it knows per kind; the marker is
     // stamped on the built payload so it cannot be dropped by that shaping.

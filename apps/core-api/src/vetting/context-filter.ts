@@ -179,19 +179,36 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
   // when some claim that cites it is admitted, to the author's own agent while
   // it waits, and to nobody else — whether or not the claim exists yet, which
   // is what closes the race between the edge append and the staging.
-  const admittedSources = new Set<number>();
-  const ownedSources = new Set<number>();
-  for (const c of projection.claims) {
-    for (const ref of c.provenance ?? []) {
-      if ((ref.sourceType !== 'finding' && ref.sourceType !== 'hypothesis') || typeof ref.sourceSeq !== 'number') continue;
-      if (admitted.has(c.seq)) admittedSources.add(ref.sourceSeq);
-      if (ownedStaged.has(c.seq)) ownedSources.add(ref.sourceSeq);
-    }
-  }
   const isGated = (row: SeqRow): boolean => {
     const p = row.payload as Record<string, unknown> | null | undefined;
     return Boolean(p && typeof p === 'object' && p['gated'] === true);
   };
+  // A gated row is unlocked ONLY by a claim its own author staged for it —
+  // the same human AND the same agent instance the row carries (that is what
+  // `EdgeStagingService` stages with). A citation from anyone else's claim,
+  // however admitted, is evidence about the row, not a review of it (senior
+  // review of PR #2174, finding 2: any member can stage a claim citing an
+  // arbitrary seq, so citation alone must never open a row).
+  const gatedBySeq = new Map<number, Record<string, unknown>>();
+  for (const row of timeline) {
+    if (isGated(row) && typeof row.seq === 'number') gatedBySeq.set(row.seq, row.payload as Record<string, unknown>);
+  }
+  const stagedFor = (ref: { sourceSeq?: number }, author: { humanActorId?: string; agentInstanceId?: string } | undefined): boolean => {
+    const p = typeof ref.sourceSeq === 'number' ? gatedBySeq.get(ref.sourceSeq) : undefined;
+    return Boolean(p && author && p['humanActorId'] === author.humanActorId && (p['agentInstanceId'] ?? '') === (author.agentInstanceId ?? ''));
+  };
+  const admittedSources = new Set<number>();
+  const ownedSources = new Set<number>();
+  if (gatedBySeq.size > 0) {
+    for (const c of projection.claims) {
+      for (const ref of c.provenance ?? []) {
+        if ((ref.sourceType !== 'finding' && ref.sourceType !== 'hypothesis') || typeof ref.sourceSeq !== 'number') continue;
+        if (!stagedFor(ref, c.author)) continue;
+        if (admitted.has(c.seq)) admittedSources.add(ref.sourceSeq);
+        if (ownedStaged.has(c.seq)) ownedSources.add(ref.sourceSeq);
+      }
+    }
+  }
   const ownsRow = (row: SeqRow): boolean => {
     const p = row.payload as Record<string, unknown> | null | undefined;
     return Boolean(viewer?.humanActorId && p && typeof p === 'object' && p['humanActorId'] === viewer.humanActorId);

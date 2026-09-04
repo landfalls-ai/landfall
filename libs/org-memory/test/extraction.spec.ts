@@ -247,3 +247,19 @@ describe('buildMemoryWrites — matching by sourceClaimRef first (20260904-09574
     expect(writes).toEqual([expect.objectContaining({ kind: 'revise', entryId: 'entry-1' })]);
   });
 });
+
+describe('buildMemoryWrites — three same-subject candidates in one batch (PR #2174 review, finding 3)', () => {
+  it('a continuation of the SECOND established fact folds into the second create, never the first', () => {
+    const a = candidate({ subjectType: 'service', subjectKey: 'checkout-api', title: 'A', summary: 'build 4471 introduced an unindexed query on checkout-api', confidence: 'established', sourceClaimRef: { incidentId: 'i', seq: 1 } });
+    const b = candidate({ subjectType: 'service', subjectKey: 'checkout-api', title: 'B', summary: 'checkout-api p95 rose from 300ms to 1.4s after the 09:10 deploy', confidence: 'established', sourceClaimRef: { incidentId: 'i', seq: 2 } });
+    const c = candidate({ subjectType: 'service', subjectKey: 'checkout-api', title: 'C', summary: 'checkout-api p95 rose from 300ms to 1.4s after the 09:10 deploy of build 4471', confidence: 'established', sourceClaimRef: { incidentId: 'i', seq: 3 } });
+    // sanity: c is a continuation of b, not a different fact
+    expect(contentDiffers(b.summary, c.summary)).toBe(false);
+    expect(contentDiffers(a.summary, b.summary)).toBe(true);
+    const writes = buildMemoryWrites([a, b, c], []);
+    const creates = writes.filter((w) => w.kind === 'create');
+    expect(creates).toHaveLength(2);
+    expect(creates[0]).toMatchObject({ title: 'A', sourceClaimRef: { incidentId: 'i', seq: 1 } });
+    expect(creates[1]).toMatchObject({ title: 'C', sourceClaimRef: { incidentId: 'i', seq: 3 } });
+  });
+});

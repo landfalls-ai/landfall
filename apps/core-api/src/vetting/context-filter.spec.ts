@@ -371,6 +371,19 @@ describe('feature 20260904-095747 (D1) — gated edge rows follow their claim', 
     expect(rows.some((r) => r.seq === 1)).toBe(true);
   });
 
+  it("an admitted claim by SOMEONE ELSE citing the row does not unlock it (review finding 2)", () => {
+    const danasAgentRef: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' };
+    const row = edgeFinding(dana, 'RDS CPU at 91%'); // seq 0, staged by dana's agent below as claim 1
+    const own = wrap(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'RDS CPU at 91%' }], actor: danasAgentRef }, T(5))); // seq 1
+    // ravi stages his own trivially-admittable claim citing seq 0, and it is admitted
+    const smuggle = wrap(stagedEvent({ claimClass: 'observation', statement: 'unrelated, cites 0', provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'x' }], actor: ravi }, T(6))); // seq 2
+    const admitSmuggle = wrap(positionEvent({ claimSeq: 2, position: 'corroborate', actor: guest }, T(7)));
+    const timeline: SeqRow[] = [row, own, smuggle, admitSmuggle];
+    const rows = admittedOnly(timeline, ravisAgent, { now: NOW });
+    expect(rows.some((r) => r.seq === 2)).toBe(true); // ravi's claim itself is admitted and visible
+    expect(rows.some((r) => r.seq === 0)).toBe(false); // the gated row stays hidden: its own claim (1) is still staged
+  });
+
   it('leaves an ungated edge row (a note) exactly as before', () => {
     const timeline: SeqRow[] = [edgeFinding(dana, 'just a note', false)];
     expect(admittedOnly(timeline, ravisAgent, { now: NOW })).toBe(timeline);

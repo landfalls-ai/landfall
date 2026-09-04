@@ -301,12 +301,19 @@ describe('EdgeService.contribute — an agent share is proposed to the main cont
 
   it('leaves a note, a query, an action and a widget ungated and unstaged', async () => {
     const { svc, contextDriver, staging } = makeService();
-    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'just a note', contributionKind: 'note' });
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'note', { text: 'just a note' });
     await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'query', { source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'rds' });
     await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'action', { description: 'roll back', dryRunPreview: 'x' });
     await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', { title: 'w', widgetType: 'statusList', data: {} });
     expect(appended(contextDriver).some((r) => r.payload['gated'] === true)).toBe(false);
     expect(staging.stageContribution).not.toHaveBeenCalled();
+  });
+
+  it('a finding cannot talk itself out of the gate with a spoofed contributionKind (review finding 1)', async () => {
+    const { svc, contextDriver, staging } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'smuggled', contributionKind: 'note' });
+    expect(appended(contextDriver).find((r) => r.type === 'edge.finding')?.payload['gated']).toBe(true);
+    expect(staging.stageContribution).toHaveBeenCalledTimes(1);
   });
 
   it('never fails the contribution when staging reports a failure', async () => {

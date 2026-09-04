@@ -10,16 +10,29 @@
 // the members' feed and waiting for the room's vote. Once the claim is
 // admitted, withdrawn or rejected it leaves `staged` and the badge goes.
 
+type ProvenanceLike = { provenance?: Array<{ sourceType?: string; sourceSeq?: number }> };
+
 export interface StagedBadgeInput {
-  staged?: Array<{ provenance?: Array<{ sourceType?: string; sourceSeq?: number }> }>;
+  staged?: ProvenanceLike[];
+  /** Claims already admitted: a source any of them cites is IN the main
+   * context and is never badged, however many later claims cite it too
+   * (senior review of PR #2174, finding 4). */
+  admitted?: ProvenanceLike[];
 }
 
-export function stagedSourceSeqsFrom(claims: StagedBadgeInput): Set<number> {
+function sourceSeqs(claims: ProvenanceLike[] | undefined): Set<number> {
   const out = new Set<number>();
-  for (const c of claims.staged ?? []) {
+  for (const c of claims ?? []) {
     for (const ref of c.provenance ?? []) {
       if ((ref.sourceType === 'finding' || ref.sourceType === 'hypothesis') && typeof ref.sourceSeq === 'number') out.add(ref.sourceSeq);
     }
   }
+  return out;
+}
+
+export function stagedSourceSeqsFrom(claims: StagedBadgeInput): Set<number> {
+  const settled = sourceSeqs(claims.admitted);
+  const out = new Set<number>();
+  for (const seq of sourceSeqs(claims.staged)) if (!settled.has(seq)) out.add(seq);
   return out;
 }

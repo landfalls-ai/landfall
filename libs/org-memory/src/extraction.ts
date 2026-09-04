@@ -153,7 +153,12 @@ export function buildMemoryWrites(
   // A shallow, in-batch view of entries this batch has already proposed to
   // create, so a second candidate for the same brand-new subject in the same
   // batch revises the just-proposed entry instead of proposing a duplicate.
-  const pendingBySubject = new Map<string, { title: string; summary: string; confidence: 'established' | 'unconfirmed' }>();
+  // `index` is the position of that subject's LIVE `create` write — the one a
+  // later same-batch continuation folds into. Tracked explicitly rather than
+  // re-found by subject, because two distinct established facts about one
+  // subject can both be pending (below), and a lookup by subject alone lands
+  // on the first of them (senior review of PR #2174, finding 3).
+  const pendingBySubject = new Map<string, { index: number; title: string; summary: string; confidence: 'established' | 'unconfirmed' }>();
 
   for (const candidate of candidates) {
     const key = `${candidate.subjectType}::${candidate.subjectKey}`;
@@ -177,7 +182,7 @@ export function buildMemoryWrites(
         sourceIncidentId: candidate.sourceIncidentId,
         sourceClaimRef: candidate.sourceClaimRef,
       });
-      pendingBySubject.set(key, { title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+      pendingBySubject.set(key, { index: writes.length - 1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
       continue;
     }
 
@@ -221,7 +226,7 @@ export function buildMemoryWrites(
         sourceIncidentId: candidate.sourceIncidentId,
         sourceClaimRef: candidate.sourceClaimRef,
       });
-      pendingBySubject.set(key, { title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+      pendingBySubject.set(key, { index: writes.length - 1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
       continue;
     }
 
@@ -239,9 +244,7 @@ export function buildMemoryWrites(
       // Revising a same-batch pending create: fold in place, no new write —
       // the eventual `create` write above already carries this subject's
       // latest content once we update it here.
-      const idx = writes.findIndex(
-        (w) => w.kind === 'create' && w.subjectType === candidate.subjectType && w.subjectKey === candidate.subjectKey,
-      );
+      const idx = pending ? pending.index : -1;
       if (idx >= 0) {
         writes[idx] = {
           kind: 'create',
@@ -254,9 +257,10 @@ export function buildMemoryWrites(
           sourceIncidentId: candidate.sourceIncidentId,
           sourceClaimRef: candidate.sourceClaimRef,
         };
+        pendingBySubject.set(key, { index: idx, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
       }
     }
-    pendingBySubject.set(key, { title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+    pendingBySubject.set(key, { index: pending?.index ?? -1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
   }
 
   return writes;
