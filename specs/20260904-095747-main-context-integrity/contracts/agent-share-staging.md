@@ -5,8 +5,10 @@
 Unchanged request. Guards unchanged (edge grant). Response unchanged: `202 { ok, type, seq }`
 where `seq` is the edge event's seq (the CLI's retry contract).
 
-Side effect (new): for `kind: 'finding'` without `contributionKind: 'note'`, and for
-`kind: 'hypothesis'`, the server appends a `claim.staged` event after the edge event:
+Side effects (new): for `kind: 'finding'` without `contributionKind: 'note'`, and for
+`kind: 'hypothesis'`, the edge event's payload carries `gated: true`, and the server then
+appends a `claim.staged` event (skipped, with the contribution still recorded, when the
+incident is closed):
 
 ```json
 {
@@ -26,15 +28,21 @@ Side effect (new): for `kind: 'finding'` without `contributionKind: 'note'`, and
 
 ## Agent reads (frame, delta, search, events with an agent grant)
 
-`admittedOnly` now also gates the SOURCE rows of staged claims: an `edge.finding` /
-`edge.hypothesis` whose seq appears as `provenance[].sourceSeq` of a claim that is not admitted
-is dropped for every agent viewer except one bound to the claim's author. Once the claim is
-admitted the row is delivered exactly as before (no framing, no endorsement).
+`admittedOnly` (reached through `agentVisible`) now also gates rows carrying `gated: true`: such
+an `edge.finding` / `edge.hypothesis` is delivered to an agent viewer only when a claim whose
+`provenance[].sourceSeq` is that row's seq is admitted, or when the viewer is bound to the row's
+author. This holds whether or not a claim has been staged yet. Once the claim is admitted the row
+is delivered exactly as before (no framing, no endorsement). The same rule applies to the
+realtime push (`edge.finding` / `edge.hypothesis` join the filterable types) and to the hosted
+connector's `read_shared_context`, which now filters through `agentVisible` with an agent viewer.
+
+Voting: positions on an agent-staged claim by the author's owning human are excluded from the
+bar, like the author's own.
 
 ## Governance view
 
 The staged item appears in `items[]` with `kind: 'finding'`, `proposer.kind: 'agent'`,
-`proposer.viaAgent` = the human's display name, `proposer.agentLabel` = the edge agent label,
+`proposer.displayName` = the human's display name, `proposer.agentLabel` = the edge agent label,
 `statedConfidence` = the agent's confidence, and the class's bar. No new field.
 
 ## Web feed (members)

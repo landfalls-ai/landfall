@@ -34,10 +34,12 @@ When the value changes, an audit row `governance.settings.changed` is written wi
 
 ## Governance view / postmortem
 
-`items[].entry` gains `overrideReason` when `reason === "human-override"`; the item history
-line reads "admitted by <admin>: <reason>"; the postmortem main-context section prints the same.
+`items[].entry` gains `overrideReason` when `reason === "human-override"` (folded from
+`claim.admitted.reason` through `AdmissionDecision.reason`); the item history line reads
+"admitted by <admin>: <reason>"; the postmortem main-context section prints the same.
 
 ## Web
 
-The Context tab shows "Admit" on a waiting item only when the viewer's role is admin (or owner)
-and the setting is on. Disabled until a reason is typed. Never rendered for members.
+The Context tab shows "Admit" on a waiting item only when the viewer's role in this organization
+(`GET /me/organizations`, `role` = `owner` or `admin`) is admin and the setting is on. Disabled
+until a reason is typed. Never rendered for members.

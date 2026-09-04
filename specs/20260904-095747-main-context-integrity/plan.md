@@ -72,8 +72,11 @@ specs/20260904-095747-main-context-integrity/
 
 ```text
 apps/core-api/src/
-├── edge/edge.service.ts                    # stage after append (R1); dedupe by provenance
-├── vetting/context-filter.ts               # gated source seqs (R1)
+├── edge/edge.service.ts                    # gated marker on finding/hypothesis; hand off to staging (R1)
+├── edge/edge-staging.service.ts            # NEW: stages via AdmissionService (ModuleRef), dedupe, skip when closed (R1)
+├── vetting/context-filter.ts               # gated rows (R1)
+├── realtime/realtime-vetting.filter.ts     # edge.finding/hypothesis become filterable (R1)
+├── vetting/admission-gate.service.ts       # adminAdmitEnabled(slug) (R2)
 ├── vetting/admission.controller.ts         # POST claims/:seq/admit (R2)
 ├── vetting/admission.service.ts            # setting check on admit; reason on claim.admitted (R2)
 ├── vetting/governance.service.ts           # optionsFor(slug, incident) (R4)
@@ -82,13 +85,13 @@ apps/core-api/src/
 ├── org-memory/org-memory-extraction.service.ts   # admitted only + deriveSubject (R5)
 ├── org-memory/org-memory-backfill.service.ts     # NEW one-shot downgrade (R5)
 ├── incidents/incidents.service.ts          # incident.opened on manual create (R6)
-├── mcp-gateway/incident-reader.ts          # record connector pulls (R7)
+├── mcp-gateway/incident-reader.ts          # sharedContext through agentVisible (R1); connector pulls (R7)
 └── edge/context-pull.service.ts            # route/channel 'connector' (R7)
 libs/
-├── vetting/src/{events,governance,attention,types}.ts
-├── scribe/src/{postmortem,export}.ts
+├── vetting/src/{events,claims,governance,admission,attention,types}.ts
+├── scribe/src/{postmortem,export,types}.ts
 ├── org-memory/src/{subject,extraction,types}.ts   # subject.ts NEW
-├── contracts/src/governance-settings.ts
+├── contracts/src/dto/governance.ts         # PULL_CHANNELS/PULL_ROUTES + governance-settings schema
 ├── persistence/prisma/{schema.prisma, migrations/0054_admin_admit_setting/}
 └── warroom-ui/src/{governance/*,warroom/hooks/useAdmission.ts,api/*}
 apps/web/src/{features/grandbo/GrandboPage.tsx, admin/*, api/governanceSettings.ts, test/e2e/governance.e2e.ts}
@@ -120,14 +123,17 @@ default-deny setting check are the two security-relevant additions and both are 
 
 ## Risks and open verifications (carried into tasks)
 
-1. `admittedOnly` is the single filter every agent read goes through — verify in
-   implementation that the frame/delta/search builders in `room-state.port.ts` and
-   `edge-routing.service.ts` do not pre-fold `edge.hypothesis` into the brief before filtering
-   (research R1). If one does, the fold takes the filtered timeline.
-2. The roster fold must list a connector agent from its pull row alone (no join binding);
-   verify `governance.ts:317-366` and extend if needed (R7).
-3. Demo and trigger creation paths must not double-declare once `create()` appends
-   `incident.opened` for manual incidents (R6).
+1. Agent visibility has three chokepoints after this feature: `agentVisible` (frame, delta,
+   events, routing, diagnosis, chat reaction), the realtime filter, and the connector's
+   `sharedContext`. The senior review found the last two open; any new agent read path must go
+   through `agentVisible` (a structural test asserts the connector does).
+2. Connector-only members are not roster members today; the `members` input is extended (R7).
+3. `create()` appends `incident.opened` for `source: 'manual'` only; demo appends `demo.marked`
+   and triggers append `incident.triggered`, so nothing double-declares. `appendEventInTx` skips
+   `appendEvent`'s post-commit fan-out (`postgres-context-driver.ts:202-205`): verify realtime
+   still delivers the declaration or accept first-load visibility (R6).
+6. Staging adds several timeline reads to the contribution path; measure on the local harness
+   (quickstart §9) before calling the parent feature's 300 ms budget met (R1).
 4. Changing the postmortem headline rule re-ranks existing records on read (the record is a
    fold): Landfall 148's headline becomes "no root cause was established" because its
    hypothesis is still waiting. Accepted by the operator's decision 4; called out in the docs.
@@ -137,6 +143,6 @@ default-deny setting check are the two security-relevant additions and both are 
 
 ## Senior design review (constitution v1.3.0 gate)
 
-Required before `/speckit-tasks`: an independent review of spec + plan + research +
-data-model + contracts against the live source, checking every file:line reuse claim above.
-Findings are recorded at the end of `research.md` under "Review" with what was fixed.
+Done 2026-09-04 (independent agent, live source at `8a834909`): 4 must-fix and 11 should-fix
+findings, all applied; recorded at the end of `research.md` under "Review". Ready for
+`/speckit-tasks`.

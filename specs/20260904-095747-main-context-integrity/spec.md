@@ -184,16 +184,17 @@ on the rail is "Incident declared" at the declaration time.
   once; the entry reason is whichever write landed first.
 - The admin-admit setting is turned off while an admin has the Admit control on screen: the next
   attempt is refused with a message naming the setting; nothing already admitted changes.
-- An incident is closed, reopened, and closed again: memory extraction runs once per close and
-  converges on the same entries; a claim admitted between the closes is added, one removed
-  between them is downgraded.
+- An incident is closed, reopened, and closed again: memory extraction runs again on the later
+  close and converges on the same entries (an entry is matched by its source claim, never
+  duplicated); a claim admitted between the closes is added, one removed between them is
+  downgraded.
 - The postmortem is read while the incident is still open: the same admitted-only rule applies
   to the draft.
 - The organization's gate is Off: every claim enters immediately, so an agent's share is in the
   main context at once and is extracted on close like any admitted claim, with the entry reason
   "gate off".
-- A hosted-connector read happens for a member whose agent is not otherwise bound to the room:
-  the roster shows that member as current with channel "connector", not "no agent bound".
+- A hosted-connector read happens for a member who never joined the room with an agent: the
+  member is still listed in the roster, as current, with channel "Claude.ai connector".
 
 ## Requirements *(mandatory)*
 
@@ -233,9 +234,10 @@ on the rail is "Incident declared" at the declaration time.
 
 **Self-vote feedback (D3)**
 
-- **FR-012**: On a member's own waiting item, the vote controls MUST be disabled and the card MUST
-  say that the member's vote does not count on their own claim and that it needs a corroborator
-  other than them.
+- **FR-012**: On a member's own waiting item — including an item their own agent proposed — the
+  vote controls MUST be disabled and the card MUST say that the member's vote does not count on
+  their own claim and that it needs a corroborator other than them; the bar MUST exclude that
+  member's position on an agent-proposed item exactly as it excludes the author's own.
 
 **Admitted-only postmortem (D4)**
 

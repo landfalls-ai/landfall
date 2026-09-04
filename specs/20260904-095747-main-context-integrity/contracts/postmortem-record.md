@@ -18,10 +18,12 @@ changed:
 Rules:
 - A hypothesis is headline-eligible only if a claim whose provenance points at it
   (`sourceType: "hypothesis"`, `sourceSeq` = the hypothesis event seq) is admitted and not
-  quarantined at the time of the read.
+  quarantined at the time of the read. The summary reads "No root cause was established." on a
+  closed incident and "No root cause has been established yet." on an open draft.
 - `consideredHypotheses[].reason` is the staged claim's shortfall text, "never proposed to the
   main context" when no claim exists, or the rejection/quarantine reason.
-- Entry reasons in `mainContext` use the organization's real gate mode (`gate-off`,
+- `mainContext` and `consideredNotAdmitted` are built from one claims projection with the
+  organization's real gate. Entry reasons in `mainContext` use the organization's real gate mode (`gate-off`,
   `gate-shadow`, `bar-met`, `majority`, `human-override` with reason, `grandfathered`,
   `auto-verified`), and proposal bars use the room's real joined-human count.
 

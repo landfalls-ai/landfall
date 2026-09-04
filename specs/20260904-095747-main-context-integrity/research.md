@@ -18,48 +18,101 @@ diagnosis agent's precedent for staging on behalf of an agent is
 it looks for an existing claim whose provenance points at the hypothesis seq, else appends
 `stagedEvent({claimClass:'causal', statement, provenance:[{sourceType:'hypothesis', sourceSeq, quote}], actor})`.
 
-**Decision.** Keep the edge event exactly as it is (every reader of `edge.finding` /
-`edge.hypothesis` — the chat feed, the participants section of the postmortem, sub-investigation
-trails, the code-finding widget, activity summary — keeps working), and ADD a staged claim
-through the real admission write path: after the append, for kind `finding` without the `note`
-marker and for kind `hypothesis`, call `AdmissionService.stage(slug, incidentId, humanActorId,
-{ claimClass, statement, provenance: [{ sourceType, sourceSeq: <edge seq>, quote }], confidence,
-agentInstanceId })` (`apps/core-api/src/vetting/admission.service.ts:76-118`). `stage()` already
-resolves the agent actor from the grant (`actorFor(..., agentInstanceId)`, `:95`), sanitizes the
-statement, clamps confidence onto the staged payload as the FR-004 stated confidence, and
-`reconcile()`s so gate-off / report-only orgs get their materialized entry (`:300-317`). Class is
-passed explicitly — `observation` for a finding, `causal` for a hypothesis — so `inferClass`
-(`:411-416`) never has to guess. The stated confidence rides the claim; it is never read by
-`decideAdmission` (`libs/vetting/src/admission.ts`), which is what FR-002 asks for.
+**Decision.** Keep the edge event (every reader of `edge.finding` / `edge.hypothesis` — the
+chat feed, the participants section of the postmortem, sub-investigation trails, the
+code-finding widget, activity summary — keeps working), stamp it as GATED at append time, and
+ADD a staged claim through the real admission write path:
 
-**Dedupe (FR-006).** Same rule as the diagnosis precedent: before staging, `projectClaims` over
-the timeline and reuse a claim whose provenance already points at an edge seq with the same
-author key and identical sanitized statement while it is still `staged`. The edge event is still
-appended (it is what the agent said, when); only the claim is not duplicated.
+- `EdgeService.contribute` spreads the body into the payload (`libs/edge-consolidation/src/events.ts:74-90`);
+  for kind `finding` without the `note` marker and for kind `hypothesis` it adds `gated: true` to
+  the payload before the append. The marker is what makes the row invisible to other agents from
+  the instant it exists (see Visibility), independent of whether the claim has been staged yet or
+  whether staging fails.
+- After the append, a new small `EdgeStagingService` (in `EdgeModule`) stages the claim by calling
+  `AdmissionService.stage(slug, incidentId, humanActorId, { claimClass, statement,
+  provenance: [{ sourceType, sourceSeq: <edge seq>, quote }], confidence, agentInstanceId })`
+  (`apps/core-api/src/vetting/admission.service.ts:76-118`). `AdmissionService` is resolved lazily
+  with `ModuleRef.get(AdmissionService, { strict: false })` — the precedent is
+  `incidents.controller.ts:162-163` — because a constructor injection is a class-level cycle:
+  `AdmissionService` → `ParticipantActorService` (`admission.service.ts:59-63`) →
+  `EdgeService` (`participant-actor.service.ts:53-56`), and `EdgeModule` already provides
+  `ParticipantActorService` / `AdmissionGateService` directly for the module-level version of the
+  same cycle (`edge.module.ts:122-138`).
+- `stage()` resolves the agent actor from the grant (`actorFor(..., agentInstanceId)` →
+  `participant-actor.service.ts:73-76` → `EdgeService.resolveAgentActor`, `edge.service.ts:292-301`,
+  which forces `kind:'agent'` on a verified grant), sanitizes the statement, clamps confidence onto
+  the staged payload as the FR-004 stated confidence, and `reconcile()`s so gate-off /
+  report-only orgs get their materialized entry (`:300-317`). Class is passed explicitly —
+  `observation` for a finding, `causal` for a hypothesis — so `inferClass` (`:411-416`) never has
+  to guess. The stated confidence rides the claim and is never read by `decideAdmission`
+  (`libs/vetting/src/admission.ts`), which is what FR-002 asks for.
+- `stage()` asserts the engagement is open (`admission.service.ts:91`, 409 on a closed room);
+  edge contributions to a resolved incident succeed today and keep doing so: the staging service
+  catches that case and records nothing (the contribution stays; the row stays gated, which on a
+  closed room is moot). Any other staging failure is logged with the edge seq; the row stays
+  gated until a later claim admits it, never ungated by accident.
 
-**Visibility (FR-003).** Agents read the room through `admittedOnly`
-(`apps/core-api/src/vetting/context-filter.ts:146-185`), which today filters only rows whose seq
-IS a claim ("rows that are not claims are none of this filter's business", `:169-176`). Extend it:
-build `gatedSourceSeqs: Map<sourceSeq, claimSeq>` from every claim's provenance entries of
-`sourceType` `finding` / `hypothesis`, and treat a row whose seq is a gated source exactly like the
-claim row itself — visible when the claim is admitted, or to a viewer bound to the author
-(`ownedStaged`), otherwise dropped. Because the context frame, delta and events routes all pass
-their timeline through this filter for agent viewers (`room-state.port.ts`, `edge-routing.service.ts:713-745`),
-the extension covers the brief, the delta and search at once. Members' web feed keeps showing
-the edge event (spec: visible to room members), with a "waiting for the room" badge derived from
-`useAdmission().staged` mapped by provenance `sourceSeq` — the same badge mechanism
-`shadowBadge.ts` uses.
+**Dedupe (FR-006).** Same rule as the diagnosis precedent, on the projection `stage()` already
+computes (`stage()` gains an optional `reuseIfStaged` check rather than the staging service
+running a second `projectClaims`): a claim by the same author key whose provenance points at an
+edge seq and whose sanitized statement is identical, still `staged`, is reused. The edge event is
+still appended (it is what the agent said, when); only the claim is not duplicated.
+
+**Cost.** `stage()` reads the timeline several times (`:90`, `:115` via `append`, `reconcile`
+`:300-304`) on top of `grant()`. The parent feature's < 300 ms budget is unmeasured for a
+2,000-event room; the tasks carry a measurement on the local harness (quickstart §9), and the
+staging runs after the contribution's own response is committed so the CLI's `{ok, type, seq}`
+contract and latency are unchanged.
+
+**Visibility (FR-003).** Agents read the room through `agentVisible` → `admittedOnly`
+(`apps/core-api/src/vetting/context-filter.ts:145-192`, delegation at `:211-213`; the structural
+test `context-filter.structural.spec.ts:22` forbids calling `admittedOnly` directly in production
+code, so the extension lives inside it). Today it filters only rows whose seq IS a claim
+("rows that are not claims are none of this filter's business", `:169-176`). Extend it: a row
+carrying `gated: true` is a gated source; it is delivered only when some claim whose provenance
+points at its seq is admitted, or to a viewer bound to the author (the existing `ownedStaged`
+key), otherwise dropped — regardless of whether a claim exists yet, which is what closes the
+race between the edge append and the staging. The callers that already go through
+`agentVisible`: `room-state.port.ts:289` (frame / delta), `edge-routing.service.ts:563`
+(routing), `incidents.controller.ts:227` (events with an agent grant), `diagnosis.service.ts:182`,
+`chat-reaction.service.ts:251`, and the realtime filter `realtime-vetting.filter.ts:141,168`.
+Two paths do NOT go through it today and are fixed in this feature:
+
+1. Realtime push: `realtime-vetting.filter.ts:53-56` `FILTERABLE_TYPES` is `claim.*` /
+   `vetting.*` only, so `isVisibleToEdge` returns `true` at `:103` for `edge.finding` /
+   `edge.hypothesis` and every edge socket receives the row the instant the edge event commits.
+   Add both types to `FILTERABLE_TYPES`; with the marker, `visibleSeqs` (`:160-175`) evaluated on
+   the edge append itself yields "not visible" (no admitted claim points at it yet), and the row is
+   pushed later on the `claim.admitted` append like any admitted claim.
+2. The hosted connector's `sharedContext` (`apps/core-api/src/mcp-gateway/incident-reader.ts:327-378`)
+   drops only quarantined seqs (`:336`) and returns every `edge.finding` under `findings` (`:354`,
+   `FINDING_TYPES` `:98`) plus every event in the window. Pass its events through `agentVisible`
+   with viewer `{ humanActorId: scope.sub, kind: 'agent' }` first. `managerBrief` (`:380-455`)
+   hands out classified claims and governance items only and is not a leak.
+
+Members' web feed keeps showing the edge event (spec: visible to room members) with a "waiting
+for the room" badge: `useAdmission().staged` carries `provenance[].sourceSeq`
+(`libs/warroom-ui/src/api/admission.ts:75`, `useAdmission.ts:104`), so a small pure sibling of
+`shadowBadge.ts` maps edge seq → staged claim.
 
 **Gate off / report-only (FR-005).** Nothing extra: `stage()` + `reconcile()` behave for an
 agent-staged claim as for a human one; `governance.ts:559-563` derives `gate-off` /
 `gate-shadow` entry reasons from the mode.
 
+**Owner's vote on an agent-staged claim.** `admission.ts:123-128` excludes only
+`voterKey(claim.author)`; for an agent-authored claim that key is `agent:<instance>`
+(`libs/vetting/src/types.ts:666-671`), so the owning human's corroboration would count. The
+spec's US1 scenario 3 needs "a human other than A". Decision: the admission fold also excludes
+the author's OWNING HUMAN (`claim.author.humanActorId`) for agent-authored claims — stricter,
+not a bar lowering — and the web's self-vote rule (R3) compares `proposer.humanActorId` for
+both human- and agent-authored items, so server and web agree.
+
 **Alternatives rejected.** (a) Append `claim.staged` INSTEAD of the edge event: breaks eleven
 readers and the CLI's own seq-based retry contract (`edge.service.ts:226-230`). (b) Stage in the
 CLI (client-side `POST /claims`): the CLI is a separate repo and every other MCP client would
-have to do the same; the server is the one place. (c) A marker on the edge event
-(`claimSeq`): needs the claim seq before the edge event exists; provenance already links the two
-in the other direction, and the filter can read it.
+have to do the same; the server is the one place. (c) Provenance-only gating (no marker on the
+edge row): loses the race with the realtime push and leaves the row ungated forever if staging
+fails after the append (senior review, finding 2).
 
 ## R2. Admin Admit, configurable (D2, FR-007–FR-011)
 
@@ -90,14 +143,36 @@ retraction setting writes the same action).
 - Enforcement: `AdmissionService.override` with `decision:'admit'` reads the org setting and
   refuses with 409 "Direct admission by admins is off for this organization (Settings →
   Governance)" when off. The check lives in the service so the legacy route cannot bypass it.
-- Record: `claim.admitted` gains an optional `reason` (additive); `governance.ts` carries it as
-  `entry.overrideReason`; `entryReasonText` renders "admitted by <name>: <reason>";
-  `buildMainContextSection` (`governance.ts:812-860`) passes it into the postmortem.
+  The setting is read through `AdmissionGateService` (a new `adminAdmitEnabled(slug)` beside
+  `effectiveGate`, reading the column with `PrismaService` + `withTenant` the way
+  `governance.service.ts:133-136` reads `retractionDeliveryMode`) — NOT by injecting
+  `OrganizationsService`, which sits behind `DemoModule` → `ScribeModule` / `DiagnosisModule` →
+  `VettingModule` and would close a module cycle.
+- Record: `claim.admitted` gains an optional `reason` (additive; `AdmitInput` for
+  `admittedEvent`, `libs/vetting/src/events.ts:234-244`). The claims fold builds `history` from
+  `claim.admitted` with only `trigger` / `decidedBy` / `outcomeSnapshot`
+  (`libs/vetting/src/claims.ts:198-213`) and `governance.ts:557-576` reads `decidedBy` off it, so
+  `reason?` is added to `AdmissionDecision` (`libs/vetting/src/types.ts` ~:523), folded at
+  `claims.ts:205-213`, and surfaced as `entry.overrideReason`; `entryReasonText` renders
+  "admitted by <name>: <reason>"; `buildMainContextSection` (`governance.ts:812-860`) passes it
+  into the postmortem.
+- Guard: `PoliciesGuard` resolves `@RequirePermission` with `getAllAndOverride([handler, class])`
+  (`libs/auth` `policies.guard.ts:84-86`), so a method-level `admin` overrides the controller's
+  class-level `member` (`admission.controller.ts:24`); `EDGE_SATISFIABLE_RELATIONS` is `['member']`
+  (`:71`), so an edge session cannot satisfy `admin`; the org owner is written as FGA `admin`
+  (`organizations.service.ts:205-210`; model `authorization-model.fga:13-15`), so "admin or
+  owner" is one relation. Pre-existing residual, recorded not fixed: an agent holding an admin's
+  own session token that omits `agentInstanceId` passes both the FGA check and
+  `assertHumanDecision` (`participant-actor.service.ts:36-45`).
 - UI: the Context tab card shows "Admit" for admins when the setting is on, disabled until a
-  reason is typed. The viewer's admin status comes from `me.role` (`apps/web/src/api/me.ts:42`);
-  the setting is fetched with the existing `governanceSettings` client
-  (`apps/web/src/api/governanceSettings.ts`) only when the viewer is an admin (the route is
-  admin-gated).
+  reason is typed. The viewer's role comes from the `['my-organizations']` query
+  (`GET /me/organizations`, `apps/web/src/api/me.ts:42` `MyOrganization.role`, values
+  `owner | admin | member | billing_admin` from `membership.role.key`,
+  `organizations.service.ts:292`) matched by slug — `MeProfile` carries no role and the war
+  room passes none today. `owner` and `admin` count as admin; only then is
+  `GET /o/:slug/governance-settings` fetched (it is admin-only,
+  `governance-settings.controller.ts:20`), which is adequate because members never see the
+  control (FR-011) and the 403 / 409 stay server-side.
 
 **Alternatives rejected.** Storing the flag in the `admission_policy` JSON: that JSON is the
 gate's own policy with floors and validation; a UI-visibility switch does not belong in it.
@@ -127,19 +202,35 @@ already built from `projectClaims` (`:429`). The main-context section is built w
 (`apps/core-api/src/vetting/governance.service.ts:143-152`).
 
 **Decision.**
-- Ranking: compute `projectClaims(events, {gateEnabled, policy, gateEnabledAt, now})` once in
-  `buildPostmortem` (it already runs it for the appendix); map each hypothesis event seq to a
-  claim through provenance (`sourceType:'hypothesis'`, `sourceSeq`); a hypothesis is
-  **headline-eligible only if that claim is admitted and not quarantined**. Everything else
-  goes to `consideredHypotheses` with a `reason`: the claim's shortfall text when staged, "never
-  proposed to the main context" when no claim exists. When nothing is eligible, `rootCause` is
-  undefined and `buildSummary` opens with "No root cause was established."
+- Ranking: the collected `Hypothesis` (`libs/scribe/src/types.ts:58-67`) gains `seq` (the
+  `agent.hypothesis.raised` / `edge.hypothesis` event seq; today `:169-183` and `:235-237` push
+  `{statement, confidence}` only). `buildPostmortem` computes `projectClaims` ONCE with the new
+  `admission` option (`{ gateEnabled, policy, gateEnabledAt, now }`; `BuildPostmortemOptions` at
+  `:76-78` has only `governance` today) and uses it for BOTH the headline mapping and the
+  "considered, not admitted" appendix at `:443-445`, which today runs `projectClaims(events,
+  {engagementOpen:false})` with the default gate (`claims.ts:143`) and would otherwise disagree
+  with the headline in a report-only / off org. A hypothesis is **headline-eligible only if a
+  claim whose provenance is `{sourceType:'hypothesis', sourceSeq: <that seq>}` is admitted and
+  not quarantined** (this is exactly how the diagnosis agent stages: `diagnosis.service.ts:792-802`,
+  `chat-reaction.service.ts:506-517`). Everything else goes to `consideredHypotheses` with a
+  `reason`: the claim's shortfall text when staged, "never proposed to the main context" when no
+  claim exists, the rejection / quarantine reason otherwise. Ranking stays at `:383-389`.
+  `buildSummary(rootCause, widgets, participants, remediations)` (`:576`) already branches on
+  `!rootCause` with "Root cause not yet determined." (`:587`); with `rootCauseEstablished === false`
+  it says "No root cause was established." for a closed incident and "No root cause has been
+  established yet." for an open draft.
 - Real gate and roster: `ScribeService` gets the same options the governance view uses by
-  calling a new `GovernanceService.optionsFor(slug, incidentId)` (extracted from `:143-152`),
-  and passes `{ governance: { gate, roster }, admission: { gateEnabled, policy, gateEnabledAt } }`
-  into `buildPostmortem` from `getDraft`, `renderRecord` (via `getDraft`) and `saveDraft`.
+  calling a new `GovernanceService.optionsFor(slug, incidentId)` (extracted from `view`,
+  `governance.service.ts:124-160`, which resolves the effective gate, `joinedHumans.foldRoster`
+  and `toRosterInput` `:85-93` inline), and passes `{ governance: { gate, roster }, admission }`
+  into `buildPostmortem` from `getDraft` (and so `renderRecord`) and `saveDraft`. `ScribeModule`
+  (`scribe.module.ts:20`) imports `VettingModule`; nothing in VettingModule's import chain
+  (Edge → Triggers → Diagnosis → OrgMemory) imports `ScribeModule` (only `app.module` and
+  `DemoModule` do), so there is no cycle.
 - The markdown export (`libs/scribe/src/export.ts`) prints the same fields; no format change
   beyond the "no root cause" sentence and the per-hypothesis reason.
+- Consequence, accepted by decision 4: existing records re-rank on read; Landfall 148's headline
+  becomes "No root cause has been established yet" while its hypothesis is waiting.
 
 **Alternatives rejected.** Keeping the headline with a label, or two headlines: rejected by
 the operator (spec decision 4).
@@ -157,20 +248,39 @@ already downgrades entries whose source claim is later quarantined / demoted / w
 by `sourceClaimRef`.
 
 **Decision.**
-- Extract only claims with `admittedSeqs.has(seq)` (in context at close). `classifyClaims`
-  keeps computing the established confidence.
-- Subject: a pure `deriveSubject(claim, events, incidentId)` in `libs/org-memory` that walks the
-  claim's provenance to its source event and reads structured origin fields, in order:
-  `edge.finding` / `agent.finding` `resource` → `service`; `incident.triggered` / alert payload
-  `alertEntity` or alert name → `alert_pattern`; a known vendor/source name (`source` of an
-  `agent.query` in provenance) → `vendor`; otherwise `{ subjectType:'other', subjectKey:'incident-<id>' }`.
-  No key is ever built from statement words.
-- Backfill (FR-019): a one-shot `OrgMemoryBackfillService` on the reactors role: for each
-  tenant with entries carrying `sourceClaimRef`, project the source incident's claims with the
-  real gate; entries whose claim was never admitted are downgraded with reason
-  "never entered the main context" through the downgrade service's existing write path;
-  completion recorded as an audit row `org-memory.backfill.completed` per tenant so it runs once
-  per tenant. Nothing is deleted.
+- Extract only claims with `admittedSeqs.has(seq)` (in context at close; `admittedSeqs` is
+  already in hand at `:195`). `classifyClaims` keeps computing the established confidence, but
+  its output is `ClaimLike` (`libs/mcp-gateway/src/types.ts:109-119`: seq, statement, class,
+  shortfall — no provenance), so subject derivation takes the projection's `Claim`
+  (`libs/vetting/src/types.ts:380`, which carries `provenance`) looked up by `seq`.
+- Subject: a pure `deriveSubject(claim: Claim, events, incidentId)` in `libs/org-memory/src/subject.ts`
+  that walks the claim's provenance to its source event and reads structured origin fields, in
+  order: `edge.finding` / `agent.finding` `resource` (`libs/edge-consolidation/src/events.ts:90`)
+  → `service`; the trigger's canonical `entity` field (`libs/triggers/src/normalize.ts:19,61,78`)
+  or alert name → `alert_pattern`; the `source` of an `agent.query` in provenance → `vendor`;
+  otherwise `{ subjectType:'other', subjectKey:'incident-<id>' }`. No key is ever built from
+  statement words.
+- Re-close semantics (spec edge case): `isCompleted` (`:118-120`) makes extraction run once per
+  incident, ever ("real success, never re-run"), so a claim admitted between two closes would
+  never be added. The completion marker becomes per close (it carries the closing
+  `status.changed` seq; a later close with a higher seq re-runs), and `buildMemoryWrites`
+  (`libs/org-memory/src/extraction.ts:89-93, :123-127`) matches an existing entry by
+  `sourceClaimRef` before falling back to `subjectType::subjectKey`, so a re-extraction under a
+  new subject revises the entry instead of creating a second one beside the old tag-keyed one.
+- Backfill (FR-019): a `OrgMemoryBackfillService` on the reactors role, run at module start:
+  for each tenant, list entries carrying `sourceClaimRef`, project each source incident's claims
+  with the real gate, and downgrade entries whose claim was never admitted with reason "never
+  entered the main context". `OrgMemoryRepository.downgrade(tenantId, entryId)` (`:366-371`)
+  takes no reason and stamps actor `system:downgrade-detector` with an empty payload; it gains an
+  optional `{ reason, actor }` (the underlying `appendEventWithRetry`, `:233-241`, already takes a
+  payload). The pass is idempotent by state — an entry already `downgraded` is skipped — so no
+  separate completion marker is needed (the audit service only writes, `libs/observability/src/audit/audit.service.ts:45`,
+  and `OrgMemoryModule` does not import it); it is bounded by the number of entries with a
+  `sourceClaimRef`, and logs one line per tenant. It must not lean on
+  `isSourceClaimStillAdmitted` (`libs/org-memory/src/downgrade.ts:29` returns true whenever
+  `admittedSeqs` is empty). Downgraded entries are already excluded from every agent and read
+  query (`org-memory.repository.ts:138,179,216` filter `status:'active'`), which is what FR-019's
+  "not offered as established" needs. Nothing is deleted.
 - Copy: `GrandboPage.tsx:201` and `apps/docs/src/pages/architecture/OrgMemory.tsx:10` already
   say "extracted only from corroborated findings" — after this feature that sentence is true;
   the docs page gains one paragraph on subjects and downgrades.
@@ -210,16 +320,30 @@ delta, events); `PullChannel` is `'agent-session' | 'edge-companion'` (label fro
 `edge.participant.joined` bindings and `governance.pulled` rows (`governance.ts:317-366`).
 
 **Decision.**
-- Attention: `expiringRelation` returns `undefined` when the viewer's only relation is a
-  contest, so such claims leave `expiringClaims`; `counts.total` is unchanged in form. The chip's
-  copy stays "n waiting on you", now true.
-- Pulls: `IncidentReader.getBrief` and `readSharedContext` call `ContextPullService.record` with
-  `actor = { kind:'agent', humanActorId: scope.sub, agentInstanceId: 'connector:' + grantId,
-  displayName: scope.displayName }`, `route:'connector'`, `channel:'connector'`, the head seq the
-  read served and the raw timeline it loaded. `PullRoute` and `PullChannel` gain `'connector'`;
-  `PullRoster` labels it "Claude.ai connector". The roster fold already registers an agent from a
-  pull row when no join binding exists (verified in implementation; if it does not, the fold is
-  extended, since the spec requires the member to read as current).
+- Attention: `expiringRelation` (`attention.ts:321-326`) returns `undefined` when the viewer's
+  only relation is a contest, so such claims leave `expiringClaims`; `counts.total`
+  (`:288-293`) is unchanged in form. The chip's copy stays "n waiting on you", now true.
+- Pulls: `IncidentReader.managerBrief` and `sharedContext` (the live method names) call
+  `ContextPullService.record` with `actor = { kind:'agent', humanActorId: scope.sub,
+  agentInstanceId: 'connector:' + scope.grantId, displayName: scope.displayName }`,
+  `route:'connector'`, `channel:'connector'`, the head seq the read served (the last row of
+  `timeline()`, `incident-reader.ts:615-640`) and the raw rows it loaded. `ContextPullService` is
+  provided only in `EdgeModule` and not exported (`edge.module.ts:159-173`), and
+  `McpGatewayModule` imports `VettingModule`, not `EdgeModule` (`mcp-gateway.module.ts:51`):
+  resolve it with `ModuleRef.get(ContextPullService, { strict: false })` as
+  `incidents.controller.ts:162` does. `PULL_CHANNELS` / `PULL_ROUTES` are `as const` arrays in
+  `libs/contracts/src/dto/governance.ts:69-74` feeding zod enums (`ContextPulledPayloadSchema`
+  `:89-90`); both gain `'connector'`, and `governance.ts:322`, which coerces anything that is not
+  `edge-companion` to `agent-session`, is extended so the label survives. `timeline()` is bounded
+  to 500 rows, so `lastPullFor` may miss an older pull row on a very long incident; the effect is
+  one redundant pull row, accepted. `PullRoster` labels the channel "Claude.ai connector".
+- Roster: the roster lists `opts.roster.members` = `JoinedHumansService.foldRoster`
+  (`governance.ts:459-460`, `governance.service.ts:142`), folded from `edge.participant.joined`
+  / `left` only (`joined-humans.service.ts:121-122`), whose sole producer is `EdgeService.join`.
+  A `governance.pulled` row alone registers the agent in `agentsByHuman` (`governance.ts:335-341`)
+  but a connector-only member with no joined row gets no roster row at all. The `members` input
+  is extended: every human with a pull row is a roster member (`leaseLive: false` when they have
+  no join lease), so a member who only ever read through the connector is listed and current.
 
 **Alternatives rejected.** Recording a pull for every connector tool call (including
 `list_incidents`): only reads that deliver the main context count, per the pull definition
@@ -232,3 +356,57 @@ projection, the governance-settings route and audit row, the NATS reactor patter
 fold, the org-memory repository and downgrade path, the pull service, the OpenFGA-backed
 `RequirePermission` guard. The only new module is a one-shot backfill on the existing reactor
 role.
+
+## Review (constitution v1.3.0 gate, 2026-09-04)
+
+Independent review of spec + plan + research + data-model + contracts against the tree at
+`8a834909`, checking every file:line reuse claim. Findings and what changed:
+
+**Must-fix, all applied**
+1. `EdgeService` → `AdmissionService` constructor injection is a class-level DI cycle
+   (`AdmissionService` → `ParticipantActorService` → `EdgeService`). Fixed: an `EdgeStagingService`
+   in `EdgeModule` resolves `AdmissionService` lazily via `ModuleRef` (R1).
+2. The realtime push leaked the edge row before staging (`realtime-vetting.filter.ts:53-56`,
+   `:103`), and a provenance-only gate would leave a row ungated if staging failed. Fixed: a
+   `gated: true` marker stamped at append; `admittedOnly` gates marked rows regardless of claim
+   existence; both edge types added to `FILTERABLE_TYPES` (R1). Research's rejected alternative
+   (c) was wrong for the reason it gave and has been rewritten.
+3. The hosted connector's `sharedContext` bypasses `agentVisible` (`incident-reader.ts:327-378`).
+   Fixed: it filters through `agentVisible` with an agent viewer (R1); `managerBrief` is not a
+   leak.
+4. `ContextPullService` is unreachable from `McpGatewayModule`. Fixed: `ModuleRef` resolution;
+   `PULL_CHANNELS` / `PULL_ROUTES` live in `libs/contracts`, not `libs/vetting`; live method
+   names are `managerBrief` / `sharedContext`; `governance.ts:322` channel coercion extended (R7).
+
+**Should-fix, all applied**
+5. `overrideReason` needs plumbing through `AdmissionDecision` and `claims.ts:205-213` (R2).
+6. The admin-admit setting is read via `AdmissionGateService` + Prisma, not `OrganizationsService`
+   (module cycle) (R2).
+7. Web role comes from the `['my-organizations']` query (`owner | admin | member | billing_admin`),
+   not `MeProfile` (R2).
+8. `Hypothesis` gains `seq`; the appendix's `projectClaims` shares the new `admission` option;
+   `buildSummary`'s existing "not yet determined" branch is the seam (R4).
+9. Extraction is once per incident ever; the spec's re-close edge case was false. Fixed: per-close
+   marker and `sourceClaimRef` matching in `buildMemoryWrites` (R5).
+10. The backfill's downgrade write path lacked a reason and the audit "marker" was unreadable.
+    Fixed: `repo.downgrade` gains `{reason, actor}`; the pass is idempotent by state, no marker
+    (R5, contract).
+11. `classifyClaims` yields `ClaimLike` without provenance; `deriveSubject` takes the projection's
+    `Claim`; the trigger field is `entity`, not `alertEntity` (R5, data-model, contract).
+12. Connector-only members are not roster members; the `members` input is extended (R7, plan
+    risk 2 resolved).
+13. `stage()` 409s on a closed room; staging skips silently on closed incidents; the cost claim
+    is unmeasured and becomes a task (R1).
+14. The owner of an agent-staged claim could corroborate it (`agent:<instance>` author key).
+    Fixed server-side: the owning human is excluded for agent-authored claims; the web rule
+    matches (R1, spec FR-012 note).
+15. `ContextItem.proposer` has no `viaAgent`; the display uses `displayName` + `agentLabel`
+    (data-model, contract).
+
+**Notes carried into tasks**
+- Verify `appendEventInTx` fan-out (`postgres-context-driver.ts:202-205`) for the declaration
+  event, or accept first-load visibility (R6).
+- `LiveIncident.tsx:14-39` can append a second `incident.opened`; first wins at
+  `governance.ts:372`; harmless.
+- Line drift: `admittedOnly` is `context-filter.ts:145-192`; the routing filter is
+  `edge-routing.service.ts:563`; `GovernanceService.view` is `:124-160`.
