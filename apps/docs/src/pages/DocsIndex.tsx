@@ -286,6 +286,14 @@ export function DocsIndex(): React.ReactElement {
             integration.
           </div>
         </a>
+        <a className="doc-card" href="/administration">
+          <div className="dc-cap">Get started</div>
+          <div className="dc-title">Organization and personal settings</div>
+          <div className="dc-desc">
+            Owners and admins manage the organization; every member manages their own profile,
+            assistants and API keys; admins review and export the audit log.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/main-context">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">The main context</div>

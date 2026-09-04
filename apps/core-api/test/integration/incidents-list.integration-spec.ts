@@ -16,6 +16,22 @@ describe('incidents list (feature 019c) integration', () => {
   let token: string;
   const auth = () => ({ Authorization: `Bearer ${token}` });
 
+  /** Append at the current timeline head, retrying the optimistic-concurrency
+   * 409 (the helper the governance specs carry). Feature 20260904-095747
+   * (FR-021): `POST /o/:slug/incidents` declares the incident itself with an
+   * `incident.opened` at seq 0, so the title-setting declaration below is the
+   * web's second one and lands at the head, never at 0. */
+  async function postEvent(incidentId: string, type: string, payload: Record<string, unknown>): Promise<number> {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const tl = (await request(server).get(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).expect(200)).body as Array<{ seq?: number }>;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const res = await request(server).post(`/o/${slug}/incidents/${incidentId}/events`).set(auth()).send({ type, expectedSeq, payload });
+      if (res.status === 201) return expectedSeq;
+      if (res.status !== 409) throw new Error(`postEvent(${type}) -> ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    throw new Error(`postEvent(${type}): still conflicting after 8 attempts`);
+  }
+
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
@@ -23,10 +39,10 @@ describe('incidents list (feature 019c) integration', () => {
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Explorer Org', slug }).expect(201);
 
     const a = (await request(server).post(`/o/${slug}/incidents`).set(auth()).expect(201)).body as { id: string };
-    await request(server).post(`/o/${slug}/incidents/${a.id}/events`).set(auth()).send({ type: 'incident.opened', expectedSeq: 0, payload: { title: 'Checkout 5xx', status: 'open', severity: 'sev1' } }).expect(201);
-    await request(server).post(`/o/${slug}/incidents/${a.id}/events`).set(auth()).send({ type: 'status.changed', expectedSeq: 1, payload: { status: 'resolved' } }).expect(201);
+    await postEvent(a.id, 'incident.opened', { title: 'Checkout 5xx', status: 'open', severity: 'sev1' });
+    await postEvent(a.id, 'status.changed', { status: 'resolved' });
     const b = (await request(server).post(`/o/${slug}/incidents`).set(auth()).expect(201)).body as { id: string };
-    await request(server).post(`/o/${slug}/incidents/${b.id}/events`).set(auth()).send({ type: 'incident.opened', expectedSeq: 0, payload: { title: 'Latency spike', status: 'open', severity: 'sev2' } }).expect(201);
+    await postEvent(b.id, 'incident.opened', { title: 'Latency spike', status: 'open', severity: 'sev2' });
   }, 180_000);
 
   afterAll(async () => { await stack?.app?.close(); });

@@ -12,11 +12,12 @@
 // Rendered inside the war-room shell (same header, same chat panel), so the
 // tab switch from Canvas is a content swap, not a change of chrome.
 import React from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { Badge, Button, Card, SectionLabel } from '../ds';
 import { withdrawClaim } from '../api/admission';
-import type { ContextItemRef } from '../api/governance';
+import { getGovernanceSettings, type ContextItemRef } from '../api/governance';
+import { getMyOrganizations, isAdminRole, MY_ORGANIZATIONS_KEY } from '../api/me';
 import { useWarroomStore } from '../warroom/state/warroomStore';
 import { ContextTimeline, TONES, TONE_LABEL, buildTimelineEntries, countByTone, toneOf, type TimelineTone } from './ContextTimeline';
 import { type ItemActions } from './ItemList';
@@ -54,6 +55,25 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
   const [seen, setSeen] = React.useState<SeenMarker | null>(() => (initialSeen !== undefined ? initialSeen : loadSeen(slug, incident)));
   const nowIso = now ?? new Date().toISOString();
   const view = gov.view;
+
+  // Feature 20260904-095747 (D2): who may see "Admit". The viewer's ROLE comes
+  // from `GET /me/organizations` under the key the shell already registers
+  // (`['my-organizations']`), matched by slug — `MeProfile` carries no role
+  // and the war room passes none (research R2). Only an admin then reads the
+  // org's governance settings: that route is admin-only (403 for a member),
+  // and a member never sees the control regardless (FR-011), so the 403 would
+  // be noise. `retry: false` because a refusal is an answer, not a flake.
+  const orgs = useQuery({ queryKey: MY_ORGANIZATIONS_KEY, queryFn: getMyOrganizations, retry: false, staleTime: 60_000 });
+  const viewerIsAdmin = isAdminRole(orgs.data?.find((o) => o.slug === slug)?.role);
+  const settings = useQuery({
+    queryKey: ['governance-settings', slug],
+    queryFn: () => getGovernanceSettings(slug),
+    enabled: viewerIsAdmin,
+    retry: false,
+    staleTime: 60_000,
+  });
+  // With no answer yet there is no control: the setting is read, never assumed.
+  const adminAdmitEnabled = viewerIsAdmin && settings.data?.adminAdmitEnabled === true;
 
   const toggle = React.useCallback((key: string) => {
     setToggled((cur) => {
@@ -100,6 +120,7 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
       keepItem: gov.keepItem,
       restoreItem: gov.restoreItem,
       withdrawFinding: (seq) => withdraw.mutate(seq),
+      adminAdmit: gov.adminAdmit,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [slug, incident],
@@ -192,6 +213,8 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
         actions={actions}
         canVote={canVote}
         viewerHumanActorId={viewerHumanActorId}
+        viewerIsAdmin={viewerIsAdmin}
+        adminAdmitEnabled={adminAdmitEnabled}
         now={nowIso}
         open={open}
         onToggle={toggle}

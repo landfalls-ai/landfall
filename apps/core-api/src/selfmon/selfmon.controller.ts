@@ -128,8 +128,8 @@ export class SelfMonController {
     const org = { id: orgId };
 
     const selfmon = this.config.selfMonitoring;
-    const lastSweepAt = this.reconcile.getLastSweepAt();
-    const lastGapDetectedAt = this.reconcile.getLastGapDetectedAt();
+    const lastSweepAt = await this.reconcile.getLastSweepAt();
+    const lastGapDetectedAt = await this.reconcile.getLastGapDetectedAt();
 
     return {
       ingestEnabled: selfmon.enabled,
@@ -138,7 +138,7 @@ export class SelfMonController {
       // no reason to hand that to every org member.
       topicArnConfigured: selfmon.topicArn !== '',
       lastSweepAt: lastSweepAt ? lastSweepAt.toISOString() : null,
-      sweepStale: this.reconcile.isSweepStale(),
+      sweepStale: await this.reconcile.isSweepStale(),
       lastGapDetectedAt: lastGapDetectedAt ? lastGapDetectedAt.toISOString() : null,
       gapsLast24h: await this.reconcile.countGapsLast24h(org.id),
       allowlistedAlarms: await this.reconcile.describeCoverage(org.id),

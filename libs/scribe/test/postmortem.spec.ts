@@ -2,13 +2,14 @@
 // attributed, deterministic draft; no fabrication when empty; no cross-participant
 // leakage; failed remediations shown as failed.
 
-import { buildPostmortem, draftedEvent, type ScribeEvent } from '../src';
+import { buildPostmortem, draftedEvent, HEADLINE_REASONS, NO_ROOT_CAUSE_SENTENCE, type ScribeEvent } from '../src';
 import {
   GOVERNANCE_EVENT_TYPES,
   admittedEvent,
   decideProposal,
   flaggedEvent,
   positionEvent,
+  projectClaims,
   projectProposals,
   quarantinedEvent,
   restoredEvent,
@@ -41,9 +42,35 @@ function populated(): ScribeEvent[] {
   ];
 }
 
+/**
+ * Feature 20260904-095747 (D4): a hypothesis headlines only when a claim whose
+ * provenance cites it is in the main context. This is the exact pair of events
+ * the diagnosis agent produces (`stageClaimForHypothesis` + a corroboration or
+ * override) — a `claim.staged` with `{ sourceType: 'hypothesis', sourceSeq }`
+ * provenance, then a `claim.admitted`. Seqs are the caller's.
+ */
+const BOT = { humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Diagnosis Agent', kind: 'agent' as const };
+const DANA = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
+function proposeHypothesis(hypothesisSeq: number, claimSeq: number, quote = 'hypothesis'): ScribeEvent {
+  const b = stagedEvent(
+    { claimClass: 'causal', statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`, provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }], actor: BOT },
+    new Date(Date.parse('2026-07-23T10:00:00Z') + claimSeq * 1000).toISOString(),
+  );
+  return { seq: claimSeq, type: b.type, payload: b.payload };
+}
+function admitHypothesis(hypothesisSeq: number, claimSeq: number, admitSeq: number): ScribeEvent[] {
+  const a = admittedEvent({ claimSeq, trigger: 'bar-met', actor: DANA }, new Date(Date.parse('2026-07-23T10:00:00Z') + admitSeq * 1000).toISOString());
+  return [proposeHypothesis(hypothesisSeq, claimSeq), { seq: admitSeq, type: a.type, payload: a.payload }];
+}
+
+/** `populated()` with the 0.8 hypothesis (seq 2) admitted to the main context. */
+function populatedAdmitted(): ScribeEvent[] {
+  return [...populated(), ...admitHypothesis(2, 20, 21)];
+}
+
 describe('scribe postmortem draft (feature 008)', () => {
   it('US1: ranks root cause, lists widgets + remediation ledger', () => {
-    const d = buildPostmortem(INC, populated());
+    const d = buildPostmortem(INC, populatedAdmitted());
     expect(d.rootCause?.statement).toBe('origin regression from the rollback');
     expect(d.consideredHypotheses.map((h) => h.statement)).toContain('CDN misconfig');
     expect(d.widgets.find((w) => w.widgetId === 'w-5xx')?.status).toBe('rendered');
@@ -73,6 +100,11 @@ describe('scribe postmortem draft (feature 008)', () => {
       ev('agent.hypothesis.raised', { statement: 'transient origin issue', confidence: 0.85 }, 1),
       ev('edge.hypothesis', { humanActorId: 'user-a', agentInstanceId: 'a1', edgeAgentLabel: 'Claude Code (Alice)', statement: 'DB_POOL_MAX=0 shipped in v2.3.1 exhausted the checkout pool', confidence: 0.9 }, 2),
       ev('edge.hypothesis', { humanActorId: 'user-b', agentInstanceId: 'b1', edgeAgentLabel: 'Claude Code (Bob)', statement: 'the v2.3.1 deploy crash-looped checkout', confidence: 0.8 }, 3),
+      // D4: all three were proposed to and accepted by the room, so ranking
+      // alone decides the headline, as it always did.
+      ...admitHypothesis(1, 10, 11),
+      ...admitHypothesis(2, 12, 13),
+      ...admitHypothesis(3, 14, 15),
     ];
     const d = buildPostmortem(INC, events);
     // highest confidence (0.9, an EDGE hypothesis) becomes the root cause headline
@@ -344,9 +376,12 @@ describe('034: considered-not-admitted appendix', () => {
 });
 
 describe('#1301 — unsupported hypotheses never headline as an unqualified root cause', () => {
+  // D4 (feature 20260904-095747): every hypothesis here is admitted, so the
+  // #1301 ranking rule is exercised on its own, as before.
   it('carries unsupported/evidenceDenied through the fold', () => {
     const d = buildPostmortem(INC, [
       ev('agent.hypothesis.raised', { statement: 'Coralogix integration issue', confidence: 0.8, unsupported: true, evidenceDenied: ['coralogix/query'] }, 1),
+      ...admitHypothesis(1, 10, 11),
     ]);
     expect(d.rootCause).toMatchObject({ unsupported: true, evidenceDenied: ['coralogix/query'] });
   });
@@ -355,14 +390,19 @@ describe('#1301 — unsupported hypotheses never headline as an unqualified root
     const d = buildPostmortem(INC, [
       ev('agent.hypothesis.raised', { statement: 'unsupported guess', confidence: 0.9, unsupported: true, evidenceDenied: ['coralogix/query'] }, 1),
       ev('agent.hypothesis.raised', { statement: 'evidenced explanation', confidence: 0.4 }, 2),
+      ...admitHypothesis(1, 10, 11),
+      ...admitHypothesis(2, 12, 13),
     ]);
     expect(d.rootCause?.statement).toBe('evidenced explanation');
     expect(d.consideredHypotheses.map((h) => h.statement)).toContain('unsupported guess');
+    // admitted but outranked: considered, with NO "never entered" reason
+    expect(d.consideredHypotheses.find((h) => h.statement === 'unsupported guess')?.reason).toBeUndefined();
   });
 
   it('the executive summary qualifies an unsupported headline and names the denied resources', () => {
     const d = buildPostmortem(INC, [
       ev('agent.hypothesis.raised', { statement: 'Coralogix integration issue', confidence: 0.8, unsupported: true, evidenceDenied: ['coralogix/query'] }, 1),
+      ...admitHypothesis(1, 10, 11),
     ]);
     expect(d.summary).toContain('Root cause not established');
     expect(d.summary).toContain('unsupported');
@@ -374,8 +414,145 @@ describe('#1301 — unsupported hypotheses never headline as an unqualified root
   it('a supported hypothesis keeps the original unqualified summary', () => {
     const d = buildPostmortem(INC, [
       ev('agent.hypothesis.raised', { statement: 'origin regression', confidence: 0.8 }, 1),
+      ...admitHypothesis(1, 10, 11),
     ]);
     expect(d.summary).toContain('Likely root cause: origin regression (80% confidence).');
+  });
+});
+
+describe('20260904-095747 D4: the headline requires admission (FR-013/FR-014/FR-015/FR-016)', () => {
+  const closed = (seq: number): ScribeEvent => ev('status.changed', { status: 'resolved' }, seq);
+  const withdraw = (claimSeq: number, seq: number): ScribeEvent => {
+    const b = withdrawnEvent({ claimSeq, actor: BOT }, 't');
+    return { seq, type: b.type, payload: b.payload };
+  };
+
+  it('AS1: an admitted hypothesis headlines over a higher-confidence unadmitted one, which is considered with its shortfall', () => {
+    const events: ScribeEvent[] = [
+      ev('agent.hypothesis.raised', { statement: 'the room accepted this', confidence: 0.5 }, 1),
+      ev('agent.hypothesis.raised', { statement: 'the agent was surer of this', confidence: 0.9 }, 2),
+      ...admitHypothesis(1, 10, 11),
+      proposeHypothesis(2, 12), // staged, never corroborated
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.rootCauseEstablished).toBe(true);
+    expect(d.rootCause?.statement).toBe('the room accepted this');
+    expect(d.summary).toContain('Likely root cause: the room accepted this');
+    const surer = d.consideredHypotheses.find((h) => h.statement === 'the agent was surer of this');
+    expect(surer?.seq).toBe(2);
+    // the staged claim's own shortfall, verbatim
+    const claim = projectClaims(events, { gateEnabled: true }).claims.find((c) => c.seq === 12)!;
+    expect(claim.state).toBe('staged');
+    expect(surer?.reason).toBe(claim.outcome?.shortfall?.text);
+    expect(surer?.reason?.length).toBeGreaterThan(0);
+    // and the appendix agrees: that same claim is the one left unadmitted
+    expect(d.consideredNotAdmitted?.entries.map((e) => e.claimSeq)).toEqual([12]);
+  });
+
+  it('a hypothesis nobody ever proposed says so', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'raised in passing', confidence: 0.7 }, 1),
+      ev('edge.hypothesis', { humanActorId: 'user-a', agentInstanceId: 'a1', statement: 'an edge guess', confidence: 0.6 }, 2),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    expect(d.consideredHypotheses).toHaveLength(2);
+    for (const h of d.consideredHypotheses) expect(h.reason).toBe(HEADLINE_REASONS.neverProposed);
+  });
+
+  it('a hypothesis whose claim was quarantined carries the rejection reason, and never headlines', () => {
+    const events: ScribeEvent[] = [
+      ev('agent.hypothesis.raised', { statement: 'admitted then removed', confidence: 0.8 }, 1),
+      ...admitHypothesis(1, 10, 11),
+      { seq: 12, type: flaggedEvent({ targetSeq: 10, targetKind: 'finding', reason: 'wrong region', actor: DANA }, 't').type, payload: flaggedEvent({ targetSeq: 10, targetKind: 'finding', reason: 'wrong region', actor: DANA }, 't').payload },
+      { seq: 13, type: quarantinedEvent({ targetSeq: 10, trigger: 'tally', rejectionReason: 'wrong region', actor: DANA }, 't').type, payload: quarantinedEvent({ targetSeq: 10, trigger: 'tally', rejectionReason: 'wrong region', actor: DANA }, 't').payload },
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.rootCauseEstablished).toBe(false);
+    expect(d.consideredHypotheses[0]).toMatchObject({ statement: 'admitted then removed', reason: `${HEADLINE_REASONS.removed}: wrong region` });
+  });
+
+  it('a hypothesis whose claim was withdrawn says so, without reproducing the withdrawn claim', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'later retracted', confidence: 0.8 }, 1),
+      proposeHypothesis(1, 10),
+      withdraw(10, 11),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    expect(d.consideredHypotheses[0].reason).toBe(HEADLINE_REASONS.withdrawn);
+    expect(d.consideredNotAdmitted?.withdrawnCount).toBe(1);
+  });
+
+  it('AS2 (closed): nothing admitted → no rootCause key, and the summary says no root cause was established', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'never accepted', confidence: 0.9 }, 1),
+      proposeHypothesis(1, 10),
+      closed(11),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    expect('rootCause' in d).toBe(false);
+    expect(d.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.closed)).toBe(true);
+    expect(d.summary).not.toContain('never accepted');
+  });
+
+  it('AS2 (open draft): the same case in the present tense', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'never accepted', confidence: 0.9 }, 1),
+      proposeHypothesis(1, 10),
+    ]);
+    expect(d.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.open)).toBe(true);
+    // a reopen after a close is an open draft again
+    const reopened = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'never accepted', confidence: 0.9 }, 1),
+      proposeHypothesis(1, 10),
+      closed(11),
+      ev('status.changed', { status: 'investigating' }, 12),
+    ]);
+    expect(reopened.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.open)).toBe(true);
+  });
+
+  it('the empty-timeline summary is unchanged', () => {
+    expect(buildPostmortem(INC, []).summary).toBe('No incident activity recorded yet.');
+    expect(buildPostmortem(INC, []).rootCauseEstablished).toBe(false);
+  });
+
+  it('AS3 (report-only org): the headline, the appendix and the main-context section all read the same gate', () => {
+    const events: ScribeEvent[] = [
+      ev('agent.hypothesis.raised', { statement: 'staged only, under shadow', confidence: 0.6 }, 1),
+      proposeHypothesis(1, 10), // staged, never corroborated
+    ];
+    const shadow = buildPostmortem(INC, events, undefined, {
+      governance: { gate: { mode: 'shadow' } },
+      admission: { gateEnabled: false },
+    });
+    // in report-only the gate excludes nothing, so the live Context tab shows
+    // the item in context, and the record's three surfaces agree with it
+    expect(shadow.rootCauseEstablished).toBe(true);
+    expect(shadow.rootCause?.statement).toBe('staged only, under shadow');
+    expect(shadow.consideredNotAdmitted?.entries).toEqual([]);
+    expect(shadow.mainContext?.entries[0]).toMatchObject({ finalState: 'in-context' });
+    expect(shadow.mainContext?.entries[0].entry?.reason).toBe('gate-shadow');
+
+    // and under the enforcing default the same events say the opposite, on
+    // all three surfaces at once
+    const on = buildPostmortem(INC, events);
+    expect(on.rootCauseEstablished).toBe(false);
+    expect(on.consideredNotAdmitted?.entries.map((e) => e.claimSeq)).toEqual([10]);
+    expect(on.consideredHypotheses[0].reason).toBe(on.consideredNotAdmitted?.entries[0].finalShortfall?.text);
+    expect(on.mainContext?.entries[0]).toMatchObject({ finalState: 'waiting' });
+  });
+
+  it('threads the policy through the main-context section (FR-016) and stays deterministic with admission options', () => {
+    const events: ScribeEvent[] = [
+      ev('agent.hypothesis.raised', { statement: 'h', confidence: 0.6 }, 1),
+      ...admitHypothesis(1, 10, 11),
+    ];
+    const policy = projectClaims(events).policy;
+    const opts = {
+      governance: { gate: { mode: 'on' as const, policy, gateEnabledAt: '2026-07-01T00:00:00.000Z' }, now: '2026-07-24T00:00:00.000Z' },
+      admission: { gateEnabled: true, policy, gateEnabledAt: '2026-07-01T00:00:00.000Z', now: '2026-07-24T00:00:00.000Z' },
+    };
+    expect(buildPostmortem(INC, events, 'Acme 9', opts)).toEqual(buildPostmortem(INC, events, 'Acme 9', opts));
+    expect(buildPostmortem(INC, events, 'Acme 9', opts).rootCause?.statement).toBe('h');
   });
 });
 
@@ -580,6 +757,18 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
     expect(entry?.text).toContain('via the deploy CLI');
     expect(entry?.actor).toBe('Dana Ops');
+  });
+
+  it('a provider repeat and recovery are timeline entries with the provider as actor (20260904-090804)', () => {
+    const d = buildPostmortem(INC, [
+      ev('incident.triggered', { source: 'datadog', title: 't', entity: { kind: 'service', id: 'checkout' }, rawSummary: 'x', ingest: 'token' }, 0),
+      ev('trigger.repeated', { source: 'datadog', kind: 'repeat', message: 'p99 still above 2s', externalRef: { system: 'datadog', id: 'a', deliveryId: 'b' }, occurredAt: 'x' }, 1),
+      ev('trigger.recovered', { source: 'datadog', message: 'p99 back under 2s', externalRef: { system: 'datadog', id: 'a', deliveryId: 'c' }, occurredAt: 'x' }, 2),
+    ]);
+    const kinds = d.timeline.map((t) => t.kind);
+    expect(kinds).toContain('alert-repeated');
+    expect(kinds).toContain('alert-recovered');
+    expect(d.timeline.find((t) => t.kind === 'alert-recovered')).toMatchObject({ actor: 'datadog', text: 'datadog reported the alert recovered: p99 back under 2s' });
   });
 
   it('keeps the raw id when NOTHING in the timeline ever named that actor', () => {

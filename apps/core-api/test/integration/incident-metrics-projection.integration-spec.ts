@@ -66,19 +66,28 @@ describe('incident metrics projection (feature 047) integration', () => {
     return (res.body as { id: string }).id;
   }
 
+  // Feature 20260904-095747 (D7): every incident is declared at seq 0 by the
+  // create itself, so the next free seq is READ from the head, never assumed.
   async function append(
     token: string,
     slug: string,
     id: string,
     type: string,
-    expectedSeq: number,
     payload: Record<string, unknown>,
   ) {
-    await request(server)
-      .post(`/o/${slug}/incidents/${id}/events`)
-      .set(authHeader(token))
-      .send({ type, expectedSeq, payload })
-      .expect(201);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const tl = (
+        await request(server).get(`/o/${slug}/incidents/${id}/events`).set(authHeader(token)).expect(200)
+      ).body as Array<{ seq: number }>;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+      const res = await request(server)
+        .post(`/o/${slug}/incidents/${id}/events`)
+        .set(authHeader(token))
+        .send({ type, expectedSeq, payload });
+      if (res.status === 201) return;
+      if (res.status !== 409) throw new Error(`append(${type}) → ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    throw new Error(`append(${type}): still conflicting after 8 attempts`);
   }
 
   it('SC-003: projection-derived metrics equal fold-derived metrics for open/ack/resolved/event-less/excluded incidents', async () => {
@@ -87,27 +96,27 @@ describe('incident metrics projection (feature 047) integration', () => {
 
     // Resolved
     const resolved = await createIncident(token, slug);
-    await append(token, slug, resolved, 'incident.opened', 0, { title: 'R', status: 'open', severity: 'sev1' });
-    await append(token, slug, resolved, 'status.changed', 1, { status: 'investigating' });
-    await append(token, slug, resolved, 'status.changed', 2, { status: 'resolved' });
+    await append(token, slug, resolved, 'incident.opened', { title: 'R', status: 'open', severity: 'sev1' });
+    await append(token, slug, resolved, 'status.changed', { status: 'investigating' });
+    await append(token, slug, resolved, 'status.changed', { status: 'resolved' });
 
     // Acknowledged, still open
     const ack = await createIncident(token, slug);
-    await append(token, slug, ack, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev2' });
-    await append(token, slug, ack, 'status.changed', 1, { status: 'acknowledged' });
+    await append(token, slug, ack, 'incident.opened', { title: 'A', status: 'open', severity: 'sev2' });
+    await append(token, slug, ack, 'status.changed', { status: 'acknowledged' });
 
     // Event-less
     await createIncident(token, slug);
 
     // Excluded: demo
     const demo = await createIncident(token, slug);
-    await append(token, slug, demo, 'incident.opened', 0, { title: 'Demo', status: 'open', severity: 'sev3' });
-    await append(token, slug, demo, 'demo.marked', 1, { synthetic: true });
+    await append(token, slug, demo, 'incident.opened', { title: 'Demo', status: 'open', severity: 'sev3' });
+    await append(token, slug, demo, 'demo.marked', { synthetic: true });
 
     // Excluded: selfmon
     const selfmon = await createIncident(token, slug);
-    await append(token, slug, selfmon, 'incident.opened', 0, { title: 'Selfmon', status: 'open', severity: 'sev3' });
-    await append(token, slug, selfmon, 'selfmon.marked', 1, { selfMonitoring: true });
+    await append(token, slug, selfmon, 'incident.opened', { title: 'Selfmon', status: 'open', severity: 'sev3' });
+    await append(token, slug, selfmon, 'selfmon.marked', { selfMonitoring: true });
 
     const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
     const projected = res.body as OrgMetricsBody;
@@ -150,8 +159,8 @@ describe('incident metrics projection (feature 047) integration', () => {
     const token = await onboardOrg(slug);
 
     const a = await createIncident(token, slug);
-    await append(token, slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(token, slug, a, 'status.changed', 1, { status: 'resolved' });
+    await append(token, slug, a, 'incident.opened', { title: 'A', status: 'open', severity: 'sev1' });
+    await append(token, slug, a, 'status.changed', { status: 'resolved' });
 
     // Sanity: projection answers correctly WITH the table present first.
     const before = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
@@ -175,16 +184,14 @@ describe('incident metrics projection (feature 047) integration', () => {
     const token = await onboardOrg(slug);
 
     const a = await createIncident(token, slug);
-    await append(token, slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(token, slug, a, 'status.changed', 1, { status: 'resolved' });
+    await append(token, slug, a, 'incident.opened', { title: 'A', status: 'open', severity: 'sev1' });
+    await append(token, slug, a, 'status.changed', { status: 'resolved' });
 
     const before = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
 
-    let seq = 2;
     const noiseTypes = ['agent.message', 'edge.presence', 'agent.finding'];
     for (let i = 0; i < 30; i += 1) {
-      await append(token, slug, a, noiseTypes[i % noiseTypes.length], seq, { note: `noise-${i}` });
-      seq += 1;
+      await append(token, slug, a, noiseTypes[i % noiseTypes.length], { note: `noise-${i}` });
     }
 
     const after = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
@@ -196,12 +203,12 @@ describe('incident metrics projection (feature 047) integration', () => {
     const token = await onboardOrg(slug);
 
     const a = await createIncident(token, slug);
-    await append(token, slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(token, slug, a, 'incident.opened', { title: 'A', status: 'open', severity: 'sev1' });
 
     const openRead = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
     expect((openRead.body as OrgMetricsBody).resolvedIncidents).toBe(0);
 
-    await append(token, slug, a, 'status.changed', 1, { status: 'resolved' });
+    await append(token, slug, a, 'status.changed', { status: 'resolved' });
 
     const resolvedRead = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
     expect((resolvedRead.body as OrgMetricsBody).resolvedIncidents).toBe(1);
@@ -215,13 +222,13 @@ describe('incident metrics projection (feature 047) integration', () => {
     const tokenB = await onboardOrg(slugB);
 
     const a = await createIncident(tokenA, slugA);
-    await append(tokenA, slugA, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(tokenA, slugA, a, 'status.changed', 1, { status: 'resolved' });
+    await append(tokenA, slugA, a, 'incident.opened', { title: 'A', status: 'open', severity: 'sev1' });
+    await append(tokenA, slugA, a, 'status.changed', { status: 'resolved' });
 
     const b1 = await createIncident(tokenB, slugB);
-    await append(tokenB, slugB, b1, 'incident.opened', 0, { title: 'B1', status: 'open', severity: 'sev2' });
+    await append(tokenB, slugB, b1, 'incident.opened', { title: 'B1', status: 'open', severity: 'sev2' });
     const b2 = await createIncident(tokenB, slugB);
-    await append(tokenB, slugB, b2, 'incident.opened', 0, { title: 'B2', status: 'open', severity: 'sev2' });
+    await append(tokenB, slugB, b2, 'incident.opened', { title: 'B2', status: 'open', severity: 'sev2' });
 
     const metricsA = (await request(server).get(`/o/${slugA}/metrics`).set(authHeader(tokenA)).expect(200))
       .body as OrgMetricsBody;

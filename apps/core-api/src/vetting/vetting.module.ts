@@ -18,6 +18,7 @@ import { VettingController } from './vetting.controller';
 import { VettingService } from './vetting.service';
 import { AdmissionController } from './admission.controller';
 import { AdmissionPolicyController } from './admission-policy.controller';
+import { ADMISSION_SERVICE, GOVERNANCE_SERVICE } from './injection-tokens';
 import { AdmissionService } from './admission.service';
 import { AdmissionGateService } from './admission-gate.service';
 import { VerificationService } from './verification.service';
@@ -47,7 +48,18 @@ import { GovernanceService } from './governance.service';
   // denominator uses — so the widget's "n of m humans" is the number the
   // verdict was actually computed against.
   controllers: [VettingController, AdmissionController, AdmissionPolicyController, GovernanceController],
-  providers: [VettingService, AdmissionService, AdmissionGateService, VerificationService, ParticipantActorService, GovernanceService, SessionAuthGuard],
-  exports: [VettingService, AdmissionService, GovernanceService],
+  providers: [
+    // Feature 20260904-095747: token aliases for lazy ModuleRef resolution from edge/ and scribe/ (see injection-tokens.ts).
+    { provide: ADMISSION_SERVICE, useExisting: AdmissionService },
+    { provide: GOVERNANCE_SERVICE, useExisting: GovernanceService },
+    VettingService,
+    AdmissionService,
+    AdmissionGateService,
+    VerificationService,
+    ParticipantActorService,
+    GovernanceService,
+    SessionAuthGuard,
+  ],
+  exports: [ADMISSION_SERVICE, GOVERNANCE_SERVICE, VettingService, AdmissionService, GovernanceService],
 })
 export class VettingModule {}

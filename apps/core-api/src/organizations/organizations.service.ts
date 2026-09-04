@@ -20,11 +20,13 @@ import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
 import {
   RETRACTION_DELIVERY_MODES,
+  resolveAdminAdmitEnabled,
   resolveRetractionDeliveryMode,
   type GovernanceSettingsPatch,
   type RetractionDeliveryMode,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { listOrgAdmins, type OrgAdminView } from './org-admin';
 import { DemoSeedService } from '../demo/demo-seed.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 
@@ -32,6 +34,10 @@ import { AnalyticsService } from '../analytics/analytics.service';
 export interface GovernanceSettingsView {
   retractionDeliveryMode: RetractionDeliveryMode;
   retractionDeliveryModes: RetractionDeliveryMode[];
+  /** Feature 20260904-095747 (D2, FR-009): may this organization's admins
+   * admit a waiting main-context item directly. A never-configured NULL
+   * column reads as `true`. */
+  adminAdmitEnabled: boolean;
 }
 
 /** A trial lasts 14 days from creation. */
@@ -224,6 +230,14 @@ export class OrganizationsService {
    * Returns the organization for `slug`, enforcing that `userId` is a member.
    * 404 if no such org; 403 if the caller is not a member.
    */
+  /** Feature 20260904-091743: owners and admins by display name, for members. */
+  async listAdmins(slug: string, userId: string): Promise<OrgAdminView[]> {
+    await this.getBySlug(slug, userId); // 404 unknown org, 403 non-member
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    return listOrgAdmins(this.prisma, tenantId);
+  }
+
   async getBySlug(slug: string, userId: string): Promise<Organization> {
     // slug -> id is pre-tenant (it is what decides the tenant), so it goes
     // through the SECURITY DEFINER resolver; the row itself is ordinary tenant
@@ -378,13 +392,14 @@ export class OrganizationsService {
     const org = await withTenant(this.prisma, tenantId, (tx) =>
       tx.organization.findUnique({
         where: { id: tenantId },
-        select: { retractionDeliveryMode: true },
+        select: { retractionDeliveryMode: true, adminAdmitEnabled: true },
       }),
     );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return {
       retractionDeliveryMode: resolveRetractionDeliveryMode(org.retractionDeliveryMode),
       retractionDeliveryModes: [...RETRACTION_DELIVERY_MODES],
+      adminAdmitEnabled: resolveAdminAdmitEnabled(org.adminAdmitEnabled),
     };
   }
 
@@ -419,11 +434,28 @@ export class OrganizationsService {
     const after: GovernanceSettingsView = {
       ...before,
       ...(patch.retractionDeliveryMode ? { retractionDeliveryMode: patch.retractionDeliveryMode } : {}),
+      ...(typeof patch.adminAdmitEnabled === 'boolean' ? { adminAdmitEnabled: patch.adminAdmitEnabled } : {}),
     };
+    // One audit row PER SETTING that actually changed (FR-010 of feature
+    // 20260904-095747: "in the same way as a change of gate mode"), so the
+    // audit view can name the setting and its before/after without decoding a
+    // PATCH body; a PATCH that changes nothing writes nothing.
+    const changed: Array<{ setting: 'retractionDeliveryMode' | 'adminAdmit'; before: string | boolean; after: string | boolean }> = [];
     if (after.retractionDeliveryMode !== before.retractionDeliveryMode) {
-      await withTenant(this.prisma, tenantId, (tx) =>
-        tx.organization.update({ where: { id: tenantId }, data: { retractionDeliveryMode: after.retractionDeliveryMode } }),
-      );
+      changed.push({ setting: 'retractionDeliveryMode', before: before.retractionDeliveryMode, after: after.retractionDeliveryMode });
+    }
+    if (after.adminAdmitEnabled !== before.adminAdmitEnabled) {
+      changed.push({ setting: 'adminAdmit', before: before.adminAdmitEnabled, after: after.adminAdmitEnabled });
+    }
+    if (changed.length === 0) return after;
+
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.update({
+        where: { id: tenantId },
+        data: { retractionDeliveryMode: after.retractionDeliveryMode, adminAdmitEnabled: after.adminAdmitEnabled },
+      }),
+    );
+    for (const c of changed) {
       try {
         await this.audit.record({
           tenantId,
@@ -433,11 +465,7 @@ export class OrganizationsService {
           targetType: 'organization',
           targetId: slug,
           outcome: 'allowed',
-          metadata: {
-            setting: 'retractionDeliveryMode',
-            before: before.retractionDeliveryMode,
-            after: after.retractionDeliveryMode,
-          },
+          metadata: { setting: c.setting, before: c.before, after: c.after },
         });
       } catch {
         // Best-effort, like every semantic audit write; the interceptor row exists regardless.

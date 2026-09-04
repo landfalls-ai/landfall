@@ -46,6 +46,11 @@ export function actorName(a: { displayName?: string; kind?: string } | undefined
 /** "Beacon (agent) via Dana Ops" when an agent acted for a human, else the
  * plain actor name. */
 export function proposerLabel(a: ActorDisplay): string {
+  // Feature 20260904-095747 (D1): an edge agent's claim is displayed with the
+  // human's name stamped at join as `displayName` and the edge label as
+  // `agentLabel` (`ActorDisplay` has no `viaAgent`), so "<agent> (agent) via
+  // <human>" is built from those two.
+  if (a.kind === 'agent' && !a.viaAgent && a.agentLabel && a.displayName && a.agentLabel !== a.displayName) return `${a.agentLabel} (agent) via ${a.displayName}`;
   const base = actorName(a);
   return a.kind === 'agent' && a.viaAgent ? `${base} via ${a.viaAgent}` : base;
 }

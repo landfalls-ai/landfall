@@ -45,6 +45,7 @@ export function useLiveRoom(slug: string, incident: string): void {
 
   useEffect(() => {
     let lastSeq = -1;
+    let connectedBefore = false;
     const socket = io(`${wsBase()}/realtime`, {
       transports: ['websocket'],
       auth: { token: warRoomHost().getAccessToken() ?? '', slug },
@@ -77,10 +78,16 @@ export function useLiveRoom(slug: string, incident: string): void {
       // A reconnect may have missed appends entirely: `resync` replays them
       // onto the timeline, but a vetting vote that landed while the socket was
       // down leaves the projections stale with no poll running any more. One
-      // refetch on every connect closes that window.
-      for (const cache of ['vetting', 'paths', 'claims', 'attention', 'governance'] as const) {
-        void queryClient.invalidateQueries({ queryKey: keyFor(cache) });
+      // refetch on every RE-connect closes that window. The first connect is
+      // skipped: the hooks have just fetched (or are fetching) the same five
+      // caches on mount, and invalidating them here doubled every room open
+      // (the 2026-09-03 error sweep counted the bundle three times per open).
+      if (connectedBefore) {
+        for (const cache of ['vetting', 'paths', 'claims', 'attention', 'governance'] as const) {
+          void queryClient.invalidateQueries({ queryKey: keyFor(cache) });
+        }
       }
+      connectedBefore = true;
     });
 
     const onDisconnected = (): void => setRealtimeConnected(false);

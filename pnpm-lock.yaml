@@ -671,6 +671,9 @@ importers:
       '@landfall/mcp-gateway':
         specifier: workspace:*
         version: link:../mcp-gateway
+      '@landfall/vetting':
+        specifier: workspace:*
+        version: link:../vetting
     devDependencies:
       '@aws-sdk/client-bedrock-runtime':
         specifier: ^3.700.0

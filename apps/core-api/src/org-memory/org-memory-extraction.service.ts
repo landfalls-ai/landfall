@@ -25,12 +25,29 @@
 // `projectVetting`/`projectClaims`/`classifyClaims` composition
 // `incident-reader.ts`'s `managerBrief()` already uses to build `ClaimLike[]`
 // and `ConfidenceInputs` — no second, competing admission judgment.
+//
+// ADMITTED ONLY, REAL SUBJECTS, PER-CLOSE (feature 20260904-095747, D6,
+// FR-017/FR-018; research R5). Three corrections to the above, each caught by
+// verification D6 on a real incident:
+//   • Only claims IN THE MAIN CONTEXT at close are extracted. `classifyClaims`
+//     drops quarantined claims but keeps staged ones as `working-theory`, and
+//     those used to be stored as `unconfirmed` entries — a claim the room never
+//     accepted was being offered to the next incident as a lead. Now a
+//     candidate must be in `admittedSeqs` (which, under the real gate, is the
+//     Context tab's "in context" set in every gate mode).
+//   • The subject comes from the claim's structured origin (`deriveSubject`
+//     over its provenance), never from statement words.
+//   • The completion marker is PER CLOSE: it carries the closing
+//     `status.changed` seq, so a reopen-and-close re-runs extraction (a claim
+//     admitted between the two closes is added; `buildMemoryWrites` revises by
+//     `sourceClaimRef`, so nothing duplicates and an unchanged entry is not
+//     touched).
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
-import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vetting';
-import { computeTags, buildMemoryWrites, type CandidateMemoryFact } from '@landfall/org-memory';
+import { projectClaims, projectVetting, type Claim, type VettingEvent } from '@landfall/vetting';
+import { computeTags, buildMemoryWrites, deriveSubject, type CandidateMemoryFact } from '@landfall/org-memory';
 import type { TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
@@ -114,15 +131,42 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     }
   }
 
-  /** True if `completed` is on the timeline (real success, never re-run). */
-  private isCompleted(tl: TimelineEvent[]): boolean {
-    return tl.some((e) => e.type === COMPLETED_EVENT);
+  /** The seq of the LATEST resolved-like `status.changed` — the close this
+   * extraction run belongs to. -1 when the incident was never closed. */
+  private closingSeq(tl: TimelineEvent[]): number {
+    let last = -1;
+    for (const e of tl) {
+      if (e.type !== 'status.changed') continue;
+      const status = String(((e.payload ?? {}) as Record<string, unknown>)['status'] ?? '').toLowerCase();
+      if (RESOLVED_STATUSES.has(status) && typeof e.seq === 'number' && e.seq > last) last = e.seq;
+    }
+    return last;
   }
 
-  /** The most recent `started` marker with no matching `completed`, or null. */
+  /**
+   * True if a `completed` marker exists FOR THE CURRENT CLOSE (feature
+   * 20260904-095747, research R5): the marker's `closeSeq` is the closing
+   * `status.changed` seq it ran for, so a later close (higher seq) is a new
+   * run. A marker written before this feature carried no `closeSeq`; it is
+   * read by its own position instead (it landed after the close it belongs
+   * to), so no historical incident is re-extracted merely for predating it.
+   */
+  private isCompleted(tl: TimelineEvent[]): boolean {
+    const closeSeq = this.closingSeq(tl);
+    return tl.some((e) => {
+      if (e.type !== COMPLETED_EVENT) return false;
+      const marked = ((e.payload ?? {}) as Record<string, unknown>)['closeSeq'];
+      if (typeof marked === 'number') return marked >= closeSeq;
+      return typeof e.seq === 'number' && e.seq > closeSeq;
+    });
+  }
+
+  /** The most recent `started` marker for the CURRENT close with no matching
+   * `completed`, or null. A `started` from an earlier close is not in flight. */
   private openStart(tl: TimelineEvent[]): TimelineEvent | null {
     if (this.isCompleted(tl)) return null;
-    const starts = tl.filter((e) => e.type === STARTED_EVENT);
+    const closeSeq = this.closingSeq(tl);
+    const starts = tl.filter((e) => e.type === STARTED_EVENT && typeof e.seq === 'number' && e.seq > closeSeq);
     return starts.length ? starts[starts.length - 1] : null;
   }
 
@@ -167,7 +211,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
         await this.incidents.appendSystemEvent(
           slug,
           incidentId,
-          { type: COMPLETED_EVENT, expectedSeq, payload: { at: new Date().toISOString() } },
+          { type: COMPLETED_EVENT, expectedSeq, payload: { at: new Date().toISOString(), closeSeq: this.closingSeq(tl) } },
           AGENT_ACTOR,
         );
         return;
@@ -201,25 +245,31 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     const inputs: ConfidenceInputs = { gateEnabled: gate.gateEnabled, admittedSeqs, quarantinedSeqs, verifiedSeqs };
     const classified = classifyClaims(claims, inputs); // quarantined claims are already dropped (return null) inside this call — FR-003
 
-    const candidates: CandidateMemoryFact[] = classified.map((c) => {
-      // V1 subject-identification heuristic (spec.md Assumptions): tag-derived
-      // grouping key from the claim's own statement text. A smarter version
-      // (e.g. resolving the claim's provenance back to an `agent.finding`'s
-      // structured `resource` field) is a natural follow-up, not required for
-      // this feature's admission/isolation guarantees.
-      const tags = computeTags(c.statement);
-      const subjectKey = tags.slice(0, 3).join('-') || `incident-${incidentId}`;
-      return {
-        subjectType: 'other',
-        subjectKey,
-        tags,
-        title: c.statement.length > 80 ? `${c.statement.slice(0, 79)}…` : c.statement,
-        summary: c.statement,
-        confidence: c.confidence,
-        sourceIncidentId: incidentId,
-        sourceClaimRef: { incidentId, seq: c.seq },
-      };
-    });
+    // FR-017: only what was IN THE MAIN CONTEXT at close. `classifyClaims`
+    // keeps computing the established confidence; the projection's own `Claim`
+    // (which carries provenance, unlike `ClaimLike`) is looked up by seq for
+    // the subject.
+    const claimBySeq = new Map<number, Claim>(claimsProjection.claims.map((c) => [c.seq, c]));
+    const candidates: CandidateMemoryFact[] = classified
+      .filter((c) => admittedSeqs.has(c.seq))
+      .map((c) => {
+        const claim = claimBySeq.get(c.seq);
+        // FR-018: the subject is what the claim is ABOUT, read from its
+        // structured origin; the fallback is the incident, never the words.
+        const subject = claim ? deriveSubject(claim, events, incidentId) : { subjectType: 'other' as const, subjectKey: `incident-${incidentId}` };
+        return {
+          ...subject,
+          // tags stay text-derived: they are the LEXICAL retrieval signal,
+          // not the subject (research R5).
+          tags: computeTags(c.statement),
+          title: c.statement.length > 80 ? `${c.statement.slice(0, 79)}…` : c.statement,
+          summary: c.statement,
+          confidence: c.confidence,
+          sourceIncidentId: incidentId,
+          sourceClaimRef: { incidentId, seq: c.seq },
+        };
+      });
+    if (candidates.length === 0) return; // nothing was in the main context at close — nothing to remember
 
     // Re-fetched fresh on every call (including a post-crash retry), so a
     // partially-completed prior attempt is reflected here as `existing`

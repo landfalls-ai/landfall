@@ -104,6 +104,8 @@ export interface EntryTrail {
   contributions: GovernancePosition[];
   verifiedBy: GovernanceVerification[];
   overriddenBy?: ActorDisplay;
+  /** The admin's reason when `reason === 'human-override'` (feature 20260904-095747, D2). */
+  overrideReason?: string;
 }
 
 export interface RemovalTrail {
@@ -319,13 +321,15 @@ export function projectGovernance(events: readonly VettingEvent[], opts?: Projec
         const agent = str(p['agentInstanceId']);
         if (!human || !agent) break;
         const throughSeq = num(p['throughSeq']) ?? 0;
-        const channel: PullChannel = p['channel'] === 'edge-companion' ? 'edge-companion' : 'agent-session';
+        // Feature 20260904-095747 (D8): the hosted connector's reads are a third
+        // channel; anything else unknown still reads as an agent session.
+        const channel: PullChannel = p['channel'] === 'edge-companion' ? 'edge-companion' : p['channel'] === 'connector' ? 'connector' : 'agent-session';
         const at = eventAt(e);
         const key = `${human}::${agent}`;
         const prev = pullsByPair.get(key);
         if (!prev || throughSeq >= prev.throughSeq) {
           pullsByPair.set(key, {
-            member: displayOf({ humanActorId: human, agentInstanceId: '', displayName: joinedHumans.get(human)?.displayName, kind: joinedHumans.get(human)?.kind ?? 'member' }),
+            member: displayOf({ humanActorId: human, agentInstanceId: '', displayName: joinedHumans.get(human)?.displayName ?? str(p['displayName']) ?? undefined, kind: joinedHumans.get(human)?.kind ?? 'member' }),
             agentInstanceId: agent,
             channel,
             at,
@@ -459,7 +463,17 @@ export function projectGovernance(events: readonly VettingEvent[], opts?: Projec
 
   // ---- roster -------------------------------------------------------------
   const roster: RosterEntry[] = [];
-  const members = opts?.roster?.members ?? [...joinedHumans.values()].map((m) => ({ humanActorId: m.humanActorId, displayName: m.displayName, kind: m.kind, leaseLive: true }));
+  const members = [...(opts?.roster?.members ?? [...joinedHumans.values()].map((m) => ({ humanActorId: m.humanActorId, displayName: m.displayName, kind: m.kind, leaseLive: true })))];
+  // Feature 20260904-095747 (D8, review finding 21): a member whose only agent
+  // activity is a pull (the hosted connector never joins) is still a member
+  // whose harness has the main context — list them, with no live lease.
+  const listed = new Set(members.map((m) => m.humanActorId));
+  for (const pull of pullsByPair.values()) {
+    const id = pull.member.humanActorId;
+    if (listed.has(id)) continue;
+    listed.add(id);
+    members.push({ humanActorId: id, displayName: pull.member.displayName, kind: pull.member.kind, leaseLive: false });
+  }
   for (const m of members) {
     const agents = [...(agentsByHuman.get(m.humanActorId)?.values() ?? [])].sort((a, b) => (a.agentInstanceId < b.agentInstanceId ? -1 : 1));
     const best = agents.reduce<number | undefined>((acc, a) => (a.lastPullThroughSeq !== undefined && (acc === undefined || a.lastPullThroughSeq > acc) ? a.lastPullThroughSeq : acc), undefined);
@@ -523,8 +537,14 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
   const stagedEvent = ctx.bySeq.get(claim.seq);
   const stagedPayload = stagedEvent?.payload ?? {};
   const authorKey = voterKey(claim.author);
+  // Feature 20260904-095747 (D1/D3, FR-004): the human an AGENT author acts
+  // for is excluded from the tally exactly as `admission.ts` excludes them
+  // from the bar, so the card's "0 for" and the bar's "needs a corroborator
+  // other than you" can never disagree.
+  const owningHuman = claim.author.kind === 'agent' && claim.author.humanActorId ? claim.author.humanActorId : undefined;
   const positions: GovernancePosition[] = (claim.positions ?? [])
     .filter((c) => voterKey(c.actor) !== authorKey)
+    .filter((c) => !(owningHuman && c.actor.kind !== 'agent' && c.actor.humanActorId === owningHuman))
     .map((c) => ({ by: displayOf(c.actor), position: c.position === 'corroborate' ? 'support' : 'oppose', ...(c.reason ? { reason: c.reason } : {}), at: c.at }));
   const verifications = ctx.verificationsBySeq.get(claim.seq) ?? [];
   const bar: FindingBar = {
@@ -574,6 +594,8 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
       contributions: supporters,
       verifiedBy: verifications,
       ...(lastAdmitted?.decidedBy ? { overriddenBy: displayOf(lastAdmitted.decidedBy) } : {}),
+      // Feature 20260904-095747 (D2): the admin's reason for a direct admission.
+      ...(lastAdmitted?.reason ? { overrideReason: lastAdmitted.reason } : {}),
     };
   }
 
@@ -797,6 +819,8 @@ export interface MainContextSectionEntry {
     votedBy: Array<{ by: string; kind: ParticipantKind; position: 'support' | 'oppose'; reason?: string }>;
     verifiedBy: Array<{ outcome: 'succeeded' | 'failed'; at: string }>;
     overriddenBy?: string;
+  /** The admin's reason (feature 20260904-095747, D2). */
+  overrideReason?: string;
   };
   pulledBy: Array<{ by: string; channel: PullChannel; at: string }>;
   removals: Array<{
@@ -837,7 +861,7 @@ export function buildMainContextSection(projection: GovernanceProjection): MainC
               reason: it.entry.reason,
               votedBy: it.positions.map((p) => ({ by: p.by.displayName, kind: p.by.kind, position: p.position, ...(p.reason ? { reason: p.reason } : {}) })),
               verifiedBy: it.entry.verifiedBy.map((v) => ({ outcome: v.outcome, at: v.at })),
-              ...(it.entry.overriddenBy ? { overriddenBy: it.entry.overriddenBy.displayName } : {}),
+              ...(it.entry.overriddenBy ? { overriddenBy: it.entry.overriddenBy.displayName } : {}), ...(it.entry.overrideReason ? { overrideReason: it.entry.overrideReason } : {}),
             },
           }
         : {}),

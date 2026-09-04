@@ -63,6 +63,9 @@ import {
 import { EdgeRedactionViolation, serializeCapture } from '@landfall/edge-redaction';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ArtifactsService } from '../artifacts/artifacts.service';
+import { ModuleRef } from '@nestjs/core';
+import type { GovernanceService, GovernanceFoldOptions } from '../vetting/governance.service';
+import { GOVERNANCE_SERVICE } from '../vetting/injection-tokens';
 
 // `PostIncidentRecord` / `RecordRedactionNote` are declared in `@landfall/scribe`
 // beside the projection they wrap, NOT here — T189's drift fix. The web client
@@ -77,7 +80,23 @@ export class ScribeService {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly artifacts: ArtifactsService,
+    // Feature 20260904-095747 (D4, FR-016, research R4): the SAME gate and
+    // roster the live Context tab is built with, so the record's headline,
+    // its "considered, not admitted" appendix and its main-context section are
+    // computed against the organization's real gate mode and the room's real
+    // joined-human count rather than the fold's conservative defaults.
+    // Feature 20260904-095747 (D4): the record is folded with the SAME gate and
+    // roster the Context tab uses (`GovernanceService.optionsFor`). Resolved
+    // lazily: importing `VettingModule` here closed a ring at boot
+    // (Scribe → Vetting → ParticipantActor → Edge → … → Demo → Scribe), which
+    // the integration stack refused to start on. Same precedent as
+    // `incidents.controller.ts` and `edge-staging.service.ts`.
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  private get governance(): GovernanceService {
+    return this.moduleRef.get<GovernanceService>(GOVERNANCE_SERVICE, { strict: false });
+  }
 
   /**
    * THE RECORD OF REFERENCE (FR-049, US7 AS4): the live view, projected fresh
@@ -95,8 +114,24 @@ export class ScribeService {
    * Before this, the exported record's title and filename were the raw uuid.
    */
   async getDraft(slug: string, incidentId: string): Promise<PostIncidentRecord> {
-    const label = await this.incidents.getDisplayId(slug, incidentId);
-    return this.redactRecord(buildPostmortem(incidentId, await this.events(slug, incidentId), label), incidentId);
+    const [label, events, options] = await this.inputs(slug, incidentId);
+    return this.redactRecord(buildPostmortem(incidentId, events, label, options), incidentId);
+  }
+
+  /**
+   * Everything the fold takes that is not the timeline, plus the timeline,
+   * read together: the display id (feature 031), and the organization's real
+   * gate and the room's real roster (feature 20260904-095747, FR-016, from
+   * `GovernanceService.optionsFor`, the same values the Context tab is built
+   * with). One seam for the served record and the saved draft, so the two can
+   * never be folded against different inputs.
+   */
+  private async inputs(slug: string, incidentId: string): Promise<[string, ScribeEvent[], GovernanceFoldOptions]> {
+    return Promise.all([
+      this.incidents.getDisplayId(slug, incidentId),
+      this.events(slug, incidentId),
+      this.governance.optionsFor(slug, incidentId),
+    ]);
   }
 
   /**
@@ -135,7 +170,8 @@ export class ScribeService {
 
   /** Save a draft snapshot (event-sourced, auditable). Returns the saved summary. */
   async saveDraft(slug: string, incidentId: string, author: string) {
-    const draft = buildPostmortem(incidentId, await this.events(slug, incidentId));
+    const [label, events, options] = await this.inputs(slug, incidentId);
+    const draft = buildPostmortem(incidentId, events, label, options);
     const ev = draftedEvent(author, new Date().toISOString(), draft.summary);
     await this.append(slug, incidentId, ev.type, ev.payload, author);
     return { saved: true, summary: draft.summary };

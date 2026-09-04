@@ -9,6 +9,10 @@ export type RetractionDeliveryMode = 'urgency-routing' | 'always-interrupt' | 'n
 export interface GovernanceSettings {
   retractionDeliveryMode: RetractionDeliveryMode;
   retractionDeliveryModes: RetractionDeliveryMode[];
+  /** Feature 20260904-095747 (D2, FR-009): "Admins may admit items directly".
+   * Default on; a change is audited as `governance.settings.changed` with
+   * `setting: 'adminAdmit'` (FR-010). */
+  adminAdmitEnabled: boolean;
 }
 
 function governanceError(status: number, message: string): string {
@@ -23,7 +27,7 @@ export async function getGovernanceSettings(slug: string): Promise<GovernanceSet
 
 export async function setGovernanceSettings(
   slug: string,
-  patch: { retractionDeliveryMode?: RetractionDeliveryMode },
+  patch: { retractionDeliveryMode?: RetractionDeliveryMode; adminAdmitEnabled?: boolean },
 ): Promise<GovernanceSettings> {
   return fetchJson(`${orgPath(slug)}/governance-settings`, {
     method: 'PATCH',

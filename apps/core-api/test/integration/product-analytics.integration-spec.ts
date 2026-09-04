@@ -115,8 +115,11 @@ describe('product analytics (feature 102) integration', () => {
         id: string;
       }
     ).id;
-    await waitFor(() => sent('incident.created').length > 0);
-    expect(sent('incident.created')[0].props).toEqual({ source: 'manual', is_demo: false });
+    // The org's own guided-demo incident is created first, with a truthful
+    // `demo` source (feature 20260904-095747, D7 made the seeder say so); the
+    // one this test just declared is the LAST capture.
+    await waitFor(() => sent('incident.created').some((e) => e.props?.source === 'manual'));
+    expect(sent('incident.created').at(-1)?.props).toEqual({ source: 'manual', is_demo: false });
   }, 60_000);
 
   it('records a message folded from the timeline, carrying author_kind and never the text', async () => {

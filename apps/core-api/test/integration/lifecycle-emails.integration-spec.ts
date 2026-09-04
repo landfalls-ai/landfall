@@ -68,6 +68,29 @@ describe('lifecycle emails (feature 048 follow-up) integration', () => {
     await stack?.stop();
   }, 60_000);
 
+  /** Append at the current timeline head, retrying the optimistic-concurrency
+   * 409 (the helper the governance specs carry). Feature 20260904-095747
+   * (FR-021): `POST /o/:slug/incidents` declares the incident itself with an
+   * `incident.opened` at seq 0, so no append below may assume seq 0 is free. */
+  async function postEvent(incidentId: string, type: string, payload: Record<string, unknown>): Promise<number> {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const tl = (
+        await request(server)
+          .get(`/o/${SLUG}/incidents/${incidentId}/events`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200)
+      ).body as Array<{ seq?: number }>;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const res = await request(server)
+        .post(`/o/${SLUG}/incidents/${incidentId}/events`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ type, expectedSeq, payload });
+      if (res.status === 201) return expectedSeq;
+      if (res.status !== 409) throw new Error(`postEvent(${type}) -> ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    throw new Error(`postEvent(${type}): still conflicting after 8 attempts`);
+  }
+
   it('emails the participants once when a human resolves an incident — and not again on a repeat', async () => {
     const incident = await request(server)
       .post(`/o/${SLUG}/incidents`)
@@ -75,23 +98,14 @@ describe('lifecycle emails (feature 048 follow-up) integration', () => {
       .expect(201);
     const incidentId: string = incident.body.id;
 
-    await request(server)
-      .post(`/o/${SLUG}/incidents/${incidentId}/events`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        type: 'incident.opened',
-        expectedSeq: 0,
-        payload: { title: 'Checkout 5xx', status: 'open', severity: 'sev1' },
-      })
-      .expect(201);
+    // The web's title-setting declaration lands at the head, after the
+    // server's own seq-0 declaration (the number in the subject comes from
+    // that one either way).
+    await postEvent(incidentId, 'incident.opened', { title: 'Checkout 5xx', status: 'open', severity: 'sev1' });
 
     // The human decision (Principle V): a status.changed into a resolved-like
     // status. This is the one trigger.
-    await request(server)
-      .post(`/o/${SLUG}/incidents/${incidentId}/events`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ type: 'status.changed', expectedSeq: 1, payload: { status: 'resolved' } })
-      .expect(201);
+    await postEvent(incidentId, 'status.changed', { status: 'resolved' });
 
     // Subject: "{org name} {number} resolved after {duration}".
     await waitForEmail(stack.mailhogApiUrl, 'resolved after');
@@ -100,11 +114,7 @@ describe('lifecycle emails (feature 048 follow-up) integration', () => {
     // A REPEATED resolved append is not a transition — nothing more is sent.
     // (The send is awaited inside the append request, so by the time this
     // response returns, any wrongly-triggered mail would already be captured.)
-    await request(server)
-      .post(`/o/${SLUG}/incidents/${incidentId}/events`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ type: 'status.changed', expectedSeq: 2, payload: { status: 'resolved' } })
-      .expect(201);
+    await postEvent(incidentId, 'status.changed', { status: 'resolved' });
     await new Promise((r) => setTimeout(r, 300));
     expect(await countEmails(stack.mailhogApiUrl, 'resolved after')).toBe(1);
   });

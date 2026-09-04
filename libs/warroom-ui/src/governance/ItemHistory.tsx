@@ -34,7 +34,10 @@ export function entryReasonText(entry: EntryTrail): string {
     case 'auto-verified':
       return 'auto-verified by the platform';
     case 'human-override':
-      return `admitted by ${entry.overriddenBy ? actorName(entry.overriddenBy) : 'a human override'}`;
+      // Feature 20260904-095747 (D2 / FR-008): an admin's direct admission
+      // carries its reason — "admitted by <name>: <reason>" — the same line the
+      // postmortem's main-context section prints (`libs/scribe/src/export.ts`).
+      return `admitted by ${entry.overriddenBy ? actorName(entry.overriddenBy) : 'a human override'}${entry.overrideReason ? `: ${entry.overrideReason}` : ''}`;
     case 'grandfathered':
       return 'entered before the gate was switched on';
     case 'majority': {
@@ -137,7 +140,7 @@ export function ItemHistory({ item }: { item: ContextItem }): React.ReactElement
 
       {item.pulls.map((p, i) => (
         <Line key={`pull-${i}`} tone="muted">
-          ⇩ pulled by {actorName(p.member)} via {p.channel === 'edge-companion' ? 'edge companion' : 'agent session'} at {clockTime(p.at)}
+          ⇩ pulled by {actorName(p.member)} via {p.channel === 'edge-companion' ? 'edge companion' : p.channel === 'connector' ? 'Claude.ai connector' : 'agent session'} at {clockTime(p.at)}
         </Line>
       ))}
     </ul>

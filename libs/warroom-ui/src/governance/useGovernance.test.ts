@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 jest.mock('../api/admission', () => ({
   positionClaim: jest.fn(() => Promise.resolve()),
   stageClaim: jest.fn(() => Promise.resolve()),
+  adminAdmitClaim: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('../api/vetting', () => ({
   flagContext: jest.fn(() => Promise.resolve()),
@@ -26,7 +27,7 @@ jest.mock('../api/governance', () => ({
   voteProposal: jest.fn(() => Promise.resolve({ accepted: true, proposalState: 'open', seq: 99 })),
 }));
 
-import { positionClaim, stageClaim } from '../api/admission';
+import { adminAdmitClaim, positionClaim, stageClaim } from '../api/admission';
 import { flagContext, restoreContext, voteContext } from '../api/vetting';
 import { voteProposal } from '../api/governance';
 import { flagKindFor, governanceCalls, governanceKey, invalidationKeysFor, useGovernance } from './useGovernance';
@@ -115,6 +116,14 @@ describe('governanceCalls — each action reaches the existing route it reuses',
   it('restoreItem goes through the vetting restore with its reason', async () => {
     await calls.restoreItem(41, 'flag was mistaken');
     expect(restoreContext).toHaveBeenCalledWith(SLUG, INCIDENT, { targetSeq: 41, reason: 'flag was mistaken' });
+  });
+
+  it('adminAdmit goes through the ADMIN route with its required reason, never through override (feature 20260904-095747 T024)', async () => {
+    await calls.adminAdmit(7, 'confirmed on the LB health panel');
+    expect(adminAdmitClaim).toHaveBeenCalledWith(SLUG, INCIDENT, 7, 'confirmed on the LB health panel');
+    // The member-permission override route is not what an admin admit uses:
+    // the guard's `admin` relation and the setting's 409 both live on `/admit`.
+    expect(positionClaim).not.toHaveBeenCalled();
   });
 
   it('stage carries the stated confidence only when given', async () => {

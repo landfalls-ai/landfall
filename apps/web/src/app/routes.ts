@@ -39,6 +39,8 @@ export type Route =
   | { kind: 'warroom'; slug: string; incident: string; sub: string | null }
   | { kind: 'postmortem' | 'comms' | 'status' | 'context'; slug: string; incident: string }
   | { kind: 'integrations' | 'org' | 'security'; slug: string }
+  /** Feature 20260904-091743: the member's own settings (profile, assistants, API keys). */
+  | { kind: 'me'; slug: string; tab: string | null }
   | { kind: 'accept-invite' }
   | { kind: 'reset-password'; token: string | null }
   // Feature 043. These two are PATH routes rather than query params because
@@ -68,6 +70,7 @@ export function parseRoute(): Route {
   const slug = p.get('slug') ?? '';
   const incident = p.get('incident') ?? '';
   if (p.get('warroom')) return { kind: 'warroom', slug, incident, sub: p.get('sub') };
+  if (p.get('me')) return { kind: 'me', slug, tab: p.get('tab') };
   if (p.get('integrations')) return { kind: 'integrations', slug };
   if (p.get('security')) return { kind: 'security', slug };
   if (p.get('org')) return { kind: 'org', slug };
@@ -113,6 +116,7 @@ function q(params: Record<string, string>): string {
 /** Internal link builders — the only place app URLs are assembled. */
 export const href = {
   org: (slug: string) => q({ org: '1', slug }),
+  me: (slug: string, tab?: string | null) => q(tab ? { me: '1', slug, tab } : { me: '1', slug }),
   warroom: (slug: string, incident: string, sub?: string | null) =>
     q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
   integrations: (slug: string) => q({ integrations: '1', slug }),

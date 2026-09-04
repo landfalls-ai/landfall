@@ -75,7 +75,15 @@ ${api_domains} {
 				window 10s
 			}
 		}
-		reverse_proxy core-api:3001
+		reverse_proxy core-api:3001 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 
 	# ── 20260825-service-extraction-roadmap US2: public webhook intake cutover ──
@@ -94,19 +102,59 @@ ${api_domains} {
 	# point these back at core-api:3001 (both processes keep the routes
 	# mounted) and redeploy_compose — config-only.
 	handle /triggers/pagerduty/* {
-		reverse_proxy trigger-ingest:3012
+		reverse_proxy trigger-ingest:3012 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 	handle /triggers/opsgenie* {
-		reverse_proxy trigger-ingest:3012
+		reverse_proxy trigger-ingest:3012 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 	handle /triggers/github* {
-		reverse_proxy trigger-ingest:3012
+		reverse_proxy trigger-ingest:3012 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 	handle /triggers/alertmanager* {
-		reverse_proxy trigger-ingest:3012
+		reverse_proxy trigger-ingest:3012 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 	handle /triggers/aws-sns* {
-		reverse_proxy trigger-ingest:3012
+		reverse_proxy trigger-ingest:3012 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 	# Landfall Edge US8 (T204): the Slack INTERACTIVITY route — the inbound chat
 	# bridge, and the ONE /triggers/* path that is NOT trigger-ingest's. The
@@ -126,15 +174,39 @@ ${api_domains} {
 	# from a process that has no such route. Declared BEFORE the bare
 	# `handle /triggers` below so the more specific path wins.
 	handle /triggers/slack/* {
-		reverse_proxy core-api:3001
+		reverse_proxy core-api:3001 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 	handle /triggers {
-		reverse_proxy trigger-ingest:3012
+		reverse_proxy trigger-ingest:3012 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 
 	# core-api (REST + magic-link + org/incident APIs)
 	handle /api/* {
-		reverse_proxy core-api:3001
+		reverse_proxy core-api:3001 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 
 	# Socket.IO / realtime — Caddy proxies WebSocket upgrades transparently.
@@ -167,12 +239,28 @@ ${api_domains} {
 		# ACTIVE since PR #2008 (paired with core-api's REALTIME_MODE=remote
 		# in the compose template). Rollback = swap back to core-api:3001 AND
 		# flip that env in the same redeploy — the reverse pair, config-only.
-		reverse_proxy realtime-gateway:3013
+		reverse_proxy realtime-gateway:3013 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 
 	# sandbox-worker (dashboard widget codegen/execution)
 	handle /sandbox/* {
-		reverse_proxy sandbox-worker:3005
+		reverse_proxy sandbox-worker:3005 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 
 %{ if route_keycloak ~}
@@ -258,15 +346,23 @@ ${api_domains} {
 
 	# Default: core-api handles anything else under this host (health checks, etc.)
 	handle {
-		reverse_proxy core-api:3001
+		reverse_proxy core-api:3001 {
+			# A deploy recreates this container (`docker compose up -d`), and for the
+			# 10-40 s until the new one listens every request answered 502/503 with
+			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
+			# "Nest application successfully started"). Retry the dial for up to 45 s
+			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
 	}
 
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-	}
+	# No `header` block here: core-api's helmet middleware (apps/core-api/src/main.ts)
+	# already sets Strict-Transport-Security, X-Content-Type-Options, X-Frame-Options
+	# and Referrer-Policy on every response. A second set from Caddy produced two
+	# X-Frame-Options values (DENY and SAMEORIGIN) and two Referrer-Policy values on
+	# the same response, and a browser picks one of them arbitrarily (error sweep,
+	# 2026-09-03). The sandbox host below keeps its block: LocalStack has no helmet.
 
 	encode gzip
 }

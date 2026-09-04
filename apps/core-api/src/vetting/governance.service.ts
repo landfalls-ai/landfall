@@ -50,6 +50,8 @@ import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/pers
 import {
   projectGovernance,
   type ActorDisplay,
+  type AdmissionPolicy,
+  type GateMode,
   type GovernanceProjection,
   type GovernanceRosterInput,
   type VettingEvent,
@@ -108,6 +110,35 @@ export function toVettingEvents(timeline: readonly TimelineEvent[]): VettingEven
   }));
 }
 
+/**
+ * What the governance fold needs that the timeline does not carry, resolved
+ * ONCE for a (tenant, incident, now) — feature 20260904-095747 (D4, FR-016,
+ * research R4). `governance` is what `projectGovernance` takes (the live
+ * Context tab and the record's main-context section); `admission` is what
+ * `projectClaims` takes (the record's headline and its "considered, not
+ * admitted" appendix). Both are derived from the SAME `effectiveGate` read and
+ * the SAME roster fold, so a record can never say a different gate mode or a
+ * different joined-human count than the widget did.
+ *
+ * Structurally the shape `@landfall/scribe`'s `BuildPostmortemOptions` takes;
+ * declared here rather than imported so this module owns no dependency on the
+ * scribe lib (the dependency runs the other way: `ScribeModule` imports
+ * `VettingModule`).
+ */
+export interface GovernanceFoldOptions {
+  governance: {
+    gate: { mode: GateMode; policy: AdmissionPolicy; gateEnabledAt?: string };
+    roster: GovernanceRosterInput;
+    now: string;
+  };
+  admission: {
+    gateEnabled: boolean;
+    policy: AdmissionPolicy;
+    gateEnabledAt?: string;
+    now: string;
+  };
+}
+
 @Injectable()
 export class GovernanceService {
   private readonly logger = new Logger(GovernanceService.name);
@@ -119,6 +150,51 @@ export class GovernanceService {
     private readonly joinedHumans: JoinedHumansService,
     private readonly participants: ParticipantActorService,
   ) {}
+
+  /**
+   * The gate and roster the live view is built with, for ANOTHER fold to use
+   * (feature 20260904-095747, FR-016). `ScribeService` passes this into
+   * `buildPostmortem` so the record's entry reasons, proposal bars and
+   * headline eligibility are computed against the organization's real gate
+   * mode and the room's real joined-human count, exactly as `view()` is.
+   *
+   * Reads the timeline itself (the roster is a lease fold over it): the
+   * record's own timeline read is a separate, by-slug read, and sharing one
+   * would couple two services' tenancy paths for the sake of one query on a
+   * read that happens a handful of times per incident.
+   */
+  async optionsFor(slug: string, incidentId: string): Promise<GovernanceFoldOptions> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const now = new Date();
+    const [timeline, gate] = await Promise.all([
+      this.incidents.getTimelineByTenant(tenantId, incidentId),
+      this.gate.effectiveGate(slug),
+    ]);
+    return this.foldOptions(timeline, gate, now);
+  }
+
+  /** `optionsFor`'s pure half, shared with `view()` so the two cannot drift. */
+  private foldOptions(
+    timeline: readonly TimelineEvent[],
+    gate: { mode: GateMode; gateEnabled: boolean; policy: AdmissionPolicy; gateEnabledAt?: string },
+    now: Date,
+  ): GovernanceFoldOptions {
+    const roster = this.joinedHumans.foldRoster(timeline, now.getTime());
+    const enabledAt = gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {};
+    return {
+      governance: {
+        gate: { mode: gate.mode, policy: gate.policy, ...enabledAt },
+        roster: toRosterInput(roster),
+        now: now.toISOString(),
+      },
+      // `gateEnabled` is ENFORCEMENT (false in both `off` and `shadow`), the
+      // same value `AdmissionService` and the org-memory extraction reactor
+      // hand `projectClaims` — so the record's "in the main context" is the
+      // Context tab's, in every gate mode.
+      admission: { gateEnabled: gate.gateEnabled, policy: gate.policy, ...enabledAt, now: now.toISOString() },
+    };
+  }
 
   /** `GET /o/:slug/incidents/:incidentId/governance` — the whole view, in one
    * fold, for a member or an incident-scoped edge/guest session alike. */
@@ -139,15 +215,9 @@ export class GovernanceService {
           ),
         ]);
 
-        const roster = this.joinedHumans.foldRoster(timeline, now.getTime());
+        const { governance } = this.foldOptions(timeline, gate, now);
         const projection = projectGovernance(toVettingEvents(timeline), {
-          gate: {
-            mode: gate.mode,
-            policy: gate.policy,
-            ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-          },
-          roster: toRosterInput(roster),
-          now: now.toISOString(),
+          ...governance,
           retractionMode: resolveRetractionDeliveryMode(org?.retractionDeliveryMode),
         });
 

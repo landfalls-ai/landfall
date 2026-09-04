@@ -26,6 +26,7 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CliAuthHandoff } from './features/auth/CliAuthHandoff';
 import { SsoCompletePage } from './pages/SsoCompletePage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
+import { YourSettingsPage } from './pages/YourSettingsPage';
 import { ConnectAssistantPage } from './pages/ConnectAssistantPage';
 import { Brand } from '@landfall/warroom-ui';
 import './styles.css';
@@ -174,6 +175,8 @@ function orgShellPage(
       return { page: <IntegrationsPage slug={route.slug} />, slug: route.slug };
     case 'security':
       return { page: <SecuritySettingsPage slug={route.slug} />, slug: route.slug };
+    case 'me':
+      return { page: <YourSettingsPage slug={route.slug} tab={route.tab} />, slug: route.slug };
     default:
       return null;
   }

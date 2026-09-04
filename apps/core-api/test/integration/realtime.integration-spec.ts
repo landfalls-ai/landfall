@@ -107,6 +107,23 @@ describe('realtime (US8) cross-instance integration', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .send(event);
 
+  /** The next free seq, read from the timeline head on replica A. Feature
+   * 20260904-095747 (FR-021): the create in beforeAll already committed
+   * `incident.opened` at seq 0 in the same transaction as the row, so the
+   * first live append below lands at 1, never 0. Read, not assumed. */
+  const nextSeq = async (): Promise<number> => {
+    const tl = (
+      await request(serverA)
+        .get(`/o/${slug}/incidents/${incidentId}/events`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(200)
+    ).body as Array<{ seq?: number }>;
+    return tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+  };
+  /** Seq of the event the first test appends live; the resync test replays
+   * from it (the last seq that client had seen). */
+  let liveSeq: number;
+
   it('delivers an event appended on A to a subscriber on B within 2s (T073, SC-012)', async () => {
     const socket = await connectClient(stack.urlB, ownerToken, slug);
     try {
@@ -116,6 +133,8 @@ describe('realtime (US8) cross-instance integration', () => {
       expect(snapshot.incidentId).toBe(incidentId);
 
       // Now go live: append on replica A, expect it on the B-side client.
+      liveSeq = await nextSeq();
+      expect(liveSeq).toBe(1); // seq 0 is the server's declaration (FR-021)
       const eventP = waitForEvent<IncidentEventMsg>(
         socket,
         'incident.event',
@@ -124,14 +143,14 @@ describe('realtime (US8) cross-instance integration', () => {
       const started = Date.now();
       await append({
         type: 'incident.opened',
-        expectedSeq: 0,
+        expectedSeq: liveSeq,
         payload: { title: 'DB latency spike', severity: 'sev2' },
       }).expect(201);
 
       const event = await eventP;
       expect(Date.now() - started).toBeLessThan(2_000);
       expect(event.incidentId).toBe(incidentId);
-      expect(event.seq).toBe(0);
+      expect(event.seq).toBe(liveSeq);
       expect(event.type).toBe('incident.opened');
     } finally {
       socket.disconnect();
@@ -139,14 +158,16 @@ describe('realtime (US8) cross-instance integration', () => {
   }, 30_000);
 
   it('replays events missed while disconnected on resync (T074, FR-035)', async () => {
-    // Append seq 1 while NO client is connected — this is the "missed" event.
+    // Append the next seq while NO client is connected — this is the "missed" event.
+    const missedSeq = await nextSeq();
+    expect(missedSeq).toBe(liveSeq + 1);
     await append({
       type: 'severity.changed',
-      expectedSeq: 1,
+      expectedSeq: missedSeq,
       payload: { severity: 'sev1' },
     }).expect(201);
 
-    // Reconnect and resync from the last seq the client had seen (0).
+    // Reconnect and resync from the last seq the client had seen (liveSeq).
     const socket = await connectClient(stack.urlB, ownerToken, slug);
     try {
       const missedP = waitForEvent<IncidentEventMsg>(
@@ -154,25 +175,27 @@ describe('realtime (US8) cross-instance integration', () => {
         'incident.event',
         5_000,
       );
-      socket.emit('resync', { incidentId, sinceSeq: 0 });
+      socket.emit('resync', { incidentId, sinceSeq: liveSeq });
 
       const missed = await missedP;
-      expect(missed.seq).toBe(1);
+      expect(missed.seq).toBe(missedSeq);
       expect(missed.type).toBe('severity.changed');
 
-      // Still live after resync: a fresh append (seq 2) arrives too.
+      // Still live after resync: a fresh append (the next seq) arrives too.
       const liveP = waitForEvent<IncidentEventMsg>(
         socket,
         'incident.event',
         2_000,
       );
+      const freshSeq = await nextSeq();
+      expect(freshSeq).toBe(missedSeq + 1);
       await append({
         type: 'status.changed',
-        expectedSeq: 2,
+        expectedSeq: freshSeq,
         payload: { status: 'mitigated' },
       }).expect(201);
       const live = await liveP;
-      expect(live.seq).toBe(2);
+      expect(live.seq).toBe(freshSeq);
     } finally {
       socket.disconnect();
     }

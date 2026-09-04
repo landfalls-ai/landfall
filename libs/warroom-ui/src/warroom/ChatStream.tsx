@@ -84,7 +84,9 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     // already passes via `isRemediation` above (same event type, just a new
     // `origin`), so nothing extra is needed for that half.
     const isWorkflow = e.type === 'stage.changed' || e.type === 'workflow.finding';
-    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus && !isWorkflow) return false;
+    // 20260904-090804: a provider's repeat / recovery on an already-open room.
+    const isTriggerFollowUp = e.type === 'trigger.repeated' || e.type === 'trigger.recovered';
+    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus && !isWorkflow && !isTriggerFollowUp) return false;
     if (subTab !== 'all') {
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
@@ -145,6 +147,9 @@ interface ChatStreamProps {
    * shadow every claim is admitted, so these rows are all present in the feed —
    * this only badges them. Empty in every mode but shadow. */
   shadowExcludedSeqs?: Set<number>;
+  /** Feature 20260904-095747 (D1): edge rows that are sources of a still-staged
+   * claim — in the members' feed, waiting for the room. */
+  stagedSourceSeqs?: Set<number>;
   /** 20260903-223324 (US2): host override for the widget-build indicator's
    * "show" — a host whose Context tab unmounts the canvas returns to it first. */
   onShowWidget?: (widgetId: string) => void;
@@ -159,6 +164,7 @@ export function ChatStream({
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
+  stagedSourceSeqs,
   onShowWidget,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
@@ -231,6 +237,12 @@ export function ChatStream({
         const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
           <span className="wr-shadow-badge" title="The admission gate is in report-only mode for this organization. Nothing has been hidden.">
             would be held in staging
+          </span>
+        ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
+          // Feature 20260904-095747 (D1): the agent's share is proposed to the
+          // main context; members see it here, other agents only once admitted.
+          <span className="wr-shadow-badge" data-testid="staged-badge" title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab.">
+            waiting for the room
           </span>
         ) : null;
         if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {

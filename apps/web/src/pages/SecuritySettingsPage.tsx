@@ -15,15 +15,20 @@
 // exactly one implementation to keep correct.
 import React from 'react';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
+import { SettingsManagedByAdmins } from '../features/settings/SettingsManagedByAdmins';
+import { useMyRole } from '../app/useMyRole';
 import '../shell/shell.css';
 
 export function SecuritySettingsPage({ slug }: { slug: string }): React.ReactElement {
   // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx`.
+  // Feature 20260904-091743: same gate as the dashboard's Settings tab.
+  const role = useMyRole(slug);
   return (
     <main className="shell-main">
       <div className="app" style={{ minHeight: '100vh' }}>
         <h1 style={{ alignSelf: 'flex-start', width: '100%', maxWidth: 400 }}>Security</h1>
-        <SecurityPanel slug={slug} />
+        {role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} />}
+        {role.isAdmin && <SecurityPanel slug={slug} />}
       </div>
     </main>
   );

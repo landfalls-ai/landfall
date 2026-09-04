@@ -7,6 +7,7 @@
 // created, per trigger-api.yaml).
 
 import { UnprocessableEntityException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { ManualTrigger } from '@landfall/contracts';
 import { normalizePagerDuty, type PdWebhookEvent } from '@landfall/triggers';
 import type { GithubTriggerEventType } from './github-webhook.types';
@@ -531,10 +532,26 @@ function normalizeCloudWatch(body: Record<string, unknown>): NormalizedTrigger {
   const threshold =
     typeof thresholdRaw === 'number' ? thresholdRaw : undefined;
 
+  // 20260904-090804 (alert dedup and recovery): the alarm's identity and this
+  // state change's identity, read from the alarm JSON the forwarder already
+  // sends unchanged (docs: CloudwatchAlerts.tsx). The ARN is the identity;
+  // account + region + name is the fallback for a hand-built payload.
+  const alarmArn = str(body, 'AlarmArn');
+  const account = str(body, 'AWSAccountId');
+  const region = str(body, 'Region');
+  const stateChangeTime = str(body, 'StateChangeTime');
+  const id = alarmArn
+    ? `cloudwatch:${alarmArn}`
+    : `cloudwatch:${account ?? 'unknown-account'}:${region ?? 'unknown-region'}:${alarmName}`;
+  const providerDelivery = stateChangeTime && state ? `${stateChangeTime}|${state}` : undefined;
+  const deliveryId = providerDelivery ?? contentHash(body);
+  const kind: NormalizedTrigger['kind'] =
+    state === 'OK' ? 'recovery' : state === 'INSUFFICIENT_DATA' ? 'no-data' : 'trigger';
+
   return {
     source: 'cloudwatch',
     title: alarmName,
-    occurredAt: str(body, 'StateChangeTime') ?? new Date().toISOString(),
+    occurredAt: stateChangeTime ?? new Date().toISOString(),
     entityHints,
     severityHints: {
       state,
@@ -543,7 +560,27 @@ function normalizeCloudWatch(body: Record<string, unknown>): NormalizedTrigger {
     },
     rawSummary: reason || `${alarmName} → ${state ?? 'ALARM'}`,
     rawPayload: body,
+    externalRef: { system: 'cloudwatch', id, deliveryId },
+    deliveryIdSource: providerDelivery ? 'provider' : 'derived',
+    kind,
   };
+}
+
+/** Stable SHA-256 over a canonical JSON rendering (sorted keys). */
+function contentHash(value: unknown): string {
+  return createHash('sha256').update(canonicalJson(value)).digest('hex');
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    return `{${Object.keys(rec)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
 }
 
 // --- Datadog ----------------------------------------------------------------
@@ -566,6 +603,25 @@ function normalizeDatadog(body: Record<string, unknown>): NormalizedTrigger {
   const alertType = str(body, 'alert_type');
   const bodyText = str(body, 'body') ?? '';
 
+  // 20260904-090804 (alert dedup and recovery). Identity: `alert_id`
+  // (`$ALERT_ID` in the documented payload) when the webhook carries it, else
+  // the monitor title plus its sorted tags — namespaced so the two kinds never
+  // collide. Delivery: `event_id` (`$ID`) from the provider, else a content
+  // hash that is explicitly NOT a replay key (a re-notify with an unchanged
+  // message hashes the same). Kind: `alert_transition` first
+  // (`$ALERT_TRANSITION`: Triggered / Re-Triggered / Recovered / No Data /
+  // Warn / Re-Warn …), `alert_type` (error / warning / success / info) as the
+  // fallback for payloads configured before the transition was documented.
+  const alertId = str(body, 'alert_id') ?? str(body, 'alertId');
+  const eventId = str(body, 'event_id') ?? str(body, 'id');
+  const transition = (str(body, 'alert_transition') ?? '').toLowerCase();
+  const id = alertId
+    ? `datadog:alert:${alertId}`
+    : `datadog:title:${contentHash([title, [...tags].sort()])}`;
+  const deliveryId = eventId ?? contentHash([alertType ?? '', transition, title, bodyText, [...tags].sort()]);
+  const kind = datadogKind(transition, alertType);
+  const link = str(body, 'link');
+
   return {
     source: 'datadog',
     title,
@@ -574,7 +630,26 @@ function normalizeDatadog(body: Record<string, unknown>): NormalizedTrigger {
     severityHints: { priority, state: alertType },
     rawSummary: bodyText || title,
     rawPayload: body,
+    externalRef: { system: 'datadog', id, deliveryId, ...(link ? { url: link } : {}) },
+    deliveryIdSource: eventId ? 'provider' : 'derived',
+    kind,
   };
+}
+
+function datadogKind(transition: string, alertType: string | undefined): NormalizedTrigger['kind'] {
+  if (transition) {
+    if (transition.includes('recover')) return 'recovery';
+    if (transition.includes('no data')) return 'no-data';
+    return 'trigger'; // Triggered, Re-Triggered, Warn, Re-Warn, Renotify …
+  }
+  switch ((alertType ?? '').toLowerCase()) {
+    case 'success':
+      return 'recovery';
+    case 'info':
+      return 'no-data';
+    default:
+      return 'trigger'; // error, warning, or unstated
+  }
 }
 
 // --- Coralogix --------------------------------------------------------------

@@ -122,7 +122,16 @@ export function decideAdmission(
   // (2) Positions on THIS claim, author excluded (self-corroboration is worth
   //     nothing — invariant 8) and deduplicated by actor (a flooder is one
   //     voter — invariant 9). A contest subtracts (invariant 10).
-  const mine = (evidence?.positions ?? []).filter((p) => p && p.claimSeq === claim?.seq);
+  // Feature 20260904-095747 (D1 review, finding 14): an AGENT-authored claim's
+  // author key is `agent:<instance>`, so the human that agent acts for would
+  // otherwise count as an ordinary member on their own agent's claim. Their
+  // positions are excluded exactly like the author's — stricter, never a bar
+  // lowering — so "a corroborator other than you" means the same thing whether
+  // you proposed by hand or through your agent.
+  const owningHuman = claim?.author?.kind === 'agent' && claim.author.humanActorId ? claim.author.humanActorId : undefined;
+  const isOwner = (actor: ActorRef | undefined): boolean =>
+    Boolean(owningHuman && actor && actor.kind !== 'agent' && actor.humanActorId === owningHuman);
+  const mine = (evidence?.positions ?? []).filter((p) => p && p.claimSeq === claim?.seq && !isOwner(p.actor));
   const authorKey = claim?.author ? voterKey(claim.author) : undefined;
   const tally = tallyPositions(
     mine.map((p) => ({ actor: p.actor, support: p.position !== 'contest' })),

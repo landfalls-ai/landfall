@@ -126,8 +126,10 @@ describe('edge contribute idempotency (Landfall Edge T035/T036)', () => {
     const replay = await contribute(text, key).expect(202);
     expect(replay.body.seq).toBe(originalSeq);
 
+    // Feature 20260904-095747 (D1): the finding is also PROPOSED to the main
+    // context (a `claim.staged` row quoting it), so count the finding rows only.
     const matching = (await timeline()).filter((e) =>
-      JSON.stringify(e.payload ?? {}).includes('ZZIDEM'),
+      e.type === 'edge.finding' && JSON.stringify(e.payload ?? {}).includes('ZZIDEM'),
     );
     expect(matching).toHaveLength(1);
     expect(matching[0].seq).toBe(originalSeq);
@@ -145,8 +147,10 @@ describe('edge contribute idempotency (Landfall Edge T035/T036)', () => {
       socket.emit('incident.subscribe', { incidentId });
       await settle(1_500);
       const seen: string[] = [];
-      socket.on('incident.event', (e: { payload?: Record<string, unknown> }) => {
-        seen.push(JSON.stringify(e.payload ?? {}));
+      socket.on('incident.event', (e: { type?: string; payload?: Record<string, unknown> }) => {
+        // The staged claim quoting the finding is a second, distinct push
+        // (feature 20260904-095747, D1); this test is about the finding's own append.
+        if (e.type === 'edge.finding') seen.push(JSON.stringify(e.payload ?? {}));
       });
 
       await contribute(text, key).expect(202);
@@ -168,7 +172,7 @@ describe('edge contribute idempotency (Landfall Edge T035/T036)', () => {
     await contribute(textA, '0199a0f0-0000-7000-8000-000000000103').expect(202);
     await contribute(textB, '0199a0f0-0000-7000-8000-000000000104').expect(202);
     const matching = (await timeline()).filter((e) =>
-      JSON.stringify(e.payload ?? {}).includes('ZZDIFF'),
+      e.type === 'edge.finding' && JSON.stringify(e.payload ?? {}).includes('ZZDIFF'),
     );
     expect(matching).toHaveLength(2);
   }, 120_000);
@@ -179,7 +183,8 @@ describe('edge contribute idempotency (Landfall Edge T035/T036)', () => {
     // would 400 every CLI contribution on the day this merged.
     const before = (await timeline()).length;
     await contribute('ZZNOKEY the CLI path, unchanged').expect(202);
-    expect((await timeline()).length).toBe(before + 1);
+    // The finding row plus its staged claim (feature 20260904-095747, D1).
+    expect((await timeline()).length).toBe(before + 2);
   }, 120_000);
 
   it('REFUSES a malformed key rather than silently ignoring it', async () => {

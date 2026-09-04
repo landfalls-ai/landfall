@@ -43,6 +43,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { buildPostmortem, type ScribeEvent } from '@landfall/scribe';
+import { admittedEvent, stagedEvent } from '@landfall/vetting';
+
+// Feature 20260904-095747 (D4): the two actors behind the headline's admission.
+const BEACON = { humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Beacon', kind: 'agent' as const };
+const DANA = { humanActorId: 'human-dana', agentInstanceId: '', displayName: 'Dana', kind: 'member' as const };
 
 /** SC-013's bound, in milliseconds. */
 const SC013_BUDGET_MS = 2 * 60 * 1000;
@@ -82,8 +87,21 @@ function closedIncident(chatter = 400): { events: ScribeEvent[]; closedAt: strin
   // Two, so the record's `rootCause`/`consideredHypotheses` SPLIT is exercised
   // rather than only its "there was a hypothesis" half — one alone makes the
   // considered list legitimately empty and the assertion below vacuous.
+  const headlineSeq = seq;
   push('agent.hypothesis.raised', { hypothesis: 'the origin deploy at 14:02', confidence: 0.8, displayName: 'Beacon' });
   push('agent.hypothesis.raised', { hypothesis: 'a CDN cache purge', confidence: 0.3, displayName: 'Beacon' });
+  // Feature 20260904-095747 (D4): a hypothesis headlines only once a claim
+  // citing it is in the main context — the same staged-then-admitted pair the
+  // diagnosis agent and a corroborating human produce. The second hypothesis
+  // is left unproposed, so the considered list is non-empty for a real reason.
+  const claimSeq = seq;
+  const staged = stagedEvent(
+    { claimClass: 'causal', statement: 'the origin deploy at 14:02', provenance: [{ sourceType: 'hypothesis', sourceSeq: headlineSeq, quote: 'the origin deploy at 14:02' }], actor: BEACON },
+    at(seq),
+  );
+  push(staged.type, staged.payload, 'diagnosis-agent');
+  const admitted = admittedEvent({ claimSeq, trigger: 'bar-met', actor: DANA }, at(seq));
+  push(admitted.type, admitted.payload);
   push('remediation.approved', { remediationId: 'r-1', summary: 'roll back to build 4820' });
   push('incident.resolved', { displayName: 'Dana' });
 

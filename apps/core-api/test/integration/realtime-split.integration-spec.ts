@@ -120,14 +120,27 @@ describe('realtime split topology (US3) integration', () => {
       socket.emit('incident.subscribe', { incidentId });
       await snapshotP;
 
-      const eventP = waitForEvent<{ incidentId: string; type: string }>(socket, 'incident.event', 5_000);
+      // Feature 20260904-095747 (FR-021): the create in beforeAll already
+      // committed `incident.opened` at seq 0, so the live append goes at the
+      // timeline head (read, not assumed).
+      const tl = (
+        await request(coreServer)
+          .get(`/o/${slug}/incidents/${incidentId}/events`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200)
+      ).body as Array<{ seq?: number }>;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      expect(expectedSeq).toBeGreaterThan(0);
+
+      const eventP = waitForEvent<{ incidentId: string; seq: number; type: string }>(socket, 'incident.event', 5_000);
       await request(coreServer)
         .post(`/o/${slug}/incidents/${incidentId}/events`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ type: 'incident.opened', expectedSeq: 0, payload: { title: 'Split-mode event', severity: 'sev2' } })
+        .send({ type: 'incident.opened', expectedSeq, payload: { title: 'Split-mode event', severity: 'sev2' } })
         .expect(201);
       const event = await eventP;
       expect(event.incidentId).toBe(incidentId);
+      expect(event.seq).toBe(expectedSeq);
       expect(event.type).toBe('incident.opened');
     } finally {
       socket.disconnect();

@@ -23,6 +23,22 @@ describe('entryReasonText — every reason as a plain sentence', () => {
     expect(entryReasonText(entry({ reason: 'human-override', overriddenBy: dana }))).toBe('admitted by Dana Ops');
   });
 
+  it('prints "admitted by <name>: <reason>" on an admin admit with a reason (feature 20260904-095747 T027, FR-008)', () => {
+    expect(entryReasonText(entry({ reason: 'human-override', overriddenBy: dana, overrideReason: 'confirmed on the LB health panel' }))).toBe(
+      'admitted by Dana Ops: confirmed on the LB health panel',
+    );
+    // The reason is participant-authored DATA and is printed verbatim, never
+    // interpreted; a nameless override still prints its reason.
+    expect(entryReasonText(entry({ reason: 'human-override', overrideReason: 'seen live' }))).toBe('admitted by a human override: seen live');
+  });
+
+  it('renders the admin reason in the entry line of the history', () => {
+    const html = renderToStaticMarkup(
+      <ItemHistory item={{ ...inContextFinding, entry: entry({ reason: 'human-override', overriddenBy: dana, overrideReason: 'confirmed live' }) }} />,
+    );
+    expect(html).toContain('entered the main context at 10:30Z (#30): admitted by Dana Ops: confirmed live');
+  });
+
   it('uses the denominator snapshot on a majority verdict', () => {
     expect(entryReasonText(entry({ reason: 'majority', snapshot: { joinedHumanCount: 3, required: 2, humanFor: 2, humanAgainst: 0 } }))).toBe(
       'accepted by a majority of 3 joined humans (2 for, 0 against, 2 required)',

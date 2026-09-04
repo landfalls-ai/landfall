@@ -208,7 +208,34 @@ export class IncidentsService {
         },
       });
 
-      return created;
+      // Feature 20260904-095747 (US5, FR-021, research.md R6): a hand-declared
+      // incident gets its declaration as its FIRST event, in the SAME
+      // transaction as the row — so the governance projection's
+      // `status.declaredAt` / "Incident declared" point (folded from
+      // `incident.opened` or `incident.triggered`, `libs/vetting/src/
+      // governance.ts`) exists for a web-declared incident exactly as it does
+      // for a trigger-created one, and the row can never commit without it
+      // (Constitution IV). Only `'manual'` declares here: the trigger path
+      // appends its own `incident.triggered` at seq 0 (`triggers.service.ts`,
+      // `selfmon.service.ts`) and the demo paths append `demo.marked` /
+      // their scenario's own `incident.opened` at seq 0 (`DemoSeedService`,
+      // `seedDemoIncidents` below) — declaring for them would collide on
+      // UNIQUE(incident_id, seq) and double-declare. The web has no title at
+      // declare time (`POST /o/:slug/incidents` carries no body), so the
+      // payload is bare; `appendEventInTx` stamps `number` into it.
+      const declaration =
+        source === 'manual'
+          ? await this.appendEventInTx(
+              tx,
+              tenantId,
+              created.id,
+              { type: 'incident.opened', expectedSeq: 0, payload: {} },
+              'human',
+              actor,
+            )
+          : null;
+
+      return { created, declaration };
     };
 
     // The ONLY difference the parameter makes: whose transaction the writes
@@ -216,9 +243,26 @@ export class IncidentsService {
     // the returned view — is identical either way, and deliberately stays
     // OUTSIDE the transaction so a slow/down FGA cannot hold a row lock on the
     // organization counter.
-    const incident = tx
+    const { created: incident, declaration } = tx
       ? await createIncident(tx)
       : await withTenant(this.prisma, tenantId, createIncident);
+
+    // `appendEventInTx` runs none of `appendInternal`'s post-commit effects
+    // (`postgres-context-driver.ts` records the same limitation). For an
+    // `incident.opened` the only one that applies is the realtime fan-out —
+    // the resolved-email notice is `status.changed`-only and the displayName
+    // stamp is `chat.message`/human-only-only — so it is reproduced here,
+    // after the commit, the way `appendInternal` does it. It is best-effort
+    // and, at declare time, mostly moot: the incident id does not exist until
+    // this method returns, so no socket can have subscribed to its room yet,
+    // and the web's first load of the war room reads the committed timeline.
+    // When the CALLER owns the transaction we cannot know when (or whether) it
+    // commits, so nothing is published; the event is still durable and is
+    // read on first load. No live caller does this for `'manual'` today —
+    // the only `tx`-passing caller is the trigger path.
+    if (declaration && !tx) {
+      this.realtime.publishIncidentEvent(tenantId, incident.id, declaration.event);
+    }
 
     // Best-effort: a down FGA never breaks incident creation (mirrors org
     // creation). `incident:<id> parent organization:<tenantId>`.
@@ -644,7 +688,12 @@ export class IncidentsService {
     const created: string[] = [];
     for (const demo of demos) {
       try {
-        const incident = await this.create(slug, actorUserId);
+        // `'demo'`, not the `'manual'` default: each scenario's first event
+        // is its own `incident.opened` at seq 0 (`@landfall/simulation`), and
+        // a `'manual'` create now declares at seq 0 itself (FR-021 above),
+        // which would collide. These are demo incidents, so the analytics
+        // `source`/`is_demo` this feeds are also now truthful for them.
+        const incident = await this.create(slug, actorUserId, undefined, 'demo');
         let seq = 0;
         for (const ev of demo.events) {
           await this.appendEvent(slug, incident.id, { type: ev.type, expectedSeq: seq, payload: ev.payload }, actorUserId);

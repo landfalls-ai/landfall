@@ -200,3 +200,48 @@ describe('GovernanceService.view (T015/T014b)', () => {
     expect(needsNameResolution({ displayName: 'Member', kind: 'member', humanActorId: '' })).toBe(false);
   });
 });
+
+// ── feature 20260904-095747 (D4, T031): the fold options, shared with the record ─
+describe('GovernanceService.optionsFor (20260904-095747, FR-016)', () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW }));
+  afterEach(() => jest.useRealTimers());
+
+  it('returns the SAME gate and roster the view is built with, in both shapes', async () => {
+    const { service } = make();
+    const opts = await service.optionsFor('acme', 'inc-1');
+
+    // governance half: what `projectGovernance` takes
+    expect(opts.governance.gate).toEqual({ mode: 'on', policy: { bars: {} }, gateEnabledAt: iso(-86_400_000) });
+    expect(opts.governance.now).toBe(new Date(NOW).toISOString());
+    // FR-030's denominator: u-1 is live (10 s ago), u-2's lease expired
+    expect(opts.governance.roster.joinedHumanCount).toBe(1);
+    expect(opts.governance.roster.members.map((m) => [m.humanActorId, m.leaseLive])).toEqual(
+      expect.arrayContaining([
+        ['u-1', true],
+        ['u-2', false],
+      ]),
+    );
+    // admission half: what `projectClaims` takes — enforcement, policy, when
+    expect(opts.admission).toEqual({ gateEnabled: true, policy: { bars: {} }, gateEnabledAt: iso(-86_400_000), now: new Date(NOW).toISOString() });
+
+    // and the view agrees with it, because it is the same fold
+    const view = await service.view('acme', 'inc-1');
+    expect(view.status.gateMode).toBe(opts.governance.gate.mode);
+    expect(view.roster.filter((r) => r.leaseLive)).toHaveLength(opts.governance.roster.joinedHumanCount);
+  });
+
+  it('a report-only organization reports mode shadow with enforcement OFF', async () => {
+    const { service, gate } = make();
+    gate.effectiveGate.mockResolvedValueOnce({ mode: 'shadow', gateEnabled: false, policy: { bars: {} } } as never);
+    const opts = await service.optionsFor('acme', 'inc-1');
+    expect(opts.governance.gate).toEqual({ mode: 'shadow', policy: { bars: {} } });
+    expect(opts.admission.gateEnabled).toBe(false);
+    expect(opts.admission.gateEnabledAt).toBeUndefined();
+  });
+
+  it('404s an unknown organization before touching the timeline', async () => {
+    const { service, incidents } = make();
+    await expect(service.optionsFor('nope', 'inc-1')).rejects.toMatchObject({ status: 404 });
+    expect(incidents.getTimelineByTenant).not.toHaveBeenCalled();
+  });
+});

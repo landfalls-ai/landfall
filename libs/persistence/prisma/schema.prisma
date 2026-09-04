@@ -141,6 +141,11 @@ model Organization {
   // org that never chose stays distinguishable from one that chose the value
   // the default happens to be (the onCallHandoffWarningMinutes reasoning).
   retractionDeliveryMode String? @map("retraction_delivery_mode")
+  // Feature 20260904-095747 (main-context integrity, D2): may this org's admins
+  // admit a waiting main-context item directly, with a reason? NULL resolves
+  // to ON (`AdmissionGateService.adminAdmitEnabled()`); same scalar-column,
+  // not-backfilled convention as `retractionDeliveryMode` directly above.
+  adminAdmitEnabled Boolean? @map("admin_admit_enabled")
   // feature 20260818 (incident-lifecycle-workflows): per-org configuration of
   // which connected integrations get queried/proposed-against automatically
   // at each of the four lifecycle stages (Triggered/Converge/Mitigate/
@@ -1278,6 +1283,8 @@ model AuditLogEntry {
 
   @@index([tenantId])
   @@index([actorId])
+  /// Feature 20260904-091743: keyset paging of the audit log, newest first, per tenant.
+  @@index([tenantId, occurredAt(sort: Desc)])
   @@map("audit_log_entries")
 }
 

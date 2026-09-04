@@ -207,6 +207,7 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
           state: 'admitted',
           trigger,
           ...(trigger === 'human-override' ? { decidedBy: resolveActor(e) } : {}),
+          ...(trigger === 'human-override' && typeof p['reason'] === 'string' && p['reason'] ? { reason: String(p['reason']) } : {}),
           ...(p['outcomeSnapshot'] ? { outcomeSnapshot: p['outcomeSnapshot'] as AdmissionOutcome } : {}),
           at,
           seq: e.seq,
@@ -457,8 +458,9 @@ export function isAdmitted(projection: ClaimsProjection, seq: number): boolean {
 }
 
 /** Derive open/closed from the timeline — a resolved/closed status FREEZES
- * admission. Mirrors feature 029's `deriveIncidentOpen` exactly. */
-function deriveEngagementOpen(events: VettingEvent[]): boolean {
+ * admission. Mirrors feature 029's `deriveIncidentOpen` exactly. Exported so
+ * `@landfall/scribe`'s postmortem tense is this same fold, not a copy. */
+export function deriveEngagementOpen(events: VettingEvent[]): boolean {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.type === 'status.changed') {
