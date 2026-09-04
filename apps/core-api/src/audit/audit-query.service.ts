@@ -46,6 +46,8 @@ type Row = {
  * that predate paging (the GitHub connection panel, several integration
  * specs, the OpenAPI document); `queryPage()` is the new shape.
  */
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class AuditQueryService {
   constructor(
@@ -148,7 +150,11 @@ export class AuditQueryService {
 
   /** `users` is a global table (no RLS), the same read `IncidentsService` does to stamp names. */
   private async withDisplayNames(tx: Prisma.TransactionClient, items: AuditLogEntry[]): Promise<AuditLogEntry[]> {
-    const ids = [...new Set(items.filter((i) => i.actorType === 'human' && i.actorId).map((i) => i.actorId as string))];
+    // Only UUID-shaped ids reach the users table: the global interceptor
+    // records some human requests with actorId "anonymous" (seen on dev,
+    // 2026-09-04), and Postgres refuses a non-UUID in a uuid comparison, which
+    // took the whole page down with it.
+    const ids = [...new Set(items.filter((i) => i.actorType === 'human' && i.actorId && UUID_SHAPE.test(i.actorId)).map((i) => i.actorId as string))];
     if (ids.length === 0) return items;
     const users = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true, email: true } });
     const names = new Map(users.map((u) => [u.id, u.displayName?.trim() || u.email]));

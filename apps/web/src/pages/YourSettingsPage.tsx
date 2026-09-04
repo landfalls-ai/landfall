@@ -28,13 +28,14 @@ export function YourSettingsPage({ slug, tab }: { slug: string; tab?: string | n
   const active: YourSettingsTab = TABS.some((t) => t.id === tab) ? (tab as YourSettingsTab) : 'profile';
   return (
     <main className="shell-main">
-      <div className="app" style={{ minHeight: '100vh' }}>
-        <header className="od-head" style={{ alignSelf: 'flex-start', width: '100%' }}>
-          <h1 style={{ margin: 0 }}>Your settings</h1>
-          <p className="muted small" data-testid="your-settings-role">
+      <div className="od-root">
+        <div className="od-topbar">
+          <h1 className="od-h1 od-h1--bar">Your settings</h1>
+          <p className="muted small" data-testid="your-settings-role" style={{ margin: 0 }}>
             {me.name || 'You'} · {orgName ?? slug} · {roleLabel(role.role)}
           </p>
-        </header>
+        </div>
+        <div className="od-main">
         <nav className="od-tabs" style={{ marginBottom: 16 }} aria-label="Your settings">
           {TABS.map((t) => (
             <a
@@ -51,6 +52,7 @@ export function YourSettingsPage({ slug, tab }: { slug: string; tab?: string | n
         {active === 'profile' && <ProfilePanel />}
         {active === 'assistants' && <ConnectedAssistants slug={slug} />}
         {active === 'api-keys' && <ApiKeys slug={slug} />}
+        </div>
       </div>
     </main>
   );

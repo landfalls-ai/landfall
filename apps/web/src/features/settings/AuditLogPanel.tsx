@@ -78,32 +78,33 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
   }
 
   return (
-    <section className="card" data-testid="audit-log-panel">
+    <section className="card" data-testid="audit-log-panel" style={{ maxWidth: 'none' }}>
       <h2>Audit log</h2>
       <p className="muted small">
         Every security-relevant action in this organization, newest first. Exports are recorded here too.
       </p>
       <form
         className="od-filter-row"
-        style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginBottom: 12 }}
+        // The global `form` rule stacks fields in a column; this one is a row.
+        style={{ display: 'flex', flexDirection: 'row', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}
         onSubmit={(e) => {
           e.preventDefault();
           setFilter(draft);
         }}
       >
-        <label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
           From
           <input type="datetime-local" value={draft.from ? draft.from.slice(0, 16) : ''} onChange={(e) => setDraft({ ...draft, from: e.target.value ? new Date(e.target.value).toISOString() : undefined })} />
         </label>
-        <label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
           To
           <input type="datetime-local" value={draft.to ? draft.to.slice(0, 16) : ''} onChange={(e) => setDraft({ ...draft, to: e.target.value ? new Date(e.target.value).toISOString() : undefined })} />
         </label>
-        <label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
           Actor id
           <input type="text" value={draft.actorId ?? ''} placeholder="user or system id" onChange={(e) => setDraft({ ...draft, actorId: e.target.value || undefined })} />
         </label>
-        <label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
           Outcome
           <select value={draft.outcome ?? ''} onChange={(e) => setDraft({ ...draft, outcome: (e.target.value || undefined) as AuditFilter['outcome'] })}>
             <option value="">any</option>
@@ -111,7 +112,7 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
             <option value="denied">denied</option>
           </select>
         </label>
-        <label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
           Incident id
           <input type="text" value={draft.incidentId ?? ''} onChange={(e) => setDraft({ ...draft, incidentId: e.target.value || undefined })} />
         </label>
@@ -157,7 +158,7 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
           </tbody>
         </table>
       </div>
-      {!query.isLoading && rows.length === 0 && <p className="muted small">No entries match this filter.</p>}
+      {query.status === 'success' && rows.length === 0 && <p className="muted small">No entries match this filter.</p>}
       {query.hasNextPage && (
         <Button variant="outline" small onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
           {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
