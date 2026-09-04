@@ -20,8 +20,17 @@ describe('org metrics (feature 019b) integration', () => {
     const res = await request(server).post(`/o/${slug}/incidents`).set(auth()).expect(201);
     return (res.body as { id: string }).id;
   }
-  async function append(id: string, type: string, expectedSeq: number, payload: Record<string, unknown>) {
-    await request(server).post(`/o/${slug}/incidents/${id}/events`).set(auth()).send({ type, expectedSeq, payload }).expect(201);
+  // Feature 20260904-095747 (D7): a web-declared incident already carries its
+  // own `incident.opened` at seq 0, so the next free seq is READ, never assumed.
+  async function append(id: string, type: string, payload: Record<string, unknown>) {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const tl = (await request(server).get(`/o/${slug}/incidents/${id}/events`).set(auth()).expect(200)).body as Array<{ seq: number }>;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+      const res = await request(server).post(`/o/${slug}/incidents/${id}/events`).set(auth()).send({ type, expectedSeq, payload });
+      if (res.status === 201) return;
+      if (res.status !== 409) throw new Error(`append(${type}) → ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    throw new Error(`append(${type}): still conflicting after 8 attempts`);
   }
 
   beforeAll(async () => {
@@ -32,13 +41,13 @@ describe('org metrics (feature 019b) integration', () => {
 
     // Incident A: opened → investigating → resolved (counts as resolved, sev1)
     const a = await createIncident();
-    await append(a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
-    await append(a, 'status.changed', 1, { status: 'investigating' });
-    await append(a, 'status.changed', 2, { status: 'resolved' });
+    await append(a, 'incident.opened', { title: 'A', status: 'open', severity: 'sev1' });
+    await append(a, 'status.changed', { status: 'investigating' });
+    await append(a, 'status.changed', { status: 'resolved' });
     // Incident B: opened → acknowledged (still open, sev2)
     const b = await createIncident();
-    await append(b, 'incident.opened', 0, { title: 'B', status: 'open', severity: 'sev2' });
-    await append(b, 'status.changed', 1, { status: 'acknowledged' });
+    await append(b, 'incident.opened', { title: 'B', status: 'open', severity: 'sev2' });
+    await append(b, 'status.changed', { status: 'acknowledged' });
   }, 180_000);
 
   afterAll(async () => { await stack?.app?.close(); });

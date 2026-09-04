@@ -65,6 +65,10 @@ Declare an incident from the web: the Context tab's first point is "Incident dec
 
 Repeat §2 steps 1–4 and §7 in a disposable incident; §3 needs a second account.
 
+**Walked 2026-09-04 on build `3d8d1533`** — §2 (1-4, 6), §3 step 1, §5, §6 and §7 all pass; see
+`verification-deployed-2026-09-04.md` for what passed, and for the two halves that need a second
+human seat and a signed-in browser and are covered by tests instead.
+
 ## 9. Tests to run
 
 ```
