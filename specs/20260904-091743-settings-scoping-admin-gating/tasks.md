@@ -38,8 +38,8 @@
 ## Phase 5: Docs and delivery
 
 - [x] T020 [P] Add `apps/docs/src/pages/Administration.tsx` ("Organization and personal settings": the two areas, who sees what, the Audit log and export, the cap), register in `nav.ts` ("Get started"), `App.tsx`, and a `DocsIndex` card
-- [ ] T021 `pnpm nx run-many -t lint,typecheck,test -p core-api web contracts docs`; run the integration spec and the e2e; open the PR; merge on green CI under the standing authority
-- [ ] T022 After deploy: quickstart "On dev after merge"; record in quickstart.md; update CLAUDE.md's Active-plan pointer
+- [x] T021 `pnpm nx run-many -t lint,typecheck,test -p core-api web contracts docs`; run the integration spec and the e2e; open the PR; merge on green CI under the standing authority
+- [x] T022 After deploy: quickstart "On dev after merge"; record in quickstart.md; update CLAUDE.md's Active-plan pointer
 
 ## Dependencies
 
