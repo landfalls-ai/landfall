@@ -20,6 +20,8 @@ export type OrgAuthMethodView =
   | { kind: 'keycloak'; startUrl: string };
 
 export interface OrgAuthMethodsView {
+  /** Whether this deployment mounts customer federation (`TENANT_IDP_ENABLED`). */
+  federationAvailable?: boolean;
   /** Empty ⇒ sign-in is unavailable for this organization (FR-003). */
   methods: OrgAuthMethodView[];
 }

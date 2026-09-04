@@ -26,12 +26,33 @@ import { SsoConfig } from '../../admin/SsoConfig';
 import { IdentityProviderSettings } from './IdentityProviderSettings';
 import { DomainClaims } from './DomainClaims';
 import { href } from '../../app/routes';
+import { useQuery } from '@tanstack/react-query';
+import { getOrgAuthMethods } from '../../api/orgSignin';
 
 export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
+  // Customer federation (identity provider + domain claims) is mounted only
+  // when the deployment sets TENANT_IDP_ENABLED; without it those routes answer
+  // a routing 404 and the form used to render anyway, then fail on save
+  // (2026-09-03 error sweep on dev). The anonymous methods view carries the flag.
+  const methods = useQuery({ queryKey: ['org-auth-methods', slug], queryFn: () => getOrgAuthMethods(slug), staleTime: 60_000 });
+  const federation = methods.data?.federationAvailable;
   return (
     <>
-      <IdentityProviderSettings slug={slug} />
-      <DomainClaims slug={slug} />
+      {federation === false && (
+        <section className="card" data-testid="federation-unavailable">
+          <h2>Single sign-on</h2>
+          <p className="muted small">
+            Customer federation (your own identity provider and verified email domains) is not enabled on
+            this Landfall deployment. The Enterprise SSO configuration below still applies.
+          </p>
+        </section>
+      )}
+      {federation === true && (
+        <>
+          <IdentityProviderSettings slug={slug} />
+          <DomainClaims slug={slug} />
+        </>
+      )}
       <SsoConfig slug={slug} />
       {/* Feature 20260904-091743: connected assistants and API keys are
           personal credentials, managed under Your settings, not here. */}

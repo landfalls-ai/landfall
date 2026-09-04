@@ -177,6 +177,14 @@ export class ChatReactionService implements OnModuleInit {
             // trust the marker's presence rather than re-deriving it.
             disclosedAsTemplated: true,
           }).catch(() => undefined);
+          // The human turn that failed to get an answer may still have changed
+          // the situation (a finding posted just before the question, FR-010):
+          // the remediation tracks are recomputed from the timeline, not from
+          // the model, so refresh them here too. Before this, a model failure
+          // left the w-remediation widget on the pre-finding proposal.
+          await this.refreshRemediation(slug, incidentId).catch((e) =>
+            this.logger.warn(`remediation refresh after a failed reaction: ${(e as Error).message}`),
+          );
         }
       } finally {
         this.inFlight.delete(incidentId);

@@ -17,7 +17,7 @@
 // optional notification surface is unavailable.
 import { useQuery } from '@tanstack/react-query';
 import { getAttention, type AttentionProjection } from '../../api/vetting';
-import { vettingRefetchInterval } from '../vettingRealtime';
+import { vettingRefetchInterval, VETTING_STALE_MS } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
 
 export const attentionKey = (slug: string, incident: string): [string, string, string] => [
@@ -41,6 +41,10 @@ export function useAttention(slug: string, incident: string): AttentionProjectio
   const { data } = useQuery({
     queryKey: attentionKey(slug, incident),
     queryFn: () => getAttention(slug, incident),
+    // Realtime pushes invalidate this; a fresh mount within a few seconds
+    // (a second subscriber, a tab switch) reuses the cached answer instead of
+    // adding to the room-open fan-out (2026-09-03 error sweep).
+    staleTime: VETTING_STALE_MS,
     // Pushed by `useLiveRoom` on every `context.*`/`claim.*`; polls only while
     // the socket is down.
     refetchInterval: vettingRefetchInterval(realtimeConnected),
