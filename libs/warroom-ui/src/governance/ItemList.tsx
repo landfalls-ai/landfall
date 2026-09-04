@@ -160,6 +160,200 @@ function ReasonInput({ value, onChange, placeholder, required }: { value: string
   );
 }
 
+/** The section-specific controls of one item: the reason field and the
+ * buttons whose enablement follows the server's rules (FR-007, FR-019). The
+ * reason is owned by the caller because a waiting item's inline vote buttons
+ * (rendered by the caller, outside this block) send the same typed reason. */
+export interface ItemControlsProps {
+  item: ContextItem;
+  section: ItemSection;
+  actions: ItemActions;
+  canVote: boolean;
+  viewerHumanActorId?: string;
+  reason: string;
+  onReason: (v: string) => void;
+}
+
+export function ItemControls({ item, section, actions, canVote, viewerHumanActorId, reason, onReason }: ItemControlsProps): React.ReactElement | null {
+  const trimmed = reason.trim();
+  const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
+  const isFinding = item.ref.kind === 'finding';
+  const findingSeq = item.ref.kind === 'finding' ? item.ref.seq : undefined;
+  const optionalReason = trimmed ? trimmed : undefined;
+
+  if (section === 'waiting') {
+    return (
+      <>
+        <ReasonInput value={reason} onChange={onReason} placeholder="reason for your vote (optional)" />
+        {isFinding && item.verifications.length === 0 && (
+          <Button variant="ghost" small disabled title="needs a data descriptor">
+            ⟳ Request verification
+          </Button>
+        )}
+        {isFinding && viewerHumanActorId !== undefined && viewerHumanActorId === item.proposer.humanActorId && actions.withdrawFinding && (
+          <Button variant="ghost" small title="Withdraw this finding (author only)" onClick={() => actions.withdrawFinding?.(findingSeq!)}>
+            ⌫ Withdraw
+          </Button>
+        )}
+      </>
+    );
+  }
+  if (section === 'in-context') {
+    return (
+      <>
+        <ReasonInput value={reason} onChange={onReason} placeholder="reason (required to vote out)" />
+        <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Flag this item as wrong context'} onClick={() => actions.flagItem(item.anchorSeq, item.kind, optionalReason)}>
+          ⚑ Flag
+        </Button>
+        <Button
+          variant="ghost"
+          small
+          disabled={!canVote || !trimmed}
+          title={voteTitle ?? (trimmed ? 'Vote to remove this item from the main context' : 'A reason is required to vote an item out')}
+          onClick={() => actions.voteOut(item.anchorSeq, trimmed)}
+        >
+          ✕ Vote out
+        </Button>
+        <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Keep: this item is valid context'} onClick={() => actions.keepItem(item.anchorSeq)}>
+          ✓ Keep
+        </Button>
+        {item.pulls.length > 0 && (
+          <span className="ds-muted gov-pulled-by" data-testid="pulled-by" style={{ flexBasis: '100%', fontSize: 12 }}>
+            pulled by {item.pulls.map((p) => actorName(p.member)).join(', ')}
+          </span>
+        )}
+      </>
+    );
+  }
+  if (section === 'removed') {
+    return (
+      <>
+        {item.removals.length > 0 && <RemovalSummary removal={item.removals[item.removals.length - 1]} />}
+        <ReasonInput value={reason} onChange={onReason} placeholder="reason (required to restore)" required />
+        <Button
+          variant="ghost"
+          small
+          disabled={!canVote || !trimmed}
+          title={voteTitle ?? (trimmed ? 'Restore this item to the main context (human only)' : 'A reason is required to restore')}
+          onClick={() => actions.restoreItem(item.anchorSeq, trimmed)}
+        >
+          ↺ Restore
+        </Button>
+      </>
+    );
+  }
+  return <Badge small tone="neutral">{item.state}</Badge>;
+}
+
+/** The viewer's standing position on an item, if the host knows who they are.
+ * One live vote per person: voting again replaces it (FR-007). */
+export function viewerPosition(item: Pick<ContextItem, 'positions'>, viewerHumanActorId?: string): 'support' | 'oppose' | undefined {
+  if (!viewerHumanActorId) return undefined;
+  for (let i = item.positions.length - 1; i >= 0; i -= 1) {
+    const p = item.positions[i];
+    if (p.by.humanActorId === viewerHumanActorId) return p.position;
+  }
+  return undefined;
+}
+
+/** The inline vote pair of a waiting item, adapted to its kind (FR-007). The
+ * viewer's standing vote renders as the pressed button; both disable while a
+ * vote is in flight, so a click has a visible effect even before the refetch. */
+export function WaitingVoteButtons({
+  item,
+  actions,
+  canVote,
+  reason,
+  viewerHumanActorId,
+  pending = false,
+}: {
+  item: ContextItem;
+  actions: ItemActions;
+  canVote: boolean;
+  reason?: string;
+  viewerHumanActorId?: string;
+  pending?: boolean;
+}): React.ReactElement | null {
+  if (item.state !== 'waiting') return null;
+  const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
+  const r = reason?.trim() ? reason.trim() : undefined;
+  const mine = viewerPosition(item, viewerHumanActorId);
+  const disabled = !canVote || pending;
+  const pair = (
+    yes: { label: string; title: string; onClick: () => void },
+    no: { label: string; title: string; onClick: () => void },
+  ): React.ReactElement => (
+    <>
+      <Button
+        variant={mine === 'support' ? 'primary' : 'ghost'}
+        small
+        disabled={disabled}
+        aria-pressed={mine === 'support'}
+        title={voteTitle ?? (mine === 'support' ? 'Your vote' : yes.title)}
+        onClick={yes.onClick}
+      >
+        {yes.label}
+      </Button>
+      <Button
+        variant={mine === 'oppose' ? 'primary' : 'ghost'}
+        small
+        disabled={disabled}
+        aria-pressed={mine === 'oppose'}
+        title={voteTitle ?? (mine === 'oppose' ? 'Your vote' : no.title)}
+        onClick={no.onClick}
+      >
+        {no.label}
+      </Button>
+    </>
+  );
+  if (item.ref.kind === 'finding') {
+    const seq = item.ref.seq;
+    return pair(
+      { label: '✓ Relevant', title: 'Relevant: this belongs in the main context', onClick: () => actions.supportFinding(seq, r) },
+      { label: '✕ Not relevant', title: 'Not relevant: this should not enter', onClick: () => actions.contestFinding(seq, r) },
+    );
+  }
+  const id = item.ref.proposalId;
+  return pair(
+    { label: '✓ Support', title: 'Support this proposal', onClick: () => actions.voteProposal(id, 'support', r) },
+    { label: '✕ Oppose', title: 'Oppose this proposal', onClick: () => actions.voteProposal(id, 'oppose', r) },
+  );
+}
+
+/** What the viewer's vote did, in one sentence: a waiting item does not leave
+ * the list on a "not relevant" — a contest holds it out (the bar counts it
+ * against) until it is corroborated, withdrawn, or expires. Without this, the
+ * only trace of a vote was the tally changing (operator report 2026-09-03:
+ * "clicking reject doesn't do anything"). */
+export function voteEffectText(item: Pick<ContextItem, 'kind' | 'tally' | 'bar'>, mine: 'support' | 'oppose' | undefined): string | null {
+  if (!mine) return null;
+  if (item.kind === 'proposal') {
+    return mine === 'support'
+      ? `You voted support · decided when ${barText(item.bar)} have voted`
+      : `You voted oppose · decided when ${barText(item.bar)} have voted`;
+  }
+  return mine === 'support'
+    ? `You voted relevant · enters when it ${barText(item.bar)}`
+    : 'You voted not relevant · it stays here, held out of the main context, until it is corroborated, withdrawn or expires';
+}
+
+/** Everyone's position, the agent evidence (never counted) and the full
+ * history of one item: the part of the detail that is pure record. */
+export function ItemDetail({ item }: { item: ContextItem }): React.ReactElement {
+  return (
+    <>
+      <Positions positions={item.positions} />
+      <Signals signals={item.signals} />
+      <div style={{ flexBasis: '100%', marginTop: 4, paddingLeft: 10, borderLeft: '2px solid var(--bd)' }}>
+        <span className="doc-section-title" style={{ fontSize: 12, margin: 0 }}>
+          History
+        </span>
+        <ItemHistory item={item} />
+      </div>
+    </>
+  );
+}
+
 interface RowProps {
   item: ContextItem;
   section: ItemSection;
@@ -175,12 +369,7 @@ interface RowProps {
 
 function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, historyOpen, onToggleHistory, nowIso }: RowProps): React.ReactElement {
   const [reason, setReason] = React.useState('');
-  const trimmed = reason.trim();
-  const voteTitle = canVote ? undefined : NO_VOTE_TITLE;
   const key = refKey(item.ref);
-  const isFinding = item.ref.kind === 'finding';
-  const findingSeq = item.ref.kind === 'finding' ? item.ref.seq : undefined;
-  const proposalId = item.ref.kind === 'proposal' ? item.ref.proposalId : undefined;
 
   // A withdrawn item: one line, no content (FR-012).
   if (item.state === 'withdrawn') {
@@ -193,8 +382,6 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
       </div>
     );
   }
-
-  const optionalReason = trimmed ? trimmed : undefined;
 
   // COMPACT BY DEFAULT (operator feedback 2026-09-03: "less text, the text can
   // be expanded"). The collapsed row is one line: kind, the statement (ellipsis,
@@ -229,31 +416,8 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
         {tallyText(item)}
       </span>
 
-      {section === 'waiting' && (
-        <>
-          {isFinding ? (
-            <>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Relevant: this belongs in the main context'} onClick={() => actions.supportFinding(findingSeq!, optionalReason)}>
-                ✓ Relevant
-              </Button>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Not relevant: this should not enter'} onClick={() => actions.contestFinding(findingSeq!, optionalReason)}>
-                ✕ Not relevant
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Support this proposal'} onClick={() => actions.voteProposal(proposalId!, 'support', optionalReason)}>
-                ✓ Support
-              </Button>
-              <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Oppose this proposal'} onClick={() => actions.voteProposal(proposalId!, 'oppose', optionalReason)}>
-                ✕ Oppose
-              </Button>
-            </>
-          )}
-        </>
-      )}
+      {section === 'waiting' && <WaitingVoteButtons item={item} actions={actions} canVote={canVote} reason={reason} viewerHumanActorId={viewerHumanActorId} />}
 
-      {!expanded && null}
       {expanded && (
       <div className="gov-row-detail" data-testid="row-detail" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingLeft: 26 }}>
       <span className="ds-muted" style={{ fontSize: 12, flexBasis: '100%' }}>
@@ -279,77 +443,8 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
         </Badge>
       )}
 
-      {section === 'waiting' && (
-        <>
-          <ReasonInput value={reason} onChange={setReason} placeholder="reason for your vote (optional)" />
-          {isFinding && item.verifications.length === 0 && (
-            <Button variant="ghost" small disabled title="needs a data descriptor">
-              ⟳ Request verification
-            </Button>
-          )}
-          {isFinding && viewerHumanActorId !== undefined && viewerHumanActorId === item.proposer.humanActorId && actions.withdrawFinding && (
-            <Button variant="ghost" small title="Withdraw this finding (author only)" onClick={() => actions.withdrawFinding?.(findingSeq!)}>
-              ⌫ Withdraw
-            </Button>
-          )}
-        </>
-      )}
-
-      {section === 'in-context' && (
-        <>
-          <ReasonInput value={reason} onChange={setReason} placeholder="reason (required to vote out)" />
-          <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Flag this item as wrong context'} onClick={() => actions.flagItem(item.anchorSeq, item.kind, optionalReason)}>
-            ⚑ Flag
-          </Button>
-          <Button
-            variant="ghost"
-            small
-            disabled={!canVote || !trimmed}
-            title={voteTitle ?? (trimmed ? 'Vote to remove this item from the main context' : 'A reason is required to vote an item out')}
-            onClick={() => actions.voteOut(item.anchorSeq, trimmed)}
-          >
-            ✕ Vote out
-          </Button>
-          <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Keep: this item is valid context'} onClick={() => actions.keepItem(item.anchorSeq)}>
-            ✓ Keep
-          </Button>
-          {item.pulls.length > 0 && (
-            <span className="ds-muted gov-pulled-by" data-testid="pulled-by" style={{ flexBasis: '100%', fontSize: 12 }}>
-              pulled by {item.pulls.map((p) => actorName(p.member)).join(', ')}
-            </span>
-          )}
-        </>
-      )}
-
-      {section === 'removed' && (
-        <>
-          {item.removals.length > 0 && <RemovalSummary removal={item.removals[item.removals.length - 1]} />}
-          <ReasonInput value={reason} onChange={setReason} placeholder="reason (required to restore)" required />
-          <Button
-            variant="ghost"
-            small
-            disabled={!canVote || !trimmed}
-            title={voteTitle ?? (trimmed ? 'Restore this item to the main context (human only)' : 'A reason is required to restore')}
-            onClick={() => actions.restoreItem(item.anchorSeq, trimmed)}
-          >
-            ↺ Restore
-          </Button>
-        </>
-      )}
-
-      {section === 'not-admitted' && (
-        <Badge small tone="neutral">{item.state}</Badge>
-      )}
-
-      <Positions positions={item.positions} />
-      <Signals signals={item.signals} />
-
-      <div style={{ flexBasis: '100%', marginTop: 4, paddingLeft: 10, borderLeft: '2px solid var(--bd)' }}>
-        <span className="doc-section-title" style={{ fontSize: 12, margin: 0 }}>
-          History
-        </span>
-        <ItemHistory item={item} />
-      </div>
+      <ItemControls item={item} section={section} actions={actions} canVote={canVote} viewerHumanActorId={viewerHumanActorId} reason={reason} onReason={setReason} />
+      <ItemDetail item={item} />
       </div>
       )}
     </div>

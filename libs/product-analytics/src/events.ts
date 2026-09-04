@@ -33,7 +33,8 @@ import {
  * Events the BROWSER owns: facts core-api cannot observe.
  *
  * Feature 102 moved `signup.completed`, `org.created`, `incident.created`,
- * `agent_action.approved` and `invite.sent` OUT of this list and onto the
+ * `agent_action.approved` (since replaced by `remediation.applied_externally`,
+ * 20260903-223324) and `invite.sent` OUT of this list and onto the
  * server, and deleted `onboarding.step_completed` / `onboarding.completed`
  * outright — both fired on the same line as `org.created` with a total step
  * count of one, so they were synonyms for it that added a stage to the funnel

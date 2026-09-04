@@ -286,7 +286,7 @@ export class McpIncidentReader implements IncidentReader {
       lifecycle: incident.lifecycle,
       phase: derived.phase,
       ...(severity ? { severity } : {}),
-      pendingApproval: derived.proposals.length > 0,
+      openSuggestion: derived.proposals.length > 0,
       startedAt: tl.startedAt,
       elapsed: formatElapsed(tl.startedAt, now),
       lastUpdated: tl.lastUpdated,
@@ -306,7 +306,7 @@ export class McpIncidentReader implements IncidentReader {
       `${derived.findings.length} finding(s) so far.`,
       derived.hypothesis ? `Current hypothesis: ${derived.hypothesis}.` : 'No confirmed hypothesis yet.',
       derived.proposals.length
-        ? `Proposed fix (needs approval): ${derived.proposals[0].description}.`
+        ? `Suggested fix (apply outside Landfall): ${derived.proposals[0].description}.`
         : '',
     ].filter(Boolean);
     return {
@@ -367,9 +367,9 @@ export class McpIncidentReader implements IncidentReader {
       proposedFixes: derived.proposals.map(
         (p): ProposedFixView => ({
           description: p.description,
-          status: 'awaiting-approval',
+          status: 'suggested',
           proposedBy: p.proposedBy,
-          actionableIn: 'war-room',
+          actionableIn: 'outside-landfall',
         }),
       ),
       coverage: tl.coverage,
@@ -444,8 +444,7 @@ export class McpIncidentReader implements IncidentReader {
       },
       remediation: {
         proposedCount: proposals.filter((p) => p.status === 'proposed').length,
-        approvedCount: proposals.filter((p) => p.status === 'approved').length,
-        executedCount: proposals.filter((p) => p.status === 'executed').length,
+        appliedExternallyCount: proposals.filter((p) => p.status === 'applied-externally').length,
       },
       ownership: this.ownershipOf(tl.events),
       pendingDecisions: this.pendingDecisionsOf(tl.events),
@@ -722,9 +721,10 @@ export class McpIncidentReader implements IncidentReader {
    * What is waiting on a human (FR-028). Shared by the brief and
    * `list_open_decisions` so the two can never disagree.
    *
-   * `state` is ALWAYS `awaiting-approval` and `actionableIn` is ALWAYS
-   * `war-room`: this connector reports a decision, it never takes one, and a
-   * proposal that has already been approved is not a pending decision.
+   * `state` is ALWAYS `suggested` and `actionableIn` is ALWAYS
+   * `outside-landfall`: this connector reports a suggestion, it never takes a
+   * decision, and a suggestion already recorded as applied externally is not
+   * pending.
    */
   private pendingDecisionsOf(events: TimelineEventDto[]): PendingDecisionView[] {
     const tracks = projectTracks(events as never, true);
@@ -736,9 +736,9 @@ export class McpIncidentReader implements IncidentReader {
         track: p.track,
         whatItWouldDo: p.description || 'A remediation has been proposed.',
         whatItWouldAffect: p.dryRunPreview || 'Scope not stated by the proposal.',
-        state: 'awaiting-approval',
+        state: 'suggested',
         proposedBy: 'Diagnosis Agent',
-        actionableIn: 'war-room',
+        actionableIn: 'outside-landfall',
       });
     }
     return out;
@@ -848,7 +848,7 @@ function deriveInvestigation(tl: TimelineEventDto[]): DerivedInvestigation {
       proposedBy: whoOf(e),
     }));
   const phase = proposals.length
-    ? 'awaiting approval'
+    ? 'fix suggested'
     : hypothesis
       ? 'hypothesis formed'
       : 'investigating';

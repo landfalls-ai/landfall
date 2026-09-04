@@ -3,64 +3,12 @@
 /* Sits inside `.shell-main` (the AppRail owns the 56px left offset) — the
  * same pattern as `.wr-root`. On narrow viewports the rail becomes a bottom
  * bar, so the offset moves there (see shell.css's breakpoint). */
-.doc-root {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  /* Follows the rail's real width (56px collapsed / ~196px expanded) — a
-     hardcoded 56px put the expanded rail on top of the tab strip. Same
-     variable `.wr-root` and `.shell-main` already follow. */
-  left: var(--rail-width, 56px);
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  color: var(--t1);
-}
-@media (max-width: 720px) {
-  .doc-root {
-    left: 0;
-    bottom: 56px;
-  }
-}
-.doc-header {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 11px 20px;
-  border-bottom: 1px solid var(--hair);
-  background: var(--sf);
-  flex-wrap: wrap;
-}
-.doc-back {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--t2);
-}
-.doc-back:hover {
-  color: var(--ac);
-  text-decoration: none;
-}
-/* The incident sub-tab strip (IncidentSubTabs) sits between the header and the
- * document body on these pages; the seam keeps it reading as chrome, not body. */
-.doc-root .wr-subtabs {
-  border-bottom: 1px solid var(--hair);
-}
-.doc-header-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
+/* Design revision 2026-09-03: `.doc-root` / `.doc-header` / `.doc-body` are
+   retired — the document views render inside the war-room shell
+   (`WarRoomPage` view=…), whose `.wr-context` column scrolls them. */
 .doc-note {
   font-size: 12px;
   color: var(--t3);
-}
-.doc-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 32px 26px 48px;
 }
 .doc-inner {
   margin: 0 auto;

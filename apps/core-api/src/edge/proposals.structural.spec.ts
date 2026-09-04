@@ -166,13 +166,18 @@ describe('T117 — the remediation corroboration-gate override stays out of reac
     expect(stricts.length).toBeGreaterThanOrEqual(objects.length);
   });
 
-  it('the override remains a REST-and-CLI-only field on the remediation controller', () => {
-    // Where it IS reachable, and the guard that keeps it human: an API-key/M2M
-    // credential is refused specifically for an override, even though it is a
-    // valid human-issued credential for ordinary approvals.
-    const controller = readFileSync(join(SRC_ROOT, 'remediation', 'remediation.controller.ts'), 'utf8');
-    expect(controller).toContain('override_requires_human_session');
-    expect(controller).toContain("req.user!.issuer === 'api-key'");
+  it('the remediation controller exposes no approve/execute handler and no override at all', () => {
+    // Suggest-only remediation (20260903-223324, constitution v2.0.0): the
+    // approve and execute routes survive only to answer old CLI binaries with
+    // 410 Gone. Neither reaches the service, and the override field is gone
+    // with the approval it used to qualify.
+    const controller = readFileSync(join(SRC_ROOT, 'remediation', 'remediation.controller.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/^\s*\/\/.*$/gm, '');
+    expect(controller).not.toContain('override');
+    expect(controller).not.toContain('this.remediation.approve(');
+    expect(controller).not.toContain('this.remediation.execute(');
+    expect(controller.match(/GoneException\(/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 
   it('an agent-facing MCP tool surface exposes no approval verb at all', () => {

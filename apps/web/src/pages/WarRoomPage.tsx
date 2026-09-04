@@ -30,6 +30,7 @@ import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
+import { navigate } from '../app/navigate';
 import { projectInvestigators } from '@landfall/warroom-ui';
 import { pinnedWidgetSeqs } from '@landfall/warroom-ui';
 import { ResolveControl } from '@landfall/warroom-ui';
@@ -39,6 +40,8 @@ import { useAdvanceStage } from '@landfall/warroom-ui';
 import { useHumanEvent } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
+import { ContextView } from '@landfall/warroom-ui';
+import { IncidentSubTabs, type IncidentTab } from '@landfall/warroom-ui';
 import { VettingPanel } from '@landfall/warroom-ui';
 
 import { OnCallPanel } from '@landfall/warroom-ui';
@@ -53,7 +56,6 @@ import { useLiveRoom } from '@landfall/warroom-ui';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { usePresence } from '@landfall/warroom-ui';
 import { useLiveWidgets } from '@landfall/warroom-ui';
-import { useRemediation } from '@landfall/warroom-ui';
 import { useVetting } from '@landfall/warroom-ui';
 import { useVoice } from '@landfall/warroom-ui';
 import { useAttention } from '@landfall/warroom-ui';
@@ -65,17 +67,31 @@ export function WarRoomPage({
   slug,
   incident,
   initialSub = null,
+  view = 'canvas',
+  doc,
 }: {
   slug: string;
   incident: string;
   /** Feature 20260817-095429 (FR-013): `?sub=<humanActorId>` from the URL. */
   initialSub?: string | null;
+  /**
+   * Design revision 2026-09-03: every tab is a view OF the war room, not a
+   * page you leave it for. Same header, same chat panel; only the column
+   * beside the chat changes (`canvas` → the widget wall, `context` → the
+   * main-context timeline, the three document tabs → `doc.children`).
+   */
+  view?: IncidentTab;
+  /** The document tabs' content and their one-line note / actions, which ride
+   * the tab strip's right end (`DocShell` builds this). */
+  doc?: { note?: React.ReactNode; actions?: React.ReactNode; width?: number; children: React.ReactNode };
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
   // owns: opening a room is a READ, and a read leaves no timeline event for the
   // server to observe. Deferred until the events have actually loaded, so
   // `is_demo` is known rather than assumed false.
+  // Every tab is a view OF the war room (design revision 2026-09-03), so
+  // landing on Context or a document tab IS opening the incident.
   useWarroomOpened(
     incident,
     events.some((e) => e.type === 'demo.marked'),
@@ -84,24 +100,26 @@ export function WarRoomPage({
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
-  const { approve, execute, pendingId } = useRemediation(slug, incident);
   const vetting = useVetting(slug, incident);
   // feature 034: which claims have EARNED shared context. A staged claim is not
   // in the feed at all until it does; since feature 20260903-101046 the
-  // protected governance widget at the top of the canvas is where it is
-  // visible, and only to room members (agents never see another's staged claim).
+  // incident's Context tab is where it is visible (the canvas keeps a one-line
+  // bar), and only to room members (agents never see another's staged claim).
   const admission = useAdmission(slug, incident);
   // Task #251: what is waiting on THIS viewer, for the header's "votes needed"
   // badge. Pushed by the socket like the rest of the vetting family.
   const attention = useAttention(slug, incident);
   const focusAttention = useWarroomStore((s) => s.focusAttention);
-  // Clicking the badge reveals whichever panel actually holds the pending item:
-  // votes awaited are STAGED claims (the governance widget's Waiting section,
-  // which still answers to the `staging` focus target); a flag on one's own
-  // context is the vetting panel. Sending every click to one of them would be
-  // wrong half the time.
-  const onOpenAttention = (): void =>
-    focusAttention(attention.counts.votesAwaited > 0 ? 'staging' : 'vetting');
+  // Clicking the badge takes the viewer to whichever surface actually holds the
+  // pending item: votes awaited are STAGED claims, which live on the incident's
+  // Context tab since feature 20260903-101046 (the canvas keeps only a one-line
+  // bar), so that click NAVIGATES there; a flag on one's own context is the
+  // vetting panel on this canvas, which still answers to the `vetting` focus
+  // target. Sending every click to one of them would be wrong half the time.
+  const onOpenAttention = (): void => {
+    if (attention.counts.votesAwaited > 0) navigate(href.context(slug, incident));
+    else focusAttention('vetting');
+  };
   const composer = useComposer(slug, incident);
   // feature 029: flag a specific feed event as wrong/misleading context. A short
   // reason is prompted (untrusted display-only data — the server sanitizes it).
@@ -115,6 +133,17 @@ export function WarRoomPage({
   // survives the modal closing — see VoicePanel's header comment.
   const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
+  const flashWidget = useWarroomStore((s) => s.flashWidget);
+  // 20260903-223324 (US2): the chat's widget-build indicator's "show". The
+  // Context tab unmounts the canvas, so return to it first; the store keeps the
+  // flash target across the route change and CanvasPanel flashes on mount.
+  const showWidget = React.useCallback(
+    (widgetId: string) => {
+      flashWidget(widgetId);
+      if (view !== 'canvas') navigate(href.warroom(slug, incident, subTab !== 'all' ? subTab : null));
+    },
+    [flashWidget, view, slug, incident, subTab],
+  );
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
   // the URL too, so it is linkable and survives a reload. Read once on mount;
@@ -124,10 +153,11 @@ export function WarRoomPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSub]);
   React.useEffect(() => {
+    if (view !== 'canvas') return; // the Context tab keeps its own address
     const target = href.warroom(slug, incident, subTab !== 'all' ? subTab : null);
     const current = `${window.location.pathname}${window.location.search}`;
     if (current !== target) window.history.replaceState(window.history.state, '', target);
-  }, [slug, incident, subTab]);
+  }, [slug, incident, subTab, view]);
   // Feature 20260817-095429 (FR-007/FR-014/FR-018): the human decision events.
   const resolveCtl = useResolveIncident(slug, incident);
   // Feature 20260818 (incident-lifecycle-workflows): lifecycle stage advance.
@@ -135,9 +165,12 @@ export function WarRoomPage({
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
-  const onMarkApplied = (sourceSeq: number): void => {
-    const note = window.prompt('Applied outside the war room — add a short note (optional):') ?? '';
-    void humanEvent.run((seq) => markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined));
+  // 20260903-223324 (US1): the one control for a suggestion, on the Remediation
+  // widget's footer. `remediationId` is set for a track suggestion so the
+  // reducer and the seq-keyed projection agree.
+  const onMarkApplied = (sourceSeq: number, remediationId?: string): void => {
+    const note = window.prompt('Applied outside Landfall — add a short note (optional):') ?? '';
+    void humanEvent.run((seq) => markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined, remediationId));
   };
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
@@ -156,8 +189,8 @@ export function WarRoomPage({
     enabled: Boolean(getAccessToken()),
   });
   const orgName = meQuery.data?.sessionOrganization?.name ?? null;
-  // Feature 20260903-101046: the viewer's own actor id, for the governance
-  // widget's author-only "Withdraw" on a waiting finding. Display-only; the
+  // Feature 20260903-101046: the viewer's own actor id, for the Context
+  // tab's author-only "Withdraw" on a waiting finding. Display-only; the
   // server enforces authorship.
   const viewerHumanActorId = React.useMemo(() => tokenSubject(getAccessToken()) ?? undefined, []);
 
@@ -301,6 +334,13 @@ export function WarRoomPage({
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
+  // The column beside the chat when a non-canvas tab is showing: the Context
+  // tab at its own reading width, a document tab at the width it asks for.
+  const inner =
+    view === 'context'
+      ? { className: 'wr-context-inner', style: undefined }
+      : { className: 'wr-context-inner doc-inner', style: { maxWidth: doc?.width ?? 780 } };
+
   // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
   // the URL-keyed content), so the rail survives navigation between pages.
   return (
@@ -328,26 +368,26 @@ export function WarRoomPage({
             selfMonitoring={meta.selfMonitoring}
             votesNeeded={attention.counts.total}
             onOpenAttention={onOpenAttention}
+            stageSlot={
+              <StageControl
+                stage={meta.stage}
+                archived={archived}
+                pending={stageCtl.pending}
+                error={stageCtl.error}
+                onAdvance={stageCtl.advance}
+                compact
+              />
+            }
             resolveSlot={
-              <>
-                <StageControl
-                  stage={meta.stage}
-                  archived={archived}
-                  pending={stageCtl.pending}
-                  error={stageCtl.error}
-                  onAdvance={stageCtl.advance}
-                  compact
-                />
-                <ResolveControl
-                  status={meta.status}
-                  archived={archived}
-                  pending={resolveCtl.pending}
-                  error={resolveCtl.error}
-                  onResolve={resolveCtl.resolve}
-                  onReopen={resolveCtl.reopen}
-                  compact
-                />
-              </>
+              <ResolveControl
+                status={meta.status}
+                archived={archived}
+                pending={resolveCtl.pending}
+                error={resolveCtl.error}
+                onResolve={resolveCtl.resolve}
+                onReopen={resolveCtl.reopen}
+                compact
+              />
             }
           />
           <div className="wr-body">
@@ -362,17 +402,36 @@ export function WarRoomPage({
               // incidentEnd.ts's isEndedStatus) — no new status derivation, no new
               // API call. "Open" = not resolved/closed/mitigated/recovered/done/archived.
               incidentOpen={!closedLike}
-              onApprove={approve}
-              onExecute={execute}
-              approvePendingId={pendingId}
+              onShowWidget={showWidget}
               onSend={composer.send}
               sending={composer.sending}
               quarantinedSeqs={vetting.quarantinedSeqs}
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
-              onMarkApplied={onMarkApplied}
             />
+            {view !== 'canvas' ? (
+              <main className="wr-canvas" data-testid={`${view}-tab`}>
+                <IncidentSubTabs
+                  slug={slug}
+                  incident={incident}
+                  active={view}
+                  trailing={
+                    doc && (doc.note || doc.actions) ? (
+                      <>
+                        {doc.note && <span className="doc-note">{doc.note}</span>}
+                        {doc.actions}
+                      </>
+                    ) : undefined
+                  }
+                />
+                <div className="wr-context">
+                  <div className={inner.className} style={inner.style}>
+                    {view === 'context' ? <ContextView slug={slug} incident={incident} viewerHumanActorId={viewerHumanActorId} /> : doc?.children}
+                  </div>
+                </div>
+              </main>
+            ) : (
             <CanvasPanel
               slug={slug}
               incident={incident}
@@ -389,8 +448,9 @@ export function WarRoomPage({
               pinnedWidgets={pinnedWidgets}
               onPin={onPin}
               onUnpin={onUnpin}
+              incidentOpen={!closedLike}
+              onMarkApplied={onMarkApplied}
               subNotice={subNotice}
-              governance={{ viewerHumanActorId }}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas
@@ -405,6 +465,7 @@ export function WarRoomPage({
                 </>
               }
             />
+            )}
           </div>
           {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
           {shareOpen && (

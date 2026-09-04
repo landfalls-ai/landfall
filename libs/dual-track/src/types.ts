@@ -48,7 +48,9 @@ export interface TrackProposal {
   insufficientEvidence?: boolean;
   /** Attribution (FR-008). */
   author: { agentInstanceId?: string };
-  /** Lifecycle, derived from the 007 projection (or `superseded`). */
+  /** Lifecycle, derived from the 007 reducer (or `superseded`): `proposed`,
+   * `applied-externally`, or a historical approve/execute status on an old
+   * timeline (suggest-only remediation, 20260903-223324). */
   status: RemediationStatus | 'superseded';
   /** Timeline seq of the proposing event (for ordering/history). */
   seq?: number;

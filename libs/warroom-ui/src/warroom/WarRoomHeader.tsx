@@ -98,8 +98,11 @@ interface WarRoomHeaderProps {
   /** Reveal the panel holding the pending item. Absent ⇒ the badge is inert
    * (still informative, but not a lie about being clickable). */
   onOpenAttention?: () => void;
-  /** Feature 20260817-095429 (FR-007): the Resolve / Reopen control, rendered
-   * next to the status pill. Human-only; see ResolveControl. */
+  /** Feature 20260818 (lifecycle): the stage control, rendered next to the
+   * status pill (current stage + the one step forward). */
+  stageSlot?: React.ReactNode;
+  /** Feature 20260817-095429 (FR-007): the Resolve / Reopen control, the last
+   * item on the row (design revision 2026-09-03). Human-only; see ResolveControl. */
   resolveSlot?: React.ReactNode;
 }
 
@@ -109,7 +112,7 @@ function votesLabel(n: number): string {
 }
 
 /**
- * "⚠ votes needed (n)" — the one piece of room chrome that says something is
+ * "⚠ n waiting on you" — the one piece of room chrome that says something is
  * waiting on YOU specifically. Rendered only when there is something to say.
  */
 function VotesNeededBadge({
@@ -130,7 +133,7 @@ function VotesNeededBadge({
       aria-label={label}
       title={`${label} — open the vetting surface`}
     >
-      <span aria-hidden="true">⚠</span> votes needed ({votesLabel(count)})
+      <span aria-hidden="true">⚠</span> {votesLabel(count)} waiting on you
     </button>
   );
 }
@@ -267,6 +270,7 @@ export function WarRoomHeader({
   votesNeeded = 0,
   onOpenAttention,
   startError = null,
+  stageSlot,
   resolveSlot,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt, endedAt);
@@ -297,13 +301,7 @@ export function WarRoomHeader({
           <StatusDot tone={statusTone(status)} /> {status}
         </span>
       )}
-      {resolveSlot}
-      {elapsed !== null && (
-        <div className="wr-stat">
-          <div className="wr-stat-label">Elapsed</div>
-          <div className="wr-stat-value">{fmtClock(elapsed)}</div>
-        </div>
-      )}
+      {stageSlot}
       {selfMonitoring && (
         <Badge
           small
@@ -316,6 +314,11 @@ export function WarRoomHeader({
       <div className="wr-header-right">
         <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} />
         <PresenceAvatars presence={presence} />
+        {elapsed !== null && (
+          <span className="wr-elapsed" title={endedAt ? 'How long the incident was open' : 'Elapsed since detection'} aria-label="Elapsed">
+            {fmtClock(elapsed)}
+          </span>
+        )}
         <span className="wr-mic-wrap">
           <Button
             variant="outline"
@@ -342,40 +345,38 @@ export function WarRoomHeader({
           onShareAgent={onShareAgent}
           onConnectAssistant={onConnectAssistant}
         />
-        {/* #1132: on an archived room with no investigation to show, a primary
-            "Start investigation" reads as the obvious next step on an incident
-            that is already done — the archived status pill is the header's
-            signal, and the canvas empty state explains what to do instead. */}
-        {archived && investigation === 'idle' ? (
+        {/* Design revision 2026-09-03: the investigation is a BUTTON only when
+            there is something to press. Idle offers the start; a run in
+            progress and a concluded run are one muted status each (the
+            status pill and the canvas already carry the state); a gave-up run
+            offers the retry (#1304). An archived room with nothing to show
+            offers nothing here: its status pill says archived, and the canvas
+            empty state explains what to do instead (#1132). */}
+        {archived && investigation === 'idle' ? null : investigation === 'gaveup' ? (
           <Button
             variant="outline"
-            disabled
-            title="This incident is archived — replay the guided demo or declare a new incident to investigate"
-          >
-            Archived
-          </Button>
-        ) : investigation === 'gaveup' ? (
-          // #1304: a gave-up run is NOT "✓ complete" — say it ended without an
-          // answer, and offer the honest next step (a retry is a real re-run;
-          // the backend accepts a second startRun).
-          <Button
-            variant="outline"
+            small
             onClick={onStart}
             title="The last run ended without finding a root cause — add context in chat or connect more sources, then run it again"
           >
             ↻ Investigate again
           </Button>
+        ) : investigation === 'idle' ? (
+          <Button variant="primary" onClick={onStart}>
+            ▶ Start investigation
+          </Button>
         ) : (
-          <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
-            {investigation === 'idle' && '▶ Start investigation'}
-            {investigation === 'running' && (
+          <span className="wr-investigation" data-state={investigation} role="status">
+            {investigation === 'running' ? (
               <>
                 <AgentMark /> Agent investigating…
               </>
+            ) : (
+              '✓ Investigation complete'
             )}
-            {investigation === 'concluded' && '✓ Investigation complete'}
-          </Button>
+          </span>
         )}
+        {resolveSlot}
         {startError && investigation === 'idle' && !archived && (
           <span className="wr-start-error" role="alert">
             {startError}

@@ -313,7 +313,7 @@ export class ChatReactionService implements OnModuleInit {
     const knownSoFar = [
       hypothesis ? `current hypothesis${confidence}: ${hypothesis}` : 'no confirmed hypothesis yet',
       `${findings.length} finding(s) so far`,
-      proposal ? `proposed fix (awaiting approval): ${proposal}` : '',
+      proposal ? `suggested fix (apply outside Landfall): ${proposal}` : '',
       orgHistoryLine,
       ownContributionsLine,
     ]
@@ -453,7 +453,7 @@ export class ChatReactionService implements OnModuleInit {
     }
 
     await this.upsertStatus(slug, incidentId, {
-      phase: prop ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating',
+      phase: prop ? 'fix suggested' : hypothesis ? 'hypothesis formed' : 'investigating',
       findings: (await this.incidents.getTimeline(slug, incidentId)).filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length,
       hypothesis,
       // #1033: same widget, same quarantine-awareness as the initial run.
@@ -471,8 +471,8 @@ export class ChatReactionService implements OnModuleInit {
 
   /**
    * feature 027: (re)emit both remediation tracks + refresh the w-remediation
-   * widget from the current timeline. Propose-only; the reused feature-007 path
-   * gates any execution behind explicit human approval.
+   * widget from the current timeline. Suggest-only: Landfall never approves or
+   * runs a remediation (constitution v2.0.0, Principle V).
    */
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);

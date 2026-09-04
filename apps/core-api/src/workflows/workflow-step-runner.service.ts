@@ -222,17 +222,16 @@ export class WorkflowStepRunnerService implements OnModuleInit {
   }
 
   /** Corrected per senior review M1/M7: proposeAsSystem (system actor, no
-   * unconditional human stamp), never propose(). Approved execution runs
-   * through the existing, unmodified pipeline — today that means the
-   * always-registered SimulationWriteAdapter, honestly labeled `simulated:
-   * true` on the resulting timeline entry, since no real ticketing adapter
-   * exists yet (FR-013). */
+   * unconditional human stamp), never propose(). The step records a SUGGESTION;
+   * Landfall never approves or runs it (suggest-only remediation,
+   * 20260903-223324) — a human applies it outside Landfall and records that on
+   * the Remediation widget. */
   private async runActionStep(slug: string, incidentId: string, stage: LifecycleStage, step: ActionStepConfig): Promise<void> {
     try {
       await this.remediation.proposeAsSystem(slug, incidentId, WORKFLOW_SYSTEM_ACTOR, {
         actionType: step.actionType,
         description: `Workflow step (${stage}): ${step.actionType} via ${step.integrationId}`,
-        dryRunPreview: `Would run ${step.actionType} against ${step.integrationId} — awaiting human approval`,
+        dryRunPreview: `Suggested: run ${step.actionType} against ${step.integrationId} outside Landfall`,
         origin: 'workflow',
       });
     } catch (err) {

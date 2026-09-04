@@ -1,3 +1,5 @@
+// 20260903-223324 (suggest-only remediation): `remediation.approved` is no longer
+// produced; kept for older timelines, vacuous on new runs (see a1).
 // a3-second-opinion.ts — FR-010: independent of A1 (not derived from it), so
 // the audit-to-code mapping stays 1:1 and this keeps meaning something even if
 // the admission gate is ever configured off. Fails if any `remediation.approved`

@@ -5,12 +5,16 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import type { IncidentEvent } from '../api/incidents';
 import { AGENT_NAME } from '../lib/format';
 import { renderMessage, renderQueryGroup } from './messageRenderers';
-import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup } from './coalesceQueries';
 import { answersFor, attachAutoReplies } from './answers';
+import { WidgetBuildIndicator } from './WidgetBuildIndicator';
+import { deriveWidgetBuild } from './widgetBuild';
 
-const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
+// 20260903-223324 (US2): `edge.widget` left this list — a companion's widget is
+// folded into the one widget-build indicator, not rendered as a chat row.
+const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed'];
 
 /**
  * feature 034: a claim reaches the MAIN FEED only once it has been ADMITTED.
@@ -58,15 +62,16 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
       if (!(admittedClaimSeqs?.has(e.seq ?? -1) ?? false)) return false;
       return subTab === 'all' || String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
     }
-    // feature 024 (US5): also surface the build-start (`agent.widget.requested`)
-    // so the room sees a widget "being built" narration, not only the finished one.
-    const isAgentChat =
-      e.type.startsWith('agent.') &&
-      (!e.type.startsWith('agent.widget.') ||
-        e.type === 'agent.widget.executed' ||
-        e.type === 'agent.widget.requested');
+    // 20260903-223324 (US2): no `agent.widget.*` row is a chat item any more —
+    // feature 024's "being built" narration and the "✦ Added" chip are folded
+    // into the single WidgetBuildIndicator below the rows.
+    // 20260903-223324 (US1): `agent.remediation.proposed` is not a row either;
+    // the promoted `remediation.proposed` is the one suggestion line.
+    const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.') && e.type !== 'agent.remediation.proposed';
     const isEdge = EDGE_STREAM.includes(e.type);
-    const isRemediation = e.type.startsWith('remediation.');
+    // 20260903-223324 (US1): only a suggestion and the record that it was applied
+    // outside Landfall are rows; approved/executing/executed/failed are historical.
+    const isRemediation = e.type === 'remediation.proposed' || e.type === 'remediation.applied-externally';
     const isChat = e.type === 'chat.message';
     // Feature 20260817-095429: pin/unpin system lines (FR-014).
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
@@ -129,10 +134,6 @@ interface ChatStreamProps {
   /** 20260822-beacon-core-loop-hardening (Story 4): threaded into renderMessage's
    * RenderContext — gates the "not directed at Beacon" chat indicator. */
   incidentOpen?: boolean;
-  /** #1034: two distinct steps, not one combined action. */
-  onApprove: (remediationId: string, version: string) => void;
-  onExecute: (remediationId: string) => void;
-  approvePendingId: string | null;
   /** Feature 029: seqs quarantined (voted-wrong) — hidden from the main feed. */
   quarantinedSeqs?: Set<number>;
   /** Feature 029: flag a specific feed event as wrong/misleading context. */
@@ -144,8 +145,9 @@ interface ChatStreamProps {
    * shadow every claim is admitted, so these rows are all present in the feed —
    * this only badges them. Empty in every mode but shadow. */
   shadowExcludedSeqs?: Set<number>;
-  /** Feature 20260817-095429 (FR-018): record a proposal as applied outside the room. */
-  onMarkApplied?: (sourceSeq: number) => void;
+  /** 20260903-223324 (US2): host override for the widget-build indicator's
+   * "show" — a host whose Context tab unmounts the canvas returns to it first. */
+  onShowWidget?: (widgetId: string) => void;
 }
 
 export function ChatStream({
@@ -153,14 +155,11 @@ export function ChatStream({
   investigation,
   archived = false,
   incidentOpen,
-  onApprove,
-  onExecute,
-  approvePendingId,
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
-  onMarkApplied,
+  onShowWidget,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -168,7 +167,6 @@ export function ChatStream({
   // #1034: over the FULL event list, not the subTab-filtered feed — approval
   // is incident-wide, not per-member, so a proposal's status must resolve the
   // same regardless of which sub-investigation trail is currently in view.
-  const remediationStatus = useMemo(() => deriveRemediationStatus(events), [events]);
   // Feature 20260817-095429: applied-externally records (FR-018) and
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
@@ -192,13 +190,18 @@ export function ChatStream({
     (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
   );
 
+  // 20260903-223324 (US2): the indicator counts as content for the empty state,
+  // and a change in its counts scrolls the stream like a new row would.
+  const widgetBuild = useMemo(() => deriveWidgetBuild(events, subTab), [events, subTab]);
+  const hasWidgetLine = widgetBuild.building + widgetBuild.added + widgetBuild.failed > 0;
+
   useEffect(() => {
     if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight;
-  }, [chatEvents.length]);
+  }, [chatEvents.length, widgetBuild.building, widgetBuild.added]);
 
   return (
     <div ref={streamRef} className="wr-stream">
-      {chatEvents.length === 0 && (
+      {chatEvents.length === 0 && !hasWidgetLine && (
         <div className="wr-empty-stream">
           {archived && investigation === 'idle' ? (
             <>This incident is archived — nothing further will happen here.</>
@@ -216,13 +219,8 @@ export function ChatStream({
         const e = row;
         const seq = e.seq ?? i;
         const message = renderMessage(e, seq, {
-          onApprove,
-          onExecute,
-          approvePendingId,
-          remediationStatus,
           onFlashWidget: flashWidget,
           appliedExternally,
-          onMarkApplied,
           answers,
           onJumpTo: jumpTo,
           incidentOpen,
@@ -265,6 +263,7 @@ export function ChatStream({
           </div>
         );
       })}
+      <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {investigation === 'running' && (
         <div className="wr-typing">✦ {AGENT_NAME} is investigating…</div>
       )}

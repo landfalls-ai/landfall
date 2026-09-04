@@ -90,10 +90,33 @@ reused, not redefined).
   and a mark on the Context tab whenever an item entered, was removed, or is newly waiting since
   the viewer last reviewed; opening Context or dismissing clears it. First visit seeds the marker
   so a room never opens shouting about its whole history. FR-003a's "status line and waiting count
-  always visible" is unchanged; the sections are no longer open by default.
+  always visible" was unchanged at this point (superseded by the third clarification below); the
+  sections are no longer open by default.
+- Q (second live look, 2026-09-03): the tabs inside a canvas widget were not what was meant. The
+  expectation is a **top-level Context tab next to Canvas** (with Postmortem, Comms, Status), and a
+  **visual timeline** like a host-cities timeline (a centre line, a time bubble per point, cards
+  alternating left and right) or a horizontal one, not a text list. → A: **The governance view is
+  its own incident tab.** The canvas keeps a one-line protected bar (counts, gate, waiting badge,
+  the unseen notice, "Open Context") in the protected lane; that bar was FR-003a's always-visible
+  status until the design revision recorded in the next clarification retired it. The Context
+  tab shows the status line, the notification, filter pills (All ·
+  Waiting · In context · Removed · Not admitted), a vertical timeline (newest first) where every
+  transition and every waiting item is a bubble with its card (the item's compact row, vote buttons
+  inline, details behind a chevron), then People and Propose. The Context tab in the strip carries
+  the waiting count and an unseen dot. Opening the tab marks the current view seen.
 - Q: Must a member give a reason for a negative vote? → A: **Only when voting an admitted item
   out.** Voting an item out of the main context requires a short reason (matching the existing
   flag-and-quarantine rule); opposing or supporting a waiting item keeps the reason optional.
+- Q (design revision, 2026-09-03, after PR #2156/#2161 shipped): the operator updated the War Room
+  design (`War Room.dc.html`): the canvas opened with four header rows, and the timeline read as
+  decorative with filter pills that removed rows from the sequence. → A: **The canvas bar is
+  retired and FR-003a is revised** (PR #2162). The always-visible governance signal is the incident
+  tab strip's Context tab (waiting count + unseen mark) plus the header's "n waiting on you" chip;
+  the status line lives on the Context tab. The Context tab is ONE feed on a single rail: a coloured
+  marker per point (entered / removed / waiting / lifecycle), item cards that expand on click
+  (waiting items open by default), lifecycle points as one line, and a legend that spotlights a
+  colour instead of filtering. The tab renders inside the war-room shell (same header, same chat).
+  Record: `research.md` R14.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -307,11 +330,14 @@ selecting the removal point opens that item's history.
   without a refresh, and MUST show the same values to every member at the same moment.
 - **FR-003**: When the admission gate is not enforcing for the organization, the status MUST say so
   in plain words so no one reads an empty waiting list as "everything is corroborated".
-- **FR-003a**: The governance view (status, waiting list, history, pulls, timeline) MUST be a
-  protected widget at the top of the canvas: present in every member's canvas from the moment the
-  room opens, and impossible for any prompt, agent or user reshaping to remove, hide, collapse by
-  default, or move below other widgets. Members MAY expand or narrow its detail, but the status line
-  and waiting-item count MUST always remain visible.
+- **FR-003a** (revised 2026-09-03, design revision; see Clarifications): The governance view
+  (status, waiting list, history, pulls, timeline) MUST be the incident's **Context** tab, reachable
+  from every view of the incident through the incident tab strip, which is chrome: present from the
+  moment the room opens and impossible for any prompt, agent or user reshaping of the canvas to
+  remove, hide or move. The tab MUST carry the waiting-item count and a mark for unseen change, and
+  the incident header MUST show, wherever the member is, a chip for items waiting on that member.
+  The full status line (counts, gate mode, last change) lives on the Context tab; the canvas carries
+  no governance row of its own.
 
 ### Functional Requirements — Items requesting to join
 

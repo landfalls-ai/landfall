@@ -134,7 +134,7 @@ function StageSection({
 
       <h3 style={{ fontSize: 13, marginTop: 16 }}>Action steps</h3>
       <p className="muted small">
-        Proposes an approval-gated action (e.g. opening a ticket) — never executes unattended.
+        Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never runs anything.
         No ticketing integration is connected yet, so this isn't available to configure here.
       </p>
 

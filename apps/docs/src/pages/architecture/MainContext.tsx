@@ -75,12 +75,16 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         averages the two.
       </p>
 
-      <h2 id="widget">Where it is visible: the main-context widget</h2>
+      <h2 id="widget">Where it is visible: the Context tab</h2>
       <p>
-        The war room's canvas mounts a <strong>protected widget</strong> at the top: it is present
-        on every member's canvas from the moment the room opens, and no prompt, agent or drag can
-        remove, hide or reorder it. It shows, without a click:
+        Every incident has a <strong>Context</strong> tab beside Canvas, Postmortem, Comms and
+        Status. The tab itself carries the number of items waiting for a vote and a dot when
+        something entered, left or is newly waiting since you last opened it. The tab opens inside
+        the same war room, with the same header and the same chat beside it, so switching from the
+        canvas is a content swap rather than a change of screen. When something is waiting on you,
+        the header says so in one chip that takes you straight here.
       </p>
+      <p>The Context tab shows, without a click:</p>
       <ul>
         <li>
           A status line: how many items are in the main context, how many are waiting, how many
@@ -88,27 +92,28 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           to report-only or off, the status line says so in words.
         </li>
         <li>
-          An investigation <strong>timeline strip</strong>: when the incident was declared, each
-          lifecycle stage, and every point at which the main context changed. Selecting a point
-          opens that item's history.
+          One <strong>timeline</strong>, newest first, on a single rail. Each point carries a
+          coloured marker for what it is: green for an entry or restoration, red for a removal or
+          rejection, a grey ring for an item still waiting for a vote (placed at the time it was
+          proposed), and a small dot for the declaration, each lifecycle stage and a withdrawal. A
+          legend above the rail shows the count of each colour; clicking one spotlights that kind
+          and dims the rest, so the order of events never disappears.
         </li>
         <li>
-          The <strong>waiting list</strong>, ordered by how close each item is to a decision:
-          proposer, kind, stated confidence, level, the bar it must meet, the tally, everyone who
-          has taken a position with their reason, and the agent evidence. Vote controls sit on the
-          row and adapt to the kind.
+          An item is a card whose head shows what happened, the item's state, a one-line preview
+          and when. Clicking it opens the statement, who raised it and at what level and stated
+          confidence, the bar it must meet, the tally, and the controls that apply: the two vote
+          buttons on a waiting item (open by default, since it needs you), flag / vote out on an
+          item in context, restore on a removed one. A further disclosure opens the record: every
+          position with its reason, the agent evidence (labelled as not counted), and the full{' '}
+          <strong>history</strong>: when it entered, why (the bar it met, the majority that accepted
+          it, an administrator's override, or that it was grandfathered from before the gate was
+          switched on), each verification, and, for a removed item, who flagged it, who voted it out
+          and why, and whether it was restored.
         </li>
         <li>
-          <strong>In context</strong>, <strong>Removed</strong> and <strong>Not admitted</strong>{' '}
-          sections, each with a per-item <strong>history</strong>: when it entered, why (the bar it
-          met, the majority that accepted it, an administrator's override, or that it was
-          grandfathered from before the gate was switched on), each voter with their reason, each
-          platform verification, and, for a removed item, who flagged it, who voted it out and why,
-          and whether it was restored.
-        </li>
-        <li>
-          A <strong>pull roster</strong>: which team members' agents are working from the current
-          main context (see below).
+          <strong>People</strong>: which team members' agents are working from the current main
+          context (see below), and <strong>Propose</strong>: stage a finding of your own.
         </li>
       </ul>
 

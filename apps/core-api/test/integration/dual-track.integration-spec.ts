@@ -131,7 +131,7 @@ describe('dual-track remediation (feature 027)', () => {
     expect(proj.history.some((h: any) => h.track === 'fast-stabilization')).toBe(true);
   }, 90_000);
 
-  it('FR-007: approving the fast fix does NOT approve the mitigation', async () => {
+  it('FR-007: recording the fast fix as applied externally does NOT touch the mitigation (suggest-only)', async () => {
     const id = await openIncident();
     await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
     await post(id, 'agent.finding', { text: '5xx spiked after deploy d-991', resource: 'cloudfront/5xxErrorRate' });
@@ -139,15 +139,19 @@ describe('dual-track remediation (feature 027)', () => {
     await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').some((e) => (e.payload as any).kind === 'action'));
 
     const before = await tracks(id);
+    // The retired approve route answers 410 and writes nothing.
     await request(server)
       .post(`${base(id)}/remediation/proposals/${before.fast.remediationId}/approve`)
       .set(auth())
       .send({ version: before.fast.version })
-      .expect(202);
+      .expect(410);
+    expect((await tracks(id)).fast.status).toBe('proposed');
+
+    await post(id, 'remediation.applied-externally', { sourceSeq: before.fast.seq ?? 0, remediationId: before.fast.remediationId });
 
     const after = await tracks(id);
-    expect(after.fast.status).toBe('approved');
-    expect(after.mitigation.status).not.toBe('approved'); // independent (FR-007)
+    expect(after.fast.status).toBe('applied-externally');
+    expect(after.mitigation.status).toBe('proposed'); // independent (FR-007)
   }, 90_000);
 
   it('FR-011: closing the incident freezes the tracks (no further proposals)', async () => {

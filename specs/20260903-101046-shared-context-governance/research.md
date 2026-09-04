@@ -395,3 +395,30 @@ append idempotency, the realtime namespace, the routing ladder, the admission an
 projections, the scribe fold, the redaction boundary, OpenFGA guards, the zod pipe, the audit
 interceptor and service. The only genuinely new mechanism is the `governance.pulled` event family and
 its dedupe rule, which is application logic, not plumbing.
+
+## R14. Design revision 2026-09-03 (post-merge): one feed, one header
+
+Operator review of the shipped Context tab against the updated `War Room.dc.html` design
+(claude.ai/design project `658df7b9`), after PR #2161. Two findings, both UX, no server change.
+
+**Timeline.** The alternating-sides, centre-line timeline (T054) read as decorative and the five
+filter pills (All / Waiting / In context / Removed / Not admitted) removed rows from the sequence.
+Replaced by ONE feed on a single left rail: a coloured marker per point (green entered/restored,
+red removed/rejected, grey ring waiting, small dot for declaration/stage/withdrawal), item points
+as cards whose head is a button (caption, what happened as a badge, one-line preview, when) that
+expands to the statement, the raised-by line, the tally + the controls that apply, and a further
+disclosure for positions/evidence/history; lifecycle points as one plain line; a legend with per-
+colour counts that SPOTLIGHTS a colour (dims the rest) instead of filtering. Waiting items open by
+default because they need a vote. `ItemList.tsx` keeps `ItemRow` for hosts and now also exports
+`ItemControls` / `WaitingVoteButtons` / `ItemDetail`, which the timeline card reuses so the
+server-rule wiring (reason-gated vote out / restore, author-only withdraw) exists once.
+
+**Header fragmentation.** The canvas opened with four header rows (incident header, tab strip,
+"built by the agent" note, main-context bar). Now two: the incident header (stage beside status,
+elapsed as a bare mono clock, "⚠ n waiting on you" chip, investigation as a status not a button
+once running/concluded, Resolve last as an outline button) and the tab strip, whose right end
+carries the view's note (canvas count, sub-investigation back control). The canvas main-context bar
+(`MainContextBar`, FR-003a's always-visible line) is retired: the Context tab badge and the header
+chip carry the same signal with no extra row. The Context tab now renders INSIDE the war-room
+shell (`WarRoomPage view="context"`) with the same header and chat panel, so the tab switch is a
+content swap; Postmortem / Comms / Status still use `DocShell` and are the natural next step.

@@ -69,7 +69,7 @@ describe('redactProps — the never-sent list (contracts/analytics-events.md §5
     { label: 'display name', event: 'org.created', forbiddenKey: 'displayName', props: { source: 'manual', displayName: 'Ada Lovelace' } },
     { label: 'organization name', event: 'org.created', forbiddenKey: 'orgName', props: { source: 'manual', orgName: 'Acme Inc.' } },
     { label: 'incident title', event: 'incident.created', forbiddenKey: 'title', props: { source: 'manual', is_demo: false, title: 'DB is down' } },
-    { label: 'chat content', event: 'agent_action.approved', forbiddenKey: 'message', props: { track: 'other', dry_run: true, message: 'please help' } },
+    { label: 'chat content', event: 'remediation.applied_externally', forbiddenKey: 'message', props: { with_note: true, message: 'please help' } },
     { label: 'full URL', event: 'landing.viewed', forbiddenKey: '$current_url', props: { route: '/', $current_url: 'https://landfalls.ai/x?id=1' } },
   ];
 

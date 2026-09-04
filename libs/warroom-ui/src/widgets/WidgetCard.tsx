@@ -135,6 +135,8 @@ interface WidgetCardProps {
   quarantinedSeqs?: Set<number>;
   /** Feature 20260817-095429: actions rendered in the head (expand, pin…). */
   actions?: React.ReactNode;
+  /** 20260903-223324: rendered after the body — the Remediation widget's suggestion rows. */
+  footer?: React.ReactNode;
   chrome?: WidgetCardChrome;
 }
 
@@ -151,7 +153,7 @@ function provenanceLine(w: WidgetVM): React.ReactNode {
   return null;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, actions, chrome }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, actions, footer, chrome }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
@@ -178,6 +180,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, actions, chrome }: 
         {actions}
       </div>
       <div className="wg-body">{body(widget)}</div>
+      {footer}
       {versions.length > 0 && (
         <details className="wg-versions">
           <summary>

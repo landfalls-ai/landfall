@@ -1,0 +1,77 @@
+// suggestions.test.ts — feature 20260903-223324 (US1): the Remediation widget
+// footer's list of suggestions, derived from the timeline. Pure, no React.
+import { deriveSuggestions } from './suggestions';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import type { IncidentEvent } from '../api/incidents';
+
+const ev = (seq: number, type: string, payload: Record<string, unknown>): IncidentEvent => ({ seq, type, payload, occurredAt: `2026-09-03T12:00:${String(seq).padStart(2, '0')}Z` });
+const proposed = (seq: number, remediationId: string, track: string | undefined, extra: Record<string, unknown> = {}) =>
+  ev(seq, 'remediation.proposed', { remediationId, version: `v${seq}`, description: `do ${remediationId}`, dryRunPreview: `touch ${remediationId}`, agentInstanceId: 'diagnosis-agent', ...(track ? { track, kind: 'action' } : {}), ...extra });
+
+const derive = (events: IncidentEvent[]) => deriveSuggestions(events, deriveAppliedExternally(events), deriveRemediationStatus(events), 'Beacon');
+
+describe('deriveSuggestions', () => {
+  it('lists the fast fix and the durable fix as open suggestions by the agent', () => {
+    const s = derive([proposed(1, 'rem-fast', 'fast-stabilization', { blastRadius: 'all origin traffic', undo: 'redeploy' }), proposed(2, 'rem-mit', 'production-mitigation')]);
+    expect(s.map((x) => [x.track, x.state, x.by, x.seq])).toEqual([
+      ['fast-stabilization', 'open', 'Beacon', 1],
+      ['production-mitigation', 'open', 'Beacon', 2],
+    ]);
+    expect(s[0]).toMatchObject({ remediationId: 'rem-fast', version: 'v1', description: 'do rem-fast', scope: 'touch rem-fast', blastRadius: 'all origin traffic', undo: 'redeploy' });
+  });
+
+  it('a lane is superseded by its next proposal; the lane keeps one entry', () => {
+    const s = derive([proposed(1, 'rem-fast', 'fast-stabilization'), proposed(5, 'rem-fast', 'fast-stabilization', { description: 'revised' })]);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ seq: 5, version: 'v5', description: 'revised', state: 'open' });
+  });
+
+  it('an applied-externally record (by seq or by id) flips the suggestion and carries who did it', () => {
+    const bySeq = derive([proposed(1, 'rem-fast', 'fast-stabilization'), ev(2, 'remediation.applied-externally', { sourceSeq: 1, displayName: 'Dana Ops', note: 'done' })]);
+    expect(bySeq[0]).toMatchObject({ state: 'applied-externally', applied: { by: 'Dana Ops', note: 'done' } });
+    const byId = derive([proposed(1, 'rem-fast', 'fast-stabilization'), ev(2, 'remediation.applied-externally', { remediationId: 'rem-fast', version: 'v1', sourceSeq: 99 })]);
+    expect(byId[0].state).toBe('applied-externally');
+  });
+
+  it('a no-action proposal is informational, never open', () => {
+    const s = derive([proposed(1, 'rem-mit', 'production-mitigation', { insufficientEvidence: true, dryRunPreview: '(no action)' })]);
+    expect(s[0].state).toBe('no-action');
+  });
+
+  it('a workflow step and a member are named as such; an edge companion is listed after the lanes', () => {
+    const s = derive([
+      proposed(1, 'rem-w', undefined, { origin: 'workflow', agentInstanceId: undefined }),
+      proposed(2, 'rem-h', undefined, { humanActorId: 'u-1', agentInstanceId: undefined }),
+      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' }),
+    ]);
+    expect(s.map((x) => [x.track, x.by])).toEqual([
+      ['other', 'A workflow step'],
+      ['other', 'A member'],
+      ['edge', "Ravi IC's agent"],
+    ]);
+  });
+
+  it('historical executed / failed lanes keep their historical state (old timelines)', () => {
+    const s = derive([
+      proposed(1, 'rem-fast', 'fast-stabilization'),
+      ev(2, 'remediation.approved', { remediationId: 'rem-fast', version: 'v1' }),
+      ev(3, 'remediation.executed', { remediationId: 'rem-fast', version: 'v1', simulated: true }),
+      proposed(4, 'rem-mit', 'production-mitigation'),
+      ev(5, 'remediation.failed', { remediationId: 'rem-mit', version: 'v4', reason: 'x' }),
+    ]);
+    expect(s.map((x) => x.state)).toEqual(['executed', 'failed']);
+  });
+
+  it('a historical status for an OLDER version does not stick to a re-proposal', () => {
+    const s = derive([
+      proposed(1, 'rem-fast', 'fast-stabilization'),
+      ev(2, 'remediation.executed', { remediationId: 'rem-fast', version: 'v1' }),
+      proposed(3, 'rem-fast', 'fast-stabilization', { description: 'again' }),
+    ]);
+    expect(s[0]).toMatchObject({ version: 'v3', state: 'open' });
+  });
+
+  it('is empty when nothing was suggested', () => {
+    expect(derive([ev(0, 'chat.message', { text: 'hi' })])).toEqual([]);
+  });
+});

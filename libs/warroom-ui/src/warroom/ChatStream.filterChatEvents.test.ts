@@ -69,3 +69,26 @@ describe('filterChatEvents — sub-tab visibility (feature 20260818-202035, US3)
     expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
   });
 });
+
+// 20260903-223324 (US2): widget creation is one indicator line, never a row.
+describe('filterChatEvents — widget build rows are gone (feature 20260903-223324, US2)', () => {
+  const widgetRows: IncidentEvent[] = [
+    { seq: 0, type: 'agent.widget.requested', payload: { widgetId: 'w-a', title: 'a' } },
+    { seq: 1, type: 'agent.widget.executed', payload: { widgetId: 'w-a', type: 'chart' } },
+    { seq: 2, type: 'agent.widget.failed', payload: { widgetId: 'w-b', error: 'x' } },
+    { seq: 3, type: 'edge.widget', payload: { widgetId: 'e-1', title: 'p99', humanActorId: 'user-1' } },
+  ];
+
+  it('admits no agent.widget.* or edge.widget row on the all tab', () => {
+    expect(filterChatEvents([...widgetRows, humanChat(4, 'user-1')], 'all').map((e) => e.seq)).toEqual([4]);
+  });
+
+  it('admits no edge.widget row on the member sub-tab either (it is counted, not listed)', () => {
+    expect(filterChatEvents(widgetRows, 'user-1')).toEqual([]);
+  });
+
+  it('other agent rows are untouched', () => {
+    const finding: IncidentEvent = { seq: 5, type: 'agent.finding', payload: { text: 'found' } };
+    expect(filterChatEvents([...widgetRows, finding], 'all').map((e) => e.seq)).toEqual([5]);
+  });
+});

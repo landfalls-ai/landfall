@@ -295,3 +295,41 @@
   0% { background-position: 100% 0; }
   100% { background-position: 0 0; }
 }
+
+/* 20260903-223324 (US1) — the Remediation widget's suggestion footer */
+.wg-footer {
+  border-top: 1px solid var(--hair);
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+.wg-footer-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--t3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.wg-suggestion-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wg-suggestion-track {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ac);
+  margin-right: 6px;
+}
+.wg-suggestion-meta {
+  font-size: 11px;
+}
+.wg-suggestion-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

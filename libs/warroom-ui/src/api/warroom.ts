@@ -209,27 +209,8 @@ export async function getWidgetData(
  * clickable steps in the UI instead of one click doing both atomically.
  */
 
-/** Approve a remediation proposal, bound to the proposal version. Does not execute it. */
-export async function approveRemediation(
-  slug: string,
-  incident: string,
-  remediationId: string,
-  version: string,
-): Promise<void> {
-  const base = `${incidentPath(slug, incident)}/remediation/proposals/${encodeURIComponent(remediationId)}`;
-  await fetchVoid(`${base}/approve`, { method: 'POST', body: { version } });
-}
-
-/** Execute an already-approved remediation proposal, at-most-once, through the
- * gated write adapter (dry-run). */
-export async function executeRemediation(
-  slug: string,
-  incident: string,
-  remediationId: string,
-): Promise<void> {
-  const base = `${incidentPath(slug, incident)}/remediation/proposals/${encodeURIComponent(remediationId)}`;
-  await fetchVoid(`${base}/execute`, { method: 'POST' });
-}
+// 20260903-223324: approveRemediation / executeRemediation are gone — Landfall
+// never approves or runs a remediation (constitution v2.0.0, Principle V).
 
 // --- the post-incident record (feature 008; Landfall Edge US7) -------------
 

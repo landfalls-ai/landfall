@@ -1,10 +1,12 @@
-// demo-auto-archive.service.ts — feature 036 US4: when the user approves a
-// remediation proposal on the demo incident, draft the postmortem and archive
-// it (FR-012) — "invite your team" then surfaces because it's already gated on
+// demo-auto-archive.service.ts — feature 036 US4: when the user records the
+// demo incident's suggested remediation as applied externally (suggest-only
+// remediation, 20260903-223324; it used to be "approves and runs" before the
+// approve/execute lane was removed), draft the postmortem and archive it
+// (FR-012) — "invite your team" then surfaces because it's already gated on
 // the incident no longer being active (same pattern as any other archived
 // incident). Deliberately lives OUTSIDE the remediation module — it reacts to
-// the ordinary `remediation.executed` domain event on the NATS bus (same
-// subscription pattern as ChatReactionService, feature 026) rather than
+// the ordinary `remediation.applied-externally` domain event on the NATS bus
+// (same subscription pattern as ChatReactionService, feature 026) rather than
 // special-casing the demo incident inside libs/remediation (FR-003/FR-004:
 // nothing about remediation itself may know a "demo mode" exists).
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -15,6 +17,8 @@ import { ScribeService } from '../scribe/scribe.service';
 
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 const AUTO_ARCHIVE_ACTOR = 'demo-auto-archive';
+/** The one event that finishes the guided demo besides the wizard's own finish/skip. */
+export const DEMO_FINISH_EVENT = 'remediation.applied-externally';
 
 @Injectable()
 export class DemoAutoArchiveService implements OnModuleInit {
@@ -39,7 +43,7 @@ export class DemoAutoArchiveService implements OnModuleInit {
   private async onEvent(event: DomainEvent): Promise<void> {
     try {
       if (!event?.streamKey?.startsWith('incident:')) return;
-      if (event.type !== 'remediation.executed') return;
+      if (event.type !== DEMO_FINISH_EVENT) return;
       const incidentId = event.streamKey.slice('incident:'.length);
       const slug = await this.slugForTenant(event.tenantId);
       if (!slug) return;
@@ -57,7 +61,7 @@ export class DemoAutoArchiveService implements OnModuleInit {
         this.logger.warn(`demo postmortem draft failed for ${incidentId}: ${(e as Error).message}`),
       );
       await this.archive(slug, incidentId);
-      this.logger.log(`demo incident ${incidentId} auto-archived after remediation.executed`);
+      this.logger.log(`demo incident ${incidentId} auto-archived after ${DEMO_FINISH_EVENT}`);
     } catch (err) {
       this.logger.warn(`demo auto-archive error: ${(err as Error).message}`);
     }

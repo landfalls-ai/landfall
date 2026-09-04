@@ -4,11 +4,12 @@
 // version and get the executing Approve button; `agent.remediation.proposed`
 // bubbles are informational (propose-only).
 import React from 'react';
-import { AgentMark, Button, SourceBadge } from '../ds';
+import { AgentMark, SourceBadge } from '../ds';
 import { AGENT_NAME, fmtTime, initials, participantName } from '../lib/format';
 import type { IncidentEvent } from '../api/incidents';
 import { agentColor } from './agentColor';
-import type { AppliedExternally, RemediationStatus } from './remediationStatus';
+import type { AppliedExternally } from './remediationStatus';
+import { REMEDIATION_WIDGET_ID } from './suggestions';
 import { attributionFromPayload, attributionLabel } from '../lib/attribution';
 import { isNote } from '../lib/findings';
 import type { AnswerRef } from './answers';
@@ -281,17 +282,11 @@ function SystemLine({
 }
 
 interface RenderContext {
-  /** #1034: two distinct steps, not one combined action. */
-  onApprove: (remediationId: string, version: string) => void;
-  onExecute: (remediationId: string) => void;
-  approvePendingId: string | null;
-  /** Latest lifecycle stage per remediationId, folded from the timeline. */
-  remediationStatus: Map<string, RemediationStatus>;
   onFlashWidget: (widgetId: string) => void;
-  /** Feature 20260817-095429: sourceSeq → applied-externally record (FR-018). */
+  /** Feature 20260817-095429: sourceSeq → applied-externally record (FR-018).
+   * 20260903-223324: read here only to suffix a suggestion line; the control
+   * itself lives on the Remediation widget's footer (RemediationFooter). */
   appliedExternally?: Map<number, AppliedExternally>;
-  /** Record that a proposal was applied outside the room (human only). */
-  onMarkApplied?: (sourceSeq: number) => void;
   /** questionSeq → answers addressed to the asker by name (FR-022). */
   answers?: Map<number, AnswerRef[]>;
   onJumpTo?: (seq: number) => void;
@@ -303,36 +298,39 @@ interface RenderContext {
   incidentOpen?: boolean;
 }
 
-/** "Mark applied externally" control + the resulting label, shared by the three
- * proposal bubble shapes. */
-function AppliedExternallyMark({
+/**
+ * 20260903-223324 (US1): a remediation is a SUGGESTION. One system line per
+ * suggestion, pointing at the Remediation widget; no approve, no run, no
+ * dry-run — Landfall never executes (constitution v2.0.0, Principle V).
+ */
+function SuggestionLine({
+  mark,
+  who,
+  label,
+  description,
   seq,
+  time,
   ctx,
 }: {
+  mark: string;
+  who: string;
+  label?: string;
+  description: string;
   seq: number | undefined;
+  time: string;
   ctx: RenderContext;
-}): React.ReactElement | null {
-  if (seq == null) return null;
-  const rec = ctx.appliedExternally?.get(seq);
-  if (rec) {
-    return (
-      <div className="wr-applied-externally">
-        ✓ applied externally by <b>{rec.by}</b>
-        {rec.note ? `: ${rec.note}` : ''}
-        {rec.at ? ` · ${fmtTime(rec.at)}` : ''}
-      </div>
-    );
-  }
-  if (!ctx.onMarkApplied) return null;
+}): React.ReactElement {
+  const applied = seq != null ? ctx.appliedExternally?.get(seq) : undefined;
   return (
-    <button
-      type="button"
-      className="wr-mark-applied"
-      onClick={() => ctx.onMarkApplied?.(seq)}
-      title="Record that this was applied outside the war room (for example by hand, or with another tool)"
-    >
-      Mark applied externally
-    </button>
+    <div className="wr-sysline wr-sysline--accent wr-suggestion-line">
+      {mark} <b>{who}</b> suggests{label ? ` (${label})` : ''}: {description}
+      {' · '}
+      <button type="button" className="wr-suggestion-link" onClick={() => ctx.onFlashWidget(REMEDIATION_WIDGET_ID)} title="Show the Remediation widget on the canvas">
+        Remediation widget
+      </button>
+      {applied ? <span className="ds-muted"> · applied externally by {applied.by}</span> : null}
+      {time ? <span className="ds-muted"> · {time}</span> : null}
+    </div>
   );
 }
 
@@ -460,49 +458,13 @@ export function renderMessage(
         </AgentBubble>
       );
 
-    case 'agent.widget.requested':
-      // feature 024 (US5): narrate the build as it starts — a skeleton widget
-      // appears on the canvas in parallel. Text is drawn only from real event
-      // fields (title/resource), never fabricated code.
-      // #1045: source badge when this build names one (w-status/w-remediation
-      // are aggregate across the whole investigation and legitimately don't).
-      return (
-        <div key={key} className="wr-widget-building">
-          <SourceBadge sourceId={p.source as string | undefined} />
-          <span className="wr-building-spinner" aria-hidden="true">✦</span> building{' '}
-          <b>{String(p.title ?? p.widgetId ?? 'widget')}</b>
-          {p.resource ? <> — running <span className="wr-mono">{String(p.resource)}</span>…</> : '…'}
-        </div>
-      );
-
-    case 'agent.widget.executed':
-      return (
-        <button
-          key={key}
-          type="button"
-          className="wr-widget-chip"
-          onClick={() => ctx.onFlashWidget(String(p.widgetId ?? ''))}
-          title="Show on the canvas"
-        >
-          ✦ Added {String(p.type ?? 'widget')} → {String(p.title ?? p.widgetId ?? '')}
-        </button>
-      );
-
+    // 20260903-223324 (US2): `agent.widget.requested` / `agent.widget.executed`
+    // are no longer chat rows — see WidgetBuildIndicator.
+    // 20260903-223324 (US1): `agent.remediation.proposed` is not a chat row. Its
+    // text already reaches the room on the status widget ("Suggested fix") and
+    // in the record; the promoted `remediation.proposed` below is the one line.
     case 'agent.remediation.proposed':
-      return (
-        <AgentBubble key={key} time={time}>
-          <div className="wr-proposal-label">
-            Proposed remediation <span className="needs">· needs approval</span>
-          </div>
-          <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
-          <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
-          <div className="wr-approval-note">
-            Propose-only — promoted proposals appear below as approvable remediations. The agent
-            never executes unattended. ✦
-          </div>
-          <AppliedExternallyMark seq={e.seq} ctx={ctx} />
-        </AgentBubble>
-      );
+      return null;
 
     case 'agent.run.concluded':
       return (
@@ -519,96 +481,17 @@ export function renderMessage(
       );
 
     case 'remediation.proposed': {
-      const rid = String(p.remediationId ?? '');
-      const ver = String(p.version ?? '');
-      const pending = ctx.approvePendingId === rid;
-      // #1304: an insufficient-evidence / "(no action)" proposal is a status,
-      // not a decision — an Approve button on a no-op wears needs-human-approval
-      // urgency while approving it does nothing. Render it informational.
-      const noAction =
-        p.insufficientEvidence === true || String(p.dryRunPreview ?? '') === '(no action)';
+      const noAction = p.insufficientEvidence === true || p.kind === 'none' || String(p.dryRunPreview ?? '') === '(no action)';
+      const who = p.origin === 'workflow' ? 'A workflow step' : p.humanActorId ? 'A member' : AGENT_NAME;
       if (noAction) {
         return (
-          <AgentBubble key={key} time={time}>
-            <div className="wr-proposal-label">Remediation status</div>
-            <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
-            <div className="wr-approval-note">
-              Nothing to approve yet — the agent has no evidence-backed action to propose. ✦
-            </div>
-          </AgentBubble>
+          <SystemLine key={key}>
+            ✦ {who} has no evidence-backed fix to suggest yet{time ? ` · ${time}` : ''}
+          </SystemLine>
         );
       }
-      // Feature 027's dual-track tag ('fast-stabilization' |
-      // 'production-mitigation', absent on the older feature-007 single-track
-      // path) used to be read here purely to attach to an analytics event.
-      // Feature 102 moved that event to the server, which reads the tag off the
-      // proposal itself rather than off what a button happened to be rendering.
-      // #1034: THIS bubble's own version decides what it shows — a
-      // re-proposal (new version, same remediationId) must show a fresh
-      // "Approve" again, never inherit an older version's status.
-      const current = ctx.remediationStatus.get(rid);
-      const externally = e.seq != null && ctx.appliedExternally?.has(e.seq);
-      const mine = externally ? 'applied-externally' : current && current.version === ver ? current.stage : null;
-      return (
-        <AgentBubble key={key} time={time}>
-          <div className="wr-proposal-label">
-            Remediation proposed{' '}
-            {mine === 'applied-externally' ? (
-              <span className="ds-muted">· applied externally</span>
-            ) : (
-              <span className="needs">· needs human approval</span>
-            )}
-          </div>
-          <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
-          <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
-          {mine === null && (
-            <>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Button
-                  variant="primary"
-                  small
-                  disabled={pending}
-                  onClick={() => {
-                    // `agent_action.approved` is emitted by the server
-                    // (feature 102). The `dry_run: true` written here was a
-                    // literal, so the property could never report a real
-                    // execution even once live execution is enabled — and it
-                    // fired on click rather than on success, counting
-                    // approvals that failed.
-                    ctx.onApprove(rid, ver);
-                  }}
-                >
-                  {pending ? 'Approving…' : 'Approve'}
-                </Button>
-                <Button variant="outline" small>
-                  Not yet
-                </Button>
-              </div>
-              <div className="wr-approval-note">Approving does not run it — that is a separate step. ✦</div>
-            </>
-          )}
-          {(mine === 'approved' || mine === 'executing') && (
-            <>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Button
-                  variant="primary"
-                  small
-                  disabled={pending || mine === 'executing'}
-                  onClick={() => ctx.onExecute(rid)}
-                >
-                  {pending || mine === 'executing' ? 'Running…' : 'Run now (dry-run)'}
-                </Button>
-              </div>
-              <div className="wr-approval-note">
-                Approved — nothing has run yet. Execution is dry-run/simulated. ✦
-              </div>
-            </>
-          )}
-          {mine === 'executed' && <div className="wr-approval-note">✓ Approved and executed — see below.</div>}
-          {mine === 'failed' && <div className="wr-approval-note">Approved, but execution failed — see below.</div>}
-          {(mine === null || mine === 'applied-externally') && <AppliedExternallyMark seq={e.seq} ctx={ctx} />}
-        </AgentBubble>
-      );
+      const label = p.track === 'fast-stabilization' ? 'fast fix' : p.track === 'production-mitigation' ? 'durable fix' : undefined;
+      return <SuggestionLine key={key} mark="✦" who={who} label={label} description={String(p.description ?? '')} seq={e.seq} time={time} ctx={ctx} />;
     }
 
     // Feature 20260817-095429 (FR-018): the record itself, as a system line.
@@ -617,7 +500,7 @@ export function renderMessage(
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
       return (
         <SystemLine key={key} tone="accent">
-          ✓ {by} recorded that {src != null ? `proposal #${src}` : 'a proposal'} was applied externally
+          ✓ {by} recorded that {src != null ? `suggestion #${src}` : 'a suggestion'} was applied externally
           {p.note ? `: ${String(p.note)}` : ''}
           {time ? ` · ${time}` : ''}
         </SystemLine>
@@ -704,26 +587,9 @@ export function renderMessage(
       );
     }
 
-    case 'remediation.approved':
-      return (
-        <SystemLine key={key} tone="accent">
-          ✓ Remediation approved by {String(p.approvedBy ?? 'a human')}
-        </SystemLine>
-      );
-
-    case 'remediation.executed':
-      return (
-        <SystemLine key={key} tone="success">
-          ✓ Remediation executed {p.simulated ? '(simulated)' : ''} — {String(p.output ?? '')}
-        </SystemLine>
-      );
-
-    case 'remediation.failed':
-      return (
-        <SystemLine key={key} tone="danger">
-          Remediation failed: {String(p.reason ?? '')}
-        </SystemLine>
-      );
+    // 20260903-223324 (US1): `remediation.approved` / `.executing` / `.executed` /
+    // `.failed` are historical (never produced since suggest-only remediation
+    // shipped) and are not chat rows; the post-incident record keeps them.
 
     // Feature 056 (epic #191 "P0-2", FR-011b/research.md R13): the escalation
     // loop's own events. Before this, every `oncall.*` type fell all the way
@@ -818,32 +684,11 @@ export function renderMessage(
         </EdgeBubble>
       );
     }
-    if (e.type === 'edge.widget') {
-      return (
-        <EdgeBubble key={key} who={who} label="sub-investigation widget" time={time} color={color}>
-          <span className="wr-mono">▦ {String(p.title ?? 'widget')}</span> — added to their
-          sub-investigation dashboard (click their tile to view).
-        </EdgeBubble>
-      );
-    }
+    // 20260903-223324 (US2): `edge.widget` is folded into the widget-build indicator.
     if (e.type === 'edge.action.proposed') {
-      return (
-        <EdgeBubble
-          key={key}
-          who={who}
-          label={e.seq != null && ctx.appliedExternally?.has(e.seq) ? 'proposed remediation · applied externally' : 'proposed remediation · needs approval'}
-          time={time}
-          color={color}
-        >
-          <div style={{ marginBottom: 6 }}>{String(p.description)}</div>
-          {!(e.seq != null && ctx.appliedExternally?.has(e.seq)) && (
-            <div className="wr-approval-note">
-              Propose-only — promote to a remediation proposal to approve + execute. ◆
-            </div>
-          )}
-          <AppliedExternallyMark seq={e.seq} ctx={ctx} />
-        </EdgeBubble>
-      );
+      // 20260903-223324 (US1): an edge companion's suggestion is one line, like
+      // the agent's; the Remediation widget footer lists it with the control.
+      return <SuggestionLine key={key} mark="◆" who={`${who}'s agent`} description={String(p.description ?? '')} seq={e.seq} time={time} ctx={ctx} />;
     }
   }
 

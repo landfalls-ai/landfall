@@ -8,11 +8,8 @@ import { renderMessage } from './messageRenderers';
 import type { IncidentEvent } from '../api/incidents';
 
 const CTX = {
-  onApprove: () => undefined,
-  onExecute: () => undefined,
-  approvePendingId: null,
-  remediationStatus: new Map(),
   onFlashWidget: () => undefined,
+  appliedExternally: new Map(),
 };
 
 function render(e: IncidentEvent): string {
@@ -207,5 +204,54 @@ describe('renderMessage — chat.message "not directed at Beacon" indicator (Sto
     // No ports/append mechanism is even passed into renderMessage — structurally
     // incapable of writing a new event, unlike a durable timeline entry would be.
     expect(() => renderWithCtx(HUMAN_MSG('anything'), { incidentOpen: true })).not.toThrow();
+  });
+});
+
+// 20260903-223324 (US1): a remediation is a suggestion — one line, no controls.
+describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
+  const proposed = (extra: Record<string, unknown> = {}): IncidentEvent => ({
+    seq: 7,
+    type: 'remediation.proposed',
+    payload: { remediationId: 'rem-fast', version: 'v1', track: 'fast-stabilization', kind: 'action', description: 'Roll the origin back', dryRunPreview: 'origin', agentInstanceId: 'diagnosis-agent', ...extra },
+  });
+
+  it('renders the agent\'s track proposal as one suggestion line pointing at the Remediation widget', () => {
+    const html = render(proposed());
+    expect(html).toContain('Beacon');
+    expect(html).toContain('suggests (fast fix): Roll the origin back');
+    expect(html).toContain('Remediation widget');
+    expect(html).not.toMatch(/Approve|Not yet|Run now|dry-run|needs approval/);
+  });
+
+  it('names a workflow step and a member as the source', () => {
+    expect(render(proposed({ origin: 'workflow', agentInstanceId: undefined, track: undefined }))).toContain('A workflow step');
+    expect(render(proposed({ humanActorId: 'u-1', agentInstanceId: undefined, track: undefined }))).toContain('A member');
+  });
+
+  it('a no-action proposal is informational', () => {
+    const html = render(proposed({ kind: 'none', insufficientEvidence: true, dryRunPreview: '(no action)' }));
+    expect(html).toContain('has no evidence-backed fix to suggest yet');
+    expect(html).not.toContain('Remediation widget');
+  });
+
+  it('suffixes an applied-externally record when the room has one', () => {
+    const el = renderMessage(proposed(), 0, { ...CTX, appliedExternally: new Map([[7, { by: 'Dana Ops', seq: 9 }]]) });
+    expect(renderToStaticMarkup(el!)).toContain('applied externally by Dana Ops');
+  });
+
+  it('an edge companion suggestion is one line too', () => {
+    const html = render({ seq: 3, type: 'edge.action.proposed', payload: { description: 'Drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' } });
+    expect(html).toContain('suggests: Drain the pool');
+    expect(html).not.toMatch(/Approve|needs approval|promote/);
+  });
+
+  it('the raw agent proposal, the historical approve/execute events and the widget rows render nothing', () => {
+    for (const type of ['agent.remediation.proposed', 'remediation.approved', 'remediation.executed', 'remediation.failed', 'agent.widget.requested', 'agent.widget.executed', 'edge.widget']) {
+      expect(render({ seq: 1, type, payload: { remediationId: 'r', widgetId: 'w', description: 'x', title: 't' } })).toBe('');
+    }
+  });
+
+  it('the applied-externally record says suggestion, not proposal', () => {
+    expect(render({ seq: 9, type: 'remediation.applied-externally', payload: { sourceSeq: 7, displayName: 'Dana Ops' } })).toContain('suggestion #7 was applied externally');
   });
 });

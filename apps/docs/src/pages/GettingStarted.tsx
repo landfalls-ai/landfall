@@ -175,8 +175,9 @@ export function GettingStarted(): React.ReactElement {
           <li>Its findings publish to the shared timeline the moment it posts them.</li>
           <li>It pulls what other humans and agents discovered between its own tasks.</li>
           <li>
-            Remediations are propose-only: your agent records a proposal with a dry-run preview,
-            and a human approves before anything executes.
+            Remediations are suggest-only: your agent records a suggestion with what it would touch,
+            a human applies it outside Landfall, and the war room records that it was applied. Landfall
+            never approves or runs a change.
           </li>
           <li>Source code, raw command output, and secrets stay on your machine unless you choose to share them.</li>
         </ul>

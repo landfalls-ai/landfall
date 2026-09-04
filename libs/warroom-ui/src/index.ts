@@ -98,13 +98,17 @@ export { ResolveControl } from './warroom/ResolveControl';
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
-// Main-Context Governance (feature 20260903-101046): the protected wall widget
+// Main-Context Governance (feature 20260903-101046): the Context tab, the canvas bar
 // and the pure pieces it is built from.
-export { GovernanceWidget, type GovernanceWidgetProps, type GovernanceSection } from './governance/GovernanceWidget';
+export { ContextView, type ContextViewProps } from './governance/ContextView';
+export { ContextTimeline, buildTimelineEntries, countByTone, toneOf, TONES, TONE_LABEL, type TimelineEntry, type TimelineTone } from './governance/ContextTimeline';
+export { ProposeForm } from './governance/ProposeForm';
+export { useContextTabBadge } from './governance/useContextTabBadge';
+export { statusLine, gateNotice, sectionOf } from './governance/status';
+export { loadSeen, saveSeen, markerFor, unseenSince, unseenText, type SeenMarker } from './governance/seen';
 export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
 export { ItemHistory } from './governance/ItemHistory';
 export { PullRoster } from './governance/PullRoster';
-export { TimelineStrip, type TimelineStripProps } from './governance/TimelineStrip';
 export * from './warroom/investigators';
 export * from './warroom/pins';
 
@@ -129,7 +133,6 @@ export * from './warroom/hooks/useLiveRoom';
 export * from './warroom/hooks/useLiveWidgets';
 export * from './warroom/hooks/useOnCallSchedule';
 export * from './warroom/hooks/usePresence';
-export * from './warroom/hooks/useRemediation';
 export * from './warroom/hooks/useResolveIncident';
 export * from './warroom/hooks/useVetting';
 export * from './warroom/hooks/useVoice';

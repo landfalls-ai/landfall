@@ -50,10 +50,27 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
     expect(html).toContain('/?org=1&amp;slug=acme&amp;tab=incidents');
   });
 
-  it('shows the agent-investigating state and disables the start button while running', () => {
+  it('shows a run in progress as a status, not a button (design revision 2026-09-03)', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="running" />);
     expect(html).toContain('Agent investigating');
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>/);
+    expect(html).toContain('wr-investigation');
+    expect(html).not.toContain('Start investigation');
+  });
+
+  it('shows a concluded run as muted text and a gave-up run as the retry', () => {
+    const done = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="concluded" />);
+    expect(done).toContain('Investigation complete');
+    expect(done).not.toContain('Start investigation');
+    const gaveup = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="gaveup" />);
+    expect(gaveup).toContain('Investigate again');
+  });
+
+  it('places the stage control beside the status and the resolve control last', () => {
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} status="open" stageSlot={<i>STAGE</i>} resolveSlot={<i>RESOLVE</i>} />,
+    );
+    expect(html.indexOf('open')).toBeLessThan(html.indexOf('STAGE'));
+    expect(html.indexOf('Share ▾')).toBeLessThan(html.indexOf('RESOLVE'));
   });
 
   it('badges self-monitoring incidents distinct from customer incidents (FR-015)', () => {
@@ -101,14 +118,14 @@ describe('WarRoomHeader — voice presence badge', () => {
 describe('WarRoomHeader — "votes needed" badge', () => {
   it('renders the count when something is waiting on this viewer', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={3} onOpenAttention={() => undefined} />);
-    expect(html).toContain('votes needed (3)');
+    expect(html).toContain('3 waiting on you');
     expect(html).toContain('wr-votes-needed');
   });
 
   it('renders nothing at all when nothing is waiting', () => {
     // A permanent "0 votes needed" chip is furniture, not a notification.
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={0} />);
-    expect(html).not.toContain('votes needed');
+    expect(html).not.toContain('waiting on you');
     expect(html).not.toContain('wr-votes-needed');
   });
 
@@ -126,7 +143,7 @@ describe('WarRoomHeader — "votes needed" badge', () => {
 
   it('caps the rendered count so the header cannot be reflowed by a big number', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={1234} onOpenAttention={() => undefined} />);
-    expect(html).toContain('votes needed (99+)');
+    expect(html).toContain('99+ waiting on you');
     expect(html).not.toContain('1234');
   });
 

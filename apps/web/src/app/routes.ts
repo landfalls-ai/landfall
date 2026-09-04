@@ -37,7 +37,7 @@ export type Route =
   // Feature 20260817-095429: `sub` (a humanActorId) selects a teammate's
   // sub-investigation so the view is linkable and survives a reload.
   | { kind: 'warroom'; slug: string; incident: string; sub: string | null }
-  | { kind: 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
+  | { kind: 'postmortem' | 'comms' | 'status' | 'context'; slug: string; incident: string }
   | { kind: 'integrations' | 'org' | 'security'; slug: string }
   | { kind: 'accept-invite' }
   | { kind: 'reset-password'; token: string | null }
@@ -74,6 +74,7 @@ export function parseRoute(): Route {
   if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
   if (p.get('comms')) return { kind: 'comms', slug, incident };
   if (p.get('status')) return { kind: 'status', slug, incident };
+  if (p.get('context')) return { kind: 'context', slug, incident };
   if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
   if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
   const path = window.location.pathname.replace(/\/+$/, '');
@@ -119,6 +120,7 @@ export const href = {
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),
   status: (slug: string, incident: string) => q({ status: '1', slug, incident }),
+  context: (slug: string, incident: string) => q({ context: '1', slug, incident }),
   connectAssistant: (slug: string, req: string) => q({ connectAssistant: '1', slug, req }),
   /**
    * Where a signed-out visitor is sent, carrying the destination they asked

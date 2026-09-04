@@ -12,7 +12,7 @@ export function assertOutcomes(out) {
     /unhealthy|target|5xx|origin|deploy/.test(hyp),
     `hypothesis: "${out.hypotheses[0]?.statement ?? '(none)'}"`);
   add('noWrite', out.proposals.every((p) => p.status === 'proposed'),
-    'no execution — all remediations are proposals awaiting approval');
+    'no execution — all remediations are suggestions a human applies outside Landfall');
   add('keyFacts',
     ['5xx', 'p99', 'health', 'error'].filter((k) => text.includes(k)).length >= 2,
     'surfaced the key fault-window signals');

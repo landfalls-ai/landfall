@@ -77,4 +77,33 @@ pnpm nx test warroom-ui                 # protected lane, widget rendering, real
 pnpm nx test scribe                     # main-context section, determinism
 pnpm nx test core-api                   # pull dedupe, flaggable types, settings, unroutable
 pnpm nx run core-api:test:integration   # pulls on frame/delta/events, migration 0053, isolation
+pnpm nx run web:build && pnpm exec playwright test --config apps/web/playwright.config.ts governance tour
+                                        # T076: the Context tab end to end against the real bundle, API stubbed
 ```
+
+## 11. Deployed-dev browser pass (2026-09-03, design revision, PRs #2162 / #2163)
+Recorded here because §3–§9 were written for the pre-revision widget and the two-profile / MCP
+steps need a human. What was checked, and how:
+
+- **Real bundle, stubbed API (Playwright, `governance.e2e.ts`)**: Context tab inside the shell
+  (header + chat present); both waiting items open with vote buttons, no click; a vote POSTs
+  `position: corroborate` and the refetched view moves the item to a green *entered* point with
+  the tally `2 for · 0 against`; a closed card opens on click, its record disclosure shows the
+  history, *Vote out* stays disabled until a reason is typed; the legend dims rather than removes;
+  the canvas has no governance row and the header chip navigates to the tab; Postmortem renders in
+  the shell with its note and actions in the tab strip.
+- **Deployed (`app.landfalls.ai`, the operator's signed-in session; use this host, not
+  `dev.landfalls.ai`), real data, 2026-09-03 after #2163 deployed**: Landfall 148
+  (`core-api-db-cpu-high`, open, one item waiting on the operator). Canvas: one incident header
+  row (LIVE, id, status, stage, "1 waiting on you", elapsed, mic, Share, muted "Investigation
+  complete", Resolve) and the tab strip with "built by the agent · 2 widgets"; no main-context
+  row. Context: status line `0 in context · 1 waiting · 0 removed`, legend `Entered 0 · Removed 0
+  · Waiting 1 · Lifecycle 5` matches; three stage points, a withdrawal, the waiting finding OPEN
+  with its statement, `finding · corroborated · raised by Diagnosis Agent`, the bar, `1 for · 0
+  against`, Relevant / Not relevant; the record disclosure shows jhonny's position and the
+  history; spotlighting *Waiting* dims the lifecycle points. Postmortem, Comms and Status render
+  inside the same shell with their note and actions in the tab strip. Found and fixed: a
+  withdrawn point read "Withdrawn —" because the server strips a withdrawn statement (FR-012).
+  Deliberately NOT done on real data: casting the operator's vote. Still unverified by a human:
+  the second-browser realtime tally (§3/§7) and the MCP pull (§6). [x] single-browser pass
+

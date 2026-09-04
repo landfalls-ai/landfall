@@ -49,7 +49,10 @@ export const SERVER_EVENT_NAMES = [
   'widget.rendered',
   // Actions whose true properties only the server knows (US2 + US4): the
   // browser hardcoded `dry_run: true` and `count: 1` at the call site.
-  'agent_action.approved',
+  // 20260903-223324 (suggest-only remediation): agent_action.approved is gone
+  // with the approval lane; a member recording that a suggestion was applied
+  // outside Landfall is the event that replaces it in the funnel.
+  'remediation.applied_externally',
   'invite.sent',
   // Activation (2026-08-17 analytics fix). For an incident-response product,
   // connecting a telemetry source is the moment a signup becomes a user, and
@@ -109,9 +112,9 @@ export interface ServerEventPropsMap {
   'warroom.message_posted': { author_kind: AuthorKind; is_demo: boolean };
   'agent.finding_posted': { is_demo: boolean };
   'widget.rendered': { is_demo: boolean };
-  'agent_action.approved': {
-    track: 'fast-stabilization' | 'production-mitigation' | 'other';
-    dry_run: boolean;
+  'remediation.applied_externally': {
+    /** Whether the member attached a note (what they did / where). */
+    with_note: boolean;
   };
   'invite.sent': { count: number };
   // `provider` is a registry id ('aws', 'datadog', ...), a closed server-side
@@ -141,7 +144,7 @@ export const SERVER_EVENT_PROPS: Record<ServerEventName, readonly string[]> = {
   'warroom.message_posted': ['author_kind', 'is_demo'],
   'agent.finding_posted': ['is_demo'],
   'widget.rendered': ['is_demo'],
-  'agent_action.approved': ['track', 'dry_run'],
+  'remediation.applied_externally': ['with_note'],
   'invite.sent': ['count'],
   'integration.connected': ['provider', 'auth_mode'],
   'edge_agent.joined': ['is_demo'],
