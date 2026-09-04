@@ -384,6 +384,23 @@ describe('feature 20260904-095747 (D1) — gated edge rows follow their claim', 
     expect(rows.some((r) => r.seq === 0)).toBe(false); // the gated row stays hidden: its own claim (1) is still staged
   });
 
+  it('a codeFinding widget row stamped with the finding’s seq follows the finding (review of PR #2174, finding 1)', () => {
+    const danasAgentRef: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' };
+    const row = edgeFinding(dana, 'hardcoded secret at config.ts:12'); // seq 0
+    const widget: SeqRow = { seq: seq++, type: 'agent.widget.executed', payload: { widgetId: 'w-codefinding-0', type: 'codeFinding', gated: true, gatedSourceSeq: 0, data: { snippet: { lines: ['const KEY = "sk-live"'] }, findingSeq: 0 } } }; // seq 1
+    const timeline: SeqRow[] = [row, widget, chat('unrelated', ravi)];
+    const forRavi = admittedOnly(timeline, ravisAgent, { now: NOW });
+    expect(forRavi.some((r) => r.seq === 0 || r.seq === 1)).toBe(false); // neither the finding nor its snippet
+    const forDana = admittedOnly(timeline, danasAgent, { now: NOW });
+    expect(forDana.find((r) => r.seq === 1)?.staged).toBe(true); // the author's own agent sees both, as staged
+    expect(admittedOnly(timeline, sharedInvestigator, { now: NOW }).some((r) => r.seq === 1)).toBe(false);
+    const staged = wrap(stagedEvent({ claimClass: 'observation', statement: 'hardcoded secret', provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'hardcoded secret' }], actor: danasAgentRef }, T(5))); // seq 3
+    const admitted = [...timeline, staged, wrap(positionEvent({ claimSeq: 3, position: 'corroborate', actor: ravi }, T(6)))];
+    const rows = admittedOnly(admitted, ravisAgent, { now: NOW });
+    expect(rows.some((r) => r.seq === 0 && !('staged' in r))).toBe(true);
+    expect(rows.some((r) => r.seq === 1 && !('staged' in r))).toBe(true); // the widget is delivered exactly when the finding is
+  });
+
   it('leaves an ungated edge row (a note) exactly as before', () => {
     const timeline: SeqRow[] = [edgeFinding(dana, 'just a note', false)];
     expect(admittedOnly(timeline, ravisAgent, { now: NOW })).toBe(timeline);

@@ -120,9 +120,12 @@ export class AdmissionGateService {
   async adminAdmitEnabled(slug: string): Promise<boolean> {
     const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
     if (!tenantId) return resolveAdminAdmitEnabled(null);
+    // FAIL CLOSED (review of PR #2174): a read failure propagates and the
+    // admit is refused with it. It must never collapse into "never
+    // configured", which resolves to the PERMISSIVE default.
     const org = await withTenant(this.prisma, tenantId, (tx) =>
       tx.organization.findUnique({ where: { id: tenantId }, select: { adminAdmitEnabled: true } }),
-    ).catch(() => null);
+    );
     return resolveAdminAdmitEnabled(org?.adminAdmitEnabled ?? null);
   }
 }

@@ -537,8 +537,14 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
   const stagedEvent = ctx.bySeq.get(claim.seq);
   const stagedPayload = stagedEvent?.payload ?? {};
   const authorKey = voterKey(claim.author);
+  // Feature 20260904-095747 (D1/D3, FR-004): the human an AGENT author acts
+  // for is excluded from the tally exactly as `admission.ts` excludes them
+  // from the bar, so the card's "0 for" and the bar's "needs a corroborator
+  // other than you" can never disagree.
+  const owningHuman = claim.author.kind === 'agent' && claim.author.humanActorId ? claim.author.humanActorId : undefined;
   const positions: GovernancePosition[] = (claim.positions ?? [])
     .filter((c) => voterKey(c.actor) !== authorKey)
+    .filter((c) => !(owningHuman && c.actor.kind !== 'agent' && c.actor.humanActorId === owningHuman))
     .map((c) => ({ by: displayOf(c.actor), position: c.position === 'corroborate' ? 'support' : 'oppose', ...(c.reason ? { reason: c.reason } : {}), at: c.at }));
   const verifications = ctx.verificationsBySeq.get(claim.seq) ?? [];
   const bar: FindingBar = {

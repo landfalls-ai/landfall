@@ -79,7 +79,7 @@ async function append(slug: string, id: string, type: string, expectedSeq: numbe
     const snapshot = await withTenant(prisma, tenantId, (tx) =>
       tx.incidentMetrics.findMany({ where: { tenantId }, orderBy: { incidentId: 'asc' } }),
     );
-    expect(snapshot.length).toBe(4); // every incident has a row now: the server declares each (feature 20260904-095747, D7)
+    expect(snapshot.length).toBe(3); // one row per incident, seeded in the create transaction (FR-003)
 
     await withTenant(prisma, tenantId, (tx) => tx.incidentMetrics.deleteMany({ where: { tenantId } }));
     const afterDelete = await withTenant(prisma, tenantId, (tx) => tx.incidentMetrics.count({ where: { tenantId } }));

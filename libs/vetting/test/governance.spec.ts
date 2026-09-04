@@ -389,3 +389,22 @@ describe('feature 20260904-095747 — override reason, connector pulls, roster f
     expect(item.pulls[0]).toMatchObject({ channel: 'connector' });
   });
 });
+
+describe('an agent-authored claim: the owning human is not a corroborator (feature 20260904-095747, D1/D3)', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+  it('keeps the owning human’s vote out of positions and the tally; another member’s counts', () => {
+    const events: VettingEvent[] = [
+      built(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: danaAgent, provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'RDS CPU at 91%' }] }, at(1)), 1),
+      built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: dana }, at(2)), 2),
+    ];
+    const own = projectGovernance(events, { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(own.state).toBe('waiting');
+    expect(own.positions).toEqual([]);
+    expect(own.tally.for).toBe(0);
+
+    const other = projectGovernance([...events, built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: lee }, at(3)), 3)], { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(other.tally.for).toBe(1);
+  });
+});

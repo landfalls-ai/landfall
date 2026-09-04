@@ -5,9 +5,9 @@
 // incident is left alone; a report-only/off organization (where the gate
 // excludes nothing) downgrades nothing; and a second run is a no-op because
 // the repository no longer lists what the first run moved.
-import { admittedEvent, stagedEvent } from '@landfall/vetting';
+import { admittedEvent, KIND_POLICIES, projectClaims, stagedEvent, type AdmissionPolicy, type VettingEvent } from '@landfall/vetting';
 import type { TimelineEvent } from '@landfall/contracts';
-import { BACKFILL_ACTOR, BACKFILL_REASON, OrgMemoryBackfillService } from './org-memory-backfill.service';
+import { BACKFILL_ACTOR, BACKFILL_REASON, everAdmittedSeqsOf, OrgMemoryBackfillService } from './org-memory-backfill.service';
 
 jest.mock('@landfall/persistence', () => ({ PrismaService: class {} }));
 
@@ -45,14 +45,15 @@ function timelines(): Record<string, TimelineEvent[]> {
   return { [INC_A]: a, [INC_B]: b };
 }
 
-function make(opts: { gateEnabled?: boolean } = {}) {
-  const tl = timelines();
+function make(opts: { gateEnabled?: boolean; policy?: AdmissionPolicy; extraTimelines?: Record<string, TimelineEvent[]>; extraActive?: Array<[string, Array<{ incidentId: string; seq: number }>]> } = {}) {
+  const tl = { ...timelines(), ...(opts.extraTimelines ?? {}) };
   const active = new Map<string, Array<{ incidentId: string; seq: number }>>([
     ['entry-admitted', [{ incidentId: INC_A, seq: 0 }]],
     ['entry-never', [{ incidentId: INC_A, seq: 2 }]],
     ['entry-verified', [{ incidentId: INC_B, seq: 0 }]],
     ['entry-unreadable', [{ incidentId: INC_GONE, seq: 0 }]],
     ['entry-revised-later', [{ incidentId: INC_A, seq: 2 }, { incidentId: INC_A, seq: 0 }]],
+    ...(opts.extraActive ?? []),
   ]);
   const config = { runsBackgroundRole: () => true };
   const prisma = { organization: { findMany: jest.fn(async () => [{ id: TENANT, slug: 'acme' }]) } };
@@ -63,7 +64,13 @@ function make(opts: { gateEnabled?: boolean } = {}) {
       return t;
     }),
   };
-  const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: opts.gateEnabled ?? true, mode: opts.gateEnabled === false ? 'shadow' : 'on' })) };
+  const admission = {
+    effectiveGate: jest.fn(async () => ({
+      gateEnabled: opts.gateEnabled ?? true,
+      mode: opts.gateEnabled === false ? 'shadow' : 'on',
+      ...(opts.policy ? { policy: opts.policy } : {}),
+    })),
+  };
   const repo = {
     listActiveSourceClaimRefs: jest.fn(async () => [...active.entries()].map(([entryId, refs]) => ({ entryId, refs }))),
     downgrade: jest.fn(async (_t: string, entryId: string) => {
@@ -119,6 +126,52 @@ describe('OrgMemoryBackfillService (FR-019)', () => {
     const second = await service.run();
     expect(second).toEqual([{ slug: 'acme', checked: 4, downgraded: 0 }]);
     expect(repo.downgrade).toHaveBeenCalledTimes(1);
+  });
+
+  it('a claim admitted and later decayed by the clock (demoteOnStale) is NOT "never admitted": the sweep leaves its entry alone (PR #2174 review)', async () => {
+    // A tenant tightened to `demoteOnStale: true` with a short freshness
+    // window. The incident's one claim was admitted on the record; by sweep
+    // time (now, weeks later) its evidence is stale, so `projectClaims` drops
+    // it out of `admittedSeqs` at query time.
+    const policy: AdmissionPolicy = { ...KIND_POLICIES.incident, freshnessMs: 60_000, demoteOnStale: true };
+    const INC_DECAY = 'dddddddd-0000-4000-8000-000000000004';
+    const OLD = Date.parse('2026-08-01T10:00:00.000Z');
+    const oldAt = (n: number): string => new Date(OLD + n * 1000).toISOString();
+    const d: TimelineEvent[] = [];
+    const push = (type: string, payload: Record<string, unknown>): number => {
+      const seq = d.length;
+      d.push({ seq, type, actorType: 'human', actorId: 'u-dana', occurredAt: oldAt(seq), payload } as TimelineEvent);
+      return seq;
+    };
+    const s1 = stagedEvent({ claimClass: 'causal', statement: 'admitted, then stale', actor: DANA }, oldAt(0));
+    const c1 = push(s1.type, s1.payload);
+    const ad = admittedEvent({ claimSeq: c1, trigger: 'bar-met', actor: LEE }, oldAt(1));
+    push(ad.type, ad.payload);
+    push('status.changed', { status: 'resolved' });
+
+    // The premise the finding rests on, checked rather than assumed: at
+    // sweep time the projection itself no longer lists the claim as admitted.
+    const atSweep = projectClaims(d as unknown as VettingEvent[], { policy, gateEnabled: true, now: new Date().toISOString() });
+    expect(atSweep.admittedSeqs).not.toContain(c1);
+    expect(everAdmittedSeqsOf(d)).toEqual(new Set([c1]));
+
+    const { service, repo } = make({ policy, extraTimelines: { [INC_DECAY]: d }, extraActive: [['entry-decayed', [{ incidentId: INC_DECAY, seq: c1 }]]] });
+    const results = await service.run();
+    expect(results).toEqual([{ slug: 'acme', checked: 6, downgraded: 1 }]);
+    expect(repo.downgrade.mock.calls.map((c) => c[1])).toEqual(['entry-never']);
+  });
+
+  it('everAdmittedSeqsOf reads only claim.admitted events, and a later claim.demoted does not erase the fact', () => {
+    const s1 = stagedEvent({ claimClass: 'causal', statement: 'x', actor: DANA }, at(0));
+    const ad = admittedEvent({ claimSeq: 0, trigger: 'bar-met', actor: LEE }, at(1));
+    const events = [
+      { type: s1.type, payload: s1.payload },
+      { type: ad.type, payload: ad.payload },
+      { type: 'claim.demoted', payload: { claimSeq: 0, trigger: 'decay' } },
+      { type: 'claim.staged', payload: { claimSeq: 7 } },
+      { type: 'claim.admitted', payload: {} },
+    ];
+    expect(everAdmittedSeqsOf(events)).toEqual(new Set([0]));
   });
 
   it('stays out of the way when another role owns the reactors', async () => {

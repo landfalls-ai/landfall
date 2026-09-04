@@ -38,6 +38,8 @@ import {
   type ProvenanceRef,
   type VettingEvent,
 } from '@landfall/vetting';
+import { OpenFgaService } from '@landfall/auth';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import {
   AdmissionGateService,
@@ -53,6 +55,10 @@ const ADMISSION_ACTOR = 'admission-service';
  * Names the setting so the reader knows where to turn it back on. */
 export const ADMIN_ADMIT_OFF_MESSAGE = 'Direct admission by admins is off for this organization (Settings → Governance)';
 
+/** The refusal a non-admin sees on an admit decision, through EITHER route
+ * (feature 20260904-095747, D2: "non-admins never see it"). */
+export const ADMIN_ADMIT_FORBIDDEN_MESSAGE = 'admitting an item directly is reserved for an organization admin';
+
 // The gate resolution itself moved to AdmissionGateService — see that file's
 // header for why. Re-exported here so existing importers are unaffected.
 export type { EffectiveGate, StoredAdmissionPolicy };
@@ -65,6 +71,11 @@ export class AdmissionService {
     private readonly incidents: IncidentsService,
     private readonly gate: AdmissionGateService,
     private readonly participants: ParticipantActorService,
+    // Both from GLOBAL modules (AuthModule, PersistenceModule), so no module
+    // import is added and the EdgeModule ring `edge.module.ts` documents is
+    // untouched. Used only by `assertOrgAdmin` below.
+    private readonly openfga: OpenFgaService,
+    private readonly prisma: PrismaService,
   ) {}
 
   // ---- effective policy -------------------------------------------------
@@ -195,6 +206,14 @@ export class AdmissionService {
     this.participants.assertHumanDecision(actor, 'overriding an admission decision');
     const reason = sanitizeText(body.reason, 500);
     if (body.decision === 'admit') {
+      // Feature 20260904-095747 (D2): an admit is an ADMIN decision, through
+      // either route. The dedicated `/admit` route declares it
+      // (`@RequirePermission('admin')`); the legacy `/override {admit}` route
+      // carries only the class-level `member` requirement, so the same
+      // relation is asserted HERE, where both routes meet, and a plain member
+      // is refused with the 403 the guard would have given. Role first, then
+      // the setting: a member learns nothing about the org's configuration.
+      await this.assertOrgAdmin(slug, humanActorId);
       // Feature 20260904-095747 (D2, FR-009): direct admission is an ORG
       // SETTING, default on. The check lives HERE, not only on the dedicated
       // `/admit` route, so the legacy `/override {admit}` path cannot bypass
@@ -373,6 +392,22 @@ export class AdmissionService {
     if (!projectClaims(tl, { gateEnabled: true }).engagementOpen) {
       throw new ConflictException('engagement is closed; admission is frozen');
     }
+  }
+
+  /**
+   * The SAME check `PoliciesGuard` runs for `@RequirePermission('admin',
+   * { objectType: 'organization' })`: the caller's `user:<id>` subject must
+   * hold the `admin` relation on `organization:<tenantId>` in OpenFGA. The org
+   * owner is written as FGA `admin` at creation, so "owner or admin" is this
+   * one relation, and an invited `responder`/member is not. Default-deny: an
+   * unknown slug, a guest subject (no tuple) or an FGA error all refuse.
+   */
+  private async assertOrgAdmin(slug: string, humanActorId: string): Promise<void> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    const allowed = tenantId
+      ? await this.openfga.check(this.openfga.userSubject(humanActorId), 'admin', this.openfga.orgObject(tenantId))
+      : false;
+    if (!allowed) throw new ForbiddenException(ADMIN_ADMIT_FORBIDDEN_MESSAGE);
   }
 
   /**

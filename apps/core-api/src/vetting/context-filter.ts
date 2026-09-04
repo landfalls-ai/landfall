@@ -189,9 +189,17 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
   // however admitted, is evidence about the row, not a review of it (senior
   // review of PR #2174, finding 2: any member can stage a claim citing an
   // arbitrary seq, so citation alone must never open a row).
+  // A gated row that carries `gatedSourceSeq` (the codeFinding widget pair an
+  // edge finding's snippet produces, edge.service.ts) is not a source of its
+  // own: it FOLLOWS the row it names — same author, same unlock, same fate.
+  const sourceKey = (row: SeqRow): number => {
+    const p = row.payload as Record<string, unknown> | null | undefined;
+    const via = p && typeof p === 'object' ? p['gatedSourceSeq'] : undefined;
+    return typeof via === 'number' ? via : (row.seq ?? -1);
+  };
   const gatedBySeq = new Map<number, Record<string, unknown>>();
   for (const row of timeline) {
-    if (isGated(row) && typeof row.seq === 'number') gatedBySeq.set(row.seq, row.payload as Record<string, unknown>);
+    if (isGated(row) && typeof row.seq === 'number' && sourceKey(row) === row.seq) gatedBySeq.set(row.seq, row.payload as Record<string, unknown>);
   }
   const stagedFor = (ref: { sourceSeq?: number }, author: { humanActorId?: string; agentInstanceId?: string } | undefined): boolean => {
     const p = typeof ref.sourceSeq === 'number' ? gatedBySeq.get(ref.sourceSeq) : undefined;
@@ -210,7 +218,7 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
     }
   }
   const ownsRow = (row: SeqRow): boolean => {
-    const p = row.payload as Record<string, unknown> | null | undefined;
+    const p = gatedBySeq.get(sourceKey(row)) ?? (row.payload as Record<string, unknown> | null | undefined);
     return Boolean(viewer?.humanActorId && p && typeof p === 'object' && p['humanActorId'] === viewer.humanActorId);
   };
 
@@ -218,9 +226,10 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
   for (const row of timeline) {
     const seq = row.seq ?? -1;
     if (!claimSeqs.has(seq) && isGated(row)) {
-      if (admittedSources.has(seq)) {
+      const key = sourceKey(row);
+      if (admittedSources.has(key)) {
         out.push(row);
-      } else if (ownedSources.has(seq) || ownsRow(row)) {
+      } else if (ownedSources.has(key) || ownsRow(row)) {
         out.push({ ...row, staged: true as const });
       }
       continue;

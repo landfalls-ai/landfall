@@ -23,6 +23,19 @@ describe('RealtimeVettingFilter — gated edge rows', () => {
     expect(incidents.getTimelineByTenant).toHaveBeenCalled();
   });
 
+  it('does not push a gated codeFinding widget row on its own append (it follows its finding)', async () => {
+    const finding = { seq: 7, type: 'edge.finding', payload: { humanActorId: 'u-dana', agentInstanceId: 'a1', text: 'secret in config', gated: true } };
+    const widget = { seq: 8, type: 'agent.widget.executed', payload: { widgetId: 'w-codefinding-7', type: 'codeFinding', gated: true, gatedSourceSeq: 7, data: { snippet: { lines: ['x'] }, findingSeq: 7 } } };
+    const { filter } = make([finding, widget]);
+    await expect(filter.isVisibleToEdge('t1', 'i1', widget as never)).resolves.toBe(false);
+  });
+
+  it('still pushes an ungated widget row (the diagnosis agent’s own)', async () => {
+    const widget = { seq: 9, type: 'agent.widget.executed', payload: { widgetId: 'w-status', type: 'status', data: {} } };
+    const { filter } = make([widget]);
+    await expect(filter.isVisibleToEdge('t1', 'i1', widget as never)).resolves.toBe(true);
+  });
+
   it('still pushes an ungated edge.finding (a note)', async () => {
     const row = { seq: 8, type: 'edge.finding', payload: { humanActorId: 'u-dana', agentInstanceId: 'a1', text: 'note', contributionKind: 'note' } };
     const { filter } = make([row]);

@@ -57,6 +57,11 @@ const FILTERABLE_TYPES: ReadonlySet<string> = new Set<string>([
   // a gated source of a staged claim; it is pushed only once `agentVisible`
   // lets it through (an admitted claim cites it), never on its own append.
   'edge.finding',
+  // …and the codeFinding widget pair a finding's snippet produces is gated
+  // WITH it (`gatedSourceSeq`, edge.service.ts): the snippet must not reach
+  // another agent's socket before the finding itself does.
+  'agent.widget.requested',
+  'agent.widget.executed',
   'edge.hypothesis',
 ]);
 

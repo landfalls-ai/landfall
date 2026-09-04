@@ -19,6 +19,9 @@ Event appended: `claim.admitted { claimSeq, trigger: "human-override", reason, a
 
 `POST …/claims/:seq/override { decision: "admit" }` (existing, member-permission) performs the
 same setting check and refuses with the same 409; it is kept for demote and for compatibility.
+Its admit decision is admin-only too: `AdmissionService.override` asserts the caller's FGA `admin`
+relation on the organization (the same check the `/admit` guard runs) and answers `403` for a
+non-admin, before the setting is consulted; `demote` keeps its member permission.
 
 ## `GET /o/:slug/governance-settings` (existing; field added)
 

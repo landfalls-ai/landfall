@@ -206,6 +206,38 @@ describe('buildMemoryWrites — matching by sourceClaimRef first (20260904-09574
     expect(writes).toEqual([expect.objectContaining({ kind: 'revise', entryId: 'entry-old' })]);
   });
 
+  it('the revise carries the NEWLY derived subject, so the entry migrates off its stale tag-derived key (PR #2174 review)', () => {
+    const old = existing({
+      id: 'entry-old',
+      subjectType: 'other',
+      subjectKey: 'checkout-api-5xx-load',
+      sourceClaimRefs: [{ incidentId: 'incident-1', seq: 10 }],
+      sourceIncidentIds: ['incident-1'],
+    });
+    const writes = buildMemoryWrites(
+      [candidate({ subjectType: 'service', subjectKey: 'checkout-api', summary: 'checkout-api returns 5xx once concurrent requests exceed ~200 rps. Root cause: pool exhaustion.' })],
+      [old],
+    );
+    expect(writes).toEqual([expect.objectContaining({ kind: 'revise', entryId: 'entry-old', subjectType: 'service', subjectKey: 'checkout-api' })]);
+  });
+
+  it('a subject change ALONE, from an already-credited incident with identical content, is still a revise (not the no-op) and carries the new subject', () => {
+    const old = existing({
+      id: 'entry-old',
+      subjectType: 'other',
+      subjectKey: 'checkout-api-5xx-load',
+      sourceClaimRefs: [{ incidentId: 'incident-1', seq: 10 }],
+      sourceIncidentIds: ['incident-1'],
+    });
+    // Same title, same summary, same confidence, same incident — only the subject differs.
+    const writes = buildMemoryWrites([candidate({ subjectType: 'service', subjectKey: 'checkout-api' })], [old]);
+    expect(writes).toEqual([
+      expect.objectContaining({ kind: 'revise', entryId: 'entry-old', subjectType: 'service', subjectKey: 'checkout-api', sourceIncidentId: 'incident-1' }),
+    ]);
+    // And once migrated, the identical re-extraction is the no-op again.
+    expect(buildMemoryWrites([candidate({ subjectType: 'service', subjectKey: 'checkout-api' })], [{ ...old, subjectType: 'service', subjectKey: 'checkout-api' }])).toEqual([]);
+  });
+
   it('the claim match wins over a subject match on a different entry', () => {
     const bySubject = existing({ id: 'entry-subject', sourceClaimRefs: [{ incidentId: 'incident-9', seq: 1 }], sourceIncidentIds: ['incident-9'] });
     const byClaim = existing({ id: 'entry-claim', subjectType: 'other', subjectKey: 'stale-key', sourceClaimRefs: [{ incidentId: 'incident-1', seq: 10 }], sourceIncidentIds: ['incident-1'] });

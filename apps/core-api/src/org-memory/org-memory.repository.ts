@@ -366,12 +366,20 @@ export class OrgMemoryRepository {
         actor,
         write.sourceIncidentId,
         write.sourceClaimRef,
-        { title: write.title, summary: write.summary, confidence: write.confidence },
+        { title: write.title, summary: write.summary, confidence: write.confidence, subjectType: write.subjectType, subjectKey: write.subjectKey },
       );
+      // `subjectType`/`subjectKey` move with the revise (feature
+      // 20260904-095747, PR #2174 review): an entry filed under a stale
+      // tag-derived key is re-filed under the subject the re-extracted claim
+      // now derives, so the next incident about that subject revises it
+      // instead of creating a duplicate beside it. A same-subject revise
+      // writes the same values back, which is a no-op for the columns.
       await withTenant(this.prisma, tenantId, (tx) =>
         tx.orgMemoryEntry.update({
           where: { id: write.entryId },
           data: {
+            subjectType: write.subjectType,
+            subjectKey: write.subjectKey,
             title: write.title,
             summary: write.summary,
             confidence: write.confidence,

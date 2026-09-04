@@ -16,9 +16,21 @@
 // HOW IT DECIDES: per entry, the source incident's claims are projected with
 // the organization's REAL gate — the same `AdmissionService.effectiveGate` →
 // `projectClaims` composition the extraction reactor uses — and an entry is
-// downgraded only when NONE of the claims it rests on is in `admittedSeqs`. A
-// claim the platform verified (`claim.verified` succeeded) is treated as in
-// context too, the conservative reading the downgrade detector already takes.
+// downgraded only when NONE of the claims it rests on EVER entered the main
+// context. "Ever" is decided from the historical fact, not from membership at
+// sweep time: a claim with a `claim.admitted` event in its timeline was in the
+// main context, whatever `projectClaims` says about it NOW (PR #2174 review).
+// `projectClaims` drops a stale claim out of `admittedSeqs` at query time when
+// the effective policy has `demoteOnStale: true`, and this sweep runs with
+// `now = sweep time`, long after the incident closed — so without the event
+// scan an admitted-then-decayed claim would be reported as never admitted and
+// its entry downgraded with a false reason. That claim's fate belongs to the
+// quarantine downgrade path (FR-015, `org-memory-downgrade.service.ts`), not
+// here. Sweep-time `admittedSeqs` is still unioned in, for a claim admitted
+// by projection alone (pass-through/grandfathered gates never append an
+// admit event), and a claim the platform verified (`claim.verified`
+// succeeded) is treated as in context too, the conservative reading the
+// downgrade detector already takes.
 // ⚠️ Deliberately NOT `isSourceClaimStillAdmitted`: that helper returns true
 // whenever `admittedSeqs` is EMPTY, which is precisely the "nothing was ever
 // admitted" case this pass exists to catch.
@@ -34,7 +46,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
-import { projectClaims, type VettingEvent } from '@landfall/vetting';
+import { CLAIM_EVENT_TYPES, projectClaims, type VettingEvent } from '@landfall/vetting';
 import type { SourceClaimRef } from '@landfall/org-memory';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
@@ -43,6 +55,21 @@ import { verifiedSeqsOf } from './claim-mapping';
 
 export const BACKFILL_ACTOR = 'system:backfill';
 export const BACKFILL_REASON = 'never entered the main context';
+
+/** Seqs with a `claim.admitted` event anywhere in the timeline — the
+ * historical "this claim entered the main context" fact, independent of
+ * whether a later `claim.demoted` (decay, failed verification, human
+ * override) or sweep-time decay has since taken it back out. Mirrors
+ * `verifiedSeqsOf` in `claim-mapping.ts`; kept beside its only reader. */
+export function everAdmittedSeqsOf(events: Array<{ type?: string; payload?: unknown }>): Set<number> {
+  const out = new Set<number>();
+  for (const e of events) {
+    if (e.type !== CLAIM_EVENT_TYPES.admitted) continue;
+    const seq = Number(((e.payload ?? {}) as Record<string, unknown>)['claimSeq']);
+    if (Number.isFinite(seq)) out.add(seq);
+  }
+  return out;
+}
 
 @Injectable()
 export class OrgMemoryBackfillService implements OnModuleInit {
@@ -109,7 +136,7 @@ export class OrgMemoryBackfillService implements OnModuleInit {
           ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
           now: new Date().toISOString(),
         });
-        result = new Set<number>([...projection.admittedSeqs, ...verifiedSeqsOf(events)]);
+        result = new Set<number>([...everAdmittedSeqsOf(events), ...projection.admittedSeqs, ...verifiedSeqsOf(events)]);
       } catch (err) {
         // An unreadable source incident is a reason to leave its entries
         // alone, not to downgrade them: this pass demotes only on affirmative
@@ -129,8 +156,9 @@ export class OrgMemoryBackfillService implements OnModuleInit {
     return { slug, checked: entries.length, downgraded };
   }
 
-  /** True when any claim the entry rests on is in its incident's main context,
-   * or when any of those incidents could not be read (see `inContextFor`). */
+  /** True when any claim the entry rests on ever entered its incident's main
+   * context (see `inContextFor`), or when any of those incidents could not be
+   * read. */
   private async everAdmitted(refs: SourceClaimRef[], inContextFor: (incidentId: string) => Promise<Set<number> | null>): Promise<boolean> {
     for (const ref of refs) {
       const inContext = await inContextFor(ref.incidentId);

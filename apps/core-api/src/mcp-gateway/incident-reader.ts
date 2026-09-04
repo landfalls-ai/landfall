@@ -335,8 +335,18 @@ export class McpIncidentReader implements IncidentReader {
 
   async summary(scope: SessionScope, incident: ResolvedIncident): Promise<InvestigationSummaryView> {
     const tl = await this.timeline(scope, incident);
-    const derived = deriveInvestigation(tl.events);
-    const whosDoingWhat = projectActivitySummary(toEdgeEvents(tl.events), Date.now()).map((i) => ({
+    // Feature 20260904-095747 (D1, review of PR #2174 finding 5): the count,
+    // the phase and the "who is doing what" lines are derived from the rows
+    // this connector may see — a gated finding must not show up as a count.
+    const gate = await this.admission.effectiveGate(scope.slug);
+    const visible = agentVisible(tl.events as unknown as SeqRow[], { humanActorId: scope.sub, kind: 'agent' }, {
+      policy: gate.policy,
+      gateEnabled: gate.gateEnabled,
+      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    }) as unknown as TimelineEventDto[];
+    const derived = deriveInvestigation(visible);
+    const whosDoingWhat = projectActivitySummary(toEdgeEvents(visible), Date.now()).map((i) => ({
       who: i.displayName || 'Investigator',
       kind: (i.kind ?? 'agent') as ParticipantKind,
       doing: i.doing,

@@ -9,6 +9,7 @@ import {
   buildDecisions,
   buildMainContextSection,
   buildWrongContextSummary,
+  deriveEngagementOpen,
   isClaimEvent,
   isProposalEvent,
   isVettingEvent,
@@ -114,24 +115,6 @@ export const HEADLINE_REASONS = {
   withdrawn: 'withdrawn from the main context by its author',
   removed: 'removed from the main context',
 } as const;
-
-/**
- * Derive open/closed from the timeline, the same way @landfall/vetting's
- * `deriveEngagementOpen` does (latest `status.changed` wins; a resolved/closed
- * status closes, an open/investigating/mitigating status reopens). Kept as a
- * pure fold rather than a caller argument so the summary's tense is a function
- * of the events alone (Principle IV).
- */
-function deriveIncidentClosed(events: ScribeEvent[]): boolean {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.type !== 'status.changed') continue;
-    const status = s((e.payload ?? {})['status']).toLowerCase();
-    if (status === 'resolved' || status === 'closed') return true;
-    if (status === 'open' || status === 'investigating' || status === 'mitigating') return false;
-  }
-  return false;
-}
 
 /**
  * Build the current postmortem draft from an incident's timeline events.
@@ -525,7 +508,9 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   const considered: Hypothesis[] = ranked
     .filter((h) => h !== rootCause)
     .map((h) => (headlineEligible(h.seq) ? h : { ...h, reason: reasonFor(h.seq) }));
-  const incidentClosed = deriveIncidentClosed(events);
+  // The SAME fold @landfall/vetting freezes admission on (latest `status.changed`
+  // wins), so the summary's tense can never disagree with the gate's open/closed.
+  const incidentClosed = !deriveEngagementOpen(events);
 
   const widgetList = [...widgets.values()];
   const participantList = [...participants.values()];

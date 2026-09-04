@@ -18,6 +18,14 @@
 // failure leaves the row HIDDEN (the safe side), not ungated. A closed
 // engagement is not an error either — an agent may still note things on a
 // resolved room; there is simply nothing left to propose to.
+//
+// TWO FAILURES, TWO VOLUMES. A contribution that could not be staged (a DB
+// blip, a bad payload) is that contribution's problem: counted, logged at
+// warn. `AdmissionService` failing to RESOLVE is a wiring defect — the token
+// is not provided, the ring closed again — and means EVERY contribution from
+// now on stays hidden; it is resolved once, outside the per-contribution
+// handler, and logged at error with its own message so it is never read as
+// one more flaky staging.
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { AdmissionService } from '../vetting/admission.service';
@@ -52,6 +60,8 @@ export class EdgeStagingService {
   /** Counted, never silent (analysis remediation A1): a staging failure is a
    * FR-001 gap the operator should see in telemetry. */
   private failures = 0;
+  /** Resolved lazily on first use (see the header) and then kept. */
+  private admission: AdmissionService | null = null;
 
   constructor(private readonly moduleRef: ModuleRef) {}
 
@@ -62,8 +72,14 @@ export class EdgeStagingService {
   async stageContribution(input: StageContributionInput): Promise<StageContributionResult> {
     const statement = String(input.statement ?? '').trim();
     if (!statement) return { staged: false, reason: 'empty' };
+    const admission = this.resolveAdmission();
+    if (!admission) {
+      this.logger.error(
+        `AdmissionService could not be resolved through ModuleRef (token ADMISSION_SERVICE); edge contributions cannot be proposed to the main context and stay hidden — this is a wiring defect, not a staging failure. slug=${input.slug} incident=${input.incidentId} edgeSeq=${input.edgeSeq}`,
+      );
+      return { staged: false, reason: 'failed' };
+    }
     try {
-      const admission = this.moduleRef.get<AdmissionService>(ADMISSION_SERVICE, { strict: false });
       const out = await admission.stage(input.slug, input.incidentId, input.humanActorId, {
         claimClass: classForContribution(input.kind),
         statement,
@@ -83,5 +99,18 @@ export class EdgeStagingService {
       );
       return { staged: false, reason: 'failed' };
     }
+  }
+
+  /** Resolve `AdmissionService` once and keep it; `null` when the container
+   * cannot supply it (the loud case above). Retried on the next call, so a
+   * late-registered provider is picked up rather than failed forever. */
+  private resolveAdmission(): AdmissionService | null {
+    if (this.admission) return this.admission;
+    try {
+      this.admission = this.moduleRef.get<AdmissionService>(ADMISSION_SERVICE, { strict: false }) ?? null;
+    } catch {
+      this.admission = null;
+    }
+    return this.admission;
   }
 }

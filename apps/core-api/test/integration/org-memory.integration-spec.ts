@@ -141,6 +141,19 @@ describe('Org Memory (feature 054)', () => {
       .expect(202);
     return r.body.claimSeq as number;
   }
+  /** Feature 20260904-095747 (D6, FR-018): a memory entry's subject is read
+   * from the claim's provenance, never from its wording — so two incidents
+   * about the same SERVICE share a subject only when their claims cite a
+   * finding naming that service. Posts the finding, then a claim citing it. */
+  async function stageClaimAbout(id: string, service: string, statement: string): Promise<number> {
+    const finding = await postEvent(id, 'agent.finding', { text: statement, resource: service });
+    const r = await request(server)
+      .post(`/o/${slug}/incidents/${id}/claims`)
+      .set(auth())
+      .send({ claimClass: 'causal', statement, provenance: [{ sourceType: 'finding', sourceSeq: finding, quote: statement.slice(0, 40) }] })
+      .expect(202);
+    return r.body.claimSeq as number;
+  }
   async function admitClaim(id: string, seq: number, org = slug, token = ownerToken): Promise<void> {
     await request(server)
       .post(`/o/${org}/incidents/${id}/claims/${seq}/override`)
@@ -251,14 +264,15 @@ describe('Org Memory (feature 054)', () => {
 
     it('a second incident updating the same subject revises in place, preserving attribution to both incidents (FR-006)', async () => {
       const id1 = await openIncident();
-      const seq1 = await stageClaim(id1, 'payments-service checkout failure caused by connection exhaustion');
+      const seq1 = await stageClaimAbout(id1, 'payments-service', 'payments-service checkout failure caused by connection exhaustion');
       await admitClaim(id1, seq1);
       await closeIncident(id1);
       await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
 
       const id2 = await openIncident();
-      const seq2 = await stageClaim(
+      const seq2 = await stageClaimAbout(
         id2,
+        'payments-service',
         'payments-service checkout failure caused by connection exhaustion. Root cause: pool size misconfigured after the last deploy.',
       );
       await admitClaim(id2, seq2);
@@ -367,14 +381,15 @@ describe('Org Memory (feature 054)', () => {
   describe('US5 — conflicting established facts are flagged, never auto-resolved', () => {
     it('a genuinely incompatible established claim on the same subject flags conflicted (FR-011, SC-007)', async () => {
       const id1 = await openIncident();
-      const seq1 = await stageClaim(id1, 'inventory-service sync lag traced to database replication delay');
+      const seq1 = await stageClaimAbout(id1, 'inventory-service', 'inventory-service sync lag traced to database replication delay');
       await admitClaim(id1, seq1);
       await closeIncident(id1);
       await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
 
       const id2 = await openIncident();
-      const seq2 = await stageClaim(
+      const seq2 = await stageClaimAbout(
         id2,
+        'inventory-service',
         'inventory-service sync lag traced to a completely unrelated bug in the batch scheduler, nothing to do with replication',
       );
       await admitClaim(id2, seq2);
@@ -437,14 +452,15 @@ describe('Org Memory (feature 054)', () => {
 
     it('a conflicting entry is resolved back to active by an admin correction (FR-011)', async () => {
       const id1 = await openIncident();
-      const seq1 = await stageClaim(id1, 'reporting-service export job fails due to a memory leak in the aggregator');
+      const seq1 = await stageClaimAbout(id1, 'reporting-service', 'reporting-service export job fails due to a memory leak in the aggregator');
       await admitClaim(id1, seq1);
       await closeIncident(id1);
       await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
 
       const id2 = await openIncident();
-      const seq2 = await stageClaim(
+      const seq2 = await stageClaimAbout(
         id2,
+        'reporting-service',
         'reporting-service export job fails because of a totally different scheduling race condition, unrelated to memory',
       );
       await admitClaim(id2, seq2);

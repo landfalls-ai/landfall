@@ -72,12 +72,30 @@ export type GovernanceSettingsPatch = z.infer<typeof GovernanceSettingsPatchSche
  * history, the timeline and the postmortem print as "admitted by <admin>:
  * <reason>" (FR-008) — and bounded to the same 500 chars every other free-text
  * reason on the claim surface gets. `.strict()` so a stray `decision` or
- * `agentInstanceId` is a 400 rather than silently ignored. */
+ * `agentInstanceId` is a 400 rather than silently ignored.
+ *
+ * "Non-empty" is judged AFTER the sanitisation the service applies
+ * (`sanitizeText` in `admission.service.ts`: control characters become
+ * spaces, whitespace collapses, then trim) — `.trim()` alone would pass a
+ * reason made only of control characters, which the service then strips to
+ * nothing and records as an admit with no reason. */
 export const AdminAdmitBodySchema = z
   .object({
-    reason: z.string().trim().min(1, 'reason required').max(500),
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'reason required')
+      .max(500)
+      .refine((s) => hasPrintableText(s), 'reason required'),
   })
   .strict();
+
+/** True when the text survives the service's sanitisation with at least one
+ * character: control characters count as whitespace, and whitespace is not
+ * a reason. The same class the service replaces (`[\x00-\x1F\x7F]`). */
+export function hasPrintableText(raw: string): boolean {
+  return raw.replace(/[\x00-\x1F\x7F]/g, ' ').trim().length > 0;
+}
 export type AdminAdmitBody = z.infer<typeof AdminAdmitBodySchema>;
 
 /** The one new timeline event type. */

@@ -446,3 +446,45 @@ What implementation changed against the plan, recorded so the plan stays the rec
    returned before staging runs is NOT true — staging is awaited inside `contribute()` after
    presence is touched, so the CLI's response includes it. Measured on the deployed app at T048
    instead; if the p95 regresses, the call moves after the response.
+
+### Second and third automated review rounds (PR #2174, 2026-09-04)
+
+Two further reviews of the pushed head found real defects; each was verified against the source
+and fixed in the same PR:
+
+9. **The legacy `override` route let a plain member admit.** The admit decision now requires an
+   org admin/owner through either route (`AdmissionService.override`, 403 otherwise); the
+   `/admit` route's guard alone was not enough because the older route shares the service.
+10. **A `revise` memory write never migrated the subject.** The revise variant now carries
+    `subjectType`/`subjectKey` and the repository applies them, so an entry filed under a stale
+    tag-derived key moves to the real subject on re-extraction instead of leaving a duplicate.
+11. **The backfill conflated "never admitted" with "admitted, then decayed".** "Ever admitted" is
+    read from the historical `claim.admitted` events, not from the projection at sweep time,
+    so a tenant with `demoteOnStale` never sees a legitimately admitted fact downgraded as
+    "never entered".
+12. **The codeFinding widget pair leaked a gated finding's snippet.** The two widget events are
+    stamped `gated: true, gatedSourceSeq: <finding seq>` and follow the finding through
+    `agentVisible` and the realtime filter (both now list the widget types); a row that names
+    a source is unlocked exactly when the source is. Presence (`doing`) is one unfiltered live
+    list, so a gated share's words no longer travel through it either, and the frame's
+    `workingTheory`/`awaitingDecision` are narrowed to the claims an agent viewer may see
+    (`assembleFrame` takes the viewer).
+13. **`adminAdmitEnabled` failed open.** A read failure now propagates instead of resolving to the
+    permissive default.
+14. **The connector's `summary` read used the raw timeline**; it goes through `agentVisible` like
+    `sharedContext`.
+15. **`governance-settings.integration-spec` asserted exactly two keys**; it now expects the
+    default `adminAdmitEnabled: true`.
+16. **An empty finding/hypothesis** is refused with 400 instead of being gated and never staged.
+17. **The gate-off / shadow pass-through in `admittedOnly` is intentional** (the reviewer's open
+    question): with the gate off or in report-only mode a share enters at once with the
+    gate-shadow reason (`edge-staging.integration-spec`, "with the gate report-only, a share
+    enters at once"), so the row is admitted the moment it exists and there is nothing to hide.
+    D1 stages through the gate; it does not add a second gate that the organization turned off.
+18. **Local integration runs.** Three suites (`vetting`, `dual-track`, `org-memory` US3) depend on
+    the chat reactor's dynamic import of the ESM diagnosis engine, which fails under Jest on this
+    machine ("A dynamic import callback was invoked without --experimental-vm-modules"; with the
+    flag, Prisma's engine drops the connection). They are unchanged by this feature and not
+    runnable locally; the first-run demo seed is now disabled for every integration suite
+    (`bootstrap.ts`, `FIRST_RUN_DEMO_ENABLED=false`), which removed the local-only incident
+    number offset the seed's race produced.

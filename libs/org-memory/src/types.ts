@@ -56,6 +56,16 @@ export type MemoryWrite =
   | {
       kind: 'revise';
       entryId: string;
+      /**
+       * The subject the revised entry is filed under, feature 20260904-095747
+       * (D6, research R5; PR #2174 review). A candidate matched to an entry by
+       * `sourceClaimRef` may carry a newly derived real subject while the entry
+       * still sits under a stale tag-derived key (`other` / `foo-bar-baz`); the
+       * revise moves the entry, so a later incident deriving the same real
+       * subject finds it instead of creating a duplicate beside it.
+       */
+      subjectType: MemorySubjectType;
+      subjectKey: string;
       title: string;
       summary: string;
       confidence: MemoryConfidence;

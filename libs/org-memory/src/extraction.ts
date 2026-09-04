@@ -114,15 +114,20 @@ function findExisting(
 }
 
 /**
- * A re-extraction that changes nothing — same title, same summary (modulo
- * formatting), same confidence, from an incident the entry already credits —
- * proposes no write. Without this, every re-run on a later close (feature
- * 20260904-095747's per-close marker) would bump the entry's revision for no
- * reason. A candidate from a NEW incident still revises, because attribution
- * to that incident is itself new information.
+ * A re-extraction that changes nothing — same subject, same title, same
+ * summary (modulo formatting), same confidence, from an incident the entry
+ * already credits — proposes no write. Without this, every re-run on a later
+ * close (feature 20260904-095747's per-close marker) would bump the entry's
+ * revision for no reason. A candidate from a NEW incident still revises,
+ * because attribution to that incident is itself new information; so does a
+ * candidate whose only difference is the SUBJECT, because moving an entry off
+ * a stale tag-derived key is exactly the migration `findExisting`'s claim-first
+ * match exists for (PR #2174 review) — a subject change is a real change.
  */
 function isUnchanged(existing: ExistingEntryForExtraction, candidate: CandidateMemoryFact, memoryConfidence: 'established' | 'unconfirmed'): boolean {
   return (
+    existing.subjectType === candidate.subjectType &&
+    existing.subjectKey === candidate.subjectKey &&
     existing.title === candidate.title &&
     normalize(existing.summary) === normalize(candidate.summary) &&
     existing.confidence === memoryConfidence &&
@@ -231,9 +236,14 @@ export function buildMemoryWrites(
     }
 
     if (existing) {
+      // The candidate's subject, not the entry's: when the match came through
+      // `sourceClaimRef` the entry may still be filed under a pre-D6 tag-derived
+      // key, and this revise is what moves it (see the `revise` variant's doc).
       writes.push({
         kind: 'revise',
         entryId: existing.id,
+        subjectType: candidate.subjectType,
+        subjectKey: candidate.subjectKey,
         title: candidate.title,
         summary: candidate.summary,
         confidence: memoryConfidence,
