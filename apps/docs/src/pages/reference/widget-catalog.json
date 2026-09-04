@@ -279,7 +279,7 @@
         "which regions are healthy",
         "any value keyed by a place"
       ],
-      "dataShape": "{ points: [{ place: \"eu-west-1\"|\"DUB\"|\"Frankfurt\"|\"Brazil\"|…, label?, lat?, lon?, value?, unit?, tone?, pulse?, detail? }], unit?, legend? } — coordinates are filled from the place name when omitted",
+      "dataShape": "{ points: [{ place: \"eu-west-1\"|\"DUB\"|\"Frankfurt\"|\"Brazil\"|…, label?, lat?, lon?, value?, unit?, tone?, pulse?, detail?, peakTone? }], unit?, legend? } — coordinates are filled from the place name when omitted; only warning/serious/critical places are highlighted, peakTone draws a ring for a place that WAS affected in the window",
       "example": {
         "unit": "%",
         "points": [

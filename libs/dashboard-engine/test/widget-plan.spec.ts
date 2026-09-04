@@ -129,3 +129,20 @@ describe('shapeSeriesSet caps and tones (feature 20260904-130050)', () => {
     expect(toneByRank(99, [99])).toBe('good');
   });
 });
+
+describe('geo peaks (operator review 2026-09-04)', () => {
+  it('a recovered place keeps a peakTone ring when its window peak was elevated', () => {
+    const t = (i: number) => `2026-09-04T14:${String(i).padStart(2, '0')}:00Z`;
+    const set = [
+      { label: 'eu-west-1', points: [{ t: t(0), v: 0.3 }, { t: t(5), v: 12.4 }, { t: t(10), v: 0.3 }] },
+      { label: 'us-east-1', points: [{ t: t(0), v: 0.3 }, { t: t(5), v: 0.4 }, { t: t(10), v: 0.3 }] },
+    ];
+    const geo = shapeSeriesSet('geo', set) as { points: Array<{ place: string; tone: string; peakTone?: string; detail?: string }> };
+    const eu = geo.points.find((p) => p.place === 'eu-west-1')!;
+    const us = geo.points.find((p) => p.place === 'us-east-1')!;
+    expect(eu.tone).toBe('good');
+    expect(eu.peakTone).toBe('critical');
+    expect(eu.detail).toContain('peak 12.40');
+    expect(us.peakTone).toBeUndefined();
+  });
+});

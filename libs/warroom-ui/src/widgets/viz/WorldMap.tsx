@@ -60,8 +60,10 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
             const hot = affected(p);
             const color = hot ? toneColor(p.tone) : 'var(--viz-map-quiet)';
             const crowded = labeledAt.some(([lx, ly]) => Math.abs(lx - x) < 90 && Math.abs(ly - y) < 16);
-            // An affected place is labeled with its value even when the author gave no label.
-            const label = p.label ?? (hot ? fmtPoint(p) : undefined);
+            // An affected place is labeled with its value even when the author gave no label;
+            // a recovered place with an elevated peak is labeled with the peak.
+            const wasHot = !hot && p.peakTone !== undefined && p.peakTone !== 'good' && p.peakTone !== 'neutral';
+            const label = p.label ?? (hot ? fmtPoint(p) : wasHot && p.detail ? `${p.place} · ${p.detail}` : undefined);
             const showLabel = Boolean(label) && labels < MAX_LABELS && !crowded;
             if (showLabel) {
               labels += 1;
@@ -77,11 +79,15 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
                   </circle>
                 )}
                 {p.pulse && <circle cx={x} cy={y} r={8} fill={color} fillOpacity={0.18} />}
+                {!hot && p.peakTone && p.peakTone !== 'good' && p.peakTone !== 'neutral' && (
+                  // "was affected in this window": a dashed ring in the peak's tone, never a filled marker
+                  <circle cx={x} cy={y} r={7} fill="none" stroke={toneColor(p.peakTone)} strokeWidth={1.5} strokeDasharray="3 2" className="wg-geo-peak" data-peak-tone={p.peakTone} />
+                )}
                 <circle cx={x} cy={y} r={p.pulse ? 4.5 : hot ? 3.5 : 2.2} fill={color}>
                   <title>{`${p.place}${p.value !== undefined ? ` · ${fmt(p.value, p.unit ?? resolved.unit)}` : ''}${p.detail ? ` · ${p.detail}` : ''}`}</title>
                 </circle>
                 {showLabel && (
-                  <text x={flip ? x - 10 : x + 10} y={y - 8} textAnchor={flip ? 'end' : 'start'} className="wg-geo-label" fill={hot ? color : 'var(--t2)'}>
+                  <text x={flip ? x - 10 : x + 10} y={y - 8} textAnchor={flip ? 'end' : 'start'} className="wg-geo-label" fill={hot ? color : wasHot ? toneColor(p.peakTone) : 'var(--t2)'}>
                     {label}
                   </text>
                 )}
@@ -95,7 +101,7 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
           const isPlaced = typeof p.lat === 'number' && typeof p.lon === 'number';
           return (
             <span key={p.id ?? `${p.place}-${i}`} className={`wg-geo-legend-item${affected(p) ? ' wg-geo-legend-item--affected' : ''}`} title={p.detail}>
-              <span className="wg-geo-legend-dot" style={{ background: affected(p) ? toneColor(p.tone) : 'var(--viz-map-quiet)' }} />
+              <span className="wg-geo-legend-dot" style={affected(p) ? { background: toneColor(p.tone) } : p.peakTone && p.peakTone !== 'good' && p.peakTone !== 'neutral' ? { background: 'transparent', border: `2px dashed ${toneColor(p.peakTone)}` } : { background: 'var(--viz-map-quiet)' }} />
               <code>{p.place}</code>
               {p.value !== undefined && <b style={{ color: affected(p) ? toneColor(p.tone) : 'var(--t2)' }}>{fmt(p.value, p.unit ?? resolved.unit)}</b>}
               {p.detail && <span className="wg-geo-detail">{p.detail}</span>}

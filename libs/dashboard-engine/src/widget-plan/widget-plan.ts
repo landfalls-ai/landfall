@@ -358,19 +358,23 @@ export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOp
       const lasts = series.map((s) => last(s.points) ?? 0);
       const unit = series[0]?.unit ?? opts.unit;
       const fmt = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+      const peaks = series.map((s) => s.points.reduce((m, p) => (p.v > m.v ? p : m), { t: '', v: -Infinity }));
+      // Peaks are ranked against the window's BASELINE (the smallest last value), so
+      // a place that was elevated during the window keeps a "was affected" ring after
+      // it recovers, ranked the same way its current value would be.
+      const baseline = Math.min(...lasts.filter((v) => Number.isFinite(v)));
       const points = series.map((s, i) => {
         const tone = toneByRank(lasts[i], lasts);
-        // The window's peak rides along as detail: after recovery every place reads
-        // normal, and the peak is what still says where the incident WAS.
-        let peak = -Infinity;
-        let peakAt = '';
-        for (const p of s.points) if (p.v > peak) { peak = p.v; peakAt = p.t; }
-        const detail = Number.isFinite(peak) && peak > lasts[i] * 1.5 ? `peak ${fmt(peak)}${unit ?? ''} at ${peakAt.slice(11, 16)} UTC` : undefined;
+        const peak = peaks[i];
+        const detail = Number.isFinite(peak.v) && peak.v > lasts[i] * 1.5 ? `peak ${fmt(peak.v)}${unit ?? ''} at ${peak.t.slice(11, 16)} UTC` : undefined;
+        const peakTone = detail ? toneByRank(peak.v, [baseline, peak.v, ...lasts]) : 'good';
+        const worseThanNow = ['good', 'warning', 'serious', 'critical'].indexOf(peakTone) > ['good', 'warning', 'serious', 'critical'].indexOf(tone);
         return {
           place: s.label,
           value: lasts[i],
           tone,
           ...(detail ? { detail } : {}),
+          ...(worseThanNow ? { peakTone } : {}),
           ...(tone === 'critical' ? { pulse: true, label: `${s.label} · ${fmt(lasts[i])}${unit ?? ''}` } : {}),
         };
       });
