@@ -692,6 +692,17 @@ test('add_widget (v3): a chart and a map from ONE resource are two widgets with 
   assert.equal(byResource.widgetId, idB, 'by resource answers for the latest widget on it');
 });
 
+test('add_widget (v3): a chart and a map from the SAME title and read are two widgets', async () => {
+  const ids = [];
+  const tools = buildTools(ctxV3(), widgetPorts(async (s) => { ids.push(s.widgetId); return { ok: true }; }));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const read = { title: '5xx by region', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', groupBy: 'Region', rationale: 'r' };
+  await addWidget.invoke({ ...read, widgetType: 'chart' });
+  await addWidget.invoke({ ...read, widgetType: 'geo' });
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+});
+
 test('add_widget (v3): the widget id is scoped to the incident so two rooms never share a module', async () => {
   const ids = [];
   for (const incidentId of ['inc-1', 'inc-2']) {

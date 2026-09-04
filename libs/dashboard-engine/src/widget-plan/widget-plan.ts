@@ -8,6 +8,7 @@
 // shapes it for RENDERING at the last step.
 
 import { WIDGET_TYPES, type WidgetType } from '../contracts/widget-contracts';
+import { WIDGET_LIMITS } from '@landfall/widget-catalog';
 
 export type RawShape = 'metric-series' | 'scalar' | 'log-events' | 'trail-events' | 'metric-list' | 'unknown';
 
@@ -143,7 +144,7 @@ export interface RawSeries {
   points: Array<{ t: string; v: number }>;
 }
 
-const MAX_SERIES = 8;
+const MAX_SERIES = WIDGET_LIMITS.MAX_SERIES;
 
 /** Epoch in seconds, milliseconds, microseconds or nanoseconds (Loki) → ISO; undefined when not a time. */
 function iso(t: unknown): string | undefined {

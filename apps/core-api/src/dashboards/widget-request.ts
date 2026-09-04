@@ -113,7 +113,7 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
   if (q.params !== undefined && (typeof q.params !== 'object' || q.params === null || Array.isArray(q.params))) {
     return reject('widget params must be an object');
   }
-  if (q.params && JSON.stringify(q.params).length > MAX_PARAMS_BYTES) return reject('widget params exceed 8 KB');
+  if (q.params && Buffer.byteLength(JSON.stringify(q.params), 'utf8') > MAX_PARAMS_BYTES) return reject('widget params exceed 8 KB');
   let window: TimeWindow | undefined;
   if (spec.request.window !== undefined) {
     if (!isTimeWindow(spec.request.window)) return reject('widget window must be { lookback } or { from, to }');

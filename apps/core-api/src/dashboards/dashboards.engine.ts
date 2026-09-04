@@ -58,7 +58,7 @@ export interface BuiltWidget {
 
 export interface RenderedWidget {
   data?: Record<string, unknown>;
-  error?: { kind: string; message: string; detail?: string };
+  error?: { kind: string; message: string };
   provenance: Provenance;
   /** Feature 20260904-130050: the bounded window the data was read for. */
   window?: { from: string; to: string };

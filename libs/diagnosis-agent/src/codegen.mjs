@@ -58,12 +58,13 @@ function fnv(s) {
  * source shared ONE id — the canvas folded them into a single card (senior design
  * review, finding 3). Same request → same id (a re-run replaces, never duplicates).
  */
-export function widgetIdFor(title, resource, query, window, groupBy, incidentId) {
+export function widgetIdFor(title, resource, query, window, groupBy, incidentId, widgetType) {
   const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'widget';
-  // The incident is part of the identity: the module id derives from this id, so
-  // two rooms building a same-titled widget over the same read must never share
-  // a module (senior review of PR #2180).
-  const key = JSON.stringify({ incidentId: incidentId ?? null, resource, query, window: window ?? null, groupBy: groupBy ?? null });
+  // The incident and the TYPE are part of the identity: the module id derives from
+  // this id, so two rooms building a same-titled widget over the same read must
+  // never share a module, and a chart and a map built from one read (which the
+  // prompt asks for) are two widgets (senior review of PR #2180, rounds 1 and 3).
+  const key = JSON.stringify({ incidentId: incidentId ?? null, widgetType: widgetType ?? null, resource, query, window: window ?? null, groupBy: groupBy ?? null });
   return `w-${slug}-${fnv(key)}`;
 }
 
@@ -95,7 +96,7 @@ export function buildWidgetSpec(ctx, req) {
     ...(req.connection ? { connection: req.connection } : {}),
     ...(req.account ? { account: req.account } : {}),
   };
-  const widgetId = widgetIdFor(req.title, req.resource, query, req.window, req.groupBy, ctx.incidentId);
+  const widgetId = widgetIdFor(req.title, req.resource, query, req.window, req.groupBy, ctx.incidentId, req.widgetType);
   return {
     widgetId,
     type: req.widgetType,
