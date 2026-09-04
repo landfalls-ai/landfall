@@ -1,0 +1,72 @@
+# Tasks: Alert Dedup and Recovery for Datadog and CloudWatch
+
+**Input**: `specs/20260904-090804-alert-dedup-recovery/` (spec, plan, research R1–R8, data-model, contracts/ingest-outcomes.md, quickstart)
+**Tests**: included (Principle VII).
+
+## Format: `[ID] [P?] [Story] Description`
+
+---
+
+## Phase 1: Foundational (contracts and normalization)
+
+- [ ] T001 In `libs/contracts/src/trigger-events.ts` add `TRIGGER_EVENT_TYPES.TRIGGER_REPEATED = 'trigger.repeated'` and `TRIGGER_RECOVERED = 'trigger.recovered'` with `TriggerRepeatedPayloadSchema` / `TriggerRecoveredPayloadSchema` (data-model §3–4), and add `outcome` + `reason?` to `TriggerResult` (§5); export the types
+- [ ] T002 In `apps/core-api/src/triggers/triggers.types.ts` add `externalRef?: ExternalTriggerRef` and `kind?: 'trigger' | 'recovery' | 'no-data'` to `NormalizedTrigger`
+- [ ] T003 In `apps/core-api/src/triggers/normalize.ts` make `normalizeDatadog` produce `externalRef` (alert id or title+sorted-tags hash, event id or content hash, `link` as url) and `kind` from `alert_transition` then `alert_type` (research R3); make `normalizeCloudWatch` produce `externalRef` (ARN or account/region/name; `StateChangeTime|NewStateValue`) and `kind` from `NewStateValue`; sha256 via `node:crypto`; every other normalizer untouched
+- [ ] T004 [P] Add `apps/core-api/src/triggers/normalize-datadog.spec.ts` and `normalize-cloudwatch.spec.ts` covering identity with and without ids, deterministic fallback hashes (tag order irrelevant), kind derivation for every transition/type/state, and that `title`/`entityHints`/`severityHints` are unchanged from today
+
+**Checkpoint**: `pnpm nx run-many -t test,typecheck -p contracts core-api` green.
+
+---
+
+## Phase 2: User Story 1 + 2 — open, attach, record, ignore (Priority: P1)
+
+**Independent Test**: the integration spec in T008 against a real stack.
+
+- [ ] T005 [US1] In `apps/core-api/src/triggers/triggers.service.ts` move PagerDuty's `appendAtNextSeq`/`nextSeq` into a shared `appendFollowUpAtNextSeq(org, incidentId, type, payload, actor)` on `TriggersService` (same three-attempt conflict retry); make `PagerDutyWebhookService.appendFollowUp` call it (behavior identical; its spec unchanged)
+- [ ] T006 [US1] In `triggers.service.ts` rewrite `ingestAutomated` per research R4: no `externalRef` → `ingest()` as today with `outcome: 'opened'`; otherwise inside `withTenant`: advisory lock on `trigger:<tenant>:<externalRef.id>`, `findOpenIncidentByExternalRef(tx, tenantId, system, id)` (JSONB path on `incident.triggered` joined to `incidents.status` not in `DEFAULT_RESOLVED_STATUSES` and not `archived`), replay check on `deliveryId` across `incident.triggered` / `trigger.repeated` / `trigger.recovered`, then the kind table (open with `externalRef`; append `trigger.repeated` / `trigger.recovered`; `ignored` with `reason`)
+- [ ] T007 [US1] In `apps/core-api/src/triggers/triggers.controller.ts` (`TriggerIngestController.ingest`) return 201 for `opened` and 200 otherwise using `@Res({ passthrough: true })`; keep the guard and body handling; add a comment in `resolve.ts` at the `state=OK` branch that opens no longer reach it
+- [ ] T008 [US1] Add `apps/core-api/src/triggers/triggers.service.dedup.spec.ts`: decision table with a fake `IncidentsService`/prisma (open room found / not found × trigger / recovery / no-data / replay), asserting which event is appended, that status is never changed, and the outcome/reason
+- [ ] T009 [US1] Add `apps/core-api/test/integration/trigger-dedup.integration-spec.ts` (quickstart "Integration"): Datadog trigger → 201 opened with `externalRef`; same body → 200 attached + one `trigger.repeated`; recovery body (`alert_transition: Recovered`) → 200 recorded + one `trigger.recovered`, status unchanged; recovery for unknown alert → 200 ignored `no-open-incident`; replayed body with the same `event_id` → attached without a second append; human resolves (`status.changed resolved` via session) then trigger → 201 opened new incident; payload without `alert_id` attaches by title+tags; CloudWatch ALARM → OK → ALARM cycle with `AlarmArn`; two concurrent first deliveries → one incident (Promise.all)
+- [ ] T010 [P] [US1] Confirm `trigger.integration-spec.ts`, `opsgenie-ingest`, `trigger-pagerduty-hardening`, `selfmon-ingest`, `trigger-ingest-app` specs still pass unchanged (FR-010)
+
+**Checkpoint**: unit + the new integration spec green.
+
+---
+
+## Phase 3: User Story 2 — rendering (Priority: P1)
+
+- [ ] T011 [P] [US2] In `libs/warroom-ui/src/warroom/messageRenderers.tsx` add `SystemLine` cases for `trigger.repeated` (`⟳ <Provider> notified again · <message>`; no-data variant) and `trigger.recovered` (`✓ <Provider> reports the alert recovered · <message>`, tone success); in `ChatStream.tsx` add both to the allowlist; extend `messageRenderers.test.tsx` and `ChatStream.filterChatEvents.test.ts`
+- [ ] T012 [P] [US2] In `apps/web/src/pages/StatusPage.tsx` include `trigger.recovered` in the live feed (kind `recovery`, who = provider name) and add the header line "alert recovered <time> · room still open" when the latest provider entry is a recovery and the room is open
+- [ ] T013 [P] [US2] In `libs/scribe/src/postmortem.ts` fold `trigger.repeated` / `trigger.recovered` into timeline kinds `alert-repeated` / `alert-recovered` with the provider as actor; add a case to `libs/scribe/test/postmortem.spec.ts`
+- [ ] T014 [US2] Add `apps/web/test/e2e/alert-recovery.e2e.ts` (stubbed API, real bundle, gated like `governance.e2e.ts`): a room with trigger + two repeats + recovery shows the three chat lines; the Status page shows the header line and the recovery in the feed
+
+---
+
+## Phase 4: User Story 3 — documentation (Priority: P2)
+
+- [ ] T015 [P] [US3] `apps/docs/src/pages/integrations/Datadog.tsx`: payload block per contracts/ingest-outcomes.md (adds `alert_transition`, `alert_id`, `event_id`), a callout on what each enables and the title+tags fallback, and a sentence under "Point a monitor at it" that repeats and recoveries land on the open room
+- [ ] T016 [P] [US3] `apps/docs/src/pages/integrations/CloudwatchAlerts.tsx`: state that the forwarder needs no change, the alarm ARN is the identity, ALARM repeats attach, OK is recorded on the open room and never opens one, INSUFFICIENT_DATA is recorded or ignored
+- [ ] T017 [P] [US3] `apps/docs/src/pages/architecture/Integrations.tsx` "incident-triggering model": the open / attach / record / ignore outcomes, which sources have identity today, and that resolution stays a human decision
+
+---
+
+## Phase 5: User Story 4 — backlog cleanup (Priority: P2)
+
+- [ ] T018 [US4] Add `scripts/maintenance/archive-duplicate-alert-incidents.mjs` (research R7): args `--org <slug> [--dry-run] [--api <base>]`, token from `external/landfall-cli`'s cached session (`getCachedAccessToken`) or `LANDFALL_TOKEN`; paginate `GET /o/:slug/incidents`, group open incidents by title + entity, keep newest per group, read each candidate's timeline and skip (and print) any with human activity (`chat.message`, `edge.participant.joined`, `claim.*`, `widget.pinned`, `status.changed`, `stage.changed`, `remediation.applied-externally`), archive the rest with `status.changed { status: 'archived', reason: 'duplicate-alert', keptIncidentId }` at the next seq; print a summary; exit non-zero on any API error
+- [ ] T019 [US4] Document the script at the top of the file and in quickstart.md; add a unit test for the grouping/skip logic if the script exports it (`scripts/maintenance/archive-duplicate-alert-incidents.test.mjs`, node test runner)
+
+---
+
+## Phase 6: Verification and delivery
+
+- [ ] T020 `pnpm nx run-many -t lint,typecheck,test -p contracts core-api warroom-ui web scribe docs`; run the new integration spec and the existing trigger specs with Testcontainers; run the e2e
+- [ ] T021 Open the PR to `dev` (identity `jhonny-landfalls`); after CI verify is green, merge under the standing CI-green authority
+- [ ] T022 After the dev deploy: quickstart "On dev after merge" steps 1 and 3; then run the cleanup script with `--dry-run`, review, run for real, run again to confirm idempotence; record counts in quickstart.md under "Verified" and update CLAUDE.md's Active-plan pointer
+
+## Dependencies
+
+Phase 1 → Phase 2 → (Phase 3 ∥ Phase 4 ∥ Phase 5) → Phase 6. T005 before T006; T008/T009 after T006/T007.
+
+## Implementation strategy
+
+MVP = Phases 1–2 (the ingest decision alone stops the bleeding). 22 tasks.
