@@ -3,8 +3,15 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260904-095747-main-context-integrity/plan.md` (main-context integrity).
-Merged to `dev` in PR #2174 (2026-09-04, commit `3d8d1533`), all 50 tasks. **Behavior change
+**Active plan:** `specs/20260904-130050-canvas-widgets-v3/plan.md` (war-room canvas widgets v3:
+colored, time-windowed, live widgets with a world map and a first-class widget API for agents).
+PR #2180 to `dev` (2026-09-04). Every widget type now derives from `@landfall/widget-catalog`;
+a widget carries its own signed query and window; the canvas re-queries in one batched call per
+refresh cycle; modules rebuild after a restart from the timeline; `describe_widget_types` exists
+for the investigator agent, the bridge (via the context frame) and the hosted connector. A CLI
+follow-up branch `widget-catalog-v3` in `landfalls-ai/landfall-cli` is sequenced after it.
+The feature merged just before it, main-context integrity
+(`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), **Behavior change
 shipped with it: every finding or hypothesis an external agent shares is staged through the
 admission gate** and reaches other agents' context only once admitted; an org admin can admit
 directly with a required reason, controlled by "Admins may admit items directly" under Settings
