@@ -44,3 +44,18 @@ live feed.
    `LANDFALL_TOKEN`), review, then without `--dry-run`; the overview's open count (which no longer
    counts archived rooms) drops to the distinct situations; run again and confirm nothing archives.
 3. Read the three docs pages on `docs.landfalls.ai`.
+
+## Verified (2026-09-04, dev after PR #2168)
+
+- Cleanup on organization `landfall` against `https://api.landfalls.ai` with the operator's
+  refreshed CLI session. Dry-run plan: 150 incidents, 94 to archive, 9 protected (human
+  activity, left for review by hand), 2 kept (the surviving rooms for
+  `[core-api] Log volume above expected on dev` and one CloudWatch alarm). Real run archived
+  all 94. Second dry-run: 0 to archive, 9 protected, 2 kept.
+- The script now paces its requests (one per 220 ms) and waits out a 429: the dev edge limits
+  one IP to 60 requests per 10 s, which the first sweep tripped in under two seconds.
+- Step 1 (a live Datadog-shaped delivery) was not run: it needs the organization's ingest token,
+  which is held by the real Datadog webhook and must not be rotated to obtain a copy. The
+  attach/record paths are covered by `trigger-dedup.integration-spec.ts` against the real stack.
+- Step 3 (docs pages) reads as published on `docs.landfalls.ai` after the deploy.
+
