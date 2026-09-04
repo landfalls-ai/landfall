@@ -53,8 +53,17 @@ export function resolveRetractionDeliveryMode(stored: unknown): RetractionDelive
 export const GovernanceSettingsPatchSchema = z
   .object({
     retractionDeliveryMode: z.enum(RETRACTION_DELIVERY_MODES).optional(),
+    /** Feature 20260904-095747 (D2): may admins admit a waiting item directly.
+     * Absent ⇒ unchanged; the stored NULL resolves to `true`. */
+    adminAdmitEnabled: z.boolean().optional(),
   })
   .strict();
+
+/** The default for a never-configured `admin_admit_enabled` (NULL): on. */
+export const DEFAULT_ADMIN_ADMIT_ENABLED = true;
+export function resolveAdminAdmitEnabled(stored: boolean | null | undefined): boolean {
+  return typeof stored === 'boolean' ? stored : DEFAULT_ADMIN_ADMIT_ENABLED;
+}
 export type GovernanceSettingsPatch = z.infer<typeof GovernanceSettingsPatchSchema>;
 
 /** The one new timeline event type. */
@@ -66,11 +75,11 @@ export type GovernanceEventType = (typeof GOVERNANCE_EVENT_TYPES)[keyof typeof G
 /** Through which client the main context was received. LABELING ONLY: it grants
  * nothing, changes no tally and feeds no guard, which is why a client-asserted
  * header is acceptable here and not for a vote's `castVia`. */
-export const PULL_CHANNELS = ['agent-session', 'edge-companion'] as const;
+export const PULL_CHANNELS = ['agent-session', 'edge-companion', 'connector'] as const;
 export type PullChannel = (typeof PULL_CHANNELS)[number];
 
 /** Which read served the pull. */
-export const PULL_ROUTES = ['frame', 'delta', 'events'] as const;
+export const PULL_ROUTES = ['frame', 'delta', 'events', 'connector'] as const;
 export type PullRoute = (typeof PULL_ROUTES)[number];
 
 /** The request header the Edge companion sends so its pulls are labeled. */

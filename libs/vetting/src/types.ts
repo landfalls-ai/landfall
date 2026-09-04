@@ -521,6 +521,8 @@ export interface AdmissionDecision {
   trigger: AdmissionTrigger | DemotionTrigger;
   /** Present for a human override. */
   decidedBy?: ActorRef;
+  /** The admin's reason on a direct admission (feature 20260904-095747, D2). */
+  reason?: string;
   outcomeSnapshot?: AdmissionOutcome;
   /** Present on a demotion. */
   shortfall?: Shortfall;
@@ -640,6 +642,8 @@ export interface AdmitInput {
   trigger: AdmissionTrigger;
   outcomeSnapshot?: AdmissionOutcome;
   actor?: ActorRef;
+  /** Present for a human override (feature 20260904-095747, D2). */
+  reason?: string;
 }
 
 export interface DemoteInput {

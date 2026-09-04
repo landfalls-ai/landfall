@@ -155,8 +155,13 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
   });
 
   // No claims in this engagement at all ⇒ nothing to filter (fast path, and it
-  // keeps referential identity for the common case).
-  if (projection.claims.length === 0) return timeline;
+  // keeps referential identity for the common case) — unless a gated edge row
+  // exists whose claim has not been staged yet (feature 20260904-095747).
+  const anyGated = timeline.some((row) => {
+    const p = row.payload as Record<string, unknown> | null | undefined;
+    return Boolean(p && typeof p === 'object' && p['gated'] === true);
+  });
+  if (projection.claims.length === 0 && !anyGated) return timeline;
 
   const admitted = new Set(projection.admittedSeqs);
 
@@ -168,9 +173,41 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
 
   const claimSeqs = new Set(projection.claims.map((c) => c.seq));
 
+  // Feature 20260904-095747 (D1): an edge agent's finding / hypothesis row is
+  // stamped `gated: true` at append and is a SOURCE of a staged claim (the
+  // claim's provenance points at it). Such a row follows its claim: delivered
+  // when some claim that cites it is admitted, to the author's own agent while
+  // it waits, and to nobody else — whether or not the claim exists yet, which
+  // is what closes the race between the edge append and the staging.
+  const admittedSources = new Set<number>();
+  const ownedSources = new Set<number>();
+  for (const c of projection.claims) {
+    for (const ref of c.provenance ?? []) {
+      if ((ref.sourceType !== 'finding' && ref.sourceType !== 'hypothesis') || typeof ref.sourceSeq !== 'number') continue;
+      if (admitted.has(c.seq)) admittedSources.add(ref.sourceSeq);
+      if (ownedStaged.has(c.seq)) ownedSources.add(ref.sourceSeq);
+    }
+  }
+  const isGated = (row: SeqRow): boolean => {
+    const p = row.payload as Record<string, unknown> | null | undefined;
+    return Boolean(p && typeof p === 'object' && p['gated'] === true);
+  };
+  const ownsRow = (row: SeqRow): boolean => {
+    const p = row.payload as Record<string, unknown> | null | undefined;
+    return Boolean(viewer?.humanActorId && p && typeof p === 'object' && p['humanActorId'] === viewer.humanActorId);
+  };
+
   const out: Array<T & { staged?: true }> = [];
   for (const row of timeline) {
     const seq = row.seq ?? -1;
+    if (!claimSeqs.has(seq) && isGated(row)) {
+      if (admittedSources.has(seq)) {
+        out.push(row);
+      } else if (ownedSources.has(seq) || ownsRow(row)) {
+        out.push({ ...row, staged: true as const });
+      }
+      continue;
+    }
     // Rows that are not claims are none of this filter's business.
     if (!claimSeqs.has(seq)) {
       out.push(row);

@@ -248,10 +248,16 @@ describe('projectAttention', () => {
       expect(out.expiringClaims[0].expiresInMs).toBeLessThan(0);
     });
 
-    it("raises someone else's claim the participant took a position on, labelled by stance", () => {
-      const tl = [stage(bob, 'x'), position(alice, 0, 'contest')];
-      const out = projectAttention(tl, alice, { admission: decay, now: '2026-08-04T00:50:00.000Z' });
-      expect(out.expiringClaims[0]).toMatchObject({ relation: 'contested' });
+    it("raises someone else's claim the participant CORROBORATED, and leaves one they only contested alone (feature 20260904-095747, D8)", () => {
+      const corroborated = [stage(bob, 'x'), position(alice, 0, 'corroborate')];
+      const yes = projectAttention(corroborated, alice, { admission: decay, now: '2026-08-04T00:50:00.000Z' });
+      expect(yes.expiringClaims[0]).toMatchObject({ relation: 'corroborated' });
+      // A contest is an answer, not an obligation: nothing is waiting on alice.
+      const second = stage(bob, 'x');
+      const contested = [second, position(alice, second.seq!, 'contest')];
+      const no = projectAttention(contested, alice, { admission: decay, now: '2026-08-04T00:50:00.000Z' });
+      expect(no.expiringClaims).toHaveLength(0);
+      expect(no.counts.total).toBe(0);
     });
 
     it('leaves a claim the participant is unconnected to alone', () => {

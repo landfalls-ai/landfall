@@ -26,15 +26,15 @@ integration tests in `apps/core-api/test/integration/*.integration-spec.ts`, e2e
 
 ## Phase 1: Setup
 
-- [ ] T001 Read `research.md` "Review" section end to end and confirm the tree matches its
+- [X] T001 Read `research.md` "Review" section end to end and confirm the tree matches its
       file:line claims at the current `dev` head (`git log -1 origin/dev`); note any drift at the
       top of this file before starting.
-- [ ] T002 [P] Add migration `libs/persistence/prisma/migrations/0054_admin_admit_setting/migration.sql`
+- [X] T002 [P] Add migration `libs/persistence/prisma/migrations/0054_admin_admit_setting/migration.sql`
       (`ALTER TABLE organizations ADD COLUMN admin_admit_enabled BOOLEAN NULL;`) and the Prisma
       field `adminAdmitEnabled Boolean? @map("admin_admit_enabled")` next to
       `retractionDeliveryMode` in `libs/persistence/prisma/schema.prisma`; run
       `pnpm nx run persistence:db:generate`.
-- [ ] T003 [P] Extend `libs/contracts/src/dto/governance.ts`: `PULL_CHANNELS` and `PULL_ROUTES`
+- [X] T003 [P] Extend `libs/contracts/src/dto/governance.ts`: `PULL_CHANNELS` and `PULL_ROUTES`
       gain `'connector'`; `GovernanceSettingsPatchSchema` (strict zod) gains
       `adminAdmitEnabled: z.boolean().optional()`; export the new types. Unit test in the
       contracts spec file that the pulled-payload schema accepts `channel: 'connector'`.
@@ -45,29 +45,29 @@ integration tests in `apps/core-api/test/integration/*.integration-spec.ts`, e2e
 
 **Purpose**: the vetting-lib and event changes every P1 story reads.
 
-- [ ] T004 `libs/vetting/src/events.ts`: `AdmitInput` gains `reason?: string`; `admittedEvent`
+- [X] T004 `libs/vetting/src/events.ts`: `AdmitInput` gains `reason?: string`; `admittedEvent`
       writes it (sanitized ≤ 500) into the payload when present. Spec: `libs/vetting/test/events.spec.ts`
       (or the existing admission spec) round-trips the field.
-- [ ] T005 `libs/vetting/src/types.ts` + `libs/vetting/src/claims.ts`: `AdmissionDecision` gains
+- [X] T005 `libs/vetting/src/types.ts` + `libs/vetting/src/claims.ts`: `AdmissionDecision` gains
       `reason?: string`; the history fold at `claims.ts:198-213` copies `reason` from
       `claim.admitted`. Spec: `libs/vetting/test/claims.spec.ts` asserts a `human-override`
       decision carries its reason.
-- [ ] T006 `libs/vetting/src/governance.ts`: `EntryTrail` gains `overrideReason?` folded from the
+- [X] T006 `libs/vetting/src/governance.ts`: `EntryTrail` gains `overrideReason?` folded from the
       last admitted decision (`:557-576`); `buildMainContextSection` passes it through;
       `PullChannel` handling at `:322` keeps `'connector'` instead of coercing to
       `'agent-session'`; roster `members` input = joined humans ∪ humans with a
       `governance.pulled` row (`leaseLive:false` when no join lease). Specs in
       `libs/vetting/test/governance.spec.ts`: override reason on the entry trail; a connector pull
       row alone yields a roster member marked current; channel label survives.
-- [ ] T007 `libs/vetting/src/admission.ts`: for an agent-authored claim (`author.kind === 'agent'`),
+- [X] T007 `libs/vetting/src/admission.ts`: for an agent-authored claim (`author.kind === 'agent'`),
       exclude positions whose actor's `humanActorId` equals `author.humanActorId` exactly as the
       author key is excluded (`:123-140`). Spec: `libs/vetting/test/admission.spec.ts` — the
       owning human's corroboration does not count; another member's does.
-- [ ] T008 `libs/vetting/src/attention.ts`: `expiringRelation` (`:321-326`) returns `undefined`
+- [X] T008 `libs/vetting/src/attention.ts`: `expiringRelation` (`:321-326`) returns `undefined`
       when the viewer's only relation is a contest. Spec: `libs/vetting/test/attention.spec.ts` —
       a contested nearing-expiry claim is absent from `expiringClaims` and `counts.total`; an
       authored or corroborated one is present.
-- [ ] T009 `apps/core-api/src/vetting/context-filter.ts` (`admittedOnly`, `:145-192`): a row
+- [X] T009 `apps/core-api/src/vetting/context-filter.ts` (`admittedOnly`, `:145-192`): a row
       with `payload.gated === true` is a gated source: build `sourceToClaim` from every claim's
       provenance (`sourceType` finding|hypothesis, `sourceSeq`); deliver the row when
       `admitted.has(claimSeq)` or when `ownedStaged.has(claimSeq)` / the viewer's human owns the
@@ -76,12 +76,12 @@ integration tests in `apps/core-api/test/integration/*.integration-spec.ts`, e2e
       with no claim, with a staged claim, visible to the author's agent, visible to everyone once
       admitted; non-gated edge rows unchanged. Keep `context-filter.structural.spec.ts` green
       (extend inside `admittedOnly`, call sites unchanged).
-- [ ] T010 `apps/core-api/src/realtime/realtime-vetting.filter.ts`: add `edge.finding` and
+- [X] T010 `apps/core-api/src/realtime/realtime-vetting.filter.ts`: add `edge.finding` and
       `edge.hypothesis` to `FILTERABLE_TYPES` (`:53-56`) so `isVisibleToEdge` evaluates them
       through `agentVisible`. Spec: `realtime-vetting.filter.spec.ts` — a gated edge row is not
       pushed to a foreign edge socket on its own append and IS pushed on the `claim.admitted`
       append; a `note` row is pushed as today.
-- [ ] T011 `apps/core-api/src/vetting/admission-gate.service.ts`: add
+- [X] T011 `apps/core-api/src/vetting/admission-gate.service.ts`: add
       `adminAdmitEnabled(slug): Promise<boolean>` reading `organizations.admin_admit_enabled`
       via `PrismaService` + `withTenant` (the `governance.service.ts:133-136` pattern), `null` ⇒
       `true`. Spec in `admission-gate.service.spec.ts` (or the vetting service spec).

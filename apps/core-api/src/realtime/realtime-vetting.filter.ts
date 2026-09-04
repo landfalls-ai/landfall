@@ -53,6 +53,11 @@ import { RealtimePublisher, type EdgeVisibility } from './realtime.publisher';
 const FILTERABLE_TYPES: ReadonlySet<string> = new Set<string>([
   ...Object.values(CLAIM_EVENT_TYPES),
   ...Object.values(VETTING_EVENT_TYPES),
+  // Feature 20260904-095747 (D1): an edge agent's finding / hypothesis can be
+  // a gated source of a staged claim; it is pushed only once `agentVisible`
+  // lets it through (an admitted claim cites it), never on its own append.
+  'edge.finding',
+  'edge.hypothesis',
 ]);
 
 @Injectable()

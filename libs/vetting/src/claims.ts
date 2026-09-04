@@ -207,6 +207,7 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
           state: 'admitted',
           trigger,
           ...(trigger === 'human-override' ? { decidedBy: resolveActor(e) } : {}),
+          ...(trigger === 'human-override' && typeof p['reason'] === 'string' && p['reason'] ? { reason: String(p['reason']) } : {}),
           ...(p['outcomeSnapshot'] ? { outcomeSnapshot: p['outcomeSnapshot'] as AdmissionOutcome } : {}),
           at,
           seq: e.seq,

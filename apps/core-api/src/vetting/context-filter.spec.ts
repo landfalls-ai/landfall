@@ -337,3 +337,42 @@ describe('FR-017 / invariant 3 — the prompt-injection boundary: admission chan
     }
   });
 });
+
+describe('feature 20260904-095747 (D1) — gated edge rows follow their claim', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+  const edgeFinding = (actor: ActorRef, text: string, gated = true): SeqRow =>
+    ({ seq: seq++, type: 'edge.finding', payload: { humanActorId: actor.humanActorId, agentInstanceId: 'edge-dana-1', text, ...(gated ? { gated: true } : {}) } });
+
+  it('hides a gated row from another agent even before any claim exists, and shows it to the author’s own agent as staged', () => {
+    const timeline: SeqRow[] = [edgeFinding(dana, 'RDS CPU at 91%'), chat('unrelated', ravi)];
+    const forRavi = admittedOnly(timeline, ravisAgent, { now: NOW });
+    expect(forRavi.some((r) => r.type === 'edge.finding')).toBe(false);
+    expect(forRavi.some((r) => r.type === 'chat.message')).toBe(true);
+    const forDana = admittedOnly(timeline, danasAgent, { now: NOW });
+    const mine = forDana.find((r) => r.type === 'edge.finding');
+    expect(mine).toBeDefined();
+    expect(mine!.staged).toBe(true);
+    // the ownerless shared investigator gets admitted context only
+    expect(admittedOnly(timeline, sharedInvestigator, { now: NOW }).some((r) => r.type === 'edge.finding')).toBe(false);
+  });
+
+  it('keeps hiding it while its claim is staged, and delivers it to everyone once the claim is admitted', () => {
+    const danasAgentRef: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' };
+    const row = edgeFinding(dana, 'RDS CPU at 91%'); // seq 0
+    const staged = wrap(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'RDS CPU at 91%' }], actor: danasAgentRef }, T(5))); // seq 1
+    const timeline: SeqRow[] = [row, staged];
+    expect(admittedOnly(timeline, ravisAgent, { now: NOW }).some((r) => r.seq === 0)).toBe(false);
+    expect(admittedOnly(timeline, danasAgent, { now: NOW }).find((r) => r.seq === 0)?.staged).toBe(true);
+    const admitted = [...timeline, wrap(positionEvent({ claimSeq: 1, position: 'corroborate', actor: ravi }, T(6)))];
+    const rows = admittedOnly(admitted, ravisAgent, { now: NOW });
+    expect(rows.some((r) => r.seq === 0 && !('staged' in r))).toBe(true);
+    expect(rows.some((r) => r.seq === 1)).toBe(true);
+  });
+
+  it('leaves an ungated edge row (a note) exactly as before', () => {
+    const timeline: SeqRow[] = [edgeFinding(dana, 'just a note', false)];
+    expect(admittedOnly(timeline, ravisAgent, { now: NOW })).toBe(timeline);
+  });
+});
