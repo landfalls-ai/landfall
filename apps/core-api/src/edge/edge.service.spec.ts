@@ -325,6 +325,7 @@ describe('EdgeService.contribute — an agent share is proposed to the main cont
 });
 
 describe('EdgeService.contribute — widgets follow the catalog (feature 20260904-130050)', () => {
+  const appended = (contextDriver: ContextDriver) => (contextDriver.append as jest.Mock).mock.calls.map((c: unknown[]) => c[1] as { type: string; payload: Record<string, unknown> });
   it('refuses a codeFinding widget: that type is produced only by the finding path', async () => {
     const { svc, contextDriver } = makeService();
     await expect(
