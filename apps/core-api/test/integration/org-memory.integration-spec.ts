@@ -32,6 +32,7 @@ import { readTokenFromEmail } from './mailhog';
 import type { TimelineEvent } from '@landfall/contracts';
 import { OrgMemoryReadService } from '../../src/org-memory/org-memory-read.service';
 import { OrgMemoryRepository } from '../../src/org-memory/org-memory.repository';
+import { OrgMemoryBackfillService } from '../../src/org-memory/org-memory-backfill.service';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -800,5 +801,150 @@ describe('Org Memory (feature 054)', () => {
       const results = await repo.findRelevantByEmbedding(tenantId, vec(0), 3);
       expect(results.length).toBeLessThanOrEqual(3);
     }, 30_000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Feature 20260904-095747 (D6, T037; spec US3 AS4–AS6, FR-017–FR-019):
+  // admitted-only extraction under real subjects, re-extraction on a later
+  // close, and the backfill of pre-existing entries from unadmitted claims.
+  // ---------------------------------------------------------------------------
+
+  describe('20260904-095747 — admitted only, real subjects, backfill', () => {
+    async function stageClaimCiting(id: string, statement: string, sourceSeq: number, sourceType: 'finding' | 'telemetry' = 'finding'): Promise<number> {
+      const r = await request(server)
+        .post(`/o/${slug}/incidents/${id}/claims`)
+        .set(auth())
+        .send({ claimClass: 'causal', statement, provenance: [{ sourceType, sourceSeq, quote: statement.slice(0, 40) }] })
+        .expect(202);
+      return r.body.claimSeq as number;
+    }
+    const forIncident = (entries: Array<Record<string, unknown>>, id: string) => entries.filter((x) => (x.sourceIncidentIds as string[]).includes(id));
+
+    it('AS4: two admitted claims about a service and one waiting → exactly two entries under service:<name>, nothing for the waiting claim', async () => {
+      const id = await openIncident();
+      const finding = await postEvent(id, 'agent.finding', { text: 'connection pool exhausted on checkout-api', resource: 'checkout-api' });
+      const c1 = await stageClaimCiting(id, 'checkout-api pool exhaustion caused the 5xx storm', finding);
+      await admitClaim(id, c1);
+      const c2 = await stageClaimCiting(id, 'checkout-api retries amplified the database load during the storm', finding);
+      await admitClaim(id, c2);
+      await stageClaimCiting(id, 'WAITING-CLAIM-MARKER the cache layer was the real cause', finding); // never admitted
+      await closeIncident(id);
+
+      const entries = await waitForEntries((e) => forIncident(e, id).length >= 2);
+      const mine = forIncident(entries, id);
+      expect(mine).toHaveLength(2);
+      for (const e of mine) {
+        expect(e.subjectType).toBe('service');
+        expect(e.subjectKey).toBe('checkout-api');
+        expect(e.confidence).toBe('established');
+        expect(e.status).toBe('active');
+      }
+      expect(JSON.stringify(entries)).not.toContain('WAITING-CLAIM-MARKER');
+      // real buckets on the summary (contracts/memory-and-pulls.md)
+      const summary = await request(server).get(`/o/${slug}/memory/summary`).set(auth()).expect(200);
+      expect((summary.body.bySubjectType as Record<string, number>).service).toBeGreaterThanOrEqual(2);
+    }, 60_000);
+
+    it('AS5: an admitted claim with no identifiable origin falls back to the incident, never to statement words', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'unusual-token-alpha unusual-token-beta something we agreed on in chat');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => forIncident(e, id).length >= 1);
+      const [entry] = forIncident(entries, id);
+      expect(entry.subjectType).toBe('other');
+      expect(entry.subjectKey).toBe(`incident-${id}`);
+      expect(String(entry.subjectKey)).not.toMatch(/unusual-token/);
+    }, 60_000);
+
+    it('a reopen-and-close re-runs extraction and REVISES the existing entry instead of duplicating it', async () => {
+      const id = await openIncident();
+      const finding = await postEvent(id, 'agent.finding', { text: 'ledger-service replication lag', resource: 'ledger-service' });
+      const c1 = await stageClaimCiting(id, 'ledger-service sync lag traced to database replication delay', finding);
+      await admitClaim(id, c1);
+      await closeIncident(id);
+      const first = await waitForEntries((e) => forIncident(e, id).length >= 1);
+      const before = forIncident(first, id)[0];
+
+      await postEvent(id, 'status.changed', { status: 'investigating' });
+      const c2 = await stageClaimCiting(id, 'ledger-service sync lag traced to database replication delay. Root cause: replica disk saturation.', finding);
+      await admitClaim(id, c2);
+      await closeIncident(id);
+
+      const after = await waitForEntries((e) => forIncident(e, id).some((x) => String(x.summary).includes('replica disk saturation')));
+      const mine = forIncident(after, id);
+      expect(mine).toHaveLength(1);
+      expect(mine[0].id).toBe(before.id);
+      expect(mine[0].revision as number).toBeGreaterThan(before.revision as number);
+      expect(mine[0].subjectKey).toBe('ledger-service');
+    }, 90_000);
+
+    it('AS6 / FR-019: the backfill downgrades a pre-existing tag-keyed entry from an unadmitted claim, with the reason, and it leaves query_org_memory', async () => {
+      // A closed incident whose only claim never entered: extraction (now
+      // admitted-only) writes nothing for it...
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'legacy-lead-marker payments-router dropped packets during failover');
+      await closeIncident(id);
+      await waitForTimeline(id, (tl) => tl.some((e) => e.type === 'memory.extraction.completed'));
+      expect(forIncident(await adminList(), id)).toHaveLength(0);
+
+      // ...so the pre-feature row is written the way the old extractor wrote
+      // it: `other`, a tag-derived key, resting on that unadmitted claim.
+      const repo = stack.app.get(OrgMemoryRepository);
+      await repo.applyWrite(
+        tenantId,
+        {
+          kind: 'create',
+          subjectType: 'other',
+          subjectKey: 'legacy-lead-marker-payments-router-dropped',
+          tags: ['legacy-lead-marker', 'payments-router', 'dropped'],
+          title: 'legacy-lead-marker payments-router dropped packets during failover',
+          summary: 'legacy-lead-marker payments-router dropped packets during failover',
+          confidence: 'unconfirmed',
+          sourceIncidentId: id,
+          sourceClaimRef: { incidentId: id, seq },
+        },
+        'system:extraction',
+      );
+      const legacy = forIncident(await adminList(), id)[0];
+      expect(legacy.status).toBe('active');
+
+      const backfill = stack.app.get(OrgMemoryBackfillService);
+      const result = await backfill.runForTenant(tenantId, slug);
+      expect(result.downgraded).toBeGreaterThanOrEqual(1);
+
+      const after = forIncident(await adminList(), id)[0];
+      expect(after.id).toBe(legacy.id);
+      expect(after.status).toBe('downgraded');
+      // retained and visible, with the reason and the actor on the event
+      expect(String(after.summary)).toContain('legacy-lead-marker');
+      const event = await stack.prisma.orgMemoryEvent.findFirst({ where: { entryId: legacy.id as string, eventType: 'memory.entry.downgraded' } });
+      expect(event?.actor).toBe('system:backfill');
+      expect((event?.payload as Record<string, unknown>).reason).toBe('never entered the main context');
+
+      // absent from the read every agent tool sits on
+      const read = stack.app.get(OrgMemoryReadService);
+      const relevant = await read.findRelevant(tenantId, 'legacy-lead-marker payments-router dropped packets failover');
+      expect(relevant.find((r) => r.id === legacy.id)).toBeUndefined();
+      const visible = await request(server).get(`/o/${slug}/memory/entries`).set(auth(viewerToken)).expect(200);
+      expect((visible.body.entries as Array<Record<string, unknown>>).find((e) => e.id === legacy.id)?.status).toBe('downgraded');
+
+      // idempotent: a second pass moves nothing
+      const again = await backfill.runForTenant(tenantId, slug);
+      expect(again.downgraded).toBe(0);
+    }, 90_000);
+
+    it('the backfill leaves an entry from an ADMITTED claim active', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'settlement-service batch delay caused by a lock contention bug');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => forIncident(e, id).length >= 1);
+      const entry = forIncident(entries, id)[0];
+
+      await stack.app.get(OrgMemoryBackfillService).runForTenant(tenantId, slug);
+      expect(forIncident(await adminList(), id)[0].status).toBe('active');
+      expect(entry.status).toBe('active');
+    }, 60_000);
   });
 });

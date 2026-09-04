@@ -74,20 +74,34 @@ describe('incident number (feature 031 US1) integration', () => {
   it('stamps the number into the incident.opened event (event-sourced / replayable)', async () => {
     const created = await createIncident(); // number 5
     const id = created.body.id as string;
+
+    // Feature 20260904-095747 (FR-021): the create itself declared the
+    // incident (`incident.opened` at seq 0, number stamped server-side). The
+    // web's title-setting declaration lands at the head, and the stamp applies
+    // to it too, so a replay from either declaration carries the number.
+    const before = (
+      await request(server)
+        .get(`/o/${slug}/incidents/${id}/events`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+    ).body as Array<{ seq: number }>;
+    const expectedSeq = before.length ? Math.max(...before.map((e) => e.seq)) + 1 : 0;
     await request(server)
       .post(`/o/${slug}/incidents/${id}/events`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ type: 'incident.opened', expectedSeq: 0, payload: { title: 'Boom', severity: 'sev2' } })
+      .send({ type: 'incident.opened', expectedSeq, payload: { title: 'Boom', severity: 'sev2' } })
       .expect(201);
 
     const events = await request(server)
       .get(`/o/${slug}/incidents/${id}/events`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
-    const opened = (events.body as Array<{ type: string; payload: { number?: number } }>).find(
+    const opened = (events.body as Array<{ seq: number; type: string; payload: { number?: number } }>).filter(
       (e) => e.type === 'incident.opened',
     );
-    expect(opened?.payload.number).toBe(5);
+    expect(opened).toHaveLength(2);
+    expect(opened[0]?.seq).toBe(0); // the server's declaration is first
+    expect(opened.map((e) => e.payload.number)).toEqual([5, 5]);
 
     // state folds the number from the event too
     const state = await request(server)
