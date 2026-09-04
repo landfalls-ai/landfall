@@ -34,7 +34,7 @@ import {
   projectPresence,
   type EdgeTimelineEvent,
 } from '@landfall/edge-consolidation';
-import { GOVERNANCE_EVENT_TYPES, projectAttention, projectGovernance, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
+import { projectAttention, projectGovernance, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
 import { projectTracks } from '@landfall/dual-track';
 import { dueHandoffWarning, joinStates, projectRoster, projectScheduleResolution, type OnCallResponder } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
@@ -86,7 +86,7 @@ import {
 } from '@landfall/mcp-gateway';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
-import { agentVisible, type SeqRow } from '../vetting/context-filter';
+import { agentVisible, excludeBookkeeping, type SeqRow } from '../vetting/context-filter';
 import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
@@ -792,10 +792,11 @@ export class McpIncidentReader implements IncidentReader {
     // this the reader's own bookkeeping row would come back inside its next
     // answer — inflating `eventsConsidered` past the number of events the brief
     // actually folds, and moving `lastUpdated` when nothing about the incident
-    // had changed. `agentVisible` already drops these rows everywhere else; the
-    // count and the timestamp must agree with it, or a manager reading twice
-    // sees the incident "update" itself because they looked at it.
-    const events = raw.filter((e) => e.type !== GOVERNANCE_EVENT_TYPES.pulled);
+    // had changed. `excludeBookkeeping` is the SAME filter `agentVisible` already
+    // applies everywhere else (`context-filter.ts`'s `BOOKKEEPING_TYPES`) —
+    // reused rather than reimplemented, so a future addition to that set is
+    // picked up here automatically instead of silently reintroducing this bug.
+    const events = excludeBookkeeping(raw);
     const startedAt = all[0]?.occurredAt ?? new Date().toISOString();
     let lastUpdated = startedAt;
     for (const e of events) if ((e.occurredAt ?? '') > lastUpdated) lastUpdated = e.occurredAt ?? '';
