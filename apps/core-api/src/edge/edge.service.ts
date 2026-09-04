@@ -36,6 +36,7 @@ import { CONTEXT_DRIVER } from './context-driver.token';
 import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-events';
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
 import { mergeRedactionMarkers, redactCaptureServerSide } from './capture-redaction';
+import { EdgeStagingService } from './edge-staging.service';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -52,6 +53,7 @@ export class EdgeService {
     // Circular by construction — see room-state.port.ts's matching comment.
     @Inject(forwardRef(() => RoomStateService)) private readonly roomState: RoomStateService,
     private readonly signalsProxyGrants: SignalsProxyGrantService,
+    private readonly staging: EdgeStagingService,
   ) {}
 
   /**
@@ -198,7 +200,16 @@ export class EdgeService {
       }
     }
 
+    // Feature 20260904-095747 (D1): a finding that is not a note, and a
+    // hypothesis, are PROPOSALS to the main context. The row is stamped gated
+    // at append so `agentVisible` hides it from every other agent from the
+    // instant it exists (even if the staging below fails or lags), and the
+    // claim is staged right after through the real admission write path.
+    const proposal = kind === 'hypothesis' || (kind === 'finding' && contributionBody['contributionKind'] !== 'note');
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, contributionBody);
+    // `contributionEvent` copies the fields it knows per kind; the marker is
+    // stamped on the built payload so it cannot be dropped by that shaping.
+    if (proposal) (ev.payload as Record<string, unknown>)['gated'] = true;
     const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId, idempotencyKey);
     // Feature 20260818-202035 (US4, T027; widened by the feature 20260819
     // follow-up that closes research.md D4's documented gap — the live
@@ -224,6 +235,20 @@ export class EdgeService {
     // Feature 116: the SAME description text projectActivitySummary's own fold
     // has always derived for this event type — see describeActivity's header.
     await this.touchPresence(tenantId, incidentId, actor, describeActivity(ev.type, ev.payload));
+    if (proposal) {
+      // Best-effort by design: the row is already gated, so a failure here
+      // hides rather than leaks (research R1). Never fails the contribution.
+      await this.staging.stageContribution({
+        slug,
+        incidentId,
+        humanActorId,
+        agentInstanceId,
+        kind: kind as 'finding' | 'hypothesis',
+        edgeSeq: findingSeq,
+        statement: String(kind === 'hypothesis' ? contributionBody['statement'] ?? '' : contributionBody['text'] ?? ''),
+        ...(typeof contributionBody['confidence'] === 'number' ? { confidence: contributionBody['confidence'] as number } : {}),
+      });
+    }
     // `seq` is returned (Landfall Edge T035) so a client that RETRIED after a
     // timeout can tell that it got its original entry back rather than a second
     // one. Without it, a replay and a fresh append are indistinguishable to the

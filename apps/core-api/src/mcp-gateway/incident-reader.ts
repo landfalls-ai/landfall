@@ -26,7 +26,8 @@
 // so on the only environment this feature is verified against the explicit
 // filter is the ONLY isolation there is (research D16.4, specs/OPEN-WORK.md).
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
 import {
   projectActivitySummary,
@@ -81,6 +82,8 @@ import {
 } from '@landfall/mcp-gateway';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
+import { agentVisible, type SeqRow } from '../vetting/context-filter';
+import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
@@ -103,12 +106,49 @@ export const ACK_EVENT_TYPE = 'incident.manager.acknowledged';
 
 @Injectable()
 export class McpIncidentReader implements IncidentReader {
+  private readonly logger = new Logger(McpIncidentReader.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly admission: AdmissionService,
     private readonly orgMemory: OrgMemoryReadService,
+    // Feature 20260904-095747 (D8): `ContextPullService` lives in `EdgeModule`
+    // and is not exported; it is resolved lazily the way
+    // `incidents.controller.ts` resolves its edge-side collaborators.
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /**
+   * Feature 20260904-095747 (D8, FR-023): a brief or shared-context read by
+   * the hosted connector DELIVERS the main context to an agent, so it is a
+   * pull — recorded exactly like the CLI's frame reads, deduped by
+   * main-context change inside `ContextPullService`. Never throws into the
+   * read: bookkeeping must not fail a read (the service's own rule).
+   */
+  private async recordConnectorPull(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+    events: TimelineEventDto[],
+    gateEnabled: boolean,
+  ): Promise<void> {
+    try {
+      const pulls = this.moduleRef.get(ContextPullService, { strict: false });
+      const headSeq = events.length ? (events[events.length - 1].seq ?? 0) : 0;
+      await pulls.record({
+        tenantId: scope.tenantId,
+        incidentId: incident.incidentId,
+        actor: { humanActorId: scope.sub, agentInstanceId: `connector:${scope.grantId}`, displayName: scope.displayName, kind: 'agent' },
+        route: 'connector',
+        headSeq,
+        channel: 'connector',
+        timeline: events as unknown as { seq?: number; type?: string; payload?: Record<string, unknown> }[],
+        gateEnabled,
+      });
+    } catch (err) {
+      this.logger.warn(`connector pull not recorded incident=${incident.incidentId}: ${(err as Error).message}`);
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Listing and resolution
@@ -330,10 +370,24 @@ export class McpIncidentReader implements IncidentReader {
     sinceSeq?: number,
   ): Promise<SharedContextView> {
     const tl = await this.timeline(scope, incident);
-    const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, tl.events);
-    const derived = deriveInvestigation(tl.events);
+    // Feature 20260904-095747 (D1, senior review finding 3): this read hands
+    // context to an AGENT, so it goes through the one chokepoint every other
+    // agent read uses. A staged claim, and a gated edge finding that is its
+    // source, reach the connector only once admitted — or when the connector
+    // acts for the claim's own author. `managerBrief` is not routed here: it
+    // hands out classified claims and governance items only.
+    const gate = await this.admission.effectiveGate(scope.slug);
+    const visible = agentVisible(tl.events as unknown as SeqRow[], { humanActorId: scope.sub, kind: 'agent' }, {
+      policy: gate.policy,
+      gateEnabled: gate.gateEnabled,
+      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    }) as unknown as TimelineEventDto[];
+    const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
+    const derived = deriveInvestigation(visible);
+    await this.recordConnectorPull(scope, incident, tl.events, gate.gateEnabled);
 
-    const live = tl.events.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
+    const live = visible.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
     const windowed = (
       typeof sinceSeq === 'number' ? live.filter((e) => (e.seq ?? -1) > sinceSeq) : live
     ).slice(-CONTEXT_WINDOW);
@@ -380,6 +434,7 @@ export class McpIncidentReader implements IncidentReader {
   async managerBrief(scope: SessionScope, incident: ResolvedIncident): Promise<ManagerBriefView> {
     const tl = await this.timeline(scope, incident);
     const gate = await this.admission.effectiveGate(scope.slug);
+    await this.recordConnectorPull(scope, incident, tl.events, gate.gateEnabled);
     const vetting = projectVetting(tl.events as unknown as VettingEvent[]);
     const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
     const claimsProjection = projectClaims(tl.events as unknown as VettingEvent[], {

@@ -141,3 +141,14 @@ describe('<ContextTimeline>', () => {
     expect(render({ entries: [] })).toContain('data-testid="context-timeline-empty"');
   });
 });
+
+describe('an agent-proposed item names the agent and the human it acts for (feature 20260904-095747, D1)', () => {
+  it('reads "raised by <agent label> (agent) via <human>"', () => {
+    const agentItem = { ...view.items[0], ref: { kind: 'finding' as const, seq: 77 }, state: 'waiting' as const, proposer: { displayName: 'Dana Ops', kind: 'agent' as const, agentLabel: 'Claude Code', humanActorId: 'h-dana' } };
+    const entries = buildTimelineEntries({ items: [agentItem], transitions: [] });
+    const html = renderToStaticMarkup(
+      <ContextTimeline entries={entries} actions={actions} now={NOW} open={new Set(entries.map((e) => e.key))} onToggle={() => undefined} />,
+    );
+    expect(html).toContain('Claude Code (agent) via Dana Ops');
+  });
+});

@@ -45,7 +45,7 @@ function RosterRow({ entry, nowIso }: { entry: RosterEntry; nowIso: string }): R
         <ul style={{ flexBasis: '100%', margin: 0, paddingLeft: 18, color: 'var(--t2)' }}>
           {entry.agents.map((a) => (
             <li key={a.agentInstanceId}>
-              {a.label || 'agent'} · {a.channel === 'edge-companion' ? 'edge companion' : a.channel === 'agent-session' ? 'agent session' : 'channel unknown'} ·{' '}
+              {a.label || 'agent'} · {a.channel === 'edge-companion' ? 'edge companion' : a.channel === 'agent-session' ? 'agent session' : a.channel === 'connector' ? 'Claude.ai connector' : 'channel unknown'} ·{' '}
               {a.lastPullAt ? `last pull ${clockTime(a.lastPullAt)} (${relativeTime(a.lastPullAt, nowIso)})` : 'never pulled'}
             </li>
           ))}

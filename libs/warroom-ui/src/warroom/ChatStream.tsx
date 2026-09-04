@@ -145,6 +145,9 @@ interface ChatStreamProps {
    * shadow every claim is admitted, so these rows are all present in the feed —
    * this only badges them. Empty in every mode but shadow. */
   shadowExcludedSeqs?: Set<number>;
+  /** Feature 20260904-095747 (D1): edge rows that are sources of a still-staged
+   * claim — in the members' feed, waiting for the room. */
+  stagedSourceSeqs?: Set<number>;
   /** 20260903-223324 (US2): host override for the widget-build indicator's
    * "show" — a host whose Context tab unmounts the canvas returns to it first. */
   onShowWidget?: (widgetId: string) => void;
@@ -159,6 +162,7 @@ export function ChatStream({
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
+  stagedSourceSeqs,
   onShowWidget,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
@@ -231,6 +235,12 @@ export function ChatStream({
         const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
           <span className="wr-shadow-badge" title="The admission gate is in report-only mode for this organization. Nothing has been hidden.">
             would be held in staging
+          </span>
+        ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
+          // Feature 20260904-095747 (D1): the agent's share is proposed to the
+          // main context; members see it here, other agents only once admitted.
+          <span className="wr-shadow-badge" data-testid="staged-badge" title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab.">
+            waiting for the room
           </span>
         ) : null;
         if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {

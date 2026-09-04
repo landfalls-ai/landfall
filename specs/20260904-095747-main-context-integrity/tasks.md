@@ -99,7 +99,7 @@ once admitted; notes stay ungated.
 see two waiting items on the Context tab, see neither in a second agent's frame, corroborate as
 another human, see the observation enter and reach the second agent.
 
-- [ ] T012 [US1] `apps/core-api/src/edge/edge.service.ts` `contribute()`: for kind `finding`
+- [X] T012 [US1] `apps/core-api/src/edge/edge.service.ts` `contribute()`: for kind `finding`
       without `contributionKind: 'note'` and kind `hypothesis`, set `gated: true` on the body
       before `contributionEvent`; after the append (and after `touchPresence`), call
       `this.staging.stageContribution({ slug, incidentId, humanActorId, agentInstanceId, kind,
@@ -108,7 +108,7 @@ another human, see the observation enter and reach the second agent.
       thrown (the gated marker already keeps the row hidden; FR-001 is then visible in telemetry,
       not silent). Unit spec `edge.service.spec.ts`: marker set for finding/hypothesis, not for
       note/query/action/widget/capture; staging invoked with the edge seq.
-- [ ] T013 [US1] NEW `apps/core-api/src/edge/edge-staging.service.ts` (`EdgeStagingService`,
+- [X] T013 [US1] NEW `apps/core-api/src/edge/edge-staging.service.ts` (`EdgeStagingService`,
       provided in `EdgeModule`): resolves `AdmissionService` via
       `ModuleRef.get(AdmissionService, { strict: false })` (precedent
       `incidents.controller.ts:162-163`); maps kind → `claimClass` (`finding` → `observation`,
@@ -116,18 +116,18 @@ another human, see the observation enter and reach the second agent.
       { claimClass, statement, provenance: [{ sourceType, sourceSeq: edgeSeq, quote }],
       confidence, agentInstanceId, reuseIfStaged: true })`; catches the closed-engagement 409 and
       returns `{ staged: false, reason: 'closed' }`. Unit spec with a mocked `AdmissionService`.
-- [ ] T014 [US1] `apps/core-api/src/vetting/admission.service.ts` `stage()`: add optional
+- [X] T014 [US1] `apps/core-api/src/vetting/admission.service.ts` `stage()`: add optional
       `reuseIfStaged` — on the projection it already computes (`:90`), return the existing
       `staged` claim whose author key matches and whose sanitized statement is identical (FR-006)
       instead of appending. Spec: `apps/core-api/src/vetting/admission.service.spec.ts` (new or
       existing) — second identical share reuses; a different statement stages anew.
-- [ ] T015 [US1] `apps/core-api/src/mcp-gateway/incident-reader.ts` `sharedContext` (`:327-378`):
+- [X] T015 [US1] `apps/core-api/src/mcp-gateway/incident-reader.ts` `sharedContext` (`:327-378`):
       pass `tl.events` through `agentVisible(events, { humanActorId: scope.sub, kind: 'agent' }, gateOpts)`
       before the quarantine drop and the `findings` projection. Spec in
       `incident-reader.spec.ts`: a gated edge finding by another human's agent is absent from
       `findings` and `recent`; an admitted one is present. Add a structural assertion (mirroring
       `context-filter.structural.spec.ts`) that `incident-reader.ts` calls `agentVisible`.
-- [ ] T016 [US1] Integration `apps/core-api/test/integration/edge-staging.integration-spec.ts`
+- [X] T016 [US1] Integration `apps/core-api/test/integration/edge-staging.integration-spec.ts`
       (Testcontainers): redeem+join as agent A (human A) and agent B (human B); A posts a finding
       and a hypothesis → `claim.staged` ×2 with the expected classes/provenance/confidence; B's
       frame and delta omit both edge rows; A's frame lists both under `awaitingDecision`; human B
@@ -136,11 +136,11 @@ another human, see the observation enter and reach the second agent.
       gate `off` → both enter with `gate-off`; gate `shadow` → both enter with `gate-shadow`
       (FR-005); an agent joined for a GUEST human stages a claim attributed to the guest, and only
       an org member's corroboration meets a causal bar (spec edge case).
-- [ ] T017 [P] [US1] Web badge: NEW pure `libs/warroom-ui/src/warroom/stagedBadge.ts`
+- [X] T017 [P] [US1] Web badge: NEW pure `libs/warroom-ui/src/warroom/stagedBadge.ts`
       (sibling of `shadowBadge.ts`) mapping `useAdmission().staged[].provenance[].sourceSeq` →
       claim; `ChatStream` / `messageRenderers.tsx` render "waiting for the room" on an edge
       message whose seq is a staged source. Test `stagedBadge.test.ts` + a renderer test.
-- [ ] T018 [P] [US1] `libs/warroom-ui/src/governance/ContextTimeline.tsx` meta line: render an
+- [X] T018 [P] [US1] `libs/warroom-ui/src/governance/ContextTimeline.tsx` meta line: render an
       agent-proposed item as "raised by <agentLabel> (agent) via <displayName>" using the
       existing `ActorDisplay` fields (no `viaAgent`). Adjust `format.ts` `proposerLabel` if it
       assumes `viaAgent`. Test in `ContextTimeline.test.tsx` with an agent proposer fixture.
@@ -287,7 +287,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       "Your vote does not count on your own claim; it needs a corroborator other than you"; the
       vote-effect line shows the same sentence. Tests in `ContextTimeline.test.tsx` and
       `ItemList.test.tsx`.
-- [ ] T040 [US4] `apps/core-api/src/edge/context-pull.service.ts`: `PullRoute` / `PullChannel`
+- [X] T040 [US4] `apps/core-api/src/edge/context-pull.service.ts`: `PullRoute` / `PullChannel`
       from `libs/contracts` include `'connector'`; `apps/core-api/src/mcp-gateway/incident-reader.ts`
       `managerBrief` and `sharedContext`: after loading `timeline()`, call
       `ContextPullService.record({ tenantId, incidentId, actor: { kind:'agent', humanActorId: scope.sub,
@@ -295,7 +295,7 @@ memory with real subjects; downgrade of pre-existing entries from unadmitted cla
       headSeq: <last row seq>, channel:'connector', timeline: rows, gateEnabled })`, resolving the
       service with `ModuleRef.get(ContextPullService, { strict:false })`; never throws into the
       read. Spec `incident-reader.spec.ts`: a pull is recorded once per main-context change.
-- [ ] T041 [P] [US4] `libs/warroom-ui/src/governance/PullRoster.tsx`: label channel
+- [X] T041 [P] [US4] `libs/warroom-ui/src/governance/PullRoster.tsx`: label channel
       `connector` as "Claude.ai connector". Test `PullRoster.test.tsx`.
 - [ ] T042 [US4] Integration `apps/core-api/test/integration/context-pull.integration-spec.ts`
       (extend): a connector `get_brief` records `governance.pulled { channel:'connector' }`; the

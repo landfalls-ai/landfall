@@ -31,7 +31,7 @@ export type ContextItemKind = 'finding' | 'proposal';
 export type ContextItemState = 'waiting' | 'in-context' | 'removed' | 'rejected' | 'withdrawn';
 export type ParticipantKind = 'member' | 'guest' | 'agent';
 /** Which channel an agent pulled the main context through (data-model §3). */
-export type PullChannel = 'agent-session' | 'edge-companion';
+export type PullChannel = 'agent-session' | 'edge-companion' | 'connector';
 export type RetractionDeliveryMode = 'urgency-routing' | 'always-interrupt' | 'next-interaction';
 
 /** Display names only — never a raw id (identity guardrail, feature 024). */

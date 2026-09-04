@@ -48,6 +48,9 @@ function makeService() {
     revoke: jest.fn().mockResolvedValue(undefined),
     revokeAllForIncident: jest.fn().mockResolvedValue(undefined),
   };
+  // Feature 20260904-095747 (D1): the staging hand-off is a collaborator; the
+  // spec observes what `contribute` asks it to stage.
+  const staging = { stageContribution: jest.fn(async () => ({ staged: true as const, claimSeq: 99, reused: false })) };
   const svc = new EdgeService(
     incidents as never,
     prisma as never,
@@ -55,8 +58,9 @@ function makeService() {
     contextDriver,
     roomState as never,
     signalsProxyGrants as never,
+    staging as never,
   );
-  return { svc, incidents, realtime, roomState, contextDriver, signalsProxyGrants, TENANT_ID };
+  return { svc, incidents, realtime, roomState, contextDriver, signalsProxyGrants, staging, TENANT_ID };
 }
 
 describe('EdgeService.heartbeat — presence is ephemeral (US3, FR-001)', () => {
@@ -274,5 +278,40 @@ describe('EdgeService.contribute — server-side capture redaction (Landfall Edg
     // inside a feature that is supposed to be additive. FR-051's whole-record
     // pass is Phase 9's (T187) and reuses the same module.
     expect(String(event.payload.text)).toContain('AKIAIOSFODNN7EXAMPLE');
+  });
+});
+
+describe('EdgeService.contribute — an agent share is proposed to the main context (feature 20260904-095747, D1)', () => {
+  const appended = (contextDriver: ContextDriver) => (contextDriver.append as jest.Mock).mock.calls.map((c: unknown[]) => c[1] as { type: string; payload: Record<string, unknown> });
+
+  it('stamps a finding gated and stages it with the edge seq as provenance', async () => {
+    const { svc, contextDriver, staging } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'RDS CPU at 91% since 09:11', confidence: 0.6 });
+    const row = appended(contextDriver).find((r) => r.type === 'edge.finding');
+    expect(row?.payload['gated']).toBe(true);
+    expect(staging.stageContribution).toHaveBeenCalledWith(expect.objectContaining({ kind: 'finding', edgeSeq: 1, statement: 'RDS CPU at 91% since 09:11', confidence: 0.6, humanActorId: 'h1', agentInstanceId: 'a1' }));
+  });
+
+  it('stamps a hypothesis gated and stages it as a causal proposal', async () => {
+    const { svc, contextDriver, staging } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'hypothesis', { statement: 'build 4471 introduced an unindexed query', confidence: 0.7 });
+    expect(appended(contextDriver).find((r) => r.type === 'edge.hypothesis')?.payload['gated']).toBe(true);
+    expect(staging.stageContribution).toHaveBeenCalledWith(expect.objectContaining({ kind: 'hypothesis', statement: 'build 4471 introduced an unindexed query' }));
+  });
+
+  it('leaves a note, a query, an action and a widget ungated and unstaged', async () => {
+    const { svc, contextDriver, staging } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'just a note', contributionKind: 'note' });
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'query', { source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'rds' });
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'action', { description: 'roll back', dryRunPreview: 'x' });
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'widget', { title: 'w', widgetType: 'statusList', data: {} });
+    expect(appended(contextDriver).some((r) => r.payload['gated'] === true)).toBe(false);
+    expect(staging.stageContribution).not.toHaveBeenCalled();
+  });
+
+  it('never fails the contribution when staging reports a failure', async () => {
+    const { svc, staging } = makeService();
+    staging.stageContribution.mockResolvedValueOnce({ staged: false, reason: 'failed' } as never);
+    await expect(svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'x' })).resolves.toMatchObject({ ok: true, type: 'edge.finding' });
   });
 });
