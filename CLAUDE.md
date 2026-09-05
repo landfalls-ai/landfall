@@ -17,7 +17,7 @@ CLI follow-ups in `landfalls-ai/landfall-cli` (`landfall install --buzz`, a real
 `landfall --version`). The feature just before it, canvas widgets v3
 (`specs/20260904-130050-canvas-widgets-v3/plan.md`, PR #2180), keeps its own record and its CLI
 follow-up branch `widget-catalog-v3`.
-The feature merged just before it, main-context integrity
+Main-context integrity, merged before both of those
 (`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), shipped a **behavior change**: every finding or hypothesis an external agent shares is staged through the
 admission gate and reaches other agents' context only once admitted; an org admin can admit
 directly with a required reason, controlled by "Admins may admit items directly" under Settings
