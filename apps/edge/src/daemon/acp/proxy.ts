@@ -54,9 +54,10 @@
 // forbids modifying the investigator's prompt content or the agent's output, and
 // the cheapest way to keep that true is never to construct a replacement for
 // either.
-import type {
-  Agent,
-  Client,
+import {
+  RequestError,
+  type Agent,
+  type Client,
   InitializeRequest,
   InitializeResponse,
   NewSessionRequest,
@@ -76,6 +77,7 @@ import { buildContextBlock, contextDegradation, withContextBlock, type ContextDe
 import { tapSessionUpdate } from './capture-tap';
 import { landfallMcpServer, withLandfallMcpServer, type LandfallMcpServerInput } from './mcp-servers';
 import { buildSessionFraming, withSessionFraming, type SessionFramingInput } from './session-new';
+import { noticeBlock } from './notices';
 
 /**
  * The `_meta` capability §1 requires Edge advertise as a CLIENT, so nested
@@ -119,8 +121,35 @@ export interface AcpProxyOptions {
    * refreshed mid-session takes effect on the next tool call, and an enforcement
    * mode is a fact about the session rather than about this object. */
   pdp: () => PdpOptions;
-  /** Everything needed to declare Landfall's own MCP server (T168). */
+  /** Everything needed to declare Landfall's own MCP server (T168). `incidentId`
+   * and `slug` here are the values at construction; when {@link getIncident} is
+   * supplied it wins, per session and per prompt. */
   mcpServer: LandfallMcpServerInput;
+  /**
+   * ⚠️ REBIND (feature 20260905-104436, T032; spec FR-008). The incident this
+   * session is bound to, read PER `session/new` AND PER `session/prompt` rather
+   * than frozen at construction. A Buzz-spawned session starts before any join
+   * — the `/j/` link arrives INSIDE a prompt — so a proxy that captured
+   * `incidentId` once would carry an empty incident for the life of the
+   * process, and every context block and MCP declaration after the join would
+   * name nothing. `refreshIncident` is awaited first so the caller can re-read
+   * the daemon; it MUST NOT throw when the daemon is absent.
+   */
+  getIncident?: () => { incidentId: string; slug: string };
+  refreshIncident?: () => Promise<void>;
+  /**
+   * The daemon cannot be reached (feature 20260905-104436, T033; FR-009). When
+   * true, the FIRST prompt of each session carries an in-band notice that
+   * capture and the guardrail are off — once per session, never per prompt.
+   */
+  daemonAbsent?: () => boolean;
+  /**
+   * A HOST gate (feature 20260905-104436, T038; FR-010). Called on every
+   * `session/new` with the request; a returned string is the reason this
+   * session is refused — the `session/new` fails with it, so the host logs the
+   * sentence and no adapter session is ever created. `undefined` admits.
+   */
+  hostGate?: (params: NewSessionRequest) => string | undefined;
   /** The standing session frame (T156). */
   framing: Omit<SessionFramingInput, 'attachTier'>;
   /** What is waiting for a turn boundary. Drained on the NEXT prompt (FR-021);
@@ -191,6 +220,8 @@ export class AcpProxy {
    * bilateral capability was NOT negotiated (§1) — i.e. child interactions
    * arriving FLATTENED onto the root session. Reported rather than absorbed. */
   private flattenedSubagentUpdates = 0;
+  /** Sessions that have already carried the daemon-absent notice (T033). */
+  private readonly noticedAbsent = new Set<string>();
 
   constructor(private readonly options: AcpProxyOptions) {}
 
@@ -200,6 +231,14 @@ export class AcpProxy {
   bind(parts: { adapter?: AdapterSide; editor?: EditorSide }): void {
     if (parts.adapter) this.adapter = parts.adapter;
     if (parts.editor) this.editor = parts.editor;
+  }
+
+  /** The incident this proxy currently names — the rebind seam (T032). */
+  private incident(): { incidentId: string; slug: string } {
+    return this.options.getIncident?.() ?? {
+      incidentId: this.options.mcpServer.incidentId,
+      slug: this.options.mcpServer.slug,
+    };
   }
 
   /** What the adapter advertised, as recorded at `initialize` (T151). */
@@ -279,7 +318,7 @@ export class AcpProxy {
         [EDGE_META_NAMESPACE]: {
           attachTier: 'full',
           harnessId: this.options.harnessId,
-          incidentId: this.options.mcpServer.incidentId,
+          incidentId: this.incident().incidentId,
         },
       },
     };
@@ -304,10 +343,32 @@ export class AcpProxy {
    * LANDFALL'S — never removed, never rewritten (FR-036).
    */
   private async onNewSession(params: NewSessionRequest): Promise<NewSessionResponse> {
+    // T032: re-read the binding before declaring the MCP server, so a join that
+    // happened since construction is what this session's tools point at. This
+    // is ALSO where the caller learns whether the machine is attached to a host
+    // (one daemon read per session), which the gate below consults.
+    await this.options.refreshIncident?.();
+    // T038: a host that spawned this process without an attachment on this
+    // machine is refused HERE, before an adapter session exists, with the
+    // reason as the error the host logs.
+    const refusal = this.options.hostGate?.(params);
+    if (refusal) {
+      this.options.log?.(refusal);
+      // A `RequestError` rather than a bare `Error`: the SDK maps an unknown
+      // exception to "Internal error" and DROPS the message, and the whole
+      // point of refusing here is that the host's log names why.
+      throw new RequestError(-32000, refusal);
+    }
+    const incident = this.incident();
+    // `framing` is spread here, per session: a caller that wants the reference
+    // to follow a rebind supplies it as a getter (`acp-agent/main.ts` does).
     const framing = buildSessionFraming({ ...this.options.framing, attachTier: 'full' });
     return this.requireAdapter().newSession({
       ...params,
-      mcpServers: withLandfallMcpServer(params.mcpServers, landfallMcpServer(this.options.mcpServer)),
+      mcpServers: withLandfallMcpServer(
+        params.mcpServers,
+        landfallMcpServer({ ...this.options.mcpServer, incidentId: incident.incidentId, slug: incident.slug }),
+      ),
       _meta: withSessionFraming(params._meta, framing),
     });
   }
@@ -328,6 +389,11 @@ export class AcpProxy {
    * held forever and FR-021 would read as "delivery stopped".
    */
   private async onPrompt(params: PromptRequest): Promise<PromptResponse> {
+    // T032: the binding is re-read per prompt, because a Buzz-spawned session's
+    // join arrives inside a prompt and the NEXT prompt must carry that room.
+    await this.options.refreshIncident?.();
+    const incident = this.incident();
+
     // ⚠️ FREEZE-ON-CLOSE, AND IT IS AN OMISSION RATHER THAN AN INTERVENTION
     // (T175). A closed incident means Landfall stops adding to the session. The
     // prompt still goes through, unmodified, and the turn still completes — the
@@ -338,7 +404,7 @@ export class AcpProxy {
     const drained = this.options.frozen?.() === true ? [] : this.options.drainForNextTurn();
     const freshness = this.options.freshness?.();
     const built = buildContextBlock({
-      incidentId: this.options.mcpServer.incidentId,
+      incidentId: incident.incidentId,
       deliveries: drained,
       embeddedContext: this.capabilities.embeddedContext,
       ...(freshness ? { freshnessMs: freshness.freshnessMs, stale: freshness.stale } : {}),
@@ -354,7 +420,17 @@ export class AcpProxy {
       );
     }
 
-    const prompt = withContextBlock(params.prompt ?? [], built.block);
+    let prompt = withContextBlock(params.prompt ?? [], built.block);
+
+    // T033: the daemon-absent notice, ONCE per session and only while the
+    // condition holds. Prepended the same way the context block is — one
+    // element added, nothing the investigator sent is touched (FR-035). (A host
+    // refusal never reaches a prompt: `onNewSession` fails the session first.)
+    if (this.options.daemonAbsent?.() === true && !this.noticedAbsent.has(params.sessionId)) {
+      this.noticedAbsent.add(params.sessionId);
+      prompt = [noticeBlock('daemon-absent'), ...prompt];
+    }
+
     const outbound: PromptRequest = {
       ...params,
       prompt: prompt as PromptRequest['prompt'],
@@ -456,7 +532,7 @@ export class AcpProxy {
           outcome: { outcome: 'selected', optionId: option },
           // The agent is TOLD WHY, through a field it already reads (FR-037).
           _meta: refusalMeta(decision, {
-            incidentId: this.options.mcpServer.incidentId,
+            incidentId: this.incident().incidentId,
             decidedOffline: false,
           }),
         } as RequestPermissionResponse;

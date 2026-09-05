@@ -7,7 +7,7 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "PATH=\"$PWD/build/dev-bin:$PATH\" electron-vite dev",
+        "command": "node build/embed-persona.mjs && PATH=\"$PWD/build/dev-bin:$PATH\" electron-vite dev",
         "cwd": "apps/edge"
       },
       "metadata": {
@@ -17,7 +17,7 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "electron-vite build",
+        "command": "node build/embed-persona.mjs && electron-vite build",
         "cwd": "apps/edge"
       }
     },
@@ -39,7 +39,7 @@
         "command": "ts-node --project apps/edge/tsconfig.spec.json -r tsconfig-paths/register apps/edge/test/scenarios/run.ts"
       },
       "metadata": {
-        "description": "quickstart.md §7's relevance/interrupt-budget eval, PRINTED. Runs the SAME module six-investigators.spec.ts and gate-off.spec.ts import, so the documented command and the tests can never measure two different things. The env is parsed through the config schema, so unset (the shipped value, ON since Main-Context Governance FR-027) runs the gate-on path; ADMISSION_GATE_ENABLED=false runs the gate-off one."
+        "description": "quickstart.md \u00a77's relevance/interrupt-budget eval, PRINTED. Runs the SAME module six-investigators.spec.ts and gate-off.spec.ts import, so the documented command and the tests can never measure two different things. The env is parsed through the config schema, so unset (the shipped value, ON since Main-Context Governance FR-027) runs the gate-on path; ADMISSION_GATE_ENABLED=false runs the gate-off one."
       }
     },
     "test": {
@@ -59,7 +59,7 @@
       },
       "configurations": {},
       "metadata": {
-        "description": "macOS-only packaging. Gated by assert-macos-runner.mjs so a Linux CI runner fails loudly instead of producing a broken artifact. NEVER add this to the per-PR verify path — see apps/edge/test/ci-wiring.spec.ts (T007) and .github/workflows/release-edge.yml (T137)."
+        "description": "macOS-only packaging. Gated by assert-macos-runner.mjs so a Linux CI runner fails loudly instead of producing a broken artifact. NEVER add this to the per-PR verify path \u2014 see apps/edge/test/ci-wiring.spec.ts (T007) and .github/workflows/release-edge.yml (T137)."
       }
     }
   }

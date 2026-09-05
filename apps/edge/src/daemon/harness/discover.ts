@@ -518,6 +518,76 @@ export function harnessesForPanel(options: DiscoverOptions = {}): DiscoveredHarn
   return discoverHarnesses(options);
 }
 
+// ---------------------------------------------------------------------------
+// Attach HOSTS (feature 20260905-104436-buzz-acp-integration, T034)
+// ---------------------------------------------------------------------------
+
+/**
+ * A third party that SPAWNS Edge — the ACP client role — as opposed to a
+ * harness Edge instruments.
+ *
+ * ⚠️ NOT A HARNESS DESCRIPTOR, AND THE DISTINCTION IS THE WHOLE REASON FOR THE
+ * TYPE. Buzz Desktop runs `buzz-acp`, which spawns `landfall-edge acp` the way
+ * the investigator's editor would; the harness behind Edge is still claude-code,
+ * with claude-code's measured capabilities. A ninth `HARNESSES` row would have
+ * put Buzz through `fullTier`/`defaultTier`/`minimumTier` and reported tiers for
+ * a thing that has none of its own.
+ */
+export interface AttachHost {
+  id: string;
+  displayName: string;
+  /** Is it here, and does its CLI run? Re-read per call, never cached. */
+  detect(): { installed: boolean; reason?: string };
+  /** Which tiers a session through this host can attach at. Buzz spawns an ACP
+   * agent, so `full` only. */
+  tiers: readonly TierId[];
+}
+
+export const ATTACH_HOSTS: readonly AttachHost[] = [
+  {
+    id: 'buzz',
+    displayName: 'Buzz Desktop',
+    detect: () => {
+      // Lazy so `discover.ts` stays importable without spawning anything at
+      // module load, and so the probe re-reads the environment per call.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { detectBuzz } = require('./buzz-host') as typeof import('./buzz-host');
+      const detection = detectBuzz();
+      if (detection.installed) return { installed: true };
+      return {
+        installed: false,
+        reason:
+          detection.reason === 'cli-failed'
+            ? `Buzz Desktop is installed but its \`buzz\` command did not run (${detection.detail ?? 'unknown error'})`
+            : 'Buzz Desktop is not installed (looked for Buzz.app in /Applications)',
+      };
+    },
+    tiers: ['full'],
+  },
+];
+
+export interface DiscoveredHost {
+  id: string;
+  displayName: string;
+  installed: boolean;
+  reason?: string;
+  tiers: readonly TierId[];
+}
+
+/** Probe every attach host. Read-only, like {@link discoverHarnesses}. */
+export function discoverHosts(): DiscoveredHost[] {
+  return ATTACH_HOSTS.map((host) => {
+    const detection = host.detect();
+    return {
+      id: host.id,
+      displayName: host.displayName,
+      installed: detection.installed,
+      ...(detection.reason ? { reason: detection.reason } : {}),
+      tiers: host.tiers,
+    };
+  });
+}
+
 /** Every hook host that has a capture adapter AND a descriptor here. Asserted by
  * the discovery spec, so a host added to `CAPTURE_HOSTS` without a matching
  * descriptor fails loudly rather than being undiscoverable. */

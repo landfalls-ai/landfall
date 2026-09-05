@@ -127,6 +127,22 @@ export interface HarnessDetachResult {
   detail?: string;
 }
 
+/** What attaching through a third-party HOST did (feature 20260905-104436,
+ * T037). The paste values and the next step are what the panel shows the moment
+ * the write is accepted; the owner's approval arrives later, through `hosts`. */
+export interface HostAttachResult {
+  outcome: 'pending' | 'verified' | 'failed';
+  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  nextStep?: string;
+  detail?: string;
+}
+
+export interface HostDetachResult {
+  outcome: 'detached' | 'not-attached' | 'failed';
+  ownerStep?: string;
+  detail?: string;
+}
+
 export interface WriteVerbDeps {
   spool: Spool;
   room: () => RoomSnapshot | undefined;
@@ -145,6 +161,13 @@ export interface WriteVerbDeps {
    */
   attachHarness?: (harnessId: string) => HarnessAttachResult;
   detachHarness?: (harnessId: string) => HarnessDetachResult;
+  /**
+   * Attach through a third-party HOST that spawns Edge (Buzz Desktop; feature
+   * 20260905-104436). Optional for the same reason `attachHarness` is: absence
+   * is an honest refusal, never a silent claim.
+   */
+  attachHost?: (hostId: string, input: { channelId: string }) => Promise<HostAttachResult>;
+  detachHost?: (hostId: string) => HostDetachResult;
 }
 
 /** A local refusal, with the short non-sensitive reason the panel shows. Never
@@ -312,6 +335,41 @@ function targetOf(params: Record<string, unknown>, field: 'proposalId' | 'claimI
   return typeof params[field] === 'string' ? (params[field] as string) : '';
 }
 
+/** The host branch of `attach` (feature 20260905-104436, T037). */
+async function attachThroughHost(
+  deps: WriteVerbDeps,
+  idempotencyKey: string,
+  harnessId: string,
+  host: string,
+  params: Record<string, unknown>,
+): Promise<WriteAck> {
+  if (harnessId !== 'claude-code') {
+    return rejected(idempotencyKey, `a host attach fronts claude-code only, not "${harnessId || 'an unnamed harness'}"`);
+  }
+  const tier = typeof params.tier === 'string' ? params.tier : 'full';
+  if (tier !== 'full') {
+    return rejected(idempotencyKey, `a session through ${host} runs at the full tier only, not "${tier}"`);
+  }
+  const channelId = typeof params.channelId === 'string' ? params.channelId.trim() : '';
+  if (!channelId) return rejected(idempotencyKey, 'attaching through a host needs the channel the agent is drafted into');
+  if (!deps.attachHost) return rejected(idempotencyKey, 'this daemon cannot attach through a third-party host');
+
+  const result = await deps.attachHost(host, { channelId });
+  if (result.outcome === 'failed') {
+    return rejected(idempotencyKey, result.detail ?? `${host} could not be attached`);
+  }
+  return {
+    ...accepted(idempotencyKey),
+    hostAttach: {
+      hostId: host,
+      state: result.outcome,
+      ...(result.pasteValues ? { pasteValues: result.pasteValues } : {}),
+      ...(result.nextStep ? { nextStep: result.nextStep } : {}),
+      ...(result.detail ? { detail: result.detail } : {}),
+    },
+  };
+}
+
 export function createWriteVerbs(deps: WriteVerbDeps): Record<WriteVerb, VerbHandler> {
   return {
     /** Cast a human vote on a proposal. The panel names no voter — the daemon's
@@ -393,11 +451,23 @@ export function createWriteVerbs(deps: WriteVerbDeps): Record<WriteVerb, VerbHan
      * on a tier the daemon cannot execute, which is the invisible failure the
      * delivery surface's downgrade records exist to prevent.
      */
-    attach: (params): WriteAck => {
+    attach: (params): WriteAck | Promise<WriteAck> => {
       const idempotencyKey = keyOf(params);
       if (!idempotencyKey) return rejected('', 'every write needs a client-generated idempotencyKey');
 
       const harnessId = typeof params.harnessId === 'string' ? params.harnessId : '';
+
+      // ── A HOST ATTACH (feature 20260905-104436, T037) ─────────────────────
+      // Buzz Desktop spawns `landfall-edge acp`; the harness it fronts is still
+      // claude-code, at the FULL tier, and Edge writes nothing anywhere: Buzz's
+      // own owner-reviewed form is the registration, and verification is a
+      // read. So this branch is not `installHook` either — the panel names a
+      // host id and a channel, and the daemon derives everything else. It is
+      // the ONE asynchronous branch (it spawns the host's CLI); the harness
+      // path below stays synchronous, as its own tests require.
+      const host = typeof params.host === 'string' ? params.host : '';
+      if (host) return attachThroughHost(deps, idempotencyKey, harnessId, host, params);
+
       if (harnessId !== 'claude-code') {
         return rejected(
           idempotencyKey,
@@ -444,6 +514,26 @@ export function createWriteVerbs(deps: WriteVerbDeps): Record<WriteVerb, VerbHan
       if (!idempotencyKey) return rejected('', 'every write needs a client-generated idempotencyKey');
 
       const harnessId = typeof params.harnessId === 'string' ? params.harnessId : '';
+
+      // A HOST detach (feature 20260905-104436, T037): the record goes; the
+      // OWNER stops the agent, because Edge neither supervises that process nor
+      // holds its key. `not-attached` is accepted, as `not-installed` is above.
+      const host = typeof params.host === 'string' ? params.host : '';
+      if (host) {
+        if (!deps.detachHost) return rejected(idempotencyKey, 'this daemon cannot detach from a third-party host');
+        const result = deps.detachHost(host);
+        if (result.outcome === 'failed') return rejected(idempotencyKey, result.detail ?? `${host} could not be detached`);
+        return {
+          ...accepted(idempotencyKey),
+          hostAttach: {
+            hostId: host,
+            state: 'detached',
+            ...(result.ownerStep ? { ownerStep: result.ownerStep } : {}),
+            ...(result.detail ? { detail: result.detail } : {}),
+          },
+        };
+      }
+
       if (harnessId !== 'claude-code') {
         return rejected(
           idempotencyKey,
