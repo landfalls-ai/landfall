@@ -22,13 +22,17 @@ rebind), so Story 2 is real build work rather than wiring.
 **Language/Version**: TypeScript (Node 20 via pnpm/Nx; Electron-bundled Node in Edge). Go is
 not touched (the CLI is a separate repo and untouched).
 **Primary Dependencies**: NestJS (core-api), `@agentclientprotocol/sdk` 1.4.0 (Edge, pinned),
-`@modelcontextprotocol/sdk` (new Edge `mcp-serve` entry; already used by `libs/mcp-gateway`,
-verify at task time), **`nostr-tools` (new, exact pin)** for BIP-340 signing, NIP-01 events and
-NIP-98 HTTP auth, Prisma, NATS (`@landfall/events`), MockServer (dev compose).
-**Storage**: PostgreSQL (RLS): `IntegrationConfig` row for the connection, new `BuzzDelivery`
-table (migration 0056, also adds `organizations.buzz_webhook_secret_hash` + resolver), secrets
-in `SecretsBackend`; timeline events `buzz.post.recorded|failed`, `incident.triggered` with
-`source: buzz`. Edge: encrypted mirror gains an `attach_hosts` table.
+`@modelcontextprotocol/sdk` 1.29.0 (**new `apps/edge` dependency** for `mcp-serve`; today it is
+declared only in core-api), **`nostr-tools` 2.25.2 (new, exact pin; brings `@noble/curves` and
+`@noble/hashes` 2.x as new lockfile entries)** for BIP-340 signing, NIP-01 events and NIP-98
+HTTP auth, Prisma, NATS (`@landfall/events`), the existing comms gate (`libs/comms`,
+`CommsService`), MockServer (dev compose).
+**Storage**: PostgreSQL (RLS): `IntegrationConfig` row for the connection (secret ref
+`landfall/tenants/{t}/integrations/buzz`), new `BuzzDelivery` table (migration 0056, named in
+`requireRlsOn`; the migration also adds `organizations.buzz_webhook_secret_hash` + the
+SECURITY DEFINER resolver), secrets in `SecretsBackend`; timeline events `comms.message.*`
+(existing), `buzz.post.recorded|failed`, `incident.triggered` with `source: buzz`. Edge:
+encrypted mirror (inline SQL in `mirror/store.ts`) gains an `attach_hosts` table.
 **Testing**: Jest unit (`pnpm test`), core-api Testcontainers integration
 (`trigger-buzz.integration-spec.ts`, run one at a time locally), Edge Jest
 (`nx run edge:test`, fake `buzz-acp` client), `buzz pack validate` in the pack repo's CI
@@ -53,11 +57,11 @@ scan (indexed on `nextAttemptAt`).
 
 | Principle | Status | Evidence |
 |---|---|---|
-| I. Buy over build | PASS | `buzz-acp` is the bridge (nothing bridged is built); `nostr-tools` adopted for signing/NIP-98 (research D8 records alternatives); MockServer for the local relay; Buzz persona pack is Buzz's own extension format. The only new plumbing is the delivery ledger + sweep, justified in Complexity Tracking. |
+| I. Buy over build | PASS | `buzz-acp` is the bridge (nothing bridged is built); `nostr-tools` adopted for signing/NIP-98 (research D8 records alternatives); MockServer for the local relay; Buzz persona pack is Buzz's own extension format; outbound reuses `CommsService`/`CommsAdapter`. The only new plumbing is the retry ledger + sweep, justified in Complexity Tracking. |
 | II. Security & tenant isolation | PASS | Admin-only routes (`SessionAuthGuard, PoliciesGuard`, `@RequirePermission('admin')`), server-generated key kept in `SecretsBackend` and never exported, uniform reason-free webhook rejection with aggregated audit, SECURITY DEFINER resolver for the secret hash, RLS on `BuzzDelivery`, per-tenant secret ref, Buzz author gate left to Buzz. |
-| III. Stateless & scale | PASS | Reactor and sweep are role-gated background workers; sweep takes a per-tenant advisory lock so replicas do not double-send; no in-process state beyond caches with TTL. |
+| III. Stateless & scale | PASS | Reactor (`reactors` role) and retry sweep (`sweeps` role, `@Cron` every 30 s) are role-gated background workers; the sweep claims a delivery under `pg_advisory_xact_lock` (the `triggers.service.ts` pattern) so N replicas never double-send; no in-process state beyond caches with TTL. |
 | IV. Event-sourced truth | PASS | Every delivery state change is a timeline event; `BuzzDelivery` is a derived, rebuildable index; `incident.triggered` remains seq 0 for Buzz-opened incidents; captures land as `edge.capture.summarized`. |
-| V. Suggest only | PASS | `propose_action` is the only remediation verb on every surface (CLI MCP, Edge `mcp-serve`); no approve/execute; Buzz `request_approval` is not used; outbound posts are templated facts plus already-admitted claims under a standing approval (D10), never agent-drafted prose. |
+| V. Suggest only, one approval | PASS (after review fix) | `propose_action` is the only remediation verb on every surface (CLI MCP, Edge `mcp-serve` via the new `contribute` verb); no approve/execute; Buzz `request_approval` is not used. **Every outbound post goes through the existing comms gate**: `BuzzCommsAdapter implements CommsAdapter` (the only egress boundary) and the reactor walks `comms.draft → comms.approve → comms.send` under the existing standing-approval mechanism, exactly as `ChannelMirrorService` does; no parallel sender, no second approval (research D10). Posts are templated facts plus already-admitted claims, never agent-drafted prose. |
 | VI. Monorepo & NestJS | PASS with one recorded exception | New `BuzzModule` in core-api, pure logic in `libs/buzz-bridge`; the persona pack is a public submodule like the CLI (distribution reason, same precedent as feature 050). |
 | VII. Spec-driven, test-backed | PASS | Contracts in `contracts/`; unit + integration + Edge fake-client tests; deterministic fixtures captured read-only. |
 | Integration DoD 1 (docs + screenshots) | PLANNED | `/integrations/buzz`, `/triggering/buzz`, Edge attach section, screenshots of pack install, agent creation, Edge attach, connection page. |
@@ -94,13 +98,18 @@ specs/20260905-104436-buzz-acp-integration/
 libs/buzz-bridge/                          # NEW pure lib (no Nest, no Prisma)
 ├── src/
 │   ├── identity.ts                        # generateIdentity(), npub display (nostr-tools)
-│   ├── events.ts                          # buildChannelMessage(), buildCanvas(), NIP-10 tags
-│   ├── nip98.ts                           # authHeaderFor(url, method, secretKey)
+│   ├── events.ts                          # buildChannelMessage(), buildCanvas(), NIP-10 tags, auth tag
+│   ├── nip98.ts                           # authHeaderFor(url, method, body, secretKey)
 │   ├── relay-client.ts                    # RelayClient port + fetch impl (POST /events|/query|/count)
+│   ├── target.ts                          # encodeBuzzTarget()/parseBuzzTarget() channel strings
 │   ├── templates.ts                       # lifecycle/claim message templates + TEMPLATE_VERSION
 │   ├── canvas-markdown.ts                 # renderCanvasMarkdown(), replaceLandfallSection()
 │   └── index.ts
 └── test/                                  # contract tests against captured recording shape
+
+libs/comms/src/buzz-comms-adapter.ts       # BuzzCommsAdapter implements CommsAdapter (BuzzSendPort + BuzzConfigResolver)
+apps/core-api/src/comms/comms.service.ts   # adaptersFor(): BuzzCommsAdapter ahead of simulation when real egress
+apps/core-api/src/integrations/integrations.service.ts  # register(buzz adapter); buzzSendPort/buzzConfigResolver; egress gate widened (slack || buzz)
 
 libs/integrations/src/buzz-adapter.ts      # IntegrationAdapter, capabilities ['chat'], verify()
 libs/signals/src/plugins/buzz/buzz.plugin.ts  # SourcePlugin: channel.messages, thread
@@ -110,14 +119,16 @@ libs/contracts/src/buzz-events.ts          # NEW: buzz.post.recorded|failed payl
 libs/persistence/prisma/schema.prisma      # + BuzzDelivery, organizations.buzzWebhookSecretHash
 libs/persistence/prisma/migrations/0056_buzz_integration/
 
-apps/core-api/src/buzz/                    # NEW BuzzModule
+apps/core-api/src/buzz/                    # NEW BuzzModule (added to app.module.ts imports)
 ├── buzz.module.ts
-├── buzz-connection.controller.ts          # o/:slug/buzz (admin)
-├── buzz-connection.service.ts             # connect/status/rotate/approve; key in SecretsBackend
-├── buzz-reactor.service.ts                # NATS subscriber → BuzzDelivery rows (allow-list)
-├── buzz-delivery-sweep.service.ts         # role-gated sender with backoff + advisory lock
-├── buzz-canvas.service.ts                 # canvas republish on dashboard change
+├── buzz-connection.controller.ts          # o/:slug/buzz (admin): connect, attestation, verify, approve, rotate, disconnect
+├── buzz-connection.service.ts             # key in SecretsBackend; nonSecrets incl. pubkey/npub/authTag/templateVersion
+├── buzz-reactor.service.ts                # NATS subscriber (reactors role) → comms.draft/approve/send under standing approval; claim.staged join
+├── buzz-delivery-sweep.service.ts         # sweeps role, @Cron 30 s, re-drafts failed deliveries with backoff, advisory lock
+├── buzz-canvas.service.ts                 # DashboardsService.getDashboard/getWidgetsData → canvas comms message, debounced
+├── war-room-url.ts                        # warRoomUrl(webBaseUrl, slug, incidentId, sub?)
 └── buzz.audit.ts                          # action names
+apps/core-api/src/incidents/incident-events.ts   # + buzz.post.recorded|failed in INCIDENT_EVENT_TYPES
 apps/core-api/src/triggers/
 ├── buzz-webhook.guard.ts                  # pattern A (opsgenie-webhook.guard.ts copy)
 ├── buzz-webhook.controller.ts             # POST /triggers/buzz/:slug
@@ -126,9 +137,11 @@ apps/core-api/src/triggers/
 └── triggers.service.ts                    # + ingestBuzz, issueBuzzWebhookSecret
 apps/core-api/src/signals/tenant-credential-resolver.ts   # + buzz mapping
 apps/core-api/test/integration/trigger-buzz.integration-spec.ts
+apps/core-api/test/integration/rls-role.ts     # requireRlsOn += buzz_deliveries
 apps/core-api/test/fixtures/buzz-workflow/
 
-apps/web/src/features/integrations/BuzzConnection.tsx      # npub, add-member command, approve, rotate
+apps/web/src/features/integrations/BuzzConnection.tsx      # npub, add-member command, attestation paste, approve, rotate
+apps/web/src/features/integrations/IntegrationsPanel.tsx   # provider switch: selected.id === 'buzz'
 apps/web/src/api/buzz.ts
 
 apps/docs/src/pages/integrations/Buzz.tsx
@@ -142,8 +155,11 @@ apps/edge/
 ├── build/scripts/postinstall                  # + landfall-edge symlink
 ├── build/landfall-edge.sh                     # shim: acp | mcp-serve → dist/main/*.js under ELECTRON_RUN_AS_NODE
 ├── electron.vite.config.ts                    # + mcp-serve entry
+├── package.json                               # + @modelcontextprotocol/sdk 1.29.0
 ├── src/mcp-serve/main.ts                      # NEW stdio MCP server over the daemon socket
-├── src/acp-agent/main.ts                      # rebind on session/new + prompt; no-daemon in-band notice
+├── src/daemon/ipc/protocol.ts, main.ts        # + search and contribute verbs
+├── src/daemon/control-plane/client.ts         # + search()
+├── src/acp-agent/main.ts                      # rebind on session/new + prompt; no-daemon in-band notice; refuse when unattached
 ├── src/daemon/acp/proxy.ts                    # incident getter; first-prompt notice block
 ├── src/daemon/harness/discover.ts             # + AttachHost concept, 'buzz' host
 ├── src/daemon/harness/buzz-host.ts            # detect Buzz.app, draft-create, read-only managed-agents poll
@@ -167,9 +183,10 @@ external/landfall-buzz-pack/                   # NEW public submodule (landfalls
 ```
 
 **Structure Decision**: pure Buzz protocol logic lives in a new `libs/buzz-bridge` so the
-Edge app, the signals plugin and core-api share one event builder and one NIP-98
-implementation without importing Nest or Prisma. Runtime wiring is one NestJS `BuzzModule`
-in core-api plus additive edits to the existing triggers, signals and integrations seams.
+comms adapter, the signals plugin and core-api share one event builder and one NIP-98
+implementation without importing Nest or Prisma. Egress is the existing comms gate
+(`libs/comms` adapter + `CommsService`); runtime wiring is one NestJS `BuzzModule` in
+core-api plus additive edits to the existing comms, triggers, signals and integrations seams.
 Edge changes stay inside `apps/edge` and add one new entry (`mcp-serve`) and one shim. The
 persona pack is a public submodule for the same distribution reason the CLI is.
 
@@ -189,6 +206,19 @@ persona pack is a public submodule for the same distribution reason the CLI is.
 
 ## Corrections to the spec applied by this plan
 
+The mandatory senior design review (2026-09-05, an independent reviewer instructed to verify
+every claim against source and the installed Buzz binaries) raised 12 must-fix and 9
+should-fix findings; all are folded into research.md (R1, R2, R4, R6, R7, R10, R11), the
+contracts and this plan. The design-changing ones: outbound posting now runs inside the
+comms gate via a `CommsAdapter` (was a parallel sender); the egress flag is widened to accept
+a configured Buzz connection (it was Slack-specific); the root post keys on
+`incident.triggered` as well as `incident.opened`; the lifecycle allow-list uses only real
+event names (`status.changed`, `severity.changed` pending an emitter check,
+`oncall.page.acknowledged`, `claim.admitted|demoted|withdrawn`); the claim template joins
+`claim.admitted` to `claim.staged`; Story 1's only working install route is Buzz Desktop by
+hand; the workflow body uses Buzz's real trigger variables (no run id, no thread root);
+`mcp-serve` needs two new daemon verbs and a new Edge dependency.
+
 - Spec FR-024 and the feature description name `get_signal_catalog`/`query_signals`; those
   tools do not exist. The mechanism is `TenantPluginRegistry.listFor` + the opening-context
   fold + the generic `query_metric` tool (research R8). Tasks are written against the real
@@ -199,12 +229,21 @@ persona pack is a public submodule for the same distribution reason the CLI is.
   process directly and must not touch Desktop's key file. The plan satisfies "stop" by
   making `landfall-edge acp` refuse to start once the attach record is gone, and prints the
   owner's archive step (research D6).
+- Spec FR-012 said Landfall must never *read* the agent's identity; verification needs a
+  read-only, allow-list parse of Desktop's agent file for `pubkey` and the agent command. The
+  spec is reworded to "never stores beyond the public key and command, never transmits, and
+  discards key material at parse time" (research D6).
+- Spec FR-001/FR-004 and Story 1 assumed `buzz install`; on Buzz 0.5.19 the only working
+  route is Desktop by hand. The spec's wording is adjusted; the pack still validates and ships.
+- Spec Story 1 Independent Test looked for `agent.joined`; the real event is
+  `edge.participant.joined`.
 
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
-| New `BuzzDelivery` table + sweep worker (new plumbing under Principle I) | Spec edge case requires retry with backoff and a record of each failed attempt; no shared outbound retry exists (research R4) | Extending `OutboxEvent` couples provider-delivery lifecycle to the domain-event relay; at-most-once `comms.send` cannot meet the retry requirement |
+| New `BuzzDelivery` table + retry sweep (new plumbing under Principle I) | FR-018 requires retry with backoff and a record of each failed attempt; `comms.send` is at-most-once and no shared outbound retry exists (research D11) | Extending `OutboxEvent` couples provider-delivery lifecycle to the domain-event relay; a parallel sender outside the comms gate was rejected by the design review; re-drafting through the gate keeps one egress boundary and one approval |
+| `IntegrationsService.getEgressStatus` widened from Slack-only to any configured chat provider | An org with Buzz and no Slack could never post (review finding 2) | A Buzz-specific flag would be a second egress switch for admins to reason about |
 | New `landfall-edge` shim binary surface | `buzz-acp` needs one stable command string; `mcp-serve` is already declared but unimplemented | Writing the Electron+asar invocation into Buzz's form is fragile and leaks packaging layout |
 | New direct dependency `nostr-tools` | BIP-340 Schnorr + NIP-01 + NIP-98 are not in Node's `crypto` | Hand-rolling serialization is the plumbing Principle I says to buy; vendoring the Rust CLI has no verified Linux release |
 | Public submodule for the pack (Principle VI exception) | Buzz teams install packs from a public URL; a private monorepo path is not installable | Same precedent and rationale as feature 050 for the CLI |

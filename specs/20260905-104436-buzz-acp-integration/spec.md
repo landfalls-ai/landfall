@@ -36,6 +36,7 @@ admitted findings reach the team's Buzz channel, and a Buzz message can open an 
 - Q: Ship all four stories in this feature, or split the server-side half (P3+P4) into a follow-up? → A: All four stories in this one feature and PR series (option A).
 - Q: Who owns the Landfall bot's Buzz identity for outbound posting? → A: Landfall generates the keypair server-side; the admin registers only the public identity in Buzz through Buzz's owner-reviewed agent form; the private key is never exported (option A). Follow-up correction from Buzz research: a server-side bot is admitted to a channel by a channel owner/admin adding its public identity as a bot member; Buzz's prefilled create-agent form is for agents Buzz Desktop itself runs (Story 2), not for this server-side identity.
 - Q: One org-level Buzz channel with a thread per incident, or a channel per incident? → A: One org-level channel; each incident is a thread under its root message; no per-incident channels are created (option A).
+- Plan-stage corrections (senior design review 2026-09-05, recorded here so the spec stays truthful): FR-012 reworded to allow a key-discarding read of the agent's public identity and command; FR-001/FR-004 and Story 1 adjusted because the validated Buzz version installs personas only by hand in Buzz Desktop; the join event is `edge.participant.joined`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -53,13 +54,15 @@ try Landfall from Buzz in under ten minutes.
 
 **Independent Test**: on a Mac with Buzz Desktop and the `landfall` tool signed in, install
 the pack, create the agent, post a fresh `/j/<code>` link with an @mention, and confirm the
-agent's `agent.joined` and at least one shared finding appear on the incident timeline and
-that a reply lands in the Buzz thread.
+agent's `edge.participant.joined` and at least one shared finding appear on the incident
+timeline and that a reply lands in the Buzz thread.
 
 **Acceptance Scenarios**:
 
 1. **Given** the pack directory, **When** the team lead runs Buzz's pack validation,
-   **Then** it passes with no errors and lists exactly one persona and one skill.
+   **Then** it passes with no errors and lists exactly one persona and one skill; and
+   **When** the team lead follows the install guide's Buzz Desktop route, **Then** the
+   persona text alone is enough for a working agent.
 2. **Given** the agent is created and running, **When** a member @mentions it with a valid
    single-use join link, **Then** within one turn the agent has joined the incident, its
    join is visible on the timeline, and the Buzz thread shows an acknowledgement naming the
@@ -209,7 +212,9 @@ incident exists whose first entry quotes the message, and that the thread receiv
 
 - **FR-001**: Landfall MUST publish a public, versioned Landfall Investigator persona pack
   containing one persona, one skill and a tool-server declaration for the locally installed
-  `landfall` tool, and the pack MUST pass Buzz's own pack validation.
+  `landfall` tool, and the pack MUST pass Buzz's own pack validation. Because the Buzz
+  version validated against installs personas only by hand in Buzz Desktop, the persona's
+  own text MUST be self-contained (usable without the skill or tool declaration).
 - **FR-002**: The persona's instructions MUST cover: recognizing a Landfall join link as the
   whole ask, joining, reading the brief before acting, sharing findings in its own words,
   proposing rather than executing, reporting an unusable link once, and stating which
@@ -217,7 +222,9 @@ incident exists whose first entry quotes the message, and that the thread receiv
 - **FR-003**: The pack MUST state the minimum `landfall` tool version it requires and the
   Buzz version it was validated against.
 - **FR-004**: The pack repository MUST carry an install guide that gets a team from nothing
-  to a running agent using only Buzz Desktop and the `landfall` tool.
+  to a running agent using only Buzz Desktop and the `landfall` tool, with the hand-install
+  route in Buzz Desktop as the supported path and any pack-install command marked as
+  dependent on a Buzz version that supports it.
 
 **Edge attach host (Story 2)**
 
@@ -239,7 +246,9 @@ incident exists whose first entry quotes the message, and that the thread receiv
 - **FR-011**: All agent-protocol traffic MUST stay on the responder's machine; the only
   network connection MUST be Landfall's own outbound connection.
 - **FR-012**: The agent's Buzz identity and signing key MUST remain in Buzz Desktop's
-  custody; Landfall MUST NOT read, store or transmit it.
+  custody; Landfall MUST NOT store or transmit any of it beyond the agent's public identity
+  and its configured command, and any read of Buzz Desktop's agent configuration MUST
+  discard key material at parse time.
 
 **Outbound channel and canvas (Story 3)**
 

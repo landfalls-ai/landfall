@@ -34,10 +34,16 @@ network hop (FR-011).
 Tools (names identical to the CLI's so the persona skill applies to both tiers):
 `join_war_room(link)`, `get_brief()`, `get_updates(since?)`, `read_timeline(range?)`,
 `search_context(query)`, `share_with_room(text)`, `propose_action(title, blastRadius, undo,
-evidence)`, `upload_artifact(path)`. Transport: `@modelcontextprotocol/sdk` stdio. Backing:
-daemon Unix socket (`DaemonRpcClient`): reads from the mirror (`frame`, `timeline`,
-`search`), writes through the spool (`contribute`, `propose`), `join` → daemon `join` verb.
-Never returns a token; `FORBIDDEN_VERBS` unchanged. Exits when stdin closes.
+evidence)`, `upload_artifact(path)`. Transport: `@modelcontextprotocol/sdk` 1.29.0 stdio
+(new `apps/edge` dependency). Backing: daemon Unix socket (`DaemonRpcClient`). Existing verbs
+used: `frame`, `timeline`, `deliveries`, `join`. **New daemon verbs this feature adds**
+(`ipc/protocol.ts`, `daemon/main.ts`): `search {query}` → new `ControlPlaneClient.search`
+(`GET …/edge/context/search`, the server route already exists); `contribute {kind:
+'finding'|'remediation-suggestion'|'artifact', …}` → the existing spool → `client.contribute`
+path, so the guardrail PDP and redaction apply. `proposeOpen` is a *decision* proposal and is
+not reused for `propose_action`. The IPC server has no verb allow-list (any same-uid process
+can call any verb); safety rests on the verbs themselves: `join` never returns a token and
+`FORBIDDEN_VERBS` stays unchanged. Exits when stdin closes.
 
 ## 4. Attach host: `buzz`
 `discover.ts` gains:
@@ -54,12 +60,15 @@ under the claude-code harness with the Full tier only.
    `external/landfall-buzz-pack` at build time).
 2. Returns `{ pasteValues: { agentCommand: 'landfall-edge', agentArgs: ['acp'], mcpCommand: '' },
    nextStep: 'approve-in-buzz' }`; the panel shows them with copy buttons.
-3. The daemon polls `managed-agents.json` read-only every 2 s for up to 10 min for an entry
-   whose `agent_command_override` ends with `landfall-edge`; on success writes `attach_hosts`
+3. The daemon polls `managed-agents.json` read-only every 2 s for up to 10 min through an
+   allow-list parser that keeps only `pubkey`, `agent_command_override`, `display_name`,
+   `relay_url` and discards every other field (including key material) at parse time; on an
+   entry whose `agent_command_override` ends with `landfall-edge` it writes `attach_hosts`
    and returns `verified`. Timeout returns `pending` with the same paste values.
 
 `detach { host: 'buzz' }`: deletes the `attach_hosts` row; returns the owner's step
-`buzz agents archive --pubkey <hex>`; nothing else is touched (Desktop owns the key file).
+`buzz agents archive <TARGET_PUBKEY>` (positional); nothing else is touched (Desktop owns the
+key file).
 
 ## 5. Tests (`apps/edge/test/`)
 - `us7-buzz-attach.spec.ts`: detect present/absent; draft-create invoked with the persona on
@@ -67,7 +76,10 @@ under the claude-code harness with the Full tier only.
 - `us7-rebind.spec.ts`: session starts unjoined → prompt with `/j/` link → `join_war_room`
   via `mcp-serve` → next prompt carries the context block bound to that incident.
 - `us7-mcp-serve.spec.ts`: tool list equals the CLI's names; `join_war_room` returns no
-  token; `propose_action` lands on the spool; PDP denial surfaces.
+  token; `share_with_room`/`propose_action` land on the spool as `contribute` kinds; `search`
+  reaches the stub control plane; PDP denial surfaces.
+- `us7-daemon-verbs.spec.ts`: the new `search` and `contribute` verbs; `FORBIDDEN_VERBS`
+  still never defined (existing assertion extended).
 - `support/fake-buzz-acp.ts`: scripted ACP client reproducing `buzz-acp`'s
   initialize/new/prompt sequence and `--session-title` `_meta`.
 - `us6-contract-prohibited.spec.ts` extended: `mcp-serve` imports no HTTP/WS client.

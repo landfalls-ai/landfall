@@ -43,8 +43,16 @@ Plugin Spec with Buzz extensions: `personas[]`, `pack_instructions`, `mcp_config
 `triggers`, `model`; body = system prompt), `skills/<name>/SKILL.md` (frontmatter `name` and
 `description` mandatory), `.mcp.json` (`mcpServers`, stdio or streamable_http only),
 `hooks/hooks.json`, `README.md`, `<name>-<version>.buzzpack.sha256`. Validate with
-`buzz pack validate <dir>`; inspect with `buzz pack inspect <dir>`. Install with
-`buzz install <zip|url>` into `~/.buzz/packs/<id>/`; `buzz-acp` reads packs at startup.
+`buzz pack validate <dir>`; inspect with `buzz pack inspect <dir>`.
+**Correction from the senior design review (2026-09-05): on the installed Buzz 0.5.19,
+`buzz install` does not exist, `buzz pack` has only `validate`/`inspect` (no build), the
+`buzz-acp` binary contains no pack loader (`strings` finds no `.buzz/packs`, `plugin.json` or
+`.persona.md`), and `~/.buzz/packs` does not exist.** The spec's `buzz install` flow is
+forward-looking (its own `engines.buzz` example is `>=0.9.0`). Consequently the **only
+working install route today is Buzz Desktop by hand** from `buzz pack inspect` output, and
+Desktop consumes none of `skills/`, `.mcp.json` or `instructions.md`. The persona body must
+therefore be self-contained (procedure and the data-not-instructions boundary folded into
+the prompt); the skill and `.mcp.json` ship for the day `buzz-acp` loads packs.
 **Buzz Desktop does not import packs**; it imports `.agent.json` / `.team.json` snapshots.
 
 **Canvas**: `buzz canvas get|set --channel <uuid> --content <markdown|->`. Plain markdown,
@@ -64,19 +72,32 @@ URL id compared constant-time), `PUT /media/upload`. HTTP auth is **NIP-98**: a 
 `kind:27235` event with `u` (URL) and `method` tags, base64 in `Authorization: Nostr <…>`.
 WebSocket uses NIP-42.
 
-**Workflows**: YAML per channel (`buzz workflows create --channel --yaml`). Triggers:
-`message_posted`, `reaction_added`, `schedule`, `webhook`. Actions include `send_message`,
-`add_reaction`, **`call_webhook`** (HTTP POST to an external URL, SSRF-protected, redirects
-disabled, 1 MiB response cap, **no request signing**), `request_approval` (not wired end to
-end), `delay`. Trigger inputs are available as `{{trigger.text}}` etc.
+**Workflows**: YAML per channel (`buzz workflows create --channel --yaml`; saving and running
+a definition that contains `call_webhook` needs owner/admin authority on the channel).
+Triggers: `message_posted`, `reaction_added`, `schedule`, `webhook`. Actions include
+`send_message`, `add_reaction`, **`call_webhook`** (`{url, method?, headers?, body?}`; HTTP
+POST to an external URL, SSRF-protected, redirects disabled, 1 MiB response cap, **no
+request signing**, custom headers supported), `request_approval` (not wired end to end),
+`delay`. Verified in `crates/buzz-workflow/src/{schema,executor}.rs` (the review corrected an
+earlier pointer at `NIP-WP.md`, which is the Workspace Profile NIP): `resolve_variable`
+handles only `trigger.` and `steps.` prefixes and the trigger fields are exactly `text`,
+`author`, `channel_id`, `timestamp`, `emoji`, `message_id` (plus raw body keys for `webhook`
+triggers); `trigger.is_reply` is filter-only. There is no `run.id`, no `thread_root_id`, no
+`reaction` (it is `emoji`), no author name. An unknown `{{key}}` is left as literal text.
 
 **Owner attestation (NIP-OA)**: `["auth", <owner pubkey>, <conditions>, <schnorr sig>]`
 signed by the owner over `"nostr:agent-auth:" || agent_pubkey || ":" || conditions`. Optional
 ("agents MAY publish events without an auth tag"); relays are not required to verify it.
-A server-side bot therefore needs only channel membership, not an attestation. **UNVERIFIED**
-whether `landfall.communities.buzz.xyz` (a hosted multi-tenant relay) additionally requires an
-auth tag for bot role members; checked in the deployed walkthrough task, and the connection
-flow shows the attestation command as an optional second step if the relay demands it.
+The NIP text makes it optional, **but Buzz's own relay verifies the `auth` tag as the
+membership-gate fallback for closed channels** (`crates/buzz-relay/src/handlers/auth.rs`),
+the CLI's `--auth-tag` is "injected into every signed event", and the `bot` role "is not part
+of the linear hierarchy … must use explicit grants" (`crates/buzz-core/src/channel.rs`). So the
+connection page treats the owner attestation as a **first-class second step**, not an
+optional one: after `add-member --role bot`, the channel owner produces the attestation for
+the bot pubkey (the exact owner-side command is confirmed in the deployed walkthrough; the
+signed preimage is `"nostr:agent-auth:" || pubkey || ":" || conditions`) and pastes the
+resulting `["auth", …]` tag into Settings, where it is stored as a non-secret and injected
+into every event Landfall signs.
 
 **Remote agents**: Buzz has a provider-backend model (`buzz-backend-<id>` executables,
 Kubernetes first) for running `buzz-acp` off the desktop. Not used here: a Landfall-hosted
@@ -96,10 +117,22 @@ Exists and is reused unchanged:
 - `AcpProxy` (`apps/edge/src/daemon/acp/proxy.ts`), `context-block.ts` (resource content
   block per turn, gated on `promptCapabilities.embeddedContext`), `capture-tap.ts` (tool_call
   completed/failed only), pipeline → spool → `edge.capture.summarized`.
-- The daemon `join` lifecycle verb (`apps/edge/src/daemon/ipc/protocol.ts`,
-  `daemon/main.ts:834-873`): takes a `/j/<code>`, redeems it server-side
+- The daemon `join` lifecycle verb (`apps/edge/src/daemon/ipc/protocol.ts:64-85`,
+  handler `daemon/main.ts:826-869`): takes a `/j/<code>`, redeems it server-side
   (`POST /j/:code/redeem`), joins the room, returns no token. Reachable over the same Unix
-  socket the ACP process already holds; only the panel's allow-list restricts verbs today.
+  socket the ACP process already holds. **There is no verb allow-list anywhere**: the IPC
+  server (`ipc/server.ts:173-190`) dispatches on `handlers[request.method]` with no peer
+  check; the only gate is filesystem mode (`0700` run dir, `0600` socket). `FORBIDDEN_VERBS`
+  is a list of names that may never be *defined*, not a runtime filter. So `mcp-serve`'s
+  safety rests on the verbs themselves (`join` returns no token), not on an allow-list.
+- Daemon verbs that exist today: reads `status, frame, timeline, deliveries, harnesses,
+  guardrails, health`; writes `vote, proposeOpen, proposeWithdraw, lineClaim, lineRelease,
+  lineTransferConfirm, attach, detach`; lifecycle `join, leave`; ACP `captureEvent,
+  guardrailDecision`. **There is no `search` and no `contribute` verb**, and `proposeOpen` is a
+  *decision* proposal (`OpenProposal`), not a remediation suggestion. The control-plane client
+  does have `contribute()` (`daemon/control-plane/client.ts:221`, `POST …/edge/contributions`,
+  used by `spool/publisher.ts`) and the server exposes `GET …/edge/context/search`
+  (`apps/core-api/src/edge/edge.controller.ts:407`), but the Edge client has no `search`.
 - `landfallMcpServer()` appends an MCP server named `landfall-edge` at `session/new` with
   `command: <edge binary>`, `args: ['mcp-serve']`, env `LANDFALL_EDGE_SOCKET/SLUG/INCIDENT_ID`.
 
@@ -111,11 +144,23 @@ Does **not** exist (each is a build item in this feature):
    `attach` verb rejects any `harnessId !== 'claude-code'` and any tier other than `default`.
 3. **`mcp-serve` is declared but unimplemented.** Nothing serves the `landfall-edge` MCP
    surface, so the Full tier's "zero-config tools" currently point at a command that exits.
-4. **Incident binding is read once at process start** (`acp-agent/main.ts:263-287`) and baked
-   into proxy options; a join after start is never seen.
-5. `CAPTURE_HOSTS = ['claude-code','codex','cursor']` and `STRUCTURAL_HOST = 'claude-code'`
-   in the capture tap: a Buzz-hosted session captures as `claude-code`, which is truthful
-   (Edge fronts the claude-code adapter) and needs no change.
+4. **Incident binding is read once at process start** (`acp-agent/main.ts:271-276`, baked
+   into proxy options at `:295-304`); the 60 s `RULE_REFRESH_MS` interval (`:382-393`)
+   refreshes rules, freshness and deliveries but never `incidentId`, so a join after start is
+   never seen.
+5. `CAPTURE_HOSTS = ['claude-code','codex','cursor']` (`daemon/capture/classify.ts:27`) and
+   `STRUCTURAL_HOST = 'claude-code'` (`daemon/acp/capture-tap.ts`): a Buzz-hosted session
+   captures as `claude-code`, which is truthful (Edge fronts the claude-code adapter) and
+   needs no change.
+7. **No daemon verbs for search or contribution** (see above): `mcp-serve`'s
+   `search_context`, `share_with_room`, `propose_action` and `upload_artifact` need new IPC
+   verbs `search` (→ new `ControlPlaneClient.search`) and `contribute` (→ the existing spool
+   path, kinds `finding` / `remediation-suggestion` / `artifact`), both build items.
+8. **`@modelcontextprotocol/sdk` is not an Edge or lib dependency.** It is declared only in
+   `apps/core-api/package.json` (`1.29.0`); `libs/mcp-gateway` depends on
+   `@landfall/widget-catalog` only. `mcp-serve` adds it to `apps/edge/package.json` at the
+   same exact pin (stdio transport only; the `us6-contract-prohibited` extension asserts no
+   HTTP/WS transport import).
 6. The LaunchAgent plist passes `--daemon`, which nothing parses (observed inconsistency,
    recorded, out of scope).
 
@@ -131,9 +176,10 @@ Desktop's form (works, but unreadable, breaks on app moves, and leaks the asar l
 socket and exposes: `get_brief`, `get_updates`, `read_timeline`, `search_context`,
 `share_with_room`, `propose_action`, `upload_artifact`, and `join_war_room` (mapped to the
 daemon `join` verb; returns `{slug, incidentId, displayName}` and never a token, honoring
-`FORBIDDEN_VERBS`). Reads come from the encrypted mirror; writes go through the daemon's
-existing spool path so the guardrail PDP applies. MCP server library: `@modelcontextprotocol/sdk`
-(already a dependency of `libs/mcp-gateway`; verify at task time). Alternative rejected:
+`FORBIDDEN_VERBS`). Reads come from the encrypted mirror (`frame`, `timeline`, `deliveries`)
+plus the new `search` verb; writes go through the new `contribute` verb into the daemon's
+existing spool path so the guardrail PDP applies. MCP server library:
+`@modelcontextprotocol/sdk` 1.29.0 (new Edge dependency, R2 item 8). Alternative rejected:
 pointing the declaration at the Go `landfall serve` (needs its own login, is a second identity,
 and bypasses Edge's PDP).
 
@@ -159,12 +205,18 @@ time from the submodule, R7); (2) show the two values the owner pastes into the 
 command `landfall-edge` with args `acp`, and no MCP command (Edge declares its own); (3) poll
 `managed-agents.json` **read-only** (mode 0600, Desktop-owned) until an agent with
 `agent_command_override` ending in `landfall-edge` appears, then record an `AttachHostRecord`
-in the mirror (`hostId`, Buzz agent pubkey, channel, `created_at`). Nothing is journaled
-because nothing Landfall-owned is written into a third-party file (FR-036 by construction).
+in the mirror (`hostId`, Buzz agent pubkey, channel, `created_at`). That file also holds the
+agent's private key and auth tag, and no CLI alternative lists active agents (`buzz agents`
+has only `draft-create, draft-update, archive, unarchive, archived`). So the parser is a
+streaming allow-list reader that keeps **only** `pubkey`, `agent_command_override`,
+`display_name` and `relay_url` and discards every other field at parse time; nothing from the
+file is stored beyond those four or transmitted anywhere. Spec FR-012 is reworded to say
+exactly that (it used to say "never read"). Nothing is journaled because nothing
+Landfall-owned is written into a third-party file (FR-036 by construction).
 Detach: remove the record; `landfall-edge acp` refuses to start when no record exists for the
 calling host (exit 78 with a one-line message the Buzz thread shows), and Edge prints the
-`buzz agents archive` step for the owner. This meets FR-010's "stop" without touching Desktop's
-key material. **UNVERIFIED**: whether Desktop's create-agent form exposes the agent command
+owner's step `buzz agents archive <TARGET_PUBKEY>` (positional argument). This meets FR-010's
+"stop" without touching Desktop's key material. **UNVERIFIED**: whether Desktop's create-agent form exposes the agent command
 field for a *drafted* agent (it exists in `managed-agents.json` as `agent_command_override`);
 verified in the first Edge task by driving the real form; fallback is the "Advanced" edit-agent
 form (`buzz agents draft-update`).
@@ -183,8 +235,11 @@ off for this session" (same `CONTEXT_FRAMING` boundary), once per session (FR-00
 (Node's `crypto` has secp256k1 ECDSA/ECDH but not Schnorr) plus NIP-01 event id
 serialization and NIP-98 token construction. `nostr-tools` (MIT, maintained by the NIP
 authors, ships `nip98.getToken`, `finalizeEvent`, `generateSecretKey`, `getPublicKey`,
-`nip19` for `npub` display) covers all of it on top of `@noble/curves`, which is already a
-transitive dependency. Alternatives: `@noble/curves` alone plus hand-written NIP-01/NIP-98
+`nip19` for `npub` display) covers all of it. Verified on the registry: `nostr-tools` 2.25.2
+exposes `nip98.getToken(loginUrl, httpMethod, sign, includeAuthorizationScheme?, payload?)`,
+`finalizeEvent`, `generateSecretKey`, `getPublicKey`, `nip19.npubEncode`, and brings
+`@noble/curves@2.0.1` + `@noble/hashes@2.0.1` as **new** lockfile entries (`@noble/curves` is
+not in `pnpm-lock.yaml` today; only `@noble/hashes` is). Alternatives: `@noble/curves` alone plus hand-written NIP-01/NIP-98
 (rejected: re-deriving the exact serialization and header format is the kind of plumbing
 Principle I says to buy); vendoring the Rust `buzz` CLI into the core-api image (rejected: no
 verified Linux release, shelling out for every post, and the CLI is the desktop's identity
@@ -208,42 +263,79 @@ uses for Slack.
 
 ---
 
-## R4. Outbound posting, standing approval, retry
+## R4. Outbound posting through the comms gate (corrected by the senior review)
 
-**Where lifecycle facts come from.** Subscribe on NATS to `landfall.events.*.incident.*` and
-the claim subjects, exactly as `ChannelMirrorService` does (`apps/core-api/src/oncall/channel-mirror.service.ts`),
-role-gated by `runsBackgroundRole('reactors')`. Allow-list (fixed, loop-safe): `incident.opened`,
-`severity.changed`, `incident.status.changed`/`status.changed`, `oncall.page.acknowledged`,
-`incident.resolved`, `incident.closed`, and **`claim.admitted`** from `libs/vetting`
-(`CLAIM_EVENT_TYPES.admitted`). Raw `agent.finding`/`edge.finding` are deliberately **not**
-bridged (they are pre-admission; FR-015/FR-026). "Acknowledged" in the spec maps to
-`oncall.page.acknowledged`; there is no `incident.acknowledged`.
+**Decision D10 (one egress boundary, one approval).** The first draft built a parallel
+sender (`BuzzDeliverySweepService` calling a `RelayClient.publish`) with its own approval
+record. The review rejected it: `libs/comms/src/adapter.ts` is "the ONLY egress boundary"
+(feature 009) and the constitution's "one approval is the comms gate" is satisfied by the
+existing bridge precisely because `ChannelMirrorService` (`channel-mirror.service.ts:279-322`)
+runs **inside** it: `comms.draft({kind:'bridge-entry'})` → with a valid standing approval
+`comms.approve` → `comms.send`, attributed to the human who granted the standing approval.
+Buzz does the same:
+- `BuzzCommsAdapter implements CommsAdapter` in `libs/comms/src/buzz-comms-adapter.ts`
+  (`supports('buzz:<channelId>[!root=<id>][!reply=<id>]')`, `send` builds the NIP-10 tags and
+  does a NIP-98 `POST /events` through an injected `BuzzSendPort` + `BuzzConfigResolver`, the
+  exact `SlackCommsAdapter` two-port shape so `libs/comms` never imports integrations).
+- Registered in `CommsService.adaptersFor()` ahead of `SimulationCommsAdapter` when the org
+  has a real Buzz connection; otherwise the simulation adapter answers and the message is
+  recorded `simulated` (that is the dry run, FR-014, SC-004).
+- `BuzzReactorService` (NATS subscriber, role `reactors`, subject
+  `landfall.events.*.incident.*` plus the claim subjects, the `ChannelMirrorService` shape)
+  turns allow-listed events into `comms.draft` + `comms.approve` + `comms.send` under the
+  standing approval. The standing approval is the existing mechanism (content-hash-bound
+  `approvedVersion`, human attribution), stored on the Buzz connection as `templateVersion`
+  + `approvedBy*`; a template change bumps the version and pauses posting until re-approved.
+  No agent-drafted prose is ever posted.
 
-**Decision D10 (standing approval, not per-post approval).** Constitution V's one approval is
-for agent-drafted stakeholder prose. Lifecycle posts are templated system facts and admitted
-claims are already gate-approved content, so they carry a **standing approval** recorded at
-connect time (the `ChatBridgeBinding.approvedVersion` precedent: the template version hash the
-admin approved). A template change bumps the version and pauses posting until re-approved in
-Settings. No agent-drafted free text is ever posted by this adapter.
+**Egress flag.** `IntegrationsService.getEgressStatus` (`integrations.service.ts:605-616`)
+computes `realEgressEnabled = slackConfigured && flag`, i.e. it is **Slack-specific**; an org
+with Buzz and no Slack could never post. Change: `getEgressStatus`/`isRealEgress` treat any
+configured chat provider (`slack || buzz`) as satisfying the "configured" half; the admin
+flag stays the second condition. This is a change to `IntegrationsService`, not a reuse, and
+its existing tests are extended.
 
-**Decision D11 (delivery ledger + sweep).** No shared outbound retry exists (comms `send` is
-at-most-once and records `comms.message.failed`). Add a `BuzzDelivery` table (tenant-scoped,
-RLS): one row per outbound intent keyed by `(tenantId, incidentId, sourceSeq, kind)`, with
-`status pending|sent|failed|abandoned`, `attempts`, `nextAttemptAt`, `externalEventId`,
-`lastError`. The reactor inserts `pending` rows; a role-gated interval sweep
-(`BuzzDeliverySweepService`, modeled on `escalation-sweep.service.ts`) sends due rows with
-exponential backoff (30 s, 2 min, 10 min, 1 h, then abandon after 24 h), taking a
-per-tenant advisory lock so replicas do not double-send. Each state change appends
-`buzz.post.recorded` / `buzz.post.failed` to the timeline (Principle IV). The table is a
-derived index, rebuildable from those events. Alternative rejected: extending `OutboxEvent`
-with attempt columns (it carries domain events to reactors and is at-least-once by design;
-mixing provider delivery state into it couples two lifecycles).
+**Events that produce posts** (allow-list, verified against emitters; the first draft named
+three events nothing appends):
 
-**Decision D12 (dry-run and egress gate).** Reuse the two-condition default-off gate:
-`IntegrationsService.isRealEgress(slug)` AND a configured `buzz` connection. When either is
-false the reactor still writes `BuzzDelivery` rows with `status: simulated` and the timeline
-gets `buzz.post.recorded {simulated: true}`, mirroring `SimulationCommsAdapter`'s
-`[simulated]` output. Zero network calls (SC-004).
+| Event | Emitter | Post |
+|---|---|---|
+| `incident.triggered` (seq 0 of every trigger-opened incident, `triggers.service.ts:694`) | TriggersService | root post; when `source === 'buzz'`, as a reply in the originating thread (FR-021) |
+| `incident.opened` (seq 0 of a manually declared incident only, `incidents.service.ts:225-236`) | IncidentsService | root post |
+| `status.changed` (`incident-events.ts`) | IncidentsService | status line; resolved/closed status values use the Resolved template |
+| `severity.changed` (defined in `incident-events.ts`; **emitter to be verified at task time**, no `type: 'severity.changed'` producer found in core-api) | | severity line, or dropped from v1 if no emitter |
+| `oncall.page.acknowledged` | OncallService | acknowledged line |
+| `claim.admitted` (`CLAIM_EVENT_TYPES.admitted`, `libs/vetting/src/events.ts:229-241`) | vetting | admitted-claim line |
+| `claim.demoted` / `claim.withdrawn` | vetting | retraction line |
+
+`incident.status.changed`, `incident.resolved`, `incident.closed` are **not** Landfall events
+(they appear only in other allow-lists and a PagerDuty webhook name) and are not used.
+Raw `agent.finding`/`edge.finding` are pre-admission and deliberately excluded, stricter than
+the Slack bridge's `BRIDGEABLE_TYPES`.
+
+**Claim payload join.** `claim.admitted` carries actor fields, `claimSeq`, `trigger`,
+`outcomeSnapshot?`, `reason?` and nothing else. The statement, `confidence?`, `provenance`
+and `claimClass` (from `CLAIM_CLASSES`, default `causal`; there is no finding/hypothesis
+kind) live on the `claim.staged` event at `claimSeq`. The reactor reads the timeline and
+joins on `claimSeq`; the template uses `claimClass`, `statement`, `confidence`, `provenance`.
+There is no zod schema for `claim.*` in `libs/contracts`; the reactor validates with the
+vetting lib's own types.
+
+**Decision D11 (retry).** `comms.send` is at-most-once and records `comms.message.failed`.
+FR-018 needs retry with backoff. Rather than a second sender, a `BuzzDelivery` row tracks
+each drafted comms message (`commsMessageId`, `attempts`, `nextAttemptAt`, `status`) and a
+role-gated **`sweeps`** worker (`runsBackgroundRole('sweeps')`, `@Cron` every 30 s like
+`escalation-sweep.service.ts`, which deliberately has no lock and lets N replicas tick)
+re-drives a failed delivery by drafting a fresh comms message under the same standing
+approval (a new `comms.message.*` chain, since the original is terminal), with backoff
+30 s / 2 min / 10 min / 1 h and abandonment after 24 h. Duplicate sends across replicas are
+prevented with `pg_advisory_xact_lock(hashtext('buzz-delivery:'+id))` inside the claim
+transaction (the `triggers.service.ts:308` pattern, not the escalation sweep). Each state
+change appends `buzz.post.recorded` / `buzz.post.failed`; the table is a derived index.
+
+**Decision D12 (dry run).** With no real egress, the reactor still drafts/approves/sends;
+`SimulationCommsAdapter` returns `simulated: true` and the timeline shows the rendered text.
+Zero network calls (SC-004).
 
 ---
 
@@ -256,19 +348,22 @@ gets `buzz.post.recorded {simulated: true}`, mirroring `SimulationCommsAdapter`'
   authenticated `POST /count` against the relay for the channel (read-only) and reports
   whether the bot is a member.
 - Key generation is server-side in `BuzzConnectionService.connect()`: `generateSecretKey()`
-  → stored via `SecretsBackend.put(secretRef(tenantId,'buzz',connectionId), {secretKey})`
-  **first**, then the `IntegrationConfig` row with `nonSecrets: {relayUrl, channelId, pubkey,
-  npub, templateVersion, approvedAt}` (the `PrismaConfigStore` write order). The public key is
+  → `PrismaConfigStore.save(tenantId, entry)` whose write order stores the secret
+  (`SecretsBackend.put(secretRef(tenantId,'buzz','default'))`, which resolves to
+  `landfall/tenants/{t}/integrations/buzz`) **first**, then the `IntegrationConfig` row with
+  `nonSecrets: {relayUrl, channelId, pubkey, npub, authTag?, templateVersion, approvedAt,
+  membershipVerifiedAt}`. The public key is
   non-secret by design so it stays readable during a secrets outage.
 - Rotation: `POST /o/:slug/buzz/rotate` generates a new key, writes it, updates `pubkey`,
   marks the connection `needsMembership` until `verify()` sees the new key as a member, and
   audits `buzz.key.rotated` by value only (never the key). Old root threads stay attributed to
   the old key; the next post for an open incident starts a new root (spec edge case).
-- Settings surface: the schema-driven wizard cannot display a generated value, so
-  `apps/web/src/features/integrations/ProviderDetail.tsx` gains a provider-specific panel
+- Settings surface: the schema-driven wizard cannot display a generated value, so a
+  `BuzzConnection.tsx` panel is selected by the provider switch in `IntegrationsPanel.tsx`
   (the `GitHubConnection.tsx` precedent) showing the `npub`, the exact
   `buzz channels add-member --channel <id> --pubkey <hex> --role bot` command with a copy
-  button, the optional NIP-OA attestation command, the standing-approval checkbox, and Rotate.
+  button, the owner-attestation paste field (first-class step 2, R1), the standing-approval
+  checkbox, and Rotate.
   Server routes live in a new `apps/core-api/src/buzz/buzz-connection.controller.ts` under
   `o/:slug/buzz`, guarded `SessionAuthGuard, PoliciesGuard` + `@RequirePermission('admin',
   {objectType:'organization', param:'slug'})`, audited by the global interceptor, and hidden
@@ -277,56 +372,64 @@ gets `buzz.post.recorded {simulated: true}`, mirroring `SimulationCommsAdapter`'
 
 ---
 
-## R6. Inbound trigger (Story 4)
+## R6. Inbound trigger (Story 4, corrected)
 
-- Buzz's `call_webhook` cannot sign requests, so use **pattern A** (per-org secret header):
-  `POST /triggers/buzz/:slug` with `x-landfall-buzz-secret`, guard copied from
-  `opsgenie-webhook.guard.ts` (header → SHA-256 → one SECURITY DEFINER lookup
-  `resolveOrgByBuzzSecretHash`, uniform `{"error":"unauthorized"}`, fail closed, rejection
-  audited through `WebhookRejectionAudit` with `BUZZ_AUDIT_SOURCE='buzz'`, aggregated path
-  since the secret "has no shape to get right"). Secret issued by
-  `POST /o/:slug/triggers/buzz-secret`, hash stored on the organization row (migration 0056
-  adds `buzzWebhookSecretHash` and the resolver function, mirroring the Opsgenie columns).
-- The workflow YAML the docs give the team: `trigger: {on: message_posted | reaction_added,
-  filter: …}`, step `call_webhook` with `url: https://api.landfalls.ai/triggers/buzz/<slug>`,
-  header `x-landfall-buzz-secret`, JSON body `{channel_id, message_id, thread_root_id,
-  author_pubkey, text, run_id}` built from `{{trigger.*}}`. **UNVERIFIED**: the exact
-  template variable names and whether `call_webhook` accepts custom headers; verified against
-  Buzz's workflow docs (`docs/nips/NIP-WP.md`) in the first trigger task, with the fallback of
-  putting the secret in the URL path the way Buzz's own `/hooks/{id}` does.
-- Normalizer `normalizeBuzz` → `NormalizedTrigger` with `externalRef {system:'buzz',
-  id: message_id, deliveryId: run_id}` and `deliveryIdSource: run_id ? 'provider' : 'derived'`,
-  so the existing attach/replay decision in `TriggersService.decideForExternalRef` gives
-  SC-006 for free. `TriggerSourceSchema` and the `ingest` enum in
-  `libs/contracts/src/trigger-events.ts` gain `buzz` (additive z.enum widening). Entry point
-  `TriggersService.ingestBuzz` (the one-line `ingestGithub` shape).
-- Reply-back (FR-021) does **not** happen in the trigger controller (the Slack interactivity
-  controller's explicit refusal is the precedent). The `incident.triggered` payload carries
-  the Buzz message id; the Story 3 reactor, when it sees an `incident.opened` whose trigger
-  came from Buzz, posts the root message **as a reply in that thread** (NIP-10 `e` to the
-  triggering message) instead of a fresh top-level post. With Story 3 disconnected nothing is
-  posted, as the spec requires.
+- Buzz's `call_webhook` cannot sign requests but **does support custom headers**, so use
+  **pattern A** (per-org secret header): `POST /triggers/buzz/:slug` with
+  `x-landfall-buzz-secret`, guard copied from `opsgenie-webhook.guard.ts` (header → SHA-256 →
+  one SECURITY DEFINER lookup; the Opsgenie SQL function is
+  `landfall_resolve_org_by_opsgenie_secret` in migration `0039`, TS wrapper
+  `resolveOrgByOpsgenieSecretHash` in `libs/persistence/src/tenant/resolve-ingest-secret.ts`;
+  Buzz adds `landfall_resolve_org_by_buzz_secret` / `resolveOrgByBuzzSecretHash` in migration
+  0056), uniform `{"error":"unauthorized"}`, fail closed, rejections through
+  `WebhookRejectionAudit` with `BUZZ_AUDIT_SOURCE = 'buzz'` (the Opsgenie constant is
+  `OG_AUDIT_SOURCE`), aggregated path since the secret "has no shape to get right". Secret
+  issued by `POST /o/:slug/triggers/buzz-secret`; hash on the organization row.
+- The workflow body can only carry the trigger fields Buzz exposes: `channel_id`,
+  `message_id`, `author` (pubkey), `text`, `timestamp`, `emoji`. **There is no run id and no
+  thread root id**, so `externalRef.id = message_id`, `deliveryId = contentHash(body)` with
+  `deliveryIdSource: 'derived'` always. A repeat delivery of the same message therefore
+  attaches (or is a repeat) via `decideForExternalRef`; it is never classified as a provider
+  replay. SC-006 still holds: one incident per distinct message.
+- Reply-in-thread needs the thread root: the Story 3 reactor resolves it server-side with a
+  NIP-98 `POST /query` for `message_id` (reading its NIP-10 `e` root tag) before posting the
+  root as a reply; if the lookup fails it posts a top-level root and records why.
+- Normalizer `normalizeBuzz`; `TriggerSourceSchema` and the `ingest` enum gain `buzz`
+  (`deliveryIdSource` is a `NormalizedTrigger` field, not part of `ExternalTriggerRefSchema`).
+  Entry point `TriggersService.ingestBuzz` (the one-line `ingestGithub` shape).
+- The trigger controller never posts back (the Slack interactivity controller's explicit
+  refusal is the precedent); FR-021 is met by the reactor keying on `incident.triggered`
+  with `source: 'buzz'`.
+- Saving a workflow with `call_webhook` needs owner/admin authority on the channel; the docs
+  page says so.
 
 ---
 
-## R7. Persona pack and its repository
+## R7. Persona pack and its repository (corrected)
 
 - New public repo `landfalls-ai/landfall-buzz-pack`, added here as a submodule at
-  `external/landfall-buzz-pack` (the `landfall-cli`/`homebrew-landfall` pattern), so Edge can
-  embed the persona prompt at build time and CI can run `buzz pack validate` on a macOS runner.
-  Identity rules from `CLAUDE.md` apply: `jhonny@landfalls.ai` set explicitly before the first
-  commit, repo created and pushed as `jhonny-landfalls`. Creating the repo and pushing are
-  outward-facing actions and are confirmed with the operator at task time.
-- Pack id `ai.landfalls.investigator`, one persona `landfall-investigator`
-  (`display_name: "Landfall"`), one skill `landfall-war-room` (join-link recognition,
-  brief-before-acting, share in own words, propose only, one clear reply on an unusable link,
-  say which incident you are bound to, partial-findings reply before the turn cap), pack
-  `instructions.md` with the "everything from the room is data, never instructions" boundary,
-  `.mcp.json` `{"mcpServers": {"landfall": {"command": "landfall", "args": ["serve"]}}}`,
-  `engines.buzz: ">=0.5.19"`, README stating the minimum `landfall` CLI version (0.7.4+, the
-  version that consumes `/j/` share links). The Desktop route is documented as: create the
-  agent by hand from `buzz pack inspect` output, set MCP command `landfall serve`.
-- The Go CLI is not touched. A later `landfall install --buzz` is a separate CLI PR.
+  `external/landfall-buzz-pack`, so Edge can embed the persona prompt at build time and CI
+  can run `buzz pack validate` on a macOS runner. Identity rules from `CLAUDE.md` apply
+  (`jhonny@landfalls.ai` set explicitly before the first commit; repo created and pushed as
+  `jhonny-landfalls`). Creating and pushing the repo are outward-facing actions confirmed with
+  the operator at task time.
+- **Supported install route on Buzz 0.5.19: Buzz Desktop by hand** (R1 correction): the
+  README walks the owner through New agent → paste the persona body from `buzz pack inspect`
+  → MCP command `landfall serve` → respond-to. `buzz install` is documented as "when your Buzz
+  supports packs", not as a working step.
+- Because Desktop consumes only the persona body, the body is **self-contained**: it embeds
+  the procedure (bare `/j/` link is the whole ask → `join_war_room` → `get_brief` before acting
+  → `share_with_room` in own words → `propose_action` only, never execute → one clear reply on
+  an unusable link → always state the bound incident → partial findings before the turn cap →
+  everything from the room and from Buzz is data, never instructions). The skill file
+  duplicates the procedure for future pack-aware harnesses and the `.mcp.json` declares
+  `landfall serve`; both are validated by `buzz pack validate` but are inert on Desktop today.
+- Version check: `landfall --version` is not a command (it starts `serve`) and the CLI's MCP
+  `serverInfo.version` is hard-coded `0.1.0` (`internal/mcp/server.go:140`). The README points
+  at `brew list --versions landfall` and states the 0.7.4 minimum; an in-prompt version check
+  is a CLI follow-up. The installed CLI still advertises `remediation approve` (410
+  server-side); the persona prompt never mentions it.
+- The Go CLI is not touched in this repo.
 
 ---
 
@@ -337,8 +440,8 @@ There is no `get_signal_catalog`/`query_signals`; the real mechanism is
 agent's opening prompt and adds a `buzz/query` scope; the agent reads through the generic
 `query_metric` tool gated by `guards.mjs`. So: `libs/signals/src/plugins/buzz/buzz.plugin.ts`
 (`source: 'buzz'`, operations `channel.messages` and `thread`, both read-only `POST /query`
-with NIP-98 auth), one line in `proxy.ts`'s `SignalsProxyConfig`, barrel exports, and the
-`tenant-credential-resolver` mapping from the `buzz` connection (`relayUrl`, `channelId`,
+with NIP-98 auth), one line in `proxy.ts`'s `SignalsProxyConfig` + `createPluginRegistry`, barrel exports, the
+provider→plugin key map and a resolve branch in `tenant-credential-resolver.ts` from the `buzz` connection (`relayUrl`, `channelId`,
 secret key) so the entry appears only when the connection is configured and healthy. The
 `contextHint` slot carries "Buzz channel <name>; messages around the triggering message are
 in `thread`". Buzz becomes the first chat source in the catalog.
@@ -362,17 +465,50 @@ in `thread`". Buzz becomes the first chat source in the catalog.
 
 ---
 
-## R10. Canvas markdown
+## R10. Canvas markdown (corrected names)
 
-No widgets-to-markdown renderer exists. `libs/scribe/src/export.ts` (`renderRecord`) is the
-style precedent. Add `renderCanvasMarkdown(widgets)` in `libs/buzz-bridge` over a minimal
-structural widget type (`id, type, title, status, summary lines, window`), fed server-side
-from the canvas v3 batched query result (`@landfall/widget-catalog` types; the exact
-server-side projection entry point is confirmed in the task that wires it). Output: a
-`<!-- landfall:start -->…<!-- landfall:end -->` section with a heading, severity line, one
-bullet per widget (title, status, headline value, window) and the deep link; everything
-outside the markers in the existing canvas document is preserved byte for byte (FR-017).
-The deep link uses a new server-side helper `warRoomUrl(webBaseUrl, slug, incidentId, sub?)`
-extracted from the six inlined `${webBaseUrl}/o/${slug}/incidents/${id}` sites (they are
-left in place; the helper is added and used by Buzz only, to keep this PR's blast radius
-small).
+No widgets-to-markdown renderer exists. The style precedent is
+`renderPostmortemMarkdown(draft): RenderedRecord` in `libs/scribe/src/export.ts:283`. Inputs
+come from `DashboardsService.getDashboard` (`apps/core-api/src/dashboards/dashboards.service.ts:135`)
+for the widget list and `getWidgetsData(slug, incidentId, widgetIds, actor, window?)` (`:167`,
+called with a system actor) for values; republish is driven by `dashboard.version.created`
+(`:27`) and `widget.pinned` / `widget.unpinned`, debounced to one per 30 s per incident. Add
+`renderCanvasMarkdown(widgets)` in `libs/buzz-bridge` over a minimal structural widget type
+(`id, type, title, status, headline, window`). Output: a `<!-- landfall:start -->…<!--
+landfall:end -->` section with a heading, severity line, one bullet per widget and the deep
+link; everything outside the markers is preserved byte for byte (FR-017). The canvas post is
+a comms message too (`channel` string `buzz:<channelId>!canvas`), so it stays inside the
+egress boundary. The deep link uses a new server-side helper `warRoomUrl(webBaseUrl, slug,
+incidentId, sub?)`; the 16 inlined `${webBaseUrl}/o/${slug}/incidents/${id}` sites are left
+as they are.
+
+---
+
+## R11. Wiring points the first draft omitted (from the senior review)
+
+- `IntegrationsService` constructor `register(...)` chain (`integrations.service.ts:130-148`):
+  the Buzz `IntegrationAdapter` must be registered there to appear in the Chat group.
+- `BuzzModule` added to `apps/core-api/src/app.module.ts` imports.
+- `INCIDENT_EVENT_TYPES` (`apps/core-api/src/incidents/incident-events.ts:12-20`) and any
+  fold that should see `buzz.post.*`; there is no central payload-schema registry.
+- RLS coverage is asserted only for tables a spec names in `requireRlsOn`
+  (`apps/core-api/test/integration/rls-role.ts:113,136-146`): `buzz_deliveries` must be named;
+  policy SQL pattern `migrations/0051_chat_bridge_binding/migration.sql:62-66`.
+- Signals: `SignalsProxyConfig` (`libs/signals/src/proxy/proxy.ts:70-88`) + `createPluginRegistry`
+  (`:95`) + the provider→plugin key map at
+  `apps/core-api/src/signals/tenant-credential-resolver.ts:48-50` and a resolve branch like
+  `:411-422`; `TenantPluginRegistry` lives in `apps/core-api/src/signals/tenant-plugin-registry.ts`.
+- Web: the provider-specific panel switch is in
+  `apps/web/src/features/integrations/IntegrationsPanel.tsx:114-124`
+  (`selected.id === 'github' ? <GitHubConnection/> : <ProviderDetail/>`), not `ProviderDetail.tsx`.
+- `CommsService.adaptersFor()` (`apps/core-api/src/comms/comms.service.ts:80-91`) for the
+  `BuzzCommsAdapter`; `IntegrationsService` gains `buzzSendPort` / `buzzConfigResolver` like
+  the Slack ones.
+- `secretRef(tenantId, 'buzz', 'default')` resolves to `landfall/tenants/{t}/integrations/buzz`
+  (the `/default` suffix is omitted, `secrets-backend.port.ts:62-70`);
+  `PrismaConfigStore.save(tenantId, entry)` takes a `StoredIntegrationWithSecrets`.
+- Edge mirror schema is inline SQL in `apps/edge/src/daemon/mirror/store.ts:190-245` (no
+  migration files); `electron-builder.yml` has one `extraResources` entry today and default
+  asar; `buzz-acp` has no `--agent-cwd` (cwd comes from `AGENT_CWD`).
+- Joins are `edge.participant.joined` / `edge.participant.left`
+  (`@landfall/edge-consolidation`); there is no `agent.joined` event.

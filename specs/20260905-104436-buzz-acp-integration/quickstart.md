@@ -12,16 +12,17 @@ pnpm nx serve core-api                 # PORT=3002 if the operator's own core-ap
 git submodule update --init external/landfall-buzz-pack
 ```
 
-## 1. Story 1: the persona pack in Buzz (CLI-run agent)
+## 1. Story 1: the persona pack in Buzz (Desktop by hand; `buzz install` does not exist on 0.5.19)
 ```bash
 /Applications/Buzz.app/Contents/MacOS/buzz pack validate external/landfall-buzz-pack
 /Applications/Buzz.app/Contents/MacOS/buzz pack inspect  external/landfall-buzz-pack
-landfall --version   # must be ≥ 0.7.4 and logged in (landfall login)
+brew list --versions landfall   # must be ≥ 0.7.4; `landfall login` done
 ```
-Desktop route: Buzz Desktop → Agents → New agent → name "Landfall", paste the persona body
-from `pack inspect`, MCP command `landfall serve`, respond-to as you like → Save.
+Buzz Desktop → Agents → New agent → name "Landfall", paste the persona body from
+`pack inspect`, MCP command `landfall serve`, respond-to as you like → Save.
 Then in a channel: `@Landfall https://app.landfalls.ai/j/<code>` (mint the link from a war
-room's Share). Expect an `agent.joined` on the timeline and a thread reply naming the incident.
+room's Share). Expect an `edge.participant.joined` on the timeline and a thread reply naming
+the incident.
 
 ## 2. Story 2: attach through Landfall Edge
 ```bash
@@ -40,13 +41,14 @@ Headless check without Buzz: `pnpm nx run edge:test -- us7` runs the fake `buzz-
 ## 3. Story 3: outbound to a channel (local, simulated by default)
 1. Settings → Integrations → Chat → Buzz → relay `http://localhost:1080` (mock) or the real
    relay, channel id → Connect. Copy the shown `npub` and the `add-member` command.
-2. Approve the message templates (standing approval). Real egress stays OFF: declare an
-   incident and check the timeline for `buzz.post.recorded {simulated:true}` rows carrying
+2. Approve the message templates (standing approval) and paste the owner attestation tag
+   when the channel is closed. Real egress stays OFF: declare an incident and check the
+   timeline for the `comms.message.*` chain plus `buzz.post.recorded {simulated:true}` carrying
    the rendered text. `SELECT status,kind FROM buzz_deliveries` shows `simulated`.
-3. Turn real egress on (Settings → On-call → Real egress) with the mock relay: rows become
-   `sent`, MockServer's dashboard at `http://localhost:1080/mockserver/dashboard` shows the
-   signed `POST /events` bodies; run `pnpm nx test buzz-bridge` for the NIP-98 and tag-layout
-   contract tests.
+3. Turn real egress on (Settings → On-call → Real egress; the gate now accepts a configured
+   Buzz connection without Slack) with the mock relay: rows become `sent`, MockServer's
+   dashboard at `http://localhost:1080/mockserver/dashboard` shows the signed `POST /events`
+   bodies; run `pnpm nx test buzz-bridge` for the NIP-98 and tag-layout contract tests.
 4. Canvas: add a widget in the war room; within 30 s a `canvas` delivery appears with the
    markdown block between `<!-- landfall:start -->` / `<!-- landfall:end -->`.
 
@@ -56,7 +58,7 @@ SECRET=$(curl -sS -X POST "$API/o/$SLUG/triggers/buzz-secret" -H "cookie: $SESSI
 curl -sS -X POST "$API/triggers/buzz/$SLUG" -H "x-landfall-buzz-secret: $SECRET" \
   -H 'content-type: application/json' \
   --data @apps/core-api/test/fixtures/buzz-workflow/reaction-added.json
-# → {"outcome":"opened","incidentId":"…","workspaceUrl":"…"}; re-run → {"outcome":"ignored"} (replay)
+# → {"outcome":"opened","incidentId":"…","workspaceUrl":"…"}; re-run the same body → attached/recorded, never a second incident
 ```
 Integration test: `pnpm nx run core-api:test:integration -- trigger-buzz` (one suite at a
 time locally, heap flag per the repo note).
