@@ -73,7 +73,7 @@ const STAGES = [
     n: '03',
     icon: beaconMascot,
     title: 'Mitigate',
-    body: 'Root cause found. The fix steers to shore, proposed with a dry-run preview. A human approves and executes.',
+    body: 'Root cause found. The fix steers to shore as a suggestion, with its blast radius and how to undo it. A human applies it in their own tools and records that they did.',
   },
   {
     n: '04',
@@ -144,8 +144,8 @@ const FEATURES = [
     body: 'Beacon, the diagnosis agent, surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
   },
   {
-    title: 'Approval-gated remediation',
-    body: 'Every state-changing action gets a dry-run preview and explicit human approval. Agents propose. Humans approve and execute.',
+    title: 'Suggested remediation, never executed',
+    body: 'Landfall never approves or runs a change. Agents suggest a fix with its blast radius, its undo and the evidence behind it; a human applies it outside Landfall and records it as applied.',
   },
   {
     title: 'Bring your own agent',
