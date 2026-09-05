@@ -10,3 +10,5 @@ export * from './adapter';
 export * from './simulation-adapter';
 export * from './mock-http-adapter';
 export * from './slack-comms-adapter';
+// 20260905-104436-buzz-acp-integration: Buzz — posts go through THIS gate, never a parallel sender.
+export * from './buzz-comms-adapter';

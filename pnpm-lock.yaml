@@ -113,6 +113,9 @@ importers:
       '@landfall/auth':
         specifier: workspace:*
         version: link:../../libs/auth
+      '@landfall/buzz-bridge':
+        specifier: workspace:*
+        version: link:../../libs/buzz-bridge
       '@landfall/config':
         specifier: workspace:*
         version: link:../../libs/config
@@ -511,11 +514,21 @@ importers:
 
   libs/buzz-bridge:
     dependencies:
+      '@noble/curves':
+        specifier: 2.0.1
+        version: 2.0.1
+      '@noble/hashes':
+        specifier: 2.0.1
+        version: 2.0.1
       nostr-tools:
         specifier: 2.25.2
         version: 2.25.2(typescript@5.9.3)
 
-  libs/comms: {}
+  libs/comms:
+    dependencies:
+      '@landfall/buzz-bridge':
+        specifier: workspace:*
+        version: link:../buzz-bridge
 
   libs/config:
     dependencies:
@@ -631,6 +644,9 @@ importers:
       '@aws-sdk/client-sts':
         specifier: ^3.1101.0
         version: 3.1101.0
+      '@landfall/buzz-bridge':
+        specifier: workspace:*
+        version: link:../buzz-bridge
       '@pagerduty/pdjs':
         specifier: ^2.2.4
         version: 2.2.4
@@ -776,6 +792,9 @@ importers:
       '@datadog/datadog-api-client':
         specifier: ^1.28.0
         version: 1.60.0
+      '@landfall/buzz-bridge':
+        specifier: workspace:*
+        version: link:../buzz-bridge
       '@landfall/config':
         specifier: workspace:*
         version: link:../config

@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "dependencies": {
     "@aws-sdk/client-sts": "^3.1101.0",
+    "@landfall/buzz-bridge": "workspace:*",
     "@pagerduty/pdjs": "^2.2.4",
     "@slack/web-api": "^7.0.0"
   }
