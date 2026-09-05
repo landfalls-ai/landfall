@@ -39,11 +39,18 @@
 // bars, not a moving majority.
 //
 // ⚠️ AND A PROPOSAL IS **NOT** A `Claim` VARIANT, FOR A REASON THAT WOULD BE
-// SILENT AND CATASTROPHIC: `ADMISSION_GATE_ENABLED` is `false` in every
-// environment today (`.env.example:85`), and `claims.ts:288-291`'s `!gateEnabled`
-// branch admits every claim UNCONDITIONALLY. A Proposal modelled as a claim
-// class would therefore auto-accept every proposal, everywhere, with nobody
-// having voted — which is the precise inversion of FR-026.
+// SILENT AND CATASTROPHIC: `claims.ts`'s `!gateEnabled` branch admits every
+// claim UNCONDITIONALLY, and the EFFECTIVE gate is the product flag AND the
+// per-organization mode — so any org running Report-only or Off takes that
+// branch. A Proposal modelled as a claim class would therefore auto-accept every
+// proposal for those orgs, with nobody having voted — the precise inversion of
+// FR-026.
+//
+// CORRECTED 2026-09-05: this used to justify itself with "`ADMISSION_GATE_ENABLED`
+// is `false` in every environment today (`.env.example:85`)". That is no longer
+// true — the schema default is `'true'` since PR #2156 and `.env.example` sets it
+// to `true`. The conclusion is unchanged and the separation still matters: it now
+// rests on the per-org mode rather than on a universally-off flag.
 //
 // ── THE THREE-VALUED VERDICT ───────────────────────────────────────────────
 //

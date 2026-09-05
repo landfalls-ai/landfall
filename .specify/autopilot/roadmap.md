@@ -1,3 +1,27 @@
+> # ⚠️ FINISHED BUILD LOG, NOT A PLAN — and two of its claims are now false
+>
+> The 001–020 autopilot loop this file drove **completed**
+> (`.specify/autopilot/state.json`: `currentFeature` empty, `completed` at 31).
+> Roughly a hundred spec directories exist now. This is the record of that loop,
+> kept for its rationale; it is not the backlog and nothing reads it for work.
+>
+> Two things in it contradict current governance:
+>
+> - **"approval-gated" appears throughout** (entries 004, 007, 028 and the framing
+>   above the backlog). Constitution **v2.0.0** (2026-09-03) removed the
+>   approve-then-execute lane entirely: agents suggest, humans apply outside
+>   Landfall, and the approve/execute routes answer 410 Gone. The only approval
+>   left in the product is the comms gate. See
+>   `specs/20260903-223324-suggest-only-remediation-quiet-widgets/` and the ⛔
+>   banner on `specs/007-remediation-execution/spec.md`.
+> - **"Done (merged to `main`)"** is from before the 2026-08-05 git-flow
+>   migration. `dev` is the branch this project deploys and treats as production;
+>   `main` is a manually-promoted release branch months behind that nothing
+>   deploys from. Read `dev` wherever this file says `main`.
+>
+> For what is being built now: `CLAUDE.md`'s **Active plan** block. For how stale
+> each cross-feature file is: `specs/README.md`.
+
 # Autopilot roadmap — the ordered feature backlog
 
 The autopilot builds these in order, one full SDD cycle per feature (see `runbook.md`).
