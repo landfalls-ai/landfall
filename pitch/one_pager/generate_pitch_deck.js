@@ -157,7 +157,7 @@ function headline(s, text, x, y, w, opts = {}) {
   kicker(s, "THE SOLUTION", MX, 0.42, { color: CYAN });
   headline(s, "ONE LIVE WAR ROOM, FROM FIRST\nALERT TO ALL-CLEAR.", MX, 0.75, 5.4, { size: 21, color: WHITE, h: 1.15 });
   s.addText([
-    { text: "Humans and AI agents work as one crew, in the open. Talk or type: live voice conversation is built into every room alongside chat, and both feed one timeline.", options: { breakLine: true } },
+    { text: "Humans and AI agents work as one crew, in the open. Every message, finding, chart and decision lands in one shared timeline instead of being pasted between threads.", options: { breakLine: true } },
     { text: "Leads branch into sub-investigations with their own dashboards, artifacts upload straight into the room, and Slack, Teams and Zoom stay wired in.", options: { breakLine: true } },
     { text: "Detection tools find the issue; Landfall keeps everyone, human and agent, synchronized on one timeline while they resolve it. It never touches production: the crew resolves the incident in their own tools, as they always did.", options: { breakLine: true } },
     { text: "And the room opens from the alert you already have, so there is nothing new to open at 3am.", options: {} },
@@ -172,7 +172,7 @@ function headline(s, text, x, y, w, opts = {}) {
     { text: "One room, one live context.", options: { fontFace: SANS, fontSize: 10, color: INK } },
   ], { x: 6.55, y: 3.95, w: 2.7, h: 0.48, isTextBox: true, margin: 0, align: "left", valign: "top", lineSpacing: 13 });
   footer(s, true);
-  s.addNotes("The room is the product: voice plus chat feeding one timeline, sub-investigations with their own dashboards, artifact upload, Slack/Teams/Zoom wired in. Landfall never changes production.");
+  s.addNotes("The room is the product: one shared timeline every human and agent works from, sub-investigations with their own dashboards, artifact upload, Slack/Teams/Zoom wired in. Landfall never touches production.");
 }
 
 /* ============================ 5 · PRODUCT PILLARS ============================ */
@@ -228,7 +228,7 @@ function headline(s, text, x, y, w, opts = {}) {
   const s = newSlide(WHITE);
   kicker(s, "TRACTION", MX, 0.42);
   headline(s, "LIVE AND DEMOABLE TODAY.", MX, 0.72, 8.9, { size: 21, h: 0.5 });
-  s.addText("A war room with voice and chat in one thread, where Beacon, our diagnosis agent, and responders' own agents investigate one incident in shared context on connected AWS and observability accounts, read-only.",
+  s.addText("A war room with chat, a live canvas and one shared timeline, where Beacon, our diagnosis agent, and responders' own agents investigate one incident in shared context on connected AWS and observability accounts, read-only.",
     { x: MX, y: 1.42, w: 8.9, h: 0.75, isTextBox: true, margin: 0,
       fontFace: SANS, fontSize: 12.5, color: INK, align: "left", valign: "top", lineSpacing: 17 });
   // Left card: shipped platform
