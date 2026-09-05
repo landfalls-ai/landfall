@@ -1,5 +1,27 @@
 # Open work — what's left, and why each item is still open
 
+## Added 2026-09-05 (deploy outage after PR #2185): the app instance has no headroom
+
+`api.landfalls.ai` was down ~40 minutes on 2026-09-05 because the dev redeploy recreated five
+Node services at once on a `t4g.small` (1.8 GB, no swap); the host wedged and needed an EC2
+reboot. Record: `specs/20260905-104436-buzz-acp-integration/incident-deploy-2026-09-05.md`.
+Fixed in the same follow-up PR: the redeploy is staged one service at a time with health waits,
+and `user_data` provisions a 2 GB swapfile (the current instance got its swapfile by hand during
+the incident; the template makes that idempotent rather than drift). Still open:
+
+1. **Instance sizing.** Ten containers on 1.8 GB leaves ~300 MB free at rest. Either move to
+   `t4g.medium` (a `deploy/aws/envs/dev/main.tf` change that replaces the instance; the Caddy
+   cert volume survives by design) or move the Node workers off the API box.
+2. **No memory or disk metrics.** The CloudWatch agent is not installed, so there was no
+   `mem_used_percent` or `disk_used_percent` to read during the incident; only CPU and status
+   checks exist. Install it in `user_data` and alarm on both.
+3. **Fail-fast redeploy.** `redeploy-compose.sh` waits on the SSM command until the workflow's
+   own timeout; a hung host held the agent's queue for 30+ minutes. Give the SSM command a
+   per-command timeout below the workflow's and cancel it on the way out.
+4. **Session-manager-only access** worked as designed for diagnosis once the box was back, but
+   while it was wedged nothing could reach it; the reboot was the only lever. Consider the EC2
+   serial console (needs a local user password set in `user_data`) as a last-resort door.
+
 **Generated 2026-07-31.** Every spec that is not blocked upstream is **implemented and merged**.
 Nothing below is unwritten code waiting to be written, with two small exceptions noted as such.
 
