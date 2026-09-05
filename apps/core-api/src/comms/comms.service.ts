@@ -19,6 +19,7 @@ import {
   sentEvent,
   SimulationCommsAdapter,
   SlackCommsAdapter,
+  BuzzCommsAdapter,
   MockHttpCommsAdapter,
   type CommsAdapter,
   type CommsEvent,
@@ -81,7 +82,11 @@ export class CommsService {
     try {
       if (await this.integrations.isRealEgress(slug)) {
         const slack = new SlackCommsAdapter(this.integrations.slackSendPort, this.integrations.slackConfigResolver());
-        return [slack, ...this.baseAdapters];
+        // 20260905-104436-buzz-acp-integration: Buzz targets (`buzz:<channel>…`) are served
+        // by the Buzz adapter; it answers only its own prefix, so a Slack-shaped channel is
+        // unaffected and everything else still falls through to simulation.
+        const buzz = new BuzzCommsAdapter((cfg) => this.integrations.buzzRelayPort(cfg), this.integrations.buzzConfigResolver());
+        return [slack, buzz, ...this.baseAdapters];
       }
     } catch {
       // config lookup failed → stay on the safe default (simulation only).

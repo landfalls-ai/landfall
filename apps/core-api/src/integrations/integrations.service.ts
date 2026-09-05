@@ -31,6 +31,9 @@ import {
   // 20260822-124217-grafana: Grafana — datasource-proxy reach plus incident-triggering via its
   // own Unified Alerting → the already-existing Alertmanager (zero new trigger code).
   GrafanaIntegrationAdapter,
+  // 20260905-104436-buzz-acp-integration: Buzz — a chat provider whose key is generated
+  // server-side; the adapter needs the runtime mode to decide whether an http relay is allowed.
+  BuzzIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -40,6 +43,8 @@ import {
   type PdEscalationPolicyResult,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
+import type { BuzzResolvedConfig } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
 import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
@@ -57,6 +62,8 @@ const STALE_NOTIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 export interface EgressStatus {
   slackConfigured: boolean;
   pagerDutyConfigured: boolean;
+  /** 20260905-104436-buzz-acp-integration: a Buzz connection whose bot the relay has admitted. */
+  buzzConfigured: boolean;
   realEgressEnabled: boolean;
 }
 
@@ -173,6 +180,10 @@ export class IntegrationsService {
     // the global AnalyticsModule, so no module import is needed.
     private readonly analytics: AnalyticsService,
   ) {
+    // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
+    // because the adapter reads the runtime mode (an http relay is only acceptable outside
+    // production, for the MockServer relay).
+    this.registry.register(new BuzzIntegrationAdapter(undefined, this.config.nodeEnv !== 'production'));
     this.registry.register(this.awsAdapter);
     this.registry.register(this.githubAdapter);
   }
@@ -608,8 +619,13 @@ export class IntegrationsService {
     const byId = new Map(list.map((c) => [c.integrationId, c]));
     const slackConfigured = Boolean(byId.get('slack')?.configured);
     const pagerDutyConfigured = Boolean(byId.get('pagerduty')?.configured);
+    // 20260905-104436-buzz-acp-integration (senior review finding 2): the "configured" half of
+    // the gate used to mean Slack only, so an org with Buzz and no Slack could never post. A
+    // Buzz connection counts once the relay has admitted its bot (`membershipVerifiedAt`).
+    const buzzEntry = byId.get('buzz');
+    const buzzConfigured = Boolean(buzzEntry?.configured && buzzEntry.nonSecrets?.['membershipVerifiedAt']);
     const flag = Boolean(byId.get(EGRESS_FLAG_ID)?.nonSecrets?.['realEgressEnabled']);
-    return { slackConfigured, pagerDutyConfigured, realEgressEnabled: slackConfigured && flag };
+    return { slackConfigured, pagerDutyConfigured, buzzConfigured, realEgressEnabled: (slackConfigured || buzzConfigured) && flag };
   }
 
   /** Whether real egress should be used for this tenant (creds + explicit enable). */
@@ -644,6 +660,40 @@ export class IntegrationsService {
   /** The Slack send port for the comms bridge (the concrete integrations adapter). */
   get slackSendPort() {
     return this.slackAdapter;
+  }
+
+  /**
+   * 20260905-104436-buzz-acp-integration: the tenant's Buzz config-with-secrets for the
+   * comms BuzzCommsAdapter, or undefined when Buzz isn't connected (→ the adapter records a
+   * failure, never another tenant's key). SERVER-SIDE ONLY, same posture as Slack's.
+   */
+  buzzConfigResolver(): (tenantId: string) => Promise<BuzzResolvedConfig | undefined> {
+    return async (tenantId: string) => {
+      const config = await this.configWithSecrets(tenantId, 'buzz');
+      if (!config) return undefined;
+      const relayUrl = typeof config.relayUrl === 'string' ? config.relayUrl : '';
+      const channelId = typeof config.channelId === 'string' ? config.channelId : '';
+      const secretKey = typeof config.secretKey === 'string' ? config.secretKey : '';
+      if (!relayUrl || !channelId || !secretKey) return undefined;
+      return {
+        relayUrl: this.buzzRelayUrl(relayUrl),
+        channelId,
+        secretKey,
+        authTag: isAuthTag(config.authTag) ? config.authTag : null,
+      };
+    };
+  }
+
+  /** The relay client one resolved Buzz config signs with — the only place the key is used. */
+  buzzRelayPort(config: BuzzResolvedConfig): RelayClient {
+    return new FetchRelayClient(config.relayUrl, config.secretKey);
+  }
+
+  /** Local dev may point the real adapter at the MockServer relay (T056). Never in production. */
+  private buzzRelayUrl(relayUrl: string): string {
+    const override = process.env.BUZZ_RELAY_URL_OVERRIDE;
+    if (override && this.config.nodeEnv !== 'production') return override.replace(/\/+$/, '');
+    return relayUrl;
   }
 
   /**

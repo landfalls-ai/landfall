@@ -50,6 +50,7 @@ import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { WorkflowsModule } from './workflows/workflows.module';
+import { BuzzModule } from './buzz/buzz.module';
 
 @Module({
   imports: [
@@ -179,6 +180,9 @@ import { WorkflowsModule } from './workflows/workflows.module';
     // detection, admin view/correct/delete, Edge Bridge history + summary).
     OrgMemoryModule,
     WorkflowsModule,
+    // 20260905-104436-buzz-acp-integration: the Buzz connection routes, reactor, retry
+    // sweep and canvas mirror. Default-off and simulated until an admin connects.
+    BuzzModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     // 20260825-service-extraction-roadmap US3: register() decides at boot
     // whether the gateway lives here (REALTIME_MODE=local, default) or only
