@@ -306,6 +306,20 @@ describe('T149 — the Full tier is its own PROCESS, and it starts without the d
     expect(config).toContain("'acp-agent': r('src/acp-agent/main.ts')");
   });
 
+  it('mcp-serve opens stdio and the daemon socket, and NEVER an HTTP or WebSocket transport (T031)', () => {
+    // The tool server is declared on every Full-tier session. If it ever grew
+    // a network transport, an ACP session would have a network hop beside it
+    // that §0's boundary forbids — and the SDK ships HTTP transports one import
+    // away, which is why this is asserted rather than assumed.
+    const source = code(join(SRC, 'mcp-serve', 'main.ts'));
+    expect(source).toContain('@modelcontextprotocol/sdk/server/stdio.js');
+    expect(source).not.toMatch(/streamableHttp|sse\.js|WebSocket|node:http|node:https|\bfetch\s*\(/);
+    // No zod either: the SDK's own request schemas are the only validation.
+    expect(source).not.toMatch(/from ['"]zod['"]/);
+    // And no token ever crosses it: it holds a DaemonRpcClient, not a session.
+    expect(source).not.toMatch(/accessToken|Bearer/);
+  });
+
   it('and so is mcp-serve, the tool server session/new declares (T019)', () => {
     // `daemon/acp/mcp-servers.ts` has declared `<edge binary> mcp-serve` on
     // every Full-tier session since T168; until the Buzz integration nothing
