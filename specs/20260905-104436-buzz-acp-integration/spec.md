@@ -103,7 +103,7 @@ the refusal is visible in the Buzz thread.
 **Acceptance Scenarios**:
 
 1. **Given** Edge is installed and Buzz Desktop is present, **When** the responder opens the
-   attach picker, **Then** Buzz is listed as an attach target; if Buzz Desktop is absent, Buzz
+   attach picker, **Then** Buzz is listed as an attach host; if Buzz Desktop is absent, Buzz
    is listed as unavailable with the reason.
 2. **Given** the responder picks Buzz, **When** Edge registers the agent, **Then** Buzz
    Desktop opens a prefilled, owner-reviewed create-agent form and nothing is created until
