@@ -35,6 +35,6 @@
   (scope boundary around personally-held credentials, how "agent" attribution resolves to a
   human, how this interacts with the existing propose/approve write pipeline, denial vs.
   silent-narrowing behavior) had a reasonable default derivable from already-binding product
-  commitments (`PRODUCT_PLAN.md` §14, the existing `propose_action`/approval-gate mechanism,
+  commitments (`docs/strategy/PRODUCT_PLAN.md` §14, the existing `propose_action`/approval-gate mechanism,
   feature 001's hash-chained audit trail) and is recorded under Assumptions instead.
 - Passed validation on first pass — no iteration needed.

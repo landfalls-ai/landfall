@@ -1,7 +1,7 @@
 # VC Panel Review, Landfall Executive One-Pager
 
 *2026-08-27, updated 2026-08-28 with operator corrections. Five independent reviewers,
-each screening the one-pager in a dedicated vertical, against `PROJECT_GOALS.md`
+each screening the one-pager in a dedicated vertical, against `docs/strategy/PROJECT_GOALS.md`
 (aggregation of incident-created fragmentation, not an AI-SRE) and the live codebase.
 Documents reviewed: the short executive one-pager (primary, the one being sent) and the
 extended brief (supporting).*
@@ -26,7 +26,7 @@ structurally outranked by its own demo.
 ### 1. The page's structure fights its own thesis (5/5 reviewers)
 Beacon (the diagnosis agent) is the first noun of the solution and the *only* traction
 claim. The headline's protagonist is "agents". On a fast read the page files as "another
-AI SRE", the exact category `PROJECT_GOALS.md` names as non-goal #1. The GP's actual
+AI SRE", the exact category `docs/strategy/PROJECT_GOALS.md` names as non-goal #1. The GP's actual
 Monday-meeting readback: *"a purpose-built war room... with its own diagnosis agent"*. The
 words "aggregates fragmentation" did not survive one read. The best anti-category
 sentences exist in the extended brief and were cut from the one-pager: **"We don't race
@@ -56,7 +56,7 @@ makes:
 - **The event-sourced trail:** the substrate that makes the postmortem a projection and
   the room replayable. A chat stream has no equivalent.
 - Datadog is cited as a tailwind and never answered as the threat, despite
-  `COMPETITIVE_LANDSCAPE.md` calling it the most dangerous incumbent.
+  `docs/strategy/COMPETITIVE_LANDSCAPE.md` calling it the most dangerous incumbent.
 
 ### 4. Traction proves the wrong product, and the best commercial signal was deleted (4/5)
 The only boxed proof is Beacon running investigations, the AI-SRE-shaped capability. The

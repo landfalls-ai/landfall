@@ -170,7 +170,7 @@ Hire when the first customers are in-flight and the product team has early tract
 Own roadmap, customer development, and feature prioritization.
 
 ### Expertise & Responsibilities
-- **Roadmap:** Translate the PRODUCT_PLAN.md phases (2–4) into quarterly OKRs. Prioritize backlog (currently top-down from founder + autopilot). Balance technical debt vs. customer asks.
+- **Roadmap:** Translate the docs/strategy/PRODUCT_PLAN.md phases (2–4) into quarterly OKRs. Prioritize backlog (currently top-down from founder + autopilot). Balance technical debt vs. customer asks.
 - **Customer development:** Interview early customers (orgs with on-call, multi-service architectures). Understand jobs-to-be-done. Identify must-haves vs. nice-to-haves for GA.
 - **Feature specs:** Partner with the VP Eng on feasibility; write clear acceptance criteria. Use the SDD workflow (specs/, clarify, plan, tasks).
 - **Release planning:** Own GA definition, beta program, launch readiness. Work with SalesEng on customer pilots.
@@ -321,7 +321,7 @@ Close early customers, build go-to-market motion, and establish sales process.
 **Interview process:**
 1. **Technical screen (1h):** Architecture design question (e.g., "design Landfall's multi-region failover"). Assess depth + communication.
 2. **Codebase review (2–3h):** Clone the repo, run it locally, propose 3 improvements (code quality, performance, test coverage). Assess how they read unfamiliar code.
-3. **Product alignment (1h):** Walk through PRODUCT_PLAN.md + CLAUDE.md + the roadmap. Assess if they understand the vision + are excited.
+3. **Product alignment (1h):** Walk through docs/strategy/PRODUCT_PLAN.md + CLAUDE.md + the roadmap. Assess if they understand the vision + are excited.
 4. **Reference checks (2):** Prior direct reports + technical leads who've worked with them.
 
 **Offer structure:**
@@ -357,13 +357,13 @@ Use standard startup hiring process (discovery call → case study → reference
 
 ### Day 1
 
-- Founder intro + 1:1 (30 min). Share PRODUCT_PLAN.md + CLAUDE.md + this hiring plan.
+- Founder intro + 1:1 (30 min). Share docs/strategy/PRODUCT_PLAN.md + CLAUDE.md + this hiring plan.
 - Set up local dev environment (pnpm install, docker compose up, etc.).
 - Give repo + GitHub access. Grant Slack access.
 
 ### Week 1
 
-- **Deep read:** PRODUCT_PLAN.md, CLAUDE.md, DESIGN_PROMPT.md, `.specify/autopilot/roadmap.md`.
+- **Deep read:** docs/strategy/PRODUCT_PLAN.md, CLAUDE.md, DESIGN_PROMPT.md, `.specify/autopilot/roadmap.md`.
 - **Code walkthrough:** Pair with founder for 1h on the monorepo structure, shared libraries, service boundaries.
 - **Autopilot demo:** Show the build loop, how SDD works, how features ship.
 - **Customer demo:** Show a live war room (either real incident or recorded walkthrough).

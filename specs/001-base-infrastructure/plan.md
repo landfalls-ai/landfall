@@ -7,7 +7,7 @@
 
 Stand up the foundational **Landfall** platform: a single **pnpm + Nx monorepo** of **NestJS (TypeScript)** services plus a **React** frontend, delivering the cross-cutting foundations every future feature needs — self-service customer **onboarding** (passwordless magic link) with **per-organization tenancy** (path-based workspace URLs), enterprise **OIDC** SSO and **SCIM** provisioning, **RBAC + fine-grained** authorization, **subscription billing** (free starter tier + trial, seats + feature flags), the **event-sourced incident backbone**, **multi-node realtime**, an **immutable audit log**, self-**observability**, and a **horizontally scalable** container baseline.
 
-The approach honors §14 of `PRODUCT_PLAN.md`: **build only Landfall's core; adopt proven OSS/CNCF or a proven provider for everything else.** Concretely, identity/SSO/magic-link is delegated to **Keycloak** (with per-org SSO brokering), fine-grained authz to **OpenFGA**, billing/payments to **Stripe**, messaging to **NATS JetStream**, state to **PostgreSQL** (event store + read models, tenant-isolated via Row-Level Security) and **Redis/Valkey**, secrets to **External Secrets + a secret manager**, orchestration to **Kubernetes** (Helm + Argo CD), and self-observability to **OpenTelemetry + Prometheus/Grafana/Tempo**. What we *build* is the thin, well-tested Landfall layer that composes these: tenant context, onboarding/org lifecycle, entitlement enforcement, the event store + projections, the realtime gateway, the audit interceptor, and the service scaffolding that lets future features inherit all of it.
+The approach honors §14 of `docs/strategy/PRODUCT_PLAN.md`: **build only Landfall's core; adopt proven OSS/CNCF or a proven provider for everything else.** Concretely, identity/SSO/magic-link is delegated to **Keycloak** (with per-org SSO brokering), fine-grained authz to **OpenFGA**, billing/payments to **Stripe**, messaging to **NATS JetStream**, state to **PostgreSQL** (event store + read models, tenant-isolated via Row-Level Security) and **Redis/Valkey**, secrets to **External Secrets + a secret manager**, orchestration to **Kubernetes** (Helm + Argo CD), and self-observability to **OpenTelemetry + Prometheus/Grafana/Tempo**. What we *build* is the thin, well-tested Landfall layer that composes these: tenant context, onboarding/org lifecycle, entitlement enforcement, the event store + projections, the realtime gateway, the audit interceptor, and the service scaffolding that lets future features inherit all of it.
 
 ## Technical Context
 
@@ -26,7 +26,7 @@ The approach honors §14 of `PRODUCT_PLAN.md`: **build only Landfall's core; ado
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-**No ratified constitution exists** — `.specify/memory/constitution.md` is the unpopulated template. **Recommendation:** run `/speckit-constitution` to ratify the principles below. In its absence, `PRODUCT_PLAN.md §14` binding decisions are used as the de-facto gates:
+**No ratified constitution exists** — `.specify/memory/constitution.md` is the unpopulated template. **Recommendation:** run `/speckit-constitution` to ratify the principles below. In its absence, `docs/strategy/PRODUCT_PLAN.md §14` binding decisions are used as the de-facto gates:
 
 | Gate (from §14) | Status | How this plan complies |
 |---|---|---|

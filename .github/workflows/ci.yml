@@ -200,7 +200,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     # A docs-only change cannot break lint, typecheck, tests or the build. It
     # used to cost a full suite anyway, which in a repo this documentation-heavy
-    # (the whole of specs/ plus CLAUDE.md, PRODUCT_PLAN.md, README.md) was a
+    # (the whole of specs/ plus CLAUDE.md, docs/strategy/PRODUCT_PLAN.md, README.md) was a
     # large share of the bill. `.github/**` is deliberately NOT ignored — a
     # workflow change must still be validated.
     paths-ignore:

@@ -1,7 +1,7 @@
 # Autopilot roadmap — the ordered feature backlog
 
 The autopilot builds these in order, one full SDD cycle per feature (see `runbook.md`).
-Grounded in `PRODUCT_PLAN.md` §4 (agentic core), §4.3 (the crew), §4.5 (BYOA/CLI), and §9 (roadmap
+Grounded in `docs/strategy/PRODUCT_PLAN.md` §4 (agentic core), §4.3 (the crew), §4.5 (BYOA/CLI), and §9 (roadmap
 phases). Each entry is a *seed*: the autopilot expands it into a real spec via `/speckit-specify`.
 Edit/reorder freely — the autopilot always reads the top uncompleted entry.
 

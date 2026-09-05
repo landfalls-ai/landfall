@@ -226,13 +226,13 @@ an off-screen card into view. No event type is added, so historical rooms fold a
   approval gate (drafts are sent only after a human approves) as the one approval that exists. Sync
   Impact Report lists this plan and the docs/goals edits below. Done first so the plan's
   Constitution Check passes against the amended text rather than recording a deviation.
-- `PROJECT_GOALS.md:64` ("the approval gate is permanent"), `PRODUCT_PLAN.md` at lines 59, 151,
+- `docs/strategy/PROJECT_GOALS.md:64` ("the approval gate is permanent"), `docs/strategy/PRODUCT_PLAN.md` at lines 59, 151,
   197, 245, 249, 352, 364, 380 (approval gate / execute wording; §6 bullet and §11 decisions among
   them), and CLAUDE.md at lines 210, 224, 241 are reworded in the same task. The Sync Impact
   Report is the leading HTML comment, newest first, with `Version change`, `Bump rationale`,
   `Templates & docs reviewed for consistency` and `Known gap` lines
   (`constitution.md:1-75`); no template under `.specify/` quotes Principle V, so none changes.
-  `COMPETITIVE_LANDSCAPE.md` is a market reference and is left as written.
+  `docs/strategy/COMPETITIVE_LANDSCAPE.md` is a market reference and is left as written.
 - Beacon default instructions: `libs/diagnosis-agent/src/system-prompt.mjs:47-57` ("a human
   approves it; you never execute anything") and `tools.mjs:334-340,395` (tool description and
   return string). Served to Settings → Beacon by `agent-definition.service.ts:29` as

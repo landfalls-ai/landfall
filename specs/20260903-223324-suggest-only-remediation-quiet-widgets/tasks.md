@@ -23,7 +23,7 @@ All paths are repository-relative inside the feature worktree
 **Purpose**: amend the rule first so every later task is checked against the amended text.
 
 - [x] T001 Amend `.specify/memory/constitution.md` Principle V to "Agents suggest; humans apply outside Landfall" (Landfall records suggestions and applied-externally statements, never approves or runs a change; the comms approval gate for stakeholder drafts is retained explicitly), bump to **v2.0.0**, prepend a Sync Impact Report (Version change 1.5.0 → 2.0.0, bump rationale: principle redefinition, templates reviewed: none quote Principle V, docs updated: T002), update the footer version/date line
-- [x] T002 [P] Reword the approval-gate sentences in `PRODUCT_PLAN.md` (lines 59, 151, 197, 245, 249, 352, 364, 380), `PROJECT_GOALS.md:64`, and `CLAUDE.md` (lines 210, 224, 241; NOT the SPECKIT block) to suggest-only wording; leave `COMPETITIVE_LANDSCAPE.md` as written
+- [x] T002 [P] Reword the approval-gate sentences in `docs/strategy/PRODUCT_PLAN.md` (lines 59, 151, 197, 245, 249, 352, 364, 380), `docs/strategy/PROJECT_GOALS.md:64`, and `CLAUDE.md` (lines 210, 224, 241; NOT the SPECKIT block) to suggest-only wording; leave `docs/strategy/COMPETITIVE_LANDSCAPE.md` as written
 
 ---
 

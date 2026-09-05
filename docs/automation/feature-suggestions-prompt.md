@@ -13,7 +13,7 @@ Repository: landfalls-ai/landfall (the only repo in scope). GitHub user to assig
 @-mention: pickjonathan (Jonathan Pick).
 
 Steps:
-1. Learn current state. Read CLAUDE.md, PRODUCT_PLAN.md, and
+1. Learn current state. Read CLAUDE.md, docs/strategy/PRODUCT_PLAN.md, and
    .specify/autopilot/roadmap.md to understand what features (001–031+) already shipped.
    Skim libs/ and apps/ if useful.
 2. Dedupe. List existing OPEN issues (label `feature-suggestion`) and recent merged

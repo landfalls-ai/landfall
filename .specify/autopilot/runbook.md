@@ -45,7 +45,7 @@ and MUST NOT be marked in `state.completed` — until its `specs/<id>/{spec,task
 
 ## The cycle
 1. **Understand** — read `roadmap.md` (the feature's goal + what it builds on + scope boundary),
-   `PRODUCT_PLAN.md`, `constitution.md`, and the prior features' specs. Confirm the feature still
+   `docs/strategy/PRODUCT_PLAN.md`, `constitution.md`, and the prior features' specs. Confirm the feature still
    fits the design; if the roadmap seed is stale, refine it first.
 2. **Specify** — `/speckit-specify` with the roadmap seed (or `specs/NEXT-SPEC.md` if present). The
    `before_specify` git hook creates the branch.

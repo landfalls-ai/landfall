@@ -16,7 +16,7 @@ sent only after a human approves it, unchanged.
 Templates & docs reviewed for consistency (v2.0.0):
   ✅ .specify/templates/plan-template.md — Constitution Check gate reads this file directly;
      no structural edit required.
-  ✅ PRODUCT_PLAN.md, PROJECT_GOALS.md, CLAUDE.md — approval-gate sentences reworded in the
+  ✅ docs/strategy/PRODUCT_PLAN.md, docs/strategy/PROJECT_GOALS.md, CLAUDE.md — approval-gate sentences reworded in the
      same change (research R7 of the feature above).
   ✅ Docs site (apps/docs) and the investigating agent's default instructions — reworded by
      the same feature (its FR-009, FR-018).

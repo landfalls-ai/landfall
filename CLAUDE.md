@@ -67,7 +67,7 @@ Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,
 
 ## What this repo is
 
-**Landfall** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
+**Landfall** (short for "situation room") — an agentic, conversation-first incident-response platform (see `docs/strategy/PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
 
 **Naming:** the project/platform is **Landfall**; a single per-incident workspace inside it is a **war room**. (The repo directory is still `war-room`.)
 
@@ -146,11 +146,18 @@ See **`.github/PIPELINE_OPTIMIZATION.md`** for complete guide, FAQ, trade-offs, 
 
 ## Source-of-truth documents
 
-Read these before doing product/design work. They are the current "code":
+Read these before doing product/design work. They are the current "code".
 
-- **`PRODUCT_PLAN.md`** — the canonical product spec (problem, vision, agentic core, architecture §6, data model §7, roadmap §9, decisions §11, and the LocalStack simulation/eval harness §13). When a feature spec is written, it should trace back to this.
+**`docs/strategy/` is the home of every product, positioning and market document** (moved
+there from the repo root on 2026-09-05; `docs/strategy/README.md` is the index). Read them in
+this order — the "why", then the "what", then the market they sit in:
+
+- **`docs/strategy/PROJECT_GOALS.md`** — the **why**. The five planes of incident fragmentation (G1–G5, plus G2b for the admission gate), one standing goal each, and the explicit non-goals. **A feature earns its place by collapsing one of those planes; if it doesn't, it is out of scope.** Landfall is *not* an AI SRE and *not* a general team-context layer.
+- **`docs/strategy/PRODUCT_PLAN.md`** — the **what**: the canonical product spec (problem, vision, agentic core incl. §4.10 the admission gate, architecture §6, data model §7, roadmap §9, decisions §11, and the LocalStack simulation/eval harness §13). When a feature spec is written, it should trace back to this *and* to a goal above.
+- **`docs/strategy/MARKET_RESEARCH.md`** — the market Landfall actually competes in (shared context for humans and their agents during a live incident), the funded competitors in that group, the pricing corridor, and the confidence level of every figure. **Do not quote an analyst TAM; the sizing here is bottom-up on purpose.**
+- **`docs/strategy/COMPETITIVE_LANDSCAPE.md`** — the competitor map. The body is a 2026-07-21 snapshot; **read the dated correction block at the top first**, it records what has since gone stale.
+- **`docs/strategy/PITCH.md`** / **`docs/strategy/PITCH_SHORT.md`** — the external tellings (long form, and the Hebrew + English application form). They must stay aligned with `PROJECT_GOALS.md`.
 - **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
-- **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
 - **`EDGE_AGENT_INTEGRATION.md`** — architecture for edge agents: each war-room member runs a local MCP **Edge Bridge** giving their coding agent incident-scoped context (shipped as feature 012 + refined by 021/025, with a hosted read-only remote gateway for mobile in 030; PRODUCT_PLAN §4.5-4.6).
 - **`Landfall demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
 

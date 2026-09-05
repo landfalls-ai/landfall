@@ -2,7 +2,7 @@
 
 **Feature**: `001-base-infrastructure` · **Date**: 2026-07-21
 
-This document records the technology decisions for the foundation. It is also the **FR-043 evidence**: for every capability outside Landfall's differentiated core, it names what was adopted, why, and the alternatives evaluated. CNCF projects are preferred for infra-shaped capabilities per `PRODUCT_PLAN.md` §14.4.
+This document records the technology decisions for the foundation. It is also the **FR-043 evidence**: for every capability outside Landfall's differentiated core, it names what was adopted, why, and the alternatives evaluated. CNCF projects are preferred for infra-shaped capabilities per `docs/strategy/PRODUCT_PLAN.md` §14.4.
 
 Legend: **Core-build** = we build it (Landfall's differentiator). **Adopt** = proven OSS/CNCF/third-party, integrated not rebuilt.
 

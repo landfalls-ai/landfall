@@ -33,7 +33,7 @@
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.
 - **Content Quality note**: This is a foundational/infrastructure feature, so the domain is inherently technical. The spec deliberately keeps requirements at the *capability* level (what the platform must enable) and defers concrete technology selection to `plan.md`. Two protocol names — **OIDC** (SSO) and **SCIM** (provisioning) — appear because they are named, standards-based enterprise requirements the user explicitly asked for, not implementation choices; they are treated as WHAT (interoperability requirements), not HOW.
-- **Binding decisions** from `PRODUCT_PLAN.md` §14 (monorepo, NestJS, scale-first, security-first, CNCF-first) are referenced as constraints and captured as FR-037 / Assumptions, with the actual technology selection left to planning.
+- **Binding decisions** from `docs/strategy/PRODUCT_PLAN.md` §14 (monorepo, NestJS, scale-first, security-first, CNCF-first) are referenced as constraints and captured as FR-037 / Assumptions, with the actual technology selection left to planning.
 - **Scope** is explicitly bounded in Assumptions: platform foundation + customer onboarding/tenant lifecycle + event-sourced incident backbone; incident-response features (agents, canvas, adapters, CLI/MCP, sim harness) are out of scope for this feature.
 
 ## Revision — Customer onboarding alignment (2026-07-21)

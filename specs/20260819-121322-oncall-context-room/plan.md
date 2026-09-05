@@ -150,7 +150,7 @@ core-api service method pair + one new `@Cron` sweep service, one new brief fiel
 
   **Correction (senior design review, 2026-08-19): `get_signal_catalog`/`query_signals` do not
   exist and must not be cited as a live mechanism.** They are names from design documents
-  (`EDGE_AGENT_INTEGRATION.md` §9.1, `PRODUCT_PLAN.md` §4.6) for a never-built MCP surface — a
+  (`EDGE_AGENT_INTEGRATION.md` §9.1, `docs/strategy/PRODUCT_PLAN.md` §4.6) for a never-built MCP surface — a
   correction this repo already recorded in
   `specs/20260818-github-repo-integration/research.md` (D3/D10) and
   `contracts/github-signal-plugin.md`. A repo-wide grep finds zero occurrences in `apps/` or

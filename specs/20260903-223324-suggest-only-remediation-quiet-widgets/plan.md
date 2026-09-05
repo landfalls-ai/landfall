@@ -83,7 +83,7 @@ specs/20260903-223324-suggest-only-remediation-quiet-widgets/
 
 ```text
 .specify/memory/constitution.md                 # MODIFIED: Principle V → v2.0.0 (suggest only)
-PRODUCT_PLAN.md, PROJECT_GOALS.md, CLAUDE.md    # MODIFIED: approval-gate wording
+docs/strategy/PRODUCT_PLAN.md, docs/strategy/PROJECT_GOALS.md, CLAUDE.md    # MODIFIED: approval-gate wording
 
 libs/remediation/src/
 ├── types.ts, events.ts, state-machine.ts       # MODIFIED: applied-externally status; approved/executed builders removed

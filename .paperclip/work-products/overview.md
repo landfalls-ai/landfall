@@ -18,7 +18,7 @@ Crucially, **the canvas is dynamic and prompt-driven.** Anyone in the room can r
 
 ## 2. Product Architecture & Differentiation
 
-### The Agentic Core (§4, PRODUCT_PLAN.md)
+### The Agentic Core (§4, docs/strategy/PRODUCT_PLAN.md)
 
 **The spine:** Conversation (chat + optional video), not dashboards. Agents narrate their investigation in one shared thread; the canvas emerges from that thread as findings land.
 
@@ -131,7 +131,7 @@ The **active war room** is fully built. The platform can:
 
 ### Backlog (033+)
 
-The **roadmap** outlines what remains (see `.specify/autopilot/roadmap.md` and `PRODUCT_PLAN.md` §9):
+The **roadmap** outlines what remains (see `.specify/autopilot/roadmap.md` and `docs/strategy/PRODUCT_PLAN.md` §9):
 
 **Phase 2 (customer-facing, foundation-complete):**
 - **Predictive pre-incident rooms** — anomaly/forecast detection opens a low-key watch room *before* an SLO breaches.

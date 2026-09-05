@@ -6,7 +6,7 @@ Landfall and files each as a GitHub issue — labeled, assigned to the maintaine
 
 ## What it does, each run
 
-1. Learns current state from `CLAUDE.md`, `PRODUCT_PLAN.md`, and
+1. Learns current state from `CLAUDE.md`, `docs/strategy/PRODUCT_PLAN.md`, and
    `.specify/autopilot/roadmap.md` (which features 001–031+ already shipped).
 2. Dedupes against existing open `feature-suggestion` issues and recent merged PRs so it
    never re-proposes shipped or already-filed work.
