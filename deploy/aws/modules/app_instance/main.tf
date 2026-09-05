@@ -378,7 +378,11 @@ locals {
   # redeploy never re-runs user_data, so the fix would not reach the running box at all (the
   # BEDROCK_MODEL_ID comment above records the same trap). Idempotent: the swapfile added by hand
   # during the incident is detected and left alone; fstab gets exactly one line.
-  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; fi; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab"
+  # Separate statements, not an `&&` chain: under redeploy_commands' `set -e` a chain that
+  # short-circuits is exempt from errexit, so a failed fallocate (a full disk, which this box has
+  # reached before) would have been swallowed and the fstab line appended for a swapfile that
+  # does not exist. The fstab line is written only on the success path.
+  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi"
 
   redeploy_commands = concat(
     [
@@ -463,6 +467,9 @@ resource "null_resource" "redeploy_compose" {
     # 20260821-160438-loki — same reasoning as the four triggers above.
     promtail_config_hash = sha256(local.promtail_config_rendered)
     # 20260822-124217-grafana — same reasoning as the seven triggers above.
+    # 2026-09-05 — the swap command is part of redeploy_commands; without a trigger tied to it a
+    # targeted apply reports "no changes" and never sends it (caught in review on PR #2186).
+    swap_hash = sha256(local.redeploy_swap)
   }
 
   depends_on = [
