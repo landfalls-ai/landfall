@@ -161,10 +161,19 @@ describe('T030 — the tool verbs (search, contribute)', () => {
 
   it('dedupes the same contribution on content, and refuses an empty or unknown one', async () => {
     await client.call('join', { code: STUB_JOIN_CODE });
-    const first = await client.call<ContributeAck>('contribute', { kind: 'finding', text: 'same finding' });
-    const second = await client.call<ContributeAck>('contribute', { kind: 'finding', text: 'same finding' });
-    expect(first.outcome).toBe('accepted');
-    expect(second.outcome).toBe('duplicate');
+    // The content-hash dedupe lives on the SPOOL, so it only sees an entry that
+    // has not been published yet. Hold the control plane at 503 so the first
+    // finding stays pending; otherwise a fast drain (CI runners, not laptops)
+    // publishes it between the two calls and the second is truthfully "new".
+    stub.contributeStatus = 503;
+    try {
+      const first = await client.call<ContributeAck>('contribute', { kind: 'finding', text: 'same finding' });
+      const second = await client.call<ContributeAck>('contribute', { kind: 'finding', text: 'same finding' });
+      expect(first.outcome).toBe('accepted');
+      expect(second.outcome).toBe('duplicate');
+    } finally {
+      stub.contributeStatus = 0;
+    }
     expect(await client.call<ContributeAck>('contribute', { kind: 'finding', text: '   ' })).toMatchObject({ outcome: 'refused' });
     expect(await client.call<ContributeAck>('contribute', { kind: 'execute', text: 'x' })).toMatchObject({ outcome: 'refused' });
   });

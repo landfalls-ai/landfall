@@ -123,6 +123,9 @@ describe('T031 — landfall-edge mcp-serve', () => {
   it('share_with_room stages a finding; propose_action lands a propose-only action on the spool', async () => {
     const tools = createToolHandlers({ daemon: rpc });
     await tools.join_war_room({ link: LINK });
+    // Hold publishing so both entries are still on the spool when read below;
+    // a fast drain would otherwise ship the finding before the assertion.
+    stub.contributeStatus = 503;
 
     const shared = await tools.share_with_room({ text: 'origin pool saturated at 14:02', confidence: 'high' });
     expect(shared.isError).toBeUndefined();
@@ -138,12 +141,16 @@ describe('T031 — landfall-edge mcp-serve', () => {
     expect(textOf(proposed)).toMatch(/for a human to apply/);
     expect(textOf(proposed)).toMatch(/Nothing was executed/);
 
-    const kinds = daemon.spool.all(STUB_INCIDENT_ID).map((e) => e.kind);
-    expect(kinds).toContain('finding');
-    expect(kinds).toContain('action');
-    const action = daemon.spool.all(STUB_INCIDENT_ID).find((e) => e.kind === 'action')!;
-    expect(String(action.body.description)).toContain('Blast radius: one CloudFront distribution');
-    expect(String(action.body.description)).toContain('Undo: Re-apply the 14:02 revision');
+    try {
+      const kinds = daemon.spool.all(STUB_INCIDENT_ID).map((e) => e.kind);
+      expect(kinds).toContain('finding');
+      expect(kinds).toContain('action');
+      const action = daemon.spool.all(STUB_INCIDENT_ID).find((e) => e.kind === 'action')!;
+      expect(String(action.body.description)).toContain('Blast radius: one CloudFront distribution');
+      expect(String(action.body.description)).toContain('Undo: Re-apply the 14:02 revision');
+    } finally {
+      stub.contributeStatus = 0;
+    }
   });
 
   it('a refused contribution surfaces as a tool error rather than a silent success', async () => {
