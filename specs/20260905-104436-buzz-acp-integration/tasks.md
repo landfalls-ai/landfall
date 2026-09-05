@@ -153,7 +153,7 @@ it runs.
 - [ ] T072 [operator-confirm] Capture one real `call_webhook` delivery from a test workflow on the operator's community to a request bin; redact; replace `apps/core-api/test/fixtures/buzz-workflow/reaction-added.json`; confirm JSON vs form encoding in the normalizer
 - [ ] T073 [operator-confirm] Deployed walkthrough after PR-C lands on `dev`: connect the operator org to the Landfall community (mock relay first, then real), `add-member --role bot` for the generated npub, attestation, standing approval, one full incident lifecycle with an admitted claim, canvas replace, one workflow trigger with reply-back; record `specs/20260905-104436-buzz-acp-integration/verification-deployed-<date>.md` and drop the screenshots into `apps/docs/public/images/buzz/`, replacing the pending placeholders in T067/T068
 - [X] T074 Update `specs/OPEN-WORK.md` gap #7 with a pointer to this feature (the local-ACP direction is now shipped for Buzz) and add the CLI follow-up (`landfall install --buzz`, in-prompt version check) to the owed-CLI-follow-ups list
-- [ ] T075 Run `/speckit.analyze`; run the full `pnpm nx run-many -t lint,typecheck,test` affected set; open PR-A, PR-B, PR-C to `dev` in that order, each with the Constitution Check and the review-findings summary in the description
+- [X] T075 Run `/speckit.analyze`; run the full `pnpm nx run-many -t lint,typecheck,test` affected set; open PR-A, PR-B, PR-C to `dev` in that order, each with the Constitution Check and the review-findings summary in the description
 
 ---
 
