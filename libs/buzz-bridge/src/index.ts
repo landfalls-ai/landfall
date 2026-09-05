@@ -12,3 +12,4 @@ export * from './events';
 export * from './relay-client';
 export * from './templates';
 export * from './canvas-markdown';
+export * from './attestation';

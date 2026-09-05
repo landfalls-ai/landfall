@@ -21,6 +21,8 @@ import { secretKeyBytes } from './identity';
 
 /** `["auth", ownerPubkey, conditions, sig]` per NIP-OA. */
 export type AuthTag = [typeof TAG_AUTH, string, string, string];
+/** The tag name as its literal type, for building an {@link AuthTag}. */
+export const TAG_AUTH_LITERAL: typeof TAG_AUTH = TAG_AUTH;
 
 export interface ChannelMessageInput {
   channelId: string;
