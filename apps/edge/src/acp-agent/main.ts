@@ -34,8 +34,16 @@ import { AcpProxy } from '../daemon/acp/proxy';
 import { connectProxy, pipeFor, spawnAdapter, type BytePipe } from '../daemon/acp/connect';
 import { socketPathFor, workspaceKey } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from '../panel/rpc-client';
-import type { Aged, StatusResult } from '../daemon/ipc/protocol';
+import { daemonErrorNotice, noticeBlockFor, reboundNotice } from '../daemon/acp/notices';
+import type { ResourceContentBlock } from '../daemon/acp/context-block';
+import type { Aged, AttachHostStatus, StatusResult } from '../daemon/ipc/protocol';
 import type { IncidentDelivery } from '@landfall/contracts';
+import type { NewSessionRequest } from '@agentclientprotocol/sdk';
+
+/** The exit code a Buzz-spawned process leaves with when this machine is not
+ * attached to Buzz (feature 20260905-104436, T038): EX_CONFIG — the session
+ * was refused because of local configuration, not because anything crashed. */
+export const HOST_NOT_ATTACHED_EXIT = 78;
 
 /** Everything this process is told, by the editor that spawned it. */
 export interface AcpAgentEnv {
@@ -47,6 +55,14 @@ export interface AcpAgentEnv {
   socketPath: string;
   /** Where the daemon binary lives, for the MCP server declaration (T168). */
   edgeBinary: string;
+  /**
+   * The third-party HOST that spawned this process, when one did (feature
+   * 20260905-104436, T038). `buzz` means Buzz Desktop's `buzz-acp`, and a
+   * session it opens is refused unless this machine is attached to Buzz. Unset
+   * for an editor-spawned session; a `session/new` carrying `_meta.sessionTitle`
+   * (which `buzz-acp --session-title` sets) is treated as Buzz-spawned too.
+   */
+  host?: string;
 }
 
 export function readEnv(env: NodeJS.ProcessEnv = process.env): AcpAgentEnv {
@@ -54,7 +70,15 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): AcpAgentEnv {
     harnessId: env.LANDFALL_EDGE_HARNESS ?? 'claude-code',
     socketPath: env.LANDFALL_EDGE_SOCKET ?? socketPathFor(workspaceKey()),
     edgeBinary: env.LANDFALL_EDGE_BINARY ?? process.execPath,
+    ...(env.LANDFALL_EDGE_HOST ? { host: env.LANDFALL_EDGE_HOST } : {}),
   };
+}
+
+/** Does this `session/new` come from Buzz's harness? Its `--session-title`
+ * rides `_meta`, and nothing else on this machine sets one. */
+export function looksBuzzSpawned(params: NewSessionRequest): boolean {
+  const meta = (params._meta ?? {}) as Record<string, unknown>;
+  return typeof meta.sessionTitle === 'string' && meta.sessionTitle.length > 0;
 }
 
 /**
@@ -150,6 +174,12 @@ export interface AcpAgentPorts {
   editor?: BytePipe;
   /** How the harness adapter is started. Defaults to spawning the pin. */
   openAdapter?: (launch: AdapterLaunch) => { pipe: BytePipe; stop: () => void };
+  /**
+   * What happens after a host refusal (T038). Production sets the exit code to
+   * {@link HOST_NOT_ATTACHED_EXIT} and exits once the refusal has been written
+   * to the pipe; a spec observes the call instead of losing its process.
+   */
+  onHostRefusal?: (reason: string) => void;
 }
 
 /**
@@ -240,6 +270,11 @@ export async function startAcpAgent(
   let incidentId = '';
   let slug = '';
   let guardrailAvailable = false;
+  // T033: whether the LAST daemon read failed with the daemon absent. Drives
+  // the once-per-session in-band notice; re-evaluated on every rebind read, so
+  // a daemon started mid-session stops the notice from being added to new
+  // sessions.
+  let daemonAbsent = false;
   // ⚠️ FR-004'S STALE MARKER, HELD RATHER THAN FETCHED PER PROMPT. The context
   // block says "this view is STALE" in the text the model reads, and it can only
   // do that if it is handed the mirror's age — an unset `freshness` makes every
@@ -265,17 +300,103 @@ export async function startAcpAgent(
     const frame = await client.call<Aged<Record<string, unknown> | null>>('frame');
     freshness = { freshnessMs: frame.freshnessMs, stale: frame.stale };
     frozen = isClosedIncident(frame.value);
+    // T032: the binding is re-read every time state is — at start, on the
+    // schedule, and on every `session/new` and `session/prompt` (see
+    // `refreshIncident` below). A join that happened since the last read is
+    // therefore what the next session and the next prompt name.
+    incidentId = String(frame.value?.incidentId ?? '');
+    slug = String(frame.value?.slug ?? '');
+    daemonAbsent = false;
     return frame;
   };
 
+  // ⚠️ HELD, NOT FETCHED INSIDE `drainForNextTurn`. That function runs on the
+  // investigator's own turn path and must not await a socket — A6's rule applied
+  // to the delivery side: a partition must degrade to "nothing new rode this
+  // prompt", never to a prompt that waits.
+  let drainedDeliveries: IncidentDelivery[] = [];
+
+  /**
+   * The per-session / per-prompt rebind read (T032). One local socket round
+   * trip, awaited by the proxy BEFORE it builds the context block or the MCP
+   * declaration — which is the whole point: a `/j/` link that arrived in the
+   * previous prompt has been redeemed by the daemon by now, and this is how the
+   * next prompt learns it. Never throws: the daemon being absent leaves every
+   * cached value in force and flips the notice flag instead.
+   */
+  const refreshIncident = async (): Promise<void> => {
+    try {
+      await readState();
+      const pending = await client.call<Aged<IncidentDelivery[]>>('deliveries');
+      drainedDeliveries = pending.value;
+      freshness = { freshnessMs: pending.freshnessMs, stale: pending.stale };
+      lastDaemonError = undefined;
+    } catch (error) {
+      if (error instanceof DaemonUnavailableError) {
+        daemonAbsent = true;
+        return;
+      }
+      // ⚠️ REACHABLE BUT WRONG IS NOT ABSENT, AND IT USED TO BE DROPPED HERE
+      // (PR #2185 review). A JSON-RPC error from the daemon — a verb this
+      // process expects that an older daemon lacks, an exception inside
+      // `frame` — left every cached value frozen with no log line and no
+      // notice, so a broken rebind looked exactly like a healthy one. The
+      // cache still stands (the honest direction), but the fact is said: once
+      // on stderr per distinct message, and once in-band per session.
+      const message = error instanceof Error ? error.message : String(error);
+      lastDaemonError = message;
+      if (!loggedDaemonErrors.has(message)) {
+        loggedDaemonErrors.add(message);
+        log(`Landfall Edge daemon answered with an error; context and capture may be stale: ${message}`);
+      }
+    }
+  };
+
+  /** The last daemon error a rebind read hit, cleared by the next clean read. */
+  let lastDaemonError: string | undefined;
+  const loggedDaemonErrors = new Set<string>();
+  /** Sessions that have carried the daemon-error notice for the CURRENT error. */
+  const noticedDaemonError = new Map<string, string>();
+  /** The incident each session last saw, to notice a rebind UNDER it. */
+  const sessionBinding = new Map<string, { incidentId: string; slug: string }>();
+
+  /**
+   * The per-prompt notices beyond daemon-absent (PR #2185 review). Pure over
+   * the facts above; the proxy calls it after `refreshIncident`, so `incidentId`
+   * is already the daemon's current answer.
+   */
+  const extraNotices = (sessionId: string): ResourceContentBlock[] => {
+    const blocks: ResourceContentBlock[] = [];
+    if (lastDaemonError !== undefined && noticedDaemonError.get(sessionId) !== lastDaemonError) {
+      noticedDaemonError.set(sessionId, lastDaemonError);
+      blocks.push(noticeBlockFor('daemon-error', daemonErrorNotice(lastDaemonError)));
+    }
+    const previous = sessionBinding.get(sessionId);
+    if (previous === undefined) {
+      sessionBinding.set(sessionId, { incidentId, slug });
+    } else if (previous.incidentId !== incidentId) {
+      // A first bind (empty → joined) is what T032 is for and is not noticed;
+      // a CHANGE from one room to another is.
+      if (previous.incidentId !== '' && incidentId !== '') {
+        blocks.push(
+          noticeBlockFor(
+            'rebound',
+            reboundNotice({ previousSlug: previous.slug, previousIncidentId: previous.incidentId, slug, incidentId }),
+          ),
+        );
+      }
+      sessionBinding.set(sessionId, { incidentId, slug });
+    }
+    return blocks;
+  };
+
   try {
-    const frame = await readState();
-    incidentId = String(frame.value?.incidentId ?? '');
-    slug = String(frame.value?.slug ?? '');
+    await readState();
     const status = await client.call<StatusResult>('status');
     guardrailAvailable = status.guardrail.state !== 'inactive';
   } catch (error) {
     if (error instanceof DaemonUnavailableError) {
+      daemonAbsent = true;
       // ⚠️ SAID OUT LOUD. A guardrail whose absence is silent is the one lie
       // T171 exists to prevent, and this process has no panel to show it in.
       log(
@@ -286,11 +407,38 @@ export async function startAcpAgent(
     }
   }
 
-  // ⚠️ HELD, NOT FETCHED INSIDE `drainForNextTurn`. That function runs on the
-  // investigator's own turn path and must not await a socket — A6's rule applied
-  // to the delivery side: a partition must degrade to "nothing new rode this
-  // prompt", never to a prompt that waits.
-  let drainedDeliveries: IncidentDelivery[] = [];
+  /**
+   * T038 — a Buzz-spawned session on a machine that is not attached to Buzz is
+   * refused. Read from the daemon's `hosts` verb at `session/new` time (one
+   * local call, once per session, never per tool call). When the daemon is
+   * absent the session is ADMITTED: FR-040's fail-open-on-absence direction,
+   * and the daemon-absent notice already tells the thread what is off.
+   */
+  let hostChecked: { attached: boolean } | undefined;
+  const hostGate = (params: NewSessionRequest): string | undefined => {
+    const fromBuzz = env.host === 'buzz' || looksBuzzSpawned(params);
+    if (!fromBuzz) return undefined;
+    if (hostChecked?.attached) return undefined;
+    if (hostChecked && !hostChecked.attached) return refuseHost();
+    return undefined;
+  };
+  const refuseHost = (): string => {
+    const reason =
+      'Landfall Edge: this machine is not attached to Buzz; open Landfall Edge → Attach → Buzz Desktop and approve the drafted agent';
+    log(reason);
+    (ports.onHostRefusal ?? defaultHostRefusal)(reason);
+    return reason;
+  };
+  const checkHost = async (): Promise<void> => {
+    try {
+      const hosts = await client.call<Aged<AttachHostStatus[]>>('hosts');
+      const buzz = hosts.value.find((h) => h.hostId === 'buzz');
+      hostChecked = { attached: buzz?.attachment?.state === 'verified' };
+    } catch {
+      // Daemon absent or older than this process: admit (see above).
+      hostChecked = { attached: true };
+    }
+  };
 
   const proxy = new AcpProxy({
     harnessId: env.harnessId,
@@ -302,7 +450,23 @@ export async function startAcpAgent(
       slug,
       socketPath: env.socketPath,
     },
-    framing: { incidentRef: incidentId || 'an active incident' },
+    // T032: the live binding, read through closures rather than captured.
+    getIncident: () => ({ incidentId, slug }),
+    refreshIncident: async () => {
+      await refreshIncident();
+      if (hostChecked === undefined) await checkHost();
+    },
+    // T033: the once-per-session in-band notice, driven by the last read.
+    daemonAbsent: () => daemonAbsent,
+    extraNotices,
+    hostGate,
+    // A GETTER, so the standing frame names the incident joined since start
+    // (T032): the proxy spreads this object per `session/new`.
+    framing: {
+      get incidentRef(): string {
+        return incidentId || 'an active incident';
+      },
+    },
     // Deliveries come from the daemon, already filtered and tiered by the
     // control plane — this process does NOT re-decide relevance (§2).
     drainForNextTurn: () => drainedDeliveries,
@@ -404,6 +568,13 @@ export async function startAcpAgent(
       adapter.stop();
     },
   };
+}
+
+/** Production's answer to a host refusal: EX_CONFIG, after the refusal has
+ * been written to the pipe. A spec injects `onHostRefusal` instead. */
+function defaultHostRefusal(): void {
+  process.exitCode = HOST_NOT_ATTACHED_EXIT;
+  setTimeout(() => process.exit(HOST_NOT_ATTACHED_EXIT), 250).unref?.();
 }
 
 /** The production adapter: the pinned vendor binary, spawned on stdio. */

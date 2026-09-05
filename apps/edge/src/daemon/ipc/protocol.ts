@@ -69,6 +69,20 @@ export const READ_VERBS = [
   'harnesses',
   'guardrails',
   'health',
+  /**
+   * ⚠️ `hosts` WAS ADDED BY THE BUZZ INTEGRATION (feature 20260905-104436, T034/
+   * T037) AND IS THE THIRD DELIBERATE WIDENING. An attach HOST is not a harness:
+   * Buzz Desktop is an ACP CLIENT that spawns `landfall-edge acp`, and the
+   * harness Edge fronts is still claude-code. `harnesses` answers "what can I
+   * instrument?"; this answers "which third-party hosts can spawn Edge, is each
+   * one present, and what state is its attachment in?" — including the paste
+   * values an owner needs and whether the poll for their approval has
+   * completed. It is a LOCAL-MACHINE read like `harnesses` (a probe for an app
+   * bundle and a row in the mirror), never the network, and it returns no
+   * credential: the one file it reads is parsed through an allow-list that
+   * discards key material before anything is returned.
+   */
+  'hosts',
 ] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
@@ -202,6 +216,33 @@ export type GateVerb = (typeof GATE_VERBS)[number];
 export const ACP_VERBS = ['captureEvent', 'guardrailDecision'] as const;
 export type AcpVerb = (typeof ACP_VERBS)[number];
 
+/**
+ * The two verbs `landfall-edge mcp-serve` calls that no other caller needed
+ * (feature 20260905-104436-buzz-acp-integration, T030; contracts/edge-buzz-attach.md §3).
+ *
+ * ⚠️ THEIR OWN CATEGORY, FOR THE REASON THIS FILE DEMANDS OF EVERY WIDENING.
+ * `search` is NOT a read verb: every `READ_VERBS` member is served from the
+ * LOCAL MIRROR (Appendix A6) and this one is a network read — the mirror holds
+ * no search index, `GET …/edge/context/search` does. Filing it under reads
+ * would make "a read never awaits the network" untrue for one member.
+ * `contribute` is NOT a write verb either: `WRITE_VERBS` carries the panel's
+ * DECISION writes with a `.strict()` DTO each, whereas a contribution is the
+ * shipped `POST …/edge/contributions` body — the same spool path `finding`
+ * and `capture` already take, redacted before it touches disk, staged through
+ * the server's admission gate exactly like the CLI's `share_with_room`.
+ *
+ * ⚠️ NEITHER PERMITS ANYTHING. A contribution of kind `action` lands as a
+ * propose-only, human-decided suggestion (`edge.action.proposed`); the server
+ * drops any execution field before the event exists (Constitution V), and
+ * `FORBIDDEN_VERBS` below is unchanged.
+ *
+ * ⚠️ NEITHER IS PANEL-CALLABLE: `panel/main.ts` admits `READ_VERBS +
+ * WRITE_VERBS + LIFECYCLE_VERBS` only. The caller is the MCP tool server the
+ * Full tier declares on `session/new`, running as this user beside the agent.
+ */
+export const TOOL_VERBS = ['search', 'contribute'] as const;
+export type ToolVerb = (typeof TOOL_VERBS)[number];
+
 export const IPC_VERBS = [
   ...READ_VERBS,
   ...WRITE_VERBS,
@@ -209,6 +250,7 @@ export const IPC_VERBS = [
   ...CAPTURE_VERBS,
   ...GATE_VERBS,
   ...ACP_VERBS,
+  ...TOOL_VERBS,
 ] as const;
 export type IpcVerb = (typeof IPC_VERBS)[number];
 
@@ -394,6 +436,14 @@ export interface WriteAck {
    * server verdict, and never a sample of what was refused. */
   reason?: string;
   /**
+   * Present only on an `attach`/`detach` naming a HOST (Buzz Desktop, feature
+   * 20260905-104436). Not a verdict — the owner's approval arrives through
+   * `hosts` — but the two things the panel must show the moment the write is
+   * accepted: what to paste into the third party's form, and what the owner
+   * does next. Absent for every harness-only write, so rule 3's shape holds.
+   */
+  hostAttach?: HostAttachAck;
+  /**
    * How many values FR-009's redaction removed from what the investigator typed,
    * before this write reached the spool (`write-verbs.ts` rule 4).
    *
@@ -440,9 +490,92 @@ export interface WriteParams {
   lineClaim: ClaimLine;
   lineRelease: { claimId: string } & ReleaseLine;
   lineTransferConfirm: { claimId: string } & TransferLine;
-  attach: { harnessId: string; tier: 'full' | 'default' | 'minimum'; idempotencyKey: string };
-  detach: { harnessId: string; idempotencyKey: string };
+  attach: {
+    harnessId: string;
+    tier: 'full' | 'default' | 'minimum';
+    idempotencyKey: string;
+    /** A third-party HOST that spawns Edge (`'buzz'`), with the channel the
+     * agent is drafted into. Absent for a plain harness attach. */
+    host?: string;
+    channelId?: string;
+  };
+  detach: { harnessId: string; idempotencyKey: string; host?: string };
 }
+
+/**
+ * What an `attach` naming a host hands back (feature 20260905-104436, T037).
+ *
+ * `state` is `pending` until the daemon's read-only poll sees the owner's
+ * approved agent naming `landfall-edge`, then `verified`. `pasteValues` are
+ * the exact strings the owner types into the third party's create-agent form;
+ * Edge never writes them anywhere itself (FR-036 by construction).
+ */
+export interface HostAttachAck {
+  hostId: string;
+  state: 'pending' | 'verified' | 'failed' | 'detached';
+  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  nextStep?: string;
+  /** On detach: the one command the OWNER runs, since Edge cannot and must not
+   * stop a process the third party supervises. */
+  ownerStep?: string;
+  detail?: string;
+}
+
+/** One attach host as the `hosts` read verb reports it. */
+export interface AttachHostStatus {
+  hostId: string;
+  displayName: string;
+  installed: boolean;
+  /** Why not, when `installed` is false. */
+  reason?: string;
+  /** The attachment on THIS machine, if any. */
+  attachment?: {
+    state: 'pending' | 'verified';
+    channelId?: string;
+    agentPubkey?: string;
+    displayName?: string;
+    verifiedAt?: string;
+  };
+  /** What the owner pastes, repeated here so a panel reopened mid-flow can
+   * still show them. */
+  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  /** Channels the host could list for a picker. Empty when the host's CLI
+   * needs an identity Edge does not hold — the panel then asks for an id. */
+  channels?: Array<{ id: string; name: string }>;
+}
+
+/** `search` — one query against the room, answered by the control plane's own
+ * search route. NOT a mirror read; see `TOOL_VERBS`. */
+export interface SearchParams {
+  query: string;
+}
+
+export interface SearchResult {
+  hits: unknown[];
+}
+
+/**
+ * `contribute` — one contribution onto the outbound spool, in the shipped
+ * `POST …/edge/contributions` shape. Redacted before it is durable, deduped on
+ * key or content, staged server-side through the admission gate.
+ */
+export interface ContributeParams {
+  kind: 'finding' | 'note' | 'action';
+  /** `finding`/`note`: what was found or noted. */
+  text?: string;
+  confidence?: 'low' | 'medium' | 'high';
+  resource?: string;
+  provenance?: unknown[];
+  /** `action`: a propose-only remediation suggestion for a HUMAN to apply. */
+  description?: string;
+  dryRunPreview?: string;
+  idempotencyKey?: string;
+}
+
+export type ContributeAck =
+  | { outcome: 'accepted'; id: string; redactionCount: number }
+  | { outcome: 'duplicate'; id: string }
+  | { outcome: 'refused'; reason: string };
 
 /** `hookEvent` — one raw post-execution delivery from a harness hook.
  *

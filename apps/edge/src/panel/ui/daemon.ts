@@ -15,12 +15,14 @@
 // engine: `connect-src 'none'`.
 import type {
   Aged,
+  AttachHostStatus,
   EdgeRpcEnvelope,
   IpcVerb,
   StatusResult,
   WriteAck,
 } from '../../daemon/ipc/protocol';
 import type { TimelineRow } from '../../daemon/ipc/read-verbs';
+import type { DiscoveredHarness } from '../../daemon/harness/discover';
 
 /** The bridge `preload.ts` exposes. Declared rather than imported: importing
  * `preload.ts` would execute `contextBridge.exposeInMainWorld` at module scope,
@@ -159,5 +161,39 @@ export async function castVote(
   idempotencyKey: string,
 ): Promise<WriteAck | undefined> {
   const envelope = await call<WriteAck>('vote', { proposalId, position, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+/** FR-043 discovery, read through the daemon (T129): the renderer has no
+ * filesystem, so the probe runs there and the list arrives here. */
+export async function readHarnesses(): Promise<DiscoveredHarness[]> {
+  const envelope = await call<Aged<DiscoveredHarness[]>>('harnesses');
+  return envelope.ok ? envelope.result.value : [];
+}
+
+/** Attach HOSTS and this machine's attachment through each (feature
+ * 20260905-104436, T039). */
+export async function readHosts(): Promise<AttachHostStatus[]> {
+  const envelope = await call<Aged<AttachHostStatus[]>>('hosts');
+  return envelope.ok ? envelope.result.value : [];
+}
+
+/** Attach a harness at a tier (T130). Acceptance, never a verdict. */
+export async function attachHarness(harnessId: string, tier: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('attach', { harnessId, tier, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+/**
+ * Attach through a HOST (feature 20260905-104436, T039). The ack carries the
+ * paste values the owner needs; the owner's approval arrives through `hosts`.
+ */
+export async function attachHost(hostId: string, channelId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'full', host: hostId, channelId, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+export async function detachHost(hostId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('detach', { harnessId: 'claude-code', host: hostId, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
 }

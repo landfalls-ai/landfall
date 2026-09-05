@@ -15,11 +15,13 @@ const config: Config = {
   testMatch: ['<rootDir>/test/integration/**/*.integration-spec.ts'],
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
+    '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true, module: 'commonjs', target: 'es2022', esModuleInterop: true } }],
   },
   // Resolve the `@landfall/*` workspace aliases to their TypeScript sources so
   // ts-jest compiles them inline (mirrors tsconfig.base.json `paths`).
   moduleNameMapper: {
     '^@landfall/auth$': '<rootDir>/../../libs/auth/src/index.ts',
+    '^@landfall/buzz-bridge$': '<rootDir>/../../libs/buzz-bridge/src/index.ts',
     '^@landfall/config$': '<rootDir>/../../libs/config/src/index.ts',
     '^@landfall/contracts$': '<rootDir>/../../libs/contracts/src/index.ts',
     '^@landfall/dashboard-engine$': '<rootDir>/../../libs/dashboard-engine/src/index.ts',
@@ -40,6 +42,9 @@ const config: Config = {
     '^@landfall/testing$': '<rootDir>/../../libs/testing/src/index.ts',
     '^@landfall/voice$': '<rootDir>/../../libs/voice/src/index.ts',
   },
+  // 20260905-104436-buzz-acp-integration: @landfall/buzz-bridge pulls in nostr-tools, whose
+  // @noble/* and @scure/* dependencies are ESM-only; transform those (and only those).
+  transformIgnorePatterns: ['/node_modules/(?!.*(?:@noble|@scure)[/+])'],
   // Pushes the Prisma schema ONCE when infrastructure is supplied externally
   // (CI service containers, i.e. TEST_POSTGRES_URL is set). Without it, each of
   // the 53 spec files that call `startStack()` shelled out to `prisma db push`

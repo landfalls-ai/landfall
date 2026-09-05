@@ -61,6 +61,11 @@ import {
   GrafanaPlugin,
   type GrafanaPluginConfig,
 } from '../plugins/grafana/grafana.plugin';
+// 20260905-104436-buzz-acp-integration: Buzz — channel messages and threads, signed reads only.
+import {
+  BuzzPlugin,
+  type BuzzPluginConfig,
+} from '../plugins/buzz/buzz.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -85,6 +90,9 @@ export interface SignalsProxyConfig {
   // 20260822-124217-grafana: Grafana — datasource-proxy reach to anything the org's own Grafana
   // has configured (Prometheus, Loki, Tempo, or a provider Landfall has no native plugin for).
   grafana?: GrafanaPluginConfig;
+  // 20260905-104436-buzz-acp-integration: Buzz — the connected channel plus a relay reader that
+  // owns the bot's key; the plugin itself never sees credential material.
+  buzz?: BuzzPluginConfig;
 }
 
 /**
@@ -102,5 +110,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.prometheus) registry.register(new PrometheusPlugin(config.prometheus));
   if (config.loki) registry.register(new LokiPlugin(config.loki));
   if (config.grafana) registry.register(new GrafanaPlugin(config.grafana));
+  if (config.buzz) registry.register(new BuzzPlugin(config.buzz));
   return registry;
 }

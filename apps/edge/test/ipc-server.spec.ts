@@ -138,7 +138,7 @@ describe('the panel-daemon IPC server', () => {
 });
 
 describe('the verb surface is the contract', () => {
-  it('reads are the five panel-daemon-ipc.md names, plus the two added deliberately', () => {
+  it('reads are the five panel-daemon-ipc.md names, plus the three added deliberately', () => {
     // ⚠️ THE LIST IS SPELLED OUT SO A WIDENING IS A DECISION, NOT A DRIFT — the
     // whole reason `protocol.ts` says the surface is "re-derived here rather than
     // widened by default". `guardrails` was added by T161 (US6) with its reason
@@ -154,6 +154,13 @@ describe('the verb surface is the contract', () => {
     // the SAME `StatusResult` the panel's `status` returns raw. T218 requires
     // the two stay distinct because collapsing them serves neither audience.
     // It returns no credential and no room content either.
+    //
+    // `hosts` was added by the Buzz integration (feature 20260905-104436,
+    // T034/T037) with its reason beside the constant: a third-party HOST that
+    // spawns Edge (Buzz Desktop) is not a harness, and the panel needs to show
+    // its presence, the attachment's state and the values an owner pastes. A
+    // local read, like `harnesses`; the one file it touches is parsed through
+    // an allow-list that discards key material, so no credential is returned.
     expect([...READ_VERBS]).toEqual([
       'status',
       'frame',
@@ -162,6 +169,7 @@ describe('the verb surface is the contract', () => {
       'harnesses',
       'guardrails',
       'health',
+      'hosts',
     ]);
   });
 

@@ -17,6 +17,11 @@ export const INCIDENT_EVENT_TYPES = [
   'selfmon.marked',
   'edge.provisional',
   'stage.changed',
+  // 20260905-104436-buzz-acp-integration (data-model §4): what happened to one
+  // outbound Buzz delivery. Recognized here so the vocabulary is complete; the
+  // fold below deliberately ignores them (they never change incident state).
+  'buzz.post.recorded',
+  'buzz.post.failed',
 ] as const;
 
 /**

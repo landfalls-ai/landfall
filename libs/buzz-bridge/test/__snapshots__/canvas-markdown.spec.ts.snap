@@ -1,0 +1,19 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`canvas markdown (T013) renders deterministically, widgets by position then id, incidents newest first 1`] = `
+"<!-- landfall:start -->
+## Landfall · Incident 2 (SEV2, investigating)
+_Updated 2026-09-05 11:00 UTC · [Open the live canvas](https://app.landfalls.ai/o/acme/incidents/inc-2#canvas)_
+
+- **Latency p95** · warning · 840 ms · last 30m
+- **Error rate** · critical · 12.4% · last 30m
+- **No order widget**
+
+## Landfall · Incident 1 (SEV2, investigating)
+_Updated 2026-09-05 10:00 UTC · [Open the live canvas](https://app.landfalls.ai/o/acme/incidents/inc-1#canvas)_
+
+- **Latency p95** · warning · 840 ms · last 30m
+- **Error rate** · critical · 12.4% · last 30m
+- **No order widget**
+<!-- landfall:end -->"
+`;

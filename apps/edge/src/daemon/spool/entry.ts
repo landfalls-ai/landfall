@@ -38,6 +38,16 @@
 export type SpoolPayloadKind =
   | 'capture'
   | 'finding'
+  /**
+   * Two more CONTRIBUTION kinds (feature 20260905-104436-buzz-acp-integration,
+   * T030), on the same shipped endpoint as `finding`: a `note` is a finding the
+   * server marks `contributionKind: 'note'`, and an `action` is a propose-only
+   * remediation suggestion the server stores as `edge.action.proposed` with any
+   * execution field dropped (Constitution V). Neither is a decision write; both
+   * are attributed to the agent instance at publish time like `finding` is.
+   */
+  | 'note'
+  | 'action'
   | 'vote'
   | 'proposal-open'
   | 'proposal-withdraw'

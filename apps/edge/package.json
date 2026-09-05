@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",
+    "@modelcontextprotocol/sdk": "1.29.0",
     "@landfall/context-frame": "workspace:*",
     "@landfall/contracts": "workspace:*",
     "@landfall/edge-consolidation": "workspace:*",

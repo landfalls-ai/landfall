@@ -1,0 +1,339 @@
+// us7-buzz-attach.spec.ts — Buzz Desktop as an attach HOST (feature
+// 20260905-104436-buzz-acp-integration, T034/T036/T037/T038; spec FR-005,
+// FR-006, FR-010, FR-012; contracts/edge-buzz-attach.md §4).
+//
+// The properties that fail silently, each asserted here:
+//   • the one file Edge reads holds PRIVATE KEYS, and the parser must discard
+//     them at parse time — a spread of the entry would pass every functional
+//     test and leak;
+//   • `draft-create` must carry the persona on STDIN, not argv;
+//   • Edge must WRITE NOTHING into Buzz — the attachment is verified by reading
+//     what the owner saved, and the detach names the owner's step;
+//   • a Buzz-spawned session on an unattached machine is REFUSED at
+//     `session/new`, with EX_CONFIG, and admitted once attached.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { EdgeDaemon, HOST_ATTACH_POLL_MS } from '../src/daemon/main';
+import { InMemoryMirrorKeyStore } from '../src/daemon/mirror/crypto';
+import { ATTACH_HOSTS, discoverHosts } from '../src/daemon/harness/discover';
+import {
+  BUZZ_PASTE_VALUES,
+  buzzArchiveStep,
+  detectBuzz,
+  draftCreate,
+  managedAgentsPath,
+  readManagedAgents,
+  runsLandfallEdge,
+} from '../src/daemon/harness/buzz-host';
+import { BUZZ_PERSONA_PROMPT } from '../src/daemon/harness/buzz-persona.generated';
+import { HOST_NOT_ATTACHED_EXIT } from '../src/acp-agent/main';
+import type { Aged, AttachHostStatus, WriteAck } from '../src/daemon/ipc/protocol';
+import { DaemonRpcClient } from '../src/panel/rpc-client';
+import { startFakeBuzzAcp, type FakeBuzzAcp } from './support/fake-buzz-acp';
+import { createUs5Sandbox, type Us5Sandbox } from './support/us5-sandbox';
+
+const PUBKEY = 'b'.repeat(64);
+
+/** A Desktop agent file with everything the real one carries, INCLUDING the
+ * fields that must never leave the parser. Dummy values, obviously. */
+function managedAgentsFixture(agentCommandOverride: string): string {
+  return JSON.stringify([
+    {
+      pubkey: PUBKEY,
+      private_key: 'nsec1DUMMYPRIVATEKEYDUMMYPRIVATEKEYDUMMYPRIVATEKEY',
+      auth_tag: '["auth","owner","","sig"]',
+      relay_url: 'wss://landfall.communities.buzz.xyz',
+      acp_command: 'buzz-acp',
+      agent_command: '',
+      agent_command_override: agentCommandOverride,
+      agent_args: ['acp'],
+      mcp_command: '',
+      system_prompt: 'You are Landfall.',
+      display_name: 'Landfall',
+      respond_to: 'owner-only',
+      backend: { type: 'local' },
+    },
+    { pubkey: 'c'.repeat(64), private_key: 'nsec1OTHER', display_name: 'Pollen', agent_command_override: 'claude-agent-acp' },
+    { not: 'an agent' },
+  ]);
+}
+
+/** A stand-in `buzz` CLI that records argv and stdin, so the draft-create
+ * contract is asserted on what a real subprocess would receive. */
+function installFakeBuzzCli(sandbox: Us5Sandbox, options: { exitCode?: number } = {}): { bin: string; recordDir: string } {
+  const bundle = join(sandbox.appRoot, 'Buzz.app', 'Contents', 'MacOS');
+  mkdirSync(bundle, { recursive: true });
+  const recordDir = join(sandbox.root, 'buzz-record');
+  mkdirSync(recordDir, { recursive: true });
+  const bin = join(bundle, 'buzz');
+  writeFileSync(
+    bin,
+    `#!/bin/sh
+printf '%s\\n' "$@" > "${recordDir}/argv"
+if [ "$1" = "agents" ]; then cat > "${recordDir}/stdin"; fi
+exit ${options.exitCode ?? 0}
+`,
+    { mode: 0o755 },
+  );
+  return { bin, recordDir };
+}
+
+describe('T034 — detection and the allow-list parser', () => {
+  let sandbox: Us5Sandbox;
+  beforeEach(() => {
+    sandbox = createUs5Sandbox();
+  });
+  afterEach(() => {
+    sandbox.cleanup();
+  });
+
+  it('is an attach HOST, not a harness, and offers the Full tier only', () => {
+    expect(ATTACH_HOSTS.map((h) => h.id)).toEqual(['buzz']);
+    expect(ATTACH_HOSTS[0]!.tiers).toEqual(['full']);
+  });
+
+  it('reports not-installed with a reason, and cli-failed when the bundle is there but its CLI does not run', () => {
+    expect(detectBuzz()).toEqual({ installed: false, reason: 'not-installed' });
+    expect(discoverHosts()[0]).toMatchObject({ id: 'buzz', installed: false, reason: expect.stringMatching(/not installed/) });
+
+    installFakeBuzzCli(sandbox, { exitCode: 1 });
+    const failed = detectBuzz();
+    expect(failed.installed).toBe(false);
+    expect(failed.reason).toBe('cli-failed');
+    expect(discoverHosts()[0]!.reason).toMatch(/did not run/);
+
+    installFakeBuzzCli(sandbox);
+    expect(detectBuzz().installed).toBe(true);
+    expect(discoverHosts()[0]!.installed).toBe(true);
+  });
+
+  it('readManagedAgents keeps ONLY pubkey, command, display name and relay; key material is discarded at parse time', () => {
+    const path = sandbox.writeHome(
+      'Library/Application Support/xyz.block.buzz.app/agents/managed-agents.json',
+      managedAgentsFixture('landfall-edge'),
+    );
+    expect(managedAgentsPath()).toBe(path);
+    const agents = readManagedAgents();
+    expect(agents).toHaveLength(2);
+    expect(agents[0]).toEqual({
+      pubkey: PUBKEY,
+      agentCommandOverride: 'landfall-edge',
+      displayName: 'Landfall',
+      relayUrl: 'wss://landfall.communities.buzz.xyz',
+    });
+    // The whole return value, serialized, carries nothing that was not allow-listed.
+    const serialized = JSON.stringify(agents);
+    for (const forbidden of ['private_key', 'nsec1', 'auth_tag', 'system_prompt', 'acp_command', 'respond_to']) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(agents.filter(runsLandfallEdge)).toHaveLength(1);
+    expect(runsLandfallEdge({ ...agents[0]!, agentCommandOverride: '/usr/local/bin/landfall-edge' })).toBe(true);
+    expect(runsLandfallEdge(agents[1]!)).toBe(false);
+  });
+
+  it('readManagedAgents is total: an absent file and a non-array both yield []', () => {
+    expect(readManagedAgents()).toEqual([]);
+    sandbox.writeHome('Library/Application Support/xyz.block.buzz.app/agents/managed-agents.json', '{"oops": true}');
+    expect(readManagedAgents()).toEqual([]);
+  });
+
+  it('draft-create passes the channel and name on argv and the persona on STDIN', async () => {
+    const { recordDir } = installFakeBuzzCli(sandbox);
+    const result = await draftCreate({ channelId: 'chan-42', displayName: 'Landfall', systemPrompt: BUZZ_PERSONA_PROMPT });
+    expect(result.ok).toBe(true);
+    const argv = readFileSync(join(recordDir, 'argv'), 'utf8').trim().split('\n');
+    expect(argv).toEqual(['agents', 'draft-create', '--channel', 'chan-42', '--display-name', 'Landfall', '--system-prompt', '-']);
+    expect(readFileSync(join(recordDir, 'stdin'), 'utf8')).toBe(BUZZ_PERSONA_PROMPT);
+    expect(argv.join(' ')).not.toContain('You are Landfall');
+  });
+
+  it('draft-create reports the CLI’s refusal rather than throwing', async () => {
+    installFakeBuzzCli(sandbox, { exitCode: 3 });
+    const result = await draftCreate({ channelId: 'c', displayName: 'Landfall', systemPrompt: 'p' });
+    expect(result.ok).toBe(false);
+    expect(result.detail).toMatch(/exited with code 3/);
+  });
+});
+
+describe('T036/T037 — attach, verify by reading, detach', () => {
+  let sandbox: Us5Sandbox;
+  let dir: string;
+  let daemon: EdgeDaemon;
+  let client: DaemonRpcClient;
+
+  beforeEach(async () => {
+    sandbox = createUs5Sandbox();
+    dir = mkdtempSync(join(tmpdir(), 'edge-us7-attach-'));
+    daemon = new EdgeDaemon({
+      socketPath: join(dir, 'run', 'a.sock'),
+      lockPath: join(dir, 'run', 'a.pid'),
+      dbPath: join(dir, 'mirror', 'a.db'),
+      spoolDir: join(dir, 'spool'),
+      keyStore: new InMemoryMirrorKeyStore(),
+    });
+    await daemon.start();
+    client = new DaemonRpcClient({ socketPath: daemon.socketPath });
+  });
+
+  afterEach(async () => {
+    await daemon.stop();
+    rmSync(dir, { recursive: true, force: true });
+    sandbox.cleanup();
+  });
+
+  const hosts = async (): Promise<AttachHostStatus[]> => (await client.call<Aged<AttachHostStatus[]>>('hosts')).value;
+
+  it('refuses a host attach when Buzz is absent, naming why, and writes no record', async () => {
+    const ack = await client.call<WriteAck>('attach', {
+      harnessId: 'claude-code',
+      tier: 'full',
+      host: 'buzz',
+      channelId: 'chan-1',
+      idempotencyKey: 'k1',
+    });
+    expect(ack).toMatchObject({ outcome: 'rejected-locally', reason: expect.stringMatching(/not installed/) });
+    expect(daemon.store.attachHostFor('buzz')).toBeUndefined();
+  });
+
+  it('a host attach needs a channel and refuses any tier but full', async () => {
+    installFakeBuzzCli(sandbox);
+    expect(
+      await client.call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'full', host: 'buzz', idempotencyKey: 'k2' }),
+    ).toMatchObject({ outcome: 'rejected-locally', reason: expect.stringMatching(/channel/) });
+    expect(
+      await client.call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'default', host: 'buzz', channelId: 'c', idempotencyKey: 'k3' }),
+    ).toMatchObject({ outcome: 'rejected-locally', reason: expect.stringMatching(/full tier only/) });
+  });
+
+  it('attach → pending with the paste values; the owner saves the agent; the poll VERIFIES by reading; detach names the owner’s step', async () => {
+    const { recordDir } = installFakeBuzzCli(sandbox);
+
+    const ack = await client.call<WriteAck>('attach', {
+      harnessId: 'claude-code',
+      tier: 'full',
+      host: 'buzz',
+      channelId: 'chan-7',
+      idempotencyKey: 'k4',
+    });
+    expect(ack.outcome).toBe('accepted');
+    expect(ack.hostAttach).toMatchObject({
+      hostId: 'buzz',
+      state: 'pending',
+      pasteValues: { agentCommand: 'landfall-edge', agentArgs: ['acp'], mcpCommand: '' },
+      nextStep: 'approve-in-buzz',
+    });
+    expect(ack.hostAttach!.pasteValues).toEqual({ ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] });
+    // The form was asked for, with the persona on stdin.
+    expect(readFileSync(join(recordDir, 'argv'), 'utf8')).toContain('draft-create');
+    expect(readFileSync(join(recordDir, 'stdin'), 'utf8')).toBe(BUZZ_PERSONA_PROMPT);
+
+    let status = (await hosts()).find((h) => h.hostId === 'buzz')!;
+    expect(status.installed).toBe(true);
+    expect(status.attachment).toEqual({ state: 'pending', channelId: 'chan-7' });
+    expect(status.pasteValues).toEqual(ack.hostAttach!.pasteValues);
+    // Nothing Landfall-owned was written into Buzz: the sandbox home holds no
+    // agent file until the OWNER saves one.
+    expect(readManagedAgents()).toEqual([]);
+
+    // The owner approves in Desktop — which, from here, is a file appearing.
+    sandbox.writeHome(
+      'Library/Application Support/xyz.block.buzz.app/agents/managed-agents.json',
+      managedAgentsFixture('landfall-edge'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, HOST_ATTACH_POLL_MS + 500));
+
+    status = (await hosts()).find((h) => h.hostId === 'buzz')!;
+    expect(status.attachment).toMatchObject({ state: 'verified', channelId: 'chan-7', agentPubkey: PUBKEY, displayName: 'Landfall' });
+    expect(daemon.store.attachHostFor('buzz')).toMatchObject({ agentPubkey: PUBKEY, channelId: 'chan-7' });
+
+    const detached = await client.call<WriteAck>('detach', { harnessId: 'claude-code', host: 'buzz', idempotencyKey: 'k5' });
+    expect(detached.outcome).toBe('accepted');
+    expect(detached.hostAttach).toMatchObject({ hostId: 'buzz', state: 'detached', ownerStep: buzzArchiveStep(PUBKEY) });
+    expect(detached.hostAttach!.ownerStep).toBe(`buzz agents archive ${PUBKEY}`);
+    expect(daemon.store.attachHostFor('buzz')).toBeUndefined();
+    // Detaching again is the state the caller asked for, not an error.
+    expect((await client.call<WriteAck>('detach', { harnessId: 'claude-code', host: 'buzz', idempotencyKey: 'k6' })).outcome).toBe('accepted');
+  }, 15_000);
+
+  it('an agent already approved before the attach verifies immediately, without drafting again', async () => {
+    const { recordDir } = installFakeBuzzCli(sandbox);
+    sandbox.writeHome(
+      'Library/Application Support/xyz.block.buzz.app/agents/managed-agents.json',
+      managedAgentsFixture('/usr/local/bin/landfall-edge'),
+    );
+    const ack = await client.call<WriteAck>('attach', {
+      harnessId: 'claude-code',
+      tier: 'full',
+      host: 'buzz',
+      channelId: 'chan-9',
+      idempotencyKey: 'k7',
+    });
+    expect(ack.hostAttach?.state).toBe('verified');
+    expect(() => readFileSync(join(recordDir, 'stdin'))).toThrow();
+  });
+});
+
+describe('T038 — a Buzz-spawned session is refused until this machine is attached', () => {
+  let dir: string;
+  let daemon: EdgeDaemon;
+  let buzz: FakeBuzzAcp | undefined;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'edge-us7-gate-'));
+    daemon = new EdgeDaemon({
+      socketPath: join(dir, 'run', 'g.sock'),
+      lockPath: join(dir, 'run', 'g.pid'),
+      dbPath: join(dir, 'mirror', 'g.db'),
+      spoolDir: join(dir, 'spool'),
+      keyStore: new InMemoryMirrorKeyStore(),
+    });
+    await daemon.start();
+  });
+
+  afterEach(async () => {
+    buzz?.destroy();
+    await daemon.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('refuses session/new with the one-line reason and EX_CONFIG when unattached', async () => {
+    expect(HOST_NOT_ATTACHED_EXIT).toBe(78);
+    buzz = await startFakeBuzzAcp({ socketPath: daemon.socketPath, host: 'buzz' });
+    await buzz.initialize();
+    await expect(buzz.newSession()).rejects.toThrow(/not attached to Buzz/);
+    expect(buzz.refusals).toHaveLength(1);
+    expect(buzz.refusals[0]).toMatch(/Attach → Buzz Desktop/);
+    // No adapter session was ever created.
+    expect(buzz.adapter.observed.newSession).toHaveLength(0);
+  });
+
+  it('is detected from `_meta.sessionTitle` alone, the way buzz-acp --session-title arrives', async () => {
+    buzz = await startFakeBuzzAcp({ socketPath: daemon.socketPath, sessionTitle: 'Landfall' });
+    await buzz.initialize();
+    await expect(buzz.newSession()).rejects.toThrow(/not attached to Buzz/);
+  });
+
+  it('an editor-spawned session (no host, no title) is never gated', async () => {
+    buzz = await startFakeBuzzAcp({ socketPath: daemon.socketPath, sessionTitle: null });
+    await buzz.initialize();
+    await expect(buzz.newSession()).resolves.toMatchObject({ sessionId: expect.any(String) });
+    expect(buzz.refusals).toHaveLength(0);
+  });
+
+  it('admits once the attachment is verified', async () => {
+    daemon.store.recordAttachHost({
+      hostId: 'buzz',
+      agentPubkey: PUBKEY,
+      channelId: 'chan-1',
+      displayName: 'Landfall',
+      createdAt: new Date().toISOString(),
+      verifiedAt: new Date().toISOString(),
+    });
+    buzz = await startFakeBuzzAcp({ socketPath: daemon.socketPath, host: 'buzz' });
+    await buzz.initialize();
+    await expect(buzz.newSession()).resolves.toMatchObject({ sessionId: expect.any(String) });
+    expect(buzz.refusals).toHaveLength(0);
+  });
+});

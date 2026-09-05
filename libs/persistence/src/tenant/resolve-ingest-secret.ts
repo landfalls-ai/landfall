@@ -123,3 +123,30 @@ export async function resolveOrgByAlertmanagerSecretHash(
     return org ?? undefined;
   }
 }
+
+/**
+ * Resolves a Buzz workflow webhook shared secret's sha256 hash to its owning organization, from
+ * OUTSIDE any tenant scope (20260905-104436-buzz-acp-integration, FR-019/FR-020 — mirrors
+ * {@link resolveOrgByOpsgenieSecretHash} exactly, migration 0056). Returns `undefined` for an
+ * unknown hash, so the caller keeps answering its uniform refusal — byte-identical to a missing
+ * header's, and must stay so.
+ */
+export async function resolveOrgByBuzzSecretHash(
+  prisma: PrismaClient,
+  secretHash: string,
+): Promise<ResolvedIngestOrg | undefined> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ id: string; slug: string }>>`
+      SELECT id, slug FROM landfall_resolve_org_by_buzz_secret(${secretHash})
+    `;
+    const row = rows[0];
+    return row ? { id: row.id, slug: row.slug } : undefined;
+  } catch (error) {
+    if (!isUndefinedFunction(error)) throw error;
+    const org = await prisma.organization.findFirst({
+      where: { buzzWebhookSecretHash: secretHash },
+      select: { id: true, slug: true },
+    });
+    return org ?? undefined;
+  }
+}

@@ -1,0 +1,46 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`templates (T012) root 1`] = `
+"🚨 **Checkout 5xx** · SEV2 · opened 2026-09-05 10:30 UTC
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) severity, ack, claim, retraction 1`] = `
+"Severity SEV3 → SEV1
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) severity, ack, claim, retraction 2`] = `
+"Acknowledged by Dana
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) severity, ack, claim, retraction 3`] = `
+"Admitted (causal): Origin pool exhausted after deploy 4711 — confidence 0.8 · datadog query 3
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) severity, ack, claim, retraction 4`] = `
+"Admitted (causal): no extras
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) severity, ack, claim, retraction 5`] = `
+"Retracted: Origin pool exhausted
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) status and resolved 1`] = `
+"Status: investigating
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) status and resolved 2`] = `
+"Resolved 2026-09-05 10:30 UTC: Rolled back origin
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;
+
+exports[`templates (T012) status and resolved 3`] = `
+"Resolved 2026-09-05 10:30 UTC
+[Open the war room](https://app.landfalls.ai/o/acme/incidents/inc-1)"
+`;

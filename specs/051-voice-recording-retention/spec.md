@@ -2,7 +2,7 @@
 
 **Feature Branch**: `autopilot/slot-1` (spec authored unattended by the autopilot planning agent; implementation branch to be cut from this spec)
 **Created**: 2026-08-03
-**Status**: Specified — not implemented
+**Status**: Implemented and merged — the `voice_recordings` ledger (migration `0027`) is in `libs/persistence/prisma/schema.prisma`, and `specs/NEXT-SPEC.md` records it as DELIVERED. Ships default-OFF (`VOICE_AUDIO_ENABLED=false`); default-OFF is not the same as unbuilt. The "not implemented" this line used to carry was stale; corrected 2026-09-05.
 **Input**: GitHub issue [#124](https://github.com/pickjonathan/landfall/issues/124) — "Audio recording egress + retention for voice (020b follow-up)", filed from `specs/NEXT-SPEC.md` follow-up #3, `priority:p2`, `validated:accepted`, pre-validated by the owner.
 
 ## Why now

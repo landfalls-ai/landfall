@@ -107,6 +107,13 @@ export const TriggerSourceSchema = z.enum([
   // as every member above — no existing payload is invalidated by widening this enum.
   // `libs/triggers/src/types.ts`'s separate `TriggerSource` union is NOT touched (research.md R5).
   'alertmanager',
+  // 20260905-104436-buzz-acp-integration (US4, FR-019). A Buzz workflow's `call_webhook` step
+  // reaches its own dedicated webhook (`POST /triggers/buzz/:slug`), authenticated by a
+  // per-organization shared secret header (the Opsgenie/Alertmanager model — Buzz's
+  // `call_webhook` cannot sign a request). Additive, same as every member above — no existing
+  // payload is invalidated by widening this enum. `libs/triggers/src/types.ts`'s separate
+  // `TriggerSource` union is NOT touched (research.md R6).
+  'buzz',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
@@ -164,7 +171,9 @@ export const IncidentTriggeredPayloadSchema = z.object({
   // 20260824-otel-collector (US3): 'alertmanager' added the same way — a distinct credential
   // (a per-organization shared secret on `POST /triggers/alertmanager`) with a distinct blast
   // radius, which is the same reason `opsgenie` is its own member rather than reusing `token`.
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager']),
+  // 20260905-104436-buzz-acp-integration (US4): 'buzz' added the same way — a distinct credential
+  // (a per-organization shared secret on `POST /triggers/buzz/:slug`) with a distinct blast radius.
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *

@@ -33,6 +33,8 @@ describe('TriggerSourceSchema', () => {
 
   it('accepts coralogix', () => {
     expect(TriggerSourceSchema.parse('coralogix')).toBe('coralogix');
+    // 20260905-104436-buzz-acp-integration (US4): additive widening, same as every member.
+    expect(TriggerSourceSchema.parse('buzz')).toBe('buzz');
   });
 
   it('is still a closed vocabulary', () => {
@@ -75,7 +77,7 @@ describe('IncidentTriggeredPayloadSchema.ingest', () => {
   });
 
   it('still accepts every credential path that predates story #207', () => {
-    for (const ingest of ['token', 'session', 'sns', 'pagerduty']) {
+    for (const ingest of ['token', 'session', 'sns', 'pagerduty', 'buzz']) {
       expect(
         IncidentTriggeredPayloadSchema.parse({
           ...base,

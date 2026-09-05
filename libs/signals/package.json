@@ -12,8 +12,9 @@
     "@aws-sdk/client-ecs": "^3.700.0",
     "@aws-sdk/client-elastic-load-balancing-v2": "^3.700.0",
     "@datadog/datadog-api-client": "^1.28.0",
-    "@nestjs/common": "^11.0.0",
-    "@landfall/config": "workspace:*"
+    "@landfall/buzz-bridge": "workspace:*",
+    "@landfall/config": "workspace:*",
+    "@nestjs/common": "^11.0.0"
   },
   "peerDependencies": {
     "reflect-metadata": "^0.2.2",

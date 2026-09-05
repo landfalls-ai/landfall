@@ -168,6 +168,13 @@ export function DocsIndex(): React.ReactElement {
             Post incident updates into a dedicated channel, with responders mentioned directly.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/buzz">
+          <div className="dc-cap">Integrations · Chat</div>
+          <div className="dc-title">Buzz</div>
+          <div className="dc-desc">
+            A Landfall investigator in any Buzz channel, plus incident updates posted into one.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/teams">
           <div className="dc-cap">Integrations · Chat</div>
           <div className="dc-title">Microsoft Teams</div>

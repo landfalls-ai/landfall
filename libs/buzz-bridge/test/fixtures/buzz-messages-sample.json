@@ -1,0 +1,35 @@
+{
+  "_placeholder": true,
+  "_note": "PLACEHOLDER shape, not a capture. T071 replaces this file with a read-only, redacted capture of real events from the operator's Buzz community (`buzz messages get` / `buzz messages thread`). src/constants.ts mirrors the kinds and tag names here; events.contract-spec.ts fails if they diverge.",
+  "channelId": "11111111-2222-4333-8444-555555555555",
+  "topLevel": {
+    "kind": 40002,
+    "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "created_at": 1757000000,
+    "tags": [
+      ["h", "11111111-2222-4333-8444-555555555555"]
+    ],
+    "content": "placeholder top-level message",
+    "id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sig": "00"
+  },
+  "reply": {
+    "kind": 40002,
+    "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "created_at": 1757000060,
+    "tags": [
+      ["h", "11111111-2222-4333-8444-555555555555"],
+      ["e", "1111111111111111111111111111111111111111111111111111111111111111", "", "root"],
+      ["e", "2222222222222222222222222222222222222222222222222222222222222222", "", "reply"]
+    ],
+    "content": "placeholder reply",
+    "id": "3333333333333333333333333333333333333333333333333333333333333333",
+    "sig": "00"
+  },
+  "canvas": {
+    "kind": 40100,
+    "tags": [
+      ["h", "11111111-2222-4333-8444-555555555555"]
+    ]
+  }
+}

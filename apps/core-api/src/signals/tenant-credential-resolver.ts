@@ -19,6 +19,7 @@
 // each produce a REFUSAL carrying its reason — never a fallback to another
 // organization's credentials and never a fallback to a global default (FR-004).
 
+import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
@@ -30,6 +31,7 @@ import {
   type ConfigStore,
 } from '@landfall/integrations';
 import { createPluginRegistry, PluginRegistry } from '@landfall/signals';
+import { FetchRelayClient } from '@landfall/buzz-bridge';
 
 /**
  * How long a resolved credential may be reused, how long a rotated credential
@@ -70,6 +72,9 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   // has configured. For this deployment the connection's baseUrl is the compose-internal
   // http://grafana:3000, same dogfooding limitation as Prometheus's/Loki's own entries above.
   grafana: 'grafana',
+  // 20260905-104436-buzz-acp-integration: Buzz — the org's connected channel, read with the
+  // server-generated bot key (research.md R8). The first chat source in the catalog.
+  buzz: 'buzz',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -198,6 +203,13 @@ export class TenantCredentialResolver {
     // rather than throwing, the same posture `resolve()` already has for any
     // other misconfiguration.
     private readonly githubAppAuth?: GithubAppAuth,
+    // The runtime mode for the dev relay override (`buzz/relay-url.ts`), from
+    // `AppConfigService.nodeEnv` via the module factory; never read from the
+    // environment here. Optional so the spec files that construct this class
+    // positionally are untouched; absent means "not production" is NOT assumed:
+    // an undefined mode honours the override only when one is set, which is
+    // what local dev wants and what production never has.
+    private readonly nodeEnv: string | undefined = undefined,
   ) {}
 
   private static key(
@@ -514,6 +526,28 @@ export class TenantCredentialResolver {
       return {
         registry: createPluginRegistry({
           grafana: { baseUrl, serviceAccountToken },
+        }),
+      };
+    }
+
+    if (source === 'buzz') {
+      // 20260905-104436-buzz-acp-integration: the entry appears only once the relay has
+      // admitted the bot (`membershipVerifiedAt`) — an unadmitted identity would make every
+      // read fail, and "not offered" is more truthful than "offered and failing" (FR-024).
+      const relayUrl = typeof config.relayUrl === 'string' ? config.relayUrl.trim() : '';
+      const channelId = typeof config.channelId === 'string' ? config.channelId.trim() : '';
+      const secretKey = typeof config.secretKey === 'string' ? config.secretKey : '';
+      if (!relayUrl || !channelId) return { reason: 'invalid-config: buzz connection has no relayUrl/channelId' };
+      if (!secretKey) return { reason: 'invalid-config: buzz connection has no bot identity' };
+      if (!config.membershipVerifiedAt) return { reason: 'invalid-config: buzz bot has not been admitted to the channel yet' };
+      const effectiveRelay = effectiveRelayUrl(relayUrl, { nodeEnv: this.nodeEnv });
+      return {
+        registry: createPluginRegistry({
+          buzz: {
+            channelId,
+            // The plugin's reader takes loosely-typed filters; the bridge's client takes RelayFilter.
+            relay: { query: (filters) => new FetchRelayClient(effectiveRelay, secretKey).query(filters as never) },
+          },
         }),
       };
     }

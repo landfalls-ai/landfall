@@ -38,6 +38,7 @@
 // those the investigator can fix in ten seconds. The picker shows every tier,
 // disabled ones included, carrying the reason discovery measured.
 import type { DiscoveredHarness, TierId } from '../../daemon/harness/discover';
+import type { AttachHostStatus } from '../../daemon/ipc/protocol';
 import { DEFAULT_TIER_GUARDRAIL_LIMITS } from '../../daemon/guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../../daemon/guardrails/pdp';
 
@@ -215,4 +216,102 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
 
 export function buildAttachModeViews(harnesses: readonly DiscoveredHarness[]): AttachModeView[] {
   return harnesses.map(buildAttachModeView);
+}
+
+// ---------------------------------------------------------------------------
+// Attach HOSTS (feature 20260905-104436-buzz-acp-integration, T039)
+// ---------------------------------------------------------------------------
+
+/**
+ * One third-party host that can spawn Edge, as the picker shows it.
+ *
+ * ⚠️ NOT A FOURTH TIER. `TIER_LABELS` and friends are keyed by `TierId` and a
+ * host is not one: Buzz Desktop spawns a FULL-tier session of claude-code. So
+ * the host card reuses the Full tier's summary and tradeoffs verbatim — the
+ * cost is the same cost — and adds the two things only a host has: a channel
+ * to draft the agent into, and values the OWNER pastes into the host's form.
+ */
+export interface AttachHostView {
+  hostId: string;
+  displayName: string;
+  installed: boolean;
+  /** Why not, when `installed` is false. Shown, never hidden (Rule 3). */
+  unavailableReason?: string;
+  summary: string;
+  tradeoffs: string[];
+  /** What this machine is doing with this host right now. */
+  state: 'detached' | 'pending' | 'verified';
+  stateLabel: string;
+  channelId?: string;
+  channels: Array<{ id: string; name: string }>;
+  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  /** The exact strings to show beside a copy button, in the order the form
+   * asks for them. */
+  pasteLines: Array<{ label: string; value: string }>;
+  /** The owner's own step after a detach. */
+  ownerStep?: string;
+}
+
+const HOST_STATE_LABELS: Record<AttachHostView['state'], string> = {
+  detached: 'not attached',
+  pending: 'waiting for the owner to approve the drafted agent in Buzz Desktop',
+  verified: 'attached: Buzz Desktop runs Landfall Edge for this agent',
+};
+
+export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
+  const state: AttachHostView['state'] = status.attachment?.state ?? 'detached';
+  const pasteValues = status.pasteValues;
+  return {
+    hostId: status.hostId,
+    displayName: status.displayName,
+    installed: status.installed,
+    ...(status.installed ? {} : { unavailableReason: status.reason ?? `${status.displayName} was not found on this machine.` }),
+    summary:
+      `${status.displayName} spawns Landfall Edge as the agent it runs. ` + TIER_SUMMARIES.full,
+    tradeoffs: [
+      ...TIER_TRADEOFFS.full,
+      'Landfall Edge writes nothing into Buzz: the owner approves a drafted agent in Buzz Desktop and pastes two ' +
+        'values into its form. Detaching removes the record here; the owner archives the agent in Buzz.',
+    ],
+    state,
+    stateLabel: HOST_STATE_LABELS[state],
+    ...(status.attachment?.channelId ? { channelId: status.attachment.channelId } : {}),
+    channels: status.channels ?? [],
+    ...(pasteValues ? { pasteValues } : {}),
+    pasteLines: pasteValues
+      ? [
+          { label: 'Agent command', value: pasteValues.agentCommand },
+          { label: 'Agent args', value: pasteValues.agentArgs.join(' ') },
+          { label: 'MCP command', value: pasteValues.mcpCommand || '(leave empty)' },
+        ]
+      : [],
+    ...(status.attachment?.agentPubkey ? { ownerStep: `buzz agents archive ${status.attachment.agentPubkey}` } : {}),
+  };
+}
+
+/**
+ * Which parts of the host card render (PR #2185 review). Kept pure and here,
+ * beside the view, so the one rule that matters is testable without a DOM:
+ * an ATTACHMENT RECORD OUTLIVES THE HOST'S PRESENCE. If Buzz Desktop is gone
+ * but the mirror still says "attached", the card must still show that state
+ * and its Detach button, or the record becomes a phantom nobody can clear
+ * from the panel. Only the ATTACH form needs the host to be present.
+ */
+export function hostCardSections(view: Pick<AttachHostView, 'installed' | 'state' | 'pasteLines'>): {
+  unavailable: boolean;
+  attachForm: boolean;
+  paste: boolean;
+  detach: boolean;
+} {
+  const attached = view.state !== 'detached';
+  return {
+    unavailable: !view.installed,
+    attachForm: view.installed && !attached,
+    paste: attached && view.pasteLines.length > 0,
+    detach: attached,
+  };
+}
+
+export function buildAttachHostViews(hosts: readonly AttachHostStatus[]): AttachHostView[] {
+  return hosts.map(buildAttachHostView);
 }

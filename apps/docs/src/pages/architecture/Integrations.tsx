@@ -6,8 +6,8 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       <div className="eyebrow">Architecture</div>
       <h1>Integrations architecture</h1>
       <p className="lead">
-        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, and
-        whatever comes after) is built on one shared model, not a parallel one-off per provider.
+        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, Buzz,
+        and whatever comes after) is built on one shared model, not a parallel one-off per provider.
         This page describes that model once; each integration's own setup guide links back here
         for the shared parts, using <strong>GitHub</strong> as the worked example throughout.
       </p>
@@ -472,6 +472,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-tenant base URL + service account token (Viewer role)</td>
               <td>Yes; reaches any datasource Grafana itself has configured, not just Prometheus/Loki</td>
               <td>Yes: its own Unified Alerting notifies through the Alertmanager route above, not a new one</td>
+            </tr>
+            <tr>
+              <td>Buzz</td>
+              <td>Server-generated Nostr identity (public key shown, private key kept) + per-organization secret header for the trigger route</td>
+              <td>Yes: channel messages and threads through the same signal catalog</td>
+              <td>Yes: a Buzz workflow's call_webhook, deduplicated per message id</td>
             </tr>
           </tbody>
         </table>

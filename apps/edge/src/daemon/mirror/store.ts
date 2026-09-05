@@ -115,6 +115,18 @@ export interface FrameSnapshotRow {
 /** The FR-044 change journal's CONFIRMED records. The intent record is written
  * to append-only JSONL *before* the config write; this table holds what was
  * confirmed afterwards, which is what the uninstaller reverses. */
+/** One third-party attach host this machine is attached through (feature
+ * 20260905-104436, T036). `agentPubkey` is the host's PUBLIC identity for the
+ * Edge agent it runs; never a secret. */
+export interface AttachHostRow {
+  hostId: string;
+  agentPubkey: string;
+  channelId: string;
+  displayName: string;
+  createdAt: string;
+  verifiedAt?: string;
+}
+
 export interface ChangeJournalRow {
   changeId: string;
   targetPath: string;
@@ -239,6 +251,20 @@ export class MirrorStore {
       CREATE TABLE IF NOT EXISTS meta (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+
+      -- Feature 20260905-104436 (T036): which third-party HOSTS this machine is
+      -- attached through (Buzz Desktop today). Plaintext on purpose: a host id,
+      -- a PUBLIC key and a channel id are addressing, not content, and a panel
+      -- must be able to say "attached to Buzz" with the Keychain locked.
+      -- Nothing here is a credential (data-model.md §6 of the Buzz feature).
+      CREATE TABLE IF NOT EXISTS attach_hosts (
+        host_id      TEXT PRIMARY KEY,
+        agent_pubkey TEXT NOT NULL,
+        channel_id   TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        created_at   TEXT NOT NULL,
+        verified_at  TEXT
       );
     `);
   }
@@ -561,6 +587,46 @@ export class MirrorStore {
       at: String(row.at),
       edgeVersion: String(row.edge_version),
     }));
+  }
+
+  // -------------------------------------------------------------------------
+  // Attach hosts (feature 20260905-104436, T036)
+  // -------------------------------------------------------------------------
+
+  recordAttachHost(row: AttachHostRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO attach_hosts (host_id, agent_pubkey, channel_id, display_name, created_at, verified_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(host_id) DO UPDATE SET
+           agent_pubkey = excluded.agent_pubkey,
+           channel_id   = excluded.channel_id,
+           display_name = excluded.display_name,
+           verified_at  = excluded.verified_at`,
+      )
+      .run(row.hostId, row.agentPubkey, row.channelId, row.displayName, row.createdAt, row.verifiedAt ?? null);
+  }
+
+  removeAttachHost(hostId: string): boolean {
+    const result = this.db.prepare('DELETE FROM attach_hosts WHERE host_id = ?').run(hostId);
+    return Number(result.changes) > 0;
+  }
+
+  attachHostFor(hostId: string): AttachHostRow | undefined {
+    const row = this.db
+      .prepare(
+        'SELECT host_id, agent_pubkey, channel_id, display_name, created_at, verified_at FROM attach_hosts WHERE host_id = ?',
+      )
+      .get(hostId) as Record<string, unknown> | undefined;
+    if (!row) return undefined;
+    return {
+      hostId: String(row.host_id),
+      agentPubkey: String(row.agent_pubkey),
+      channelId: String(row.channel_id),
+      displayName: String(row.display_name),
+      createdAt: String(row.created_at),
+      ...(row.verified_at ? { verifiedAt: String(row.verified_at) } : {}),
+    };
   }
 
   setMeta(key: string, value: string): void {

@@ -159,6 +159,23 @@ services:
       - ./mock-datadog:/config:ro
     restart: unless-stopped
 
+  # mock-buzz-relay — MockServer stub of a Buzz relay's HTTP surface (POST
+  # /events, /query, /count) for the Buzz integration
+  # (specs/20260905-104436-buzz-acp-integration, constitution v1.4.0 item 5).
+  # Seeded from ./mock-buzz-relay; reseeded from a read-only capture of real
+  # relay events once one exists. Point a local core-api at it with
+  # BUZZ_RELAY_URL_OVERRIDE=http://localhost:8084.
+  mock-buzz-relay:
+    image: mockserver/mockserver:latest
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/initializerJson.json
+      MOCKSERVER_SERVER_PORT: "1080"
+    ports:
+      - "8084:1080"
+    volumes:
+      - ./mock-buzz-relay:/config:ro
+    restart: unless-stopped
+
   # ---------------------------------------------------------------------------
   # Observability stack (US9 / T083-T084). OPT-IN — these are heavy, so they sit
   # behind the `observability` compose profile and are NOT started by the default

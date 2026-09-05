@@ -31,7 +31,39 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+Read `.specify/memory/constitution.md` and fill every row. **Evidence must cite the live source**
+(a file, a symbol, a migration, a research decision) — not a restatement of the principle. A row
+that cannot cite anything is a FAIL, not a PASS. Anything short of PASS needs a Complexity
+Tracking entry below.
+
+| Principle | Status | Evidence |
+|---|---|---|
+| I. Buy/adopt over build | | *What OSS/provider was adopted; what new plumbing is being built and why `research.md` rejected the alternatives.* |
+| II. Security & tenant isolation | | *Guards + default-deny on every new route; RLS on every new table; secrets via `SecretsBackend`; what stops cross-tenant read.* |
+| III. Stateless & N-up safe | | *Every new background path is role-gated (`BACKGROUND_ROLES`) and claims work under a lock or queue. The single-instance production deviation does NOT excuse in-process state.* |
+| IV. Event-sourced truth & provenance | | *What timeline events are appended; which tables are rebuildable projections; how each agent claim carries provenance.* |
+| V. Suggest only, one approval | | *No approve/execute surface anywhere (`propose_action` only). Any outbound message goes through the existing comms gate, not a parallel sender.* |
+| VI. Monorepo & NestJS | | *New code lands in `apps/`/`libs/`. Anything outside the monorepo must fit the narrow distribution exception, cited.* |
+| VII. Spec-driven, test-backed | | *Contracts in `contracts/`; unit + integration coverage; deterministic fixtures for agentic behavior.* |
+
+**Integration Definition of Done** — fill only if this feature adds or materially changes an
+externally-facing integration (telemetry source, cloud account, comms/paging, auth, source
+control). All five are required for Done; mark PLANNED at gate time and PASS at implementation.
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| 1. Docs-site setup guide + annotated screenshots | | *Page, route, `nav.ts` entry, `DocsIndex` card.* |
+| 2. Dynamic agent access via the signal catalog | | *`SourcePlugin` registration. No hardcoded per-provider agent tool.* |
+| 3. Can open an incident from its own signal | | *Trigger route, `TriggerSource` widened, own "Triggering Integrations" subsection.* |
+| 4. Shared "Integrations Architecture" page updated | | *Updated, not forked.* |
+| 5. Locally runnable with no real credentials | | *Mock/replay source, seeded from a read-only real capture where one is possible.* |
+
+**Post-design re-check (after Phase 1)**: [unchanged | what moved, and why]
+
+**Mandatory senior design review** (constitution v1.3.0): this plan MUST be reviewed by a more
+capable model than its author before `/speckit.tasks`, explicitly checking every reuse and
+mechanism claim above against the live source. Record the outcome here or in `research.md`:
+[not yet run | run <date>, N findings, all fixed / deferred with reason]
 
 ## Project Structure
 

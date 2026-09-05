@@ -117,6 +117,23 @@ export class TriggersController {
   }
 
   /**
+   * (Re)issue this org's Buzz trigger shared secret (owner/admin only — feature
+   * 20260905-104436-buzz-acp-integration, US4). Same guard/permission shape as
+   * `opsgenie-secret` above and for the same reason: this hands out a credential
+   * that can open an incident in this tenant. The raw value is returned exactly
+   * once; the team pastes it into their Buzz workflow's `call_webhook` header.
+   */
+  @Post('buzz-secret')
+  @HttpCode(200)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  async issueBuzzWebhookSecret(
+    @Param('slug') slug: string,
+    @Req() req: SessionRequest,
+  ): Promise<{ secret: string }> {
+    return this.triggers.issueBuzzWebhookSecret(req.user!.sub, slug);
+  }
+
+  /**
    * (Re)issue this org's Alertmanager webhook shared secret (owner/admin only —
    * 20260824-otel-collector, US3, FR-008b). Same guard/permission shape as `opsgenie-secret`
    * above, and for the same reason: issuing this hands out a credential that can open an
