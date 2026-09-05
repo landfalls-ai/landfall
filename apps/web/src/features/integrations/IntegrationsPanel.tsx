@@ -15,6 +15,7 @@ import type { Provider } from '../../api';
 import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
 import { GitHubConnection } from './GitHubConnection';
+import { BuzzConnection } from './BuzzConnection';
 import { groupIntegrations } from './integrationGroups';
 import { ProviderLogo } from './ProviderLogo';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
@@ -117,6 +118,11 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
           // detail pane rather than the schema-driven ProviderDetail every
           // other provider uses (feature 20260818, T016).
           <GitHubConnection provider={selected} slug={slug} />
+        ) : selected && selected.id === 'buzz' ? (
+          // Buzz (feature 20260905-104436-buzz-acp-integration): no credential is
+          // typed in — the bot identity is generated server-side — so the pane shows
+          // the public key, the Buzz-side admission commands and the standing approval.
+          <BuzzConnection slug={slug} />
         ) : (
           selected && (
             <ProviderDetail
