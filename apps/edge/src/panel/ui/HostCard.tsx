@@ -19,11 +19,15 @@
 //   • DETACH NAMES THE OWNER'S STEP. Edge cannot stop a process Buzz Desktop
 //     supervises; pretending the agent is gone after a detach is the invisible
 //     failure this panel exists to avoid.
+//   • AN ATTACHMENT OUTLIVES THE HOST (PR #2185 review). When Buzz Desktop is
+//     no longer detected but the mirror still holds an attachment, the state
+//     and the Detach button stay; only the attach form needs the host. The
+//     rule is `hostCardSections` in attach-modes.ts, so it is tested.
 import { useState, type JSX } from 'react';
 
 import { Card, Chip } from '@landfall/warroom-ui';
 
-import type { AttachHostView } from './attach-modes';
+import { hostCardSections, type AttachHostView } from './attach-modes';
 
 export interface HostCardProps {
   view: AttachHostView;
@@ -55,6 +59,8 @@ export function HostCard({ view, onAttachHost, onDetachHost }: HostCardProps): J
     }
   };
 
+  const sections = hostCardSections(view);
+
   return (
     <Card>
       <header className="edge-attach__harness">
@@ -71,13 +77,12 @@ export function HostCard({ view, onAttachHost, onDetachHost }: HostCardProps): J
         ))}
       </ul>
 
-      {!view.installed ? (
-        <p className="edge-attach__unavailable">{view.unavailableReason}</p>
-      ) : (
+      {sections.unavailable ? <p className="edge-attach__unavailable">{view.unavailableReason}</p> : null}
+      {sections.attachForm || sections.detach ? (
         <>
           <p className="edge-attach__state">{view.stateLabel}</p>
 
-          {view.state === 'detached' ? (
+          {sections.attachForm ? (
             <div className="edge-attach__host-channel">
               <label>
                 Buzz channel id
@@ -108,7 +113,7 @@ export function HostCard({ view, onAttachHost, onDetachHost }: HostCardProps): J
             </div>
           ) : null}
 
-          {view.state !== 'detached' && view.pasteLines.length > 0 ? (
+          {sections.paste ? (
             <div className="edge-attach__paste">
               <p>In Buzz Desktop&apos;s create-agent form, set these and save:</p>
               <ul>
@@ -128,7 +133,7 @@ export function HostCard({ view, onAttachHost, onDetachHost }: HostCardProps): J
             </div>
           ) : null}
 
-          {view.state !== 'detached' ? (
+          {sections.detach ? (
             <div className="edge-attach__host-detach">
               <button type="button" disabled={pending} onClick={() => void run(() => onDetachHost(view.hostId))}>
                 Detach
@@ -141,7 +146,7 @@ export function HostCard({ view, onAttachHost, onDetachHost }: HostCardProps): J
             </div>
           ) : null}
         </>
-      )}
+      ) : null}
     </Card>
   );
 }

@@ -289,6 +289,29 @@ export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
   };
 }
 
+/**
+ * Which parts of the host card render (PR #2185 review). Kept pure and here,
+ * beside the view, so the one rule that matters is testable without a DOM:
+ * an ATTACHMENT RECORD OUTLIVES THE HOST'S PRESENCE. If Buzz Desktop is gone
+ * but the mirror still says "attached", the card must still show that state
+ * and its Detach button, or the record becomes a phantom nobody can clear
+ * from the panel. Only the ATTACH form needs the host to be present.
+ */
+export function hostCardSections(view: Pick<AttachHostView, 'installed' | 'state' | 'pasteLines'>): {
+  unavailable: boolean;
+  attachForm: boolean;
+  paste: boolean;
+  detach: boolean;
+} {
+  const attached = view.state !== 'detached';
+  return {
+    unavailable: !view.installed,
+    attachForm: view.installed && !attached,
+    paste: attached && view.pasteLines.length > 0,
+    detach: attached,
+  };
+}
+
 export function buildAttachHostViews(hosts: readonly AttachHostStatus[]): AttachHostView[] {
   return hosts.map(buildAttachHostView);
 }

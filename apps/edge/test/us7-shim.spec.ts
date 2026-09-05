@@ -64,6 +64,15 @@ describe('T019 — the landfall-edge shim', () => {
     expect(run().status).toBe(64);
   });
 
+  it('an app root without a node to run it fails with EX_UNAVAILABLE and its own sentence, not a set -u crash (PR #2185 review)', () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, LANDFALL_EDGE_APP_ROOT: root };
+    delete env.LANDFALL_EDGE_NODE;
+    const out = spawnSync('bash', [SHIM, 'acp'], { encoding: 'utf8', env });
+    expect(out.status).toBe(69);
+    expect(out.stderr).toContain('LANDFALL_EDGE_NODE is not');
+    expect(out.stderr).not.toMatch(/unbound variable/);
+  });
+
   it('a missing entry fails with EX_UNAVAILABLE rather than hanging', () => {
     const out = spawnSync('bash', [SHIM, 'acp'], {
       encoding: 'utf8',

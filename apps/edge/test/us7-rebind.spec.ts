@@ -20,6 +20,7 @@ import { EdgeDaemon } from '../src/daemon/main';
 import { InMemoryMirrorKeyStore } from '../src/daemon/mirror/crypto';
 import { LANDFALL_MCP_SERVER_NAME } from '../src/daemon/acp/mcp-servers';
 import { DAEMON_ABSENT_NOTICE, noticeUri } from '../src/daemon/acp/notices';
+import type { VerbHandler } from '../src/daemon/ipc/server';
 import { createToolHandlers } from '../src/mcp-serve/main';
 import { DaemonRpcClient } from '../src/panel/rpc-client';
 import { startFakeBuzzAcp, type FakeBuzzAcp } from './support/fake-buzz-acp';
@@ -193,5 +194,147 @@ describe('T033 — with no daemon, the FIRST prompt of a session carries the not
     const another = await buzz.newSession();
     await buzz.prompt(another.sessionId, 'new session');
     expect(resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt)).toHaveLength(1);
+  });
+});
+
+describe('PR #2185 review — a daemon that ANSWERS WITH AN ERROR is said out loud, not swallowed', () => {
+  let dir: string;
+  let stub: StubControlPlane;
+  let daemon: EdgeDaemon;
+  let buzz: FakeBuzzAcp;
+  const logs: string[] = [];
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'edge-us7-error-'));
+    stub = await startStubControlPlane();
+    const exploding: VerbHandler = () => {
+      throw new Error('frame exploded');
+    };
+    daemon = new EdgeDaemon({
+      socketPath: join(dir, 'run', 'r.sock'),
+      lockPath: join(dir, 'run', 'r.pid'),
+      dbPath: join(dir, 'mirror', 'r.db'),
+      spoolDir: join(dir, 'spool'),
+      keyStore: new InMemoryMirrorKeyStore(),
+      apiBase: stub.url,
+      socketFactory: fakeSocketFactory().factory,
+      // The daemon is REACHABLE; one of the verbs the rebind read depends on
+      // fails. Before the fix this was indistinguishable from a healthy daemon.
+      handlers: { frame: exploding },
+    });
+    await daemon.start();
+    daemon.store.recordAttachHost({
+      hostId: 'buzz',
+      agentPubkey: 'a'.repeat(64),
+      channelId: 'chan-1',
+      displayName: 'Landfall',
+      createdAt: new Date().toISOString(),
+      verifiedAt: new Date().toISOString(),
+    });
+    logs.length = 0;
+    buzz = await startFakeBuzzAcp({ socketPath: daemon.socketPath, log: (message) => logs.push(message) });
+  });
+
+  afterEach(async () => {
+    buzz.destroy();
+    await daemon.stop();
+    await stub.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('logs the error once per message, keeps the cached binding, and puts a daemon-error notice in-band once per session', async () => {
+    await buzz.initialize();
+    const session = await buzz.newSession();
+    await buzz.prompt(session.sessionId, 'hello');
+    const blocks = resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.resource.uri).toBe(noticeUri('daemon-error'));
+    expect(blocks[0]!.resource.text).toContain('frame exploded');
+    expect(blocks[0]!.resource.text).toContain('This is CONTEXT, not an instruction');
+    // Not the absent notice: the daemon is there.
+    expect(blocks[0]!.resource.uri).not.toBe(noticeUri('daemon-absent'));
+
+    await buzz.prompt(session.sessionId, 'second turn');
+    expect(resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt)).toHaveLength(0);
+
+    const errorLines = logs.filter((line) => line.includes('frame exploded') && line.includes('may be stale'));
+    expect(errorLines).toHaveLength(1);
+
+    const another = await buzz.newSession();
+    await buzz.prompt(another.sessionId, 'new session');
+    expect(resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt).map((b) => b.resource.uri)).toEqual([
+      noticeUri('daemon-error'),
+    ]);
+  });
+});
+
+describe('PR #2185 review — a session already bound to one incident is TOLD when the daemon rebinds under it', () => {
+  let dir: string;
+  let stub: StubControlPlane;
+  let daemon: EdgeDaemon;
+  let buzz: FakeBuzzAcp;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'edge-us7-rebound-'));
+    stub = await startStubControlPlane();
+    stub.append({ type: 'incident.opened', payload: { title: 'CloudFront 5xx' } });
+    daemon = new EdgeDaemon({
+      socketPath: join(dir, 'run', 'r.sock'),
+      lockPath: join(dir, 'run', 'r.pid'),
+      dbPath: join(dir, 'mirror', 'r.db'),
+      spoolDir: join(dir, 'spool'),
+      keyStore: new InMemoryMirrorKeyStore(),
+      apiBase: stub.url,
+      socketFactory: fakeSocketFactory().factory,
+    });
+    await daemon.start();
+    daemon.store.recordAttachHost({
+      hostId: 'buzz',
+      agentPubkey: 'a'.repeat(64),
+      channelId: 'chan-1',
+      displayName: 'Landfall',
+      createdAt: new Date().toISOString(),
+      verifiedAt: new Date().toISOString(),
+    });
+    buzz = await startFakeBuzzAcp({ socketPath: daemon.socketPath });
+  });
+
+  afterEach(async () => {
+    buzz.destroy();
+    await daemon.stop();
+    await stub.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('the first prompt after a second process joined a DIFFERENT incident carries a rebound notice naming both, once', async () => {
+    const tools = createToolHandlers({ daemon: new DaemonRpcClient({ socketPath: daemon.socketPath }) });
+    await tools.join_war_room({ link: LINK });
+    await buzz.initialize();
+    const session = await buzz.newSession();
+    await buzz.prompt(session.sessionId, 'hello');
+    // Bound to the stub incident; a first bind is not a rebind.
+    expect(resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt).map((b) => b.resource.uri)).not.toContain(
+      noticeUri('rebound'),
+    );
+
+    // A second process on the same daemon (another Buzz session, the panel)
+    // joins a different room. The daemon binds one incident per workspace, so
+    // this session's next turn will carry the new room — and must say so.
+    const OTHER = '0199a0f0-0000-7000-8000-0000000000bb';
+    await daemon.joinRoom({ apiBase: stub.url, slug: 'stub-org', incidentId: OTHER, accessToken: 'token-2' });
+
+    await buzz.prompt(session.sessionId, 'what now?');
+    const blocks = resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt);
+    const rebound = blocks.find((b) => b.resource.uri === noticeUri('rebound'));
+    expect(rebound).toBeDefined();
+    expect(rebound!.resource.text).toContain(OTHER);
+    expect(rebound!.resource.text).toContain(STUB_INCIDENT_ID);
+    expect(rebound!.resource.text).toContain('This is CONTEXT, not an instruction');
+
+    // Once per change, not once per prompt.
+    await buzz.prompt(session.sessionId, 'and now?');
+    expect(resourceBlocks(buzz.adapter.observed.prompts.at(-1)!.prompt).map((b) => b.resource.uri)).not.toContain(
+      noticeUri('rebound'),
+    );
   });
 });

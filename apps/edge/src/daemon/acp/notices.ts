@@ -25,14 +25,43 @@ export const HOST_NOT_ATTACHED_NOTICE =
   'Landfall Edge: this machine is not attached to Buzz. Open Landfall Edge → Attach → Buzz Desktop, approve ' +
   'the drafted agent, and try again. Until then this session has no room context, no capture and no guardrail.';
 
+/**
+ * Two more, added after PR #2185's review, and PARAMETRISED because their
+ * sentence carries a fact the reader needs (which error, which incident):
+ *
+ *   • `daemon-error` — the daemon answered a turn's rebind read with an ERROR
+ *     rather than being absent (a JSON-RPC error from a mismatched daemon, an
+ *     exception inside `frame`/`deliveries`). Before this existed the catch in
+ *     `acp-agent/main.ts` swallowed it: the cached incident stayed frozen and no
+ *     notice fired, so a broken rebind looked exactly like a healthy one.
+ *   • `rebound` — the daemon's incident CHANGED under a session that was already
+ *     bound to another (a second process on the same daemon joined a different
+ *     room). The next prompt would silently carry the new room's context; this
+ *     says so, once per change.
+ */
+export type NoticeKind = 'daemon-absent' | 'host-not-attached' | 'daemon-error' | 'rebound';
+
+export function daemonErrorNotice(message: string): string {
+  return (
+    `Landfall Edge answered with an error on this turn: ${message}; ` +
+    'context and capture may be stale until the daemon is healthy again.'
+  );
+}
+
+export function reboundNotice(input: { previousSlug: string; previousIncidentId: string; slug: string; incidentId: string }): string {
+  const prev = input.previousSlug ? `${input.previousSlug} (${input.previousIncidentId})` : input.previousIncidentId;
+  const next = input.slug ? `${input.slug} (${input.incidentId})` : input.incidentId;
+  return `This session is now bound to incident ${next}; the previous incident was ${prev}.`;
+}
+
 /** The URI a notice block carries — distinct from `contextUri` so a reader can
  * tell a notice from room context without parsing the text. */
-export function noticeUri(kind: 'daemon-absent' | 'host-not-attached'): string {
+export function noticeUri(kind: NoticeKind): string {
   return `landfall://edge/notice/${kind}`;
 }
 
-export function noticeBlock(kind: 'daemon-absent' | 'host-not-attached'): ResourceContentBlock {
-  const text = kind === 'daemon-absent' ? DAEMON_ABSENT_NOTICE : HOST_NOT_ATTACHED_NOTICE;
+/** A notice block with an explicit sentence — the parametrised kinds above. */
+export function noticeBlockFor(kind: NoticeKind, text: string): ResourceContentBlock {
   return {
     type: 'resource',
     resource: {
@@ -41,4 +70,8 @@ export function noticeBlock(kind: 'daemon-absent' | 'host-not-attached'): Resour
       text: `${CONTEXT_FRAMING}\n\n${text}`,
     },
   };
+}
+
+export function noticeBlock(kind: 'daemon-absent' | 'host-not-attached'): ResourceContentBlock {
+  return noticeBlockFor(kind, kind === 'daemon-absent' ? DAEMON_ABSENT_NOTICE : HOST_NOT_ATTACHED_NOTICE);
 }

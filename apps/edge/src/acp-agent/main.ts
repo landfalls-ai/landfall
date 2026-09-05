@@ -34,6 +34,8 @@ import { AcpProxy } from '../daemon/acp/proxy';
 import { connectProxy, pipeFor, spawnAdapter, type BytePipe } from '../daemon/acp/connect';
 import { socketPathFor, workspaceKey } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from '../panel/rpc-client';
+import { daemonErrorNotice, noticeBlockFor, reboundNotice } from '../daemon/acp/notices';
+import type { ResourceContentBlock } from '../daemon/acp/context-block';
 import type { Aged, AttachHostStatus, StatusResult } from '../daemon/ipc/protocol';
 import type { IncidentDelivery } from '@landfall/contracts';
 import type { NewSessionRequest } from '@agentclientprotocol/sdk';
@@ -328,9 +330,64 @@ export async function startAcpAgent(
       const pending = await client.call<Aged<IncidentDelivery[]>>('deliveries');
       drainedDeliveries = pending.value;
       freshness = { freshnessMs: pending.freshnessMs, stale: pending.stale };
+      lastDaemonError = undefined;
     } catch (error) {
-      if (error instanceof DaemonUnavailableError) daemonAbsent = true;
+      if (error instanceof DaemonUnavailableError) {
+        daemonAbsent = true;
+        return;
+      }
+      // ⚠️ REACHABLE BUT WRONG IS NOT ABSENT, AND IT USED TO BE DROPPED HERE
+      // (PR #2185 review). A JSON-RPC error from the daemon — a verb this
+      // process expects that an older daemon lacks, an exception inside
+      // `frame` — left every cached value frozen with no log line and no
+      // notice, so a broken rebind looked exactly like a healthy one. The
+      // cache still stands (the honest direction), but the fact is said: once
+      // on stderr per distinct message, and once in-band per session.
+      const message = error instanceof Error ? error.message : String(error);
+      lastDaemonError = message;
+      if (!loggedDaemonErrors.has(message)) {
+        loggedDaemonErrors.add(message);
+        log(`Landfall Edge daemon answered with an error; context and capture may be stale: ${message}`);
+      }
     }
+  };
+
+  /** The last daemon error a rebind read hit, cleared by the next clean read. */
+  let lastDaemonError: string | undefined;
+  const loggedDaemonErrors = new Set<string>();
+  /** Sessions that have carried the daemon-error notice for the CURRENT error. */
+  const noticedDaemonError = new Map<string, string>();
+  /** The incident each session last saw, to notice a rebind UNDER it. */
+  const sessionBinding = new Map<string, { incidentId: string; slug: string }>();
+
+  /**
+   * The per-prompt notices beyond daemon-absent (PR #2185 review). Pure over
+   * the facts above; the proxy calls it after `refreshIncident`, so `incidentId`
+   * is already the daemon's current answer.
+   */
+  const extraNotices = (sessionId: string): ResourceContentBlock[] => {
+    const blocks: ResourceContentBlock[] = [];
+    if (lastDaemonError !== undefined && noticedDaemonError.get(sessionId) !== lastDaemonError) {
+      noticedDaemonError.set(sessionId, lastDaemonError);
+      blocks.push(noticeBlockFor('daemon-error', daemonErrorNotice(lastDaemonError)));
+    }
+    const previous = sessionBinding.get(sessionId);
+    if (previous === undefined) {
+      sessionBinding.set(sessionId, { incidentId, slug });
+    } else if (previous.incidentId !== incidentId) {
+      // A first bind (empty → joined) is what T032 is for and is not noticed;
+      // a CHANGE from one room to another is.
+      if (previous.incidentId !== '' && incidentId !== '') {
+        blocks.push(
+          noticeBlockFor(
+            'rebound',
+            reboundNotice({ previousSlug: previous.slug, previousIncidentId: previous.incidentId, slug, incidentId }),
+          ),
+        );
+      }
+      sessionBinding.set(sessionId, { incidentId, slug });
+    }
+    return blocks;
   };
 
   try {
@@ -401,6 +458,7 @@ export async function startAcpAgent(
     },
     // T033: the once-per-session in-band notice, driven by the last read.
     daemonAbsent: () => daemonAbsent,
+    extraNotices,
     hostGate,
     // A GETTER, so the standing frame names the incident joined since start
     // (T032): the proxy spreads this object per `session/new`.

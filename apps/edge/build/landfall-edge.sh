@@ -53,6 +53,14 @@ SELF_DIR="$(resolve_self)"
 # so the bundle root is two levels up. In the repo it lives at
 # apps/edge/build/, and LANDFALL_EDGE_APP_ROOT must be set.
 if [ -n "${LANDFALL_EDGE_APP_ROOT:-}" ]; then
+  # The dev override is a PAIR: an app root without a node to run it with has
+  # no binary to fall back to (there is no bundle around a checkout), so say so
+  # in this script's own vocabulary rather than tripping `set -u` on APP_ROOT.
+  if [ -z "${LANDFALL_EDGE_NODE:-}" ]; then
+    echo "landfall-edge: LANDFALL_EDGE_APP_ROOT is set but LANDFALL_EDGE_NODE is not (set it to the node binary that runs dist/main)" >&2
+    exit 69 # EX_UNAVAILABLE
+  fi
+  APP_ROOT="${LANDFALL_EDGE_APP_ROOT}"
   ENTRY_DIR="${LANDFALL_EDGE_APP_ROOT}/dist/main"
   VERSION_FILE="${LANDFALL_EDGE_APP_ROOT}/package.json"
 else

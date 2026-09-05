@@ -78,6 +78,7 @@ import { tapSessionUpdate } from './capture-tap';
 import { landfallMcpServer, withLandfallMcpServer, type LandfallMcpServerInput } from './mcp-servers';
 import { buildSessionFraming, withSessionFraming, type SessionFramingInput } from './session-new';
 import { noticeBlock } from './notices';
+import type { ResourceContentBlock } from './context-block';
 
 /**
  * The `_meta` capability §1 requires Edge advertise as a CLIENT, so nested
@@ -143,6 +144,14 @@ export interface AcpProxyOptions {
    * capture and the guardrail are off — once per session, never per prompt.
    */
   daemonAbsent?: () => boolean;
+  /**
+   * Further in-band notices for THIS session's next prompt (PR #2185 review):
+   * the daemon-error and rebound sentences `acp-agent/main.ts` decides on,
+   * with the once-per-session / once-per-change bookkeeping kept where the
+   * facts are. Called after the daemon-absent notice, per prompt; an empty
+   * array is the normal answer.
+   */
+  extraNotices?: (sessionId: string) => ResourceContentBlock[];
   /**
    * A HOST gate (feature 20260905-104436, T038; FR-010). Called on every
    * `session/new` with the request; a returned string is the reason this
@@ -430,6 +439,8 @@ export class AcpProxy {
       this.noticedAbsent.add(params.sessionId);
       prompt = [noticeBlock('daemon-absent'), ...prompt];
     }
+    const extra = this.options.extraNotices?.(params.sessionId) ?? [];
+    if (extra.length > 0) prompt = [...extra, ...prompt];
 
     const outbound: PromptRequest = {
       ...params,

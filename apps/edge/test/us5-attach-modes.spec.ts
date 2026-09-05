@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { discoverHarnesses } from '../src/daemon/harness/discover';
 import {
   buildAttachHostView,
+  hostCardSections,
   buildAttachModeView,
   buildAttachModeViews,
   MINIMUM_TIER_SURFACE,
@@ -207,5 +208,32 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
     expect(view.state).toBe('verified');
     expect(view.stateLabel).toMatch(/attached/);
     expect(view.ownerStep).toBe(`buzz agents archive ${'f'.repeat(64)}`);
+  });
+
+  describe('hostCardSections — an attachment record outlives the host (PR #2185 review)', () => {
+    const pasteLines = [{ label: 'Agent command', value: 'landfall-edge' }];
+
+    it('a verified attachment on a machine where Buzz is no longer detected still shows its state and Detach', () => {
+      const sections = hostCardSections({ installed: false, state: 'verified', pasteLines });
+      expect(sections).toEqual({ unavailable: true, attachForm: false, paste: true, detach: true });
+    });
+
+    it('an installed, detached host offers the attach form and nothing to detach', () => {
+      expect(hostCardSections({ installed: true, state: 'detached', pasteLines: [] })).toEqual({
+        unavailable: false,
+        attachForm: true,
+        paste: false,
+        detach: false,
+      });
+    });
+
+    it('an absent host with no attachment shows only its reason', () => {
+      expect(hostCardSections({ installed: false, state: 'detached', pasteLines: [] })).toEqual({
+        unavailable: true,
+        attachForm: false,
+        paste: false,
+        detach: false,
+      });
+    });
   });
 });
