@@ -1,3 +1,25 @@
+> # ⏳ SPECIFIED ONLY, NEVER PLANNED OR IMPLEMENTED
+>
+> **Verified 2026-09-05: no code exists for this feature.** This directory holds
+> `spec.md` and nothing else — no `plan.md`, no `tasks.md`, no `research.md` — and
+> no commit touching it has ever touched a file under `apps/` or `libs/`.
+> A search of the whole monorepo for its central concept returns nothing.
+>
+> It is one of a **trio of related specs written on 2026-08-25** that share this
+> state: `20260825-architecture-map` (an organization's correctable architecture
+> model), `20260825-architecture-auto-mapping` (deriving that model from connected
+> integrations instead of uploads), and `20260825-vendor-status-watch` (watching
+> external dependencies against that model). They build on each other in that
+> order and none of the three was carried past `/speckit.specify`.
+>
+> The date is not the signal — `20260825-service-extraction-roadmap`, specified
+> the same day, shipped in PR #2008. This trio simply stopped.
+>
+> **Read it as a design proposal, not as documentation of the system.** If it is
+> picked up, it needs `/speckit.plan` and `/speckit.tasks` before any code.
+
+---
+
 # Feature Specification: Automatic architecture mapping from connected integrations
 
 **Feature Branch**: `20260825-architecture-auto-mapping`

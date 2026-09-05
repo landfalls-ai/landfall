@@ -1,3 +1,31 @@
+> # ⏳ FULLY PLANNED, NEVER IMPLEMENTED — no code has ever landed for this
+>
+> **This is not a record of shipped work.** Unlike almost every other directory
+> under `specs/`, feature 056 stopped after planning. All 61 tasks in its
+> `tasks.md` are unchecked, and that is accurate rather than stale bookkeeping.
+>
+> **Verified 2026-09-05.** Both pull requests on branch
+> `claude/agent-onboarding-endpoint-7e9992` merged **spec artifacts only**:
+>
+> - **#626** — `spec.md`, `checklists/requirements.md`, `.specify/feature.json`.
+> - **#714** — `plan.md`, `tasks.md`, `research.md`, `data-model.md`,
+>   `quickstart.md`, `contracts/`.
+>
+> Neither touched a single file under `apps/` or `libs/`. The concrete artifacts
+> its own T001–T003 call for do not exist: there is no `libs/onboarding-kit/`, no
+> `@landfall/onboarding-kit` path alias in `tsconfig.base.json`, and no
+> `ONBOARDING_KIT_ENABLED` in `libs/config/src/config.schema.ts`.
+>
+> **Do not mistake the neighbours for evidence.** `apps/core-api/src/onboarding/`
+> exists and is real, but it predates this feature and belongs to the base
+> platform and org-first sign-in work. It is not 056.
+>
+> **The plan itself is intact and reviewed**, so this is a ready-to-implement
+> feature rather than a dead one. If it is picked up, start at T001 and tick as
+> you go. If it is abandoned, say so here.
+
+---
+
 # Feature Specification: Agent-Led Onboarding Endpoint
 
 **Feature Branch**: `claude/agent-onboarding-endpoint-7e9992`
