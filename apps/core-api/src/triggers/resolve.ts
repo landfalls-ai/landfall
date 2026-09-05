@@ -275,6 +275,21 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     };
   }
 
+  // Feature 20260905-104436-buzz-acp-integration (US4). `normalizeBuzz` has
+  // already decided `sev2` (a P1/SEV1/outage/down keyword in the message, kept
+  // in `state`) or the `sev3` default; this arm only carries that decision and
+  // its provenance through. NOT optional polish — per the pattern every arm
+  // above records, omitting it would fall a Buzz trigger through to the
+  // `cloudwatch` default below and stamp it `basis: "cloudwatch state=ALARM"`,
+  // provenance that is simply false (Constitution IV). Buzz would be the
+  // seventh.
+  if (trigger.source === 'buzz') {
+    if (priority === 'sev2') {
+      return { severity: 'sev2', basis: `buzz keyword=${state ?? 'matched'}` };
+    }
+    return { severity: 'sev3', basis: 'buzz default' };
+  }
+
   if (trigger.source === 'datadog') {
     const fromPriority = severityFromDatadogPriority(priority);
     if (fromPriority) {

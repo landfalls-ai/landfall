@@ -28,6 +28,11 @@ import {
   SLACK_WEBHOOK_BODY_LIMIT,
   isSlackInteractivityRequest,
 } from '../../src/triggers/slack-body-limit';
+import {
+  BUZZ_WEBHOOK_BODY_LIMIT,
+  isBuzzWebhookFormRequest,
+  isBuzzWebhookJsonRequest,
+} from '../../src/triggers/buzz-body-limit';
 
 /** Repo root — three levels up from apps/core-api/test/integration. */
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
@@ -287,6 +292,20 @@ export async function startStack(
     app.useBodyParser('urlencoded', {
       limit: SLACK_WEBHOOK_BODY_LIMIT,
       type: isSlackInteractivityRequest,
+      extended: false,
+    });
+    // Mirror main.ts once more (20260905-104436-buzz-acp-integration, US4): the
+    // Buzz workflow webhook route's two route-scoped parsers — JSON and form —
+    // registered here for the same reason the Slack one is: the spec must run
+    // under the parsers the deployed app uses, or it proves something about
+    // the harness.
+    app.useBodyParser('json', {
+      limit: BUZZ_WEBHOOK_BODY_LIMIT,
+      type: isBuzzWebhookJsonRequest,
+    });
+    app.useBodyParser('urlencoded', {
+      limit: BUZZ_WEBHOOK_BODY_LIMIT,
+      type: isBuzzWebhookFormRequest,
       extended: false,
     });
     await app.init();

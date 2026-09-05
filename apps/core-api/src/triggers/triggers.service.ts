@@ -52,7 +52,12 @@ export type IngestPath =
   // Alertmanager `webhook_configs` receiver — Opsgenie's exact shape (a static header, since
   // Alertmanager cannot compute an HMAC), and a DIFFERENT credential from `opsgenie`'s: it admits
   // Alertmanager payloads only, never the general ingest surface or Opsgenie's own webhook.
-  | 'alertmanager';
+  | 'alertmanager'
+  // 20260905-104436-buzz-acp-integration (US4). A per-organization shared secret presented by
+  // that org's own Buzz workflow `call_webhook` step — again Opsgenie's shape (a static header;
+  // Buzz cannot sign) and again a DIFFERENT credential: it admits Buzz workflow bodies on
+  // `POST /triggers/buzz/:slug` only.
+  | 'buzz';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -208,6 +213,49 @@ export class TriggersService {
   }
 
   /**
+   * (Re)issue the per-organization Buzz trigger shared secret (feature
+   * 20260905-104436-buzz-acp-integration, US4). Audited as
+   * `trigger.buzz_webhook_secret.issued`.
+   *
+   * Mirrors {@link issueOpsgenieWebhookSecret} EXACTLY — same 32 random bytes,
+   * same SHA-256-hash-only-persisted shape, same one-time raw return, same
+   * overwrite-with-no-dual-valid-window re-issue — because the credential model
+   * is Opsgenie's (research.md R6): a Buzz workflow's `call_webhook` can present
+   * a static header but cannot compute an HMAC. A DIFFERENT credential from
+   * every other webhook secret, deliberately: rotating one never revokes another,
+   * and this one admits Buzz workflow bodies on `POST /triggers/buzz/:slug` only.
+   */
+  async issueBuzzWebhookSecret(
+    actorUserId: string,
+    slug: string,
+  ): Promise<{ secret: string }> {
+    const org = await this.resolveOrgBySlug(slug);
+    const rawSecret = randomBytes(32).toString('hex');
+    const secretHash = createHash('sha256').update(rawSecret).digest('hex');
+
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({
+        where: { id: org.id },
+        data: { buzzWebhookSecretHash: secretHash },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'trigger.buzz_webhook_secret.issued',
+      targetType: 'organization',
+      targetId: org.id,
+      outcome: 'allowed',
+    });
+
+    // The ONLY time the raw secret exists outside the caller's response — never
+    // logged, never audited by value, never read back.
+    return { secret: rawSecret };
+  }
+
+  /**
    * Ingest an automated (ingest-token) trigger: open, attach, record, or ignore
    * (20260904-090804, alert dedup and recovery).
    *
@@ -240,9 +288,65 @@ export class TriggersService {
     normalized: NormalizedTrigger,
     org: TriggerOrg,
   ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'token');
+  }
+
+  /**
+   * Seed an incident from an authenticated Buzz workflow delivery (feature
+   * 20260905-104436-buzz-acp-integration, US4, FR-019). The SAME open / attach /
+   * repeat decision as {@link ingestAutomated} — `normalizeBuzz` always states an
+   * `externalRef` (the Buzz message id) with a DERIVED delivery id, so a second
+   * delivery for the same message attaches to the open room as a repeat and a
+   * new message opens a room — with `ingest: 'buzz'` on the seed event so the
+   * credential path is recorded truthfully. The Story 3 reactor keys its
+   * in-thread reply on that seed event; nothing here posts back to Buzz.
+   *
+   * `channelId`/`messageId`/`authorPubkey`/`emoji` ride on the seed payload as
+   * `buzz: {…}` (contracts/buzz-trigger-webhook.md) so the reactor needs no
+   * second lookup to find the thread.
+   */
+  async ingestBuzz(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    const raw = normalized.rawPayload;
+    const buzz = {
+      channelId: typeof raw['channel_id'] === 'string' ? raw['channel_id'] : '',
+      messageId: normalized.externalRef?.id ?? '',
+      authorPubkey:
+        typeof raw['author_pubkey'] === 'string'
+          ? raw['author_pubkey']
+          : typeof raw['author'] === 'string'
+            ? raw['author']
+            : '',
+      ...(typeof raw['emoji'] === 'string' ? { emoji: raw['emoji'] } : {}),
+    };
+    return this.ingestIdentityBearing(normalized, org, 'buzz', { buzz });
+  }
+
+  /**
+   * The shared open / attach / repeat / recovery decision for a delivery that
+   * states an alert identity (20260904-090804), parameterized on the credential
+   * path recorded on the seed event and on any extra provenance the source
+   * wants stamped onto `incident.triggered`. `ingestAutomated` and `ingestBuzz`
+   * are the two callers; the body is unchanged from the original
+   * `ingestAutomated`.
+   */
+  private async ingestIdentityBearing(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    ingestPath: IngestPath,
+    extraTriggeredPayload?: Record<string, unknown>,
+  ): Promise<TriggerResult> {
     const ref = normalized.externalRef;
+    // The two `ingest` call shapes below stay byte-for-byte what `ingestAutomated`
+    // always passed when there is no extra payload (`triggers.service.dedup.spec.ts`
+    // asserts the exact argument lists); the longer shape is used only by a
+    // caller that has provenance to stamp.
     if (!ref) {
-      return this.ingest(normalized, org, normalized.source, 'token');
+      return extraTriggeredPayload
+        ? this.ingest(normalized, org, normalized.source, ingestPath, true, undefined, undefined, extraTriggeredPayload)
+        : this.ingest(normalized, org, normalized.source, ingestPath);
     }
     const kind = normalized.kind ?? 'trigger';
     const decision = await this.decideForExternalRef(org.id, ref, normalized.deliveryIdSource === 'provider');
@@ -255,7 +359,9 @@ export class TriggersService {
 
     if (!decision.existingIncidentId) {
       if (kind === 'trigger') {
-        return this.ingest(normalized, org, normalized.source, 'token', true, ref);
+        return extraTriggeredPayload
+          ? this.ingest(normalized, org, normalized.source, ingestPath, true, ref, undefined, extraTriggeredPayload)
+          : this.ingest(normalized, org, normalized.source, ingestPath, true, ref);
       }
       return this.ignoredResult(normalized, org, 'no-open-incident');
     }
@@ -675,6 +781,13 @@ export class TriggersService {
       incidentId: string,
       tx: Prisma.TransactionClient,
     ) => Promise<unknown>,
+    /**
+     * Source-specific provenance merged onto the `incident.triggered` payload
+     * (feature 20260905-104436-buzz-acp-integration: `buzz: {channelId,
+     * messageId, authorPubkey, emoji}`). Additive only — it can never override
+     * a field the schema names, because the schema's fields are spread LAST.
+     */
+    extraTriggeredPayload?: Record<string, unknown>,
   ): Promise<TriggerResult> {
     const { entity, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
@@ -706,7 +819,7 @@ export class TriggersService {
       {
         type: TRIGGER_EVENT_TYPES.INCIDENT_TRIGGERED,
         expectedSeq: 0,
-        payload: { ...triggeredPayload },
+        payload: { ...(extraTriggeredPayload ?? {}), ...triggeredPayload },
       },
       actorId,
     );
