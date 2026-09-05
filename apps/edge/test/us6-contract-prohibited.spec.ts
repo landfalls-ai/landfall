@@ -305,6 +305,15 @@ describe('T149 — the Full tier is its own PROCESS, and it starts without the d
     const config = readFileSync(join(__dirname, '..', 'electron.vite.config.ts'), 'utf8');
     expect(config).toContain("'acp-agent': r('src/acp-agent/main.ts')");
   });
+
+  it('and so is mcp-serve, the tool server session/new declares (T019)', () => {
+    // `daemon/acp/mcp-servers.ts` has declared `<edge binary> mcp-serve` on
+    // every Full-tier session since T168; until the Buzz integration nothing
+    // built it. The entry existing is what makes the declaration honest.
+    const config = readFileSync(join(__dirname, '..', 'electron.vite.config.ts'), 'utf8');
+    expect(config).toContain("'mcp-serve': r('src/mcp-serve/main.ts')");
+    expect(code(join(SRC, 'mcp-serve', 'main.ts'))).not.toMatch(/from ['"][^'"]*daemon\/main['"]/);
+  });
 });
 
 describe('§4 — capture is a SIDE EFFECT and never sits in the forwarding path (FR-013)', () => {

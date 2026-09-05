@@ -90,6 +90,13 @@ export default defineConfig({
           // uninterpreted and every contract-shaped decision stays in the
           // daemon — so `externalizeDeps.exclude` below is unchanged by it.
           'hook-bridge': r('src/daemon/capture/hook-bridge.ts'),
+          // `landfall-edge mcp-serve` — a SIXTH entry (T019/T031, Buzz
+          // integration). The Full tier declares this MCP server on every
+          // `session/new` (`daemon/acp/mcp-servers.ts`), so the HARNESS spawns
+          // it, once per session, with the daemon possibly absent. Shipped into
+          // Resources/ by electron-builder.yml beside acp-agent.js so the
+          // `landfall-edge` shim (build/landfall-edge.sh) can address both.
+          'mcp-serve': r('src/mcp-serve/main.ts'),
         },
       },
       rollupOptions: {

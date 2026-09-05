@@ -7,8 +7,11 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "electron-vite dev",
+        "command": "PATH=\"$PWD/build/dev-bin:$PATH\" electron-vite dev",
         "cwd": "apps/edge"
+      },
+      "metadata": {
+        "description": "Dev serve with the `landfall-edge` command on PATH (build/dev-bin, T020) so a local Buzz Desktop or the fake buzz-acp client can spawn `landfall-edge acp` against the dev output, the same name a packaged install provides."
       }
     },
     "build": {

@@ -29,6 +29,8 @@ AGENT_PLIST="/Library/LaunchAgents/${LABEL}.plist"
 APP="/Applications/Landfall Edge.app"
 UNINSTALL_SYMLINK="/usr/local/bin/landfall-edge-uninstall"
 UNINSTALL_TARGET="${APP}/Contents/Resources/uninstall.js"
+EDGE_SYMLINK="/usr/local/bin/landfall-edge"
+EDGE_TARGET="${APP}/Contents/Resources/landfall-edge.sh"
 
 log() { echo "[landfall-edge postinstall] $*"; }
 
@@ -45,6 +47,19 @@ if [ -f "${UNINSTALL_TARGET}" ]; then
   /bin/ln -sfh "${UNINSTALL_TARGET}" "${UNINSTALL_SYMLINK}"
 else
   log "WARNING: ${UNINSTALL_TARGET} is missing; the uninstaller symlink was not created"
+fi
+
+# ---- The `landfall-edge` command (Buzz integration, T019) -----------------
+#
+# Same shape, same reason: the IMPLEMENTATION is in the bundle and an upgrade
+# replaces it; the ADDRESS is one stable name a third-party ACP client (Buzz
+# Desktop) is configured with once. `-sfh` keeps this idempotent.
+if [ -f "${EDGE_TARGET}" ]; then
+  /bin/mkdir -p /usr/local/bin
+  /bin/chmod 755 "${EDGE_TARGET}"
+  /bin/ln -sfh "${EDGE_TARGET}" "${EDGE_SYMLINK}"
+else
+  log "WARNING: ${EDGE_TARGET} is missing; the landfall-edge symlink was not created"
 fi
 
 # ---- The LaunchAgent -------------------------------------------------------
