@@ -28,6 +28,7 @@ export * from './dto/org-memory';
 export * from './dto/api-keys';
 export * from './events';
 export * from './trigger-events';
+export * from './buzz-events';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';

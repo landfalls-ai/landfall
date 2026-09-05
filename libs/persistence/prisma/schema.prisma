@@ -112,6 +112,13 @@ model Organization {
   /// value must reject every request the same way a non-matching hash does (fail closed, no
   /// distinguishing oracle).
   alertmanagerWebhookSecretHash String? @map("alertmanager_webhook_secret_hash")
+  /// 20260905-104436-buzz-acp-integration (US4, FR-019): SHA-256 hash of the shared secret a
+  /// Buzz workflow's `call_webhook` step presents on every call to POST /triggers/buzz/:slug
+  /// (a custom header — Buzz cannot sign a request, so this mirrors
+  /// `alertmanagerWebhookSecretHash` exactly). NULL until an admin (re)issues one via
+  /// `TriggersService.issueBuzzWebhookSecret`; a NULL value must reject every request the same
+  /// way a non-matching hash does (fail closed, no distinguishing oracle).
+  buzzWebhookSecretHash String? @map("buzz_webhook_secret_hash")
   // feature 031: per-org monotonic allocator for the human-readable incident
   // number. Atomically incremented (row-locked) inside the create transaction;
   // the last-issued value. Tenant-isolated by RLS (the org row IS the tenant).
@@ -262,6 +269,9 @@ model Organization {
   /// Landfall Edge US8: derived chat-channel → incident index for the INBOUND
   /// bridge. Droppable/rebuildable from `oncall.channel.bound`.
   chatBridgeBindings ChatBridgeBinding[]
+  /// 20260905-104436-buzz-acp-integration: derived outbound-delivery ledger for
+  /// the Buzz channel bridge. Droppable/rebuildable from `buzz.post.*`.
+  buzzDeliveries BuzzDelivery[]
 
   @@map("organizations")
 }
@@ -738,6 +748,7 @@ model Incident {
   metrics        IncidentMetrics?
   opsgenieAlertLinks OpsgenieAlertLink[]
   chatBridgeBindings ChatBridgeBinding[]
+  buzzDeliveries     BuzzDelivery[]
 
   @@unique([tenantId, number])
   @@index([tenantId])
@@ -819,6 +830,75 @@ model ChatBridgeBinding {
   /// shares that value.
   @@index([incidentId])
   @@map("chat_bridge_bindings")
+}
+
+/// 20260905-104436-buzz-acp-integration (data-model.md §2): what one outbound Buzz
+/// post is about. Matches `BuzzDeliveryKindSchema` in `@landfall/contracts`.
+enum BuzzDeliveryKind {
+  root
+  status
+  severity
+  ack
+  claim
+  retraction
+  canvas
+
+  @@map("buzz_delivery_kind")
+}
+
+/// 20260905-104436-buzz-acp-integration (data-model.md §2): where one outbound
+/// Buzz delivery is in its life. `simulated` is terminal: the simulation comms
+/// adapter answered because real egress is off.
+enum BuzzDeliveryStatus {
+  pending
+  sent
+  failed
+  abandoned
+  simulated
+
+  @@map("buzz_delivery_status")
+}
+
+/// 20260905-104436-buzz-acp-integration (data-model.md §2): the retry ledger
+/// for the Buzz channel bridge — one row per outbound intent, each of which is
+/// a comms message drafted through the comms gate. A DERIVED index over the
+/// `comms.message.*` + `buzz.post.*` timeline events; droppable and rebuildable,
+/// never the truth (Principle IV). Exists because `comms.send` is at-most-once
+/// and FR-018 needs retry with backoff (research.md D11).
+model BuzzDelivery {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  incidentId String   @map("incident_id") @db.Uuid
+  /// Timeline seq of the event that caused the post — the dedup key with `kind`.
+  sourceSeq  Int      @map("source_seq")
+  kind       BuzzDeliveryKind
+  /// The latest `comms.message.*` chain that carried this delivery; a retry
+  /// drafts a new one, since a sent-or-failed comms message is terminal.
+  commsMessageId String? @map("comms_message_id") @db.Uuid
+  status     BuzzDeliveryStatus @default(pending)
+  attempts   Int      @default(0)
+  /// The sweep reads `status = 'pending' AND next_attempt_at <= now()`.
+  nextAttemptAt DateTime @map("next_attempt_at") @db.Timestamptz(6)
+  /// The incident's thread root (set on the `root` row, copied to later rows).
+  rootEventId    String? @map("root_event_id") @db.Char(64)
+  /// For a `root` post of a Buzz-triggered incident: the Buzz message that
+  /// opened it, so the root is posted as a reply in that thread (FR-021).
+  replyToEventId String? @map("reply_to_event_id") @db.Char(64)
+  /// The Nostr event id the relay accepted.
+  externalEventId String? @map("external_event_id") @db.Char(64)
+  /// Content hash, so an unchanged canvas or a re-run never re-posts.
+  payloadHash String  @map("payload_hash")
+  /// Redacted last error, never a raw relay body.
+  lastError  String?  @map("last_error")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  incident     Incident     @relation(fields: [incidentId], references: [id])
+
+  @@unique([tenantId, incidentId, sourceSeq, kind])
+  @@index([tenantId, status, nextAttemptAt])
+  @@map("buzz_deliveries")
 }
 
 /// DERIVED read model (feature 047, GitHub issue #122). One row per incident,
