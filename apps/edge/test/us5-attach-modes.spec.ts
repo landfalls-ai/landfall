@@ -20,7 +20,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { discoverHarnesses } from '../src/daemon/harness/discover';
-import { buildAttachModeView, buildAttachModeViews, MINIMUM_TIER_SURFACE } from '../src/panel/ui/attach-modes';
+import {
+  buildAttachHostView,
+  buildAttachModeView,
+  buildAttachModeViews,
+  MINIMUM_TIER_SURFACE,
+} from '../src/panel/ui/attach-modes';
 import { createUs5Sandbox, type Us5Sandbox } from './support/us5-sandbox';
 
 let sandbox: Us5Sandbox;
@@ -161,5 +166,46 @@ describe('availability comes from discovery, never from the copy', () => {
     // able to see WHERE before they agree, not after.
     sandbox.installBinary('claude');
     expect(viewFor('claude-code').configPath).toContain('.claude/settings.json');
+  });
+});
+
+describe('a HOST row states the Full tier’s cost and the owner’s steps (feature 20260905-104436, T039)', () => {
+  const base = {
+    hostId: 'buzz',
+    displayName: 'Buzz Desktop',
+    installed: true,
+    pasteValues: { agentCommand: 'landfall-edge', agentArgs: ['acp'], mcpCommand: '' },
+    channels: [],
+  };
+
+  it('an absent host is shown with its reason, never hidden (Rule 3)', () => {
+    const view = buildAttachHostView({ ...base, installed: false, reason: 'Buzz Desktop is not installed (looked for Buzz.app in /Applications)' });
+    expect(view.installed).toBe(false);
+    expect(view.unavailableReason).toMatch(/not installed/);
+    expect(view.state).toBe('detached');
+  });
+
+  it('carries the Full tier’s own tradeoffs FIRST, then the host-specific one', () => {
+    const view = buildAttachHostView(base);
+    expect(view.tradeoffs[0]).toMatch(/Landfall's interface, not your harness's own/);
+    expect(view.tradeoffs.at(-1)).toMatch(/writes nothing into Buzz/);
+    expect(view.summary).toContain('spawns Landfall Edge');
+  });
+
+  it('renders the paste lines in the form’s order, with the empty MCP command explained rather than omitted', () => {
+    const view = buildAttachHostView({ ...base, attachment: { state: 'pending', channelId: 'chan-1' } });
+    expect(view.state).toBe('pending');
+    expect(view.pasteLines.map((l) => l.label)).toEqual(['Agent command', 'Agent args', 'MCP command']);
+    expect(view.pasteLines.map((l) => l.value)).toEqual(['landfall-edge', 'acp', '(leave empty)']);
+  });
+
+  it('a verified attachment names the owner’s archive step for the detach', () => {
+    const view = buildAttachHostView({
+      ...base,
+      attachment: { state: 'verified', channelId: 'chan-1', agentPubkey: 'f'.repeat(64), displayName: 'Landfall' },
+    });
+    expect(view.state).toBe('verified');
+    expect(view.stateLabel).toMatch(/attached/);
+    expect(view.ownerStep).toBe(`buzz agents archive ${'f'.repeat(64)}`);
   });
 });

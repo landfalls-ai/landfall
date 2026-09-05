@@ -31,11 +31,20 @@ import { useState, type JSX } from 'react';
 
 import { Card, Chip, SectionLabel } from '@landfall/warroom-ui';
 
-import type { AttachModeOption, AttachModeView } from './attach-modes';
+import type { AttachHostView, AttachModeOption, AttachModeView } from './attach-modes';
 import type { TierId } from '../../daemon/harness/discover';
+import { HostCard } from './HostCard';
 
 export interface AttachModePickerProps {
   views: AttachModeView[];
+  /**
+   * Third-party HOSTS that spawn Edge (feature 20260905-104436, T039). Shown
+   * after the harness cards, present or not — an absent host is listed with
+   * its reason for the same reason an unavailable tier is (Rule 3).
+   */
+  hosts?: AttachHostView[];
+  onAttachHost?(hostId: string, channelId: string): Promise<void>;
+  onDetachHost?(hostId: string): Promise<void>;
   /** The tier currently attached per harness, from `status.attach`. Absent means
    * detached, which is the honest first-run state. */
   attached?: Record<string, TierId | 'detached'>;
@@ -47,7 +56,14 @@ export interface AttachModePickerProps {
   onAttach(harnessId: string, tier: TierId): Promise<void>;
 }
 
-export function AttachModePicker({ views, attached, onAttach }: AttachModePickerProps): JSX.Element {
+export function AttachModePicker({
+  views,
+  hosts,
+  attached,
+  onAttach,
+  onAttachHost,
+  onDetachHost,
+}: AttachModePickerProps): JSX.Element {
   return (
     <section className="edge-attach">
       <SectionLabel>How Landfall attaches</SectionLabel>
@@ -59,6 +75,14 @@ export function AttachModePicker({ views, attached, onAttach }: AttachModePicker
           onAttach={onAttach}
         />
       ))}
+      {hosts && hosts.length > 0 && onAttachHost && onDetachHost ? (
+        <>
+          <SectionLabel>Through another app</SectionLabel>
+          {hosts.map((host) => (
+            <HostCard key={host.hostId} view={host} onAttachHost={onAttachHost} onDetachHost={onDetachHost} />
+          ))}
+        </>
+      ) : null}
     </section>
   );
 }
