@@ -874,7 +874,8 @@ model BuzzDelivery {
   kind       BuzzDeliveryKind
   /// The latest `comms.message.*` chain that carried this delivery; a retry
   /// drafts a new one, since a sent-or-failed comms message is terminal.
-  commsMessageId String? @map("comms_message_id") @db.Uuid
+  /// `CommsService` mints `msg-<uuid>` ids, so this is text, not a uuid column.
+  commsMessageId String? @map("comms_message_id")
   status     BuzzDeliveryStatus @default(pending)
   attempts   Int      @default(0)
   /// The sweep reads `status = 'pending' AND next_attempt_at <= now()`.

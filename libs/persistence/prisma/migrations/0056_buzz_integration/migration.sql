@@ -32,7 +32,7 @@ CREATE TABLE "buzz_deliveries" (
   "incident_id"        UUID NOT NULL,
   "source_seq"         INTEGER NOT NULL,
   "kind"               "buzz_delivery_kind" NOT NULL,
-  "comms_message_id"   UUID,
+  "comms_message_id" TEXT,
   "status"             "buzz_delivery_status" NOT NULL DEFAULT 'pending',
   "attempts"           INTEGER NOT NULL DEFAULT 0,
   "next_attempt_at"    TIMESTAMPTZ(6) NOT NULL,
