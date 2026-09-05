@@ -18,13 +18,17 @@
 
 Incident response today is a scramble across a dozen tabs. When something breaks the responders spend the first (and most expensive) minutes just **assembling context**: which dashboards, which logs, which runbook, who's on call, what changed recently, who to tell. The tooling is static — the same generic dashboard whether the incident is a CloudFront edge failure or a database deadlock. Knowledge evaporates when the call ends.
 
+**And since 2026 the scramble is agent-scale.** Every responder now arrives with their own AI — Claude Code, Codex, Cursor, a vendor copilot — holding a private slice of the incident. Daily agent use among engineers went 47.3% → 80.8% in a year, at a median of **5 agents per engineer**. A six-person bridge therefore carries **30–60 private agent sessions**, each capable of a confident wrong answer (61% of engineers name hallucination as where agents fail them most), and the only transport between them is a human pasting text into Slack. AI did not fix incident fragmentation; it multiplied it. Two responders chase the same hypothesis without knowing it, and the postmortem cannot reconstruct what one responder's agent found because that transcript closed with their laptop. See `MARKET_RESEARCH.md` for the evidence base.
+
 **Cost of the status quo**
 
-- Slow **MTTA / MTTR** — minutes lost to context assembly before diagnosis even starts.
-- **Context fragmentation** — Datadog in one tab, CloudWatch in another, Slack, the runbook wiki, the deploy log, PagerDuty. No single surface.
+- **Cost of coordination** — the real, measurable tax: how many people were pulled in, how many teams, at what levels, and how much of that was re-establishing what somebody already knew. The VOID recommends reporting this *instead of* MTT*.
+- **Context fragmentation, now at agent scale** — Datadog in one tab, CloudWatch in another, Slack, Zoom, the runbook wiki, the deploy log, PagerDuty, and N private agent sessions. No single surface.
+- **Unverified claims spreading** — one responder's agent states a cause with confidence; it reaches everyone, gets repeated, and steers the room. Nothing separates a claim from an accepted fact.
 - **Tribal knowledge** — the person who knows how to read the CloudFront logs may be asleep.
 - **Weak trail** — the timeline of "what we tried and what happened" is reconstructed painfully afterward, if at all.
 - **Comms lag** — status page updates and stakeholder messages are manual and late.
+- Slower **MTTA / MTTR** follows from all of the above. It is the outcome, not the pitch (`PROJECT_GOALS.md`).
 
 ## 2. The vision
 
@@ -32,11 +36,12 @@ A War Room is a **live, ephemeral-but-recorded workspace** created per incident,
 
 Crucially, the canvas is **dynamic and prompt-driven**. Anyone in the room can reshape it in natural language — *"add origin latency split by region," "drop the map, show me the WAF logs," "pin the deploy timeline"* — and the agent rebuilds it. The dashboard is a continuous *output of the conversation*, not a fixed screen you stare at.
 
-**Three pillars**
+**Four pillars**
 
-1. **Instant assembly** — from trigger to a populated chat/video room with the right people and context in seconds.
-2. **Conversation-driven generative canvas** — the agent investigates in chat, then builds and rebuilds an incident-specific dashboard from the data it finds; users mutate it with prompts.
-3. **Trailed collaboration** — every message, finding, canvas change and action is captured as a structured, replayable timeline that becomes the postmortem and the next runbook.
+1. **One vetted shared context** — every responder and every responder's own agent works against a single record of what the room actually believes. A finding or hypothesis is *staged*, corroborated and *admitted* before it reaches anyone else's context, so a confident wrong answer never becomes the room's working theory by repetition (§4.10). This is the pillar nobody else has.
+2. **Instant assembly** — from trigger to a populated chat/video room with the right people and context in seconds.
+3. **Conversation-driven generative canvas** — the agent investigates in chat, then builds and rebuilds an incident-specific dashboard from the data it finds; users mutate it with prompts.
+4. **Trailed collaboration** — every message, finding, canvas change and action is captured as a structured, replayable timeline that becomes the postmortem, the next runbook, and the organization's memory — which holds *admitted claims only*.
 
 ## 3. Core user journey
 
@@ -199,6 +204,44 @@ Every agent registers against a **capability contract**: declared specialty, the
 ### 4.9 Major-incident command (meta rooms)
 
 Big incidents are rarely one incident. When several related rooms are open at once — or one incident cascades across services — a **major-incident (parent) room** orchestrates them: it subscribes to the child rooms' trails, **dedupes and merges findings** across them, tracks a single overarching severity and comms line, and gives leadership **one consolidated view** instead of a dozen tabs. Child rooms keep their own crews, canvases and local investigations; the parent adds cross-incident correlation (shared root cause? common dependency?) and a unified timeline. Escalation mirrors the dashboard model: any room can be **attached to (or promoted into) a major-incident room**, and detached when it proves independent.
+
+### 4.10 The admission gate (what "shared context" is allowed to mean)
+
+The room's differentiator is not that context is *shared* — Dust, SageOx and Glen all share
+context between humans and agents. It is that shared context is **vetted before it is
+shared**. Landfall is the only product in this group with a moment where a wrong shared
+belief costs money inside the hour, and the gate is the answer to it.
+
+**The mechanism** (`libs/vetting`; specs `20260903-101046-shared-context-governance` and
+`20260904-095747-main-context-integrity`):
+
+- **Everything proposed is staged, not published.** A finding or hypothesis — from a human,
+  from Beacon, or from a responder's own agent joined over the Edge Bridge — lands on the
+  **Context tab as a waiting item**, not in everyone else's context. An agent's share is
+  attributed *"raised by &lt;agent&gt; via &lt;member&gt;"*, so provenance is never lost.
+- **Corroboration bars, by claim type.** An observation and a causal claim do not cost the
+  same to accept; a causal claim requires two corroborators, at least one an org member.
+- **An agent's confidence is shown and not counted.** A model's stated 78% appears as an
+  agent signal explicitly labelled *not counted*. Agents can never outvote the humans.
+- **Notes stay ungated.** Anything shared as a note is an ordinary feed item and never
+  reaches the Context tab — thinking out loud is not a claim.
+- **Admitted-only downstream.** Only admitted claims reach other agents' context, the
+  postmortem headline, and org memory (§4.4, G4/G5). The second brain never remembers
+  something the room rejected.
+- **Configurable, and audited.** The gate runs **Enforce / Report-only / Off** per
+  organization, an admin may admit directly with a required reason where the org allows it
+  (Settings → Governance, on by default), and every mode change and override is audited.
+
+**Why it is the lead, not a footnote.** 61% of engineers report hallucination as where
+agents fail them most, and the guardrails they already accept are human-in-the-loop approval
+and permission gating. The gate applies that accepted pattern to *knowledge* rather than to
+actions, which is the half nobody else has built. It also runs with the research: Microsoft
+Research published **VeriTrail** in January 2026 for tracing hallucination provenance through
+multi-step workflows.
+
+**The failure mode to design against.** Corroboration is friction at the moment people have
+least patience. **Report-only is the pilot default**; enforcement is earned after the first
+postmortem that comes out clean.
 
 ## 5. Feature catalog
 
@@ -363,15 +406,24 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 
 **Phase 2 — Suggested remediation.** Remediation Agent that suggests fixes (applied by humans outside Landfall), interactive runbooks, recovery verification, status-page + stakeholder comms drafts (comms approval gate), RBAC/SSO, audit log.
 
-**Phase 3 — Learn & scale.** Runbook capture, game-day/simulation mode, analytics (MTTR trends, root-cause patterns), auto-execute for trusted low-risk runbooks, multi-tenant hardening.
+**Phase 3 — Learn & scale.** Runbook capture, game-day/simulation mode, analytics (cost-of-coordination reporting, root-cause patterns, memory reuse), multi-tenant hardening. *(Earlier drafts listed "auto-execute for trusted low-risk runbooks" here; that contradicts decision 3 below and constitution v2.0.0 — Landfall never executes — and has been removed.)*
 
 ## 10. Success metrics
 
-- **MTTA / MTTR** reduction (headline).
+> Aligned with `PROJECT_GOALS.md`: MTTA/MTTR are outcomes, not the pitch. The VOID's
+> recommendation to the industry is to report **cost of coordination** instead of MTT*, and
+> Landfall is the only product positioned to produce that number.
+
+- **Cost of coordination** (headline): responders engaged, teams and org levels pulled in,
+  duplicate hypotheses avoided, status requests served without interrupting an investigator.
+- **Claims admitted vs contested vs rejected**, and time-to-admission — the health of the
+  shared context itself.
 - **Time-to-first-hypothesis** and **time-to-assembled-room** (the assembly win).
 - **% incidents with a complete postmortem** (should approach 100% since it's auto-drafted).
-- **Runbook reuse rate** and **agent-suggested-action acceptance rate**.
+- **Memory reuse**: similar-incident recall consulted, runbooks re-run, repeat incidents
+  resolved faster than their first occurrence.
 - **Responder-reported context-switching / satisfaction** (qualitative but important).
+- **MTTA / MTTR** reduction — tracked, reported, and deliberately *not* the headline.
 
 ## 11. Decisions made
 

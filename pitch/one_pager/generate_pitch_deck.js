@@ -128,8 +128,8 @@ function headline(s, text, x, y, w, opts = {}) {
   headline(s, "THE COORDINATION PROBLEM JUST MOVED.", MX, 0.72, 8.9, { size: 21, h: 0.5 });
   const cards = [
     ["DETECTION IS SOLVED, AND FUNDED", "The AI SREs are validated and well funded: Resolve.ai is a $1B company, and Datadog shipped Bits AI SRE. They find the issue first and hand over the first context.", "$1B", "RESOLVE.AI VALUATION"],
-    ["EVERY RESPONDER BRINGS AN AGENT", "Every responder now arrives with an AI agent holding its own private slice of the incident. Nothing was built for where the coordination problem moved.", "x5", "RESPONDERS, FIVE AGENTS"],
-    ["NOBODY SYNCS THE CONTEXT", "Every investigator, human or agent, builds a private slice of the incident. Nothing keeps their findings synchronized into one shared, queryable timeline as it happens.", "0", "PRODUCTS SYNC IT"],
+    ["EVERY RESPONDER BRINGS FIVE AGENTS", "Daily agent use among engineers went 47.3% to 80.8% in a year, at a median of five agents each. A six-person bridge now carries 30 to 60 private agent sessions. Nothing was built for where the coordination problem moved.", "80.8%", "ENGINEERS USING AGENTS DAILY"],
+    ["THE THESIS IS FUNDED, NOT FOR THIS", "Dust ($40M, Sequoia) and SageOx ($15M, Canaan) both raised in May 2026 to give humans and agents one shared context. Both are async and project-scoped. Nobody holds shared context inside a live incident.", "$55M", "RAISED ON THIS THESIS IN ONE MONTH"],
   ];
   const gap = 0.3, cw = (W - 2 * MX - 2 * gap) / 3, cy = 1.5, ch = 3.15;
   cards.forEach((c, i) => {
@@ -182,9 +182,9 @@ function headline(s, text, x, y, w, opts = {}) {
   headline(s, "FOUR PRIMITIVES A CHAT STREAM CAN'T EXPRESS.", MX, 0.72, 8.9, { size: 19, h: 0.5 });
   const pillars = [
     ["BRING YOUR OWN AGENT", "One open-source connector brings each responder's own AI (Claude Code, Cursor, Copilot) into the room. Nobody changes tools."],
+    ["NOTHING ENTERS UNVETTED", "Every finding and hypothesis is staged and corroborated before it reaches anyone else’s context. An agent’s stated confidence is shown and never counted."],
     ["STATUS WITHOUT THE INTERRUPT", "Managers read live impact, hypothesis, fixes and ETA straight from the room, and the timeline compiles into the postmortem draft."],
-    ["GENERATIVE CANVAS", "The incident dashboard materializes from the signals this incident touches, read-only. Every sub-investigation gets its own."],
-    ["INCIDENT MEMORY", "Findings are corroborated (agents can never outvote the humans), then kept. The next crew starts ahead."],
+    ["INCIDENT MEMORY", "Only what the room admitted is kept. The second brain never remembers a claim the room rejected, and the next crew starts ahead."],
   ];
   const gap = 0.25, cw = (W - 2 * MX - 3 * gap) / 4, cy = 1.5, ch = 3.15;
   pillars.forEach((p, i) => {
@@ -197,7 +197,7 @@ function headline(s, text, x, y, w, opts = {}) {
       fontFace: SANS, fontSize: 10.5, color: INK, align: "left", valign: "top", lineSpacing: 14.5 });
   });
   footer(s, false);
-  s.addNotes("The four pillars, verbatim from the one-pager: BYOA neutrality, status as a read instead of an interrupt, the generative per-incident canvas, and corroborated incident memory.");
+  s.addNotes("The four pillars: BYOA neutrality, the admission gate (the one nobody else has), status as a read instead of an interrupt, and memory of admitted claims only. The generative canvas moved to the solution slide rather than being claimed as a differentiator, because Datadog Bits Chat generates dashboards from a prompt too.");
 }
 
 /* ============================ 6 · TRUST MODEL ============================ */
@@ -280,12 +280,12 @@ function headline(s, text, x, y, w, opts = {}) {
   headline(s, "PRICED PER RESPONDER. EXPANDS WITH\nAI-AGENT ADOPTION.", MX, 0.72, 8.9, { size: 19, h: 0.95 });
   // Market stat callouts
   s.addText([
-    { text: "~$4.5B", options: { fontFace: SILK, bold: true, fontSize: 30, color: BLUE, breakLine: true } },
-    { text: "incident-management software", options: { fontFace: SANS, fontSize: 10.5, color: INK } },
+    { text: "$45", options: { fontFace: SILK, bold: true, fontSize: 30, color: BLUE, breakLine: true } },
+    { text: "per responder, per month. Priced against the collaboration seat (Copilot $30, Agentforce $125), not the paging seat ($19).", options: { fontFace: SANS, fontSize: 10, color: INK } },
   ], { x: MX, y: 1.85, w: 2.6, h: 1.1, isTextBox: true, margin: 0, align: "left", valign: "top", lineSpacing: 15 });
   s.addText([
-    { text: "~$19B", options: { fontFace: SILK, bold: true, fontSize: 30, color: BLUE, breakLine: true } },
-    { text: "adjacent AIOps, 20%+ CAGR", options: { fontFace: SANS, fontSize: 10.5, color: INK } },
+    { text: "$21.6M", options: { fontFace: SILK, bold: true, fontSize: 30, color: BLUE, breakLine: true } },
+    { text: "ARR at 1,000 customers averaging 40 responders. Built bottom-up from seats, never from an analyst TAM.", options: { fontFace: SANS, fontSize: 10, color: INK } },
   ], { x: MX, y: 3.1, w: 2.6, h: 1.1, isTextBox: true, margin: 0, align: "left", valign: "top", lineSpacing: 15 });
   s.addText("The wedge expands with AI-agent adoption, not telemetry volume. Landed bottom-up by an open-source connector.",
     { x: MX, y: 4.25, w: 2.7, h: 1.0, isTextBox: true, margin: 0,
@@ -306,7 +306,7 @@ function headline(s, text, x, y, w, opts = {}) {
       fontFace: SANS, fontSize: 10.5, color: INK, align: "left", valign: "top", lineSpacing: 14.5 });
   });
   footer(s, false);
-  s.addNotes("Per-responder pricing means the wedge grows as AI-agent adoption grows. Freemium to premium security tier to enterprise self-hosted; bottom-up land via the open-source connector.");
+  s.addNotes("Deliberately bottom-up. Published AIOps sizings put 2026 anywhere from $14.4B to $47.3B, and one firm sizes all of observability below Datadog own guided revenue, so an analyst TAM here invites a correction from anyone who knows the space. Seat comparables: Slack $15, incident.io $19, Copilot $30, Agentforce from $125. Per-responder pricing means the wedge grows as agent adoption grows; freemium to premium security tier to enterprise self-hosted, landed bottom-up by the open-source connector.");
 }
 
 /* ============================ 10 · WHY WE WIN ============================ */
@@ -316,8 +316,8 @@ function headline(s, text, x, y, w, opts = {}) {
   headline(s, "EVERY INCUMBENT SHIPS ITS OWN AGENT.\nNONE CAN BE NEUTRAL. WE ARE.", MX, 0.72, 8.9, { size: 19, h: 0.95 });
   const cols = [
     ["THE COORDINATORS", "incident.io and Rootly own the Slack-channel room, where an AI is one more solo investigator. A chat stream can't hold what shared investigation needs: a live canvas, corroborated findings, a queryable timeline."],
-    ["THE AI SRES", "Resolve.ai, Datadog Bits, Cleric, Traversal race on detection. We don't compete there; their findings land in our room like everyone else's, and Landfall never changes production itself."],
-    ["THE MOAT COMPOUNDS", "Neutrality about the agent a responder brings is the product. And every closed incident feeds the incident memory, exactly what that outage's postmortem was missing."],
+    ["THE AI SRES AND THE CONTEXT LAYERS", "Resolve.ai, Datadog Bits, Cleric and Traversal race on detection; their findings land in our room like everyone else's. Dust, SageOx and Glen share context for everyday project work, asynchronously. They serve the project. We serve the emergency."],
+    ["THE MOAT COMPOUNDS", "Everyone injects shared context. Nobody vets it, because nobody else has an hour in which a wrong shared belief costs money. Neutrality about the agent a responder brings, plus a memory of admitted claims only, is exactly what that outage's postmortem was missing."],
   ];
   const gap = 0.3, cw = (W - 2 * MX - 2 * gap) / 3, cy = 1.85, ch = 2.9;
   cols.forEach((c, i) => {

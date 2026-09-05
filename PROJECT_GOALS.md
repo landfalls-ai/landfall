@@ -29,6 +29,13 @@ every existing tool category attacks only one shard of it:
    else's investigation. Findings are duplicated, contradicted, or lost; context lives in
    N private chat histories instead of one shared record.
 
+   **This plane changed scale in 2026.** Daily AI-agent use among engineers went from 47.3%
+   to 80.8% in twelve months, at a median of **5 agents per engineer** (mean 10.7). A
+   six-person bridge no longer carries six private investigations, it carries **30 to 60
+   private agent sessions**, each capable of a confident wrong answer — 61% of engineers name
+   hallucination as where agents fail them most. Fragmentation is now agent-scale, not
+   human-scale, which is why G2b exists. (`MARKET_RESEARCH.md` §1.2.)
+
 3. **Status fragments.** A manager logs in and needs to know where things stand. The only
    way to get it is to **break the investigators' context** — interrupt the people doing
    the work — and what they get back is a stale snapshot: current status, short-term
@@ -71,12 +78,24 @@ out of scope regardless of how impressive it is in isolation.
 - **Not a replacement for responders' preferred tools.** The bet is the opposite:
   responders will always have favorite tools, including their own AI agents. Landfall wins
   by making those tools *visible participants* in one room, not by demanding a switch.
+- **Not a general-purpose team context layer.** Dust ($40M Series B), SageOx ($15M seed)
+  and Glen (YC 2026) are building shared context for AI-native teams *asynchronously and
+  project-scoped* — making tomorrow's agent smarter about yesterday. Landfall's unit is a
+  bounded, high-stakes, live event. **They serve the project; we serve the emergency.** A
+  feature that only makes sense for everyday knowledge work is out of scope even though it
+  would fit the same sentence.
 - **Not a static dashboard product.** The canvas is an output of the conversation —
   incident-specific, prompt-reshapeable, versioned into the trail. Pre-templated dashboards
   are the status quo being replaced.
 
 ## How we know it's working (success signals)
 
+- **Cost of coordination, reported:** the VOID's own recommendation to the industry is to
+  stop reporting MTT* and report *cost of coordination* instead — how many people, how many
+  teams, at what org levels. No incumbent can produce that number, because none of them sees
+  every investigator's work. Landfall produces it as a by-product of its trail (responders
+  engaged, duplicate hypotheses avoided, status served without an interrupt, claims admitted
+  vs rejected). **This is the headline metric.**
 - **Interrupt tax → zero:** stakeholders self-serve status; investigators report fewer
   "what's the status?" interruptions per incident.
 - **One room, not N surfaces:** the share of incident communication and investigation
