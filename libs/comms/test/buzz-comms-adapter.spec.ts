@@ -3,8 +3,9 @@
 // the three refusals (unconfigured tenant, foreign channel, relay rejection).
 // Nothing here touches a network; the key is a throwaway.
 import { CANVAS_END, CANVAS_START, generateIdentity, threadRootOf, type RelayClient } from '@landfall/buzz-bridge';
-import type { Event } from 'nostr-tools';
 import { BuzzCommsAdapter, type BuzzResolvedConfig } from '../src';
+
+type Event = Parameters<RelayClient['publish']>[0];
 
 const CHANNEL = '11111111-2222-4333-8444-555555555555';
 const ROOT = 'a'.repeat(64);

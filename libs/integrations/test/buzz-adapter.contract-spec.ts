@@ -29,7 +29,7 @@ describe('BuzzIntegrationAdapter', () => {
     expect(a.id).toBe('buzz');
     expect(a.capabilities).toEqual(['chat']);
     expect(a.configSchema.fields.map((f) => f.key)).toEqual(['relayUrl', 'channelId']);
-    expect(a.configSchema.fields.some((f) => f.type === 'secret')).toBe(false);
+    expect(a.configSchema.fields.some((f) => (f.type as string) === 'secret')).toBe(false);
   });
 
   it('refuses an http relay outside test, and accepts https', () => {
