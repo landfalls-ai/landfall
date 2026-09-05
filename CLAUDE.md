@@ -3,13 +3,20 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260904-130050-canvas-widgets-v3/plan.md` (war-room canvas widgets v3:
-colored, time-windowed, live widgets with a world map and a first-class widget API for agents).
-PR #2180 to `dev` (2026-09-04). Every widget type now derives from `@landfall/widget-catalog`;
-a widget carries its own signed query and window; the canvas re-queries in one batched call per
-refresh cycle; modules rebuild after a restart from the timeline; `describe_widget_types` exists
-for the investigator agent, the bridge (via the context frame) and the hosted connector. A CLI
-follow-up branch `widget-catalog-v3` in `landfalls-ai/landfall-cli` is sequenced after it.
+**Active plan:** `specs/20260905-104436-buzz-acp-integration/plan.md` (Buzz integration via
+ACP: a Landfall investigator inside Block's Buzz, Buzz as Landfall Edge's first attach host,
+incident updates and a canvas summary posted into one Buzz channel through the comms gate, and
+a Buzz workflow trigger). PR #2185 to `dev` (2026-09-05). Public persona pack repo
+`landfalls-ai/landfall-buzz-pack` (submodule `external/landfall-buzz-pack`); the `landfall-edge`
+command (`acp`, `mcp-serve`); new Edge daemon verbs `search`/`contribute`; `libs/buzz-bridge`;
+migration `0056`; `POST /triggers/buzz/:slug`. Default off until an admin connects a Buzz
+workspace. Still owed by the operator: the live checks (T028, T041), the read-only capture of
+real relay events that replaces the placeholder tag-layout fixture (T071), a captured
+`call_webhook` delivery (T072), and the deployed walkthrough with docs screenshots (T073); two
+CLI follow-ups in `landfalls-ai/landfall-cli` (`landfall install --buzz`, a real
+`landfall --version`). The feature just before it, canvas widgets v3
+(`specs/20260904-130050-canvas-widgets-v3/plan.md`, PR #2180), keeps its own record and its CLI
+follow-up branch `widget-catalog-v3`.
 The feature merged just before it, main-context integrity
 (`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), shipped a **behavior change**: every finding or hypothesis an external agent shares is staged through the
 admission gate and reaches other agents' context only once admitted; an org admin can admit
