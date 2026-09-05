@@ -380,9 +380,11 @@ locals {
   # during the incident is detected and left alone; fstab gets exactly one line.
   # Separate statements, not an `&&` chain: under redeploy_commands' `set -e` a chain that
   # short-circuits is exempt from errexit, so a failed fallocate (a full disk, which this box has
-  # reached before) would have been swallowed and the fstab line appended for a swapfile that
-  # does not exist. The fstab line is written only on the success path.
-  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi"
+  # reached before) would have been swallowed. A failure inside the `if` aborts the provisioner
+  # before the fstab line. The fstab check is its own statement AFTER the `if`, because "swap is
+  # active" and "fstab has the line" are independent facts: a swapfile enabled by hand (as on
+  # 2026-09-05) must still get persisted even though the creation branch is skipped.
+  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; fi; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab"
 
   redeploy_commands = concat(
     [
