@@ -2,7 +2,13 @@
 # Copied to .specify/extensions/git/git-config.yml on install
 
 # Branch numbering strategy: "sequential" (001, 002, ...) or "timestamp" (YYYYMMDD-HHMMSS)
-branch_numbering: sequential
+#
+# TIMESTAMP, deliberately (2026-09-05). Sequential picks max+1, which races: two workers
+# creating a feature at the same time both win, and three collisions are already on disk
+# (054, 056, 081 each name two unrelated features). Renaming those would break every
+# cross-reference and both branch names, so they stand and new work cannot join them.
+# Every feature since 2026-08-12 already used the timestamp form. See specs/README.md.
+branch_numbering: timestamp
 
 # Commit message used by `git commit` during repository initialization
 init_commit_message: "[Spec Kit] Initial commit"

@@ -1,3 +1,22 @@
+> # ⚠️ PARTIALLY SUPERSEDED — the two tracks survived, the approvals did not
+>
+> **Still true, still shipped:** the investigator maintains **two** propose-only
+> tracks at once — a fast stabilization and a root-cause mitigation — and shows
+> them side by side in one live widget. `libs/dual-track` (`tracks.ts`,
+> `proposal-builder.ts`, `widget.ts`) is that feature, and it is current.
+>
+> **No longer true:** every requirement in this spec about *approving* a proposal
+> or binding an approval to a proposal version. Constitution v2.0.0 (2026-09-03)
+> redefined Principle V to **suggest-only** — Landfall offers no way to approve or
+> run a change; a human applies it outside Landfall and records that they did.
+> The approve/execute routes answer **410 Gone**. See
+> `specs/20260903-223324-suggest-only-remediation-quiet-widgets/` and the ⛔ banner
+> on `specs/007-remediation-execution/spec.md`.
+>
+> Read the tracks; ignore the approvals.
+
+---
+
 # Feature Specification: Dual-Track Remediation (Fast Stabilization + Root-Cause Mitigation)
 
 **Feature Branch**: `027-dual-track-remediation`  

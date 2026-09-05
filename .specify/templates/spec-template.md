@@ -2,7 +2,9 @@
 
 **Feature Branch**: `[###-feature-name]`  
 **Created**: [DATE]  
-**Status**: Draft  
+**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
+because it reads as unbuilt work. See specs/README.md. -->
 **Input**: User description: "$ARGUMENTS"
 
 ## User Scenarios & Testing *(mandatory)*
