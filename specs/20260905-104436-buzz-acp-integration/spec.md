@@ -34,7 +34,7 @@ admitted findings reach the team's Buzz channel, and a Buzz message can open an 
 ### Session 2026-09-05
 
 - Q: Ship all four stories in this feature, or split the server-side half (P3+P4) into a follow-up? → A: All four stories in this one feature and PR series (option A).
-- Q: Who owns the Landfall bot's Buzz identity for outbound posting? → A: Landfall generates the keypair server-side; the admin registers only the public identity in Buzz through Buzz's owner-reviewed agent form; the private key is never exported (option A).
+- Q: Who owns the Landfall bot's Buzz identity for outbound posting? → A: Landfall generates the keypair server-side; the admin registers only the public identity in Buzz through Buzz's owner-reviewed agent form; the private key is never exported (option A). Follow-up correction from Buzz research: a server-side bot is admitted to a channel by a channel owner/admin adding its public identity as a bot member; Buzz's prefilled create-agent form is for agents Buzz Desktop itself runs (Story 2), not for this server-side identity.
 - Q: One org-level Buzz channel with a thread per incident, or a channel per incident? → A: One org-level channel; each incident is a thread under its root message; no per-incident channels are created (option A).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -246,7 +246,8 @@ incident exists whose first entry quotes the message, and that the thread receiv
 - **FR-013**: An org admin MUST be able to connect a Buzz workspace (relay address, target
   channel) from Settings, scoped to the organization, and disconnect it. Connecting MUST
   generate the Landfall bot's identity inside Landfall and show the admin only the public
-  identity (and a prefilled, owner-reviewed Buzz create-agent handoff) to register in Buzz;
+  identity, together with the one Buzz step that admits it (adding that identity to the
+  chosen channel as a bot member, which an owner or admin of the channel performs in Buzz);
   Settings MUST never accept or display a private key.
 - **FR-014**: With no credentials configured the integration MUST be off by default and MUST
   produce dry-run records instead of external calls.
