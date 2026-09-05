@@ -120,7 +120,11 @@ describe('invariant 5 — determinism (SC-006): no model, no clock, byte-identic
     // Structural, not behavioural: the pure lib has no dependency that can reach
     // a network, so a model invocation is not merely absent, it is impossible.
     const pkg = require('../package.json') as { dependencies?: Record<string, string> };
-    expect(pkg.dependencies ?? {}).toEqual({});
+    // 20260904-130050: the widget catalog is a pure, dependency-free workspace lib
+    // (types, validators, a gazetteer) — it reaches no network either.
+    expect(pkg.dependencies ?? {}).toEqual({ '@landfall/widget-catalog': 'workspace:*' });
+    const catalogPkg = require('../../widget-catalog/package.json') as { dependencies?: Record<string, string> };
+    expect(catalogPkg.dependencies ?? {}).toEqual({});
   });
 
   it('formats elapsed deterministically and without a locale', () => {

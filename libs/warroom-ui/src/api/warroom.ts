@@ -199,6 +199,37 @@ export async function getWidgetData(
   return fetchJson(`${incidentPath(slug, incident)}/widgets/${encodeURIComponent(widgetId)}/data`);
 }
 
+/** Feature 20260904-130050: one widget's result inside the batched response. */
+export interface WidgetDataResult {
+  widgetId: string;
+  type?: string;
+  status: 'rendered' | 'no-data' | 'failed';
+  data?: Record<string, unknown> | null;
+  error?: { kind?: string; message?: string };
+  provenance?: Record<string, unknown>;
+  window?: { from: string; to: string };
+  fetchedAt?: string;
+}
+export interface WidgetsDataResponse {
+  window: { from: string; to: string; label: string };
+  fetchedAt: string;
+  widgets: Record<string, WidgetDataResult>;
+}
+export type TimeWindowRequest = { lookback: string } | { from: string; to: string };
+
+/** Feature 20260904-130050: every query-backed widget in ONE call per refresh cycle. */
+export async function getWidgetsData(
+  slug: string,
+  incident: string,
+  widgetIds: string[],
+  window?: TimeWindowRequest,
+): Promise<WidgetsDataResponse> {
+  return fetchJson(`${incidentPath(slug, incident)}/widgets/data`, {
+    method: 'POST',
+    body: { widgetIds, ...(window ? { window } : {}) },
+  });
+}
+
 // --- remediation executor (feature 007) ------------------------------------
 
 /**

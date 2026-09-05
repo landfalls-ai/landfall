@@ -14,6 +14,9 @@ export interface CallerContext {
    * widget reads. Comes from the SIGNED, DURABLE descriptor — like `tenantId`,
    * never from module input, and never re-inferred at render time. */
   connectionId?: string;
+  /** Feature 20260904-130050: the member account under a management connection,
+   * from the SIGNED `scope.query.account` — never from module input. */
+  accountId?: string;
 }
 
 /**
@@ -36,6 +39,9 @@ export interface Invocation {
   source: string;
   operation: string;
   params: Record<string, unknown>;
+  /** Feature 20260904-130050: the bounded window the host resolved for this render;
+   * the proxy writes it into the provider's own time params (`applyWindow`). */
+  window?: { fromMs: number; toMs: number };
 }
 
 /**
@@ -52,6 +58,10 @@ export interface WidgetIntent {
   type: string;
   title?: string;
   question: string;
+  /** Feature 20260904-130050: the module name the template compiles under. The
+   * build pipeline derives `moduleId` from it, so it MUST be unique per widget
+   * (the widget id) — two same-title widgets used to share one module. */
+  name?: string;
 }
 
 /** Source the pipeline compiles+validates+signs. `wat` for now (research D10 open). */

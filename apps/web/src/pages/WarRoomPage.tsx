@@ -55,7 +55,7 @@ import { useWarroomOpened } from '../analytics/useViewOnce';
 import { useLiveRoom } from '@landfall/warroom-ui';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { usePresence } from '@landfall/warroom-ui';
-import { useLiveWidgets } from '@landfall/warroom-ui';
+import { CanvasToolbar, useCanvasView, useLiveWidgets } from '@landfall/warroom-ui';
 import { useVetting } from '@landfall/warroom-ui';
 import { useVoice } from '@landfall/warroom-ui';
 import { useAttention } from '@landfall/warroom-ui';
@@ -204,9 +204,33 @@ export function WarRoomPage({
   // Feature 20260817-095429 (FR-004): the room's ONE finding count, overlaid
   // on the diagnosis agent's status widget so it agrees with the Status page.
   const findingCount = countFindings(events);
-  const widgets = useLiveWidgets(slug, incident, projected)
-    .filter((w) => w.status === 'rendered' || w.status === 'pending')
+  // Feature 20260904-130050: the viewer's window + live choice scopes ONE batched
+  // refresh for every query-backed widget; stale cards keep their last good data
+  // (badged stale) instead of vanishing; a card that never rendered stays hidden.
+  const canvasView = useCanvasView(slug, incident);
+  const incidentOpenedAt = React.useMemo(() => {
+    const opened = events.find((e) => e.type === 'incident.opened') ?? events[0];
+    return opened?.occurredAt ? String(opened.occurredAt) : undefined;
+  }, [events]);
+  const liveWidgets = useLiveWidgets(slug, incident, projected, canvasView.view, incidentOpenedAt);
+  // A query-backed card whose refresh failed stays visible with its failed badge
+  // (responders must see a source that is down); a widget that never built at all
+  // (no module) stays off the canvas as before.
+  const widgets = liveWidgets.widgets
+    .filter((w) => w.status === 'rendered' || w.status === 'pending' || w.status === 'no-data' || (w.status === 'failed' && Boolean(w.moduleId)))
     .map((w) => overlayFindingCount(w, findingCount));
+  const canvasToolbar = (
+    <CanvasToolbar
+      view={canvasView.view}
+      onWindow={canvasView.setWindow}
+      onLive={canvasView.setLive}
+      onRefresh={liveWidgets.refetch}
+      openedAt={incidentOpenedAt}
+      fetchedAt={liveWidgets.fetchedAt}
+      fetching={liveWidgets.isFetching}
+      liveCount={liveWidgets.liveCount}
+    />
+  );
   // Feature 20260817-095429 (FR-014): sub-investigation widgets pinned to the
   // shared canvas — event-sourced (`widget.pinned`/`unpinned`), resolved
   // through supersession so a pin follows the widget's latest version.
@@ -452,6 +476,9 @@ export function WarRoomPage({
               incidentOpen={!closedLike}
               onMarkApplied={onMarkApplied}
               subNotice={subNotice}
+              toolbar={canvasToolbar}
+              fetching={liveWidgets.isFetching}
+              onRefresh={liveWidgets.refetch}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

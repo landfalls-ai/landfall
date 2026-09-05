@@ -1,0 +1,11 @@
+{
+  "name": "@landfall/widget-catalog",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "description": "The war-room widget catalog: the one source of truth for widget types, data contracts, validators, time windows, the region gazetteer and the visualization palette. Browser-safe: no dependencies, no node builtins.",
+  "landfall": {
+    "why": "Feature 20260904-130050 (canvas widgets v3): before this lib the widget type list existed in seven hand-duplicated copies (engine, contracts x2, agent tools, edge, web, CLI) and codeFinding was rendered but not validated. Everything that names a widget type derives from here; a test fails on drift."
+  }
+}

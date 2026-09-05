@@ -3,10 +3,16 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260904-095747-main-context-integrity/plan.md` (main-context integrity).
-Merged to `dev` in PR #2174 (2026-09-04, commit `3d8d1533`), all 50 tasks. **Behavior change
-shipped with it: every finding or hypothesis an external agent shares is staged through the
-admission gate** and reaches other agents' context only once admitted; an org admin can admit
+**Active plan:** `specs/20260904-130050-canvas-widgets-v3/plan.md` (war-room canvas widgets v3:
+colored, time-windowed, live widgets with a world map and a first-class widget API for agents).
+PR #2180 to `dev` (2026-09-04). Every widget type now derives from `@landfall/widget-catalog`;
+a widget carries its own signed query and window; the canvas re-queries in one batched call per
+refresh cycle; modules rebuild after a restart from the timeline; `describe_widget_types` exists
+for the investigator agent, the bridge (via the context frame) and the hosted connector. A CLI
+follow-up branch `widget-catalog-v3` in `landfalls-ai/landfall-cli` is sequenced after it.
+The feature merged just before it, main-context integrity
+(`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), shipped a **behavior change**: every finding or hypothesis an external agent shares is staged through the
+admission gate and reaches other agents' context only once admitted; an org admin can admit
 directly with a required reason, controlled by "Admins may admit items directly" under Settings
 → Governance (migration `0055`, default on, audited); the postmortem headline and org memory take
 admitted claims only, memory subjects come from a claim's origin rather than statement tags; a
@@ -203,9 +209,11 @@ Landfall builds itself. A continuous **idea → validate → build → review �
 - Plus up to 4 disabled one-shot `send_later` PR check-in reminders at any given time — ad hoc, not part of the steady-state cadence.
 
 **Local loop** (`com.landfall.autopilot`, launchd, hourly `StartInterval=3600`, `AbandonProcessGroup=true` so backgrounded workers survive the parent process exiting):
-1. Fail-closed guards, in order: toolchain present → no overlapping run (`shlock`, since macOS ships no `flock(1)`) → AC power only → network reachable → a durable `blockedOn` sentinel kept **outside** the worktree (so it survives the next guard's `git reset --hard`) → worktree reset to `origin/main` in an isolated clone at `~/.landfall-autopilot/wt` (never the human's own checkout — the loop used to stall for 12h reading whatever branch a human had left checked out) → dependency reinstall only on lockfile change → `state.json.localLoopEnabled` kill switch + `state.json.blockedOn`.
+1. Fail-closed guards, in order: toolchain present → no overlapping run (`shlock`, since macOS ships no `flock(1)`) → AC power only → network reachable → a durable `blockedOn` sentinel kept **outside** the worktree (so it survives the next guard's `git reset --hard`) → worktree reset to `origin/dev` in an isolated clone at `~/.landfall-autopilot/wt` (never the human's own checkout — the loop used to stall for 12h reading whatever branch a human had left checked out) → dependency reinstall only on lockfile change → `state.json.localLoopEnabled` kill switch + `state.json.blockedOn`.
 2. `board-sync.mjs` — labels → board, run before work selection so a just-validated item is eligible immediately.
-3. `consolidate.sh` (stage 5, merge) — merges approved (`review:passed` + CI green) PRs **one at a time**, re-testing every remaining PR against the new `main` after each merge (clean rebase → force-push, let CI re-run; conflict → `needs-rebase` label, never auto-resolved).
+3. `consolidate.sh` (stage 5, merge) — merges approved (`review:passed` + CI green) PRs **one at a time**, re-testing every remaining PR against the new `dev` after each merge (clean rebase → force-push, let CI re-run; conflict → `needs-rebase` label, never auto-resolved).
+
+**Every base in the local loop is `dev`, never `main` (2026-09-04).** The loop's worktree, `worker.sh`'s worktree and its phase-A diff ranges, and `consolidate.sh`'s rebase base and merge target all track `origin/dev` — the branch this project deploys and treats as production. `main` is a release branch nothing deploys from and is months behind. Because every script the loop runs is read **out of that worktree**, basing it on `main` meant running months-old automation against today's PRs: on 2026-09-04 the consolidate stage force-pushed two open PRs rebased onto the August release commit, and both had to be restored with `git push --force-with-lease=<branch>:<remote sha>`. If a base ever needs to change again, change it in `local-loop.sh` first — that one file decides which copy of every other script executes.
 4. `revise.sh` (stage 4.5) — fixes PRs carrying `review:changes-requested` *before* any new work starts (closes a dead-end the pipeline originally had — nothing ever revisited a rejected PR; PR #114 and later #262 sat rejected for days before this existed). Two-attempt circuit breaker → `needs-human`, and if this stage did work this iteration, the loop stops there rather than also starting new work.
 5. Fan out **N parallel workers** (`state.json.parallelWorkers`, currently 1, capped at 6) via `worker.sh <slot>` — each owns its own worktree and atomically claims one `Ready` board item (`mkdir` is the claim, deliberately not board `Status`, because the read→write gap over the network is exactly where a double-claim happens). Each worker runs one full SDD cycle end to end: Specify → Clarify → Plan → Tasks → Implement → Verify (gate, must be green) → PR → merge per `state.json.mergeGate` (default `green-required`) → record every decision to `decisions.md` → stage the next roadmap entry. **Model-tiered**: Phase A (spec/plan/tasks — judgment-heavy: architecture, buy-vs-build evidence, what NOT to build) runs on a capable model; Phase B (implement once a good `tasks.md` exists — largely mechanical) runs on a cheaper one. The handoff is the artifacts on disk, which the SDD workflow was already structured around.
 

@@ -29,6 +29,21 @@ try {
     ex.build_query(args[0], args[1], args[2], args[3]);
     const d = new Int32Array(mem.buffer, 0, 4);
     parentPort.postMessage({ descriptor: [d[0], d[1], d[2], d[3]] });
+  } else if (phase === 'transform-many') {
+    // 20260904-130050: one instantiation, one transform call per series — the
+    // module's transform only reads the data region the host writes, so running
+    // it N times in one Worker is exactly the old per-call semantics without N
+    // Worker spawns (senior design review, finding 7).
+    const results = [];
+    for (const values of args) {
+      const ptr = ex.data_ptr();
+      new Float64Array(mem.buffer, ptr, values.length).set(values);
+      const n = ex.transform(values.length) | 0;
+      const capacity = Math.max(0, Math.floor((mem.buffer.byteLength - ptr) / 8));
+      const safeN = Math.max(0, Math.min(n, capacity));
+      results.push({ produced: Array.from(new Float64Array(mem.buffer, ptr, safeN)), rawLen: n });
+    }
+    parentPort.postMessage({ results });
   } else {
     const values = args;
     const ptr = ex.data_ptr();
@@ -44,7 +59,7 @@ try {
 }
 `;
 
-function runPhase<T>(wasmBytes: Uint8Array, phase: 'build_query' | 'transform', args: number[], wallMs: number): Promise<T> {
+function runPhase<T>(wasmBytes: Uint8Array, phase: 'build_query' | 'transform' | 'transform-many', args: number[] | number[][], wallMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const worker = new Worker(WORKER_SRC, { eval: true, workerData: { wasmBytes, phase, args } });
     let settled = false;
@@ -72,4 +87,14 @@ export function runBuildQuery(wasmBytes: Uint8Array, ids: number[], wallMs: numb
 /** Run transform over the fetched values → produced series + the module's claimed length. */
 export function runTransform(wasmBytes: Uint8Array, values: number[], wallMs: number): Promise<{ produced: number[]; rawLen: number }> {
   return runPhase(wasmBytes, 'transform', values, wallMs);
+}
+
+/** Run transform once per series inside ONE worker (feature 20260904-130050). */
+export async function runTransformMany(
+  wasmBytes: Uint8Array,
+  seriesValues: number[][],
+  wallMs: number,
+): Promise<Array<{ produced: number[]; rawLen: number }>> {
+  const out = await runPhase<{ results: Array<{ produced: number[]; rawLen: number }> }>(wasmBytes, 'transform-many', seriesValues, wallMs);
+  return out.results;
 }

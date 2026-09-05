@@ -68,7 +68,7 @@ export interface ExecutionResult {
   // `shape` is the detected raw shape and `shaped` is the raw-derived, per-type
   // contract data for NON-numeric shapes (logs/events/lists) — so widgets render
   // from the actual raw payload, not a forced numeric series.
-  data?: { series: number[]; shape?: string; shaped?: Record<string, unknown> };
+  data?: { series: number[]; shape?: string; shaped?: Record<string, unknown>; seriesSet?: Array<{ label: string; unit?: string; points: Array<{ t: string; v: number }> }> };
   error?: StructuredError;
   provenance: Provenance;
   resourceUsage: { wallMs: number };

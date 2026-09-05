@@ -32,6 +32,7 @@
     "@landfall/signals": "workspace:*",
     "@landfall/slo": "workspace:*",
     "@landfall/tenant-idp": "workspace:*",
+    "@landfall/widget-catalog": "workspace:*",
     "@modelcontextprotocol/sdk": "1.29.0",
     "@nestjs/common": "^11.0.0",
     "@nestjs/config": "^4.0.0",

@@ -13,6 +13,8 @@ import {
 } from '../src/tools';
 
 const READ_NAMES = [
+  // 20260904-130050: the static widget catalog, first and incident-less.
+  'describe_widget_types',
   'list_incidents',
   'get_incident_status',
   'get_investigation_summary',
@@ -31,6 +33,7 @@ const READ_NAMES = [
 
 /** Capabilities that take no `incident` argument — they are organization-level. */
 const INCIDENT_LESS = new Set([
+  'describe_widget_types',
   'list_incidents',
   'list_closed_incidents',
   'query_org_memory',

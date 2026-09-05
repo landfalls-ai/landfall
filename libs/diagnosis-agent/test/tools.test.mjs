@@ -43,7 +43,7 @@ function actualTools() {
 test('T026 zero-write: the tool set has NO write/execute tool (agents propose, never execute)', () => {
   // exactly the known capability-scoped set
   assert.deepEqual([...TOOL_NAMES].sort(), [
-    'add_widget', 'check_widget_status', 'discover_log_groups', 'discover_metrics', 'post_finding',
+    'add_widget', 'check_widget_status', 'describe_widget_types', 'discover_log_groups', 'discover_metrics', 'post_finding',
     'propose_remediation', 'query_metric', 'query_org_memory', 'raise_hypothesis', 'read_room_activity',
   ]);
   // no tool name implies a state-changing / external write
@@ -381,8 +381,10 @@ test('20260822-beacon-core-loop-hardening: check_widget_status is appended last,
   const names = actualTools().map((t) => t.name);
   assert.equal(names[2], 'query_metric');
   assert.equal(names[8], 'query_org_memory');
-  assert.equal(names[names.length - 1], 'check_widget_status');
-  assert.equal(names.length, 10);
+  assert.equal(names[9], 'check_widget_status');
+  // 20260904-130050: describe_widget_types is appended after it, same rule.
+  assert.equal(names[names.length - 1], 'describe_widget_types');
+  assert.equal(names.length, 11);
 });
 
 // ---------------------------------------------------------------------------
@@ -424,7 +426,7 @@ test('post_finding without codeRef/snippet: unchanged text-only finding, no code
 
   const result = await postFinding.invoke({ text: 'error rate spiked', resource: 'cloudfront/5xxErrorRate' });
 
-  assert.equal(result, 'ok');
+  assert.match(result, /^ok/);
   assert.deepEqual(received, { text: 'error rate spiked', resource: 'cloudfront/5xxErrorRate' });
   assert.ok(!('codeRef' in received));
   assert.ok(!('snippet' in received));
@@ -579,7 +581,7 @@ test('raise_hypothesis: self-satisfies the org-memory guard on first call when t
 
   const result = await raiseHypothesis.invoke({ statement: 'a leaked connection pool', confidence: 0.8, evidence: ['cloudfront/5xxErrorRate'] });
 
-  assert.equal(result, 'ok');
+  assert.match(result, /^ok/);
   assert.deepEqual(orgMemoryCalls, ['a leaked connection pool'], 'the guard must consult org memory itself, using the statement as topic, when the model skipped it');
   assert.ok(hypothesisPosted, 'the hypothesis must still be posted — no rejection, no stall');
   assert.equal(narrated.length, 1);
@@ -619,6 +621,105 @@ test('raise_hypothesis: the self-satisfying fallback still works when ports.orgM
 
   const result = await raiseHypothesis.invoke({ statement: 'x', confidence: 0.5, evidence: [] });
 
-  assert.equal(result, 'ok');
+  assert.match(result, /^ok/);
   assert.ok(hypothesisPosted, 'must never stall just because org memory is unavailable');
+});
+
+// ---------------------------------------------------------------------------
+// 20260904-130050 (canvas widgets v3): the widget API carries the read; scope is
+// checked on the EFFECTIVE triple; several widgets can share one resource.
+// ---------------------------------------------------------------------------
+
+function ctxV3() {
+  return {
+    incidentId: 'inc-9',
+    scope: { capabilities: [cap('cloudwatch', ['getMetricStatistics', 'getMetricData'])], resources: ['cloudwatch/query'] },
+    widgetCatalog: [
+      { type: 'chart', label: 'Time series', purpose: 'p', bestFor: ['a'], dataShape: '{}', options: { queryBacked: true } },
+      { type: 'geo', label: 'World map', purpose: 'p', bestFor: ['a'], dataShape: '{}', options: { queryBacked: true } },
+      { type: 'codeFinding', label: 'Code finding', purpose: 'p', bestFor: ['a'], dataShape: '{}', options: { queryBacked: false } },
+    ],
+  };
+}
+
+test('add_widget (v3): the read rides into the spec — source, operation, params, connection, account, window, groupBy', async () => {
+  const specs = [];
+  const tools = buildTools(ctxV3(), widgetPorts(async (s) => { specs.push(s); return { ok: true }; }));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const out = await addWidget.invoke({
+    widgetType: 'geo', title: '5xx by region', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query',
+    params: { MetricDataQueries: [{ Id: 'r0' }] }, connection: 'aws-org', account: '222233334444', window: { lookback: '30m' }, groupBy: 'Region', rationale: 'r',
+  });
+  assert.match(out, /requested/);
+  assert.equal(specs.length, 1);
+  assert.deepEqual(specs[0].request.query, { source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', params: { MetricDataQueries: [{ Id: 'r0' }] }, connection: 'aws-org', account: '222233334444' });
+  assert.deepEqual(specs[0].request.window, { lookback: '30m' });
+  assert.equal(specs[0].request.groupBy, 'Region');
+  assert.equal(specs[0].type, 'geo');
+});
+
+test('add_widget (v3): omitting source or operation cannot smuggle an out-of-scope pairing — the effective triple is checked', async () => {
+  const specs = [];
+  const tools = buildTools(ctxV3(), widgetPorts(async (s) => { specs.push(s); return { ok: true }; }));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const noSource = await addWidget.invoke({ widgetType: 'chart', title: 't', operation: 'DeleteLogGroup', resource: 'cloudwatch/query', rationale: 'r' });
+  assert.match(noSource, /^REJECTED:.*outside this incident's scope/);
+  const badSource = await addWidget.invoke({ widgetType: 'chart', title: 't2', source: 'datadog', resource: 'cloudwatch/query', rationale: 'r' });
+  assert.match(badSource, /^REJECTED:/);
+  assert.equal(specs.length, 0, 'nothing reached the port');
+});
+
+test('add_widget (v3): a chart and a map from ONE resource are two widgets with their own status', async () => {
+  const outcomes = new Map();
+  const tools = buildTools(ctxV3(), widgetPorts(async (s) => outcomes.get(s.widgetId) ?? { ok: true }));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const checkStatus = tools.find((t) => t.name === 'check_widget_status');
+  const a = await addWidget.invoke({ widgetType: 'chart', title: '5xx by region', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', rationale: 'r' });
+  const idA = /widget (w-[a-z0-9-]+)/.exec(a)[1];
+  await Promise.resolve().then(() => Promise.resolve());
+  outcomes.set('pending-marker', true);
+  const b = await addWidget.invoke({ widgetType: 'geo', title: '5xx map', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', groupBy: 'Region', rationale: 'r' });
+  const idB = /widget (w-[a-z0-9-]+)/.exec(b)[1];
+  assert.notEqual(idA, idB);
+  await Promise.resolve().then(() => Promise.resolve());
+  const statusA = JSON.parse(await checkStatus.invoke({ widgetId: idA }));
+  const statusB = JSON.parse(await checkStatus.invoke({ widgetId: idB }));
+  assert.equal(statusA.widgetId, idA);
+  assert.equal(statusB.widgetId, idB);
+  assert.equal(statusA.status, 'ok');
+  assert.equal(statusB.status, 'ok');
+  const byResource = JSON.parse(await checkStatus.invoke({ resource: 'cloudwatch/query' }));
+  assert.equal(byResource.widgetId, idB, 'by resource answers for the latest widget on it');
+});
+
+test('add_widget (v3): a chart and a map from the SAME title and read are two widgets', async () => {
+  const ids = [];
+  const tools = buildTools(ctxV3(), widgetPorts(async (s) => { ids.push(s.widgetId); return { ok: true }; }));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const read = { title: '5xx by region', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', groupBy: 'Region', rationale: 'r' };
+  await addWidget.invoke({ ...read, widgetType: 'chart' });
+  await addWidget.invoke({ ...read, widgetType: 'geo' });
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+});
+
+test('add_widget (v3): the widget id is scoped to the incident so two rooms never share a module', async () => {
+  const ids = [];
+  for (const incidentId of ['inc-1', 'inc-2']) {
+    const ctx = { ...ctxV3(), incidentId };
+    const tools = buildTools(ctx, widgetPorts(async (s) => { ids.push(s.widgetId); return { ok: true }; }));
+    await tools.find((t) => t.name === 'add_widget').invoke({ widgetType: 'chart', title: '5xx error rate', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', rationale: 'r' });
+  }
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+});
+
+test('describe_widget_types (v3): returns the injected catalog; the fallback list floors an empty one', async () => {
+  const tools = buildTools(ctxV3(), widgetPorts(async () => ({ ok: true })));
+  const described = JSON.parse(await tools.find((t) => t.name === 'describe_widget_types').invoke({}));
+  assert.deepEqual(described.types.map((t) => t.type), ['chart', 'geo', 'codeFinding']);
+  const emptyCtx = { ...ctxV3(), widgetCatalog: [{ type: 'codeFinding', options: { queryBacked: false } }] };
+  const addWidget = buildTools(emptyCtx, widgetPorts(async () => ({ ok: true }))).find((t) => t.name === 'add_widget');
+  const out = await addWidget.invoke({ widgetType: 'chart', title: 't', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', rationale: 'r' });
+  assert.match(out, /requested/);
 });

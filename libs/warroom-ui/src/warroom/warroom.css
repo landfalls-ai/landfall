@@ -1643,3 +1643,85 @@
     animation: none;
   }
 }
+
+/* Feature 20260904-130050 — the canvas toolbar (window + live), one row above the wall. */
+.wr-canvas-toolbar {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 2px 2px;
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wr-toolbar-label {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-toolbar-select,
+.wr-toolbar-input {
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--t1);
+}
+.wr-toolbar-input {
+  border-radius: 8px;
+}
+.wr-toolbar-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wr-toolbar-arrow {
+  color: var(--t3);
+}
+.wr-toolbar-btn {
+  background: transparent;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-toolbar-btn:hover {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wr-toolbar-window {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t3);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+.wr-toolbar-error {
+  color: var(--rd);
+  font-size: 11px;
+}
+.wr-toolbar-status {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--t3);
+}

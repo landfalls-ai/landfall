@@ -21,6 +21,7 @@ import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
 import { PrometheusDoc } from './pages/integrations/Prometheus';
+import { WidgetsDoc } from './pages/reference/Widgets';
 import { LokiDoc } from './pages/integrations/Loki';
 import { GrafanaDoc } from './pages/integrations/Grafana';
 import { AlertmanagerTriggeringDoc } from './pages/triggering/Alertmanager';
@@ -74,6 +75,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
+  '/reference/widgets': () => <WidgetsDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,
 };

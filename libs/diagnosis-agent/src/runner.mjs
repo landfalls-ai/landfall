@@ -74,6 +74,30 @@ export function buildOpeningPrompt(ctx) {
 // the guards could not check the pairing either. Everything here is TRUSTED,
 // server-derived configuration (never alert/chat text), so rendering it is
 // presentation, not a widening.
+/**
+ * 20260904-130050 (FR-021): the widget catalog summary in the opening message —
+ * one line per type the model may build, from the catalog core-api injected as
+ * `ctx.widgetCatalog` (trusted, server-derived, static). Empty on the fixture path.
+ */
+export function renderWidgetCatalog(ctx) {
+  const catalog = Array.isArray(ctx.widgetCatalog) ? ctx.widgetCatalog : [];
+  if (!catalog.length) return '';
+  const lines = catalog
+    .filter((c) => c.type !== 'codeFinding')
+    .map((c) => `  - ${c.type}: ${c.purpose} Best for: ${(c.bestFor ?? []).slice(0, 3).join('; ')}.`);
+  return (
+    '\nWidget types you can add with add_widget (pass the same read you made, plus its window):\n' +
+    lines.join('\n') +
+    '\nCanvas checklist — before you raise your hypothesis the canvas must show, at minimum: ' +
+    '(1) the incident\'s own metric over time as a "chart", built from the same read you made; ' +
+    '(2) when that metric, its dimensions or the logs split by region, zone or location, a "geo" widget from ONE read that returns one ' +
+    'series per place (for a CloudWatch-style source: getMetricData with one MetricDataQueries entry per place, Label set to the ' +
+    'place name, groupBy "Region"), plus the same read as a "chart"; ' +
+    '(3) the health of the dependent component the incident names (a load balancer\'s healthy host count, a pool size, a queue depth) ' +
+    'as a "stat". A canvas with only the status card is not finished.'
+  );
+}
+
 export function renderScope(ctx) {
   const caps = ctx.scope.capabilities ?? [];
   const resourcesLine =
@@ -123,6 +147,6 @@ export function renderScope(ctx) {
   return (
     'Connected telemetry you may read — each operation belongs ONLY to the source it is listed ' +
     'under, and a read pairing a source with another source\'s operation will be denied:\n' +
-    `${lines.join('\n')}\n${resourcesLine}`
+    `${lines.join('\n')}\n${resourcesLine}${renderWidgetCatalog(ctx)}`
   );
 }

@@ -23,6 +23,9 @@ export interface ProjWidget {
   provenance?: Record<string, unknown>;
   /** #1033: see WidgetVM.sourceSeqs. */
   sourceSeqs?: number[];
+  /** 20260904-130050: when the executed data was fetched / the widget's own window. */
+  fetchedAt?: string;
+  window?: { from: string; to: string };
 }
 
 export function projectWidgets(events: WidgetEvent[]): ProjWidget[] {
@@ -55,6 +58,8 @@ export function projectWidgets(events: WidgetEvent[]): ProjWidget[] {
         w.sourceSeqs = Array.isArray(p.sourceSeqs)
           ? (p.sourceSeqs as unknown[]).filter((s): s is number => typeof s === 'number')
           : undefined;
+        if (typeof p.fetchedAt === 'string') w.fetchedAt = p.fetchedAt;
+        if (p.window && typeof p.window === 'object') w.window = p.window as { from: string; to: string };
         break;
       case 'agent.widget.failed':
         w.status = 'failed';
@@ -81,5 +86,7 @@ export function fromProjected(w: ProjWidget): WidgetVM {
     provenance: w.provenance,
     error: w.error,
     sourceSeqs: w.sourceSeqs,
+    fetchedAt: w.fetchedAt,
+    ...(w.window ? { window: { ...w.window, label: '' } } : {}),
   };
 }

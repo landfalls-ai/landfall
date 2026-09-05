@@ -12,7 +12,9 @@ import {
   type IncidentConnectionContext,
   type StoredIntegration,
 } from '@landfall/integrations';
+import { resolveGeoPlaces } from '@landfall/widget-catalog';
 import { buildLiveResourceResolver } from './live-resource-catalog';
+import type { BuildInputs } from './widget-build.service';
 import {
   buildModule,
   EphemeralKeyProvider,
@@ -20,6 +22,7 @@ import {
   ModuleRegistry,
   PanelHost,
   runSelfDebug,
+  shapeSeriesSet,
   shapeWidgetData,
   SignalsDataProxy,
   TemplateCodeGenerator,
@@ -57,6 +60,8 @@ export interface RenderedWidget {
   data?: Record<string, unknown>;
   error?: { kind: string; message: string };
   provenance: Provenance;
+  /** Feature 20260904-130050: the bounded window the data was read for. */
+  window?: { from: string; to: string };
   /**
    * FR-042b: WHICH connection this chart is reading from, so a responder can see
    * that it is showing `staging` without opening a descriptor. That visibility is
@@ -71,6 +76,28 @@ export interface RenderedWidget {
    * to build a widget unresolved rather than guess between two accounts.
    */
   connection?: { connectionId?: string; resolved: boolean; evidence?: string };
+}
+
+/**
+ * A metric-shaped result (numeric series, no planner-shaped payload) with no
+ * points at all. Exported for its own spec; log/event shapes are never "empty
+ * metrics" (the planner shapes them, and an empty log list is honest as is).
+ */
+export function isEmptyMetricResult(
+  type: WidgetType,
+  data: { series: number[]; shape?: string; shaped?: Record<string, unknown>; seriesSet?: Array<{ points: unknown[] }> },
+): boolean {
+  if (type === 'logView' || type === 'timeline' || type === 'codeFinding') return false;
+  if (data.shape && data.shape !== 'metric-series' && data.shape !== 'scalar') return false;
+  const setEmpty = !data.seriesSet || data.seriesSet.every((s) => s.points.length === 0);
+  return setEmpty && data.series.length === 0;
+}
+
+/** Stable JSON of a signed scope (sorted keys) for equality checks. */
+export function canonicalScope(scope: Scope): string {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v;
+  return JSON.stringify(sort(scope));
 }
 
 function asType(type: string): WidgetType {
@@ -195,6 +222,63 @@ export class DashboardsEngine {
     return this.renderWidgetWith(tenantId, actorId, moduleId, type, DEFAULT_DESCRIPTOR);
   }
 
+  /** Is this module present in THIS process's registry? */
+  hasModule(moduleId: string): boolean {
+    try {
+      return Boolean(this.registry.getManifest(moduleId));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Feature 20260904-130050: the dashboard-version (feature 003) widget path's
+   * rebuild-on-miss. Those modules are the honest template under a deterministic
+   * name (`${incidentId}-${index}-${type}`) with a fixed scope, so a rebuild lands
+   * under the same id; the artifact hash the version recorded is asserted.
+   */
+  async ensureVersionedModule(moduleId: string, tenantId: string, type: string, widgetName: string, expectedHash: string | undefined): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (this.hasModule(moduleId)) return { ok: true };
+    if (!expectedHash) return { ok: false, error: 'module is not loaded and the dashboard version recorded no artifact hash to verify a rebuild against' };
+    const rebuilt = await this.buildWidget(tenantId, type, widgetName);
+    if (!rebuilt.ok || !rebuilt.moduleId) return { ok: false, error: rebuilt.error ?? 'rebuild failed' };
+    if (rebuilt.moduleId !== moduleId) return { ok: false, error: `rebuilt module id ${rebuilt.moduleId} does not match ${moduleId}` };
+    if (rebuilt.hash !== expectedHash) return { ok: false, error: 'rebuilt artifact hash does not match the hash recorded at build time' };
+    return { ok: true };
+  }
+
+  /**
+   * Feature 20260904-130050 (rebuild-on-miss, research.md R8 + review finding 4):
+   * the registry is per process, so a widget built before a restart has no module
+   * here. Rebuild it from the durable build inputs the timeline recorded; the
+   * template generator is deterministic and `moduleId` derives from the widget's
+   * name + tenant, so the rebuilt module lands under the SAME id. The rebuilt
+   * artifact hash MUST equal the hash the timeline signed for at build time —
+   * anything else means the inputs were tampered with or the generator changed,
+   * and the widget fails closed rather than rendering different code under an
+   * old identity.
+   */
+  async ensureModule(moduleId: string, build: BuildInputs | undefined, expectedHash: string | undefined): Promise<{ ok: true } | { ok: false; error: string }> {
+    // A loaded module must be THIS widget's: the live scope has to agree with the
+    // scope the timeline recorded for it (same-id builds from another room would
+    // otherwise render under this widget's identity — senior review of PR #2180).
+    if (this.hasModule(moduleId)) {
+      if (!build) return { ok: true };
+      const live = this.registry.getManifest(moduleId)?.scope;
+      if (live && canonicalScope(live) === canonicalScope(build.scope)) return { ok: true };
+      // Disagreement: rebuild from THIS widget's recorded inputs (deterministic, same id).
+    }
+    if (!build) return { ok: false, error: 'module is not loaded and the widget has no recorded build inputs' };
+    if (!expectedHash) return { ok: false, error: 'module is not loaded and the widget has no recorded artifact hash to verify a rebuild against' };
+    const rebuilt = await this.buildAgentWidget(build.scope.tenantId, { intent: build.intent, scope: build.scope, transform: build.transform });
+    if (!rebuilt.ok || !rebuilt.moduleId) return { ok: false, error: rebuilt.error ?? 'rebuild failed' };
+    if (rebuilt.moduleId !== moduleId) return { ok: false, error: `rebuilt module id ${rebuilt.moduleId} does not match ${moduleId}` };
+    if (rebuilt.hash !== expectedHash) {
+      return { ok: false, error: 'rebuilt artifact hash does not match the hash recorded at build time' };
+    }
+    return { ok: true };
+  }
+
   /**
    * Execute a widget module with an explicit descriptor (feature 005): the
    * catalog indices come from the trusted, server-side mapping of the agent's
@@ -207,6 +291,7 @@ export class DashboardsEngine {
     moduleId: string,
     type: WidgetType,
     config: DescriptorConfig,
+    window?: { fromMs: number; toMs: number },
   ): Promise<RenderedWidget> {
     const host = new PanelHost({ registry: this.registry, proxy: this.proxy, audit: { record() {} }, tenants: [tenantId] });
 
@@ -224,17 +309,36 @@ export class DashboardsEngine {
       moduleId,
       config,
       widgetType: type,
+      ...(window ? { window } : {}),
     });
+    const windowOut = window ? { from: new Date(window.fromMs).toISOString(), to: new Date(window.toMs).toISOString() } : undefined;
     if (result.outcome !== 'ok' || !result.data) {
-      return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance, connection };
+      return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
+    }
+    // 20260904-130050: a metric read that answered with NO datapoints is "no data in
+    // this window", never a zero (a stat of 0 with an empty sparkline was observed
+    // live on a chat-built ALB widget whose read named a target group that does
+    // not exist). Same outcome as an unavailable source: partial-data → no-data.
+    if (isEmptyMetricResult(type, result.data)) {
+      return { error: { kind: 'partial-data', message: 'no datapoints in this window' }, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
     }
     // Feature 013: NON-numeric raw shapes (logs/events/lists) render from the
-    // planner's raw-derived data; metric shapes use the transformed numeric series.
-    const data = result.data.shaped ?? shapeWidgetData(type, result.data.series);
+    // planner's raw-derived data; metric shapes use the transformed series.
+    // 20260904-130050: timestamped series sets shape per type (chart keeps every
+    // series; geo makes one point per series), and geo places resolve here so a
+    // region name the provider used becomes coordinates before the closed
+    // contract check.
+    let data =
+      result.data.shaped ??
+      (result.data.seriesSet?.length ? shapeSeriesSet(type, result.data.seriesSet, { window: windowOut, groupBy: scope?.query?.groupBy }) : undefined) ??
+      shapeWidgetData(type, result.data.series);
+    if (type === 'geo' && Array.isArray((data as { points?: unknown }).points)) {
+      data = resolveGeoPlaces(data as { points: Array<{ place: string; lat?: number; lon?: number; label?: string }> }) as Record<string, unknown>;
+    }
     const check = validateWidgetData(type, data);
     if (!check.ok) {
-      return { error: { kind: 'contract-invalid', message: check.errors[0] }, provenance: result.provenance, connection };
+      return { error: { kind: 'contract-invalid', message: check.errors[0] }, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
     }
-    return { data, provenance: result.provenance, connection };
+    return { data, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
   }
 }

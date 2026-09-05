@@ -8,17 +8,15 @@ import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
-import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
-import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
+import type { AgentWidgetSpec, RunScopeForWidgets } from '../dashboards/widget-request';
+import { WidgetBuildService, type WidgetBuildOutcome } from '../dashboards/widget-build.service';
+import { catalogForAgents } from '@landfall/widget-catalog';
 // 20260822-beacon-core-loop-hardening (Story 2): the real outcome buildAndRenderWidget
-// now returns, threaded back through the widget: port so add_widget/check_widget_status
+// returns, threaded back through the widget: port so add_widget/check_widget_status
 // can report the truth instead of an unconditional "created" (research.md R2/S4).
-export interface WidgetBuildOutcome {
-  ok: boolean;
-  stage?: 'scope' | 'build' | 'execute';
-  error?: string;
-}
+// The type now lives with the shared build service (feature 20260904-130050).
+export type { WidgetBuildOutcome };
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
@@ -127,7 +125,6 @@ export class DiagnosisService {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
-    private readonly engine: DashboardsEngine,
     private readonly signals: SignalsService,
     private readonly config: AppConfigService,
     private readonly admission: AdmissionService,
@@ -137,6 +134,8 @@ export class DiagnosisService {
     // deliberately never exposes (it's the one seam every READ-only consumer
     // shares; a write belongs to whichever specific caller performs it).
     private readonly orgMemoryRepo: OrgMemoryRepository,
+    // Feature 20260904-130050: the one widget build path shared with the chat turn.
+    private readonly widgetBuild: WidgetBuildService,
   ) {}
 
   /**
@@ -457,6 +456,11 @@ export class DiagnosisService {
           entityHint: narrative?.entityHint ?? SCENARIO.ctx.entityHint,
           ...(narrative ? { narrative: narrative.narrative } : {}),
           scope,
+          // Feature 20260904-130050: the widget catalog the model chooses types from
+          // (add_widget's enum, describe_widget_types, the opening guidance) — the
+          // same catalog every other surface reads. Injected because the ESM engine
+          // cannot import a workspace TypeScript lib (research.md R11).
+          widgetCatalog: catalogForAgents(),
         };
         const ports = {
           data: {
@@ -661,74 +665,19 @@ export class DiagnosisService {
   }
 
   /**
-   * The feature-005 seam: turn one agent widget request into REAL executed data on
-   * the canvas. Maps the request to engine inputs (rejecting anything out of scope),
-   * builds + signs the widget module (template codegen through the feature-003
-   * pipeline, with self-debug), executes it once through the credential wall, and
-   * event-sources every lifecycle transition with actor + provenance. On failure it
-   * appends an honest `agent.widget.failed`/`no-data` — never a fabricated series.
-   *
-   * 20260822-beacon-core-loop-hardening (Story 2, research.md R2/S4): returns the
-   * REAL outcome instead of `void` — previously the model was told "created" by
-   * `add_widget`'s own tool callback the instant it called the tool, regardless of
-   * what happens here (this whole method runs async, fire-and-forget, behind
-   * `enqueueTask`). The outcome now threads back through the `widget:` port (see
-   * `enqueueTask`'s own fix below) so `check_widget_status` can report the truth.
+   * Feature 20260904-130050: the widget build path moved to the shared
+   * `WidgetBuildService` so the directed chat turn (`chat-reaction.service.ts`)
+   * builds widgets through the SAME codegen → validate → sign → sandbox-execute
+   * pipeline instead of appending an honest but empty `no-data` card.
    */
-  private async buildAndRenderWidget(
+  private buildAndRenderWidget(
     slug: string,
     incidentId: string,
     tenantId: string,
-    runScope: { resources?: string[] } | undefined,
+    runScope: RunScopeForWidgets | undefined,
     spec: AgentWidgetSpec,
   ): Promise<WidgetBuildOutcome> {
-    const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
-    await this.append(slug, incidentId, 'agent.widget.requested', {
-      // #1045: source carried from the build's own request, not fabricated —
-      // lets the "building…" chat line show which data source the widget will
-      // depend on before the build even completes, same badge as the finished card.
-      widgetId: spec.widgetId, widgetType: spec.type, title: spec.title, source: q.source, resource: q.resource, rationale: spec.rationale ?? '',
-    });
-
-    const mapping = mapWidgetRequest(spec, tenantId, runScope);
-    if (!mapping.ok) {
-      await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: spec.widgetId, stage: mapping.stage, error: mapping.error });
-      return { ok: false, stage: mapping.stage, error: mapping.error };
-    }
-    await this.append(slug, incidentId, 'agent.widget.codegen', { widgetId: mapping.widgetId, transform: mapping.transform, type: mapping.type });
-
-    const built = await this.engine.buildAgentWidget(tenantId, { intent: mapping.intent, scope: mapping.scope, transform: mapping.transform });
-    if (!built.ok || !built.moduleId) {
-      const error = built.error ?? 'build failed';
-      await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
-      return { ok: false, stage: 'build', error };
-    }
-    // record the trusted descriptor so the live endpoint can re-render this widget
-    // per viewer on demand (US3) without trusting any client-supplied indices.
-    await this.append(slug, incidentId, 'agent.widget.validated', {
-      widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash, type: mapping.type, descriptor: mapping.descriptor,
-    });
-    await this.append(slug, incidentId, 'agent.widget.signed', { widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash });
-
-    const provenance = { source: mapping.source, operation: mapping.operation, resource: mapping.resource, moduleId: built.moduleId, sha256: built.hash };
-    const rendered = await this.engine.renderWidgetWith(tenantId, AGENT_ACTOR, built.moduleId, mapping.type, mapping.descriptor);
-    if (rendered.error) {
-      // source unavailable / empty window → honest "no-data"; anything else → failed
-      if (rendered.error.kind === 'partial-data') {
-        await this.append(slug, incidentId, 'agent.widget.executed', {
-          widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type, status: 'no-data', data: null, provenance,
-        });
-      } else {
-        await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'execute', error: rendered.error.message });
-        return { ok: false, stage: 'execute', error: rendered.error.message };
-      }
-    } else {
-      await this.append(slug, incidentId, 'agent.widget.executed', {
-        widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type, status: 'rendered', data: rendered.data, provenance,
-      });
-    }
-    await this.append(slug, incidentId, 'agent.widget.rendered', { widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type });
-    return { ok: true };
+    return this.widgetBuild.buildAndRender(tenantId, runScope, spec, (type, payload) => this.append(slug, incidentId, type, payload), AGENT_ACTOR);
   }
 
   /**
