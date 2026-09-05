@@ -57,4 +57,12 @@ describe('canvas markdown (T013)', () => {
     expect(replaceLandfallSection('# Notes\n', block)).toBe(`# Notes\n\n${block}\n`);
     expect(landfallSectionOf('# Notes')).toBeNull();
   });
+
+  it('a widget title cannot smuggle a live link through a pre-escaped backslash (PR #2185 review)', () => {
+    const s = section(9, '2026-09-05T10:00:00Z');
+    s.widgets = [{ id: 'w', title: '\\[click\\](https://evil.example)' }];
+    const out = renderCanvasMarkdown([s]);
+    expect(out).toContain('\\\\\\[click\\\\\\]');
+    expect(out).not.toMatch(/(?<!\\)(?:\\\\)*\[click\]\(https:\/\/evil/);
+  });
 });

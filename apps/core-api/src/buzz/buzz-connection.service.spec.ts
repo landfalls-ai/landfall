@@ -146,4 +146,18 @@ describe('BuzzConnectionService', () => {
     await svc.approve(SLUG, admin, TEMPLATE_VERSION);
     expect((await svc.status(SLUG)).egress.effective).toBe('real');
   });
+
+  it('changing the channel clears the owner attestation along with membership and approval', async () => {
+    const { svc } = build();
+    const st = await svc.connect(SLUG, admin, { relayUrl: 'https://relay.example', channelId: CHANNEL });
+    const mine = attestFor(st.pubkey!);
+    await svc.setAttestation(SLUG, admin, mine.tag);
+    expect((await svc.resolvedConfigFor(TENANT))?.authTag).toEqual(mine.tag);
+    const other = '22222222-2222-4333-8444-555555555555';
+    const after = await svc.connect(SLUG, admin, { relayUrl: 'https://relay.example', channelId: other });
+    expect(after.channelId).toBe(other);
+    expect(after.attestation.present).toBe(false);
+    expect((await svc.resolvedConfigFor(TENANT))?.authTag).toBeNull();
+    expect(after.membershipVerifiedAt).toBeNull();
+  });
 });

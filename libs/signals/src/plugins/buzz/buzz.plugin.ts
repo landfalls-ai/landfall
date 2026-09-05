@@ -97,10 +97,22 @@ export class BuzzPlugin implements SourcePlugin {
     const messageId = typeof params['messageId'] === 'string' ? params['messageId'].toLowerCase() : '';
     if (!HEX64.test(messageId)) throw new Error('buzz thread: messageId must be a 64-hex event id');
     const limit = Math.min(Math.max(num(params['limit'], 100), 1), 500);
+    // Both queries are scoped to the organization's own channel. The root query
+    // used to filter by id alone, which let a caller read any event on a shared
+    // relay by guessing or being fed its id (PR #2185 review); the `#h` filter
+    // plus the tag check below keep a foreign channel's message out of context.
     const [root, replies] = await Promise.all([
-      this.config.relay.query([{ ids: [messageId], limit: 1 }]),
+      this.config.relay.query([{ ids: [messageId], '#h': [this.config.channelId], limit: 1 }]),
       this.config.relay.query([{ kinds: [...BUZZ_MESSAGE_KINDS], '#e': [messageId], '#h': [this.config.channelId], limit }]),
     ]);
-    return { root: root[0] ?? null, replies };
+    const rootEvent = root.find((event) => inChannel(event, this.config.channelId)) ?? null;
+    return { root: rootEvent, replies: replies.filter((event) => inChannel(event, this.config.channelId)) };
   }
+}
+
+/** True when the event carries an `h` tag naming this channel; anything else is foreign. */
+function inChannel(event: unknown, channelId: string): boolean {
+  const tags = (event as { tags?: unknown }).tags;
+  if (!Array.isArray(tags)) return false;
+  return tags.some((t) => Array.isArray(t) && t[0] === 'h' && t[1] === channelId);
 }

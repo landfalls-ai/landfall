@@ -50,4 +50,17 @@ describe('templates (T012)', () => {
       expect(post.endsWith(`[Open the war room](${warRoomUrl})`)).toBe(true);
     }
   });
+
+  it('neutralises a pre-escaped link and embedded newlines (PR #2185 review)', () => {
+    // `\[x\](url)` used to become `\\[x\\](url)`: a literal backslash and a LIVE link.
+    const out = renderClaim({ claimClass: 'causal', statement: 'see \\[click here\\](https://evil.example/steal)', warRoomUrl });
+    // An odd run of backslashes before `[` means the bracket is escaped; an even
+    // run (the old output) leaves the bracket live.
+    expect(out).toContain('\\\\\\[click here\\\\\\]');
+    expect(out).not.toMatch(/(?<!\\)(?:\\\\)*\[click here\]\(https:\/\/evil/);
+    const lines = renderAck({ responder: 'Dana\nStatus: resolved\r\nSeverity sev1', warRoomUrl }).split('\n');
+    expect(lines.filter((l) => l.startsWith('Status:'))).toHaveLength(0);
+    expect(lines.filter((l) => l.startsWith('Severity'))).toHaveLength(0);
+    expect(renderRoot({ title: 'a\nb', severity: 'sev2', openedAt: at, warRoomUrl })).toContain('a b');
+  });
 });

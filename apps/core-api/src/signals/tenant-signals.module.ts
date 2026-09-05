@@ -17,6 +17,7 @@ import { PluginRegistry } from '@landfall/signals';
 import { AwsIntegrationAdapter, GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { CONFIG_STORE } from '../integrations/config-store.token';
+import { AppConfigService } from '@landfall/config';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
 import { TenantPluginRegistry } from './tenant-plugin-registry';
 
@@ -25,9 +26,12 @@ import { TenantPluginRegistry } from './tenant-plugin-registry';
   providers: [
     {
       provide: TenantCredentialResolver,
-      useFactory: (store: ConfigStore, aws: AwsIntegrationAdapter, githubAppAuth: GithubAppAuth) =>
-        new TenantCredentialResolver(store, aws, Date.now, githubAppAuth),
-      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth],
+      useFactory: (store: ConfigStore, aws: AwsIntegrationAdapter, githubAppAuth: GithubAppAuth, config: AppConfigService) =>
+        new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv),
+      // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
+      // dev-relay override (`buzz/relay-url.ts`) never reads the environment
+      // itself. No credential from it reaches the resolver (see the header).
+      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is

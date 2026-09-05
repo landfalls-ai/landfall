@@ -33,4 +33,22 @@ describe('nip98 (T008)', () => {
     const event = await nip98.unpackEventFromToken(authorization);
     expect(event.tags.find((t) => t[0] === 'payload')).toBeUndefined();
   });
+
+  it('a token is rejected when the url, method, body or time it committed to differs (tamper)', async () => {
+    const id = generateIdentity();
+    const payload = { kinds: [40002] };
+    const { authorization } = await authHeaderFor('https://relay.example/query', 'POST', payload, id.secretKey);
+    const event = await nip98.unpackEventFromToken(authorization);
+    await expect(nip98.validateEvent(event, 'https://relay.example/events', 'POST', payload)).rejects.toThrow();
+    await expect(nip98.validateEvent(event, 'https://relay.example/query', 'GET', payload)).rejects.toThrow();
+    await expect(nip98.validateEvent(event, 'https://relay.example/query', 'POST', { kinds: [9] })).rejects.toThrow();
+    const stale = { ...event, created_at: event.created_at - 3600 };
+    await expect(nip98.validateEvent(stale, 'https://relay.example/query', 'POST', payload)).rejects.toThrow();
+    // Re-tagging the token to a different URL breaks the signature: the relay's
+    // signature check (verifyEvent) is what rejects it, not the tag comparison.
+    // (JSON round trip: nostr-tools caches a passed verification on the event
+    // object under a symbol, which an object spread would carry along.)
+    const forged = JSON.parse(JSON.stringify({ ...event, tags: event.tags.map((t) => (t[0] === 'u' ? ['u', 'https://relay.example/events'] : t)) }));
+    expect(verifyEvent(forged)).toBe(false);
+  });
 });

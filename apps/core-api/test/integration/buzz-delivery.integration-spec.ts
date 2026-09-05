@@ -77,4 +77,34 @@ describe('buzz delivery ledger (integration)', () => {
     expect(await repo.due(other)).toEqual([]);
     expect(await repo.rootFor(other, incidentId)).toBeNull();
   });
+
+  it('a leased row is invisible to due() and refused by claim() until the lease expires; terminal marks need the token', async () => {
+    const row = await repo.upsertPending({ tenantId, incidentId, sourceSeq: 6, kind: 'status', payloadHash: 'h6' });
+    const claimed = await repo.claim(tenantId, row.id, 60_000);
+    expect(claimed?.leaseToken).toMatch(/[0-9a-f-]{36}/);
+    expect(claimed?.leaseUntil!.getTime()).toBeGreaterThan(Date.now() + 30_000);
+    // Back-date nextAttemptAt so only the lease keeps the row off the sweep.
+    await (stack.prisma as PrismaService).$executeRaw`UPDATE buzz_deliveries SET next_attempt_at = now() - interval '1 minute' WHERE id = ${row.id}::uuid`;
+    expect((await repo.due(tenantId)).some((r) => r.id === row.id)).toBe(false);
+    expect(await repo.claim(tenantId, row.id)).toBeNull();
+    // A stale token (another claim's) cannot land the terminal mark.
+    expect(await repo.markSent(tenantId, row.id, { externalEventId: 'e'.repeat(64) }, 'not-the-token')).toBe(false);
+    expect((await repo.byId(tenantId, row.id))?.status).toBe('pending');
+    expect(await repo.markSent(tenantId, row.id, { externalEventId: 'e'.repeat(64) }, claimed!.leaseToken)).toBe(true);
+    const done = await repo.byId(tenantId, row.id);
+    expect(done?.status).toBe('sent');
+    expect(done?.leaseToken).toBeNull();
+    expect(done?.leaseUntil).toBeNull();
+  });
+
+  it('an expired lease is re-claimable (a crashed sender does not park the row for ever)', async () => {
+    const row = await repo.upsertPending({ tenantId, incidentId, sourceSeq: 7, kind: 'ack', payloadHash: 'h7' });
+    const first = await repo.claim(tenantId, row.id, 60_000);
+    expect(first).not.toBeNull();
+    await (stack.prisma as PrismaService).$executeRaw`UPDATE buzz_deliveries SET next_attempt_at = now() - interval '1 minute', lease_until = now() - interval '1 second' WHERE id = ${row.id}::uuid`;
+    expect((await repo.due(tenantId)).some((r) => r.id === row.id)).toBe(true);
+    const second = await repo.claim(tenantId, row.id, 60_000);
+    expect(second?.attempts).toBe(2);
+    expect(second?.leaseToken).not.toBe(first?.leaseToken);
+  });
 });

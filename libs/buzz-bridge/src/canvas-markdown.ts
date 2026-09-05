@@ -83,6 +83,7 @@ function when(d: Date): string {
   return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 }
 
+/** Backslash first, or a pre-escaped `\[x\](url)` un-escapes into a live link (PR #2185). */
 function esc(s: string): string {
-  return s.replace(/[*_`[\]<>]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
+  return s.replace(/[\\*_`[\]<>]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
 }

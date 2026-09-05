@@ -79,7 +79,17 @@ describe('BuzzCanvasService', () => {
     // Ordered by canvas position: w1 (x=0) before w2 (x=6).
     expect(p.body.indexOf('Error rate')).toBeLessThan(p.body.indexOf('p99 latency'));
     expect(p.body).toContain('rendered · 3.2 · last 1h');
+    // "Updated" is the time of the change that caused the republish, not the
+    // incident's creation time (PR #2185 review).
+    expect(p.body).not.toContain('Updated 2026-09-05 10:00 UTC');
+    expect(p.body).toMatch(/_Updated \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
     svc.onModuleDestroy();
+  });
+
+  it('stamps the canvas with the triggering event time', async () => {
+    const { svc, posts } = build();
+    await svc.republish(TENANT, 'inc-1', 7, new Date('2026-09-05T14:05:00Z'));
+    expect(posts[0].body).toContain('_Updated 2026-09-05 14:05 UTC');
   });
 
   it('does not re-post an unchanged block', async () => {

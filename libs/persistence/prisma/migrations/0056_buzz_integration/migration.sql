@@ -41,6 +41,9 @@ CREATE TABLE "buzz_deliveries" (
   "external_event_id"  CHAR(64),
   "payload_hash"       TEXT NOT NULL,
   "last_error"         TEXT,
+  -- In-flight lease (PR #2185 review): the sweep never re-claims a leased row.
+  "lease_until"        TIMESTAMPTZ(6),
+  "lease_token"        TEXT,
   "created_at"         TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at"         TIMESTAMPTZ(6) NOT NULL,
 

@@ -94,7 +94,7 @@ export class BuzzPostPipeline {
     if (!approval.valid || !approval.approvedByUserId) return 'unapproved';
     const original = await this.originalMessage(slug, row);
     if (!original) {
-      await this.deliveries.markAbandoned(row.tenantId, row.id, 'original comms draft not found');
+      await this.deliveries.markAbandoned(row.tenantId, row.id, 'original comms draft not found', row.leaseToken);
       return 'abandoned';
     }
     return this.attempt(slug, row, { channel: original.channel, body: original.body, approvedBy: approval.approvedByUserId });
@@ -123,16 +123,21 @@ export class BuzzPostPipeline {
       const sent = await this.comms.send(slug, incidentId, msg.approvedBy, draft.messageId);
       if (sent.status === 'sent') {
         if (sent.simulated) {
-          await this.deliveries.markSimulated(tenantId, row.id, draft.messageId);
+          await this.deliveries.markSimulated(tenantId, row.id, draft.messageId, row.leaseToken);
           await this.appendRecorded(slug, row, { simulated: true, externalEventId: null, messageId: draft.messageId, replyResolved: msg.replyResolved });
           return 'simulated';
         }
         const externalEventId = typeof sent.output === 'string' && /^[0-9a-f]{64}$/.test(sent.output) ? sent.output : null;
-        await this.deliveries.markSent(tenantId, row.id, {
-          externalEventId,
-          rootEventId: row.rootEventId ?? externalEventId,
-          commsMessageId: draft.messageId,
-        });
+        await this.deliveries.markSent(
+          tenantId,
+          row.id,
+          {
+            externalEventId,
+            rootEventId: row.rootEventId ?? externalEventId,
+            commsMessageId: draft.messageId,
+          },
+          row.leaseToken,
+        );
         await this.appendRecorded(slug, row, { simulated: false, externalEventId, messageId: draft.messageId, replyResolved: msg.replyResolved });
         return 'sent';
       }
@@ -144,7 +149,7 @@ export class BuzzPostPipeline {
   }
 
   private async failed(slug: string, row: BuzzDeliveryRow, error: string, messageId: string | null): Promise<PostOutcome> {
-    const state = await this.deliveries.markFailed(row.tenantId, row.id, error, row.createdAt, messageId);
+    const state = await this.deliveries.markFailed(row.tenantId, row.id, error, row.createdAt, messageId, row.leaseToken);
     const abandoned = state === 'abandoned';
     await this.appendSystem(slug, row.incidentId, BUZZ_EVENT_TYPES.postFailed, {
       deliveryId: row.id,

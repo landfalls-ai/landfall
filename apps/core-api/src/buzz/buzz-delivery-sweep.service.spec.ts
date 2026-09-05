@@ -23,6 +23,8 @@ function row(id: string, ageMs: number): BuzzDeliveryRow {
     payloadHash: 'h',
     lastError: 'relay down',
     createdAt: new Date(Date.now() - ageMs),
+    leaseUntil: null,
+    leaseToken: 'lease-1',
   };
 }
 

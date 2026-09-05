@@ -19,6 +19,7 @@
 // each produce a REFUSAL carrying its reason — never a fallback to another
 // organization's credentials and never a fallback to a global default (FR-004).
 
+import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
@@ -202,6 +203,13 @@ export class TenantCredentialResolver {
     // rather than throwing, the same posture `resolve()` already has for any
     // other misconfiguration.
     private readonly githubAppAuth?: GithubAppAuth,
+    // The runtime mode for the dev relay override (`buzz/relay-url.ts`), from
+    // `AppConfigService.nodeEnv` via the module factory; never read from the
+    // environment here. Optional so the spec files that construct this class
+    // positionally are untouched; absent means "not production" is NOT assumed:
+    // an undefined mode honours the override only when one is set, which is
+    // what local dev wants and what production never has.
+    private readonly nodeEnv: string | undefined = undefined,
   ) {}
 
   private static key(
@@ -532,8 +540,7 @@ export class TenantCredentialResolver {
       if (!relayUrl || !channelId) return { reason: 'invalid-config: buzz connection has no relayUrl/channelId' };
       if (!secretKey) return { reason: 'invalid-config: buzz connection has no bot identity' };
       if (!config.membershipVerifiedAt) return { reason: 'invalid-config: buzz bot has not been admitted to the channel yet' };
-      const override = process.env.BUZZ_RELAY_URL_OVERRIDE;
-      const effectiveRelay = override && process.env.NODE_ENV !== 'production' ? override.replace(/\/+$/, '') : relayUrl;
+      const effectiveRelay = effectiveRelayUrl(relayUrl, { nodeEnv: this.nodeEnv });
       return {
         registry: createPluginRegistry({
           buzz: {

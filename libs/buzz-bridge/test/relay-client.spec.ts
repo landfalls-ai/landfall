@@ -53,4 +53,24 @@ describe('relay client (T011)', () => {
     await expect(client.count([])).rejects.toBeInstanceOf(RelayHttpError);
     await expect(client.count([])).rejects.toMatchObject({ status: 403, path: '/count' });
   });
+
+  it('aborts a hung relay call after the timeout and refuses an insecure relay (PR #2185 review)', async () => {
+    let signal: AbortSignal | undefined;
+    const impl: FetchLike = async (_url, init) => {
+      signal = init.signal;
+      return { ok: true, status: 200, text: async () => '{"count":1}' };
+    };
+    const client = new FetchRelayClient('https://relay.example', id.secretKey, { fetchImpl: impl, timeoutMs: 50 });
+    await client.count([]);
+    expect(signal).toBeInstanceOf(AbortSignal);
+
+    const hung: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    const slow = new FetchRelayClient('https://relay.example', id.secretKey, { fetchImpl: hung, timeoutMs: 20 });
+    await expect(slow.count([])).rejects.toMatchObject({ name: 'TimeoutError' });
+
+    expect(() => new FetchRelayClient('http://relay.example', id.secretKey, impl)).toThrow(/https/);
+    expect(() => new FetchRelayClient('http://localhost:8084', id.secretKey, impl)).not.toThrow();
+    expect(() => new FetchRelayClient('http://localhost:8084', id.secretKey, { fetchImpl: impl, allowInsecureLoopback: false })).toThrow(/https/);
+  });
 });

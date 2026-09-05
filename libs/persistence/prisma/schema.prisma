@@ -891,6 +891,11 @@ model BuzzDelivery {
   payloadHash String  @map("payload_hash")
   /// Redacted last error, never a raw relay body.
   lastError  String?  @map("last_error")
+  /// In-flight lease: a claim owns the row until this passes; the sweep never
+  /// re-claims a leased row, so a slow send cannot be posted twice.
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+  /// The token the claim was made with; terminal marks must present it.
+  leaseToken String?  @map("lease_token")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 

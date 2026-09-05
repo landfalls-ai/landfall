@@ -19,6 +19,7 @@
 // time rather than as a silently dropped post.
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { effectiveRelayUrl } from './relay-url';
 import {
   FetchRelayClient,
   KIND_CHANNEL_MESSAGE,
@@ -207,8 +208,10 @@ export class BuzzConnectionService {
         ...ns,
         channelId,
         // A new channel needs a fresh admission, and the standing approval
-        // covered the old channel only.
-        ...(channelChanged ? { membershipVerifiedAt: null, approvedAt: null, approvedByUserId: null, approvedByName: null, templateVersion: null } : {}),
+        // covered the old channel only. The owner attestation goes too: the
+        // relay checks it against the channel owner's membership, and the new
+        // channel may have a different owner, so the admin re-pastes one.
+        ...(channelChanged ? { membershipVerifiedAt: null, approvedAt: null, approvedByUserId: null, approvedByName: null, templateVersion: null, authTag: null } : {}),
       });
       await this.record(tenantId, actor, BUZZ_AUDIT_ACTIONS.connectionUpdated, { channelId, channelChanged });
       return this.status(slug);
@@ -348,9 +351,7 @@ export class BuzzConnectionService {
 
   /** Local dev may point the real adapter at the MockServer relay (T056). Never in production. */
   effectiveRelayUrl(relayUrl: string): string {
-    const override = process.env.BUZZ_RELAY_URL_OVERRIDE;
-    if (override && this.config.nodeEnv !== 'production') return override.replace(/\/+$/, '');
-    return relayUrl;
+    return effectiveRelayUrl(relayUrl, { nodeEnv: this.config.nodeEnv });
   }
 
   private allowInsecureRelay(): boolean {

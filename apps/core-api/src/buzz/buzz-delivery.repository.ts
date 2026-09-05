@@ -6,7 +6,14 @@
 // the table exists only so the sweep can find what to retry without replaying
 // timelines. Every read and write goes through `withTenant` (RLS), and the row
 // claim takes `pg_advisory_xact_lock(hashtext('buzz-delivery:' || id))` — the
-// `triggers.service.ts` pattern — so N replicas never send one delivery twice.
+// `triggers.service.ts` pattern — so two replicas never claim one row at the
+// same instant, AND a claim leases the row (`lease_until` + `lease_token`) for
+// the duration of the send: the lock ends with the claim transaction, but the
+// relay round trip happens after it, and without the lease a slow send that
+// outlived its backoff was re-claimed and posted twice (PR #2185 review). A
+// row with an unexpired lease is invisible to `due()` and refused by `claim()`;
+// every terminal mark requires the lease token it was claimed with.
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import type { BuzzDeliveryKind } from '@landfall/contracts';
@@ -15,6 +22,9 @@ import type { BuzzDeliveryKind } from '@landfall/contracts';
 export const BACKOFF_MS: readonly number[] = [30_000, 120_000, 600_000, 3_600_000];
 /** After this long since the first attempt, stop retrying (FR-018). */
 export const ABANDON_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** How long a claim owns the row: longer than the relay timeout plus the gate walk. */
+export const LEASE_MS = 120_000;
 
 export function backoffFor(attempts: number): number {
   return BACKOFF_MS[Math.min(Math.max(attempts, 1), BACKOFF_MS.length) - 1];
@@ -35,6 +45,8 @@ export interface BuzzDeliveryRow {
   externalEventId: string | null;
   payloadHash: string;
   lastError: string | null;
+  leaseUntil: Date | null;
+  leaseToken: string | null;
   createdAt: Date;
 }
 
@@ -85,15 +97,22 @@ export class BuzzDeliveryRepository {
    * the row with `attempts` already incremented and `nextAttemptAt` pushed out
    * by the backoff, or null when nothing was there to claim.
    */
-  async claim(tenantId: string, id: string): Promise<BuzzDeliveryRow | null> {
+  async claim(tenantId: string, id: string, leaseMs = LEASE_MS): Promise<BuzzDeliveryRow | null> {
     return withTenant(this.prisma, tenantId, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`buzz-delivery:${id}`}))`;
       const row = await tx.buzzDelivery.findFirst({ where: { id, tenantId } });
-      if (!row || row.status !== 'pending' || row.nextAttemptAt.getTime() > Date.now()) return null;
+      const now = Date.now();
+      if (!row || row.status !== 'pending' || row.nextAttemptAt.getTime() > now) return null;
+      if (row.leaseUntil && row.leaseUntil.getTime() > now) return null; // still in flight elsewhere
       const attempts = row.attempts + 1;
       return tx.buzzDelivery.update({
         where: { id },
-        data: { attempts, nextAttemptAt: new Date(Date.now() + backoffFor(attempts)) },
+        data: {
+          attempts,
+          nextAttemptAt: new Date(now + backoffFor(attempts)),
+          leaseUntil: new Date(now + leaseMs),
+          leaseToken: randomUUID(),
+        },
       }) as Promise<BuzzDeliveryRow>;
     });
   }
@@ -101,34 +120,51 @@ export class BuzzDeliveryRepository {
   async due(tenantId: string, limit = 20): Promise<BuzzDeliveryRow[]> {
     return withTenant(this.prisma, tenantId, (tx) =>
       tx.buzzDelivery.findMany({
-        where: { tenantId, status: 'pending', nextAttemptAt: { lte: new Date() } },
+        where: {
+          tenantId,
+          status: 'pending',
+          nextAttemptAt: { lte: new Date() },
+          OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }],
+        },
         orderBy: { nextAttemptAt: 'asc' },
         take: limit,
       }),
     ) as Promise<BuzzDeliveryRow[]>;
   }
 
-  async markSent(tenantId: string, id: string, patch: { externalEventId: string | null; rootEventId?: string | null; commsMessageId?: string | null }): Promise<void> {
-    await this.update(tenantId, id, { status: 'sent', lastError: null, ...patch });
+  /** Every terminal mark clears the lease and, when a token is given, only lands on the row that still holds it. */
+  async markSent(
+    tenantId: string,
+    id: string,
+    patch: { externalEventId: string | null; rootEventId?: string | null; commsMessageId?: string | null },
+    leaseToken?: string | null,
+  ): Promise<boolean> {
+    return this.update(tenantId, id, { status: 'sent', lastError: null, ...patch, ...CLEAR_LEASE }, leaseToken);
   }
 
-  async markSimulated(tenantId: string, id: string, commsMessageId?: string | null): Promise<void> {
-    await this.update(tenantId, id, { status: 'simulated', lastError: null, ...(commsMessageId ? { commsMessageId } : {}) });
+  async markSimulated(tenantId: string, id: string, commsMessageId?: string | null, leaseToken?: string | null): Promise<boolean> {
+    return this.update(tenantId, id, { status: 'simulated', lastError: null, ...(commsMessageId ? { commsMessageId } : {}), ...CLEAR_LEASE }, leaseToken);
   }
 
   /** Stays `pending` (the sweep retries) unless the 24 h budget is spent. */
-  async markFailed(tenantId: string, id: string, error: string, createdAt: Date, commsMessageId?: string | null): Promise<'pending' | 'abandoned'> {
+  async markFailed(tenantId: string, id: string, error: string, createdAt: Date, commsMessageId?: string | null, leaseToken?: string | null): Promise<'pending' | 'abandoned'> {
     const abandoned = Date.now() - createdAt.getTime() > ABANDON_AFTER_MS;
-    await this.update(tenantId, id, {
-      status: abandoned ? 'abandoned' : 'pending',
-      lastError: error.slice(0, 500),
-      ...(commsMessageId ? { commsMessageId } : {}),
-    });
+    await this.update(
+      tenantId,
+      id,
+      {
+        status: abandoned ? 'abandoned' : 'pending',
+        lastError: error.slice(0, 500),
+        ...(commsMessageId ? { commsMessageId } : {}),
+        ...CLEAR_LEASE,
+      },
+      leaseToken,
+    );
     return abandoned ? 'abandoned' : 'pending';
   }
 
-  async markAbandoned(tenantId: string, id: string, error: string): Promise<void> {
-    await this.update(tenantId, id, { status: 'abandoned', lastError: error.slice(0, 500) });
+  async markAbandoned(tenantId: string, id: string, error: string, leaseToken?: string | null): Promise<void> {
+    await this.update(tenantId, id, { status: 'abandoned', lastError: error.slice(0, 500), ...CLEAR_LEASE }, leaseToken);
   }
 
   /** The incident's thread root: the first delivery that reached the relay. */
@@ -159,7 +195,13 @@ export class BuzzDeliveryRepository {
     return withTenant(this.prisma, tenantId, (tx) => tx.buzzDelivery.findFirst({ where: { id, tenantId } })) as Promise<BuzzDeliveryRow | null>;
   }
 
-  private async update(tenantId: string, id: string, data: Prisma.BuzzDeliveryUpdateInput): Promise<void> {
-    await withTenant(this.prisma, tenantId, (tx) => tx.buzzDelivery.updateMany({ where: { id, tenantId }, data }));
+  /** Returns whether a row was updated: false means the lease moved on (the token no longer matches). */
+  private async update(tenantId: string, id: string, data: Prisma.BuzzDeliveryUpdateManyMutationInput, leaseToken?: string | null): Promise<boolean> {
+    const res = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.buzzDelivery.updateMany({ where: { id, tenantId, ...(leaseToken ? { leaseToken } : {}) }, data }),
+    );
+    return res.count > 0;
   }
 }
+
+const CLEAR_LEASE = { leaseUntil: null, leaseToken: null } as const;

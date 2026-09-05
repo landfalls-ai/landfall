@@ -70,18 +70,18 @@ export class BuzzCanvasService implements OnModuleInit, OnModuleDestroy {
       key,
       setTimeout(() => {
         this.timers.delete(key);
-        void this.republish(event.tenantId, incidentId, event.seq).catch((e) => this.logger.warn(`buzz canvas republish failed: ${(e as Error).message}`));
+        void this.republish(event.tenantId, incidentId, event.seq, changedAtOf(event)).catch((e) => this.logger.warn(`buzz canvas republish failed: ${(e as Error).message}`));
       }, this.debounceMs),
     );
   }
 
   /** Render the tenant's open dashboards and post the block if it changed. */
-  async republish(tenantId: string, incidentId: string, sourceSeq: number): Promise<'posted' | 'unchanged' | 'skipped'> {
+  async republish(tenantId: string, incidentId: string, sourceSeq: number, changedAt: Date = new Date()): Promise<'posted' | 'unchanged' | 'skipped'> {
     const slug = await this.slugForTenant(tenantId);
     if (!slug) return 'skipped';
     const channel = await this.connections.channelFor(tenantId);
     if (!channel) return 'skipped';
-    const sections = await this.sections(slug, tenantId);
+    const sections = await this.sections(slug, tenantId, changedAt);
     if (!sections.length) return 'skipped';
     const block = renderCanvasMarkdown(sections);
     const hash = payloadHashOf(block, `buzz:${channel.channelId}!canvas`);
@@ -90,7 +90,7 @@ export class BuzzCanvasService implements OnModuleInit, OnModuleDestroy {
     return outcome === 'sent' || outcome === 'simulated' ? 'posted' : 'skipped';
   }
 
-  private async sections(slug: string, tenantId: string): Promise<CanvasIncidentSection[]> {
+  private async sections(slug: string, tenantId: string, changedAt: Date): Promise<CanvasIncidentSection[]> {
     const open = await this.openIncidents(tenantId);
     const out: CanvasIncidentSection[] = [];
     for (const inc of open) {
@@ -115,7 +115,9 @@ export class BuzzCanvasService implements OnModuleInit, OnModuleDestroy {
         title: inc.title ?? 'Incident',
         severity: inc.severity ?? 'unknown',
         status: inc.status ?? 'open',
-        updatedAt: inc.createdAt,
+        // The moment of the change that caused this republish, never the
+        // incident's creation time (PR #2185 review: `Incident` has no updatedAt).
+        updatedAt: changedAt,
         canvasUrl: warRoomUrl(this.config.webBaseUrl, slug, inc.id, 'canvas'),
         widgets,
       });
@@ -149,4 +151,11 @@ function headlineOf(data: Record<string, unknown> | undefined): string | null {
     if (typeof v === 'number') return String(v);
   }
   return null;
+}
+
+/** The event's own timestamp when it carries one, else now: what "Updated" means on the canvas. */
+function changedAtOf(event: DomainEvent): Date {
+  const raw = (event as { occurredAt?: unknown }).occurredAt;
+  const d = typeof raw === 'string' || raw instanceof Date ? new Date(raw) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : new Date();
 }

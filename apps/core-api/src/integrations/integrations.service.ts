@@ -4,6 +4,7 @@
 // runs health checks. SECRET VALUES are never returned in listings. Real provider
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
+import { effectiveRelayUrl } from '../buzz/relay-url';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
@@ -691,9 +692,7 @@ export class IntegrationsService {
 
   /** Local dev may point the real adapter at the MockServer relay (T056). Never in production. */
   private buzzRelayUrl(relayUrl: string): string {
-    const override = process.env.BUZZ_RELAY_URL_OVERRIDE;
-    if (override && this.config.nodeEnv !== 'production') return override.replace(/\/+$/, '');
-    return relayUrl;
+    return effectiveRelayUrl(relayUrl, { nodeEnv: this.config.nodeEnv });
   }
 
   /**

@@ -98,7 +98,13 @@ function firstLine(s: string): string {
   return s.split(/\r?\n/, 1)[0].trim();
 }
 
-/** Neutralise markdown that could reshape the post; content is data, not markup. */
+/**
+ * Neutralise markdown that could reshape the post; content is data, not markup.
+ * The backslash is escaped FIRST: without it, `\[x\](url)` in a claim became
+ * `\\[x\\](url)`, which CommonMark reads as a literal backslash followed by a
+ * live link (PR #2185 review). Newlines collapse to one space so free text can
+ * never fabricate extra system-looking lines in a templated post.
+ */
 function esc(s: string): string {
-  return s.replace(/[*_`[\]<>]/g, (c) => `\\${c}`);
+  return s.replace(/[\\*_`[\]<>]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
 }

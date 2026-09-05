@@ -28,7 +28,9 @@ export function BuzzConnection({ slug }: { slug: string }): React.ReactElement {
   const status = useQuery({ queryKey: ['buzz', slug], queryFn: () => getBuzz(slug), enabled: role.isAdmin });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['buzz', slug] });
 
-  const run = <T,>(fn: () => Promise<T>) =>
+  // A hook (it calls useMutation), named as one so the rules-of-hooks lint and a
+  // reader both see it; called unconditionally in the same order every render.
+  const useRunMutation = <T,>(fn: () => Promise<T>) =>
     useMutation({
       mutationFn: fn,
       onMutate: () => setError(null),
@@ -63,9 +65,9 @@ export function BuzzConnection({ slug }: { slug: string }): React.ReactElement {
     onSuccess: () => void refresh(),
     onError: (e: Error) => setError(e instanceof SyntaxError ? 'The attestation must be a JSON array' : e.message),
   });
-  const clearAttestation = run(() => clearBuzzAttestation(slug));
-  const rotate = run(() => rotateBuzz(slug));
-  const disconnect = run(() => disconnectBuzz(slug));
+  const clearAttestation = useRunMutation(() => clearBuzzAttestation(slug));
+  const rotate = useRunMutation(() => rotateBuzz(slug));
+  const disconnect = useRunMutation(() => disconnectBuzz(slug));
 
   if (!role.ready) return <p className="muted">Loading…</p>;
   if (!role.isAdmin) return <SettingsManagedByAdmins slug={slug} />;

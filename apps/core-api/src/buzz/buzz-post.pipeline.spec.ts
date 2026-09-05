@@ -70,6 +70,8 @@ function build(f: Fakes) {
         payloadHash: input.payloadHash,
         lastError: null,
         createdAt: new Date(),
+        leaseUntil: null,
+        leaseToken: 'lease-1',
       };
       rows.set(key, row);
       return row;
