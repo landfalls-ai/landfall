@@ -1,0 +1,26 @@
+[
+  {
+    "httpRequest": { "method": "POST", "path": "/events" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "ok": true, "id": "0000000000000000000000000000000000000000000000000000000000000000" }
+    }
+  },
+  {
+    "httpRequest": { "method": "POST", "path": "/query" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": []
+    }
+  },
+  {
+    "httpRequest": { "method": "POST", "path": "/count" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "count": 0 }
+    }
+  }
+]

@@ -346,3 +346,4 @@ export const SECTIONS: DocPage['section'][] = [
 export const GITHUB_ORG_URL = 'https://github.com/landfalls-ai';
 export const CLI_REPO_URL = 'https://github.com/landfalls-ai/landfall-cli';
 export const TAP_REPO_URL = 'https://github.com/landfalls-ai/homebrew-landfall';
+export const BUZZ_PACK_REPO_URL = 'https://github.com/landfalls-ai/landfall-buzz-pack';

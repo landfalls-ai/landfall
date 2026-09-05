@@ -21,12 +21,12 @@ it runs.
 
 ## Phase 1: Setup (shared infrastructure)
 
-- [ ] T001 [operator-confirm] Create the public repo `landfalls-ai/landfall-buzz-pack` as `jhonny-landfalls` (Apache-2.0, README stub), with `git config user.email jhonny@landfalls.ai` set before the first commit, per CLAUDE.md identity rules
-- [ ] T002 Add the submodule `external/landfall-buzz-pack` (`.gitmodules` entry, `git submodule add https://github.com/landfalls-ai/landfall-buzz-pack.git external/landfall-buzz-pack`) and document it in `apps/docs/src/nav.ts` as `BUZZ_PACK_REPO_URL`
-- [ ] T003 [P] Add `nostr-tools@2.25.2` (exact pin) to the root `package.json` workspace deps used by `libs/buzz-bridge`, `libs/comms` and `libs/signals`; run `pnpm install`; record the new `@noble/curves`/`@noble/hashes` lockfile entries in the PR description
-- [ ] T004 [P] Add `@modelcontextprotocol/sdk@1.29.0` (exact pin, same as core-api) to `apps/edge/package.json`; `pnpm install`
-- [ ] T005 [P] Scaffold `libs/buzz-bridge` (`project.json` with `lint`/`typecheck`/`test` targets, `tsconfig*.json`, `jest.config.ts`, `src/index.ts`, `package.json` name `@landfall/buzz-bridge`) following the layout of `libs/scribe`; register the path alias in `tsconfig.base.json`
-- [ ] T006 [P] Add `deploy/docker/mock-buzz-relay/initializerJson.json` (placeholder stubs for `POST /events`, `POST /query`, `POST /count`, to be reseeded by T071) and a `mock-buzz-relay` MockServer service on port 1080 in `deploy/docker/docker-compose.yml`, mirroring `mock-datadog`
+- [X] T001 [operator-confirm] Create the public repo `landfalls-ai/landfall-buzz-pack` as `jhonny-landfalls` (Apache-2.0, README stub), with `git config user.email jhonny@landfalls.ai` set before the first commit, per CLAUDE.md identity rules
+- [X] T002 Add the submodule `external/landfall-buzz-pack` (`.gitmodules` entry, `git submodule add https://github.com/landfalls-ai/landfall-buzz-pack.git external/landfall-buzz-pack`) and document it in `apps/docs/src/nav.ts` as `BUZZ_PACK_REPO_URL`
+- [X] T003 [P] Add `nostr-tools@2.25.2` (exact pin) to the root `package.json` workspace deps used by `libs/buzz-bridge`, `libs/comms` and `libs/signals`; run `pnpm install`; record the new `@noble/curves`/`@noble/hashes` lockfile entries in the PR description
+- [X] T004 [P] Add `@modelcontextprotocol/sdk@1.29.0` (exact pin, same as core-api) to `apps/edge/package.json`; `pnpm install`
+- [X] T005 [P] Scaffold `libs/buzz-bridge` (`project.json` with `lint`/`typecheck`/`test` targets, `tsconfig*.json`, `jest.config.ts`, `src/index.ts`, `package.json` name `@landfall/buzz-bridge`) following the layout of `libs/scribe`; register the path alias in `tsconfig.base.json`
+- [X] T006 [P] Add `deploy/docker/mock-buzz-relay/initializerJson.json` (placeholder stubs for `POST /events`, `POST /query`, `POST /count`, to be reseeded by T071) and a `mock-buzz-relay` MockServer service on port 1080 in `deploy/docker/docker-compose.yml`, mirroring `mock-datadog`
 
 ---
 
