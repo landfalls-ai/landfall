@@ -32,8 +32,10 @@ build. The new build was then rolled out by hand, one service at a time, and ver
 with no memory headroom and no swap. It had worked three times the day before by luck.
 
 **Fixes (this PR).** The workflow now pulls, then recreates services one at a time and waits
-for each health check, core-api first; `user_data` provisions a 2 GB swapfile idempotently, so
-the hand-added swap on the current instance is no longer drift once Terraform re-renders.
+for each health check, core-api first; the Terraform redeploy path (`redeploy_commands` in the
+app_instance module) provisions the 2 GB swapfile idempotently, so the hand-added swap on the
+current instance is no longer drift and no instance replacement is needed (putting it in
+`user_data` would have forced one, per review).
 
 **Follow-ups (recorded in `specs/OPEN-WORK.md`).** Size the instance for its container count
 or move the Node workers off it; add memory and disk metrics (the CloudWatch agent is not

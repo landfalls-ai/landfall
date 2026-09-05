@@ -6,8 +6,9 @@
 Node services at once on a `t4g.small` (1.8 GB, no swap); the host wedged and needed an EC2
 reboot. Record: `specs/20260905-104436-buzz-acp-integration/incident-deploy-2026-09-05.md`.
 Fixed in the same follow-up PR: the redeploy is staged one service at a time with health waits,
-and `user_data` provisions a 2 GB swapfile (the current instance got its swapfile by hand during
-the incident; the template makes that idempotent rather than drift). Still open:
+and the module's `redeploy_commands` provision a 2 GB swapfile (the current instance got its
+swapfile by hand during the incident; the redeploy step makes that idempotent rather than drift,
+without the instance replacement a `user_data` edit would force). Still open:
 
 1. **Instance sizing.** Ten containers on 1.8 GB leaves ~300 MB free at rest. Either move to
    `t4g.medium` (a `deploy/aws/envs/dev/main.tf` change that replaces the instance; the Caddy

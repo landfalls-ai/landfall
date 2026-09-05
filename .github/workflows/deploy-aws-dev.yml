@@ -155,7 +155,9 @@ jobs:
           # three deploys survived the same sequence by luck. So: pull, then recreate ONE service
           # at a time and wait for its health check before the next, core-api first because its
           # boot applies the migrations the others expect. `--no-deps` keeps compose from
-          # touching anything else. The gate matches the literal `(healthy)`: `unhealthy`
+          # touching anything else. The Terraform redeploy path (the app_instance module's
+          # `redeploy_commands`) provisions a 2 GB swapfile so a burst degrades to slow instead
+          # of taking the host down. The gate matches the literal `(healthy)`: `unhealthy`
           # contains `healthy`, so a bare substring match waved a failing service through
           # (caught in review); `unhealthy`, `Exited` and `Restarting` fail the rollout at once.
           # core-api and sandbox-worker have no healthcheck: core-api is ready when Nest logs

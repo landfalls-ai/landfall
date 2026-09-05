@@ -370,6 +370,16 @@ locals {
   # normal redeploy never bootstraps schema from nothing.
   redeploy_rds_role_rotation = "APPPW=$(aws ssm get-parameter --name /landfall/${var.environment}/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}); MIGURL=$(grep -m1 '^MIGRATION_DATABASE_URL=' .env | cut -d= -f2-); docker run --rm postgres:16 psql \"$MIGURL\" -v ON_ERROR_STOP=1 -q -c \"ALTER ROLE landfall_app LOGIN PASSWORD '$APPPW';\""
 
+  # 2026-09-05: a 2 GB swapfile for the t4g.small. A deploy that pulls two ~1 GB images and
+  # recreates five Node services wedged the host (SSM agent lost, API down until an EC2 reboot;
+  # specs/20260905-104436-buzz-acp-integration/incident-deploy-2026-09-05.md). Provisioned HERE,
+  # in the redeploy path, and deliberately NOT in user_data.sh.tftpl: user_data_replace_on_change
+  # would turn that edit into a full instance replacement on the next apply, and the routine
+  # redeploy never re-runs user_data, so the fix would not reach the running box at all (the
+  # BEDROCK_MODEL_ID comment above records the same trap). Idempotent: the swapfile added by hand
+  # during the incident is detected and left alone; fstab gets exactly one line.
+  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; fi; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab"
+
   redeploy_commands = concat(
     [
       "set -e",
@@ -389,6 +399,7 @@ locals {
       # 20260821-160438-loki — same three-fetch shape, steady-state redeploy needs it too.
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
       # 20260822-124217-grafana — same two-fetch shape, steady-state redeploy needs it too.
+      local.redeploy_swap,
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
