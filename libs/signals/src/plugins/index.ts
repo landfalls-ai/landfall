@@ -39,3 +39,11 @@ export {
   GrafanaPlugin,
   type GrafanaPluginConfig,
 } from './grafana/grafana.plugin';
+// 20260905-104436-buzz-acp-integration: Buzz — the first CHAT source in the catalog; reads the
+// connected channel and its threads through the bot's signed relay reads (FR-024).
+export {
+  BuzzPlugin,
+  BUZZ_MESSAGE_KINDS,
+  type BuzzPluginConfig,
+  type BuzzRelayReader,
+} from './buzz/buzz.plugin';
