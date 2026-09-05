@@ -9,8 +9,7 @@
 // names — nothing in this file bypasses the gate.
 import request from 'supertest';
 import type { Server } from 'node:http';
-import type { Event } from 'nostr-tools';
-import type { RelayClient } from '@landfall/buzz-bridge';
+import type { NostrEvent as Event, RelayClient } from '@landfall/buzz-bridge';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { IntegrationsService } from '../../src/integrations/integrations.service';

@@ -8,6 +8,11 @@
 // `auth` tag is the channel owner's attestation of this bot's key and is added
 // to every event when the connection holds one.
 import { finalizeEvent, type VerifiedEvent } from 'nostr-tools';
+
+/** The Nostr event shape as consumers see it, re-exported so nothing outside this
+ * library has to depend on `nostr-tools` directly (its types travel with the
+ * bridge, the way the signing does). */
+export type { Event as NostrEvent, VerifiedEvent } from 'nostr-tools';
 import {
   KIND_CANVAS,
   KIND_CHANNEL_MESSAGE,
