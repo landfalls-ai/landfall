@@ -1268,6 +1268,19 @@ Extend the canonical CloudFront 5xx scenario:
 - Claude Code and Codex both work through the same portable MCP contract.
 - Postmortem generation can summarize each participant's published investigation separately.
 
+## 19a. Buzz as an attach host (2026-09-05)
+
+Buzz Desktop runs each team member's agent locally through its `buzz-acp` harness, an ACP
+client that spawns a stdio ACP agent. Landfall Edge's Full tier is exactly that kind of agent,
+so Buzz became Edge's first *attach host* (`specs/20260905-104436-buzz-acp-integration/`): the
+user picks Buzz in Edge's attach picker, Edge prefills Buzz's owner-reviewed create-agent form
+with the Landfall persona, and the user sets the agent command to `landfall-edge acp`. The
+`landfall-edge` command (a shim installed beside the uninstaller) dispatches to the ACP proxy
+and to `landfall-edge mcp-serve`, the stdio MCP server that exposes the war-room verbs over the
+daemon socket, including `join_war_room`, so a share link arriving in a Buzz message joins
+through the daemon. Every ACP frame stays on the machine; Buzz keeps the agent's identity and
+key. Without Edge, the same persona works as a plain Buzz agent with the CLI's MCP tools.
+
 ## 20. Ratified product decisions
 
 - Use the local MCP edge bridge as the primary integration.
