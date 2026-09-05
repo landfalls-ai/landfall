@@ -16,6 +16,20 @@ curl -sSL "https://github.com/docker/compose/releases/latest/download/docker-com
   -o /usr/local/lib/docker/cli-plugins/docker-compose
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
+# ---- Swap (2026-09-05) ----
+# The instance is a t4g.small (1.8 GB) running ten containers, five of them Node. A deploy that
+# pulls two ~1 GB images and recreates the Node services wedged the host on 2026-09-05 (SSM agent
+# lost, API down until a reboot). A 2 GB swapfile turns that burst into slowness instead of an
+# outage. Idempotent: the redeploy provisioner re-runs user_data-equivalent steps on a running
+# box, and the swapfile added by hand during the incident must not be duplicated.
+if ! swapon --show | grep -q '^/swapfile'; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+fi
+grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
 # ---- App directory ----
 mkdir -p /opt/landfall
 cd /opt/landfall

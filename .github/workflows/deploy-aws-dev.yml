@@ -145,6 +145,18 @@ jobs:
           # more than anywhere: every deploy through this workflow pulls a new image without
           # removing the old one, and the instance's disk hit 97% used after one day of this
           # pipeline's own rollout testing.
+          #
+          # ⚠️ STAGED, NOT ALL AT ONCE (2026-09-05 outage, PR #2185's deploy). The instance is a
+          # t4g.small: 1.8 GB of RAM for ten containers, of which five run Node. `docker compose
+          # up -d` after a full pull recreated core-api and its three workers plus the sandbox
+          # worker simultaneously, five Node processes each running `prisma migrate deploy` at
+          # boot while the old five were still exiting. The host wedged (SSM agent lost, TLS
+          # never completing) and the API was down for ~40 minutes until an EC2 reboot. Yesterday's
+          # three deploys survived the same sequence by luck. So: pull, then recreate ONE service
+          # at a time and wait for its health check before the next, core-api first because its
+          # boot applies the migrations the others expect. `--no-deps` keeps compose from
+          # touching anything else. user_data now also provisions a 2 GB swapfile so a burst
+          # degrades to slow instead of taking the host down.
           COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
             Parameters: {
               commands: [
@@ -152,6 +164,7 @@ jobs:
                 "cd /opt/landfall",
                 $login,
                 "docker compose pull",
+                "for svc in core-api trigger-ingest realtime-gateway background-worker sandbox-worker; do docker compose up -d --no-deps $svc; ok=0; for i in $(seq 1 36); do sleep 5; st=$(docker compose ps $svc --format {{.Status}}); case \"$st\" in *healthy*) ok=1; break;; esac; if [ \"$svc\" = core-api ] || [ \"$svc\" = sandbox-worker ]; then case \"$st\" in Up*) if ! echo \"$st\" | grep -q unhealthy; then ok=1; break; fi;; esac; fi; done; if [ $ok = 1 ]; then echo \"$svc ready\"; else echo \"$svc did not become ready: $st\"; docker compose logs --tail 40 $svc; exit 1; fi; done",
                 "docker compose up -d --remove-orphans",
                 "docker compose run --rm openfga migrate || true",
                 "docker image prune -af || true"
