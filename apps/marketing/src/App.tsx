@@ -73,7 +73,7 @@ const STAGES = [
     n: '03',
     icon: beaconMascot,
     title: 'Mitigate',
-    body: 'Root cause found. The fix steers to shore as a suggestion, with its blast radius and how to undo it. A human applies it in their own tools and records that they did.',
+    body: 'Root cause found, with the evidence the room corroborated behind it. The crew steers to shore in their own tools, and Landfall keeps every person and every agent on the same picture while they do.',
   },
   {
     n: '04',
@@ -133,7 +133,7 @@ const MEMORY_STEPS = [
 const FEATURES = [
   {
     title: 'Live war room',
-    body: 'Shared chat and video, with humans and AI agents as first-class crew, narrated in one thread instead of a dozen tabs.',
+    body: 'Shared chat with humans and AI agents as first-class crew, narrated in one thread instead of a dozen tabs.',
   },
   {
     title: 'Generative canvas',
@@ -144,8 +144,8 @@ const FEATURES = [
     body: 'Beacon, the diagnosis agent, surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
   },
   {
-    title: 'Suggested remediation, never executed',
-    body: 'Landfall never approves or runs a change. Agents suggest a fix with its blast radius, its undo and the evidence behind it; a human applies it outside Landfall and records it as applied.',
+    title: 'Read-only by design',
+    body: 'Landfall consolidates the investigation; it never acts on your systems. Telemetry is read through a credential proxy, no production credential is ever held, and nothing is written anywhere. Changes happen in your own tools, as they always did.',
   },
   {
     title: 'Bring your own agent',
