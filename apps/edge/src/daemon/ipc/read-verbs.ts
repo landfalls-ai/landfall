@@ -46,6 +46,10 @@ import type { VerbHandler } from './server';
  * joined", never as an empty incident. */
 export interface RoomSnapshot {
   incidentId: string;
+  /** The organization slug the incident lives under. Carried so `frame` can
+   * name the room even before the first hydration lands (feature
+   * 20260905-104436, T032: the ACP process rebinds from this read). */
+  slug?: string;
   /** Epoch ms of the last successful control-plane sync, or `undefined` if
    * there has never been one. */
   lastSyncedAtMs?: number;
@@ -71,6 +75,9 @@ export interface ReadVerbDeps {
    * running — a list captured at construction would tell an investigator their
    * newly-installed harness does not exist. */
   harnesses?: () => unknown[];
+  /** Attach HOSTS (feature 20260905-104436, T034). Same posture as
+   * `harnesses`: a local-machine probe, a function so it is re-read per call. */
+  hosts?: () => unknown[];
   /**
    * ⚠️ THE GUARDRAIL RULE SET ITSELF (T161), for the Full tier's PDP — which
    * runs in a DIFFERENT PROCESS from this daemon, because the ACP proxy is
@@ -197,7 +204,22 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
       const ctx = context();
       if (!ctx.incidentId) return aged(null, ctx);
       const cached = deps.store.getFrame(ctx.incidentId);
-      return aged(cached?.frame ?? null, ctx);
+      // ⚠️ THE ROOM'S IDENTITY RIDES THE FRAME (feature 20260905-104436, T032).
+      // The server-computed frame carries the incident's title, severity and
+      // brief but not its id; the daemon knows the id the moment it joins,
+      // BEFORE the first hydration lands. A joined-but-not-yet-hydrated room is
+      // therefore `{ incidentId, slug }` rather than `null`: "not joined" and
+      // "joined, nothing mirrored yet" are different answers, and the ACP
+      // process binds on the first one being false.
+      const room = deps.room();
+      return aged(
+        {
+          ...(cached?.frame ?? {}),
+          incidentId: ctx.incidentId,
+          ...(room?.slug ? { slug: room.slug } : {}),
+        },
+        ctx,
+      );
     },
 
     /**
@@ -239,6 +261,10 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
     /** `harnesses` — FR-043 discovery (T129). See this file's header for why
      * this one read is not a projection of the mirror. */
     harnesses: (): Aged<unknown[]> => aged(deps.harnesses?.() ?? [], context()),
+
+    /** `hosts` — attach HOSTS and this machine's attachment through each
+     * (feature 20260905-104436, T034/T037). Local, like `harnesses`. */
+    hosts: (): Aged<unknown[]> => aged(deps.hosts?.() ?? [], context()),
 
     /**
      * `guardrails` — the rule set the Full tier's PDP enforces (T161).
