@@ -1,6 +1,6 @@
 # Landfall — Project Goals
 
-*Status: v1.0 · 2026-08-27 · Companion to `PRODUCT_PLAN.md` (the "how"); this file is the "why".*
+*Status: v1.1 · 2026-09-05 · Companion to `PRODUCT_PLAN.md` (the "how"); this file is the "why".*
 
 ## The one-sentence goal
 
@@ -54,9 +54,10 @@ out of scope regardless of how impressive it is in isolation.
 |---|---|---|---|
 | G1 | People / comms | One war room per incident is *the* place the incident is worked — chat + video in a single thread, with existing channels (Slack/Teams/Zoom) bridged in rather than competed with. | War-room conversation spine; realtime bus; comms integrations |
 | G2 | Parallel investigations | Every investigation — human, central agent, or a responder's own AI tool — is **visible to the whole room as it happens**. Bring-your-own-agent is a first-class citizen: responders keep their favorite tools, and their findings/activity stream into the shared trail. | `landfall` CLI + MCP Edge Bridge (BYOA); `AgentActivity` widget; per-participant trail threading; Diagnosis Agent narrating in-thread |
+| G2b | Trust in shared context | What one investigator (or their agent) claims does not silently become what everyone believes. Every finding or hypothesis is **staged and admitted** before it reaches other agents' context, with corroboration bars, agent confidence shown but not counted, and an audited admin override. | `libs/vetting` admission gate (modes Enforce / Report-only / Off); shared-context governance (`specs/20260903-101046-…`) and main-context integrity (`specs/20260904-095747-…`) |
 | G3 | Status | Status is a **live projection of the room, not an interrupt**. Anyone — a manager, an exec, a stakeholder — can see the current picture (status, hypothesis, short-term and long-term remediation, ETA) without breaking a single investigator's flow, and stakeholder comms are drafted from that projection, not re-narrated from memory. | Conversation-driven canvas; `HypothesisPanel`; Comms Agent (status page, stakeholder notes, exec summaries); read-only room access |
-| G4 | Post-incident history | The timeline is **captured, not reconstructed**. Every message, finding, hypothesis, approval, action and canvas change is a structured, replayable, per-actor event as it happens — so the postmortem is a draft to edit, not a dig. | Event-sourced trail; Scribe Agent; auto postmortem + runbook capture |
-| G5 | Organizational memory | The context of past incidents **compounds**: the next incident starts with what the last one learned — similar-incident recall, captured runbooks, org-level memory the agents query before and during investigation. | Org memory (grandbo memory architecture); similar-incident surfacing; runbook reuse |
+| G4 | Post-incident history | The timeline is **captured, not reconstructed**. Every message, finding, hypothesis, approval, action and canvas change is a structured, replayable, per-actor event as it happens — so the postmortem is a draft to edit, not a dig. The postmortem headline takes **admitted claims only**. | Event-sourced trail; Scribe Agent; auto postmortem + runbook capture |
+| G5 | Organizational memory | The context of past incidents **compounds**: the next incident starts with what the last one learned — similar-incident recall, captured runbooks, org-level memory the agents query before and during investigation. Memory takes **admitted claims only**, so the second brain never remembers something the room rejected. | Org memory (grandbo memory architecture, `libs/org-memory`); similar-incident surfacing; runbook reuse |
 
 ## Explicit non-goals
 
@@ -94,7 +95,13 @@ out of scope regardless of how impressive it is in isolation.
   Every feature there should trace to a G1–G5 goal here.
 - `COMPETITIVE_LANDSCAPE.md` — market reference; competitors are largely per-plane point
   solutions (paging, retro tooling, AI investigation copilots), which is exactly the
-  fragmentation this file names.
+  fragmentation this file names. Note that it is a 2026-07-21 snapshot and is now stale on
+  two points: incident.io shipped an official remote MCP server in March 2026 and Rootly an
+  open-source one, so "your harness can reach the incident record" is no longer unique. What
+  remains unique is G2 plus G2b: *many* responders' harnesses sharing *one vetted* context.
+- Market research, 2026-09-05: the collaboration-layer read
+  (`landfall-collaboration-market` artifact) sizes the real category — shared context for
+  humans and their agents — rather than the AI SRE category Landfall is not in.
 - `PITCH.md` / `PITCH_SHORT.md` / investor one-pagers — external tellings of this story;
   they must stay aligned with the framing in this file (aggregation of incident
   fragmentation, not AI-SRE).
