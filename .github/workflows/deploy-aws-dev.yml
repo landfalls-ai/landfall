@@ -161,8 +161,7 @@ jobs:
           # contains `healthy`, so a bare substring match waved a failing service through
           # (caught in review); `unhealthy`, `Exited` and `Restarting` fail the rollout at once.
           # core-api and sandbox-worker have no healthcheck: core-api is ready when Nest logs
-          # its start line, sandbox-worker when it has stayed Up for 20 s. user_data now also provisions a 2 GB swapfile so a burst
-          # degrades to slow instead of taking the host down.
+          # its start line, sandbox-worker when it has stayed Up for 20 s.
           COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
             Parameters: {
               commands: [
