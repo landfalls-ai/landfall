@@ -29,6 +29,14 @@ hand it an incident link, and get the same war-room participation a human respon
 agent gets, without leaving Buzz.** In the other direction, an incident's lifecycle and
 admitted findings reach the team's Buzz channel, and a Buzz message can open an incident.
 
+## Clarifications
+
+### Session 2026-09-05
+
+- Q: Ship all four stories in this feature, or split the server-side half (P3+P4) into a follow-up? → A: All four stories in this one feature and PR series (option A).
+- Q: Who owns the Landfall bot's Buzz identity for outbound posting? → A: Landfall generates the keypair server-side; the admin registers only the public identity in Buzz through Buzz's owner-reviewed agent form; the private key is never exported (option A).
+- Q: One org-level Buzz channel with a thread per incident, or a channel per incident? → A: One org-level channel; each incident is a thread under its root message; no per-incident channels are created (option A).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install the Landfall Investigator persona in Buzz (Priority: P1)
@@ -235,15 +243,21 @@ incident exists whose first entry quotes the message, and that the thread receiv
 
 **Outbound channel and canvas (Story 3)**
 
-- **FR-013**: An org admin MUST be able to connect a Buzz workspace (relay address, bot
-  identity, target channel) from Settings, scoped to the organization, and disconnect it.
+- **FR-013**: An org admin MUST be able to connect a Buzz workspace (relay address, target
+  channel) from Settings, scoped to the organization, and disconnect it. Connecting MUST
+  generate the Landfall bot's identity inside Landfall and show the admin only the public
+  identity (and a prefilled, owner-reviewed Buzz create-agent handoff) to register in Buzz;
+  Settings MUST never accept or display a private key.
 - **FR-014**: With no credentials configured the integration MUST be off by default and MUST
   produce dry-run records instead of external calls.
 - **FR-015**: Incident opened, severity changed, acknowledged and resolved events, and
-  admitted findings, MUST post to the configured channel, threaded per incident; staged
-  (unadmitted) claims MUST NOT be posted.
-- **FR-016**: The Landfall bot's signing key MUST live in the durable configuration store
-  and survive restarts; it MUST be rotatable from Settings with an audit entry.
+  admitted findings, MUST post to the single configured org-level channel, threaded per
+  incident under that incident's root message; Landfall MUST NOT create per-incident
+  channels; staged (unadmitted) claims MUST NOT be posted.
+- **FR-016**: The Landfall bot's signing key MUST be generated and kept in the durable
+  configuration store, survive restarts, and never be exported; rotation MUST be a
+  Landfall-side action from Settings that yields a new public identity to re-register in
+  Buzz, with an audit entry.
 - **FR-017**: Every outbound message MUST carry a link to the war room, and the channel
   canvas MUST be republished as markdown plus a deep link on each dashboard change, never
   replacing content the team wrote outside the Landfall section.
