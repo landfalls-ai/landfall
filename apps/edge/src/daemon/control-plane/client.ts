@@ -8,6 +8,7 @@
 //   GET  /o/:slug/incidents/:id/edge/context/delta?since…   RoomStateService.readDelta
 //   GET  /o/:slug/incidents/:id/events?sinceSeq=…           IncidentsController.getTimeline
 //   POST /j/:code/redeem                                    EdgeShortLinkController.redeem
+//   GET  /o/:slug/incidents/:id/edge/context/search?q=…     EdgeController.contextSearch
 //
 // THE HYDRATION CHAIN IS A CHAIN, NOT TWO INDEPENDENT READS. `frame` returns
 // `version = asOfSeq + 1` alongside `asOfSeq`, and the delta that follows must
@@ -387,6 +388,30 @@ export class ControlPlaneClient {
       if (error instanceof ControlPlaneHttpError && error.status === 404) return undefined;
       throw error;
     }
+  }
+
+  /**
+   * `GET …/edge/context/search?q=…` — real search hits over the room (feature
+   * 116, FR-005), reused as-is for the Full tier's `search_context` tool
+   * (feature 20260905-104436-buzz-acp-integration, T030).
+   *
+   * ⚠️ A NETWORK READ, AND SAID SO. Every other read the daemon serves comes
+   * from the local mirror (Appendix A6); the mirror holds no search index, so
+   * this one goes to the control plane and a partition surfaces as
+   * `ControlPlaneUnreachableError` rather than as an empty result — the same
+   * "a failed read is a named failure" rule this file's header states.
+   */
+  async search(
+    slug: string,
+    incidentId: string,
+    query: string,
+    agentInstanceId?: string,
+  ): Promise<{ hits: unknown[] }> {
+    const agent = agentInstanceId ? `&agentInstanceId=${encodeURIComponent(agentInstanceId)}` : '';
+    const result = await this.getJson<{ hits?: unknown[] }>(
+      `${this.incidentPath(slug, incidentId)}/edge/context/search?q=${encodeURIComponent(query)}${agent}`,
+    );
+    return { hits: Array.isArray(result?.hits) ? result.hits : [] };
   }
 
   private postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {

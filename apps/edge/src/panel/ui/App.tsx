@@ -48,9 +48,16 @@ import { DecisionsPanel } from './DecisionsPanel';
 import { buildDecisionsView } from './decisions-view';
 import { GuardrailStatus } from './GuardrailStatus';
 import { JoinFlow } from './JoinFlow';
+import { AttachModePicker } from './AttachModePicker';
+import { buildAttachHostViews, buildAttachModeViews, type AttachHostView, type AttachModeView } from './attach-modes';
 import {
+  attachHarness,
+  attachHost,
   castVote,
+  detachHost,
   readFrame,
+  readHarnesses,
+  readHosts,
   readStatus,
   readTimeline,
   type BriefItem,
@@ -79,18 +86,24 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [state, setState] = useState<PanelDaemonState>({ kind: 'no-bridge' });
   const [frame, setFrame] = useState<Aged<PanelFrame | null> | undefined>();
   const [timeline, setTimeline] = useState<Aged<TimelineRow[]> | undefined>();
+  const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);
+  const [hostViews, setHostViews] = useState<AttachHostView[]>([]);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline] = await Promise.all([
+    const [nextState, nextFrame, nextTimeline, harnesses, hosts] = await Promise.all([
       readStatus(),
       readFrame(),
       // The last 200 entries. A war room this narrow shows a tail, and the
       // daemon holds the whole incident for anything that needs more.
       readTimeline(-1, 200),
+      readHarnesses(),
+      readHosts(),
     ]);
     setState(nextState);
     setFrame(nextFrame);
     setTimeline(nextTimeline);
+    setAttachViews(buildAttachModeViews(harnesses));
+    setHostViews(buildAttachHostViews(hosts));
   }, []);
 
   useEffect(() => {
@@ -134,6 +147,10 @@ export function App({ onJoin }: AppProps): JSX.Element {
     },
     [refresh],
   );
+
+  const attached = state.kind === 'connected'
+    ? Object.fromEntries(state.status.attach.map((a) => [a.harnessId, a.tier]))
+    : undefined;
 
   return (
     <div className="edge-panel">
@@ -179,6 +196,31 @@ export function App({ onJoin }: AppProps): JSX.Element {
           <Timeline rows={timeline?.value ?? []} />
         </>
       )}
+
+      {/* FR-033 / FR-043: how Landfall attaches, per harness, plus the hosts
+          that can spawn it (feature 20260905-104436, T039). Rendered whenever
+          the daemon is reachable — attaching is a machine-level choice, not an
+          incident-level one, and Buzz's owner approves the drafted agent before
+          any incident exists. */}
+      {state.kind === 'connected' ? (
+        <AttachModePicker
+          views={attachViews}
+          hosts={hostViews}
+          attached={attached}
+          onAttach={async (harnessId, tier) => {
+            await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
+            await refresh();
+          }}
+          onAttachHost={async (hostId, channelId) => {
+            await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
+            await refresh();
+          }}
+          onDetachHost={async (hostId) => {
+            await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
+            await refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

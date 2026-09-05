@@ -3,14 +3,21 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260904-130050-canvas-widgets-v3/plan.md` (war-room canvas widgets v3:
-colored, time-windowed, live widgets with a world map and a first-class widget API for agents).
-PR #2180 to `dev` (2026-09-04). Every widget type now derives from `@landfall/widget-catalog`;
-a widget carries its own signed query and window; the canvas re-queries in one batched call per
-refresh cycle; modules rebuild after a restart from the timeline; `describe_widget_types` exists
-for the investigator agent, the bridge (via the context frame) and the hosted connector. A CLI
-follow-up branch `widget-catalog-v3` in `landfalls-ai/landfall-cli` is sequenced after it.
-The feature merged just before it, main-context integrity
+**Active plan:** `specs/20260905-104436-buzz-acp-integration/plan.md` (Buzz integration via
+ACP: a Landfall investigator inside Block's Buzz, Buzz as Landfall Edge's first attach host,
+incident updates and a canvas summary posted into one Buzz channel through the comms gate, and
+a Buzz workflow trigger). PR #2185 to `dev` (2026-09-05). Public persona pack repo
+`landfalls-ai/landfall-buzz-pack` (submodule `external/landfall-buzz-pack`); the `landfall-edge`
+command (`acp`, `mcp-serve`); new Edge daemon verbs `search`/`contribute`; `libs/buzz-bridge`;
+migration `0056`; `POST /triggers/buzz/:slug`. Default off until an admin connects a Buzz
+workspace. Still owed by the operator: the live checks (T028, T041), the read-only capture of
+real relay events that replaces the placeholder tag-layout fixture (T071), a captured
+`call_webhook` delivery (T072), and the deployed walkthrough with docs screenshots (T073); two
+CLI follow-ups in `landfalls-ai/landfall-cli` (`landfall install --buzz`, a real
+`landfall --version`). The feature just before it, canvas widgets v3
+(`specs/20260904-130050-canvas-widgets-v3/plan.md`, PR #2180), keeps its own record and its CLI
+follow-up branch `widget-catalog-v3`.
+Main-context integrity, merged before both of those
 (`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), shipped a **behavior change**: every finding or hypothesis an external agent shares is staged through the
 admission gate and reaches other agents' context only once admitted; an org admin can admit
 directly with a required reason, controlled by "Admins may admit items directly" under Settings
@@ -73,7 +80,9 @@ Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,
 
 **Status:** the base-platform feature (`001-base-infrastructure`, all 10 user stories) is **implemented** — a pnpm+Nx monorepo of NestJS services + a React SPA, with self-service onboarding, per-org tenancy, invitations, OIDC/SCIM, RBAC + OpenFGA authz, Stripe billing, the incident event backbone, multi-instance realtime, hash-chained audit, OpenTelemetry tracing, and DB-enforced (RLS) tenant isolation — all integration-tested in CI. See `README.md` for run/test commands and `specs/001-base-infrastructure/tasks.md` for task status. New work still follows the Spec-Driven Development (SDD) workflow below.
 
-**Deployable apps:** `core-api` (the whole REST surface **and** the Socket.IO `/realtime` namespace), `sandbox-worker`, and the Vite SPAs `web` / `marketing` / `docs` (`apps/landing`, the pre-marketing splash page, was deleted 2026-08-24 — its SEO head had already been ported to `apps/marketing`). **`apps/gateway` and `apps/billing` no longer exist** — both were Phase-1 scaffolds that were nevertheless built, shipped and health-checked in every environment. `billing` was a literal `@Module({})` (the real implementation is core-api's `BillingModule`); `gateway` served one demo `/whoami` route, and the realtime namespace everyone assumed it hosted has always been core-api's — the Caddy `/socket.io/*` route pointed at it regardless, which is why realtime push was dead on `dev`. Do not reintroduce a service without a route; if an edge/BFF is wanted later, that is a spec, not a scaffold. Historical `specs/NNN-*/` artifacts still name both apps — those are point-in-time records and are deliberately left as written.
+**Deployable apps:** `core-api` (the whole REST surface), `sandbox-worker`, `edge` (the Landfall Edge daemon, `specs/20260831-105509-landfall-edge/`), and the Vite SPAs `web` / `marketing` / `docs` (`apps/landing`, the pre-marketing splash page, was deleted 2026-08-24 — its SEO head had already been ported to `apps/marketing`).
+
+**One image, four processes (since PR #2008, `specs/20260825-service-extraction-roadmap/`).** The `core-api` image runs as **four** containers distinguished only by env: `core-api` itself (`BACKGROUND_ROLES=none`), `background-worker` (`BACKGROUND_ROLES=diagnosis,relay,sweeps,reactors` — the only role-bearing process), `trigger-ingest`, and `realtime-gateway` (`REALTIME_MODE=remote`, `APP_ENTRY=realtime-gateway.main.js`, the Caddyfile's `/socket.io/*` upstream). **This line used to say core-api serves the `/realtime` namespace; it has not since #2008.** An unset `BACKGROUND_ROLES` means LEGACY — reactors and relay run in-process — which is exactly the correlated-load coupling the split exists to escape, so never leave it unset on a new container. See `deploy/aws/modules/app_instance/templates/docker-compose.yml.tftpl`. **`apps/gateway` and `apps/billing` no longer exist** — both were Phase-1 scaffolds that were nevertheless built, shipped and health-checked in every environment. `billing` was a literal `@Module({})` (the real implementation is core-api's `BillingModule`); `gateway` served one demo `/whoami` route, and the realtime namespace everyone assumed it hosted has always been core-api's — the Caddy `/socket.io/*` route pointed at it regardless, which is why realtime push was dead on `dev`. Do not reintroduce a service without a route; if an edge/BFF is wanted later, that is a spec, not a scaffold. Historical `specs/NNN-*/` artifacts still name both apps — those are point-in-time records and are deliberately left as written.
 
 **`external/landfall-cli` is a git submodule, not source in this repo, and it is written in Go.** It tracks `landfalls-ai/landfall-cli` (extracted out in feature 050, see that plan for the rationale — a publicly `brew install`-able artifact cannot live in a private monorepo). **It has been Go since `5ac3f55`; the TypeScript/Node implementation was deleted in `5e698b4`** (`specs/20260822-golang-cli-rewrite/`). Say Go and mean it when planning against the CLI: nothing in it is a pnpm workspace package, nothing in it is importable from this monorepo, and a plan that treats it as reusable TypeScript is planning against a deleted codebase (recorded because `specs/20260831-105509-landfall-edge/research.md` R9's first-draft reuse list did exactly that). Verify its behavior against the submodule at its pinned commit or against a running binary, never against prose in this file or in `EDGE_AGENT_INTEGRATION.md`. `git submodule status external/landfall-cli` shows a leading `-` when it is uninitialized — the common state in a throwaway worktree or a fresh clone that skipped `git submodule update --init`, and it means the directory exists but is empty: nothing under it is readable or editable until initialized. Any change to the CLI's own behavior (its MCP tool surface, its hooks, `landfall install`/`login`/`serve`, etc.) is a **separate PR in that other repo**, sequenced after the monorepo-side change it depends on lands in `dev` — the established two-PR rhythm every CLI-touching feature since 050 has used (092, 103, 104, and 20260812-010632 below all did this). Don't attempt to edit files under `external/landfall-cli` expecting them to land in this repo's history; they won't.
 

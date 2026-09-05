@@ -36,10 +36,17 @@
 //
 // ── THE GATE-OFF TRAP, AND WHY IT IS RUNG 1a ───────────────────────────────
 //
-// `ADMISSION_GATE_ENABLED=false` is its value in EVERY environment today
-// (`.env.example:85`), and with the gate off `projectClaims` admits EVERYTHING
-// (`claims.ts:288-291`) — a deliberate pass-through so the agent-context filter
-// does not starve. A "confirmed root cause" rule that read `admittedSeqs`
+// CORRECTED 2026-09-05: this used to say `ADMISSION_GATE_ENABLED=false` is its
+// value in EVERY environment. That has not been true since PR #2156 — the schema
+// default is now `'true'` (`config.schema.ts`) and `.env.example` sets it to
+// `true`. The branch below is still required, and the reasoning below is still
+// why: the EFFECTIVE gate is the product flag AND the per-organization mode
+// (`claims.ts`), so any org running Report-only or Off reaches this code with the
+// gate off, and with the gate off `projectClaims` admits EVERYTHING — a
+// deliberate pass-through so the agent-context filter does not starve. What
+// changed is that gate-off is now the exception rather than the universal case,
+// which makes this branch EASIER to leave untested, not safer to remove.
+// A "confirmed root cause" rule that read `admittedSeqs`
 // naively would therefore fire on every unverified guess, and interruption is
 // the loudest amplifier this product has. `confidence.ts:14-30` documents the
 // identical trap and its fix, and the fix is copied here verbatim in shape: an

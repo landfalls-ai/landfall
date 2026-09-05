@@ -334,6 +334,14 @@ Found during implementation; each is real and none has an owner.
    to what `landfall serve` has shipped since feature 012. That is the Landfall Edge Full tier, and
    this entry must not be read as blocking it.
 
+   **Shipped for Buzz, 2026-09-05 (`specs/20260905-104436-buzz-acp-integration/`).** Direction
+   (b) is now real code: Buzz Desktop's `buzz-acp` harness spawns `landfall-edge acp` on the
+   responder's Mac, so Buzz is Landfall Edge's first attach host. What this feature deliberately
+   leaves to `landfalls-ai/landfall-cli` (two owed follow-ups, sequenced after the monorepo side
+   lands in `dev`): a `landfall install --buzz` flag that runs Buzz's `agents draft-create` with
+   the persona for machines without Edge, and a real `landfall --version`/MCP `serverInfo.version`
+   so the persona can check the 0.7.4 minimum instead of pointing at `brew list --versions`.
+
 8. **035's T043 (no secret in Terraform state plaintext) fails, and always will under the current
    design.** `terraform show -json` on `envs/dev` state contains plaintext values for `aws_ssm_parameter`
    SecureString / `random_password` resources — normal Terraform behavior, not a regression. Mitigated

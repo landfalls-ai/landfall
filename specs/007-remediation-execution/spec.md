@@ -1,3 +1,39 @@
+> # ⛔ SUPERSEDED BY CONSTITUTION v2.0.0 — DO NOT IMPLEMENT THIS
+>
+> **Landfall does not execute remediations, and no longer offers a way to approve
+> one.** This spec's central requirements — FR-002 (execution requires a prior
+> explicit human approval), FR-004 (execution through a write-adapter port),
+> FR-005 (an approved proposal executes at most once), FR-006 (an approval binds
+> to a proposal version), FR-007 (the proposed → approved → executing → executed
+> state machine) — describe a lane the product deliberately removed. Building to
+> this document would rebuild exactly what was taken out.
+>
+> **What replaced it.** Constitution v2.0.0 (2026-09-03) redefined Principle V
+> from "agents propose, humans approve" to **"agents suggest, humans apply
+> outside Landfall"**. The change shipped in
+> `specs/20260903-223324-suggest-only-remediation-quiet-widgets/` (PR #2166).
+> Landfall records a suggestion — what to change, its blast radius, how to undo
+> it, the evidence it rests on — and records a human's statement that it was
+> applied externally. There is no approve action and no executor.
+>
+> **What is actually running.** `apps/core-api/src/remediation/remediation.controller.ts`
+> answers the old approve/execute routes with **410 Gone**, deliberately, because
+> the released CLI still calls them. `libs/remediation` keeps only the types,
+> events and state machine that the suggest-only lane still needs. The one
+> approval left anywhere in the product is the comms gate: a human approves a
+> drafted stakeholder update before it is sent.
+>
+> **Why 007 was never real.** v2.0.0's own Sync Impact Report records it: this
+> executor shipped as scaffolding and never ran for real. Every "execution" was a
+> simulation through `SimulationWriteAdapter`. The spec below is kept unchanged as
+> a point-in-time record of what was specified and built, per the repo's rule that
+> per-feature artifacts are history, not current documentation.
+>
+> Read `.specify/memory/constitution.md` Principle V, then
+> `specs/20260903-223324-suggest-only-remediation-quiet-widgets/spec.md`.
+
+---
+
 # Feature Specification: Remediation Execution
 
 **Feature Branch**: `007-remediation-execution`

@@ -28,6 +28,8 @@ import { AlertmanagerTriggeringDoc } from './pages/triggering/Alertmanager';
 import { PrometheusTriggeringDoc } from './pages/triggering/Prometheus';
 import { LokiTriggeringDoc } from './pages/triggering/Loki';
 import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
+import { BuzzDoc } from './pages/integrations/Buzz';
+import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
@@ -72,6 +74,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/prometheus': () => <PrometheusTriggeringDoc />,
   '/triggering/loki': () => <LokiTriggeringDoc />,
   '/triggering/grafana': () => <GrafanaTriggeringDoc />,
+  '/integrations/buzz': () => <BuzzDoc />,
+  '/triggering/buzz': () => <BuzzTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,

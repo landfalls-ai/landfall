@@ -40,6 +40,17 @@ extraResources:
   # Kandji and Munki can be pointed at it once. See src/uninstall/index.ts.
   - from: dist/main/uninstall.js
     to: uninstall.js
+  # The `landfall-edge` command (build/landfall-edge.sh, symlinked at
+  # /usr/local/bin/landfall-edge by postinstall) and the two entries it
+  # dispatches to. OUTSIDE the asar on purpose: a third-party ACP client (Buzz
+  # Desktop's buzz-acp) spawns `landfall-edge acp` per session, and the shim
+  # needs a real file path to hand the bundled Node, not an asar member.
+  - from: build/landfall-edge.sh
+    to: landfall-edge.sh
+  - from: dist/main/acp-agent.js
+    to: acp-agent.js
+  - from: dist/main/mcp-serve.js
+    to: mcp-serve.js
 
 mac:
   category: public.app-category.developer-tools

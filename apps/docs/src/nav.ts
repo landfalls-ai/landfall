@@ -140,6 +140,17 @@ export const PAGES: DocPage[] = [
       'Connect Opsgenie in two independent directions: an API key so Landfall knows what’s paging, and an action webhook that opens a Landfall war room the moment an Opsgenie alert fires.',
   },
   {
+    // 20260905-104436-buzz-acp-integration (FR-022): the Buzz setup guide. Three independent
+    // directions on one page (agent in Buzz, Edge attach, channel updates); triggering has its
+    // own page under Triggering integrations, per the one-page-per-integration directive.
+    path: '/integrations/buzz',
+    label: 'Buzz',
+    section: 'Integrations',
+    title: 'Connect Buzz to Landfall · Landfall Docs',
+    description:
+      'Put a Landfall investigator in a Buzz channel from the persona pack or through Landfall Edge, and post incident updates and a canvas summary into one Buzz channel with an identity Landfall generates and keeps.',
+  },
+  {
     path: '/integrations/slack',
     label: 'Slack',
     section: 'Integrations',
@@ -285,6 +296,15 @@ export const PAGES: DocPage[] = [
       'Open a Landfall incident automatically the moment a Grafana Unified Alerting rule fires, through the shared Alertmanager webhook.',
   },
   {
+    // 20260905-104436-buzz-acp-integration (FR-023): its own triggering page.
+    path: '/triggering/buzz',
+    label: 'Buzz',
+    section: 'Triggering integrations',
+    title: 'Buzz opens a war room · Landfall Docs',
+    description:
+      'Open a Landfall incident automatically from a Buzz workflow: a reaction, a keyword or a manual run calls Landfall with a per-organization secret, one incident per distinct message.',
+  },
+  {
     path: '/architecture/integrations',
     label: 'Integrations architecture',
     section: 'Architecture',
@@ -346,3 +366,4 @@ export const SECTIONS: DocPage['section'][] = [
 export const GITHUB_ORG_URL = 'https://github.com/landfalls-ai';
 export const CLI_REPO_URL = 'https://github.com/landfalls-ai/landfall-cli';
 export const TAP_REPO_URL = 'https://github.com/landfalls-ai/homebrew-landfall';
+export const BUZZ_PACK_REPO_URL = 'https://github.com/landfalls-ai/landfall-buzz-pack';

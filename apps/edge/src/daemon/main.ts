@@ -55,7 +55,20 @@ import type { GuardrailEnforcement, PdpDecision } from './guardrails/pdp';
 import type { ToolCallShape } from './guardrails/classify';
 import { proposeFinding, type ProposeFindingInput, type ProposeFindingResult } from './capture/finding';
 import { normalizeGateEvent, normalizeHookEvent } from './capture/hooks';
-import { discoverHarnesses, type DiscoveredHarness } from './harness/discover';
+import { discoverHarnesses, discoverHosts, type DiscoveredHarness } from './harness/discover';
+import {
+  BUZZ_DISPLAY_NAME,
+  BUZZ_HOST_ID,
+  BUZZ_PASTE_VALUES,
+  buzzArchiveStep,
+  detectBuzz,
+  draftCreate,
+  listChannels,
+  readManagedAgents,
+  runsLandfallEdge,
+} from './harness/buzz-host';
+import { BUZZ_PERSONA_DISPLAY_NAME, BUZZ_PERSONA_PROMPT } from './harness/buzz-persona.generated';
+import { contribute, type ContributeInput } from './capture/contribute';
 import { ChangeJournal } from './harness/change-journal';
 import {
   claudeCodeGateInstalled,
@@ -64,7 +77,12 @@ import {
   installClaudeCodeHooks,
   uninstallClaudeCodeHooks,
 } from './harness/install-hooks';
-import type { HarnessAttachResult, HarnessDetachResult } from './ipc/write-verbs';
+import type {
+  HarnessAttachResult,
+  HarnessDetachResult,
+  HostAttachResult,
+  HostDetachResult,
+} from './ipc/write-verbs';
 import { runRetentionPass } from './retention/reaper';
 import { Spool } from './spool/spool';
 import { SpoolPublisher } from './spool/publisher';
@@ -79,7 +97,20 @@ import {
   lockPathFor,
   type InstanceLock,
 } from './single-instance';
-import type { HookGateVerdictResult, StatusResult } from './ipc/protocol';
+import type {
+  AttachHostStatus,
+  ContributeAck,
+  HookGateVerdictResult,
+  SearchResult,
+  StatusResult,
+} from './ipc/protocol';
+
+/** How often the Buzz attach poll re-reads Desktop's agent file, and for how
+ * long (feature 20260905-104436, T037). Two seconds is well under the time an
+ * owner takes to read a form; ten minutes is longer than any approval and short
+ * enough that an abandoned attach does not poll a file forever. */
+export const HOST_ATTACH_POLL_MS = 2_000;
+export const HOST_ATTACH_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Hourly, plus on start, plus on incident close (`data-model.md` §10). The
  * on-close trigger is wired by the incident lifecycle in a later phase; the two
@@ -242,6 +273,12 @@ export class EdgeDaemon {
     connected: false,
     reason: 'not joined',
   };
+  /**
+   * The in-flight Buzz attach, if the owner has not yet approved the drafted
+   * agent (feature 20260905-104436, T037). ONE at a time — a second `attach`
+   * replaces it. Cleared on `verified`, on timeout and on detach.
+   */
+  private hostAttachPoll?: { hostId: string; channelId: string; timer: NodeJS.Timeout; startedAt: number };
 
   readonly store: MirrorStore;
   readonly socketPath: string;
@@ -321,6 +358,12 @@ export class EdgeDaemon {
       // and re-attaches mid-incident, and a tier frozen at construction would
       // keep downgrading long after the harness that justified it came back.
       tier: () => this.attachTier(),
+      // The adapter's MEASURED capabilities, from the same state machine
+      // (feature 20260905-104436, T032). Left unwired, the surface downgraded
+      // every `next-turn` entry on a `full` session to available-on-read —
+      // `NO_CAPABILITIES` says `embeddedContext: false` — so nothing ever rode
+      // a prompt even after a real attach. Read per delivery, like the tier.
+      capabilities: () => this.attach.current.capabilities ?? { embeddedContext: false, steering: false },
       sinks: {
         interrupt: (d) => this.options.log?.(`delivery: interrupt for seq ${d.seq} (${d.ruleId})`),
         nextTurn: (batch) =>
@@ -735,6 +778,149 @@ export class EdgeDaemon {
     }
   }
 
+  /**
+   * Attach through Buzz Desktop (feature 20260905-104436, T037; FR-006).
+   *
+   * ⚠️ THREE STEPS, AND NONE OF THEM WRITES INTO BUZZ. (1) `buzz agents
+   * draft-create` opens Desktop's create-agent form prefilled with the pack's
+   * persona; the OWNER saves it. (2) The two values that form cannot be
+   * prefilled with — the agent command and its args — are handed back for the
+   * owner to paste. (3) A read-only poll of Desktop's agent file waits for an
+   * entry whose command names `landfall-edge`, then records the attachment in
+   * the mirror. Nothing is journaled because nothing Landfall-owned was written
+   * into a third party's file (FR-036 by construction).
+   */
+  async attachHost(hostId: string, input: { channelId: string }): Promise<HostAttachResult> {
+    if (hostId !== BUZZ_HOST_ID) {
+      return { outcome: 'failed', detail: `Landfall Edge cannot attach through ${hostId}` };
+    }
+    const detection = detectBuzz();
+    if (!detection.installed) {
+      return {
+        outcome: 'failed',
+        detail:
+          detection.reason === 'cli-failed'
+            ? `Buzz Desktop is installed but its buzz command did not run: ${detection.detail ?? 'unknown error'}`
+            : 'Buzz Desktop is not installed',
+      };
+    }
+
+    // Already approved on a previous attempt? Then there is nothing to draft.
+    const already = readManagedAgents().find(runsLandfallEdge);
+    if (already) {
+      this.recordHostAttachment(hostId, input.channelId, already.pubkey, already.displayName);
+      return { outcome: 'verified', pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] } };
+    }
+
+    const drafted = await draftCreate({
+      channelId: input.channelId,
+      displayName: BUZZ_PERSONA_DISPLAY_NAME,
+      systemPrompt: BUZZ_PERSONA_PROMPT,
+    });
+    if (!drafted.ok) {
+      // The form did not open. Still hand back the paste values: the owner can
+      // create the agent by hand from the same persona (the pack README's
+      // route), and the poll below will notice when they do.
+      this.options.log?.(`attach: buzz draft-create did not open the form: ${drafted.detail ?? 'unknown'}`);
+    }
+    this.startHostAttachPoll(hostId, input.channelId);
+    return {
+      outcome: 'pending',
+      pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] },
+      nextStep: 'approve-in-buzz',
+      ...(drafted.ok
+        ? {}
+        : {
+            detail: `Buzz did not open its create-agent form (${drafted.detail ?? 'unknown'}); create the agent by hand with these values`,
+          }),
+    };
+  }
+
+  private startHostAttachPoll(hostId: string, channelId: string): void {
+    this.stopHostAttachPoll();
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      try {
+        const agent = readManagedAgents().find(runsLandfallEdge);
+        if (agent) {
+          this.recordHostAttachment(hostId, channelId, agent.pubkey, agent.displayName);
+          this.stopHostAttachPoll();
+          return;
+        }
+        if (Date.now() - startedAt > HOST_ATTACH_POLL_TIMEOUT_MS) {
+          this.options.log?.('attach: the Buzz agent was not approved within the poll window; the paste values still apply');
+          this.stopHostAttachPoll();
+        }
+      } catch (error) {
+        this.options.log?.('attach: the Buzz poll failed', error);
+      }
+    }, HOST_ATTACH_POLL_MS);
+    timer.unref?.();
+    this.hostAttachPoll = { hostId, channelId, timer, startedAt };
+  }
+
+  private stopHostAttachPoll(): void {
+    if (!this.hostAttachPoll) return;
+    clearInterval(this.hostAttachPoll.timer);
+    this.hostAttachPoll = undefined;
+  }
+
+  private recordHostAttachment(hostId: string, channelId: string, agentPubkey: string, displayName: string): void {
+    const now = (this.options.now?.() ?? new Date()).toISOString();
+    this.store.recordAttachHost({
+      hostId,
+      agentPubkey,
+      channelId,
+      displayName: displayName || BUZZ_PERSONA_DISPLAY_NAME,
+      createdAt: this.store.attachHostFor(hostId)?.createdAt ?? now,
+      verifiedAt: now,
+    });
+    this.options.log?.(`attach: ${hostId} agent ${agentPubkey.slice(0, 8)}… runs landfall-edge; attachment verified`);
+  }
+
+  /** The reverse: the record goes, the OWNER archives the agent (FR-010). */
+  detachHost(hostId: string): HostDetachResult {
+    if (hostId !== BUZZ_HOST_ID) return { outcome: 'failed', detail: `Landfall Edge cannot detach from ${hostId}` };
+    this.stopHostAttachPoll();
+    const row = this.store.attachHostFor(hostId);
+    if (!row) return { outcome: 'not-attached' };
+    this.store.removeAttachHost(hostId);
+    return { outcome: 'detached', ownerStep: buzzArchiveStep(row.agentPubkey) };
+  }
+
+  /** The `hosts` read verb's payload: each host, its presence, and this
+   * machine's attachment through it. A local read, like `harnesses`. */
+  hostsForPanel(): AttachHostStatus[] {
+    return discoverHosts().map((host) => {
+      const row = this.store.attachHostFor(host.id);
+      const pending = this.hostAttachPoll?.hostId === host.id;
+      const attachment = row
+        ? {
+            state: 'verified' as const,
+            channelId: row.channelId,
+            agentPubkey: row.agentPubkey,
+            displayName: row.displayName,
+            ...(row.verifiedAt ? { verifiedAt: row.verifiedAt } : {}),
+          }
+        : pending
+          ? { state: 'pending' as const, channelId: this.hostAttachPoll!.channelId }
+          : undefined;
+      return {
+        hostId: host.id,
+        displayName: host.id === BUZZ_HOST_ID ? BUZZ_DISPLAY_NAME : host.displayName,
+        installed: host.installed,
+        ...(host.reason ? { reason: host.reason } : {}),
+        ...(attachment ? { attachment } : {}),
+        ...(host.id === BUZZ_HOST_ID
+          ? {
+              pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] },
+              channels: host.installed ? listChannels() : [],
+            }
+          : {}),
+      };
+    });
+  }
+
   /** FR-012 / US2 AS4: queue a deliberately-proposed finding. Enqueued, not
    * posted — a finding written during a partition is exactly the case FR-010
    * exists for. */
@@ -928,6 +1114,9 @@ export class EdgeDaemon {
         // morning that they have no harnesses. Every probe is read-only — see
         // `discoverHarnesses`.
         harnesses: () => this.discoverHarnesses(),
+        // Feature 20260905-104436 (T034/T037): attach HOSTS, probed per call
+        // like `harnesses`, plus this machine's attachment through each.
+        hosts: () => this.hostsForPanel(),
         ...(this.options.now ? { now: () => this.options.now!().getTime() } : {}),
       }),
 
@@ -952,7 +1141,51 @@ export class EdgeDaemon {
         // hook has to point back at, and both are known here.
         attachHarness: (harnessId) => this.attachHarness(harnessId),
         detachHarness: (harnessId) => this.detachHarness(harnessId),
+        attachHost: (hostId, input) => this.attachHost(hostId, input),
+        detachHost: (hostId) => this.detachHost(hostId),
       }),
+
+      /**
+       * The two verbs `landfall-edge mcp-serve` calls (`protocol.ts`'s
+       * `TOOL_VERBS`; feature 20260905-104436, T030).
+       *
+       * `search` is the ONE read that goes to the network, and it says so in
+       * its category rather than hiding among the mirror reads. `contribute`
+       * enqueues onto the same spool every other contribution takes, so the
+       * redaction chokepoint, the content-hash dedupe and the admission gate
+       * apply exactly as they do to a CLI `share_with_room`.
+       */
+      search: async (params: Record<string, unknown>): Promise<SearchResult> => {
+        const query = typeof params.query === 'string' ? params.query.trim() : '';
+        if (!query) throw new Error('a non-empty search query is required');
+        const room = this.room;
+        if (!room) throw new Error('not attached to an incident yet — join a war room first');
+        await this.ensureAgentInstance();
+        return room.client.search(room.slug, room.snapshot.incidentId, query, this.agentInstanceId || undefined);
+      },
+
+      contribute: (params: Record<string, unknown>): ContributeAck => {
+        const incidentId = this.room?.snapshot.incidentId;
+        if (!incidentId) return { outcome: 'refused', reason: 'not attached to an incident yet — join a war room first' };
+        const input: ContributeInput = {
+          incidentId,
+          kind: params.kind as ContributeInput['kind'],
+          ...(typeof params.text === 'string' ? { text: params.text } : {}),
+          ...(typeof params.confidence === 'string' ? { confidence: params.confidence as ContributeInput['confidence'] } : {}),
+          ...(typeof params.resource === 'string' ? { resource: params.resource } : {}),
+          ...(Array.isArray(params.provenance) ? { provenance: params.provenance } : {}),
+          ...(typeof params.description === 'string' ? { description: params.description } : {}),
+          ...(typeof params.dryRunPreview === 'string' ? { dryRunPreview: params.dryRunPreview } : {}),
+          ...(typeof params.idempotencyKey === 'string' ? { idempotencyKey: params.idempotencyKey } : {}),
+        };
+        const result = contribute(this.spool, input);
+        if (result.outcome === 'accepted') {
+          void this.drainSpool();
+          return { outcome: 'accepted', id: result.entry.id, redactionCount: result.redactionCount };
+        }
+        if (result.outcome === 'duplicate') return { outcome: 'duplicate', id: result.existing.id };
+        return { outcome: 'refused', reason: result.detail };
+      },
 
       /**
        * `hookEvent` — the verb `capture/hook-bridge.ts` calls, and the ONLY way a
@@ -1090,7 +1323,7 @@ export class EdgeDaemon {
       log: (message) => this.options.log?.(message),
     });
 
-    const snapshot: RoomSnapshot = { incidentId: options.incidentId };
+    const snapshot: RoomSnapshot = { incidentId: options.incidentId, slug: options.slug };
     const live = new LiveRoom({
       reconciler,
       client,
@@ -1256,6 +1489,7 @@ export class EdgeDaemon {
   async stop(): Promise<void> {
     this.room?.live.stop();
     this.room = undefined;
+    this.stopHostAttachPoll();
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
     await this.ipc?.close();

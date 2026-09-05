@@ -49,6 +49,14 @@ Two further entry points exist because of *who runs them*, not for tidiness: `sr
 `src/acp-agent/` (the Full tier's process — in ACP the *editor* spawns it, not launchd and not
 the panel).
 
+**The `landfall-edge` command** (`build/landfall-edge.sh`, symlinked at
+`/usr/local/bin/landfall-edge` by the pkg's postinstall; `nx run edge:serve` puts a dev copy from
+`build/dev-bin/` on `PATH`) is the one stable name a third party is configured with. It dispatches
+`landfall-edge acp` to `src/acp-agent/` and `landfall-edge mcp-serve` to `src/mcp-serve/` (the
+stdio tool server every Full-tier `session/new` declares), running each on the bundled Node. It is
+what Buzz Desktop's `buzz-acp` harness spawns per session
+(`specs/20260905-104436-buzz-acp-integration/contracts/edge-buzz-attach.md`).
+
 ## The three attach tiers
 
 `src/daemon/harness/discover.ts` measures which of these a given machine can actually do, and

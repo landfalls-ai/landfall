@@ -31,6 +31,11 @@ import {
   SLACK_WEBHOOK_BODY_LIMIT,
   isSlackInteractivityRequest,
 } from './triggers/slack-body-limit';
+import {
+  BUZZ_WEBHOOK_BODY_LIMIT,
+  isBuzzWebhookFormRequest,
+  isBuzzWebhookJsonRequest,
+} from './triggers/buzz-body-limit';
 
 async function bootstrap() {
   initTelemetry('core-api');
@@ -111,6 +116,22 @@ async function bootstrap() {
   app.useBodyParser('urlencoded', {
     limit: SLACK_WEBHOOK_BODY_LIMIT,
     type: isSlackInteractivityRequest,
+    extended: false,
+  });
+
+  // The public, unauthenticated Buzz workflow webhook route
+  // (20260905-104436-buzz-acp-integration, US4) — same treatment as the five
+  // above. TWO registrations, one per content type: whether Buzz's workflow
+  // runner serializes a `call_webhook` body as JSON or as a form is unverified
+  // until the captured delivery lands, so both encodings are capped rather
+  // than one guessed; see `triggers/buzz-body-limit.ts`.
+  app.useBodyParser('json', {
+    limit: BUZZ_WEBHOOK_BODY_LIMIT,
+    type: isBuzzWebhookJsonRequest,
+  });
+  app.useBodyParser('urlencoded', {
+    limit: BUZZ_WEBHOOK_BODY_LIMIT,
+    type: isBuzzWebhookFormRequest,
     extended: false,
   });
 

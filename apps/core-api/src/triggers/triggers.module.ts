@@ -28,6 +28,8 @@ import { GithubWebhookSignatureGuard } from './github-webhook-signature.guard';
 import { GithubTriggerService } from './github.service';
 import { AlertmanagerWebhookController } from './alertmanager-webhook.controller';
 import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
+import { BuzzWebhookController } from './buzz-webhook.controller';
+import { BuzzWebhookGuard } from './buzz-webhook.guard';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -79,6 +81,11 @@ import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
     // guard's only way to resolve a tenant is a stored secret hash, and no organization has one
     // by default.
     AlertmanagerWebhookController,
+    // 20260905-104436-buzz-acp-integration (US4). Registering the controller is what makes
+    // `POST /triggers/buzz/:slug` exist. Like Opsgenie's and Alertmanager's routes it is inert
+    // until an organization issues itself a Buzz trigger secret — the guard's only way to
+    // resolve a tenant is a stored secret hash, and no organization has one by default.
+    BuzzWebhookController,
   ],
   providers: [
     TriggersService,
@@ -94,6 +101,7 @@ import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
     GithubWebhookSignatureGuard,
     GithubTriggerService,
     AlertmanagerWebhookGuard,
+    BuzzWebhookGuard,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

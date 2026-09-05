@@ -1,4 +1,72 @@
 <!--
+SYNC IMPACT REPORT (v2.1.0, 2026-09-05)
+Version change: 2.0.0 → 2.1.0
+Bump rationale: MINOR — materially expanded guidance in four places, no principle added,
+removed or redefined. Raised by a full audit of this file against the live source
+(2026-09-05), which found four places where the constitution described something the code
+has not done for weeks. A constitution that is wrong about the system it governs cannot
+gate a plan: each of these had already been worked around per-feature rather than fixed
+here, which is the signal to fix it here.
+
+1. Principle VI (monorepo) now names the distribution exception instead of forcing every
+   CLI-touching plan to re-record the same deviation. The old text required "the CLI" to
+   live in the monorepo; it has not since feature 050 (2026-08-03). Three separate plans
+   have now taken the identical deviation on the identical reasoning — feature 050
+   ("Violated, deliberately and explicitly," reasoned on repo visibility: a `brew install`-able
+   artifact needs an unauthenticated-readable repo, which a private monorepo cannot be),
+   specs/20260822-golang-cli-rewrite (which prompted v1.5.0's Go carve-out), and
+   specs/20260905-104436-buzz-acp-integration (whose Constitution Check reads "PASS with one
+   recorded exception" for the Buzz persona pack, citing 050 as precedent). A deviation taken
+   three times on the same reasoning is guidance, not an exception. The carve-out is
+   deliberately bounded to artifacts a third party installs or consumes directly, and is NOT
+   a general license to split services out of the monorepo.
+2. Principle III (scale) now states the design obligation it can actually gate, and the
+   single-instance production topology is recorded as an accepted deviation under Platform
+   Constraints rather than left as an unacknowledged violation. The old text required the
+   system to "run as multiple replicas behind a load balancer and survive the loss of any
+   single instance" — production (`deploy/aws/envs/dev`, promoted to production per feature
+   092) is one EC2 instance running Docker Compose, with Postgres, Redis, NATS, OpenFGA,
+   Keycloak and LocalStack colocated on it. The design properties the principle exists to
+   protect ARE honoured: role-scoped workers claim work under `pg_advisory_xact_lock`, no
+   correctness state is held in process, and the same images run unchanged as multiple
+   replicas on the Kubernetes and Fly paths. What was false was the deployment claim, not
+   the design claim, so the deployment claim moves to where deployment facts belong.
+3. Platform Constraints no longer names Kubernetes as "the" runtime. Kubernetes is a
+   supported target (`deploy/helm/landfall`, `deploy/argocd/`, feature 010) that nothing
+   currently deploys from; `deploy/DEPLOY.md` has listed it as path B behind Vercel+Fly since
+   the rebrand, and the live path is neither. Listing an aspirational runtime as a binding
+   constraint made every deployment-touching plan check itself against a target it was not
+   building for.
+4. Platform Constraints records that billing/payments work is frozen by standing operator
+   directive (2026-08-19). The adopt-don't-build guidance was correct and stays, but with no
+   note of the freeze a future plan could propose billing work in good faith and pass its
+   Constitution Check while doing exactly what the directive forbids. The shipped Stripe
+   integration in core-api's `BillingModule` stays as-is; `STRIPE_SECRET_KEY` is not set in
+   any deployed environment.
+
+Templates & docs reviewed for consistency (v2.1.0):
+  ✅ .specify/templates/plan-template.md — UPDATED. Its Constitution Check section was the
+     placeholder "[Gates determined based on constitution file]" while every real plan since
+     v1.2.0 has written a full principle-by-principle table with per-principle evidence (see
+     specs/20260905-104436-buzz-acp-integration/plan.md for the mature form). The template now
+     carries that table — seven principles plus the five Integration Definition-of-Done items —
+     so the gate is a checklist rather than something each author reconstructs.
+  ✅ specs/030-mobile-mcp-access/spec.md — the house pattern for marking a superseded spec
+     (a ⛔ banner at line 1). Applied in the same pass to specs/007-remediation-execution and
+     specs/049-cli-mcp-harness-installer, whose requirements now contradict shipped code.
+  ✅ README.md — its "Remediate under approval" bullet still described the approval-gated
+     executor v2.0.0 removed; corrected in the same pass. v2.0.0's own sync list covered
+     PRODUCT_PLAN.md, PROJECT_GOALS.md and CLAUDE.md but missed README.md, the repo's front
+     door.
+Known gap, recorded rather than silently ignored: PRODUCT_PLAN.md §5's Phase-3 security
+catalog still describes approval-gated containment actions (isolate host, revoke sessions,
+rotate credentials, block IPs), which contradicts its own Decision 3. That file has
+substantial uncommitted positioning work in flight at the time of this amendment, so the two
+lines are corrected but deliberately left for the operator to commit with the rest of that
+work rather than split across two authors' changes.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.0.0, 2026-09-03)
 Version change: 1.5.0 → 2.0.0
 Bump rationale: MAJOR — Principle V is REDEFINED (operator directive, 2026-09-03, recorded in
@@ -278,9 +346,13 @@ organizations; a single isolation or authorization failure is catastrophic to tr
 Services MUST be **stateless** with respect to correctness; all durable and shared state lives in
 external stores so any instance can serve any request. Inter-service and agent work MUST use
 **asynchronous messaging** that buffers under load rather than synchronous fan-out. The system
-MUST run as multiple replicas behind a load balancer and survive the loss of any single instance
-without losing committed state. The **multi-tenant boundary MUST be designed in** even while
-operating for a single tenant. No single-node assumptions are permitted.
+MUST be **able** to run as multiple replicas behind a load balancer without losing committed
+state — every process MUST be safe to run N-up (concurrent work claimed under a lock or a
+queue, never by in-process bookkeeping), and no code path may assume it is the only instance.
+The **multi-tenant boundary MUST be designed in** even while operating for a single tenant. No
+single-node assumptions are permitted **in the code**; how many instances a given environment
+actually runs is a deployment decision recorded under Platform Constraints, not a licence to
+write code that would break if that number changed.
 
 **Rationale**: Retrofitting horizontal scale, async buffering, or tenancy is a rewrite; building
 them in is cheap only at the start.
@@ -313,8 +385,21 @@ perform forfeits it as surely as an unattended write would.
 
 ### VI. Monorepo & Framework Discipline (NestJS)
 
-All backend services, the frontend, the CLI, shared contracts, and infrastructure configuration
-MUST live in **one monorepo**. Each deployable service MUST be a **NestJS (TypeScript)** app with
+All backend services, the frontend, shared contracts, and infrastructure configuration MUST live
+in **one monorepo**.
+
+**The distribution exception** (v2.1.0): an artifact whose *consumer installs or runs it
+directly* — an end-user CLI binary, a package published to a third-party registry or extension
+marketplace — MAY live in its own public repository when the monorepo's visibility genuinely
+prevents distribution. `landfalls-ai/landfall-cli` is the standing case (feature 050: a
+`brew install`-able artifact needs an unauthenticated-readable repo, which a private monorepo
+cannot be); the Buzz persona pack is the second. This is deliberately narrow. It is **not** a
+licence to extract a service, a library the monorepo itself imports, or anything whose only
+consumer is Landfall — those stay in the monorepo, and a plan proposing otherwise still owes a
+Complexity Tracking justification. Any such repository MUST carry the identity rules in
+`CLAUDE.md` and is changed by its own PR, sequenced after the monorepo change it depends on.
+
+Each deployable service MUST be a **NestJS (TypeScript)** app with
 shared code in monorepo libraries. Teams MUST use the framework's building blocks — Guards
 (authn/authz), Interceptors (audit/tracing), Pipes (validation), typed configuration, CQRS for
 the event-sourced core, health checks, rate limiting, and generated OpenAPI — rather than
@@ -339,15 +424,37 @@ specs, authoritative contracts, and continuous evals.
 ## Platform Constraints & Standards
 
 - **Stack**: TypeScript/NestJS services; React frontend; PostgreSQL (event store + projections,
-  tenant-isolated via row-level security) + Redis/Valkey + pgvector; Kubernetes runtime. Go is
+  tenant-isolated via row-level security) + Redis/Valkey + pgvector; containerised services. Go is
   permitted for two, and only two, cases: (a) a narrow, profiled hot-path service, or (b) a
   distributed single-binary CLI tool an end user installs and runs directly (v1.5.0) — e.g.
   `landfall-cli`, where a static binary with no runtime dependency is itself the point. Neither
   case is a license for general-purpose backend or infrastructure code in Go.
+- **Deployment targets, and the live one** (v2.1.0): the same images MUST run unchanged on every
+  supported target. Three exist — Kubernetes (`deploy/helm/landfall` + `deploy/argocd/`, feature
+  010), Vercel + Fly.io (`deploy/fly/`), and AWS EC2 under Docker Compose (`deploy/aws/`). Only
+  the third is live. Do not write a plan that assumes Kubernetes is running: it is a supported
+  target that nothing currently deploys from, and `deploy/DEPLOY.md` is the current map.
+- **ACCEPTED DEVIATION from Principle III — production runs on one instance** (v2.1.0). The
+  environment named `dev` (`deploy/aws/envs/dev`, promoted to production per feature 092:
+  `app.landfalls.ai`, `api.landfalls.ai`) is a **single EC2 instance running Docker Compose**,
+  with Postgres, Redis, NATS, OpenFGA, Keycloak and LocalStack colocated on the same box. It has
+  no load balancer and does not survive the loss of that instance. This is accepted on the same
+  grounds as the unattended-deploy risk in `specs/OPEN-WORK.md` — small, mostly-operator traffic
+  against an evaluation budget — and is retired by the same fix, a real environment separation.
+  **It changes nothing about what the code may assume**: Principle III's N-up requirement is
+  binding regardless, which is why the role-scoped workers (`BACKGROUND_ROLES`) claim work under
+  `pg_advisory_xact_lock` rather than by being the only process. A plan MUST NOT cite this
+  deviation to justify in-process state, a singleton assumption, or a missing lock.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
   OpenTelemetry + Prometheus/Grafana. Specific choices are recorded per-feature in `research.md`.
+- **Billing/payments work is FROZEN** (standing operator directive, 2026-08-19). The adopt-don't-
+  build guidance above still describes how billing was built, and core-api's `BillingModule`
+  (Stripe) stays as shipped — but **no new billing or payment-gateway feature may be specced,
+  planned or implemented**, and any ticket asking for one is closed on sight rather than
+  triaged. `STRIPE_SECRET_KEY` is not set in any deployed environment. A plan that proposes
+  billing work does not pass its Constitution Check by citing the adopt rule.
 - **Generic-core discipline**: no org-specific or single-tenant assumptions may leak into core;
   the integration layer and UI/dashboard contract stay portable and tenant-agnostic.
 - **Compliance readiness**: the audit trail, RBAC, approvals, and isolation are designed to
@@ -437,4 +544,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.0.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-03
+**Version**: 2.1.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-05

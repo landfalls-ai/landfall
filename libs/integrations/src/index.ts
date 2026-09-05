@@ -34,6 +34,9 @@ export * from './loki-adapter';
 // 20260822-124217-grafana: Grafana — self-hosted per organization, same shape as Prometheus/Loki,
 // authenticated with a Grafana service account token (research.md R1/R3).
 export * from './grafana-adapter';
+// 20260905-104436-buzz-acp-integration: Buzz — a chat provider whose credential is generated
+// server-side and never typed into the wizard (research.md R5).
+export * from './buzz-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';

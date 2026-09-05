@@ -1,3 +1,26 @@
+> # ⚠️ SUBSTANTIALLY STALE — read the follow-up list, ignore the framing
+>
+> **This file stops at feature 051.** Roughly seventy features have shipped since,
+> and the numbered follow-ups below were written against a repo state from before
+> most of them. Several are delivered and marked as such inline; others were
+> overtaken without anybody coming back to strike them.
+>
+> **Its git framing is from a superseded workflow.** Everywhere this file says
+> work is "merged to `main`", read `dev`. The 2026-08-05 git-flow migration made
+> `dev` the branch this project deploys and treats as production; `main` became a
+> manually-promoted release branch that is now months behind and that nothing
+> deploys from.
+>
+> **What is still worth reading:** the individual follow-up entries, each of which
+> states its own delivery status. What is not: the header claim that the backlog
+> is complete at 020/031, and any inference about branch state.
+>
+> For what is being built right now, read `CLAUDE.md`'s **Active plan** block. For
+> what is genuinely still open, read `OPEN-WORK.md` (itself dated 2026-07-31 —
+> see `specs/README.md` for how stale each of these three files is).
+
+---
+
 # Next spec — autopilot backlog complete; 021–031 also shipped
 
 The autopilot roadmap (001–020) is fully implemented and merged to `main`; the loop has stopped

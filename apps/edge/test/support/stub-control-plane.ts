@@ -16,6 +16,7 @@
 //   GET  /o/:slug/incidents/:id/edge/context/delta?sinceVersion=
 //   GET  /o/:slug/incidents/:id/events?sinceSeq=
 //   POST /j/:code/redeem
+//   GET  /o/:slug/incidents/:id/edge/context/search?q=   (feature 20260905-104436, T030)
 //
 // and it RECORDS every request, so a test can assert the frame→delta cursor
 // chain was followed rather than assert on its consequences (T041). The chain is
@@ -173,7 +174,14 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
         }
         const seq = state.events.length ? Math.max(...state.events.map((e) => e.seq)) + 1 : 0;
         const kind = String(body.kind ?? '');
-        const type = kind === 'capture' ? 'edge.capture.summarized' : 'edge.finding';
+        // The shipped `contributionEvent` mapping, for the kinds this stub sees
+        // (feature 20260905-104436 added `note` and `action`).
+        const type =
+          kind === 'capture'
+            ? 'edge.capture.summarized'
+            : kind === 'action'
+              ? 'edge.action.proposed'
+              : 'edge.finding';
         state.events.push({ seq, type, occurredAt: new Date().toISOString(), payload: body });
         state.contributions.push({
           idempotencyKey: key,
@@ -188,6 +196,13 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     }
 
     if (req.method === 'POST' && /^\/j\/[^/]+\/redeem$/.test(url.pathname)) {
+      // Only the one minted code redeems — the shipped controller answers 404
+      // for an unknown, expired or already-used ticket, and the Buzz specs
+      // assert the "ask for a fresh link" path against exactly that.
+      if (decodeURIComponent(url.pathname.split('/')[2] ?? '') !== STUB_JOIN_CODE) {
+        json(404, { message: 'ticket not found, expired or already used' });
+        return;
+      }
       // The shipped redeem response shape (`EdgeShareService.redeem`). The
       // token is opaque to the daemon; what matters to these tests is that the
       // daemon never hands it back over the IPC surface.
@@ -201,6 +216,21 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
         slug: STUB_SLUG,
         incidentId: STUB_INCIDENT_ID,
       });
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname.endsWith('/edge/context/search')) {
+      // `EdgeController.contextSearch` (feature 116): `q` required, `{ hits }`
+      // back. Reused as-is by the Full tier's `search_context` (T030).
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+      if (!q) {
+        json(400, { message: 'a non-empty search query `q` is required' });
+        return;
+      }
+      const hits = state.events
+        .filter((e) => JSON.stringify(e.payload ?? {}).toLowerCase().includes(q))
+        .map((e) => ({ seq: e.seq, type: e.type, payload: e.payload }));
+      json(200, { hits });
       return;
     }
 

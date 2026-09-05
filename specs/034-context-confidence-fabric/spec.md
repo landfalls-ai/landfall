@@ -1,3 +1,25 @@
+> # ⚠️ ONE CLARIFICATION IS NOW WRONG — the gate ships ON, not OFF
+>
+> This spec's clarification records that "the gate ships disabled by default and
+> is enabled per tenant by an audited admin action," reasoning from a house style
+> of default-OFF for behavior-changing features. **That is no longer the shipped
+> default.** `ADMISSION_GATE_ENABLED` defaults to `'true'`
+> (`libs/config/src/config.schema.ts`) and `.env.example` sets it to `true`; the
+> change landed with `specs/20260903-101046-shared-context-governance/` (PR #2156)
+> and was extended by `specs/20260904-095747-main-context-integrity/` (PR #2174),
+> which made staging through the gate the path every external agent's finding or
+> hypothesis takes before it reaches another agent's context.
+>
+> The per-organization control still exists — Enforce / Report-only / Off, plus an
+> admin's direct-admit with a required reason under Settings → Governance — but
+> the product-level flag is on, and grandfathering behaves accordingly. Anything
+> in this spec that reasons from "the gate is off everywhere" should be checked
+> against `libs/vetting/src/claims.ts` before it is relied on.
+>
+> Everything else in 034 stands.
+
+---
+
 # Feature Specification: Context-Confidence Fabric (Admission-Gated Shared Context)
 
 **Feature Branch**: `034-context-confidence-fabric`

@@ -4,3 +4,6 @@
 [submodule "external/homebrew-landfall"]
 	path = external/homebrew-landfall
 	url = https://github.com/landfalls-ai/homebrew-landfall.git
+[submodule "external/landfall-buzz-pack"]
+	path = external/landfall-buzz-pack
+	url = https://github.com/landfalls-ai/landfall-buzz-pack.git

@@ -1,7 +1,8 @@
 // Trigger normalization (feature 002, T015).
 //
 // Parses the accepted trigger shapes — a Datadog webhook, a CloudWatch alarm
-// (SNS) payload, a Coralogix outbound webhook (story #412, task #413), and a
+// (SNS) payload, a Coralogix outbound webhook (story #412, task #413), a Buzz
+// workflow `call_webhook` body (20260905-104436-buzz-acp-integration), and a
 // manual trigger — into a single {@link NormalizedTrigger}. Automated payloads
 // that match no known shape are rejected with 422 (no partial incident is
 // created, per trigger-api.yaml).
@@ -491,6 +492,115 @@ export function normalizeAlertmanager(body: Record<string, unknown>): Normalized
     rawSummary: summary ?? alertname,
     rawPayload: body,
   };
+}
+
+// --- Buzz (feature 20260905-104436-buzz-acp-integration, US4) ---------------
+
+/**
+ * The fields a Buzz workflow `call_webhook` step can carry — exactly the trigger
+ * variables Buzz's workflow executor exposes (`trigger.channel_id`,
+ * `trigger.message_id`, `trigger.author`, `trigger.text`, `trigger.timestamp`,
+ * `trigger.emoji`; research.md R1). There is deliberately NO run id and NO
+ * thread-root id: Buzz exposes neither, so nothing here pretends to have them.
+ */
+export interface BuzzWebhookBody {
+  channelId: string;
+  messageId: string;
+  authorPubkey: string;
+  text: string;
+  /** Unix seconds, when the runner sent a usable value. */
+  timestamp?: number;
+  emoji?: string;
+  trigger?: string;
+  /** The body as received, for provenance. */
+  raw: Record<string, unknown>;
+}
+
+/**
+ * Longest `text` kept on the timeline. A Buzz message is a few hundred bytes;
+ * 8 KiB keeps a pasted log excerpt and bounds what an authenticated caller can
+ * make the timeline store per delivery.
+ */
+export const BUZZ_TEXT_MAX_BYTES = 8 * 1024;
+
+/**
+ * Read a Buzz `call_webhook` body, whether the runner serialized it as JSON or
+ * as a form (every value a string). TOTAL: never throws, never validates the
+ * ids beyond "a non-empty string" — the controller decides what an unusable
+ * body means (accept and ignore), and the normalizer below does the shaping.
+ */
+export function readBuzzWebhookBody(payload: unknown): BuzzWebhookBody {
+  const body = asRecord(payload);
+  const text = str(body, 'text') ?? '';
+  const timestampRaw = body['timestamp'];
+  const timestamp =
+    typeof timestampRaw === 'number' && Number.isFinite(timestampRaw)
+      ? timestampRaw
+      : typeof timestampRaw === 'string' && /^\d{1,13}$/.test(timestampRaw.trim())
+        ? Number(timestampRaw.trim())
+        : undefined;
+  return {
+    channelId: (str(body, 'channel_id') ?? '').trim(),
+    messageId: (str(body, 'message_id') ?? '').trim(),
+    authorPubkey: (str(body, 'author_pubkey') ?? str(body, 'author') ?? '').trim(),
+    text: Buffer.byteLength(text, 'utf8') > BUZZ_TEXT_MAX_BYTES ? truncateUtf8(text, BUZZ_TEXT_MAX_BYTES) : text,
+    ...(timestamp !== undefined ? { timestamp } : {}),
+    ...(str(body, 'emoji') ? { emoji: str(body, 'emoji') } : {}),
+    ...(str(body, 'trigger') ? { trigger: str(body, 'trigger') } : {}),
+    raw: body,
+  };
+}
+
+/** Words in a message that propose `sev2` rather than the `sev3` default. */
+const BUZZ_SEV2_KEYWORDS = /\b(p1|sev1|outage|down)\b/i;
+
+/**
+ * Normalize a Buzz message into a trigger (contracts/buzz-trigger-webhook.md).
+ *
+ * `externalRef.id` is the Buzz message's event id — the ATTACH identity: a
+ * second `call_webhook` delivery for the same message finds the same room.
+ * `deliveryId` is a content hash and `deliveryIdSource` is ALWAYS `'derived'`,
+ * because Buzz's workflow runner exposes no per-run id (research.md R6). The
+ * consequence is spelled out rather than hidden: a repeat delivery is recorded
+ * as a repeat on the open room, never classified as a provider replay.
+ *
+ * The channel id rides in `externalRef.url` (`buzz://message?channel=…&id=…`)
+ * so the Story 3 reactor can find the thread to reply into from the
+ * `incident.triggered` payload alone.
+ */
+export function normalizeBuzz(body: BuzzWebhookBody): NormalizedTrigger {
+  const firstLine = (body.text.split(/\r?\n/, 1)[0] ?? '').trim();
+  const headline = firstLine.length > 0 ? firstLine : `message ${body.messageId.slice(0, 8)}`;
+  const title = `Buzz: ${headline.length > 120 ? `${headline.slice(0, 119)}…` : headline}`;
+  const keyword = BUZZ_SEV2_KEYWORDS.exec(body.text)?.[1];
+  const occurredAt =
+    body.timestamp !== undefined ? (fromEpoch(body.timestamp) ?? new Date().toISOString()) : new Date().toISOString();
+
+  const rawPayload: Record<string, unknown> = { ...body.raw, text: body.text };
+
+  return {
+    source: 'buzz',
+    title,
+    occurredAt,
+    entityHints: [`channel:${body.channelId}`],
+    severityHints: keyword ? { priority: 'sev2', state: keyword.toLowerCase() } : { priority: 'sev3' },
+    rawSummary: body.text.length > 500 ? `${body.text.slice(0, 499)}…` : body.text,
+    rawPayload,
+    externalRef: {
+      system: 'buzz',
+      id: body.messageId,
+      deliveryId: contentHash(rawPayload),
+      url: `buzz://message?channel=${encodeURIComponent(body.channelId)}&id=${encodeURIComponent(body.messageId)}`,
+    },
+    deliveryIdSource: 'derived',
+    kind: 'trigger',
+  };
+}
+
+/** Cut a string to at most `max` UTF-8 bytes without splitting a code point. */
+function truncateUtf8(value: string, max: number): string {
+  const buf = Buffer.from(value, 'utf8').subarray(0, max);
+  return buf.toString('utf8').replace(/�+$/u, '');
 }
 
 // --- CloudWatch -------------------------------------------------------------

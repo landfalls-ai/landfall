@@ -146,6 +146,8 @@ export class SpoolPublisher {
     switch (entry.kind) {
       case 'capture':
       case 'finding':
+      case 'note':
+      case 'action':
         await client.contribute(slug, incidentId, {
           ...body,
           agentInstanceId: this.options.agentInstanceId(),

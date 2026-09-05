@@ -110,7 +110,9 @@ interface SqlExecutor {
  */
 export async function provisionRlsAndAppRole(
   prisma: SqlExecutor,
-  requireRlsOn: readonly string[] = ['incidents'],
+  // 20260905-104436-buzz-acp-integration: `buzz_deliveries` is asserted by default so a
+  // missing policy on the Buzz retry ledger fails loudly rather than passing vacuously.
+  requireRlsOn: readonly string[] = ['incidents', 'buzz_deliveries'],
 ): Promise<void> {
   for (const { dir, statements } of migrationStatements()) {
     for (const statement of statements) {

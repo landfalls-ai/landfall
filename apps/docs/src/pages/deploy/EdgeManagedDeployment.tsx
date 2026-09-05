@@ -166,6 +166,18 @@ export function EdgeManagedDeploymentDoc(): React.ReactElement {
         and it says so rather than showing a green tick.
       </p>
 
+      <h2 id="buzz">Attach through Buzz Desktop</h2>
+      <p>
+        Edge can front the agent a team member runs in Buzz Desktop, so that agent gets room
+        context every turn, capture into the timeline and the local guardrail, with nothing
+        written into Buzz's own files. The user picks Buzz Desktop in Edge's attach picker, Edge
+        prefills Buzz's create-agent form, and the user pastes two values into it: agent command{' '}
+        <span className="mono">landfall-edge</span> with argument <span className="mono">acp</span>.
+        The <span className="mono">landfall-edge</span> command is installed by the package at{' '}
+        <span className="mono">/usr/local/bin/landfall-edge</span> beside the uninstaller. The
+        walkthrough is on the <a href="/integrations/buzz#edge">Buzz integration page</a>.
+      </p>
+
       <h2 id="uninstall">Remove it</h2>
       <p>
         The uninstaller is left at a fixed path, so your removal automation can be written once:
