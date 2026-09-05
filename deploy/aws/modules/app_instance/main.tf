@@ -370,6 +370,22 @@ locals {
   # normal redeploy never bootstraps schema from nothing.
   redeploy_rds_role_rotation = "APPPW=$(aws ssm get-parameter --name /landfall/${var.environment}/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}); MIGURL=$(grep -m1 '^MIGRATION_DATABASE_URL=' .env | cut -d= -f2-); docker run --rm postgres:16 psql \"$MIGURL\" -v ON_ERROR_STOP=1 -q -c \"ALTER ROLE landfall_app LOGIN PASSWORD '$APPPW';\""
 
+  # 2026-09-05: a 2 GB swapfile for the t4g.small. A deploy that pulls two ~1 GB images and
+  # recreates five Node services wedged the host (SSM agent lost, API down until an EC2 reboot;
+  # specs/20260905-104436-buzz-acp-integration/incident-deploy-2026-09-05.md). Provisioned HERE,
+  # in the redeploy path, and deliberately NOT in user_data.sh.tftpl: user_data_replace_on_change
+  # would turn that edit into a full instance replacement on the next apply, and the routine
+  # redeploy never re-runs user_data, so the fix would not reach the running box at all (the
+  # BEDROCK_MODEL_ID comment above records the same trap). Idempotent: the swapfile added by hand
+  # during the incident is detected and left alone; fstab gets exactly one line.
+  # Separate statements, not an `&&` chain: under redeploy_commands' `set -e` a chain that
+  # short-circuits is exempt from errexit, so a failed fallocate (a full disk, which this box has
+  # reached before) would have been swallowed. A failure inside the `if` aborts the provisioner
+  # before the fstab line. The fstab check is its own statement AFTER the `if`, because "swap is
+  # active" and "fstab has the line" are independent facts: a swapfile enabled by hand (as on
+  # 2026-09-05) must still get persisted even though the creation branch is skipped.
+  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; fi; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab"
+
   redeploy_commands = concat(
     [
       "set -e",
@@ -389,6 +405,7 @@ locals {
       # 20260821-160438-loki — same three-fetch shape, steady-state redeploy needs it too.
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
       # 20260822-124217-grafana — same two-fetch shape, steady-state redeploy needs it too.
+      local.redeploy_swap,
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
@@ -452,6 +469,9 @@ resource "null_resource" "redeploy_compose" {
     # 20260821-160438-loki — same reasoning as the four triggers above.
     promtail_config_hash = sha256(local.promtail_config_rendered)
     # 20260822-124217-grafana — same reasoning as the seven triggers above.
+    # 2026-09-05 — the swap command is part of redeploy_commands; without a trigger tied to it a
+    # targeted apply reports "no changes" and never sends it (caught in review on PR #2186).
+    swap_hash = sha256(local.redeploy_swap)
   }
 
   depends_on = [

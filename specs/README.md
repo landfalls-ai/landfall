@@ -8,9 +8,12 @@ wins and the spec is history.
 That rule is deliberate and it is not changing. What follows is how to read these directories
 without being misled by it.
 
-## The `Status:` line is unreliable before 2026-09-05
+## Neither `Status:` nor the task checkboxes tell you what is built
 
-An audit on 2026-09-05 found this, across 107 spec directories:
+An audit on 2026-09-05 checked all 107 spec directories against the live source. Both of the
+fields you would naturally trust are wrong, in opposite directions.
+
+**What `Status:` says:**
 
 | `Status:` recorded | Directories |
 |---|---|
@@ -20,20 +23,67 @@ An audit on 2026-09-05 found this, across 107 spec directories:
 | Specified — not implemented | 3 |
 
 Nearly everything marked **Draft** is shipped and merged. The template seeded `Draft` and almost
-nothing updated it afterwards. Worse, all three specs marked **"Specified — not implemented"**
-turned out to be built: 047 landed in PR #182, 048 is `libs/voice/src/stream.ts`, and 051 is
-recorded as DELIVERED in `NEXT-SPEC.md` a few lines away from its own spec saying otherwise. Those
-three were corrected in place; the 83 Drafts were **not** mass-edited, because changing them all
-would mean asserting 83 things nobody verified one at a time.
+nothing updated it afterwards. All three specs marked **"Specified — not implemented"** turned out
+to be built: 047 landed in PR #182, 048 is `libs/voice/src/stream.ts`, and 051 is recorded as
+DELIVERED in `NEXT-SPEC.md` a few lines from its own spec saying otherwise. Those three were
+corrected in place.
 
-**So: do not read `Status:` as a claim about whether something is built.** Check the code, or
-`git log` for the feature's merge. From 2026-09-05 the convention for new specs is:
+**What the `tasks.md` checkboxes say:**
+
+| Task state | Directories |
+|---|---|
+| Every task checked | 45 |
+| Partially checked | 51 |
+| No task checked | 5 |
+| No `tasks.md`, or no checkboxes | 6 |
+
+Every one of the 107 directories is merged into `dev`. The checkboxes are trustworthy at the top
+end — Landfall Edge reads 214 done and 6 open, which is exactly the six managed-deployment tasks
+`CLAUDE.md` says are waiting on Apple Developer enrollment. They are **not** trustworthy at the
+bottom: of the five specs showing zero tasks checked, four are demonstrably shipped and nobody
+ever ticked a box.
+
+| Spec | Checkboxes | Reality, verified in source |
+|---|---|---|
+| `035-secured-aws-infra` | 1 of 55 | Built. `deploy/aws/modules` and `envs/dev` run production. |
+| `055-page-acknowledgement` | 0 of 19 | Built. `pageAcknowledged` is in `libs/oncall/src/events.ts`. |
+| `058-pd-schedules-escalation` | 0 of 21 | Built. Its schedule types span five files in `libs/oncall`. |
+| `052-opsgenie-webhook-ingest` | 6 of 26 | Built. `libs/integrations/src/opsgenie-adapter.ts`. |
+| `20260819-121558-platform-hardening` | 0 of 54 | **Genuinely partial.** Helmet is in `sandbox-worker`; `RedisThrottlerStorage` does not exist. |
+
+**So: check the code, not the metadata.** The 83 Drafts were deliberately **not** mass-edited,
+because a bulk rewrite would assert 83 things nobody verified one at a time, and the table above
+is why that caution was warranted in both directions.
+
+From 2026-09-05 the convention for new specs is:
 
 ```
 Draft → Planned → Implemented (PR #N) → Superseded by <spec>
 ```
 
 updated when the feature merges. The spec template carries it as a comment.
+
+## Four specs were never implemented at all
+
+These are the ones the audit could prove are not records of shipped work. Each carries a `⏳`
+banner saying so. They are indistinguishable from the ~100 shipped directories around them
+without opening the code, which is precisely why they are listed here.
+
+- **`056-agent-onboarding-endpoint`** — fully planned, never built. Both its pull requests (#626,
+  #714) merged spec artifacts only and touched no file under `apps/` or `libs/`. There is no
+  `libs/onboarding-kit/`, no path alias, no `ONBOARDING_KIT_ENABLED`. The plan is intact and
+  reviewed, so it is ready to implement, not dead. Do not mistake the pre-existing
+  `apps/core-api/src/onboarding/` for it.
+- **`20260825-architecture-map`**, **`20260825-architecture-auto-mapping`**,
+  **`20260825-vendor-status-watch`** — a trio specified the same day that never got past
+  `/speckit.specify`. Each holds `spec.md` and nothing else, and a monorepo-wide search for their
+  central concepts returns nothing. The date is not the signal: `20260825-service-extraction-roadmap`
+  was specified that day and shipped in PR #2008.
+
+One more is honest about itself and needs no banner:
+`20260814-150700-connector-directory-submission` already reads "documentation/planning only, no
+implementation started," and its remaining work is genuinely non-engineering (branding, listing
+copy, a privacy-policy URL, the vendor submission itself). See `OPEN-WORK.md`.
 
 ## Superseded specs carry a banner
 
@@ -60,10 +110,10 @@ keeps the history intact and stops the next reader losing the same hour.
 
 ## Numbering: use `--timestamp`
 
-Sequential `NNN-` numbering is still the default in
-`.specify/scripts/bash/create-new-feature.sh`, and it **races** — two workers picking `max + 1`
-at the same time both win. Three collisions are already on disk, each a pair of unrelated
-features sharing a number:
+Sequential `NNN-` numbering **races** — two workers picking `max + 1` at the same time both win.
+`.specify/extensions/git/git-config.yml` now sets `branch_numbering: timestamp` so new features
+cannot join the three collisions already on disk, each a pair of unrelated features sharing a
+number:
 
 | Number | Collision |
 |---|---|
