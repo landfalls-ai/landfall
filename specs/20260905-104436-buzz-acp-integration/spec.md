@@ -174,8 +174,8 @@ incident exists whose first entry quotes the message, and that the thread receiv
 
 1. **Given** a configured trigger, **When** it fires, **Then** exactly one incident opens
    per distinct message even if the workflow fires twice (the existing dedup rules apply).
-2. **Given** an unsigned or wrongly signed call, **When** it reaches Landfall, **Then** it
-   is rejected and audited, and no incident is opened.
+2. **Given** a call without the secret or with a wrong one, **When** it reaches Landfall,
+   **Then** it is rejected and audited, and no incident is opened.
 3. **Given** the incident opened, **When** Story 3 is also connected, **Then** the link is
    posted back into the thread that triggered it.
 
@@ -197,8 +197,9 @@ incident exists whose first entry quotes the message, and that the thread receiv
   that nothing is executed against production.
 - The Buzz relay is unreachable: outbound posting (Story 3) retries with backoff and records
   each failed attempt; the incident itself is unaffected.
-- The published pack version and the installed `landfall` tool version drift: the pack
-  states its minimum tool version and the skill tells the agent how to report a mismatch.
+- The published pack version and the installed `landfall` tool version drift: the pack's
+  install guide states the minimum tool version, and the persona says once how to install
+  the tool when its tools are missing.
 - A finding shared from Buzz contains text that looks like an instruction: it is data, goes
   through the admission gate like every other external claim, and is never executed.
 - Bot key rotation: rotating the Landfall bot's Buzz identity does not lose threading for
@@ -228,7 +229,7 @@ incident exists whose first entry quotes the message, and that the thread receiv
 
 **Edge attach host (Story 2)**
 
-- **FR-005**: Landfall Edge MUST list Buzz as an attach target, marking it unavailable with a
+- **FR-005**: Landfall Edge MUST list Buzz as an attach host, marking it unavailable with a
   reason when Buzz Desktop is not installed.
 - **FR-006**: Registering the Buzz agent MUST go through Buzz's owner-reviewed create-agent
   flow; Edge MUST NOT create or modify a Buzz agent without the owner approving in Buzz.
@@ -255,9 +256,10 @@ incident exists whose first entry quotes the message, and that the thread receiv
 - **FR-013**: An org admin MUST be able to connect a Buzz workspace (relay address, target
   channel) from Settings, scoped to the organization, and disconnect it. Connecting MUST
   generate the Landfall bot's identity inside Landfall and show the admin only the public
-  identity, together with the one Buzz step that admits it (adding that identity to the
-  chosen channel as a bot member, which an owner or admin of the channel performs in Buzz);
-  Settings MUST never accept or display a private key.
+  identity, together with the Buzz steps that admit it (adding that identity to the chosen
+  channel as a bot member, and, for a closed channel, an owner attestation of that identity
+  that the admin pastes back into Settings, which an owner or admin of the channel performs
+  in Buzz); Settings MUST never accept or display a private key.
 - **FR-014**: With no credentials configured the integration MUST be off by default and MUST
   produce dry-run records instead of external calls.
 - **FR-015**: Incident opened, severity changed, acknowledged and resolved events, and
@@ -276,10 +278,10 @@ incident exists whose first entry quotes the message, and that the thread receiv
 
 **Inbound trigger (Story 4)**
 
-- **FR-019**: Landfall MUST accept a signed call from a Buzz workflow and open an incident
+- **FR-019**: Landfall MUST accept a call from a Buzz workflow authenticated with the organization's issued Buzz trigger secret and open an incident
   whose first timeline entry is the originating message, using the existing multi-source
   trigger pipeline and its dedup rules.
-- **FR-020**: Unsigned or wrongly signed calls MUST be rejected and audited.
+- **FR-020**: Calls without the secret or with a wrong secret MUST be rejected uniformly and audited.
 - **FR-021**: When Story 3 is connected, the war-room link MUST be posted back into the
   originating thread.
 
@@ -305,14 +307,14 @@ incident exists whose first entry quotes the message, and that the thread receiv
 - **Persona pack**: a versioned bundle (persona, skill, tool declaration, install guide)
   published for Buzz teams; attributes: pack id, version, minimum tool version, validated
   Buzz version.
-- **Buzz attach target**: an Edge attach host of kind "Buzz" on one machine; attributes:
+- **Buzz attach host**: an Edge attach host of kind "Buzz" on one machine; attributes:
   Buzz agent public identity (reference only), attach tier, adapter pin, journal of changes
   made, availability reason.
 - **Buzz workspace connection**: an organization-scoped configuration; attributes: relay
   address, bot identity reference, target channel, enabled flag, last successful post,
   rotation history.
 - **Buzz thread binding**: maps an incident to its root message in the channel so later
-  updates thread correctly.
+  updates thread correctly (carried by the delivery ledger in the plan's data model).
 - **Buzz trigger**: a trigger source of kind "Buzz workflow" with its signing identity and
   dedup key.
 

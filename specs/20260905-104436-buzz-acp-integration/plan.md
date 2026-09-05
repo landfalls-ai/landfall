@@ -42,7 +42,7 @@ platform-neutral.
 **Project Type**: monorepo (NestJS services + React web + Electron app) plus one new public
 submodule.
 **Performance Goals**: lifecycle post within 60 s of the event p99 (SC-005); proxied ACP turn
-overhead stays under the existing 200 ms budget (`sc008-latency.spec.ts`); sweep tick 15 s.
+overhead stays under the existing 200 ms budget (`sc008-latency.spec.ts`); retry sweep tick 30 s.
 **Constraints**: every ACP frame local (FR-011); no private key ever leaves `SecretsBackend`
 (FR-012, FR-016); default-off with zero egress unless real-egress flag AND connection
 (FR-014); suggest-only (FR-025); admitted claims only (FR-015, FR-026); nothing written into
