@@ -191,3 +191,12 @@ tests, stale `upsertEntries` wording), 7 low; all applied in the artifacts befor
 Follow-ups recorded for after this feature: a Graphiti-server memory adapter (self-hosted
 alternative to Zep Cloud), `flagd` in CI, a second on-call provider before Opsgenie's 2027-04-05
 shutdown, and a Postgres advisory-lock `DistributedLock` for deployments without Redis.
+
+**Follow-ups found during implementation** (T125, 2026-09-07): a dedicated
+`grafanaWebhookSecretHash` column (Grafana triggers use the org ingest token as their shared
+secret until then); Zep episode paging beyond the 5000-episode `lastn` ceiling; the sandbox
+worker's isolation technology (it runs the same in-process `PanelHost` behind a network boundary;
+microVM isolation remains future work); `@openfeature/flagd-provider` is not installed, so the
+`flagd` selector is recognized but fails closed until it is; the remediation adapter has no
+selector in the schema (only an explicit `REMEDIATION_ADAPTER=memory` for tests); the MCP docs
+page screenshots and the Caddy `handle /triggers/*` Terraform apply are owed by the operator.

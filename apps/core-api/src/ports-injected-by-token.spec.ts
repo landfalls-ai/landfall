@@ -124,6 +124,31 @@ const PORTS: PortRow[] = [
       'integrations/integrations.service.ts',
     ],
   },
+  // ── Phase 3 (pluggable-core US5) ─────────────────────────────────────────
+  {
+    port: 'AUTHORIZER',
+    concrete: ['OpenFgaService', 'InMemoryAuthorizer'],
+    allow: [],
+  },
+  {
+    port: 'AUDIT_SINK',
+    concrete: ['PostgresAuditSink', 'InMemoryAuditSink', 'FanOutAuditSink'],
+    allow: [
+      // The personnel gate runs before the DI graph exists and builds its own
+      // AuditService over the Postgres sink (the one direct construction).
+      'onboarding/keycloak-personnel.gate.ts',
+    ],
+  },
+  {
+    port: 'REMEDIATION_ADAPTER',
+    concrete: ['NullRemediationAdapter', 'InMemoryRemediationAdapter'],
+    allow: ['remediation/resolve-remediation-adapter.ts'],
+  },
+  {
+    port: 'WORKFLOW_RUNNER',
+    concrete: ['InMemoryWorkflowRunner'],
+    allow: ['workflows/resolve-workflow-runner.ts'],
+  },
   {
     port: 'WIDGET_EXECUTOR',
     concrete: ['InProcessWidgetExecutor', 'SandboxWorkerWidgetExecutor', 'InMemoryWidgetExecutor'],

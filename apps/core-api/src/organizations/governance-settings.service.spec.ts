@@ -14,7 +14,7 @@
 import type { PrismaService } from '@landfall/persistence';
 import type { AuditService } from '@landfall/observability';
 import type { AppConfigService } from '@landfall/config';
-import type { OpenFgaService } from '@landfall/auth';
+import type { Authorizer } from '@landfall/auth';
 import type { OutboxService } from '@landfall/events';
 
 import { OrganizationsService } from './organizations.service';
@@ -53,7 +53,7 @@ function makeService(): { service: OrganizationsService; audit: { record: jest.M
     audit as unknown as AuditService,
     {} as OutboxService,
     {} as AppConfigService,
-    {} as OpenFgaService,
+    {} as Authorizer,
     {} as DemoSeedService,
     {} as AnalyticsService,
   );

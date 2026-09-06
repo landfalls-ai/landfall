@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import {
   DEFAULT_SYSTEM_ROLE_KEYS,
@@ -7,7 +7,7 @@ import {
   withTenant,
   type DbClient,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { ScimOrg } from './scim-token.guard';
@@ -66,7 +66,7 @@ export class ScimService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
   ) {}
@@ -596,11 +596,11 @@ export class ScimService {
       roleKey !== undefined && ADMIN_ROLE_KEYS.has(roleKey)
         ? 'admin'
         : 'member';
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.userSubject(userId),
+        user: userSubject(userId),
         relation,
-        object: this.openfga.orgObject(tenantId),
+        object: orgObject(tenantId),
       },
     ]);
   }
@@ -614,12 +614,12 @@ export class ScimService {
     tenantId: string,
     userId: string,
   ): Promise<void> {
-    const object = this.openfga.orgObject(tenantId);
-    const subject = this.openfga.userSubject(userId);
-    await this.openfga.deleteTuples([
+    const object = orgObject(tenantId);
+    const subject = userSubject(userId);
+    await this.authz.deleteTuples([
       { user: subject, relation: 'member', object },
     ]);
-    await this.openfga.deleteTuples([
+    await this.authz.deleteTuples([
       { user: subject, relation: 'admin', object },
     ]);
   }

@@ -11,7 +11,7 @@
 
 import { assertNotProduction } from '@landfall/config';
 import { InProcessIsolation } from '../host/isolation';
-import type { AuditSink, CallerContext, DataProxy, Invocation, RawData } from '../ports/ports';
+import type { RenderAuditSink, CallerContext, DataProxy, Invocation, RawData } from '../ports/ports';
 import { ModuleRegistry } from '../registry/registry';
 import { EphemeralKeyProvider } from '../signing/signing';
 import type { WidgetExecutorName } from '../ports/executor';
@@ -34,7 +34,7 @@ export class FixtureDataProxy implements DataProxy {
 
 export interface InMemoryWidgetExecutorOptions {
   proxy?: DataProxy;
-  audit?: AuditSink;
+  audit?: RenderAuditSink;
   nodeEnv?: string;
 }
 

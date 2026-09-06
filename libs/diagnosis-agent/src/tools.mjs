@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
 import { inScope as inScopeGuard, isScopedResource, canDiscover } from './guards.mjs';
 import { buildGithubPermalink } from './github-permalink.mjs';
+import { QUERY_BACKED_WIDGET_TYPES } from '@landfall/widget-catalog/src/widget-type-table.cjs';
 
 // 20260822-beacon-core-loop-hardening (Story 2, research.md R2/data-model.md): a widget
 // build that fails is retried with a genuinely different approach; one that can never
@@ -14,9 +15,11 @@ import { buildGithubPermalink } from './github-permalink.mjs';
 const MAX_WIDGET_ATTEMPTS = 3;
 
 // 20260904-130050: the fallback widget type list for runs whose ctx carries no
-// catalog (the fixture/eval path). MUST equal the catalog's query-backed types —
-// libs/widget-catalog/test/drift.spec.ts reads this file and asserts it.
-export const FALLBACK_WIDGET_TYPES = Object.freeze(['stat', 'chart', 'table', 'logView', 'timeline', 'geo']);
+// catalog (the fixture/eval path). It IS the catalog's query-backed types: since
+// pluggable-core US5 (T107) it is read from the widget type plugin table's generated
+// CommonJS snapshot (this ESM engine cannot import the TypeScript lib at runtime), and
+// libs/widget-catalog/test/drift.spec.ts asserts that snapshot equals the plugins.
+export const FALLBACK_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;
 
 /**
  * The read a widget was built from, as add_widget's retry check compares it

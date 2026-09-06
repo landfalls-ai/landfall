@@ -13,7 +13,7 @@ import { adoptModule, BuildError, type ModulePublication } from '../build-pipeli
 import { DEFAULT_LIMITS, type ExecutionResult } from '../execution/types';
 import { PanelHost, type RenderRequest } from '../host/host';
 import type { IsolationRunner } from '../host/isolation';
-import type { AuditSink, DataProxy } from '../ports/ports';
+import type { RenderAuditSink, DataProxy } from '../ports/ports';
 import type { ModuleRegistry } from '../registry/registry';
 import type { KeyProvider } from '../signing/signing';
 import {
@@ -28,12 +28,12 @@ export interface InProcessWidgetExecutorDeps {
   registry: ModuleRegistry;
   keys: KeyProvider;
   proxy: DataProxy;
-  audit?: AuditSink;
+  audit?: RenderAuditSink;
   /** Defaults to the host's own `InProcessIsolation` (worker threads). */
   isolation?: IsolationRunner;
 }
 
-const NO_AUDIT: AuditSink = { record() {} };
+const NO_AUDIT: RenderAuditSink = { record() {} };
 
 export class InProcessWidgetExecutor implements WidgetExecutor {
   readonly name: WidgetExecutorName = 'inprocess';

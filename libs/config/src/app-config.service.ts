@@ -743,6 +743,27 @@ export class AppConfigService {
     return this.get('ONCALL_PROVIDER');
   }
 
+  /** Phase 3: authorization engine selector. */
+  get authorizer(): 'openfga' | 'memory' {
+    return this.get('AUTHORIZER');
+  }
+
+  /** Phase 3: audit sink selector and fan-out list. */
+  get auditSink(): { primary: 'postgres' | 'memory'; fanout: string[] } {
+    const raw = this.get('AUDIT_SINK_FANOUT').trim();
+    return { primary: this.get('AUDIT_SINK'), fanout: raw === '' ? [] : raw.split(',').map((s) => s.trim()).filter(Boolean) };
+  }
+
+  /** Phase 3: OpenFeature provider selector and flagd companions. */
+  get featureFlags(): { provider: 'builtin' | 'flagd'; flagdHost: string; flagdPort: number } {
+    return { provider: this.get('FEATURE_FLAGS_PROVIDER'), flagdHost: this.get('FLAGD_HOST'), flagdPort: this.get('FLAGD_PORT') };
+  }
+
+  /** Phase 3: workflow runner selector. */
+  get workflowRunner(): 'steps' | 'memory' {
+    return this.get('WORKFLOW_RUNNER');
+  }
+
   /** Read by the sandbox-worker process only. */
   get widgetDataEndpoint(): string {
     return this.get('WIDGET_DATA_ENDPOINT');
