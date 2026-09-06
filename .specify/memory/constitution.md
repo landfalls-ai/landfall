@@ -1,4 +1,26 @@
 <!--
+SYNC IMPACT REPORT (v2.2.0, 2026-09-06)
+Version change: 2.1.0 → 2.2.0
+Bump rationale: MINOR — materially expanded guidance under Platform Constraints; no principle
+added, removed or redefined. Raised by feature 20260906-204144-data-source-sdk (research R2).
+
+1. Platform Constraints gains "Raw telemetry on the wire, shaping owned by the source". Feature
+   002's clarification ("RAW, not normalized") and feature 013's owner directive ("RAW never
+   normalized") were read by later features as forbidding any common shape, so five platform
+   files grew their own per-vendor response parsers (widget planner, data proxy, watcher, live
+   metrics, generated widget code) — exactly the brittleness those clarifications meant to
+   prevent, moved one layer up. The constraint now states the property that was actually wanted
+   (a provider format change cannot break the platform) and the shape that preserves it: every
+   read still returns the provider payload verbatim; a source MAY offer an optional shape adapter
+   that it owns; a consumer MUST fall back to the raw payload when the adapter is absent, returns
+   nothing, or throws. This supersedes the 002/013 clarifications where they read as a ban on
+   source-owned shaping; it does not permit a mandatory normalized model.
+
+Templates checked: plan-template.md (Constitution Check rows unchanged), spec-template.md,
+tasks-template.md — no change needed. Runtime guidance: CLAUDE.md unchanged.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.1.0, 2026-09-05)
 Version change: 2.0.0 → 2.1.0
 Bump rationale: MINOR — materially expanded guidance in four places, no principle added,
@@ -455,6 +477,13 @@ specs, authoritative contracts, and continuous evals.
   planned or implemented**, and any ticket asking for one is closed on sight rather than
   triaged. `STRIPE_SECRET_KEY` is not set in any deployed environment. A plan that proposes
   billing work does not pass its Constitution Check by citing the adopt rule.
+- **Raw telemetry on the wire, shaping owned by the source** (v2.2.0): a telemetry read returns
+  the provider's payload verbatim inside the provenance envelope; the platform MUST NOT require a
+  normalized model to function. A source MAY offer an optional shape adapter (a series or log-entry
+  view of its own payload) that lives with the source, never in a platform consumer; every consumer
+  MUST fall back to the raw payload when the adapter is absent, returns nothing, or throws. This
+  supersedes the feature 002 and 013 clarifications where they were read as forbidding any
+  source-owned shape.
 - **Generic-core discipline**: no org-specific or single-tenant assumptions may leak into core;
   the integration layer and UI/dashboard contract stay portable and tenant-agnostic.
 - **Compliance readiness**: the audit trail, RBAC, approvals, and isolation are designed to
@@ -544,4 +573,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.1.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-05
+**Version**: 2.2.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-06

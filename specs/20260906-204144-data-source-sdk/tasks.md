@@ -24,8 +24,8 @@ All paths relative to the worktree root `/Users/pickjonathan/WorkSpace/landfall-
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `@grpc/grpc-js@1.14.4` and `@grpc/proto-loader@0.8.1` to `libs/signals/package.json` (mirroring `libs/cxi/package.json:8-9`) and `@asteasolutions/zod-to-openapi@^7` + `protobufjs` as root dev dependencies in `package.json`; run `pnpm install` and commit the updated lockfile
-- [ ] T002 Amend `.specify/memory/constitution.md` to v2.2.0: Sync Impact Report entry and the clarification under Principle I / Platform Constraints that provider payloads pass through raw, a source MAY offer an optional shape adapter, consumers MUST fall back to raw, superseding the 002/013 "never normalized" clarifications (research R2)
+- [X] T001 Add `@grpc/grpc-js@1.14.4` and `@grpc/proto-loader@0.8.1` to `libs/signals/package.json` (mirroring `libs/cxi/package.json:8-9`) and `@asteasolutions/zod-to-openapi@^7` + `protobufjs` as root dev dependencies in `package.json`; run `pnpm install` and commit the updated lockfile
+- [X] T002 Amend `.specify/memory/constitution.md` to v2.2.0: Sync Impact Report entry and the clarification under Principle I / Platform Constraints that provider payloads pass through raw, a source MAY offer an optional shape adapter, consumers MUST fall back to raw, superseding the 002/013 "never normalized" clarifications (research R2)
 
 ---
 

@@ -14,7 +14,10 @@
     "@datadog/datadog-api-client": "^1.28.0",
     "@landfall/buzz-bridge": "workspace:*",
     "@landfall/config": "workspace:*",
-    "@nestjs/common": "^11.0.0"
+    "@nestjs/common": "^11.0.0",
+    "@grpc/grpc-js": "1.14.4",
+    "@grpc/proto-loader": "0.8.1",
+    "zod": "^3.23.8"
   },
   "peerDependencies": {
     "reflect-metadata": "^0.2.2",
