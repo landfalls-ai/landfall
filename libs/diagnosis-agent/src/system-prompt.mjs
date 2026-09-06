@@ -95,6 +95,7 @@ export const HARD_RULES = SYSTEM_PROMPT.slice(headingIdx, styleIdx).trimEnd();
  * literal, not a re-join of the two halves) when no instructions are supplied,
  * so an org that never customizes anything gets byte-identical behavior by
  * construction, not by a reassembly that could drift from the original.
+ * @param {string | null} [orgInstructions]
  */
 export function composeSystemPrompt(orgInstructions) {
   const trimmed = (orgInstructions ?? '').trim();

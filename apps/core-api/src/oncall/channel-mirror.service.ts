@@ -37,10 +37,10 @@
 // entry walks the full draft → approve → send path automatically; without one it
 // is DRAFTED and waits for a human, which is what an org that never opted in
 // gets. There is no branch here that sends without one of those two.
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import {
   BRIDGEABLE_TYPES,
   buildBridgeEntry,
@@ -98,7 +98,7 @@ export class ChannelMirrorService implements OnModuleInit {
   private readonly recent = new Map<string, number[]>();
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly incidents: IncidentsService,
     private readonly comms: CommsService,
     private readonly integrations: IntegrationsService,

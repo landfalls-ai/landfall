@@ -6,9 +6,10 @@
 // already deleted, FR-019), then `voice.recording_expired` appended as a
 // SYSTEM actor. A crash between steps never claims audio is gone while it
 // still exists.
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
-import { Redis } from 'ioredis';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
+import { DISTRIBUTED_LOCK, type DistributedLock, type LockHandle } from '@landfall/kv';
 import { orgByTenantId, Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { extForAudioType, recordingExpiredPayload, recordingObjectKey, VOICE_EVENT_TYPES } from '@landfall/voice';
@@ -28,14 +29,6 @@ function isUndefinedFunction(error: unknown): boolean {
   );
 }
 
-const RELEASE_IF_OWNER_SCRIPT = `
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("del", KEYS[1])
-else
-  return 0
-end
-`;
-
 /** A row exactly as read for the sweep — the fields `expireOne` needs. */
 interface ExpirableRow {
   id: string;
@@ -53,52 +46,57 @@ export interface RetentionView {
   limits: { minDays: number; maxDays: number; defaultDays: number };
 }
 
+@ScheduledJobProvider()
 @Injectable()
-export class VoiceRetentionService {
+export class VoiceRetentionService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'voice-retention-sweep';
+  readonly cron = CronExpression.EVERY_HOUR;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.sweepTick();
+  }
+
   private readonly logger = new Logger(VoiceRetentionService.name);
-  private redisClient?: Redis;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly objectStore: ObjectStore,
     private readonly config: AppConfigService,
+    // Pluggable-core T045: the sweep lock is a plain `SET NX PX` + owner-
+    // checked release, which is exactly the `DistributedLock` port (its Redis
+    // implementation carries the same compare-and-delete release script this
+    // file used to hold). One documented difference: on a Redis outage the
+    // port's `tryAcquire` resolves `null` (skip this tick) where the private
+    // client used to "sweep anyway"; the sweep is idempotent and hourly, so
+    // an outage defers retention by one tick rather than duplicating work
+    // across replicas — the direction research R11's registry adopts for
+    // every scheduled job.
+    @Inject(DISTRIBUTED_LOCK) private readonly lock: DistributedLock,
   ) {}
 
-  private get redis(): Redis {
-    if (!this.redisClient) {
-      this.redisClient = new Redis(this.config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
-      this.redisClient.on('error', (e) => this.logger.warn(`voice-retention redis error: ${e.message}`));
-    }
-    return this.redisClient;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.redisClient) return;
-    try {
-      await this.redisClient.quit();
-    } catch {
-      /* shutting down anyway */
-    }
-  }
-
   /** The hourly tick. A no-op entirely when audio capture is disabled (FR-002). */
-  @Cron(CronExpression.EVERY_HOUR)
   async sweepTick(): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.config.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     if (!this.config.voiceAudio.enabled) return;
-    const token = await this.acquireLock();
-    if (!token) {
-      this.logger.debug('another instance holds the voice-retention sweep lock — skipping');
+    const handle = await this.acquireLock();
+    if (!handle) {
+      this.logger.debug('another instance holds the voice-retention sweep lock (or the lock backend is unavailable) — skipping');
       return;
     }
     try {
       await this.sweep();
     } finally {
-      await this.releaseLock(token);
+      await this.releaseLock(handle);
     }
   }
 
@@ -284,24 +282,13 @@ export class VoiceRetentionService {
     }
   }
 
-  private async acquireLock(): Promise<string | null> {
-    const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-    try {
-      const res = await this.redis.set(LOCK_KEY, token, 'PX', LOCK_TTL_MS, 'NX');
-      return res === 'OK' ? token : null;
-    } catch (e) {
-      // Best-effort: correctness never depends on this lock (the sweep is
-      // idempotent by construction) — degrade to "run anyway" on a Redis outage.
-      this.logger.warn(`voice-retention lock unavailable, sweeping anyway: ${e instanceof Error ? e.message : String(e)}`);
-      return token;
-    }
+  /** Correctness never depends on this lock (the sweep is idempotent by construction); it only bounds duplicate work. */
+  private acquireLock(): Promise<LockHandle | null> {
+    return this.lock.tryAcquire(LOCK_KEY, LOCK_TTL_MS);
   }
 
-  private async releaseLock(token: string): Promise<void> {
-    try {
-      await this.redis.eval(RELEASE_IF_OWNER_SCRIPT, 1, LOCK_KEY, token);
-    } catch (e) {
-      this.logger.warn(`failed to release voice-retention lock (will expire via TTL): ${e instanceof Error ? e.message : String(e)}`);
-    }
+  /** Owner-checked by the port: a handle whose TTL lapsed never deletes the next holder's lock. */
+  private releaseLock(handle: LockHandle): Promise<void> {
+    return this.lock.release(handle);
   }
 }

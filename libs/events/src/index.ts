@@ -11,10 +11,17 @@ export {
   type DomainEvent,
 } from './domain-event';
 export {
-  NatsEventBus,
+  EVENT_BUS,
+  EventBusUnavailableError,
   type DurableEventHandler,
+  type DurableSubscribeOptions,
+  type EventBus,
+  type EventBusCapabilities,
   type EventHandler,
-} from './nats-event-bus';
+} from './event-bus';
+export { InMemoryEventBroker, InMemoryEventBus, subjectMatches } from './in-memory-event-bus';
+export { NatsEventBus } from './nats-event-bus';
+export { EVENT_BUS_VALUES, resolveEventBus } from './resolve-event-bus';
 export { OutboxRelayWorker } from './outbox-relay.worker';
 export { OutboxService } from './outbox.service';
 export { EventsModule } from './events.module';

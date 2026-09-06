@@ -1,14 +1,12 @@
-// core-api service entrypoint.
+// core-api service entrypoint. The boot sequence every entrypoint shares
+// (telemetry, logger, NestFactory, realtime wiring on the shared Redis client)
+// lives in bootstrap/bootstrap-entrypoint.ts (pluggable-core T057); what stays
+// here is core-api's own: body-parser caps, helmet, CORS, OpenAPI, port 3001.
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import { createLogger, initTelemetry } from '@landfall/observability';
-import { AppConfigService } from '@landfall/config';
 import { AppModule } from './app.module';
+import { bootstrapEntrypoint } from './bootstrap/bootstrap-entrypoint';
 import { setupOpenApi } from './openapi';
-import { RedisIoAdapter } from './realtime/redis-io.adapter';
-import { RealtimePublisher } from './realtime/realtime.publisher';
 import { buildAllowedOrigins, buildCorsOriginCheck } from './cors/cors-allow-list';
 import { mcpOAuthCors } from './cors/mcp-oauth-cors';
 import {
@@ -38,13 +36,27 @@ import {
 } from './triggers/buzz-body-limit';
 
 async function bootstrap() {
-  initTelemetry('core-api');
+  // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
+  //  - local (default): the Socket.IO Redis ADAPTER, so this process's
+  //    gateway fans room broadcasts out across every replica (US8, FR-034).
+  //  - remote: this process mounts NO gateway (RealtimeModule.register()) —
+  //    RealtimePublisher is bound to the Socket.IO Redis EMITTER instead, so
+  //    every appendEvent broadcast reaches the realtime-gateway service's
+  //    connected rooms.
+  // Both ride the shared REDIS_CLIENT (KvModule) and are wired before listen.
+  //
   // `rawBody: true` preserves the exact request bytes on `req.rawBody` so the
   // Stripe webhook route can verify signatures (US5) while other routes still
   // get parsed JSON bodies as usual.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: createLogger('core-api'),
-    rawBody: true,
+  const { app, port, config: appConfig } = await bootstrapEntrypoint({
+    serviceName: 'core-api',
+    module: AppModule,
+    // 3001 is core-api's own historical default, unchanged — the shared
+    // schema deliberately does not supply one (sandbox-worker's default
+    // differs; see libs/config/src/config.schema.ts's PORT comment).
+    defaultPort: 3001,
+    realtime: (config) => (config.realtimeMode === 'remote' ? 'publisher' : 'gateway'),
+    nestOptions: { rawBody: true },
   });
 
   // Every deployed environment sits behind exactly one reverse proxy (Caddy on
@@ -170,7 +182,6 @@ async function bootstrap() {
   // http://localhost:*/http://127.0.0.1:* origin is additionally allowed
   // outside production, so a Vite dev server that landed on a non-default
   // port (Vite increments past 5173 when it's taken) is not locked out.
-  const appConfig = app.get(AppConfigService);
   const corsAllowedOrigins = buildAllowedOrigins(appConfig);
   app.enableCors({
     origin: buildCorsOriginCheck(corsAllowedOrigins, {
@@ -190,28 +201,6 @@ async function bootstrap() {
   // `openapi.ts` for why that is the default rather than a guard.
   setupOpenApi(app);
 
-  // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
-  //  - local (default): attach the Socket.IO Redis adapter so this process's
-  //    gateway fans room broadcasts out across every replica (US8, FR-034) —
-  //    byte-identical to pre-extraction behavior. Wired before listen.
-  //  - remote: this process mounts NO gateway (RealtimeModule.register()) —
-  //    bind RealtimePublisher to the Socket.IO Redis EMITTER instead, so
-  //    every appendEvent broadcast reaches the realtime-gateway service's
-  //    connected rooms. `.of('/realtime')` is load-bearing (the namespace
-  //    lesson cxi-grpc-server.main.ts recorded from a failing test).
-  if (appConfig.realtimeMode === 'remote') {
-    const { Redis } = await import('ioredis');
-    const { Emitter } = await import('@socket.io/redis-emitter');
-    const redisClient = new Redis(appConfig.redisUrl, { lazyConnect: true });
-    await redisClient.connect();
-    const emitter = new Emitter(redisClient).of('/realtime');
-    app.get(RealtimePublisher).bind(emitter as unknown as import('socket.io').Namespace);
-  } else {
-    const redisIoAdapter = new RedisIoAdapter(app);
-    await redisIoAdapter.connectToRedis();
-    app.useWebSocketAdapter(redisIoAdapter);
-  }
-
   // Dispatch Nest's lifecycle shutdown events on SIGTERM/SIGINT (issue #160).
   // Without this every `OnModuleDestroy` in the process is dead code on a real
   // shutdown, and each rolling deploy drops Postgres connections rather than
@@ -228,13 +217,6 @@ async function bootstrap() {
   // final raise lands on an empty listener set and takes the default exit.
   app.enableShutdownHooks();
 
-  // Hardening pass (issue #166): read through AppConfigService (reachable
-  // here, after NestFactory.create) so a malformed PORT fails schema
-  // validation at boot instead of reaching app.listen() as NaN. The literal
-  // fallback (3001) is core-api's own historical default, unchanged — the
-  // shared schema deliberately does not supply one (sandbox-worker's default
-  // differs; see libs/config/src/config.schema.ts's PORT comment).
-  const port = appConfig.port ?? 3001;
   await app.listen(port);
 }
 

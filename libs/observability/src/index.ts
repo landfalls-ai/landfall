@@ -63,3 +63,17 @@ export {
   canonicalJson,
   type AuditHashFields,
 } from './audit/audit.hash';
+
+// Scheduled jobs — single-owner cron registry (specs/20260906-202137-pluggable-core R11).
+export {
+  DEFAULT_JOB_LOCK_TTL_MS,
+  SCHEDULED_JOB_METADATA_KEY,
+  SCHEDULED_JOB_REGISTRY_OPTIONS,
+  ScheduledJobProvider,
+  ScheduledJobRegistry,
+  jobLockKey,
+  type JobResult,
+  type JobState,
+  type ScheduledJob,
+  type ScheduledJobRegistryOptions,
+} from './schedule';

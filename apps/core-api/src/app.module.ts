@@ -1,11 +1,12 @@
 // core-api application root module.
 // Wires the shared foundations every service inherits (config + health/observability).
-import { Module, ExecutionContext } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule, AppConfigService } from '@landfall/config';
-import { RedisThrottlerStorage } from './rate-limit/redis-throttler-storage';
+import { AppConfigModule } from '@landfall/config';
+import { sharedThrottlerModule } from './rate-limit/throttler-options';
 import { AppThrottlerGuard } from './app-throttler.guard';
+import { KvModule } from './kv/kv.module';
+import { ScheduledJobsModule } from './jobs/scheduled-jobs.module';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { AuditModule } from '@landfall/observability';
@@ -61,56 +62,19 @@ import { BuzzModule } from './buzz/buzz.module';
     CoreApiHealthModule,
     AuditModule,
     AuthModule.forRoot(),
-    // Global rate limiter (T094). Generous ceiling (300 req / 60s per client)
-    // so it protects against abuse without tripping the integration suite.
-    //
-    // Hardening pass (issue #170): backed by a shared, Redis-based storage
-    // (`RedisThrottlerStorage`) instead of the default in-process `Map`, so the
-    // budget is consistent across replicas and survives a deploy. Fail-open on
-    // a Redis error lives inside the storage itself (FR-013), so both this
-    // global guard and `McpThrottlerGuard`/`SessionThrottlerGuard` inherit it
-    // automatically.
-    //
-    // PR #1963 review round 3 (blocking finding 2b, corrects the FR-003a
-    // fix's first attempt): this `throttlers` array deliberately holds ONLY
-    // `default`. An earlier version also registered a named `mcp` throttler
-    // here so `McpGatewayController`'s routes could use it instead of
-    // `default` (`@SkipThrottle({ default: true })` + `@Throttle({ mcp:
-    // {...} })`) — but `@nestjs/throttler`'s `ThrottlerModule` is `@Global()`
-    // (verified against the installed 6.5.0 source), so there is exactly ONE
-    // `THROTTLER_OPTIONS` value application-wide, and `@SkipThrottle` is keyed
-    // PER THROTTLER NAME (`THROTTLER_SKIP + name`) — skipping `default` did
-    // nothing to an `mcp` entry registered HERE, so this global guard (plain
-    // `ThrottlerGuard`, IP-tracked, reading the frozen `MCP_RATE_LIMIT`
-    // decorator constant) kept enforcing `mcp` on those routes ALONGSIDE
-    // `McpThrottlerGuard`'s own, correct, identity-tracked, live-config-driven
-    // enforcement — the double-enforcement FR-003a was supposed to remove,
-    // just relocated from the `default` bucket to the `mcp` one. The actual
-    // fix: `mcp` isn't registered globally at all, so this guard's own
-    // `canActivate()` loop never has an `mcp` entry to iterate on those routes
-    // (`default` is skipped there, so the loop is a complete no-op); the
-    // MCP-specific enforcement now lives entirely in `McpThrottlerGuard`'s own,
-    // self-contained throttler options (see that guard's constructor docblock)
-    // — reusing this SAME `RedisThrottlerStorage` instance for the actual
-    // Redis-backed counting, just with its own separate throttler config.
-    //
-    // `skipIf` exempts the health-liveness/readiness probes (FR-015a) so a load
-    // balancer or kubelet source address never shares its budget with real
-    // traffic. Guards non-HTTP execution contexts explicitly — the same global
-    // `APP_GUARD` also reaches `RealtimeGateway`'s WebSocket `@SubscribeMessage`
-    // handlers, which have no HTTP request/path to match against.
-    ThrottlerModule.forRootAsync({
-      inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => ({
-        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
-        storage: new RedisThrottlerStorage(config),
-        skipIf: (context: ExecutionContext) => {
-          if (context.getType() !== 'http') return false;
-          const req = context.switchToHttp().getRequest();
-          return req?.path === '/health/live' || req?.path === '/health/ready';
-        },
-      }),
-    }),
+    // Pluggable-core Phase 1 (research R9): the one shared Redis client per
+    // process and the KeyValueStore / DistributedLock / PubSub ports over it
+    // (KV_STORE). @Global; the throttler registration below injects the client
+    // from it, so it is listed first.
+    KvModule,
+    // pluggable-core US2: the ONE scheduler owner; mounted here and in the
+    // worker root only (never ingest / realtime-gateway).
+    ScheduledJobsModule,
+    // Global rate limiter (T094): 300 req / 60s per client on the shared
+    // Redis-backed storage, health probes exempt — the ONE registration every
+    // root module shares (`rate-limit/throttler-options.ts` carries the
+    // issue #170 / PR #1963 / FR-015a rationale that used to sit here).
+    sharedThrottlerModule(),
     // Global events backbone — provides OutboxService for domain-event enqueue.
     EventsModule,
     // Feature 102 — server-side product analytics. Global, because a

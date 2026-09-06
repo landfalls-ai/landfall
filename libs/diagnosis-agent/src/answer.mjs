@@ -62,6 +62,9 @@ Be concise — this is a direct answer, not a full report.`;
  * It is NOT fenced as untrusted data; it is presentation, saving the model an
  * otherwise-mandatory first `read_room_activity` round trip for context the
  * caller already computed.
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {string} question
+ * @param {string} [knownSoFar]
  */
 export function buildDirectedPrompt(ctx, question, knownSoFar) {
   const scopeLine = renderScope(ctx);
@@ -86,7 +89,8 @@ export function buildDirectedPrompt(ctx, question, knownSoFar) {
  * vs `result.lastMessage` was never exercised anywhere in this codebase until
  * this function). `lastMessage.content` is an array of content-block class
  * instances (e.g. `TextBlock`, whose own `type` field is the literal string
- * `'textBlock'`), never a bare string. */
+ * `'textBlock'`), never a bare string.
+ * @param {{ lastMessage?: { content?: Array<{ type?: string; text?: unknown }> } | null } | null | undefined} result the fields this function reads off the SDK's `AgentResult` */
 export function extractText(result) {
   const content = (result && result.lastMessage && result.lastMessage.content) || [];
   return content
@@ -103,6 +107,9 @@ export function extractText(result) {
  * cancelled before completion, or a tool-only response) — the caller MUST
  * treat an empty `text` as the FR-007 honest-failure case, not post it
  * verbatim as a silent-seeming reply.
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {import('./ports.d.mts').AgentPorts} ports
+ * @param {{ model: import('@strands-agents/sdk').Model; cancelSignal?: AbortSignal; question: string; knownSoFar?: string }} options
  */
 export async function answerDirectedMessage(ctx, ports, { model, cancelSignal, question, knownSoFar }) {
   const agent = new Agent({ model, systemPrompt: DIRECTED_ANSWER_SYSTEM_PROMPT, tools: buildTools(ctx, ports), printer: false });

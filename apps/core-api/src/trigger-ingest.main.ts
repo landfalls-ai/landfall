@@ -1,30 +1,31 @@
 // trigger-ingest.main.ts — 20260825-service-extraction-roadmap US2: the
 // public webhook surface's own entrypoint (plan F13). Serves the exact paths
 // contracts/ingest-routing.md routes here; everything else stays core-api's.
+//
+// The shared boot sequence (telemetry, logger, the realtime EMITTER binding
+// on the shared Redis client — design-review F5: incidents opened here must
+// reach open war rooms live) lives in bootstrap/bootstrap-entrypoint.ts
+// (pluggable-core T057); the body-parser caps, helmet and port 3012 are this
+// entrypoint's own.
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import { Redis } from 'ioredis';
-import { Emitter } from '@socket.io/redis-emitter';
-import type { Namespace } from 'socket.io';
-import { createLogger, initTelemetry } from '@landfall/observability';
-import { AppConfigService } from '@landfall/config';
+import { bootstrapEntrypoint } from './bootstrap/bootstrap-entrypoint';
 import { IngestAppModule } from './ingest/ingest-app.module';
-import { RealtimePublisher } from './realtime/realtime.publisher';
 import { PD_WEBHOOK_BODY_LIMIT, isPagerDutyWebhookRequest } from './triggers/pagerduty-body-limit';
 import { OG_WEBHOOK_BODY_LIMIT, isOpsgenieWebhookRequest } from './triggers/opsgenie-body-limit';
 import { GITHUB_WEBHOOK_BODY_LIMIT, isGithubWebhookRequest } from './triggers/github-body-limit';
 import { AM_WEBHOOK_BODY_LIMIT, isAlertmanagerWebhookRequest } from './triggers/alertmanager-body-limit';
 
 async function bootstrap(): Promise<void> {
-  // FR-014 observability parity (analyze C2): its own service name end to end.
-  initTelemetry('trigger-ingest');
   // `rawBody: true` mirrors main.ts — the GitHub signature guard verifies the
   // exact request bytes.
-  const app = await NestFactory.create<NestExpressApplication>(IngestAppModule, {
-    logger: createLogger('trigger-ingest'),
-    rawBody: true,
+  const { app, port } = await bootstrapEntrypoint({
+    serviceName: 'trigger-ingest',
+    module: IngestAppModule,
+    // 3012: this entrypoint's own default (see config.schema.ts's PORT comment).
+    defaultPort: 3012,
+    realtime: 'publisher',
+    nestOptions: { rawBody: true },
   });
 
   // SAME parser registration order as core-api's main.ts (narrow before
@@ -41,18 +42,8 @@ async function bootstrap(): Promise<void> {
 
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
 
-  const config = app.get(AppConfigService);
-
-  // design-review F5: incidents opened here must reach open war rooms live.
-  const redisClient = new Redis(config.redisUrl, { lazyConnect: true });
-  await redisClient.connect();
-  const emitter = new Emitter(redisClient).of('/realtime');
-  app.get(RealtimePublisher).bind(emitter as unknown as Namespace);
-
   app.enableShutdownHooks();
 
-  // 3012: this entrypoint's own default (see config.schema.ts's PORT comment).
-  const port = config.port ?? 3012;
   await app.listen(port);
 }
 

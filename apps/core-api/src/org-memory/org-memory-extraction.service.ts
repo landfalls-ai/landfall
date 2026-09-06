@@ -42,9 +42,9 @@
 //     admitted between the two closes is added; `buildMemoryWrites` revises by
 //     `sourceClaimRef`, so nothing duplicates and an unchanged entry is not
 //     touched).
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type Claim, type VettingEvent } from '@landfall/vetting';
 import { computeTags, buildMemoryWrites, deriveSubject, type CandidateMemoryFact } from '@landfall/org-memory';
@@ -77,7 +77,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
 
   constructor(
     private readonly config: AppConfigService,
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly admission: AdmissionService,

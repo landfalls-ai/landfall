@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { NatsEventBus } from '@landfall/events';
+import { EVENT_BUS, type EventBus } from '@landfall/events';
 import { HealthModule, ReadinessCheck, prismaReadinessCheck } from '@landfall/observability';
 import { PrismaService } from '@landfall/persistence';
 import { RedisReadinessCheck } from './redis-readiness';
@@ -22,11 +22,11 @@ import { RedisReadinessCheck } from './redis-readiness';
   imports: [
     HealthModule.forRootAsync({
       providers: [RedisReadinessCheck],
-      inject: [PrismaService, RedisReadinessCheck, NatsEventBus],
+      inject: [PrismaService, RedisReadinessCheck, EVENT_BUS],
       useFactory: (
         prisma: PrismaService,
         redis: RedisReadinessCheck,
-        nats: NatsEventBus,
+        nats: EventBus,
       ): ReadinessCheck[] => [
         prismaReadinessCheck(prisma),
         redis,

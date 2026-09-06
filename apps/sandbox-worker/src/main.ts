@@ -7,6 +7,7 @@
 // the service that hosts the engine.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { createLogger, initTelemetry } from '@landfall/observability';
 import { AppConfigService } from '@landfall/config';
@@ -14,7 +15,13 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   initTelemetry('sandbox-worker');
-  const app = await NestFactory.create(AppModule, { logger: createLogger('sandbox-worker') });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: createLogger('sandbox-worker') });
+
+  // Pluggable-core (T059): `POST /sandbox/publish` carries a base64 wasm artifact
+  // in its JSON body. Agent-built template modules are well under a kilobyte;
+  // the cap below is headroom for a larger agent-authored module, not an
+  // invitation (the engine's MAX_MEMORY_PAGES still bounds what it may declare).
+  app.useBodyParser('json', { limit: '4mb' });
 
   // Hardening pass (issue #171): this is the service that executes untrusted,
   // agent-generated WASM widget modules — the one with the most reason to

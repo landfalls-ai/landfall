@@ -18,8 +18,8 @@
 // that is unreachable must degrade to "no analytics", never to "core-api will
 // not start".
 
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { mapTimelineEvent } from '@landfall/product-analytics';
 import { AnalyticsService } from './analytics.service';
@@ -62,7 +62,7 @@ export class IncidentAnalyticsListener implements OnModuleInit {
   private readonly facts = new Map<string, IncidentFacts>();
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly analytics: AnalyticsService,
     private readonly prisma: PrismaService,
   ) {}

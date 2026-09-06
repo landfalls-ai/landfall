@@ -714,6 +714,30 @@ export class AppConfigService {
     return this.get('BILLING_PROVIDER');
   }
 
+  /** Phase 1: key-value store / lock / pub-sub selector (libs/kv). */
+  get kvStore(): 'redis' | 'memory' {
+    return this.get('KV_STORE');
+  }
+
+  /** Phase 1: domain event bus selector. */
+  get eventBus(): 'nats' | 'memory' {
+    return this.get('EVENT_BUS');
+  }
+
+  /** Phase 1: widget executor selector and its sandbox-worker companions. */
+  get widgetExecutor(): { executor: 'inprocess' | 'sandbox-worker' | 'memory'; workerUrl: string; workerToken: string } {
+    return {
+      executor: this.get('WIDGET_EXECUTOR'),
+      workerUrl: this.get('SANDBOX_WORKER_URL'),
+      workerToken: this.get('SANDBOX_WORKER_TOKEN'),
+    };
+  }
+
+  /** Read by the sandbox-worker process only. */
+  get widgetDataEndpoint(): string {
+    return this.get('WIDGET_DATA_ENDPOINT');
+  }
+
   /** Phase 0: companions for INTEGRATION_SECRETS_BACKEND=vault (OpenBao/Vault KV v2). */
   get vault(): { addr: string; token: string; mount: string } {
     return { addr: this.get('VAULT_ADDR'), token: this.get('VAULT_TOKEN'), mount: this.get('VAULT_KV_MOUNT') };

@@ -21,21 +21,18 @@ import {
   type NatsConnection,
 } from 'nats';
 import { type DomainEvent } from './domain-event';
+import {
+  EventBusUnavailableError,
+  type DurableEventHandler,
+  type DurableSubscribeOptions,
+  type EventBus,
+  type EventBusCapabilities,
+  type EventHandler,
+} from './event-bus';
 
-/** Handler invoked for every event delivered to a durable subscription. */
-export type EventHandler = (event: DomainEvent) => Promise<void> | void;
-
-/**
- * Handler for {@link NatsEventBus.subscribeDurable}. Unlike {@link EventHandler},
- * the ACK IS THE HANDLER'S JOB: call `ack()` only once the work has reached a
- * state that must not be redelivered (for a diagnosis run, its terminal state —
- * contracts/diagnosis-job.md). Returning without acking, or throwing, leaves
- * the delivery outstanding for redelivery after the consumer's ackWait.
- */
-export type DurableEventHandler = (
-  event: DomainEvent,
-  ack: () => void,
-) => Promise<void> | void;
+// The handler types moved to the port file (pluggable-core T048); re-exported
+// here so existing `from './nats-event-bus'` imports keep resolving.
+export type { DurableEventHandler, EventHandler } from './event-bus';
 
 /** Name of the JetStream stream that retains all internal domain events. */
 const STREAM_NAME = 'LANDFALL_EVENTS';
@@ -55,7 +52,8 @@ const STREAM_SUBJECTS = ['landfall.events.>', 'landfall.audit'];
  * handlers must be idempotent.
  */
 @Injectable()
-export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
+export class NatsEventBus implements EventBus, OnModuleInit, OnModuleDestroy {
+  readonly name = 'nats';
   private readonly logger = new Logger(NatsEventBus.name);
   private readonly codec: Codec<DomainEvent> = JSONCodec<DomainEvent>();
 
@@ -69,6 +67,10 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
     this.js = this.connection.jetstream();
     await this.ensureStream();
     this.logger.log(`Connected to NATS JetStream at ${this.config.natsUrl}`);
+  }
+
+  capabilities(): EventBusCapabilities {
+    return { durable: true };
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -136,11 +138,7 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
    */
   async subscribeDurable(
     filterSubject: string,
-    options: {
-      durableName: string;
-      ackWaitMs: number;
-      handler: DurableEventHandler;
-    },
+    options: DurableSubscribeOptions,
   ): Promise<void> {
     const { durableName, ackWaitMs, handler } = options;
     const jsm: JetStreamManager =
@@ -213,7 +211,15 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
    * deadline and reports the reason.
    */
   async assertReachable(): Promise<void> {
-    await this.requireConnection().flush();
+    try {
+      await this.requireConnection().flush();
+    } catch (error) {
+      if (error instanceof EventBusUnavailableError) throw error;
+      throw new EventBusUnavailableError(
+        `NATS at ${this.config.natsUrl} did not answer: ${(error as Error).message}`,
+        { cause: error },
+      );
+    }
   }
 
   /** Ensures the JetStream stream backing all subjects exists (idempotent). */
@@ -265,14 +271,14 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
 
   private requireJetStream(): JetStreamClient {
     if (!this.js) {
-      throw new Error('NatsEventBus is not connected (onModuleInit not run)');
+      throw new EventBusUnavailableError('NatsEventBus is not connected (onModuleInit not run)');
     }
     return this.js;
   }
 
   private requireConnection(): NatsConnection {
     if (!this.connection) {
-      throw new Error('NatsEventBus is not connected (onModuleInit not run)');
+      throw new EventBusUnavailableError('NatsEventBus is not connected (onModuleInit not run)');
     }
     return this.connection;
   }

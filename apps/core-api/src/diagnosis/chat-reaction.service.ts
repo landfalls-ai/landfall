@@ -7,13 +7,14 @@
 import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ROOM_ACTIVITY_TYPES } from './diagnosis.service';
 import { SignalsService } from '../signals/signals.service';
 import { shouldReact } from './reaction-policy';
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
+import type { AgentContext, AgentPorts } from './agent-ports';
 import { MODEL_PROVIDER, type ModelProviderPort } from './model-provider.token';
 import { deriveOpeningNarrative, deriveLiveResources } from './opening-context';
 import { withDeadline } from './run-deadline';
@@ -58,7 +59,7 @@ export class ChatReactionService implements OnModuleInit {
   private readonly inFlight = new Set<string>();
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
@@ -342,7 +343,10 @@ export class ChatReactionService implements OnModuleInit {
     const liveScope = await buildLiveScope(this.signals, tenant);
     const openingNarrative = deriveOpeningNarrative(visible as unknown as { type?: string; actorType?: string; payload?: Record<string, unknown> | null }[]);
     const engine = await loadDiagnosisEngine();
-    const ctx = {
+    // pluggable-core T063 (research.md R14): typed against the CJS mirror of the
+    // engine's ports.d.mts, same as the full run's construction in
+    // diagnosis.service.ts.
+    const ctx: AgentContext = {
       tenantId,
       incidentId,
       entityHint: openingNarrative.entityHint,
@@ -359,7 +363,7 @@ export class ChatReactionService implements OnModuleInit {
     // directed reply's evidence trail looks identical on the timeline whether
     // it came from a full run or a single directed question.
     const toolProvenance: string[] = [...provenance];
-    const ports = {
+    const ports: AgentPorts = {
       data: { query: live.query },
       ...(live.discover ? { discover: live.discover } : {}),
       room: {

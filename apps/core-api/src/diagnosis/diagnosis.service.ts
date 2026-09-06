@@ -19,6 +19,7 @@ import { catalogForAgents } from '@landfall/widget-catalog';
 // The type now lives with the shared build service (feature 20260904-130050).
 export type { WidgetBuildOutcome };
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
+import type { AgentContext, AgentPorts } from './agent-ports';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
@@ -429,7 +430,11 @@ export class DiagnosisService {
         // incident is never stuck with the CloudWatch-specific fixture
         // sentence.
         const narrative = live ? await this.loadOpeningNarrative(slug, incidentId) : null;
-        const ctx = {
+        // pluggable-core T063 (research.md R14): both literals are typed against
+        // the CJS mirror of the engine's ports.d.mts, so a port the engine
+        // calls but this construction lacks (or a mistyped payload) is a
+        // compile error here, not a TypeError inside a tool callback.
+        const ctx: AgentContext = {
           tenantId,
           incidentId,
           entityHint: narrative?.entityHint ?? SCENARIO.ctx.entityHint,
@@ -441,7 +446,7 @@ export class DiagnosisService {
           // cannot import a workspace TypeScript lib (research.md R11).
           widgetCatalog: catalogForAgents(),
         };
-        const ports = {
+        const ports: AgentPorts = {
           data: {
             query: live
               ? live.query

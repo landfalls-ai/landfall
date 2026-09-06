@@ -21,6 +21,8 @@ import type { ConfigService } from '@nestjs/config';
 import { resolveMailTransport } from './mail/resolve-mail-transport';
 import { resolveModelProvider } from './diagnosis/resolve-model-provider';
 import { resolveSecretsBackend } from './secrets/resolve-secrets-backend';
+import { resolveEventBus } from '@landfall/events';
+import { resolveWidgetExecutor } from './dashboards/resolve-widget-executor';
 
 /**
  * The service over a validated env: `validate()` applies the schema (defaults,
@@ -51,7 +53,9 @@ const DEFAULTS: DefaultRow[] = [
   { selector: 'CONTEXT_DRIVER', read: (c) => c.contextDriver.driver, expected: 'postgres' },
   { selector: 'DIAGNOSIS_EXECUTION', read: (c) => c.diagnosisExecution, expected: 'inline' },
   { selector: 'REALTIME_MODE', read: (c) => c.realtimeMode, expected: 'local' },
-  // Phase 1+: KV_STORE → 'redis', EVENT_BUS → 'nats', WIDGET_EXECUTOR → 'inprocess', ...
+  { selector: 'KV_STORE', read: (c) => c.kvStore, expected: 'redis' },
+  { selector: 'EVENT_BUS', read: (c) => c.eventBus, expected: 'nats' },
+  { selector: 'WIDGET_EXECUTOR', read: (c) => c.widgetExecutor.executor, expected: 'inprocess' },
   // Phase 2+: ORG_MEMORY_BACKEND → 'postgres', ONCALL_PROVIDER → 'pagerduty', ...
   // Phase 3+: AUTHORIZER → 'openfga', AUDIT_SINK → 'postgres', FEATURE_FLAGS_PROVIDER → 'builtin', ...
 ];
@@ -116,9 +120,32 @@ const REJECTS: RejectRow[] = [
     at: (c) => resolveMailTransport(c),
     message: [/production/],
   },
-  // Later phases append their resolver rejects here (KV_STORE, EVENT_BUS,
-  // WIDGET_EXECUTOR=sandbox-worker without SANDBOX_WORKER_URL, ORG_MEMORY_BACKEND=zep
-  // without ZEP_API_KEY, ...). Do not reference a resolver that is not merged.
+  {
+    name: 'KV_STORE outside its enum fails schema validation naming KV_STORE',
+    env: { KV_STORE: 'bogus' },
+    at: 'schema',
+    message: [/KV_STORE/],
+  },
+  {
+    name: 'EVENT_BUS=memory refuses to construct in production',
+    env: { EVENT_BUS: 'memory', NODE_ENV: 'production' },
+    at: (c) => resolveEventBus(c, null),
+    message: [/production/],
+  },
+  {
+    name: 'WIDGET_EXECUTOR=sandbox-worker without SANDBOX_WORKER_URL fails closed naming it',
+    env: { WIDGET_EXECUTOR: 'sandbox-worker', SANDBOX_WORKER_TOKEN: 't' },
+    at: (c) => resolveWidgetExecutor(c, {} as never),
+    message: [/WIDGET_EXECUTOR/, /SANDBOX_WORKER_URL/],
+  },
+  {
+    name: 'WIDGET_EXECUTOR=sandbox-worker without SANDBOX_WORKER_TOKEN fails closed naming it',
+    env: { WIDGET_EXECUTOR: 'sandbox-worker', SANDBOX_WORKER_URL: 'http://localhost:3020' },
+    at: (c) => resolveWidgetExecutor(c, {} as never),
+    message: [/SANDBOX_WORKER_TOKEN/],
+  },
+  // Later phases append their resolver rejects here (ORG_MEMORY_BACKEND=zep without
+  // ZEP_API_KEY, ...). Do not reference a resolver that is not merged.
 ];
 
 describe('selectors resolve to the pre-feature implementation with an empty environment', () => {

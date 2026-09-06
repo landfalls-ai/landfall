@@ -21,7 +21,10 @@ const DEFAULTS = Object.freeze({
   AWS_REGION: 'us-east-1',
 });
 
-/** @param {Record<string, string | undefined>} [env] */
+/**
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {import('./model-provider.d.mts').ModelProviderName}
+ */
 export function resolveModelProviderName(env = process.env) {
   const explicit = env.MODEL_PROVIDER?.trim() || undefined;
   const legacy = env.LANDFALL_AGENT_PROVIDER?.trim() || undefined;
@@ -34,7 +37,8 @@ export function resolveModelProviderName(env = process.env) {
   if (!MODEL_PROVIDER_NAMES.includes(name)) {
     throw new Error(`model provider "${name}" is not a known provider (accepted: ${MODEL_PROVIDER_NAMES.join(', ')})`);
   }
-  return name;
+  // Narrowed by the membership check just above, which is the whole validation.
+  return /** @type {import('./model-provider.d.mts').ModelProviderName} */ (name);
 }
 
 /**
@@ -43,7 +47,12 @@ export function resolveModelProviderName(env = process.env) {
  */
 export function modelConfigFromEnv(env = process.env) {
   const name = resolveModelProviderName(env);
+  /** @param {keyof typeof DEFAULTS} key */
   const pick = (key) => env[key]?.trim() || DEFAULTS[key];
+  /**
+   * @param {string} modelId
+   * @param {Omit<Partial<import('./model-provider.d.mts').ModelProviderConfig>, 'name' | 'modelId' | 'label'>} rest
+   */
   const labelled = (modelId, rest) => ({ name, modelId, label: `${modelId} (${name})`, maxTokens: 8192, ...rest });
   switch (name) {
     case 'ollama':

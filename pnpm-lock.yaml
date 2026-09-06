@@ -143,6 +143,9 @@ importers:
       '@landfall/integrations':
         specifier: workspace:*
         version: link:../../libs/integrations
+      '@landfall/kv':
+        specifier: workspace:*
+        version: link:../../libs/kv
       '@landfall/mcp-gateway':
         specifier: workspace:*
         version: link:../../libs/mcp-gateway
@@ -570,6 +573,9 @@ importers:
 
   libs/dashboard-engine:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
       '@landfall/signals':
         specifier: workspace:*
         version: link:../signals
@@ -654,6 +660,12 @@ importers:
         specifier: ^7.0.0
         version: 7.19.0
 
+  libs/kv:
+    dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
+
   libs/mcp-gateway:
     dependencies:
       '@landfall/widget-catalog':
@@ -665,6 +677,9 @@ importers:
       '@landfall/config':
         specifier: workspace:*
         version: link:../config
+      '@landfall/kv':
+        specifier: workspace:*
+        version: link:../kv
       '@landfall/persistence':
         specifier: workspace:*
         version: link:../persistence
@@ -674,6 +689,9 @@ importers:
       '@nestjs/core':
         specifier: ^11.0.0
         version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/microservices@11.2.1)(@nestjs/platform-express@11.1.28)(@nestjs/websockets@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.1)
+      '@nestjs/schedule':
+        specifier: ^5.0.1
+        version: 5.0.1(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)
       '@nestjs/terminus':
         specifier: ^11.0.0
         version: 11.1.1(@grpc/grpc-js@1.14.4)(@grpc/proto-loader@0.8.1)(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)(@nestjs/microservices@11.2.1)(@prisma/client@6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3))(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -701,6 +719,9 @@ importers:
       '@opentelemetry/semantic-conventions':
         specifier: ^1.43.0
         version: 1.43.0
+      cron:
+        specifier: ^3.5.0
+        version: 3.5.0
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
