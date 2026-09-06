@@ -38,6 +38,7 @@ import {
   // 20260906-204144-data-source-sdk: the deterministic fake source, registered only under
   // LANDFALL_FAKE_SOURCE=1 (research R9).
   FakeSourceIntegrationAdapter,
+  RemoteSourceIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -50,6 +51,8 @@ import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/pers
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
 import type { BuzzResolvedConfig } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
+// 20260906-204144-data-source-sdk: the transport-aware verify probe for the remote source.
+import { probeRemoteSource } from '@landfall/signals';
 import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
@@ -92,7 +95,9 @@ const EGRESS_FLAG_ID = 'oncall-egress';
 // equally cheap (research.md R11).
 // 20260824-otel-collector: 'prometheus' joins this set — its verify() is one cheap
 // /api/v1/status/buildinfo call, the same shape as coralogix's/sentry's own pre-save checks.
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus', 'loki', 'grafana']);
+// 20260906-204144-data-source-sdk (research R6): `remote-source` joins the set so a row is never
+// saved unverified, and because its verify is what CAPTURES the capabilities the row stores.
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus', 'loki', 'grafana', 'remote-source']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -196,6 +201,15 @@ export class IntegrationsService {
     if (process.env.LANDFALL_FAKE_SOURCE === '1') {
       this.registry.register(new FakeSourceIntegrationAdapter());
     }
+    // 20260906-204144-data-source-sdk (research R6): the generic remote source. The adapter is
+    // handed the platform's probe (health then capabilities over the connection's own transport,
+    // schema-validated) so gRPC verifies here too. A plaintext endpoint is only acceptable outside
+    // production, the same gate Buzz's http relay uses above; a production connection is https/grpcs.
+    this.registry.register(
+      new RemoteSourceIntegrationAdapter((connection, ctx) =>
+        probeRemoteSource({ ...connection, insecure: this.config.nodeEnv !== 'production', fetchImpl: ctx.fetchImpl }),
+      ),
+    );
   }
 
   /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant
@@ -348,6 +362,10 @@ export class IntegrationsService {
     // written — not the row, and not the secret — so a credential that cannot
     // authenticate never becomes a configuration that looks healthy until an
     // incident touches it.
+    // 20260906-204144-data-source-sdk (research R6): what verify learned (`HealthResult.data`,
+    // the remote source's captured capabilities) is kept and merged into the stored
+    // non-secrets below, the same shallow merge `patchConfig` performs.
+    let verified: Record<string, unknown> | undefined;
     if (VERIFY_BEFORE_SAVE.has(id)) {
       const check = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
       if (check.status !== 'connected') {
@@ -355,6 +373,7 @@ export class IntegrationsService {
           `"${id}" credentials were refused by the provider: ${check.detail ?? 'verification failed'}`,
         );
       }
+      verified = check.data;
     }
 
     const { secrets, nonSecrets } = partitionSecrets(adapter.configSchema, config ?? {});
@@ -363,7 +382,7 @@ export class IntegrationsService {
       connectionId,
       ...(options.label ? { label: options.label } : {}),
       configured: true,
-      nonSecrets,
+      nonSecrets: verified ? { ...nonSecrets, ...verified } : nonSecrets,
       secretKeys: Object.keys(secrets),
       secrets,
       configuredAt: new Date().toISOString(),
@@ -481,22 +500,36 @@ export class IntegrationsService {
     // resolver performs). An unconfigured id keeps the old empty-config path,
     // so a pre-save "Test connection" behaves exactly as before.
     let effective = config ?? {};
-    if (Object.keys(effective).length === 0) {
-      const stored = await this.store.get(tenantId, id, connectionId);
-      if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
-    }
+    let stored = Object.keys(effective).length === 0 ? await this.store.get(tenantId, id, connectionId) : undefined;
+    if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
     const result = await this.registry.runHealthCheck(id, effective, { tenantId });
     const failed = result.status !== 'connected';
     // Read the row BEFORE recording the outcome: it says both whether this
     // connection is configured at all (a pre-save "Test connection" must not
     // email anyone) and what the PREVIOUS outcome/time were — which is the
     // notification throttle state, derived rather than stored (no migration).
-    const prior = failed ? await this.store.get(tenantId, id, connectionId) : undefined;
+    const prior = failed ? (stored ?? (await this.store.get(tenantId, id, connectionId))) : undefined;
     // Record the outcome on a configured connection so the dashboard can flag staleness (019d).
     // No-op for an unconfigured provider (a pre-save "Test connection").
-    await this.store.recordHealth(tenantId, id, connectionId, failed ? 'failed' : 'connected', new Date().toISOString());
+    const checkedAt = new Date().toISOString();
+    await this.store.recordHealth(tenantId, id, connectionId, failed ? 'failed' : 'connected', checkedAt);
     if (failed && prior?.configured) {
       await this.notifyStaleIntegration(slug, tenantId, id, connectionId, prior, result.detail ?? null);
+    }
+    // 20260906-204144-data-source-sdk (research R6): a successful check that learned something
+    // (`HealthResult.data`, the remote source's re-captured capabilities) refreshes the stored
+    // non-secrets with the same shallow merge `patchConfig` performs. Only a configured row is
+    // touched; a pre-save "Test connection" stores nothing.
+    if (!failed && result.data && Object.keys(result.data).length > 0) {
+      stored = stored ?? (await this.store.get(tenantId, id, connectionId));
+      if (stored?.configured) {
+        await this.store.save(tenantId, {
+          ...stored,
+          nonSecrets: { ...stored.nonSecrets, ...result.data },
+          lastHealthStatus: 'connected',
+          lastHealthCheckAt: checkedAt,
+        });
+      }
     }
     return result;
   }

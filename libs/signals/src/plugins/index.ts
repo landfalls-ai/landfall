@@ -57,3 +57,25 @@ export {
   FakeSourcePlugin,
   type FakePluginConfig,
 } from './fake/fake.plugin';
+// 20260906-204144-data-source-sdk (research R6): the generic `remote` source, one plugin for any
+// service implementing the Landfall Source Protocol over HTTP or gRPC.
+export {
+  RemoteSourcePlugin,
+  probeRemoteSource,
+  createSourceClient,
+  remoteTenantRef,
+  type RemotePluginConfig,
+  type RemoteTransport,
+  type RemoteRawResult,
+  type RemoteSourceProbeResult,
+} from './remote/remote.plugin';
+export {
+  REMOTE_SOURCE_TIMEOUT_MS,
+  REMOTE_SOURCE_MAX_RESPONSE_BYTES,
+  SourceClientError,
+  type SourceClient,
+  type SourceClientOptions,
+  type SourceClientErrorKind,
+} from './remote/client';
+export { HttpSourceClient } from './remote/http-client';
+export { GrpcSourceClient, parseGrpcEndpoint } from './remote/grpc-client';

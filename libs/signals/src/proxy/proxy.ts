@@ -72,6 +72,12 @@ import {
   FakeSourcePlugin,
   type FakePluginConfig,
 } from '../plugins/fake/fake.plugin';
+// 20260906-204144-data-source-sdk: the generic remote source (research R6); the config carries
+// the connection's credential and the capabilities captured at verify time.
+import {
+  RemoteSourcePlugin,
+  type RemotePluginConfig,
+} from '../plugins/remote/remote.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -101,6 +107,8 @@ export interface SignalsProxyConfig {
   buzz?: BuzzPluginConfig;
   // 20260906-204144-data-source-sdk: the fake source; holds a seed, never a credential.
   fake?: FakePluginConfig;
+  // 20260906-204144-data-source-sdk: a hosted service speaking the Landfall Source Protocol.
+  remote?: RemotePluginConfig;
 }
 
 /**
@@ -120,5 +128,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.grafana) registry.register(new GrafanaPlugin(config.grafana));
   if (config.buzz) registry.register(new BuzzPlugin(config.buzz));
   if (config.fake) registry.register(new FakeSourcePlugin(config.fake));
+  if (config.remote) registry.register(new RemoteSourcePlugin(config.remote));
   return registry;
 }

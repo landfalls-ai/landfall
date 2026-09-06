@@ -12,3 +12,5 @@ export * from './proxy';
 // 20260906-204144-data-source-sdk: the conformance suite every source runs (research R9).
 // Framework-free at runtime (it only names the runner's `describe`/`it` globals).
 export * from './testing/conformance';
+// 20260906-204144-data-source-sdk: the Landfall Source Protocol (schema, wire codec, reference server).
+export * from './protocol';

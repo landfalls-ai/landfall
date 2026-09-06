@@ -11,6 +11,9 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { ManualTrigger } from '@landfall/contracts';
 import { normalizePagerDuty, type PdWebhookEvent } from '@landfall/triggers';
+// 20260906-204144-data-source-sdk: the protocol's own trigger payload schema, so the ingest
+// door and the published contract cannot disagree about what a remote source may send.
+import { SourceTriggerPayloadSchema, type SourceTriggerPayload } from '@landfall/signals';
 import type { GithubTriggerEventType } from './github-webhook.types';
 import type {
   NormalizedOpsgenieAction,
@@ -32,19 +35,22 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 /**
  * Normalize an automated ingest payload (CloudWatch alarm, Datadog webhook,
- * Coralogix outbound webhook, or Sentry issue-alert webhook). The shape is
- * discriminated structurally; an unrecognized payload throws 422.
+ * Coralogix outbound webhook, Sentry issue-alert webhook, or a remote source's
+ * `SourceTriggerPayload`). The shape is discriminated structurally; an
+ * unrecognized payload throws 422.
  *
  * ORDER IS PART OF THE CONTRACT. The Coralogix branch is checked after the two
- * that existed before it, and the Sentry branch is checked LAST of all, after
- * Coralogix — each new branch's discriminator is deliberately the narrowest of
- * the ones before it (see {@link isCoralogixWebhook}, {@link isSentryWebhook}).
- * Both facts serve the same requirement — that adding a fourth branch cannot
- * change what the first three accept. A looser check placed earlier could
- * swallow a body that happens to carry an overlapping field name, which would
- * be a silent mis-attribution rather than a visible failure: the incident
- * would still open, just stamped with the wrong source and the wrong severity
- * basis.
+ * that existed before it, the Sentry branch after Coralogix, and the remote
+ * source branch (20260906-204144-data-source-sdk) LAST of all — each new
+ * branch's discriminator is deliberately the narrowest of the ones before it
+ * (see {@link isCoralogixWebhook}, {@link isSentryWebhook},
+ * {@link isRemoteSourceTrigger}, whose `landfallSource: 'remote'` literal no
+ * provider payload carries). Both facts serve the same requirement — that
+ * adding a branch cannot change what the earlier ones accept. A looser check
+ * placed earlier could swallow a body that happens to carry an overlapping
+ * field name, which would be a silent mis-attribution rather than a visible
+ * failure: the incident would still open, just stamped with the wrong source
+ * and the wrong severity basis.
  */
 export function normalizeAutomated(payload: unknown): NormalizedTrigger {
   const body = asRecord(payload);
@@ -61,8 +67,11 @@ export function normalizeAutomated(payload: unknown): NormalizedTrigger {
   if (isSentryWebhook(body)) {
     return normalizeSentry(body);
   }
+  if (isRemoteSourceTrigger(body)) {
+    return normalizeRemoteSource(body);
+  }
   throw new UnprocessableEntityException(
-    'Unrecognized trigger payload: expected a Datadog webhook, CloudWatch alarm, Coralogix alert, or Sentry issue alert',
+    'Unrecognized trigger payload: expected a Datadog webhook, CloudWatch alarm, Coralogix alert, Sentry issue alert, or a remote source trigger (landfallSource: "remote")',
   );
 }
 
@@ -960,4 +969,73 @@ function normalizeSentry(body: Record<string, unknown>): NormalizedTrigger {
     // this codebase already retains its raw payload unredacted.
     rawPayload: body,
   };
+}
+
+// --- Remote source (20260906-204144-data-source-sdk, US4) ---------------------
+
+/**
+ * A remote source's trigger is recognized by its explicit discriminator
+ * (`landfallSource: 'remote'`) plus the two fields nothing can be attributed
+ * without: the connection and a title. The narrowest predicate in the chain,
+ * checked last (research R7); no provider webhook carries that literal.
+ */
+export function isRemoteSourceTrigger(body: Record<string, unknown>): boolean {
+  return body['landfallSource'] === 'remote' && Boolean(str(body, 'connectionId')) && Boolean(str(body, 'title'));
+}
+
+/**
+ * A remote source's `SourceTriggerPayload` (contracts/source-protocol.md) → the
+ * gateway's {@link NormalizedTrigger}. Validated against the protocol's own
+ * schema, so a body that passes the predicate but not the contract (a severity
+ * outside sev1..sev4, a malformed timestamp) is a loud 422, never a quiet
+ * default.
+ *
+ * `externalRef.system` is `remote:<connectionId>`, so each connection keeps
+ * its own alert identity; `id` is the service's `dedupKey` (the ATTACH key)
+ * or, absent one, a content hash. `deliveryIdSource` is `'provider'` only
+ * when the service stated a `dedupKey`: a service that names its alerts is
+ * trusted to mean the same alert when it repeats the key, so a byte-identical
+ * re-send of the same delivery is a replay; without a key every delivery is
+ * derived and a repeat is recorded as a repeat. The org-side existence and
+ * health of the connection are checked in `TriggersService.ingestAutomated`,
+ * because this function is pure and has no tenant.
+ */
+export function normalizeRemoteSource(body: Record<string, unknown>): NormalizedTrigger {
+  const parsed = SourceTriggerPayloadSchema.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new UnprocessableEntityException(
+      `Invalid remote source trigger: ${issue ? `${issue.path.join('.') || 'body'}: ${issue.message}` : 'malformed payload'}`,
+    );
+  }
+  const payload: SourceTriggerPayload = parsed.data;
+  const kind = payload.kind ?? 'trigger';
+  const occurredAt = payload.occurredAt ? new Date(payload.occurredAt).toISOString() : new Date().toISOString();
+  const rawPayload: Record<string, unknown> = { ...body };
+  const summary = payload.summary ?? '';
+  const hash = contentHash(rawPayload);
+
+  return {
+    source: 'remote',
+    title: payload.title,
+    occurredAt,
+    entityHints: payload.entityHints ?? [],
+    severityHints: { priority: payload.severity, state: kind },
+    rawSummary: summary.length > 500 ? `${summary.slice(0, 499)}…` : summary || payload.title,
+    rawPayload,
+    externalRef: {
+      system: `remote:${payload.connectionId}`,
+      id: payload.dedupKey ?? hash,
+      deliveryId: hash,
+      ...(payload.url ? { url: payload.url } : {}),
+    },
+    deliveryIdSource: payload.dedupKey ? 'provider' : 'derived',
+    kind,
+  };
+}
+
+/** The connection a remote trigger names, read back from its `externalRef.system`. */
+export function remoteConnectionIdOf(trigger: NormalizedTrigger): string | undefined {
+  const system = trigger.externalRef?.system ?? '';
+  return system.startsWith('remote:') && system.length > 'remote:'.length ? system.slice('remote:'.length) : undefined;
 }

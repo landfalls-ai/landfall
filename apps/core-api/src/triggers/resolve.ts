@@ -290,6 +290,22 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     return { severity: 'sev3', basis: 'buzz default' };
   }
 
+  // 20260906-204144-data-source-sdk (US4, research R7). A remote source states
+  // its severity in the timeline's own vocabulary (`sev1`..`sev4`, validated by
+  // the protocol schema in `normalizeRemoteSource`), so this arm carries it
+  // through verbatim with the connection in the basis. NOT optional polish,
+  // per the pattern every arm above records: without it a remote trigger would
+  // fall through to the `cloudwatch` default below and be stamped
+  // `basis: "cloudwatch state=ALARM"`, provenance that is simply false
+  // (Constitution IV). The remote source would be the eighth.
+  if (trigger.source === 'remote') {
+    const connection = (trigger.externalRef?.system ?? '').replace(/^remote:/, '') || 'unknown';
+    if (priority && /^sev[1-4]$/.test(priority)) {
+      return { severity: priority, basis: `remote connection=${connection} severity=${priority}` };
+    }
+    return { severity: 'sev3', basis: 'remote default' };
+  }
+
   if (trigger.source === 'datadog') {
     const fromPriority = severityFromDatadogPriority(priority);
     if (fromPriority) {

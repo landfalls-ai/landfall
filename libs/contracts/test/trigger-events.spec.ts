@@ -35,6 +35,8 @@ describe('TriggerSourceSchema', () => {
     expect(TriggerSourceSchema.parse('coralogix')).toBe('coralogix');
     // 20260905-104436-buzz-acp-integration (US4): additive widening, same as every member.
     expect(TriggerSourceSchema.parse('buzz')).toBe('buzz');
+    // 20260906-204144-data-source-sdk (US4): the generic remote source, same additive widening.
+    expect(TriggerSourceSchema.parse('remote')).toBe('remote');
   });
 
   it('is still a closed vocabulary', () => {

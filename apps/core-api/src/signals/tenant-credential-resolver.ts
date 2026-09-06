@@ -25,12 +25,13 @@ import {
   AwsIntegrationAdapter,
   GithubAppAuth,
   readAwsConnection,
+  readRemoteSourceConnection,
   resolveConnection,
   describeResolution,
   type ConnectionResolution,
   type ConfigStore,
 } from '@landfall/integrations';
-import { createPluginRegistry, PluginRegistry } from '@landfall/signals';
+import { CapabilitiesResponseSchema, createPluginRegistry, PluginRegistry } from '@landfall/signals';
 import { FetchRelayClient } from '@landfall/buzz-bridge';
 
 /**
@@ -79,6 +80,10 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   // registered only under LANDFALL_FAKE_SOURCE=1, so without that flag no connection can exist
   // and this entry offers nothing; with it, the fake reaches a tenant exactly like any source.
   fake: 'fake',
+  // 20260906-204144-data-source-sdk (research R6): the generic remote source. One integration,
+  // any number of connections, each a hosted service speaking the Landfall Source Protocol; the
+  // connection id is what tells two services apart, exactly as two AWS accounts are told apart.
+  remote: 'remote-source',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -360,7 +365,7 @@ export class TenantCredentialResolver {
     }
 
     const config = { ...entry.nonSecrets, ...entry.secrets };
-    const registry = await this.buildRegistry(source, config, accountId);
+    const registry = await this.buildRegistry(source, config, accountId, resolution.connectionId);
     if ('reason' in registry) {
       // 079: an undeclared member account is its own refusal family, not a
       // generic invalid-config — the connection itself is fine; the ADDRESS is
@@ -384,6 +389,9 @@ export class TenantCredentialResolver {
     source: string,
     config: Record<string, unknown>,
     accountId?: string,
+    // 20260906-204144-data-source-sdk: the resolved connection id, folded into the opaque
+    // tenant ref the remote source sends (never the tenant uuid). Only the remote arm reads it.
+    connectionId?: string,
   ): Promise<
     | { registry: PluginRegistry; memberAccounts?: Array<{ accountId: string; label?: string }> }
     | { reason: string }
@@ -562,6 +570,41 @@ export class TenantCredentialResolver {
       return {
         registry: createPluginRegistry({
           fake: seed ? { seed } : {},
+        }),
+      };
+    }
+
+    if (source === 'remote') {
+      // 20260906-204144-data-source-sdk (research R6): the connection's stored facts are the
+      // URL, the transport, the credential (secrets) and the capabilities captured at verify
+      // time. No captured capabilities means the catalog cannot be answered, so the connection
+      // is refused rather than probed here: resolution must never reach the network for a
+      // listing, and a health check is the way to (re)capture them.
+      const parsed = readRemoteSourceConnection(config);
+      if (!parsed.ok) return { reason: `invalid-config: remote connection is unusable: ${parsed.detail}` };
+      const stored = config.capabilities;
+      const sourceName = typeof config.sourceName === 'string' && config.sourceName.trim() ? config.sourceName.trim() : 'remote';
+      if (typeof stored !== 'object' || stored === null) {
+        return { reason: 'invalid-config: remote connection has no captured capabilities; run a health check' };
+      }
+      const capabilities = CapabilitiesResponseSchema.safeParse({ source: sourceName, ...(stored as Record<string, unknown>) });
+      if (!capabilities.success) {
+        return { reason: `invalid-config: remote connection's captured capabilities are unusable: ${capabilities.error.issues[0]?.message ?? 'invalid'}` };
+      }
+      return {
+        registry: createPluginRegistry({
+          remote: {
+            baseUrl: parsed.value.baseUrl,
+            transport: parsed.value.transport,
+            ...(parsed.value.bearerToken ? { bearerToken: parsed.value.bearerToken } : {}),
+            ...(parsed.value.clientCert ? { clientCert: parsed.value.clientCert } : {}),
+            ...(parsed.value.clientKey ? { clientKey: parsed.value.clientKey } : {}),
+            capabilities: capabilities.data,
+            ...(connectionId ? { connectionId } : {}),
+            // A plaintext endpoint is only acceptable outside production, the same gate the
+            // integrations wizard applied when it verified this connection.
+            insecure: this.nodeEnv !== 'production',
+          },
         }),
       };
     }

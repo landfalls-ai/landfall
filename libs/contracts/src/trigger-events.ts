@@ -114,6 +114,15 @@ export const TriggerSourceSchema = z.enum([
   // payload is invalidated by widening this enum. `libs/triggers/src/types.ts`'s separate
   // `TriggerSource` union is NOT touched (research.md R6).
   'buzz',
+  // 20260906-204144-data-source-sdk (US4, research R7). A hosted data source speaking the
+  // Landfall Source Protocol opens an incident by POSTing `SourceTriggerPayload`
+  // (`landfallSource: 'remote'`) to the SAME token-authenticated `POST /triggers` surface
+  // Datadog/CloudWatch/Coralogix/Sentry already use: the last, narrowest branch of that
+  // sniff chain, not a new credential or a new route. Each remote connection keeps its own
+  // identity through `externalRef.system: 'remote:<connectionId>'`. Additive, same as every
+  // member above; no existing payload is invalidated by widening this enum, and
+  // `libs/triggers/src/types.ts`'s separate `TriggerSource` union is NOT touched.
+  'remote',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
