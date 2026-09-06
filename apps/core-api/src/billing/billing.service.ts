@@ -9,8 +9,7 @@ import { PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { resolveEntitlements, type Entitlements } from '@landfall/entitlements';
 import type { Plan, Subscription } from '@landfall/contracts';
-import type Stripe from 'stripe';
-import { StripeService } from './stripe.service';
+import { BillingProvider, type BillingWebhookEvent } from './billing-provider.port';
 
 /** The seeded default plan a trial reverts to when it expires. */
 const STARTER_PLAN_KEY = 'starter';
@@ -40,7 +39,7 @@ export class BillingService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
-    private readonly stripe: StripeService,
+    private readonly stripe: BillingProvider,
   ) {}
 
   /** Lists all configured plan tiers with their entitlements. */
@@ -222,7 +221,7 @@ export class BillingService {
    *   - `customer.subscription.deleted` → `canceled`.
    * Each transition is audited (T059).
    */
-  async handleWebhookEvent(event: Stripe.Event): Promise<void> {
+  async handleWebhookEvent(event: BillingWebhookEvent): Promise<void> {
     const obj = event.data.object as {
       id?: string;
       customer?: string | null;
@@ -268,7 +267,7 @@ export class BillingService {
   }
 
   /** Revert the tenant to the starter plan in the `trial_expired` state. */
-  private async expireTrial(tenantId: string, event: Stripe.Event): Promise<void> {
+  private async expireTrial(tenantId: string, event: BillingWebhookEvent): Promise<void> {
     const starter = await this.prisma.plan.findUnique({
       where: { key: STARTER_PLAN_KEY },
     });
@@ -289,7 +288,7 @@ export class BillingService {
   private async setState(
     tenantId: string,
     state: 'past_due' | 'canceled',
-    event: Stripe.Event,
+    event: BillingWebhookEvent,
   ): Promise<void> {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.subscription.update({ where: { tenantId }, data: { state } }),
@@ -304,7 +303,7 @@ export class BillingService {
   private async auditLifecycle(
     tenantId: string,
     action: string,
-    event: Stripe.Event,
+    event: BillingWebhookEvent,
   ): Promise<void> {
     await this.audit.record({
       tenantId,

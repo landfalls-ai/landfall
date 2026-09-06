@@ -11,11 +11,13 @@ export {
   startNats,
   startOpenFga,
   startMailhog,
+  startOpenBao,
   type StartedPostgres,
   type StartedRedis,
   type StartedNats,
   type StartedOpenFga,
   type StartedMailhog,
+  type StartedOpenBao,
 } from './containers';
 
 export {
@@ -55,3 +57,5 @@ export {
 
 // LocalStack fixture for the feature-002 telemetry/simulation suites (T010).
 export { startLocalStack, type StartedLocalStack } from './localstack';
+
+export { typeAssertionsHold, type Equal, type Expect } from './type-assert';

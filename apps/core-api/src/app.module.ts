@@ -49,6 +49,7 @@ import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { MailModule } from './mail/mail.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { BuzzModule } from './buzz/buzz.module';
 
@@ -115,6 +116,9 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 102 — server-side product analytics. Global, because a
     // forgotten import in a feature module is a silently missing event.
     AnalyticsModule,
+    // Pluggable-core: the one MailTransport per process (MAIL_TRANSPORT).
+    // Global for the same reason AnalyticsModule is.
+    MailModule,
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
     OrganizationsModule,
     OnboardingModule,

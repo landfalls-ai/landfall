@@ -19,6 +19,16 @@ code change.
 | C | concrete class, injected by token, swappable with a small change | 9 |
 | D | tightly coupled, provider name or `new` in the call sites | 22 |
 
+**Shipped state.** The grades above and in section 3 describe the code as it was audited; they are
+not aspirational. The pluggable-core feature (`specs/20260906-202137-pluggable-core/`) lands as four
+PRs to `dev`, and each PR updates the section 3 grades for exactly the ports it ships, so a grade in
+this document is a claim about merged code. Phases: Phase 0, plugin contract and the mail, model
+provider, billing and secrets ports (shipped on this branch, PR pending); Phase 1, plumbing ports: key-value store,
+lock, pub/sub, event bus, scheduled jobs, widget executor, agent ports (not yet shipped); Phase 2,
+memory, sources, triggers and on-call (not yet shipped); Phase 3, long-lived contracts: widget type
+plugins, remediation adapter, authorizer, audit sink, feature flags, workflow runner (not yet
+shipped).
+
 The six templates to copy, in order of maturity:
 
 1. `ContextDriver` (`libs/cxi/src/driver.ts:47`) — interface, `CONTEXT_DRIVER` symbol token,
@@ -56,6 +66,9 @@ standard below is a description of existing code, not a new invention.
 | Conformance | CSI sanity tests, CNI spec tests | A driver-agnostic conformance suite every implementation must pass (`libs/cxi/conformance/`). |
 | Safety in the shape | read-only volume modes, admission webhooks | Invariants are structural: `SourcePlugin` has no write method, `IssueTracker` omits `close`, remediation stays propose-only. A plugin cannot violate what the interface does not expose. |
 
+The binding form of these five properties, with the checklist every new port must satisfy, is the
+[plugin contract](./plugin-contract.md).
+
 One more rule that Kubernetes learned late: **prefer an existing protocol as the contract** when one
 exists. That is what makes "replace it without a code change" possible. S3 for bytes, OIDC and SCIM
 for identity, OTLP for telemetry, the OpenAI chat shape for models, MCP for tool access, ACP for
@@ -87,7 +100,7 @@ any particular replacement.
 
 | Component | Today | Grade | Seam | Candidates behind it | Value | Effort |
 |---|---|---|---|---|---|---|
-| **Model provider** (`libs/diagnosis-agent/src/model.mjs`) | Bare `buildModel()` switching on `LANDFALL_AGENT_PROVIDER`; Ollama through Strands `OpenAIModel`, or Bedrock; model label table duplicated in `diagnosis.service.ts:44-68` | **C-** | `ModelProvider` (`createModel / modelLabel / capabilities / maxTokens`) with a `MODEL_PROVIDER` token, copying `EmbeddingProvider` | Anthropic direct, OpenAI, Vertex; gateways LiteLLM, Bifrost, Portkey, OpenRouter; any OpenAI-compatible server (vLLM, LM Studio) | Cost and quality control per tenant; kills a duplicated table guarded by a spec | S |
+| **Model provider** (`libs/diagnosis-agent/src/model.mjs`) | **Shipped (Phase 0)**: `MODEL_PROVIDER` token resolved by `resolve-model-provider.ts` (the single label table, on the CJS side so the run is visible on the timeline even if the engine fails to load); `buildModel(config)` reads no env; ollama, bedrock, anthropic, openai-compatible, memory | **A** | `ModelProvider` (`createModel / modelLabel / capabilities / maxTokens`) with a `MODEL_PROVIDER` token, copying `EmbeddingProvider` | Anthropic direct, OpenAI, Vertex; gateways LiteLLM, Bifrost, Portkey, OpenRouter; any OpenAI-compatible server (vLLM, LM Studio) | Cost and quality control per tenant; kills a duplicated table guarded by a spec | S |
 | Agent loop (Strands) | `DiagnosisEngine` interface in `esm-loader.ts:7`, one impl, `ctx: unknown, ports: unknown`, loaded through a `new Function` import | **B** | `runInvestigation / answerSingleTurn / describeDefaults / capabilities` | Anthropic Agent SDK, Vercel AI SDK, LangGraph, Mastra, OpenAI Agents SDK | Lets the loop be replaced or hosted without touching NestJS | M |
 | **Agent ports** (the `ports` object) | Duck-typed literal rebuilt in four places | **D** | `AgentPorts` (`data.query / discover / finding / hypothesis / widget / proposal / room.updates / orgMemory.query`) | — (this is the wall every model sees; abstracting it is what makes model and loop swaps safe) | Highest-value missing type in the repo | S |
 | Prompts and persona | `composeSystemPrompt(orgInstructions)` plus a disjoint file-based persona pack for third-party harnesses | **C** | `PersonaProvider` (`basePrompt / hardRules / compose / openingPrompt`) | Persona packs as versioned files (the Buzz pack shape) | One persona contract for both the in-house agent and external harnesses | S |
@@ -106,18 +119,18 @@ any particular replacement.
 | Persistence | `PrismaService extends PrismaClient`; 137 importers | **D** | Abstract tenancy (`withTenant`, `DbClient`), not the ORM | Any Postgres with pgvector + citext: RDS, Aurora, Neon, Supabase, Crunchy, CloudNativePG | Swapping the ORM is not worth it; the tenancy seam already exists | — |
 | **Redis client** | `new Redis(...)` at 15 sites, each re-implementing lazy-connect and fail-open | **D** | `KeyValueStore`, `DistributedLock`, `PubSub` triad | Valkey, DragonflyDB, KeyDB, ElastiCache (wire-compatible today); Postgres advisory locks for the lock part | Highest-leverage single abstraction; source comments already complain about the duplication | M |
 | Event bus | Concrete `NatsEventBus`, stream name hardcoded; 14 importers | **D** | `EventBus` (`publish / subscribe / subscribeDurable / assertReachable`) | NATS-compatible servers today (Synadia); with the port: Kafka, Redpanda, RabbitMQ, Pulsar, Redis Streams | Deployment flexibility for design partners with an existing bus | M |
-| Event store | None: the outbox is a relay; `@nestjs/cqrs` and `ProjectionBase` have zero users | — | Delete the dead scaffolding; if a store is ever wanted, `EventStore` (`append / readStream / subscribeAll`) | Kurrent (EventStoreDB), Marten-style Postgres store | Removes weight; honest about what the timeline is | XS |
+| Event store | **Shipped (Phase 0)**: `@nestjs/cqrs` and `ProjectionBase` removed; the outbox is a relay and projections are hand-written reactors | — | Delete the dead scaffolding; if a store is ever wanted, `EventStore` (`append / readStream / subscribeAll`) | Kurrent (EventStoreDB), Marten-style Postgres store | Removes weight; honest about what the timeline is | XS |
 | Realtime | Socket.IO + Redis adapter; `REALTIME_MODE=local|remote`; `Emitter` construction copied in 4 entrypoints | **C** | `RealtimeTransport` (`bind / publishIncidentEvent / publishDelivery / publishPresence`) | Centrifugo, Soketi (Pusher protocol), Ably, Pusher, Supabase Realtime | Mode is switchable; transport is not | M |
 | Token verification | Pure `verifyLandfallToken`, `jose` + JWKS | **B** | exists | — | Fine as-is | — |
 | Tenant SSO (OIDC) | Protocol-level, one client factory, `openid-client` loaded in one place | **B** | exists | Any OIDC IdP today: Keycloak, Zitadel, Authentik, Ory, Okta, Auth0, Entra, WorkOS | Already protocol-shaped; nothing to add | — |
 | Personnel IdP | Keycloak REST admin calls | **D** | `PersonnelDirectory` (`listUsers / roles`) | Zitadel, Authentik, Ory Kratos | Low priority; Landfall staff only | S |
 | Authorization | `OpenFgaService` with the model hardcoded; 15 importers | **D** | `Authorizer` (`check / write / read / listObjects`) | SpiceDB, Permify, Auth0 FGA (OpenFGA API), Cerbos, Oso | Managed FGA or a customer's existing engine | M |
 | SCIM | Hand-rolled | **D** | `ProvisioningSource` | WorkOS, Keycloak or Zitadel SCIM, `scim-patch` | Low; standard is the contract already | S |
-| Billing | `StripeService`, 4 importers | **D** | `BillingProvider` (`ensureCustomer / syncSubscription / portalSession / parseWebhook`) | Lago, Orb, Kill Bill, Paddle, Polar | Smallest external surface; standing rule says no billing work, so port only | S |
+| Billing | **Shipped (Phase 0)**: `BillingProvider` abstract-class port, `StripeService` implements it, `InMemoryBillingProvider`, `BILLING_PROVIDER` selector; no behaviour change (billing work is frozen) | **A** | `BillingProvider` (`ensureCustomer / syncSubscription / portalSession / parseWebhook`) | Lago, Orb, Kill Bill, Paddle, Polar | Smallest external surface; standing rule says no billing work, so port only | S |
 | Audit | Concrete `AuditService`, 39 importers; hash and verify already pure | **C** | `AuditSink` (`record / append / verifyChain`), resolve the name clash with dashboard-engine's `AuditSink` | immudb, a Rekor-style transparency log, SIEM export (Splunk, Elastic) | Compliance export without touching 39 files | M |
-| Secrets | `SecretsBackend`, AWS SM + memory, `vault` arm throws; factory duplicated in two modules | **A** | exists | OpenBao, Vault, Infisical, Doppler, SSM | Implement the `vault` arm as OpenBao; dedupe the factory | S |
+| Secrets | **Shipped (Phase 0)**: one `SecretsModule` provides `SecretsBackend`; `vault` arm implemented as `VaultSecretsBackend` (OpenBao/Vault KV v2) with an OpenBao Testcontainer; AWS + memory + vault | **A** | exists | OpenBao, Vault, Infisical, Doppler, SSM | Implement the `vault` arm as OpenBao; dedupe the factory | S |
 | Integration config store | `ConfigStore` interface, `CONFIG_STORE` token, Prisma impl | **B** | exists | — | — | — |
-| Mail transport | `MailerService` nodemailer SMTP, hardcoded `MAIL_FROM`, 14 importers, outside the comms gate | **D** | `MailTransport.send(to, renderedEmail)` — one method | SES, Postmark, Resend, SendGrid, Mailgun (SMTP relay today); Novu, Knock, Courier as notification infrastructure | Cheapest proof of the pattern; do it first | XS |
+| Mail transport | **Shipped (Phase 0)**: `MailTransport` abstract-class port, `SmtpMailTransport` + `InMemoryMailTransport`, `MAIL_TRANSPORT` selector, conformance suite; `MailerService` delegates and its 14 importers are unchanged; still outside the comms gate | **A** | `MailTransport.send(to, renderedEmail)` — one method | SES, Postmark, Resend, SendGrid, Mailgun (SMTP relay today); Novu, Knock, Courier as notification infrastructure | Cheapest proof of the pattern; do it first | XS |
 | Observability | OTel NodeSDK, exporters env-gated (`OTEL_*_EXPORTER`) | **C** | exists | Any OTLP backend: SigNoz, Grafana LGTM, Honeycomb, Datadog, Jaeger | Already protocol-shaped | — |
 | Structured logging | `STRUCTURED_LOGGER` token | **B** | exists | Pino, OTel logs | — | — |
 | Product analytics | `AnalyticsTransport` interface, PostHog or null-object | **B** | exists | Mixpanel, Amplitude, Segment, RudderStack, Umami | — | XS |
@@ -156,7 +169,7 @@ These sit on a protocol already, so the swap is configuration or a URL.
 | Tenant SSO | Per-tenant discovery URL | Any OIDC IdP |
 | Tracing and metrics | `OTEL_EXPORTER_OTLP_ENDPOINT` | SigNoz, Grafana Tempo/Mimir, Honeycomb, Datadog, Jaeger |
 | Mail | SMTP settings | SES, Postmark, Resend, SendGrid, Mailgun SMTP relays |
-| Secrets | `INTEGRATION_SECRETS_BACKEND` | AWS Secrets Manager or in-memory; `vault` is declared but throws |
+| Secrets | `INTEGRATION_SECRETS_BACKEND` | AWS Secrets Manager, in-memory, or `vault` (OpenBao/Vault KV v2 via `VAULT_ADDR`, `VAULT_TOKEN`) |
 | Context log | `CONTEXT_DRIVER` + `CXI_ENDPOINT` | Postgres or a remote CXI gRPC service |
 | Product analytics | `POSTHOG_KEY` | PostHog, or off |
 

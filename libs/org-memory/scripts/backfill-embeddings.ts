@@ -36,12 +36,17 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
+// pluggable-core T010: the one selector rule (MODEL_PROVIDER, else the legacy
+// LANDFALL_AGENT_PROVIDER alias, else ollama). A relative import, not
+// `@landfall/config`: this script runs under plain ts-node with no path aliases,
+// and model-provider-name.ts is framework-free.
+import { resolveModelProviderName } from '../../config/src/model-provider-name';
 
 /** Mirrors `org-memory-embedding.provider.ts`'s own two branches exactly —
  * see that file for the full rationale on each request/response shape and
  * on why the Bedrock client takes `{ region }` ONLY. */
 async function embed(text: string): Promise<number[] | null> {
-  const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
+  const provider = resolveModelProviderName();
   if (provider === 'bedrock') {
     try {
       const client = new BedrockRuntimeClient({ region: process.env.AWS_REGION ?? 'us-east-1' });

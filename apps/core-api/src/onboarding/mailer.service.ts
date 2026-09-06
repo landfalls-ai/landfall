@@ -1,17 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppConfigService } from '@landfall/config';
 import type { RenderedEmail } from '@landfall/email-templates';
-import { createTransport, type Transporter } from 'nodemailer';
-
-/** From address for all outbound Landfall mail. */
-const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
+import { MailTransport } from '../mail/mail-transport.port';
 
 /**
- * Shared outbound-mail transport (SMTP via nodemailer). Extracted from
- * MagicLinkService so the incident-invite link (037, US3) can send email
- * without duplicating transporter setup. A delivery failure is logged, never
- * thrown — callers that must preserve a non-enumerable response contract
- * (e.g. "always 202") already swallow this at the call site.
+ * Shared outbound-mail facade. Extracted from MagicLinkService so the
+ * incident-invite link (037, US3) can send email without duplicating
+ * transporter setup; since pluggable-core (T015, research.md R4) the actual
+ * delivery lives behind the {@link MailTransport} port (SMTP by default,
+ * selected by MAIL_TRANSPORT), and this class keeps its name, its `send`
+ * signature and its never-throw semantics so its callers do not change.
+ * A delivery failure is logged, never thrown — callers that must preserve a
+ * non-enumerable response contract (e.g. "always 202") already swallow this
+ * at the call site.
  *
  * It takes a whole `RenderedEmail` rather than loose subject/text/html
  * arguments so a caller cannot compose a message here: every outbound email is
@@ -22,30 +22,17 @@ const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
 @Injectable()
 export class MailerService {
   private readonly logger = new Logger(MailerService.name);
-  private readonly transporter: Transporter;
 
-  constructor(config: AppConfigService) {
-    const { host, port, user, password } = config.smtp;
-    this.transporter = createTransport({
-      host,
-      port,
-      secure: false,
-      ...(user && password ? { auth: { user, pass: password } } : {}),
-    });
-  }
+  constructor(private readonly transport: MailTransport) {}
 
   async send(to: string, email: RenderedEmail): Promise<void> {
     try {
-      await this.transporter.sendMail({
-        to,
-        from: MAIL_FROM,
-        subject: email.subject,
-        text: email.text,
-        html: email.html,
-      });
+      await this.transport.send(to, email);
     } catch (error) {
       this.logger.error(
-        `Failed to send mail: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to send mail via ${this.transport.name}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
       );
     }
   }

@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { acquireLock } from './lock';
+import { resolveModelProviderName } from '@landfall/config';
 
 // Note: libs/diagnosis-agent/package.json declares "type": "module" (its
 // existing .mjs scripts), but this local-harness/ subtree carries its own
@@ -128,10 +129,16 @@ export function checkLocalEnvConfig(): void {
     );
   }
 
-  const provider = get('LANDFALL_AGENT_PROVIDER');
-  if (provider && provider !== 'ollama') {
+  // pluggable-core T010: the same MODEL_PROVIDER / LANDFALL_AGENT_PROVIDER alias
+  // rule core-api applies, evaluated over the .env file's values (not this
+  // process's env). The ollama-only rejection is deliberate and unchanged.
+  const provider = resolveModelProviderName({
+    MODEL_PROVIDER: get('MODEL_PROVIDER'),
+    LANDFALL_AGENT_PROVIDER: get('LANDFALL_AGENT_PROVIDER'),
+  });
+  if (provider !== 'ollama') {
     throw new Error(
-      `LANDFALL_AGENT_PROVIDER=${provider} in .env — this harness requires the locally-hosted model, not a cloud provider (FR-004, \`/speckit-analyze\` finding U1)`,
+      `MODEL_PROVIDER=${provider} in .env — this harness requires the locally-hosted model, not a cloud provider (FR-004, \`/speckit-analyze\` finding U1)`,
     );
   }
 }

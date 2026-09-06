@@ -25,6 +25,7 @@ import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { MailModule } from '../mail/mail.module';
 import { CoreApiHealthModule } from '../health/core-api-health.module';
 import { DiagnosisModule } from '../diagnosis/diagnosis.module';
 import { IncidentsModule } from '../incidents/incidents.module';
@@ -45,6 +46,9 @@ import { WorkerRealtimeModule } from './worker-realtime.module';
     AuthModule.forRoot(),
     EventsModule,
     AnalyticsModule,
+    // Pluggable-core: MailTransport for the MailerService IncidentsModule
+    // and the reactors provide.
+    MailModule,
     // @nestjs/throttler is @Global but must still be REGISTERED once per app:
     // EdgeModule's SessionThrottlerGuard injects THROTTLER:MODULE_OPTIONS.
     // Same registration as app.module.ts (shared Redis-backed storage); no

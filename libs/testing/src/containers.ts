@@ -51,6 +51,7 @@ const REDIS_IMAGE = 'valkey/valkey:8-alpine';
 const NATS_IMAGE = 'nats:2.10-alpine';
 const OPENFGA_IMAGE = 'openfga/openfga:latest';
 const MAILHOG_IMAGE = 'mailhog/mailhog:latest';
+const OPENBAO_IMAGE = 'openbao/openbao:latest';
 
 const POSTGRES_PORT = 5432;
 const REDIS_PORT = 6379;
@@ -58,6 +59,8 @@ const NATS_PORT = 4222;
 const OPENFGA_HTTP_PORT = 8080;
 const MAILHOG_SMTP_PORT = 1025;
 const MAILHOG_HTTP_PORT = 8025;
+const OPENBAO_PORT = 8200;
+const OPENBAO_DEV_ROOT_TOKEN = 'root';
 
 const POSTGRES_USER = 'landfall';
 const POSTGRES_PASSWORD = 'landfall';
@@ -109,6 +112,16 @@ export interface StartedMailhog {
   readonly smtpPort: number;
   /** Base HTTP API URL for reading captured messages, no trailing slash. */
   readonly apiUrl: string;
+  stop(): Promise<void>;
+}
+
+/** A running OpenBao (Vault-compatible, KV v2 at `secret/`) dev-mode fixture. */
+export interface StartedOpenBao {
+  readonly container?: StartedTestContainer;
+  /** Base address, e.g. `http://localhost:54xxx` — what `VAULT_ADDR` takes. */
+  readonly addr: string;
+  /** The dev-mode root token — what `VAULT_TOKEN` takes. */
+  readonly token: string;
   stop(): Promise<void>;
 }
 
@@ -323,6 +336,54 @@ export async function startMailhog(): Promise<StartedMailhog> {
     smtpHost: host,
     smtpPort,
     apiUrl: `http://${host}:${httpPort}`,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/**
+ * Start an ephemeral `openbao/openbao` server in dev mode (pluggable-core
+ * T031): in-memory storage, auto-unsealed, a KV v2 engine mounted at `secret/`,
+ * root token `root`. Waits until `/v1/sys/health` answers 200 (initialised,
+ * unsealed, active), then returns the mapped address + token — exactly what
+ * `INTEGRATION_SECRETS_BACKEND=vault` takes as `VAULT_ADDR` / `VAULT_TOKEN`.
+ * OpenBao's HTTP API is HashiCorp Vault's, so one fixture proves both.
+ *
+ * External mode: `TEST_OPENBAO_URL` (+ optional `TEST_OPENBAO_TOKEN`, default
+ * `root`) points at an already-running instance.
+ */
+export async function startOpenBao(): Promise<StartedOpenBao> {
+  const shared = external('TEST_OPENBAO_URL');
+  if (shared) {
+    return {
+      addr: shared.replace(/\/+$/, ''),
+      token: external('TEST_OPENBAO_TOKEN') ?? OPENBAO_DEV_ROOT_TOKEN,
+      stop: async () => {},
+    };
+  }
+
+  const container = await new GenericContainer(OPENBAO_IMAGE)
+    .withCommand([
+      'server',
+      '-dev',
+      `-dev-root-token-id=${OPENBAO_DEV_ROOT_TOKEN}`,
+      `-dev-listen-address=0.0.0.0:${OPENBAO_PORT}`,
+    ])
+    // Dev mode has no persistent storage; the entrypoint's mlock/IPC_LOCK
+    // requirements are what this flag switches off for an unprivileged run.
+    .withEnvironment({ SKIP_SETCAP: 'true', BAO_DEV_ROOT_TOKEN_ID: OPENBAO_DEV_ROOT_TOKEN })
+    .withExposedPorts(OPENBAO_PORT)
+    .withWaitStrategy(Wait.forHttp('/v1/sys/health', OPENBAO_PORT).forStatusCode(200))
+    .start();
+
+  const host = container.getHost();
+  const port = container.getMappedPort(OPENBAO_PORT);
+
+  return {
+    container,
+    addr: `http://${host}:${port}`,
+    token: OPENBAO_DEV_ROOT_TOKEN,
     stop: async () => {
       await container.stop();
     },

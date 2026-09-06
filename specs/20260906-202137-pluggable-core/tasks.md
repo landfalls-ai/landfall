@@ -28,11 +28,11 @@ live in `apps/core-api/src/<area>/`. In-memory implementations live with the por
 
 **Purpose**: the helpers every port task uses.
 
-- [ ] T001 Add `Expect`/`Equal` type-assertion helpers in `libs/testing/src/type-assert.ts` and export from `libs/testing/src/index.ts` (research R20, review F25)
-- [ ] T002 [P] Add `assertNotProduction(name)` helper (throws when `NODE_ENV === 'production'`, the `libs/cxi/src/in-memory-driver.ts:27-29` rule) in `libs/config/src/not-production.ts` and export from `libs/config/src/index.ts`
-- [ ] T003 [P] Export the `BackgroundRole` union type from `libs/config/src/app-config.service.ts` (today inline at `:650`) via `libs/config/src/index.ts` (review F18)
-- [ ] T004 [P] Create the guard spec skeleton `apps/core-api/src/ports-injected-by-token.spec.ts` with an empty `PORTS` table `{ token, concrete: string[], allow: string[] }[]` and the source scan from `apps/core-api/src/diagnosis/diagnosis-launcher-only.spec.ts` (contract plugin-contract §8)
-- [ ] T005 [P] Create `apps/core-api/src/selectors-default.spec.ts` with two tables: `DEFAULTS` (empty env → the resolver returns the pre-feature class) and `REJECTS` (unknown value, recognized-but-unavailable value, missing companion → the resolver throws naming the variable and accepted values; SC-006) (contract plugin-contract §8)
+- [x] T001 Add `Expect`/`Equal` type-assertion helpers in `libs/testing/src/type-assert.ts` and export from `libs/testing/src/index.ts` (research R20, review F25)
+- [x] T002 [P] Add `assertNotProduction(name)` helper (throws when `NODE_ENV === 'production'`, the `libs/cxi/src/in-memory-driver.ts:27-29` rule) in `libs/config/src/not-production.ts` and export from `libs/config/src/index.ts`
+- [x] T003 [P] Export the `BackgroundRole` union type from `libs/config/src/app-config.service.ts` (today inline at `:650`) via `libs/config/src/index.ts` (review F18)
+- [x] T004 [P] Create the guard spec skeleton `apps/core-api/src/ports-injected-by-token.spec.ts` with an empty `PORTS` table `{ token, concrete: string[], allow: string[] }[]` and the source scan from `apps/core-api/src/diagnosis/diagnosis-launcher-only.spec.ts` (contract plugin-contract §8)
+- [x] T005 [P] Create `apps/core-api/src/selectors-default.spec.ts` with two tables: `DEFAULTS` (empty env → the resolver returns the pre-feature class) and `REJECTS` (unknown value, recognized-but-unavailable value, missing companion → the resolver throws naming the variable and accepted values; SC-006) (contract plugin-contract §8)
 
 ---
 
@@ -40,9 +40,9 @@ live in `apps/core-api/src/<area>/`. In-memory implementations live with the por
 
 **Purpose**: the contract document and the config plumbing every story extends.
 
-- [ ] T006 Copy `specs/20260906-202137-pluggable-core/contracts/plugin-contract.md` to `docs/architecture/plugin-contract.md` and link it from `docs/architecture/pluggability-map.md` section 2
-- [ ] T007 Add a `selectors` section marker in `libs/config/src/config.schema.ts` (comment block after `DIAGNOSIS_EXECUTION` at `:449`) and a `selectors` getter group in `libs/config/src/app-config.service.ts`, so each story adds its enum and getter in one place
-- [ ] T008 [P] Add `docs/architecture/pluggability-map.md` a "Shipped state" column note per phase (FR-012) so each story's checkpoint task edits one table
+- [x] T006 Copy `specs/20260906-202137-pluggable-core/contracts/plugin-contract.md` to `docs/architecture/plugin-contract.md` and link it from `docs/architecture/pluggability-map.md` section 2
+- [x] T007 Add a `selectors` section marker in `libs/config/src/config.schema.ts` (comment block after `DIAGNOSIS_EXECUTION` at `:449`) and a `selectors` getter group in `libs/config/src/app-config.service.ts`, so each story adds its enum and getter in one place
+- [x] T008 [P] Add `docs/architecture/pluggability-map.md` a "Shipped state" column note per phase (FR-012) so each story's checkpoint task edits one table
 
 **Checkpoint**: helpers, guard spec skeleton, selectors-default spec skeleton and the contract doc exist; `pnpm nx run-many -t typecheck` green.
 
@@ -59,52 +59,52 @@ same secrets, all tests green; then `MAIL_TRANSPORT=memory`, `MODEL_PROVIDER=mem
 
 ### Selectors
 
-- [ ] T009 [US1] Add `MAIL_TRANSPORT`, `MODEL_PROVIDER` (+ `LANDFALL_AGENT_PROVIDER` alias transform that fails when both are set to different values), `BILLING_PROVIDER`, `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_KV_MOUNT`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_MODEL` to `libs/config/src/config.schema.ts` and typed getters to `libs/config/src/app-config.service.ts` (contracts/config-selectors.md, research R3)
-- [ ] T010 [US1] Add a shared `resolveModelProviderName(env)` helper in `libs/config/src/model-provider-name.ts` (reads `MODEL_PROVIDER ?? LANDFALL_AGENT_PROVIDER`) and switch `libs/diagnosis-agent/smoke-provider.mjs:10`, `libs/diagnosis-agent/local-harness/bootstrap.ts:131`, `libs/org-memory/scripts/backfill-embeddings.ts:44`, `apps/core-api/src/org-memory/org-memory-embedding.provider.ts:114` to it (research R3, review F15)
+- [x] T009 [US1] Add `MAIL_TRANSPORT`, `MODEL_PROVIDER` (+ `LANDFALL_AGENT_PROVIDER` alias transform that fails when both are set to different values), `BILLING_PROVIDER`, `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_KV_MOUNT`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_MODEL` to `libs/config/src/config.schema.ts` and typed getters to `libs/config/src/app-config.service.ts` (contracts/config-selectors.md, research R3)
+- [x] T010 [US1] Add a shared `resolveModelProviderName(env)` helper in `libs/config/src/model-provider-name.ts` (reads `MODEL_PROVIDER ?? LANDFALL_AGENT_PROVIDER`) and switch `libs/diagnosis-agent/smoke-provider.mjs:10`, `libs/diagnosis-agent/local-harness/bootstrap.ts:131`, `libs/org-memory/scripts/backfill-embeddings.ts:44`, `apps/core-api/src/org-memory/org-memory-embedding.provider.ts:114` to it (research R3, review F15)
 
 ### MailTransport
 
-- [ ] T011 [P] [US1] Create `apps/core-api/src/mail/mail-transport.port.ts` (abstract class with `name`, `from`, `capabilities()`, `send(to, email)`, `MailTransportRejectedError`) per contracts/phase-0-ports.md
-- [ ] T012 [P] [US1] Create `apps/core-api/src/mail/smtp-mail-transport.ts` moving the `nodemailer` `createTransport` call and `MAIL_FROM` from `apps/core-api/src/onboarding/mailer.service.ts:7,29`
-- [ ] T013 [P] [US1] Create `apps/core-api/src/mail/in-memory-mail-transport.ts` (records `sent`, calls `assertNotProduction`)
-- [ ] T014 [US1] Create `apps/core-api/src/mail/resolve-mail-transport.ts` and `apps/core-api/src/mail/mail.module.ts` (`{ provide: MailTransport, useFactory: resolveMailTransport, inject: [AppConfigService] }`, exported)
-- [ ] T015 [US1] Refactor `apps/core-api/src/onboarding/mailer.service.ts` to inject `MailTransport` and delegate; keep its public `send` signature so its 14 importers are untouched; import `MailModule` where `MailerService` is provided
-- [ ] T016 [P] [US1] Write `apps/core-api/src/mail/conformance/mail-transport-conformance.ts` and run it in `apps/core-api/src/mail/in-memory-mail-transport.spec.ts` and `apps/core-api/test/integration/smtp-mail-transport-conformance.integration-spec.ts` (MailHog container already in the integration stack)
+- [x] T011 [P] [US1] Create `apps/core-api/src/mail/mail-transport.port.ts` (abstract class with `name`, `from`, `capabilities()`, `send(to, email)`, `MailTransportRejectedError`) per contracts/phase-0-ports.md
+- [x] T012 [P] [US1] Create `apps/core-api/src/mail/smtp-mail-transport.ts` moving the `nodemailer` `createTransport` call and `MAIL_FROM` from `apps/core-api/src/onboarding/mailer.service.ts:7,29`
+- [x] T013 [P] [US1] Create `apps/core-api/src/mail/in-memory-mail-transport.ts` (records `sent`, calls `assertNotProduction`)
+- [x] T014 [US1] Create `apps/core-api/src/mail/resolve-mail-transport.ts` and `apps/core-api/src/mail/mail.module.ts` (`{ provide: MailTransport, useFactory: resolveMailTransport, inject: [AppConfigService] }`, exported)
+- [x] T015 [US1] Refactor `apps/core-api/src/onboarding/mailer.service.ts` to inject `MailTransport` and delegate; keep its public `send` signature so its 14 importers are untouched; import `MailModule` where `MailerService` is provided
+- [x] T016 [P] [US1] Write `apps/core-api/src/mail/conformance/mail-transport-conformance.ts` and run it in `apps/core-api/src/mail/in-memory-mail-transport.spec.ts` and `apps/core-api/test/integration/smtp-mail-transport-conformance.integration-spec.ts` (MailHog container already in the integration stack)
 
 ### ModelProvider (split CJS/ESM, research R5)
 
-- [ ] T017 [P] [US1] Declare `ModelProviderConfig` and `ModelProviderName` in `libs/diagnosis-agent/src/model-provider.d.mts`
-- [ ] T018 [US1] Refactor `libs/diagnosis-agent/src/model.mjs` so `buildModel(config)` takes a `ModelProviderConfig` and contains no `process.env` read; branches `ollama`, `bedrock` (keep the LocalStack env scrub), `openai-compatible`, `anthropic` (Strands `AnthropicModel`), `memory` (scripted `Model` in `libs/diagnosis-agent/src/providers/memory-model.mjs`)
-- [ ] T019 [P] [US1] Add `@anthropic-ai/sdk` `^0.109.1` to `libs/diagnosis-agent/package.json` and run `pnpm install` (review F9)
-- [ ] T020 [US1] Create `apps/core-api/src/diagnosis/model-provider.token.ts` (`MODEL_PROVIDER = Symbol`) and `apps/core-api/src/diagnosis/resolve-model-provider.ts` owning the single `{ name, modelId, label, baseUrl, apiKeyRef, maxTokens }` table; bind in `apps/core-api/src/diagnosis/diagnosis.module.ts`
-- [ ] T021 [US1] Delete the duplicated default-model table at `apps/core-api/src/diagnosis/diagnosis.service.ts:44-68`; read `name`/`modelLabel()` from `MODEL_PROVIDER` at `:59` and `:288`; pass `config` to `engine.buildModel(config)` at `:641`; same in `apps/core-api/src/diagnosis/chat-reaction.service.ts:443`
-- [ ] T022 [US1] Update callers that build a model outside NestJS to pass a config: `libs/diagnosis-agent/smoke.mjs`, `smoke-provider.mjs`, `live-session.mjs`, `eval.mjs`, `local-harness/bootstrap.ts`
-- [ ] T023 [US1] Rewrite `apps/core-api/src/diagnosis/agent-model-label.spec.ts` to assert `resolve-model-provider.ts` is the only label table and that `libs/diagnosis-agent/src/model.mjs` contains no `process.env` read
-- [ ] T024 [P] [US1] Write `libs/diagnosis-agent/test/model-provider.conformance.test.mjs` (node test runner, per existing lib convention): every provider name builds a `Model` with `stream`; `memory` replays a scripted tool call
+- [x] T017 [P] [US1] Declare `ModelProviderConfig` and `ModelProviderName` in `libs/diagnosis-agent/src/model-provider.d.mts`
+- [x] T018 [US1] Refactor `libs/diagnosis-agent/src/model.mjs` so `buildModel(config)` takes a `ModelProviderConfig` and contains no `process.env` read; branches `ollama`, `bedrock` (keep the LocalStack env scrub), `openai-compatible`, `anthropic` (Strands `AnthropicModel`), `memory` (scripted `Model` in `libs/diagnosis-agent/src/providers/memory-model.mjs`)
+- [x] T019 [P] [US1] Add `@anthropic-ai/sdk` `^0.109.1` to `libs/diagnosis-agent/package.json` and run `pnpm install` (review F9)
+- [x] T020 [US1] Create `apps/core-api/src/diagnosis/model-provider.token.ts` (`MODEL_PROVIDER = Symbol`) and `apps/core-api/src/diagnosis/resolve-model-provider.ts` owning the single `{ name, modelId, label, baseUrl, apiKeyRef, maxTokens }` table; bind in `apps/core-api/src/diagnosis/diagnosis.module.ts`
+- [x] T021 [US1] Delete the duplicated default-model table at `apps/core-api/src/diagnosis/diagnosis.service.ts:44-68`; read `name`/`modelLabel()` from `MODEL_PROVIDER` at `:59` and `:288`; pass `config` to `engine.buildModel(config)` at `:641`; same in `apps/core-api/src/diagnosis/chat-reaction.service.ts:443`
+- [x] T022 [US1] Update callers that build a model outside NestJS to pass a config: `libs/diagnosis-agent/smoke.mjs`, `smoke-provider.mjs`, `live-session.mjs`, `eval.mjs`, `local-harness/bootstrap.ts`
+- [x] T023 [US1] Rewrite `apps/core-api/src/diagnosis/agent-model-label.spec.ts` to assert `resolve-model-provider.ts` is the only label table and that `libs/diagnosis-agent/src/model.mjs` contains no `process.env` read
+- [x] T024 [P] [US1] Write `libs/diagnosis-agent/test/model-provider.conformance.test.mjs` (node test runner, per existing lib convention): every provider name builds a `Model` with `stream`; `memory` replays a scripted tool call
 
 ### BillingProvider (port only, no behaviour change: constitution billing freeze)
 
-- [ ] T025 [P] [US1] Create `apps/core-api/src/billing/billing-provider.port.ts` (abstract class: `ensureCustomer`, `changeSubscription`, `createPortalSession`, `constructWebhookEvent`, `capabilities()`) with provider-neutral input types aliasing the existing `StripeCustomerInput`/`StripeSubscriptionInput`/`StripePlanInput` from `apps/core-api/src/billing/stripe.service.ts:6-19`
-- [ ] T026 [US1] Make `StripeService` (`stripe.service.ts:36`) extend `BillingProvider`; add `apps/core-api/src/billing/in-memory-billing-provider.ts`; add `apps/core-api/src/billing/resolve-billing-provider.ts`; bind `{ provide: BillingProvider, useFactory }` in `apps/core-api/src/billing/billing.module.ts`; switch the 4 importers of `StripeService` to `BillingProvider`
-- [ ] T027 [P] [US1] Write `apps/core-api/src/billing/billing-provider.conformance.spec.ts` against the in-memory provider (best-effort semantics: never throws to callers)
+- [x] T025 [P] [US1] Create `apps/core-api/src/billing/billing-provider.port.ts` (abstract class: `ensureCustomer`, `changeSubscription`, `createPortalSession`, `constructWebhookEvent`, `capabilities()`) with provider-neutral input types aliasing the existing `StripeCustomerInput`/`StripeSubscriptionInput`/`StripePlanInput` from `apps/core-api/src/billing/stripe.service.ts:6-19`
+- [x] T026 [US1] Make `StripeService` (`stripe.service.ts:36`) extend `BillingProvider`; add `apps/core-api/src/billing/in-memory-billing-provider.ts`; add `apps/core-api/src/billing/resolve-billing-provider.ts`; bind `{ provide: BillingProvider, useFactory }` in `apps/core-api/src/billing/billing.module.ts`; switch the 4 importers of `StripeService` to `BillingProvider`
+- [x] T027 [P] [US1] Write `apps/core-api/src/billing/billing-provider.conformance.spec.ts` against the in-memory provider (best-effort semantics: never throws to callers)
 
 ### Secrets: one module, OpenBao `vault` arm (research R7)
 
-- [ ] T028 [US1] Create `apps/core-api/src/secrets/resolve-secrets-backend.ts` (moved from `apps/core-api/src/integrations/integrations.module.ts:24-34`) and `apps/core-api/src/secrets/secrets.module.ts` providing and exporting `SecretsBackend` once
-- [ ] T029 [US1] Remove the duplicated factories from `apps/core-api/src/integrations/integrations.module.ts:24-34,69` and `apps/core-api/src/tenant-idp/tenant-idp.module.ts:46-56,130-134`; import `SecretsModule` in both
-- [ ] T030 [P] [US1] Create `apps/core-api/src/secrets/vault-secrets-backend.ts` (KV v2 over `fetch`: `POST/GET /v1/<mount>/data/landfall/<ref>`, `DELETE /v1/<mount>/metadata/landfall/<ref>`, 404 → `null`), wired as the `vault` arm requiring `VAULT_ADDR` and `VAULT_TOKEN`
-- [ ] T031 [P] [US1] Add an OpenBao Testcontainer (`openbao/openbao`, `server -dev`, root token) to `libs/testing/src/containers.ts` and write `apps/core-api/test/integration/vault-secrets-backend-conformance.integration-spec.ts` reusing the existing secrets conformance battery
-- [ ] T032 [P] [US1] Add a `pnpm dev:up` compose entry for OpenBao in `docker-compose.dev.yml` (dev mode, port 8200) and document in `specs/20260906-202137-pluggable-core/quickstart.md`
+- [x] T028 [US1] Create `apps/core-api/src/secrets/resolve-secrets-backend.ts` (moved from `apps/core-api/src/integrations/integrations.module.ts:24-34`) and `apps/core-api/src/secrets/secrets.module.ts` providing and exporting `SecretsBackend` once
+- [x] T029 [US1] Remove the duplicated factories from `apps/core-api/src/integrations/integrations.module.ts:24-34,69` and `apps/core-api/src/tenant-idp/tenant-idp.module.ts:46-56,130-134`; import `SecretsModule` in both
+- [x] T030 [P] [US1] Create `apps/core-api/src/secrets/vault-secrets-backend.ts` (KV v2 over `fetch`: `POST/GET /v1/<mount>/data/landfall/<ref>`, `DELETE /v1/<mount>/metadata/landfall/<ref>`, 404 → `null`), wired as the `vault` arm requiring `VAULT_ADDR` and `VAULT_TOKEN`
+- [x] T031 [P] [US1] Add an OpenBao Testcontainer (`openbao/openbao`, `server -dev`, root token) to `libs/testing/src/containers.ts` and write `apps/core-api/test/integration/vault-secrets-backend-conformance.integration-spec.ts` reusing the existing secrets conformance battery
+- [x] T032 [P] [US1] Add a `pnpm dev:up` compose entry for OpenBao in `docker-compose.dev.yml` (dev mode, port 8200) and document in `specs/20260906-202137-pluggable-core/quickstart.md`
 
 ### Dead CQRS removal (research R8)
 
-- [ ] T033 [US1] Delete `libs/events/src/projection-base.ts`; remove `CqrsModule` from `libs/events/src/events.module.ts:19-21`; remove the `@nestjs/cqrs` re-exports at `libs/events/src/index.ts:17,22`; remove `@nestjs/cqrs` from `libs/events/package.json:9` and root lockfile via `pnpm install`
+- [x] T033 [US1] Delete `libs/events/src/projection-base.ts`; remove `CqrsModule` from `libs/events/src/events.module.ts:19-21`; remove the `@nestjs/cqrs` re-exports at `libs/events/src/index.ts:17,22`; remove `@nestjs/cqrs` from `libs/events/package.json:9` and root lockfile via `pnpm install`
 
 ### Guard, defaults, docs, checkpoint
 
-- [ ] T034 [US1] Register Phase-0 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`MailTransport`/`SmtpMailTransport`, `MODEL_PROVIDER`, `BillingProvider`/`StripeService`, `SecretsBackend`/`AwsSecretsManagerBackend`/`VaultSecretsBackend`) with allow-lists limited to each module and resolver file
-- [ ] T035 [US1] Add Phase-0 rows to `apps/core-api/src/selectors-default.spec.ts`: `DEFAULTS` (`smtp`, `ollama`, `stripe`, `aws`) and `REJECTS` (`MAIL_TRANSPORT=bogus`, `MODEL_PROVIDER=anthropic` without `ANTHROPIC_API_KEY`, `INTEGRATION_SECRETS_BACKEND=vault` without `VAULT_ADDR`, `MODEL_PROVIDER` and `LANDFALL_AGENT_PROVIDER` set to different values)
-- [ ] T036 [P] [US1] Update `docs/architecture/pluggability-map.md` grades for mail, model provider, billing, secrets, event store row (CQRS removed)
+- [x] T034 [US1] Register Phase-0 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`MailTransport`/`SmtpMailTransport`, `MODEL_PROVIDER`, `BillingProvider`/`StripeService`, `SecretsBackend`/`AwsSecretsManagerBackend`/`VaultSecretsBackend`) with allow-lists limited to each module and resolver file
+- [x] T035 [US1] Add Phase-0 rows to `apps/core-api/src/selectors-default.spec.ts`: `DEFAULTS` (`smtp`, `ollama`, `stripe`, `aws`) and `REJECTS` (`MAIL_TRANSPORT=bogus`, `MODEL_PROVIDER=anthropic` without `ANTHROPIC_API_KEY`, `INTEGRATION_SECRETS_BACKEND=vault` without `VAULT_ADDR`, `MODEL_PROVIDER` and `LANDFALL_AGENT_PROVIDER` set to different values)
+- [x] T036 [P] [US1] Update `docs/architecture/pluggability-map.md` grades for mail, model provider, billing, secrets, event store row (CQRS removed)
 - [ ] T037 [US1] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; run `apps/core-api` integration suites `smtp-mail-transport-conformance` and `vault-secrets-backend-conformance` one at a time; boot `core-api` with `MAIL_TRANSPORT=memory MODEL_PROVIDER=memory`; open PR "feat(pluggable-core): plugin contract and Phase 0 ports" to `dev` (merge is the operator's call: `dev` deploys to production)
 
 **Checkpoint**: US1 fully functional and mergeable on its own.

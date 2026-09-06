@@ -461,6 +461,39 @@ export const configSchema = z.object({
    *  all when off — the SELFMON_ENABLED posture. The CLI/edge base64 path is
    *  unaffected by this flag in either state. */
   ARTIFACT_DIRECT_UPLOAD_ENABLED: z.string().default('false'),
+
+  // ── Pluggable core selectors (specs/20260906-202137-pluggable-core, contracts/config-selectors.md) ──
+  // One validated enum per port. Every default reproduces pre-feature behaviour, so a deployment
+  // with no configuration change is unaffected. Companion settings that are only meaningful for
+  // one value are validated by the port's resolver (the CXI_ENDPOINT rule above), not here.
+  // `memory` values are test-only and refuse to construct when NODE_ENV=production.
+
+  /** Phase 0 — mail delivery. `smtp` = today's nodemailer transport over SMTP_*. */
+  MAIL_TRANSPORT: z.enum(['smtp', 'memory']).default('smtp'),
+
+  /** Phase 0 — the investigator's model provider. Replaces the raw LANDFALL_AGENT_PROVIDER
+   *  reads (research R3/R5). Unset ⇒ the legacy LANDFALL_AGENT_PROVIDER value ⇒ `ollama`;
+   *  see AppConfigService.modelProvider for the alias rule (both set and different fails). */
+  MODEL_PROVIDER: z.enum(['ollama', 'bedrock', 'anthropic', 'openai-compatible', 'memory']).optional(),
+  /** Legacy alias of MODEL_PROVIDER, accepted for one release. */
+  LANDFALL_AGENT_PROVIDER: z.string().optional(),
+  OLLAMA_BASE_URL: z.string().default('http://localhost:11434/v1'),
+  OLLAMA_MODEL: z.string().default('qwen3-coder:30b'),
+  BEDROCK_MODEL_ID: z.string().default('amazon.nova-lite-v1:0'),
+  ANTHROPIC_API_KEY: z.string().default(''),
+  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5'),
+  OPENAI_COMPAT_BASE_URL: z.string().default(''),
+  OPENAI_COMPAT_API_KEY: z.string().default(''),
+  OPENAI_COMPAT_MODEL: z.string().default(''),
+
+  /** Phase 0 — billing provider port. `stripe` = today's StripeService; no behaviour changes
+   *  (billing work is frozen by standing directive; this is a port only). */
+  BILLING_PROVIDER: z.enum(['stripe', 'memory']).default('stripe'),
+
+  /** Phase 0 — companions for INTEGRATION_SECRETS_BACKEND=vault (OpenBao or Vault, KV v2). */
+  VAULT_ADDR: z.string().default(''),
+  VAULT_TOKEN: z.string().default(''),
+  VAULT_KV_MOUNT: z.string().default('secret'),
 });
 
 /** Fully parsed + validated configuration shape. */
