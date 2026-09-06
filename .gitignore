@@ -71,3 +71,6 @@ libs/diagnosis-agent/local-harness/.runs/
 !apps/edge/build/
 # Electron's own output inside that directory stays ignored.
 apps/edge/build/dist/
+
+# Local screen recordings / demo captures — not source, not meant to be tracked.
+*.mp4

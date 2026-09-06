@@ -3,6 +3,52 @@
 *Research snapshot: 2026-07-21. Focus: war rooms bridging AI agents + humans for real-time
 resolution, on-request dynamic dashboards, and executive status/comms.*
 
+---
+
+## Update — 2026-09-05 (read this before the July body)
+
+The July snapshot below is organized around the **AI SRE** category. That is the category
+Landfall is *not* in (`PROJECT_GOALS.md`, "Explicit non-goals"). Full re-research is in
+**`MARKET_RESEARCH.md`**. Three things below are now wrong or missing:
+
+**1. The MCP claim is stale.** In **March 2026 incident.io shipped an officially supported
+remote MCP server** (Claude, ChatGPT, Cursor, Codex) and **Rootly shipped an open-source one**
+(Apache 2.0), pitched as resolving incidents without leaving the IDE. "Your harness can reach
+the incident record" is no longer a differentiator. What remains differentiated is *many*
+responders' harnesses sharing *one vetted* context — G2 plus G2b, not G2 alone.
+
+**2. A whole competitive group was missing: shared-context infrastructure.** This is the group
+Landfall is actually in, and it got funded in 2026.
+
+| Player | Funding | Investors / date | What it does | Incident-scoped? |
+|---|---|---|---|---|
+| **Dust** | $40M Series B | Abstract + Sequoia, May 2026 | "Multiplayer" agentic AI: one shared workspace where humans and agents use the same knowledge, tools and goals. 3,000+ orgs, 51,000 MAU, 300,000 agents | No — async, project-scoped |
+| **SageOx** | $15M seed | Canaan, May 2026 | Team Context, a Ledger of Work, the Ox CLI that primes each agent session, capture hardware | No — async |
+| **Glen** | YC 2026 | — | Unifies agent sessions from Claude Code, Codex and Cursor with Slack, PRs, tickets, docs, calls; injects prior context; hands a session between harnesses | No — async |
+| **Endstack** | Early | — | Collaborative cloud desktop shared by humans and agents | No |
+| **Glean** | $7.2B valuation | Wellington-led Series F | Permissions-aware org knowledge graph, **$300M ARR** (+89% YoY) — the incumbent "company second brain" | No |
+
+**None of them vets what enters the shared context.** They all *inject* context; not one
+*gates* it. That column is empty for every competitor in this document and full for Landfall,
+because none of them has a moment where a wrong shared belief costs money inside the hour.
+This, not the canvas, is the defensible claim (`PRODUCT_PLAN.md` §4.10).
+
+**3. Movement in the July groups.**
+
+- **Komodor** shipped **Klaudia Memory** (July 2026): knowledge from past investigations applied
+  to new ones — the org-memory claim approached from the Kubernetes side. Komodor is Israeli
+  and states $90M raised; it is a Gartner representative vendor.
+- **Rootly acquired ThinkHive** (28 July 2026), moving into reliability *of the customer's own
+  AI agents*.
+- **Gartner published the first Market Guide for AI SRE Tooling** in January 2026 and projects
+  enterprise adoption from under 5% in 2025 to **85% by 2029**.
+- **Consolidation started**: Freshworks closed **FireHydrant at $88.7M** in Q1 2026; Elastic
+  agreed to buy **DeductiveAI** in June 2026 for a reported up-to-$85M at roughly $1M ARR.
+- **PagerDuty's ARR grew 1%** in fiscal 2026 while **Datadog's Bits investigations doubled
+  quarter over quarter** — budget is moving from coordination to resolution.
+
+---
+
 ## TL;DR
 
 The space is crowded in 2026 but **fragmented**. Three separate categories have each solved
@@ -11,6 +57,8 @@ The space is crowded in 2026 but **fragmented**. Three separate categories have 
 1. **Autonomous AI-SRE investigation agents** — investigate alerts, produce confidence-scored RCA (Datadog Bits AI SRE, Resolve.ai, Cleric, Traversal, NeuBird, Harness, Azure SRE Agent).
 2. **Incident coordination + comms platforms** — orchestrate the human response, Slack-native (incident.io, Rootly, FireHydrant, PagerDuty).
 3. **Generative dashboards (NL → charts)** — but as *BI/observability authoring*, not incident-scoped (Datadog Bits Chat, Amazon QuickSight, Hex, Power BI Copilot).
+
+*(2026-09-05: still true for the full combination, but see the Update above — the shared-context group now ships part of it, and the MCP half of the BYOA claim is no longer unique.)*
 
 **Nobody is clearly shipping the full combination** we've specced: a **conversation-first chat/video war room** where agents and humans co-work, an **ephemeral, incident-scoped, prompt-mutable generative canvas**, and **executive status/comms** — as one product. That gap is the opportunity; the risk is that Datadog (and to a lesser degree incident.io/Rootly) are the closest to closing it.
 
@@ -94,6 +142,8 @@ Mapping the four angles you care about against the field:
 
 ## 7. Positioning statement (draft)
 
+> *(2026-09-05: superseded for external copy by `PITCH.md`, which leads with the vetted shared context rather than the canvas. Kept as the July record.)*
+>
 > Most AI incident tools either investigate *for* you (and drop RCA in Slack) or coordinate the humans. **War Room is the live, conversation-first room where agents and humans solve it together** — the agent investigates in the thread and builds a custom, reshape-by-prompt dashboard from your real telemetry, on video, with every finding and action trailed for the postmortem and summarized for execs. Observability-agnostic, human-in-the-loop by design.
 
 ---
