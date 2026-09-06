@@ -293,12 +293,44 @@ export function DocsIndex(): React.ReactElement {
             fires.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/remote-source">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Remote source</div>
+          <div className="dc-desc">
+            Connect a telemetry service you host yourself, speaking the Landfall Source Protocol
+            over HTTP or gRPC, as a source Beacon can read during an investigation.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/remote-source">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">A remote source opens a war room</div>
+          <div className="dc-desc">
+            Post the Source Protocol trigger payload from your own service to open an incident
+            attributed to that connection, deduplicated by your own key.
+          </div>
+        </a>
+        <a className="doc-card" href="/reference/source-sdk">
+          <div className="dc-cap">Reference · Source SDK</div>
+          <div className="dc-title">Source SDK</div>
+          <div className="dc-desc">
+            Implement the Source Protocol in any language, run the reference server and the
+            conformance suite, and connect your service by URL.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/integrations">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Integrations architecture</div>
           <div className="dc-desc">
             The one shared connector, agent-access, and incident-triggering model behind every
             integration.
+          </div>
+        </a>
+        <a className="doc-card" href="/architecture/data-sources">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">Data sources architecture</div>
+          <div className="dc-desc">
+            Kinds on every operation, the catalog every agent reads, raw payloads with
+            source-owned shaping, the Source Protocol, and the marketplace.
           </div>
         </a>
         <a className="doc-card" href="/administration">

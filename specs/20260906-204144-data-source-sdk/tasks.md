@@ -138,7 +138,7 @@ incident-scoped catalog and read from it under the existing grant and audit.
 - [ ] T059 [US4] Add `isRemoteSourceTrigger` (last in the chain) and `normalizeRemoteSource()` to `apps/core-api/src/triggers/normalize.ts`; add the connection/install/health check for `source === 'remote'` in `apps/core-api/src/triggers/triggers.service.ts` `ingestAutomated` (422 + `trigger.rejected`); add a `remote` arm to `resolveSeverity` in `apps/core-api/src/triggers/resolve.ts`; add `apps/core-api/src/triggers/normalize-remote.spec.ts` and a resolve spec case
 - [ ] T060 [US4] Add an integration spec `apps/core-api/src/triggers/remote-trigger.integration-spec.ts` (opens an incident attributed to the remote connection; unknown connection 422; dedup on `dedupKey`; recovery)
 - [ ] T061 [P] [US4] Docs: `apps/docs/src/pages/integrations/RemoteSource.tsx` (setup guide, figure placeholders under `apps/docs/public/images/remote-source/`), `apps/docs/src/pages/triggering/RemoteSource.tsx`, entries in `apps/docs/src/nav.ts`, routes in `apps/docs/src/App.tsx`, cards in `apps/docs/src/pages/DocsIndex.tsx`; set `docsPath: 'integrations/remote-source'` on the adapter
-- [ ] T062 [P] [US4] Update `apps/docs/src/pages/architecture/Integrations.tsx` with the remote source, kinds and the protocol (not forked)
+- [X] T062 [P] [US4] Update `apps/docs/src/pages/architecture/Integrations.tsx` with the remote source, kinds and the protocol (not forked)
 
 **Checkpoint**: quickstart §5 passes against the reference server.
 
@@ -170,14 +170,14 @@ the fake source.
 
 - [ ] T069 [US6] Ensure every bundled plugin has a `*.conformance.spec.ts` (fill any gaps left by Phases 4–6: github, sentry, buzz, grafana) and add a deliberately broken fixture case proving the suite fails with a named violation in `libs/signals/test/conformance-negative.spec.ts`
 - [ ] T070 [US6] Add `--with-fake-source` to `libs/diagnosis-agent/local-harness/index.ts` (flag helper at `:22`), `configureFakeConnection()` in `libs/diagnosis-agent/local-harness/bootstrap.ts` (wizard route, like `configureAwsConnection`), and `libs/diagnosis-agent/local-harness/checks/sdk.ts` (discover, query, widget via adapter, joining-agent catalog read through the Edge client) wired into `runScenarioChecks`
-- [ ] T071 [US6] Update `specs/119-local-investigation-harness/quickstart.md` with the flag and `LANDFALL_FAKE_SOURCE=1`
+- [X] T071 [US6] Update `specs/119-local-investigation-harness/quickstart.md` with the flag and `LANDFALL_FAKE_SOURCE=1`
 
 ---
 
 ## Phase 9: Polish, documentation, records
 
-- [ ] T072 [P] Write `docs/architecture/data-source-sdk.md` (as-built record in the style of `docs/architecture/cxi-as-built.md`: interfaces, registration paths, protocol, catalog flow, marketplace, the two diagrams as text, what Pluggable Core still owns, and the SC-005 "adding a source" review checklist: one package folder plus its docs guide, no platform file)
-- [ ] T073 [P] Docs site: `apps/docs/src/pages/architecture/DataSources.tsx` (developer architecture: kinds, catalog, protocol, marketplace) and `apps/docs/src/pages/reference/SourceSdk.tsx` (SDK instructions: implementing the protocol, running the reference server, the conformance suite, the trigger payload, submitting a package later); nav entries, routes, index cards
+- [X] T072 [P] Write `docs/architecture/data-source-sdk.md` (as-built record in the style of `docs/architecture/cxi-as-built.md`: interfaces, registration paths, protocol, catalog flow, marketplace, the two diagrams as text, what Pluggable Core still owns, and the SC-005 "adding a source" review checklist: one package folder plus its docs guide, no platform file)
+- [X] T073 [P] Docs site: `apps/docs/src/pages/architecture/DataSources.tsx` (developer architecture: kinds, catalog, protocol, marketplace) and `apps/docs/src/pages/reference/SourceSdk.tsx` (SDK instructions: implementing the protocol, running the reference server, the conformance suite, the trigger payload, submitting a package later); nav entries, routes, index cards
 - [ ] T074 [P] Open the CLI follow-up issue in `landfalls-ai/landfall-cli` as `jhonny-landfalls` ("add get_signal_catalog and query_signals to landfall serve") referencing this branch; record the number in `spec.md` under FR-018
 - [ ] T075 Run `pnpm nx run-many -t lint,typecheck,test` for affected projects and `pnpm nx run-many -t test:integration -p core-api` for the three new suites one at a time (see the local caveats memory); fix failures
 - [ ] T076 Add the SC-005 checklist line to `.github/pull_request_template.md` if one exists (else to `CONTRIBUTING.md`), add `specs/20260906-204144-data-source-sdk/verification-deployed-TEMPLATE.md` (the operator's deployed walkthrough steps from quickstart §7) and update `spec.md` Status to Planned → Implemented (PR #N) on merge; update `CLAUDE.md`'s Active plan pointer only when the PR merges

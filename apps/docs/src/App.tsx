@@ -30,6 +30,10 @@ import { LokiTriggeringDoc } from './pages/triggering/Loki';
 import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { BuzzDoc } from './pages/integrations/Buzz';
 import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
+import { RemoteSourceDoc } from './pages/integrations/RemoteSource';
+import { RemoteSourceTriggeringDoc } from './pages/triggering/RemoteSource';
+import { DataSourcesArchitectureDoc } from './pages/architecture/DataSources';
+import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
@@ -76,6 +80,10 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/integrations/buzz': () => <BuzzDoc />,
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
+  '/integrations/remote-source': () => <RemoteSourceDoc />,
+  '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/architecture/data-sources': () => <DataSourcesArchitectureDoc />,
+  '/reference/source-sdk': () => <SourceSdkDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
