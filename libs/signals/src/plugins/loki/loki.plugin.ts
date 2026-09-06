@@ -20,9 +20,11 @@
 // the same graceful-degradation contract every other plugin follows.
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { epochToIso, type LogEntry } from '../../model/shapes';
 import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
 import type { LogsCapability, LogsSource } from '../kinds';
 import { rawResult } from '../plugin';
+import { asArray, isRecord, promLabel, sortEntries, stringLabels } from '../shape-utils';
 
 /**
  * Base URL (for this deployment, the compose-internal `http://loki:3100` — spec.md's Assumptions
@@ -71,6 +73,7 @@ export class LokiPlugin implements LogsSource {
   constructor(config: LokiPluginConfig, fetchImpl: typeof fetch = fetch) {
     this.logs = {
       window: LokiPlugin.WINDOWS['queryRange'],
+      toEntries: (raw) => LokiPlugin.toEntries(raw),
       streams: (_filter, ctx) => this.invoke('listLabels', {}, ctx),
       range: (q, ctx) =>
         this.invoke(
@@ -124,6 +127,34 @@ export class LokiPlugin implements LogsSource {
         params: {},
       },
     ];
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R2, T040): shaped view over a Loki
+   * `query_range` streams payload (`data.result[].{stream, values: [[ns, line], ...]}`),
+   * flattened to one entry per line, ascending, with the stream's labels; `undefined`
+   * for any other payload (a matrix/vector answer is a series shape, not a log one).
+   */
+  static toEntries(raw: unknown): LogEntry[] | undefined {
+    if (!isRecord(raw) || !isRecord(raw['data'])) return undefined;
+    const data = raw['data'];
+    if (!Array.isArray(data['result'])) return undefined;
+    const result = asArray(data['result']);
+    const isStreams = data['resultType'] === 'streams' || result.some((x) => isRecord(x) && isRecord(x['stream']) && Array.isArray(x['values']));
+    if (!isStreams) return undefined;
+    const entries: LogEntry[] = [];
+    for (const x of result) {
+      if (!isRecord(x) || !Array.isArray(x['values'])) continue;
+      const labels = stringLabels(x['stream']);
+      const stream = isRecord(x['stream']) && Object.keys(x['stream']).length ? promLabel(x['stream']) : undefined;
+      for (const row of asArray(x['values'])) {
+        if (!Array.isArray(row) || row.length < 2) continue;
+        const t = epochToIso(row[0]);
+        if (!t || typeof row[1] !== 'string') continue;
+        entries.push({ t, line: row[1], ...(labels ? { labels } : {}), ...(stream ? { stream } : {}) });
+      }
+    }
+    return sortEntries(entries);
   }
 
   async invoke(operation: string, params: Record<string, unknown>, _ctx: TenantContext): Promise<RawResult> {

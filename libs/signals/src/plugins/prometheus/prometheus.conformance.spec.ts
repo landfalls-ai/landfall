@@ -39,7 +39,26 @@ sourceConformance('prometheus', () => plugin(), {
     rangeQuery: { params: { promql: 'up', start: START, end: END, step: '60s' }, raw: RESPONSES['/api/v1/query_range'] },
     listAlerts: { params: {}, raw: RESPONSES['/api/v1/alerts'] },
   },
+  // T040: the shape adapter runs over the recorded range payload.
+  metricsRaw: RESPONSES['/api/v1/query_range'],
   ctx: CTX,
+});
+
+describe('PrometheusPlugin shape adapter (20260906-204144-data-source-sdk, T040)', () => {
+  it('toSeries reads a matrix and a vector with Prometheus-style labels, dropping non-numeric samples', () => {
+    const matrix = PrometheusPlugin.toSeries(RESPONSES['/api/v1/query_range']);
+    expect(matrix?.[0].label).toBe('up{job=api}');
+    expect(matrix?.[0].points).toEqual([{ t: START, v: 1 }, { t: '2026-01-01T00:01:00.000Z', v: 1 }]);
+    expect(PrometheusPlugin.toSeries(RESPONSES['/api/v1/query'])).toEqual([{ label: 'up', points: [{ t: START, v: 1 }] }]);
+    const mixed = { data: { resultType: 'matrix', result: [{ metric: {}, values: [[1788522000, 'not a number']] }] } };
+    expect(PrometheusPlugin.toSeries(mixed)).toEqual([]);
+  });
+
+  it('answers undefined for a Loki streams result, a label list, and anything that is not a Prometheus payload', () => {
+    expect(PrometheusPlugin.toSeries({ data: { resultType: 'streams', result: [{ stream: { app: 'web' }, values: [['1788522000123456789', 'GET /api 502']] }] } })).toBeUndefined();
+    expect(PrometheusPlugin.toSeries(RESPONSES['/api/v1/label/__name__/values'])).toBeUndefined();
+    expect(PrometheusPlugin.toSeries(42)).toBeUndefined();
+  });
 });
 
 describe('PrometheusPlugin canonical calls (20260906-204144-data-source-sdk, T030)', () => {

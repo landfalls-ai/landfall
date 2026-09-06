@@ -40,7 +40,25 @@ sourceConformance('loki', () => plugin(), {
     queryInstant: { params: { logql: 'count_over_time({app="checkout"}[5m])' }, raw: RESPONSES['/loki/api/v1/query'] },
     listLabels: { params: {}, raw: RESPONSES['/loki/api/v1/labels'] },
   },
+  // T040: the shape adapter runs over the recorded range payload.
+  logsRaw: RESPONSES['/loki/api/v1/query_range'],
   ctx: CTX,
+});
+
+describe('LokiPlugin shape adapter (20260906-204144-data-source-sdk, T040)', () => {
+  it('toEntries flattens streams to ascending lines with the stream labels and nanosecond stamps converted', () => {
+    const entries = LokiPlugin.toEntries(RESPONSES['/loki/api/v1/query_range']);
+    expect(entries).toEqual([
+      { t: START, line: 'origin timeout', labels: { app: 'checkout', level: 'error' }, stream: 'app=checkout,level=error' },
+      { t: '2026-01-01T00:00:15.000Z', line: 'retrying', labels: { app: 'checkout', level: 'error' }, stream: 'app=checkout,level=error' },
+    ]);
+  });
+
+  it('answers undefined for a vector/matrix answer, a label list, and anything else', () => {
+    expect(LokiPlugin.toEntries(RESPONSES['/loki/api/v1/query'])).toBeUndefined();
+    expect(LokiPlugin.toEntries(RESPONSES['/loki/api/v1/labels'])).toBeUndefined();
+    expect(LokiPlugin.toEntries('nope')).toBeUndefined();
+  });
 });
 
 describe('LokiPlugin canonical calls (20260906-204144-data-source-sdk, T031)', () => {

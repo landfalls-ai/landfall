@@ -12,6 +12,7 @@
 import { Module } from '@nestjs/common';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { SignalsModule } from '../signals/signals.module';
 import { TenantSignalsModule } from '../signals/tenant-signals.module';
 import { DashboardsController } from './dashboards.controller';
 import { DashboardsEngine } from './dashboards.engine';
@@ -19,8 +20,10 @@ import { DashboardsService } from './dashboards.service';
 import { WidgetBuildService } from './widget-build.service';
 import { WidgetCatalogController } from './widget-catalog.controller';
 
+// 20260906-204144-data-source-sdk (T045): `SignalsModule` is imported for `SignalsService`,
+// which the engine uses to resolve a source's shape adapter for the render host.
 @Module({
-  imports: [IncidentsModule, TenantSignalsModule],
+  imports: [IncidentsModule, TenantSignalsModule, SignalsModule],
   controllers: [DashboardsController, WidgetCatalogController],
   providers: [DashboardsService, DashboardsEngine, WidgetBuildService, SessionAuthGuard],
   exports: [DashboardsService, DashboardsEngine, WidgetBuildService],

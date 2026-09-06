@@ -5,7 +5,7 @@
 // (SignalsDataProxy). Uses in-process isolation here; production delegates
 // execution to the isolated sandbox-worker (microVM, T026) behind the same
 // IsolationRunner seam. Registry is in-memory (per process); production persists.
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PluginRegistry } from '@landfall/signals';
 import {
   inferConnection,
@@ -13,6 +13,8 @@ import {
   type StoredIntegration,
 } from '@landfall/integrations';
 import { resolveGeoPlaces } from '@landfall/widget-catalog';
+import { SignalsService } from '../signals/signals.service';
+import { shapeAdaptersFor, shapeRaw, type ShapeAdapters } from '../signals/shape-adapters';
 import { buildLiveResourceResolver } from './live-resource-catalog';
 import type { BuildInputs } from './widget-build.service';
 import {
@@ -22,7 +24,6 @@ import {
   ModuleRegistry,
   PanelHost,
   runSelfDebug,
-  shapeSeriesSet,
   shapeWidgetData,
   SignalsDataProxy,
   TemplateCodeGenerator,
@@ -132,7 +133,16 @@ export class DashboardsEngine {
   private readonly registry = new ModuleRegistry(this.keys);
   private readonly proxy: SignalsDataProxy;
 
-  constructor(pluginRegistry: PluginRegistry) {
+  /**
+   * 20260906-204144-data-source-sdk (T045): `signals` resolves the organization's plugin
+   * for the source a render read from, so the host can ask that source's own
+   * `toSeries`/`toEntries` before its structural fallback. Optional so a harness that
+   * builds the engine without the signals module still renders through the raw path.
+   */
+  constructor(
+    pluginRegistry: PluginRegistry,
+    @Optional() private readonly signals?: SignalsService,
+  ) {
     // Feature 022: give the proxy the live resource catalog so an agent-built
     // widget's abstract resource key resolves to real CloudWatch data (LocalStack).
     this.proxy = new SignalsDataProxy(pluginRegistry, buildLiveResourceResolver());
@@ -293,8 +303,6 @@ export class DashboardsEngine {
     config: DescriptorConfig,
     window?: { fromMs: number; toMs: number },
   ): Promise<RenderedWidget> {
-    const host = new PanelHost({ registry: this.registry, proxy: this.proxy, audit: { record() {} }, tenants: [tenantId] });
-
     // FR-042a/FR-042b: read the connection from the SIGNED, DURABLE descriptor.
     // Never re-inferred here — inference happens once, at build time.
     const scope = this.registry.getManifest(moduleId)?.scope;
@@ -303,9 +311,25 @@ export class DashboardsEngine {
       resolved: Boolean(scope?.connectionId),
       ...(scope?.connectionEvidence ? { evidence: scope.connectionEvidence } : {}),
     };
+    const ctx = { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}) };
+
+    // 20260906-204144-data-source-sdk (T045): the shape adapters of every source this
+    // module is signed for, resolved up front (the host's `shape` dep is synchronous);
+    // the dep picks the one matching the source that actually answered.
+    const adapters = new Map<string, ShapeAdapters>();
+    if (this.signals && scope) {
+      for (const source of scope.sources) adapters.set(source, await shapeAdaptersFor(this.signals, ctx, source));
+    }
+    const host = new PanelHost({
+      registry: this.registry,
+      proxy: this.proxy,
+      audit: { record() {} },
+      tenants: [tenantId],
+      shape: (raw) => shapeRaw(adapters.get(raw.source), raw.raw),
+    });
 
     const result = await host.render({
-      ctx: { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}) },
+      ctx,
       moduleId,
       config,
       widgetType: type,
@@ -327,11 +351,10 @@ export class DashboardsEngine {
     // 20260904-130050: timestamped series sets shape per type (chart keeps every
     // series; geo makes one point per series), and geo places resolve here so a
     // region name the provider used becomes coordinates before the closed
-    // contract check.
-    let data =
-      result.data.shaped ??
-      (result.data.seriesSet?.length ? shapeSeriesSet(type, result.data.seriesSet, { window: windowOut, groupBy: scope?.query?.groupBy }) : undefined) ??
-      shapeWidgetData(type, result.data.series);
+    // contract check. 20260906-204144-data-source-sdk (T045): the host already
+    // shaped the series set with this render's window and groupBy, through the
+    // same `shape` dep; there is ONE shaping decision, so no second fork here.
+    let data = result.data.shaped ?? shapeWidgetData(type, result.data.series);
     if (type === 'geo' && Array.isArray((data as { points?: unknown }).points)) {
       data = resolveGeoPlaces(data as { points: Array<{ place: string; lat?: number; lon?: number; label?: string }> }) as Record<string, unknown>;
     }

@@ -75,7 +75,40 @@ sourceConformance('cloudwatch', () => stubbedPlugin(), {
     describeLogGroups: { params: { logGroupNamePrefix: '/landfall' }, raw: RESPONSES['DescribeLogGroupsCommand'] },
     describeLogStreams: { params: { logGroupName: '/landfall/cloudfront/E123ABC' }, raw: RESPONSES['DescribeLogStreamsCommand'] },
   },
+  // T040: the shape adapters run over the recorded range payloads.
+  metricsRaw: RESPONSES['GetMetricStatisticsCommand'],
+  logsRaw: RESPONSES['FilterLogEventsCommand'],
   ctx: CTX,
+});
+
+describe('CloudWatchPlugin shape adapters (20260906-204144-data-source-sdk, T040)', () => {
+  it('toSeries reads Datapoints (first present statistic) and MetricDataResults (one series per query), ascending', () => {
+    const stats = CloudWatchPlugin.toSeries({
+      Label: '5xxErrorRate',
+      Datapoints: [
+        { Timestamp: '2026-01-01T00:01:00.000Z', Average: 1.9 },
+        { Timestamp: new Date('2026-01-01T00:00:00.000Z'), Average: 0.4 },
+        { Timestamp: '2026-01-01T00:02:00.000Z', Average: Number.NaN },
+      ],
+    });
+    expect(stats).toEqual([{ label: '5xxErrorRate', points: [{ t: '2026-01-01T00:00:00.000Z', v: 0.4 }, { t: '2026-01-01T00:01:00.000Z', v: 1.9 }] }]);
+    const data = CloudWatchPlugin.toSeries({
+      MetricDataResults: [
+        { Id: 'r0', Label: 'eu-west-1', Timestamps: ['2026-09-04T14:01:00Z', '2026-09-04T14:00:00Z'], Values: [12.4, 0.3] },
+        { Id: 'r1', Timestamps: ['2026-09-04T14:00:00Z'], Values: [0.4] },
+      ],
+    });
+    expect(data?.map((s) => s.label)).toEqual(['eu-west-1', 'r1']);
+    expect(data?.[0].points.map((p) => p.v)).toEqual([0.3, 12.4]);
+  });
+
+  it('toEntries reads events with their stream; both adapters answer undefined for a payload they do not know', () => {
+    expect(CloudWatchPlugin.toEntries(RESPONSES['FilterLogEventsCommand'])).toEqual([{ t: START.toISOString(), line: 'ERROR origin timeout', stream: 'edge-1' }]);
+    expect(CloudWatchPlugin.toSeries({ Metrics: [] })).toBeUndefined();
+    expect(CloudWatchPlugin.toSeries(RESPONSES['FilterLogEventsCommand'])).toBeUndefined();
+    expect(CloudWatchPlugin.toEntries(RESPONSES['GetMetricStatisticsCommand'])).toBeUndefined();
+    expect(CloudWatchPlugin.toEntries(null)).toBeUndefined();
+  });
 });
 
 describe('CloudWatchPlugin canonical calls (20260906-204144-data-source-sdk, T028)', () => {

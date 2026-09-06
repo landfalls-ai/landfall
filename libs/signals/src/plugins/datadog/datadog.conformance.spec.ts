@@ -55,7 +55,27 @@ sourceConformance('datadog', () => stubbedPlugin(), {
     listMetrics: { params: { from: FROM_S }, raw: RESPONSES.listActiveMetrics },
     listLogIndexes: { params: {}, raw: RESPONSES.listLogIndexes },
   },
+  // T040: the shape adapters run over the recorded range payloads.
+  metricsRaw: RESPONSES.queryMetrics,
+  logsRaw: RESPONSES.listLogs,
   ctx: CTX,
+});
+
+describe('DatadogPlugin shape adapters (20260906-204144-data-source-sdk, T040)', () => {
+  it('toSeries reads pointlists in ms, skips null gaps, and names the series by scope, metric or expression', () => {
+    const series = DatadogPlugin.toSeries({ series: [{ scope: 'region:eu', pointlist: [[1788522060000, null], [1788522000000, 1.5]], unit: '%' }] });
+    expect(series).toEqual([{ label: 'region:eu', unit: '%', points: [{ t: '2026-09-04T11:40:00.000Z', v: 1.5 }] }]);
+    expect(DatadogPlugin.toSeries(RESPONSES.queryMetrics)?.[0]).toMatchObject({ label: 'aws.cloudfront.5xx_error_rate', unit: 'percent' });
+  });
+
+  it('toEntries reads the v1 client shape and the v2 wire shape; both adapters answer undefined otherwise', () => {
+    expect(DatadogPlugin.toEntries(RESPONSES.listLogs)).toEqual([{ t: new Date(FROM_S * 1000).toISOString(), line: 'origin timeout', labels: { service: 'edge' }, stream: 'edge' }]);
+    const v2 = DatadogPlugin.toEntries({ data: [{ id: 'x', attributes: { timestamp: '2026-01-01T00:00:00.000Z', message: 'hello', status: 'error' } }] });
+    expect(v2).toEqual([{ t: '2026-01-01T00:00:00.000Z', line: 'hello', labels: { status: 'error' } }]);
+    expect(DatadogPlugin.toSeries({ series: [1, 2, 3] })).toBeUndefined();
+    expect(DatadogPlugin.toSeries(RESPONSES.listLogs)).toBeUndefined();
+    expect(DatadogPlugin.toEntries(RESPONSES.queryMetrics)).toBeUndefined();
+  });
 });
 
 describe('DatadogPlugin canonical calls (20260906-204144-data-source-sdk, T029)', () => {

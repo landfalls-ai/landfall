@@ -44,9 +44,11 @@ import {
 } from '@aws-sdk/client-ecs';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { epochToIso, type LogEntry, type RawSeries } from '../../model/shapes';
 import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
 import type { LogsCapability, LogsSource, MetricsCapability, MetricsSource } from '../kinds';
 import { rawResult } from '../plugin';
+import { asArray, finiteNumber, isRecord, sortEntries, sortPoints } from '../shape-utils';
 
 /**
  * Endpoint + region + credentials the AWS read clients are built from.
@@ -156,6 +158,7 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
 
     this.metrics = {
       window: CloudWatchPlugin.WINDOWS['getMetricStatistics'],
+      toSeries: (raw) => CloudWatchPlugin.toSeries(raw),
       list: (filter, ctx) =>
         this.invoke(
           'listMetrics',
@@ -182,6 +185,7 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
     };
     this.logs = {
       window: CloudWatchPlugin.WINDOWS['filterLogEvents'],
+      toEntries: (raw) => CloudWatchPlugin.toEntries(raw),
       streams: (filter, ctx) =>
         this.invoke('describeLogGroups', filter.prefix ? { logGroupNamePrefix: filter.prefix } : {}, ctx),
       range: (q, ctx) => {
@@ -304,6 +308,57 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
         },
       },
     ];
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R2, T040): shaped view over a
+   * `GetMetricStatistics` (`Datapoints`) or `GetMetricData` (`MetricDataResults`) payload.
+   * One series per result, points ascending, finite values only; `undefined` for any
+   * other payload so the consumer falls back to the raw path. Moved here from the
+   * dashboard engine's widget planner, where it was one branch of a per-vendor switch.
+   */
+  static toSeries(raw: unknown): RawSeries[] | undefined {
+    if (!isRecord(raw)) return undefined;
+    if (Array.isArray(raw['Datapoints'])) {
+      const points = asArray(raw['Datapoints']).flatMap((d) => {
+        if (!isRecord(d)) return [];
+        const t = epochToIso(d['Timestamp']);
+        const v = finiteNumber(d['Value'] ?? d['Average'] ?? d['Sum'] ?? d['Maximum'] ?? d['Minimum']);
+        return t && v !== undefined ? [{ t, v }] : [];
+      });
+      const label = typeof raw['Label'] === 'string' && raw['Label'] ? raw['Label'] : 'series';
+      return [{ label, points: sortPoints(points) }];
+    }
+    if (Array.isArray(raw['MetricDataResults'])) {
+      return asArray(raw['MetricDataResults']).flatMap((m) => {
+        if (!isRecord(m)) return [];
+        const ts = asArray(m['Timestamps']);
+        const vs = asArray(m['Values']);
+        const points = ts.flatMap((t, i) => {
+          const at = epochToIso(t);
+          const v = i < vs.length ? finiteNumber(vs[i]) : undefined;
+          return at && v !== undefined ? [{ t: at, v }] : [];
+        });
+        return [{ label: String(m['Label'] ?? m['Id'] ?? 'series'), points: sortPoints(points) }];
+      });
+    }
+    return undefined;
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (T040): shaped view over a `FilterLogEvents` payload
+   * (`events[].{timestamp,message,logStreamName}`); `undefined` for anything else.
+   */
+  static toEntries(raw: unknown): LogEntry[] | undefined {
+    if (!isRecord(raw) || !Array.isArray(raw['events'])) return undefined;
+    const entries: LogEntry[] = [];
+    for (const e of asArray(raw['events'])) {
+      if (!isRecord(e)) continue;
+      const t = epochToIso(e['timestamp']);
+      if (!t || typeof e['message'] !== 'string') continue;
+      entries.push({ t, line: e['message'], ...(typeof e['logStreamName'] === 'string' ? { stream: e['logStreamName'] } : {}) });
+    }
+    return sortEntries(entries);
   }
 
   /** Discovery operations enumerate what exists (no specific resource required). */

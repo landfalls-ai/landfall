@@ -11,20 +11,29 @@ import {
 } from '../src';
 
 describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
-  it('CloudWatch metric series → chart', () => {
+  // 20260906-204144-data-source-sdk: a CloudWatch envelope is still RECOGNIZED as a metric
+  // shape by the raw fallback, but its values are the CloudWatch plugin's `toSeries` to
+  // read (its conformance spec covers that); without that shaped view the planner
+  // fabricates nothing.
+  it('CloudWatch metric series → chart, with the points coming from the source adapter, never the planner', () => {
     const raw = { Datapoints: [{ Value: 0.2 }, { Value: 6.1 }, { Value: 0.3 }] };
     expect(classifyRaw(raw)).toBe('metric-series');
-    const plan = planWidget(raw);
-    expect(plan.type).toBe('chart');
-    const points = (plan.data.series as Array<{ points: unknown[] }>)[0].points;
-    expect(points).toHaveLength(3);
-    expect(validateWidgetData('chart', plan.data).ok).toBe(true);
+    const unshaped = planWidget(raw);
+    expect(unshaped.type).toBe('chart');
+    expect((unshaped.data.series as Array<{ points: unknown[] }>)[0].points).toHaveLength(0);
+    const shaped = planWidget(raw, undefined, { series: [{ label: '5xx', points: [{ t: '2026-01-01T00:00:00.000Z', v: 0.2 }, { t: '2026-01-01T00:01:00.000Z', v: 6.1 }, { t: '2026-01-01T00:02:00.000Z', v: 0.3 }] }] });
+    expect(shaped.type).toBe('chart');
+    expect((shaped.data.series as Array<{ label: string; points: unknown[] }>)[0]).toMatchObject({ label: '5xx' });
+    expect((shaped.data.series as Array<{ points: unknown[] }>)[0].points).toHaveLength(3);
+    expect(validateWidgetData('chart', shaped.data).ok).toBe(true);
   });
 
-  it('GetMetricData results → chart series', () => {
+  it('GetMetricData results → recognized as a metric shape; a forced type is honored and reads the shaped view', () => {
     const raw = { MetricDataResults: [{ Id: 'm1', Values: [1, 2, 3] }] };
     expect(classifyRaw(raw)).toBe('metric-series');
-    expect(planWidget(raw, 'stat').data).toEqual({ value: 3 }); // forced type still honored
+    expect(planWidget(raw, 'stat').data).toEqual({ value: 0 }); // no adapter, no fabricated value
+    const series = [{ label: 'm1', points: [{ t: '2026-01-01T00:00:00.000Z', v: 1 }, { t: '2026-01-01T00:01:00.000Z', v: 3 }] }];
+    expect(planWidget(raw, 'stat', { series }).data).toEqual({ value: 3 }); // forced type still honored
   });
 
   it('CloudWatch Logs events → logView with the real messages (not numbers)', () => {
@@ -71,32 +80,42 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
 // 20260904-130050 (canvas widgets v3): timestamped multi-series extraction and
 // per-type shaping — the cases the senior review of PR #2180 named.
 // ---------------------------------------------------------------------------
-import { extractSeriesSet, foldSeries, shapeSeriesSet, toneByRank } from '../src/widget-plan/widget-plan';
+import { extractEntries, extractSeriesSet, foldSeries, shapeSeriesSet, toneByRank } from '../src/widget-plan/widget-plan';
 
-describe('extractSeriesSet (feature 20260904-130050)', () => {
-  it('reads CloudWatch GetMetricData as one labeled series per query, sorted by time', () => {
-    const raw = { MetricDataResults: [{ Id: 'r0', Label: 'eu-west-1', Timestamps: ['2026-09-04T14:01:00Z', '2026-09-04T14:00:00Z'], Values: [12.4, 0.3] }, { Id: 'r1', Label: 'us-east-1', Timestamps: ['2026-09-04T14:00:00Z'], Values: [0.4] }] };
-    const set = extractSeriesSet(raw);
-    expect(set.map((s) => s.label)).toEqual(['eu-west-1', 'us-east-1']);
-    expect(set[0].points.map((p) => p.v)).toEqual([0.3, 12.4]);
+// 20260906-204144-data-source-sdk (research R3): the per-vendor branches (CloudWatch
+// GetMetricData, Datadog pointlists, Prometheus matrices, Loki streams) moved into those
+// plugins' `toSeries`/`toEntries`, covered by their conformance specs. What stays here is
+// the contract the planner keeps: a shaped view wins, and a vendor payload no adapter
+// shaped yields nothing rather than a guess.
+describe('extractSeriesSet and extractEntries (feature 20260904-130050, reduced by 20260906-204144-data-source-sdk)', () => {
+  it('returns the shaped series when the source produced any, untouched', () => {
+    const shaped = [{ label: 'eu-west-1', points: [{ t: '2026-09-04T14:00:00Z', v: 0.3 }, { t: '2026-09-04T14:01:00Z', v: 12.4 }] }];
+    expect(extractSeriesSet({ anything: true }, shaped)).toBe(shaped);
+    expect(extractSeriesSet({ anything: true }, [])).toEqual([]);
   });
 
-  it('reads Datadog pointlists (ms) and Prometheus matrices (s) with real timestamps', () => {
-    const dd = extractSeriesSet({ series: [{ scope: 'region:eu', pointlist: [[1788522000000, 1.5], [1788522060000, null]], unit: '%' }] });
-    expect(dd[0]).toMatchObject({ label: 'region:eu', unit: '%', points: [{ t: '2026-09-04T11:40:00.000Z', v: 1.5 }] });
-    const prom = extractSeriesSet({ data: { resultType: 'matrix', result: [{ metric: { __name__: 'up', job: 'api' }, values: [[1788522000, '1'], [1788522060, '0']] }] } });
-    expect(prom[0].label).toBe('up{job=api}');
-    expect(prom[0].points).toHaveLength(2);
+  it('keeps only the structural fallbacks: a bare number, a numeric array, the legacy numeric series envelope', () => {
+    expect(extractSeriesSet(7)[0].points.map((p) => p.v)).toEqual([7]);
+    expect(extractSeriesSet([1, 2, 3])[0].points.map((p) => p.t)).toEqual(['0', '1', '2']);
+    expect(extractSeriesSet({ series: [4, 5] })[0]).toEqual({ label: 'series', points: [{ t: '0', v: 4 }, { t: '1', v: 5 }] });
   });
 
-  it('treats a Loki log-stream result as logs, not as a series, and never throws on nanosecond stamps', () => {
-    const streams = { data: { resultType: 'streams', result: [{ stream: { app: 'web' }, values: [['1788522000123456789', 'GET /api 502']] }] } };
-    expect(extractSeriesSet(streams)).toEqual([]);
-    const lokiMetric = { data: { resultType: 'matrix', result: [{ metric: { app: 'web' }, values: [['1788522000123456789', '3']] }] } };
-    const set = extractSeriesSet(lokiMetric);
-    expect(set[0].points[0]).toEqual({ t: '2026-09-04T11:40:00.123Z', v: 3 });
-    const mixed = { data: { resultType: 'matrix', result: [{ metric: {}, values: [[1788522000, 'not a number']] }] } };
-    expect(extractSeriesSet(mixed)).toEqual([]);
+  it('yields nothing for a vendor payload no adapter shaped, and never throws on a Loki stream', () => {
+    expect(extractSeriesSet({ series: [{ scope: 'region:eu', pointlist: [[1788522000000, 1.5]] }] })).toEqual([]);
+    expect(extractSeriesSet({ data: { resultType: 'matrix', result: [{ metric: { __name__: 'up' }, values: [[1788522000, '1']] }] } })).toEqual([]);
+    expect(extractSeriesSet({ data: { resultType: 'streams', result: [{ stream: { app: 'web' }, values: [['1788522000123456789', 'GET /api 502']] }] } })).toEqual([]);
+  });
+
+  it('extractEntries returns the shaped entries when given, else the structural events fallback', () => {
+    const shaped = [{ t: '2026-09-04T14:00:00.000Z', line: 'origin timeout' }];
+    expect(extractEntries({ events: [{ message: 'ignored' }] }, shaped)).toBe(shaped);
+    expect(extractEntries({ events: [{ timestamp: 1788522000000, message: 'GET /api 502' }, { other: 1 }, 'plain'] })).toEqual([
+      { t: '2026-09-04T11:40:00.000Z', line: 'GET /api 502' },
+      { t: '', line: '{"other":1}' },
+      { t: '', line: 'plain' },
+    ]);
+    expect(extractEntries({ data: { resultType: 'streams', result: [] } })).toEqual([]);
+    expect(extractEntries(42)).toEqual([]);
   });
 });
 

@@ -18,9 +18,11 @@
 import { client, v1 } from '@datadog/datadog-api-client';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { epochToIso, type LogEntry, type RawSeries } from '../../model/shapes';
 import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
 import type { LogsCapability, LogsSource, MetricsCapability, MetricsSource } from '../kinds';
 import { rawResult } from '../plugin';
+import { asArray, finiteNumber, isRecord, sortEntries, sortPoints, stringLabels } from '../shape-utils';
 
 /** Base URL + API/app keys the Datadog client is built from. */
 export interface DatadogPluginConfig {
@@ -93,6 +95,7 @@ export class DatadogPlugin implements MetricsSource, LogsSource {
 
     this.metrics = {
       window: DatadogPlugin.WINDOWS['queryMetrics'],
+      toSeries: (raw) => DatadogPlugin.toSeries(raw),
       // Datadog's active-metrics listing filters by tag, not by name; `match` is passed
       // as that tag filter (its closest native filter). `namespace` has no Datadog
       // counterpart and is not sent.
@@ -102,6 +105,7 @@ export class DatadogPlugin implements MetricsSource, LogsSource {
     };
     this.logs = {
       window: DatadogPlugin.WINDOWS['listLogs'],
+      toEntries: (raw) => DatadogPlugin.toEntries(raw),
       streams: (_filter, ctx) => this.invoke('listLogIndexes', {}, ctx),
       range: (q, ctx) =>
         this.invoke(
@@ -160,6 +164,51 @@ export class DatadogPlugin implements MetricsSource, LogsSource {
     ];
   }
 
+  /**
+   * 20260906-204144-data-source-sdk (research R2, T040): shaped view over a v1
+   * `queryMetrics` payload (`series[].pointlist` of `[epochMs, value]`, null gaps skipped).
+   * `undefined` for any other payload. Moved here from the dashboard engine's planner.
+   */
+  static toSeries(raw: unknown): RawSeries[] | undefined {
+    if (!isRecord(raw) || !Array.isArray(raw['series'])) return undefined;
+    const series = asArray(raw['series']);
+    if (!series.some((s) => isRecord(s) && Array.isArray(s['pointlist']))) return undefined;
+    return series.flatMap((s) => {
+      if (!isRecord(s)) return [];
+      const points = asArray(s['pointlist']).flatMap((p) => {
+        if (!Array.isArray(p) || p.length < 2) return [];
+        const t = epochToIso(p[0]);
+        const v = finiteNumber(p[1]);
+        return t && v !== undefined ? [{ t, v }] : [];
+      });
+      const label = String(s['scope'] ?? s['metric'] ?? s['expression'] ?? 'series');
+      const unit = datadogUnit(s['unit']);
+      return [{ label, ...(unit ? { unit } : {}), points: sortPoints(points) }];
+    });
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (T040): shaped view over a log search payload, in the
+   * v1 client shape (`logs[].content.{timestamp,message}`) or the v2 wire shape
+   * (`data[].attributes.{timestamp,message}`); `undefined` for anything else.
+   */
+  static toEntries(raw: unknown): LogEntry[] | undefined {
+    if (!isRecord(raw)) return undefined;
+    const list = Array.isArray(raw['logs']) ? asArray(raw['logs']) : Array.isArray(raw['data']) ? asArray(raw['data']) : undefined;
+    if (!list) return undefined;
+    const entries: LogEntry[] = [];
+    for (const item of list) {
+      if (!isRecord(item)) continue;
+      const body = isRecord(item['content']) ? item['content'] : isRecord(item['attributes']) ? item['attributes'] : undefined;
+      if (!body) continue;
+      const t = epochToIso(body['timestamp']);
+      if (!t || typeof body['message'] !== 'string') continue;
+      const labels = stringLabels({ service: body['service'], status: body['status'], host: body['host'] });
+      entries.push({ t, line: body['message'], ...(labels ? { labels } : {}), ...(typeof body['service'] === 'string' ? { stream: body['service'] } : {}) });
+    }
+    return sortEntries(entries);
+  }
+
   async invoke(
     operation: string,
     params: Record<string, unknown>,
@@ -206,6 +255,15 @@ export class DatadogPlugin implements MetricsSource, LogsSource {
         throw new Error(`Unknown datadog operation: ${operation}`);
     }
   }
+}
+
+/** A Datadog series unit: a plain string, or the client's `[{ name, shortName }]` list. */
+function datadogUnit(value: unknown): string | undefined {
+  if (typeof value === 'string') return value || undefined;
+  const first = asArray(value)[0];
+  if (!isRecord(first)) return undefined;
+  const name = first['shortName'] ?? first['short_name'] ?? first['name'];
+  return typeof name === 'string' && name ? name : undefined;
 }
 
 // 20260906-204144-data-source-sdk: register the window table at module load.

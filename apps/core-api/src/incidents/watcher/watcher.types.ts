@@ -17,6 +17,11 @@ export interface MetricDimension {
 export interface MonitoredThreshold {
   /** Human-readable metric label recorded on the event (`payload.metric`). */
   metric: string;
+  /**
+   * 20260906-204144-data-source-sdk (research R3): the source the read goes to and whose
+   * `toSeries` shapes the answer. Absent means `cloudwatch` (every existing row).
+   */
+  source?: string;
   /** CloudWatch namespace, e.g. `AWS/CloudFront`. */
   namespace: string;
   /** CloudWatch metric name, e.g. `5xxErrorRate`. */
@@ -32,6 +37,8 @@ export interface MonitoredThreshold {
 /** A log source the watcher scans to surface a correlated change (e.g. a deploy). */
 export interface MonitoredChangeSource {
   changeType: 'deploy' | 'config' | 'infra';
+  /** 20260906-204144-data-source-sdk: the source the read goes to (its `toEntries` shapes the answer); absent means `cloudwatch`. */
+  source?: string;
   /** CloudWatch Logs group the change line lands in. */
   logGroupName: string;
   /** Substrings whose presence in a log line marks the change (case-insensitive). */

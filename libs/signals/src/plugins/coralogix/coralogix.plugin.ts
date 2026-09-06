@@ -12,9 +12,11 @@
 // `RawResult.raw` — no normalization into a common shape (feature 013 FR-005).
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { epochToIso, type LogEntry } from '../../model/shapes';
 import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
 import type { LogsCapability, LogsSource } from '../kinds';
 import { rawResult } from '../plugin';
+import { asArray, isRecord, sortEntries } from '../shape-utils';
 
 /** Base URL (derived from the stored `domain`) + the stored, already-verified API key. */
 export interface CoralogixPluginConfig {
@@ -35,6 +37,30 @@ const TIER_MAP: Record<string, string> = {
   archive: 'TIER_ARCHIVE',
   frequent: 'TIER_FREQUENT_SEARCH',
 };
+
+/** A DataPrime `[{ key, value }]` list as a string map (non-string values stringified). */
+function keyValues(list: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const kv of asArray(list)) {
+    if (!isRecord(kv) || typeof kv['key'] !== 'string') continue;
+    const value = kv['value'];
+    if (typeof value === 'string') out[kv['key']] = value;
+    else if (typeof value === 'number' || typeof value === 'boolean') out[kv['key']] = String(value);
+  }
+  return out;
+}
+
+/** DataPrime `userData` is a JSON string of the log record; an object is accepted as is. */
+function parseUserData(value: unknown): unknown {
+  if (isRecord(value)) return value;
+  if (typeof value !== 'string') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function toIsoString(value: unknown): string | undefined {
   if (typeof value === 'string' && value.trim()) return value;
@@ -69,6 +95,7 @@ export class CoralogixPlugin implements LogsSource {
   constructor(config: CoralogixPluginConfig, fetchImpl: typeof fetch = fetch) {
     this.logs = {
       window: CoralogixPlugin.WINDOWS['query'],
+      toEntries: (raw) => CoralogixPlugin.toEntries(raw),
       streams: (_filter, ctx) => this.invoke('discover', {}, ctx),
       range: (q, ctx) => this.invoke('query', applyWindow(this.logs.window, { query: q.query }, q.window), ctx),
     };
@@ -104,6 +131,38 @@ export class CoralogixPlugin implements LogsSource {
         },
       },
     ];
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R2, T040): best-effort shaped view over a
+   * DataPrime query batch (`result.results[]`, each with `metadata: [{key,value}]`,
+   * `labels: [{key,value}]` and a JSON `userData`). The timestamp comes from the
+   * `timestamp` metadata entry (or the user data's own `timestamp`); the line is the
+   * user data's `message` / `log` / `msg` / `text`, else the raw user data string.
+   * `undefined` when the payload is not recognized, so the consumer keeps the raw path.
+   */
+  static toEntries(raw: unknown): LogEntry[] | undefined {
+    if (!isRecord(raw)) return undefined;
+    const container = isRecord(raw['result']) ? raw['result'] : raw;
+    if (!Array.isArray(container['results'])) return undefined;
+    const entries: LogEntry[] = [];
+    for (const item of asArray(container['results'])) {
+      if (!isRecord(item)) continue;
+      const metadata = keyValues(item['metadata']);
+      const labels = keyValues(item['labels']);
+      const user = parseUserData(item['userData']);
+      const t = epochToIso(metadata['timestamp'] ?? (isRecord(user) ? user['timestamp'] : undefined));
+      if (!t) continue;
+      const line = isRecord(user)
+        ? ['message', 'log', 'msg', 'text'].map((k) => user[k]).find((v): v is string => typeof v === 'string') ?? JSON.stringify(user)
+        : typeof item['userData'] === 'string'
+          ? item['userData']
+          : undefined;
+      if (line === undefined) continue;
+      const stream = labels['applicationname'] ?? labels['subsystemname'];
+      entries.push({ t, line, ...(Object.keys(labels).length ? { labels } : {}), ...(stream ? { stream } : {}) });
+    }
+    return sortEntries(entries);
   }
 
   async invoke(operation: string, params: Record<string, unknown>, _ctx: TenantContext): Promise<RawResult> {

@@ -5,7 +5,8 @@ import {
   type SignalThresholdCrossedPayload,
   type TimelineEvent,
 } from '@landfall/contracts';
-import type { EntityRef, RawResult } from '@landfall/signals';
+import type { EntityRef, LogEntry, RawResult, RawSeries } from '@landfall/signals';
+import { entriesOf, seriesOf, shapeAdaptersFor } from '../../signals/shape-adapters';
 import { SignalsService } from '../../signals/signals.service';
 import { IncidentsService } from '../incidents.service';
 import {
@@ -18,14 +19,17 @@ import {
 /** The actor a watcher-appended timeline event is attributed to. */
 const WATCHER_ACTOR = 'signals';
 
-/** A single CloudWatch `GetMetricStatistics` datapoint (raw, un-normalized). */
+/** The source every existing monitored row reads from when it names none. */
+const DEFAULT_SOURCE = 'cloudwatch';
+
+/** A single CloudWatch `GetMetricStatistics` datapoint (raw, un-normalized), for the structural fallback only. */
 interface CwDatapoint {
   Average?: number;
   Maximum?: number;
   Minimum?: number;
 }
 
-/** A single CloudWatch Logs `FilterLogEvents` event (raw, un-normalized). */
+/** A single CloudWatch Logs `FilterLogEvents` event (raw, un-normalized), for the structural fallback only. */
 interface CwLogEvent {
   message?: string;
   timestamp?: number;
@@ -140,11 +144,14 @@ export class WatcherService {
   }
 
   /**
-   * Read one monitored metric over the window via the read-only CloudWatch
-   * plugin, extract the crossing value from the RAW `Datapoints`, and append a
-   * `signal.threshold_crossed` event (with provenance) if the threshold was
-   * crossed. Returns the appended event, or `undefined` if not crossed / the
-   * read degraded.
+   * Read one monitored metric over the window via the read-only plugin (the
+   * source's own native operation and params, `cloudwatch` by default), take the
+   * crossing value from the source's `toSeries` view (the peak for `above`, the
+   * trough for `below`), and append a `signal.threshold_crossed` event (with
+   * provenance) if the threshold was crossed. Returns the appended event, or
+   * `undefined` if not crossed / the read degraded. 20260906-204144-data-source-sdk
+   * (research R3): the read stays on `invoke()`; only the parsing moved to the plugin,
+   * with the old structural parse kept as the fallback when no adapter answers.
    */
   private async evaluateThreshold(
     slug: string,
@@ -166,8 +173,9 @@ export class WatcherService {
       Statistics: ['Average', 'Maximum', 'Minimum'],
     };
 
+    const source = threshold.source ?? DEFAULT_SOURCE;
     const result = await this.signals.invoke(
-      'cloudwatch',
+      source,
       'getMetricStatistics',
       params,
       ctx,
@@ -181,7 +189,10 @@ export class WatcherService {
       return undefined;
     }
 
-    const crossingValue = extractCrossingValue(result, threshold.direction);
+    const series = seriesOf(await shapeAdaptersFor(this.signals, ctx, source), result.raw);
+    const crossingValue = series
+      ? extremeOf(series, threshold.direction)
+      : extractCrossingValue(result, threshold.direction);
     if (crossingValue === undefined || !crossed(crossingValue, threshold)) {
       return undefined;
     }
@@ -211,10 +222,12 @@ export class WatcherService {
   }
 
   /**
-   * Scan a change log source over the window via the read-only CloudWatch Logs
-   * plugin and append a `change.detected` event (with provenance) for the first
-   * matching line (e.g. the seeded deploy). Returns the appended event, or
-   * `undefined` if no change line is present / the read degraded.
+   * Scan a change log source over the window via the read-only logs plugin
+   * (`cloudwatch` by default) and append a `change.detected` event (with
+   * provenance) for the first matching line (e.g. the seeded deploy). Returns the
+   * appended event, or `undefined` if no change line is present / the read
+   * degraded. 20260906-204144-data-source-sdk: the line search runs over the
+   * source's `toEntries` view, with the structural parse as the fallback.
    */
   private async evaluateChange(
     slug: string,
@@ -232,8 +245,9 @@ export class WatcherService {
       endTime: window.endMs,
     };
 
+    const sourceName = source.source ?? DEFAULT_SOURCE;
     const result = await this.signals.invoke(
-      'cloudwatch',
+      sourceName,
       'filterLogEvents',
       params,
       ctx,
@@ -246,21 +260,19 @@ export class WatcherService {
       return undefined;
     }
 
-    const match = findChangeLine(result, source.matches);
+    const entries = entriesOf(await shapeAdaptersFor(this.signals, ctx, sourceName), result.raw);
+    const match = entries
+      ? findChangeEntry(entries, source.matches)
+      : findChangeLine(result, source.matches);
     if (!match) {
       return undefined;
     }
 
-    const at =
-      typeof match.timestamp === 'number'
-        ? new Date(match.timestamp).toISOString()
-        : window.from;
-
     const payload: ChangeDetectedPayload = {
       changeType: source.changeType,
-      at,
+      at: match.at ?? window.from,
       entity: { kind: entity.kind, id: entity.id },
-      summary: match.message ?? `${source.changeType} change detected`,
+      summary: match.line ?? `${source.changeType} change detected`,
       provenance: { source: result.source },
     };
 
@@ -303,17 +315,31 @@ export class WatcherService {
 }
 
 /**
- * Extract the crossing candidate value from a RAW CloudWatch
- * `GetMetricStatistics` response: the peak (`Maximum`) for an `above` threshold,
- * the trough (`Minimum`) for a `below` one — falling back to `Average` when the
- * extreme statistic is absent. Returns `undefined` when there are no datapoints.
+ * The crossing candidate over the source's shaped series: the peak of every point for
+ * an `above` threshold, the trough for a `below` one. `undefined` with no points.
+ */
+function extremeOf(
+  series: RawSeries[],
+  direction: 'above' | 'below',
+): number | undefined {
+  const values = series.flatMap((s) => s.points.map((p) => p.v)).filter((v) => Number.isFinite(v));
+  if (values.length === 0) {
+    return undefined;
+  }
+  return direction === 'above' ? Math.max(...values) : Math.min(...values);
+}
+
+/**
+ * Structural fallback when the source offered no `toSeries`: the crossing candidate
+ * from a raw CloudWatch statistics answer, the peak (`Maximum`) for an `above`
+ * threshold, the trough (`Minimum`) for a `below` one, falling back to `Average`.
+ * Returns `undefined` when there are no datapoints.
  */
 function extractCrossingValue(
   result: RawResult,
   direction: 'above' | 'below',
 ): number | undefined {
-  const raw = result.raw as { Datapoints?: CwDatapoint[] } | undefined;
-  const datapoints = raw?.Datapoints ?? [];
+  const datapoints = (result.raw as { Datapoints?: CwDatapoint[] } | undefined)?.Datapoints ?? []; // vendor-fallback: only reached when the source has no shape adapter.
   const values = datapoints
     .map((d) =>
       direction === 'above'
@@ -334,16 +360,41 @@ function crossed(value: number, threshold: MonitoredThreshold): boolean {
     : value < threshold.threshold;
 }
 
-/** Find the first RAW log event whose message contains any match substring. */
+/** A matched change line: when it happened (if known) and what it said. */
+interface ChangeMatch {
+  at?: string;
+  line?: string;
+}
+
+function matchesAny(line: string, needles: string[]): boolean {
+  const lower = line.toLowerCase();
+  return needles.some((needle) => lower.includes(needle));
+}
+
+/** The first shaped log entry whose line contains any match substring. */
+function findChangeEntry(
+  entries: LogEntry[],
+  matches: string[],
+): ChangeMatch | undefined {
+  const needles = matches.map((m) => m.toLowerCase());
+  const entry = entries.find((e) => matchesAny(e.line, needles));
+  return entry ? { at: entry.t, line: entry.line } : undefined;
+}
+
+/** Structural fallback: the first raw `events[]` item whose message contains any match substring. */
 function findChangeLine(
   result: RawResult,
   matches: string[],
-): CwLogEvent | undefined {
+): ChangeMatch | undefined {
   const raw = result.raw as { events?: CwLogEvent[] } | undefined;
   const events = raw?.events ?? [];
   const needles = matches.map((m) => m.toLowerCase());
-  return events.find((event) => {
-    const message = event.message?.toLowerCase() ?? '';
-    return needles.some((needle) => message.includes(needle));
-  });
+  const event = events.find((e) => matchesAny(e.message ?? '', needles));
+  if (!event) {
+    return undefined;
+  }
+  return {
+    ...(typeof event.timestamp === 'number' ? { at: new Date(event.timestamp).toISOString() } : {}),
+    ...(event.message !== undefined ? { line: event.message } : {}),
+  };
 }

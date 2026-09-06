@@ -9,21 +9,23 @@
 // `cloudfront/5xxErrorRate`) into the concrete provider params a live source
 // actually needs (CloudWatch Namespace/MetricName/Dimensions/window). Without it
 // the module can only pass `{resource}`, which real CloudWatch cannot answer — so
-// an agent-built widget never resolves live data. For a `metric` mapping the
-// returned Datapoints are normalized (statistic → `Value`, sorted by time) so the
-// host's numeric extraction + transform work unchanged. A resource the hook does
-// not recognize (or no hook) passes through exactly as before.
+// an agent-built widget never resolves live data. A resource the hook does not
+// recognize (or no hook) passes through exactly as before.
+//
+// 20260906-204144-data-source-sdk (research R3): the proxy no longer rewrites a
+// metric answer (it used to normalize CloudWatch statistics to `{Value}`); the
+// payload passes through raw and the source's own `toSeries` shapes it host-side.
+// `ResolvedResource.kind` is the `SourceKind` vocabulary and serves provenance only.
 
-import { applyWindow, windowDescriptorFor, type PluginRegistry } from '@landfall/signals';
+import { applyWindow, windowDescriptorFor, type PluginRegistry, type SourceKind } from '@landfall/signals';
 import type { CallerContext, DataProxy, Invocation, RawData } from '../ports/ports';
 
 /** How the host maps a scope-resource key to a concrete live provider call. */
 export interface ResolvedResource {
   operation: string;
   params: Record<string, unknown>;
-  /** `metric` → normalize Datapoints to `{Value}` sorted by time; `metric-data` (GetMetricData,
-   * several labeled series) and `log` → pass raw. */
-  kind: 'metric' | 'metric-data' | 'log';
+  /** Which kind of read this is (`metrics`, `logs`, ...); provenance only, the raw passes through untouched. */
+  kind: SourceKind;
 }
 
 export type ResourceResolver = (invocation: Invocation) => ResolvedResource | null;
@@ -62,18 +64,6 @@ export class SignalsDataProxy implements DataProxy {
         ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
       },
     )) as RawData;
-
-    if (mapped?.kind === 'metric') {
-      const raw = res.raw as { Datapoints?: Array<Record<string, unknown>> } | undefined;
-      const points = (raw?.Datapoints ?? [])
-        .slice()
-        .sort((a, b) => String(a.Timestamp ?? '').localeCompare(String(b.Timestamp ?? '')))
-        .map((d) => ({
-          Timestamp: d.Timestamp,
-          Value: Number(d.Average ?? d.Sum ?? d.Maximum ?? d.Minimum ?? d.Value ?? 0),
-        }));
-      return { ...res, raw: { Datapoints: points } };
-    }
     return res;
   }
 }

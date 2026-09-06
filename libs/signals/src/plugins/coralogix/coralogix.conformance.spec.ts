@@ -38,7 +38,24 @@ sourceConformance('coralogix', () => plugin(), {
     discover: { params: { lookbackMinutes: 30 }, raw: DATAPRIME_RESPONSE },
     query: { params: { query: 'source logs | limit 10', startDate: START, endDate: END }, raw: DATAPRIME_RESPONSE },
   },
+  // T040: the shape adapter runs over the recorded range payload.
+  logsRaw: DATAPRIME_RESPONSE,
   ctx: CTX,
+});
+
+describe('CoralogixPlugin shape adapter (20260906-204144-data-source-sdk, T040)', () => {
+  it('toEntries reads a DataPrime batch: timestamp metadata, the user data message, and the labels', () => {
+    expect(CoralogixPlugin.toEntries(DATAPRIME_RESPONSE)).toEqual([
+      { t: START, line: 'origin timeout', labels: { applicationname: 'checkout' }, stream: 'checkout' },
+    ]);
+    const unparsable = CoralogixPlugin.toEntries({ result: { results: [{ metadata: [{ key: 'timestamp', value: END }], userData: 'plain text line' }] } });
+    expect(unparsable).toEqual([{ t: END, line: 'plain text line' }]);
+  });
+
+  it('answers undefined for a payload it does not recognize (best effort, never a guess)', () => {
+    expect(CoralogixPlugin.toEntries({ hits: [] })).toBeUndefined();
+    expect(CoralogixPlugin.toEntries([])).toBeUndefined();
+  });
 });
 
 describe('CoralogixPlugin canonical calls (20260906-204144-data-source-sdk, T032)', () => {

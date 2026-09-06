@@ -62,7 +62,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
     const metric = METRICS[resource];
     if (metric) {
       return {
-        kind: 'metric',
+        kind: 'metrics',
         operation: 'getMetricStatistics',
         params: {
           Namespace: metric.namespace,
@@ -79,7 +79,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
     // query per edge region so the chart/map get one labeled series per region.
     if (resource === 'cloudfront/5xxErrorRateByRegion') {
       return {
-        kind: 'metric-data',
+        kind: 'metrics',
         operation: 'getMetricData',
         params: {
           StartTime: new Date(fromMs),
@@ -100,7 +100,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
     const log = LOGS[resource];
     if (log) {
       return {
-        kind: 'log',
+        kind: 'logs',
         operation: 'filterLogEvents',
         params: { logGroupName: log.logGroupName, startTime: fromMs, endTime: toMs, limit: 50 },
       };
