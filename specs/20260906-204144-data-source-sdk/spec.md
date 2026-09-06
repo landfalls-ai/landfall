@@ -371,7 +371,8 @@ fails with a named violation; run the local harness scenario against the fake so
   and MUST refuse with the same reasons the routes give (no grant, resolved incident, not
   connected, not advertised).
 - **FR-018**: The installed command-line client MUST gain the same two tools in a separate,
-  sequenced change in its own repository after the platform side ships.
+  sequenced change in its own repository after the platform side ships. Tracked as
+  `landfalls-ai/landfall-cli#12` (opened 2026-09-07).
 
 **Marketplace**
 
