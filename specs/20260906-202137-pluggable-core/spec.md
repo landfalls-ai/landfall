@@ -33,6 +33,23 @@ readiness checks). This feature makes that pattern the rule and applies it to th
 core, so that swapping a component becomes a configuration decision, and adding a provider
 becomes a new file plus one registration line rather than edits across many files.
 
+## Clarifications
+
+### Session 2026-09-06
+
+- Q: How should the four phases reach `dev`? → A: One pull request per phase, stacked, each
+  leaving the product working; Phase 0 merges first and is the template the later phases copy.
+- Q: Which second implementation proves the organization-memory port in this feature? → A: The
+  in-memory implementation plus one real third-party adapter, Zep (Graphiti temporal graph),
+  selectable as a memory backend; its integration test runs against a Zep endpoint and its unit
+  path against a recorded fixture.
+- Q: Does the generic tool-server telemetry source carry the full integration Definition of
+  Done? → A: Yes, in this feature: docs-site setup guide with annotated screenshots,
+  architecture-page update, a local mock tool server seeded from a real read-only capture of one
+  open-source vendor server, and the incident-triggering item recorded as not applicable because
+  tool servers are read-only sources. Screenshots are owed by the operator at the end, as with
+  prior features.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The people this serves are: the **platform operator** who deploys and configures Landfall; a
@@ -136,8 +153,8 @@ in-memory implementation and its tests depend on the cache and bus ports.
 
 **Independent Test**: Select the in-memory memory backend, close an incident with admitted
 claims, and confirm the investigator in a new incident is offered the same prior-incident
-memory it would get from the default backend; run the conformance suite against both the
-default and the in-memory backend.
+memory it would get from the default backend; run the conformance suite against the default,
+the in-memory and the Zep backend.
 
 **Acceptance Scenarios**:
 
@@ -155,6 +172,9 @@ default and the in-memory backend.
    through the memory port and is visible to the retrieval port, on every backend.
 6. **Given** two organizations, **When** one queries memory, **Then** it never sees the other's
    entries, on every backend, and the conformance suite proves it.
+7. **Given** the Zep backend is selected and reachable, **When** an incident closes with
+   admitted claims, **Then** the entries and their validity windows are stored in Zep and a
+   later relevance lookup returns them with the same shape the default backend produces.
 
 ---
 
@@ -341,7 +361,9 @@ capability toggles per organization.
 
 - **FR-024**: Organization memory MUST sit behind a storage port and a retrieval port, each
   declaring capabilities including embedding size and temporal support, with the current
-  Postgres-backed behaviour as the default and an in-memory implementation.
+  Postgres-backed behaviour as the default, an in-memory implementation, and a Zep (Graphiti)
+  implementation selectable by the memory selector; all three MUST pass the memory conformance
+  suite.
 - **FR-025**: Startup MUST fail when the memory backend's declared embedding size and the
   embedding provider's size disagree.
 - **FR-026**: Every write into memory, including citations recorded by the diagnosis flow, MUST
@@ -350,6 +372,11 @@ capability toggles per organization.
   factories registered by source id, each declaring its credential schema.
 - **FR-028**: A generic telemetry source MUST be able to wrap any vendor tool server that speaks
   the standard tool protocol, exposing only its read-only operations to the investigator.
+- **FR-028a**: The generic tool-server source MUST meet the integration Definition of Done in
+  this feature: a docs-site setup guide with annotated screenshots of the connection flow, an
+  update to the integrations architecture page, a locally runnable mock tool server seeded from
+  a real read-only capture of one open-source vendor server, and an explicit note that
+  incident-triggering does not apply because tool servers are read-only sources.
 - **FR-029**: Trigger sources MUST be registered as provider objects that declare
   authentication method, body-size cap, detection, normalization, entity resolution and
   severity, and the two existing trigger-source vocabularies MUST be unified into one.
@@ -410,8 +437,8 @@ capability toggles per organization.
   job-ownership guard from 11 to 0, and duplicated entrypoint bootstraps from 5 to 0.
 - **SC-006**: Misconfiguring any selector fails startup within the health-check window with a
   message naming the variable, in 100% of cases covered by the selector tests.
-- **SC-007**: The organization memory conformance suite passes on the default backend and the
-  in-memory backend, including tenant isolation and degraded retrieval.
+- **SC-007**: The organization memory conformance suite passes on the default backend, the
+  in-memory backend and the Zep backend, including tenant isolation and degraded retrieval.
 - **SC-008**: Unit and integration tests that only need cache, bus, memory or authorization run
   without external services when the in-memory implementations are selected.
 - **SC-009**: The architecture map's grade table shows no grade-D component that this feature
@@ -420,8 +447,8 @@ capability toggles per organization.
 ## Assumptions
 
 - The four-phase sequence in the architecture map is the delivery order; each phase is a
-  prioritized user story and phases may ship as separate pull requests to `dev`, each leaving
-  the product working.
+  prioritized user story and ships as its own pull request to `dev`, stacked in order, each
+  leaving the product working (clarified 2026-09-06).
 - "Today's behaviour" means `origin/dev` at `a67dcc7b`; the map's file and line citations are
   the baseline.
 - The vault-style secrets backend targets an open, self-hostable, vault-API-compatible service;
@@ -434,9 +461,11 @@ capability toggles per organization.
   connected with a stored token.
 - The billing port changes no billing behaviour and adds no billing capability, in line with
   the standing directive that billing work is frozen.
-- No new externally facing integration is added by this feature; the integration
-  Definition-of-Done items (docs page, incident-triggering, architecture page) apply to the
-  generic tool-server source, which is documented as one integration.
+- The generic tool-server source is the one new externally facing integration in this feature
+  and carries the full integration Definition of Done (clarified 2026-09-06); every other port
+  wraps an integration that already exists.
+- A Zep endpoint is available for the memory adapter's integration test (self-hosted Zep
+  community edition in the local compose stack); the unit path uses a recorded fixture.
 - Removing the unused command/query scaffolding does not change the event backbone: the
   timeline remains the source of truth and projections remain hand-written reactors.
 - The isolated widget executor already exists as a deployable; this feature wires it behind a
