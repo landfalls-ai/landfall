@@ -13,7 +13,7 @@ in the deployed `.env`, and `GET /health/jobs` from the API and worker processes
 | 0 | #2188 | `dev` | `fb101602` |
 | 1 | #2189 | `pluggable-core/phase-0` | `13f2e742` |
 | 2 | #2191 | `pluggable-core/phase-1` | `75d76cc3` |
-| 3 | (opened with this commit) | `pluggable-core/phase-2` | see `git log pluggable-core/phase-3` |
+| 3 | #2192 | `pluggable-core/phase-2` | `fde144e4` |
 
 ## Local verification, per phase
 
