@@ -23,7 +23,7 @@ export type SourceKind = 'metrics' | 'logs' | 'changes' | 'chat';
 | `params` | Record<string,string> | as today | hints only |
 | `kind` | `SourceKind` | **new, required** | every plugin's literal array gains it; the synthesized bootstrap descriptors in `live-data.ts:193` too |
 | `canonical` | `'list' \| 'range' \| 'streams'` | **new, optional** | marks which native op backs a canonical call, so prompts and codegen can prefer it |
-| `window` | `WindowSpec` | as today, now populated from the plugin's own static table | |
+| `window` | `WindowSpec` | declared today, never populated; now filled from the plugin's own static table | |
 
 Validation (conformance): `kind` present on every descriptor; a descriptor with `canonical`
 must belong to a plugin implementing that kind's capability; `window` present whenever the
@@ -40,7 +40,7 @@ load (`libs/signals/src/model/window.ts`). `OPERATION_WINDOWS` is removed.
 export interface RawSeries { label: string; unit?: string; points: Array<{ t: string; v: number }> }
 export interface LogEntry  { t: string; line: string; labels?: Record<string, string>; stream?: string }
 ```
-`RawSeries` is re-exported from `libs/dashboard-engine` so its two importers keep compiling.
+`RawSeries` is re-exported from `libs/dashboard-engine` so `host.ts:18` keeps compiling.
 Invariants (enforced by conformance on fixtures): `points` sorted ascending by `t`, `t` is ISO
 8601, `v` finite; `entries` sorted ascending by `t`.
 
@@ -49,8 +49,11 @@ Invariants (enforced by conformance on fixtures): `points` sorted ascending by `
 export interface WindowBounds { fromMs: number; toMs: number }
 export interface MetricsCapability {
   list(filter: { namespace?: string; match?: string }, ctx: TenantContext): Promise<RawResult>;
-  range(q: { expr: string; window: WindowBounds; step?: number }, ctx: TenantContext): Promise<RawResult>;
-  instant?(q: { expr: string; atMs?: number }, ctx: TenantContext): Promise<RawResult>;
+  /** `expr` for query-language sources (PromQL, a Datadog query); `selector` for sources that
+   *  address a metric by provider-shaped fields (CloudWatch: Namespace, MetricName, Dimensions).
+   *  A source documents which it takes on its `canonical: 'range'` descriptor. */
+  range(q: { expr?: string; selector?: Record<string, unknown>; window: WindowBounds; step?: number }, ctx: TenantContext): Promise<RawResult>;
+  instant?(q: { expr?: string; selector?: Record<string, unknown>; atMs?: number }, ctx: TenantContext): Promise<RawResult>;
   readonly window: WindowSpec;
   toSeries?(raw: unknown): RawSeries[] | undefined;
 }
@@ -65,9 +68,9 @@ export interface LogsSource    extends SourcePlugin { readonly logs: LogsCapabil
 export function isMetricsSource(p: SourcePlugin): p is MetricsSource;
 export function isLogsSource(p: SourcePlugin): p is LogsSource;
 ```
-`expr` is the source's own query language (PromQL, LogQL, a Datadog query string, a CloudWatch
-`Namespace/MetricName{dim=…}` mini-syntax the CloudWatch plugin documents in its descriptor).
-Canonical calls always delegate to `invoke()` so audit, scope and provenance are identical.
+`expr` is the source's own query language (PromQL, LogQL, a Datadog query string); CloudWatch
+takes a `selector`. Canonical calls always delegate to `invoke()` so audit, scope and provenance
+are identical.
 
 Which bundled plugin implements what:
 
@@ -77,13 +80,13 @@ Which bundled plugin implements what:
 | datadog | list=`listMetrics` (new native op, Datadog v1 `GET /api/v1/metrics`), range=`queryMetrics` | streams=`listLogIndexes` (new native op, `GET /api/v2/logs/config/indexes`), range=`listLogs` | |
 | coralogix | not declared (query surface only) | streams=`discover`, range=`query` | |
 | prometheus | list=`listMetrics`, range=`rangeQuery`, instant=`instantQuery` | none | `metrics` (`listAlerts`) |
-| loki | none | streams=`listLabels` (renamed back from `describeLogGroups`), range=`queryRange` | |
+| loki | none | streams=`listLabels` (already advertised; the `describeLogGroups` alias is dropped), range=`queryRange` | |
 | grafana | range=`queryDatasource` when a Prometheus-type datasource exists (listed via `listDatasources`) | range=`queryDatasource` for a Loki-type | proxy: capabilities computed at construction from stored datasource list |
 | sentry | none | none | descriptors `kind: 'logs'` (`listIssues`, `listIssueEvents` are event streams; no canonical capability) |
 | github | none | none | `changes` |
 | buzz | none | none | `chat` |
 | remote | from stored capabilities | from stored capabilities | any |
-| fake | yes | yes | |
+| fake | yes | yes | reaches tenants through a `FakeIntegrationAdapter` (dev flag) + `SOURCE_TO_INTEGRATION` + a `buildRegistry` branch |
 
 Datadog gains two native read operations (`listMetrics`, `listLogIndexes`) so both canonical
 list calls exist; both are read-only endpoints of the official client already in use.
@@ -103,7 +106,7 @@ Integration id `remote-source`; source tag `remote`. One row per connection (exi
 | `baseUrl` | string (url) | trailing slashes stripped |
 | `transport` | `'http' \| 'grpc'` | |
 | `sourceName` | string | the service's self-reported `source` from capabilities, for labels |
-| `capabilities` | `{ kinds: SourceKind[]; operations: OperationDescriptor[]; protocolVersion: string; capturedAt: string }` | refreshed on every health check |
+| `capabilities` | `{ kinds: SourceKind[]; operations: OperationDescriptor[]; protocolVersion: string; capturedAt: string }` | written from `HealthResult.data` on configure and on every health check (research R6) |
 | secrets | `bearerToken?`, `clientCert?`, `clientKey?` | via the existing secret-manager path; names in `secret_keys` |
 
 Lifecycle: configure → verify (health + capabilities) → configured. Health check re-captures
@@ -177,7 +180,7 @@ connector. Denials: new reason strings `not-installed` (source uninstalled for t
 | `get_signal_catalog` | `signals.catalog` | `GET /o/:slug/incidents/:id/plugins?agentInstanceId=` |
 | `query_signals` | `signals.query` | `POST /o/:slug/incidents/:id/plugins/:source/invoke` with `agentInstanceId` in the body |
 
-Both are read verbs; `FORBIDDEN_VERBS` is unchanged.
+Both are `TOOL_VERBS` (they await the network, so they cannot be `READ_VERBS`); `FORBIDDEN_VERBS` is unchanged.
 
 ---
 

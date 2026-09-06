@@ -362,9 +362,11 @@ fails with a named violation; run the local harness scenario against the fake so
 
 **Agents that join an investigation**
 
-- **FR-016**: The hosted tool gateway MUST offer a tool that returns the incident-scoped signal
-  catalog and a tool that reads an advertised operation on an advertised source, both acting under
-  the joining agent's existing grant and audited with the agent as actor.
+- **FR-016**: Both surfaces an external agent joins through MUST offer a tool that returns the
+  incident-scoped signal catalog and a tool that reads an advertised operation on an advertised
+  source: the Edge tool server (under the joining agent's existing signals grant) and the hosted
+  manager connector (under its own grant, incident-scoped sessions only). Every such read is
+  audited with the agent as actor and the human as metadata.
 - **FR-017**: Those tools MUST reuse the existing gated read routes rather than open a new door,
   and MUST refuse with the same reasons the routes give (no grant, resolved incident, not
   connected, not advertised).

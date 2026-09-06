@@ -33,8 +33,10 @@ runs health + capabilities; `configure` stores capabilities in `nonSecrets`.
 
 ## Triggers
 
-`POST /triggers` (ingest token) accepts `SourceTriggerPayload` (see `source-protocol.md`) ahead of
-the existing sniff chain. `TriggerSourceSchema` gains `'remote'`.
+`POST /triggers` (ingest token) accepts `SourceTriggerPayload` (see `source-protocol.md`) as the
+last, narrowest branch of the sniff chain; the connection must exist, be installed and be
+connected, checked in `TriggersService.ingestAutomated` (422 + `trigger.rejected` otherwise).
+`TriggerSourceSchema` gains `'remote'`. `HealthResult` gains optional `data`.
 
 ## Edge tool server (`landfall-edge mcp-serve`)
 
@@ -43,7 +45,7 @@ the existing sniff chain. `TriggerSourceSchema` gains `'remote'`.
 | `get_signal_catalog` | `{}` | `ConnectedPlugin[]` for the joined incident |
 | `query_signals` | `{ source, operation, params?, connection?, account? }` | `RawResult` |
 
-Daemon IPC verbs `signals.catalog`, `signals.query` (read verbs).
+Daemon IPC verbs `signals.catalog`, `signals.query` (`TOOL_VERBS`; they await the network).
 
 ## Hosted manager connector (`libs/mcp-gateway`)
 
