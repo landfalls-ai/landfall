@@ -1,0 +1,110 @@
+// kinds.spec.ts, 20260906-204144-data-source-sdk (T013): every descriptor of every bundled
+// plugin carries a valid `kind` (research R1), and `ConnectedPlugin.kinds` is derived from
+// the descriptors by `PluginRegistry.list()` rather than declared beside them.
+import {
+  PluginRegistry,
+  SOURCE_KINDS,
+  isLogsSource,
+  isMetricsSource,
+  kindsOf,
+  type OperationDescriptor,
+  type SourcePlugin,
+} from '../src';
+import { BuzzPlugin } from '../src/plugins/buzz/buzz.plugin';
+import { CloudWatchPlugin } from '../src/plugins/cloudwatch/cloudwatch.plugin';
+import { CoralogixPlugin } from '../src/plugins/coralogix/coralogix.plugin';
+import { DatadogPlugin } from '../src/plugins/datadog/datadog.plugin';
+import { FakeSourcePlugin } from '../src/plugins/fake/fake.plugin';
+import { GithubPlugin } from '../src/plugins/github/github.plugin';
+import { GrafanaPlugin } from '../src/plugins/grafana/grafana.plugin';
+import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
+import { PrometheusPlugin } from '../src/plugins/prometheus/prometheus.plugin';
+import { SentryPlugin } from '../src/plugins/sentry/sentry.plugin';
+
+/** `operations()` is a literal array with no `this`, so a prototype-only instance reads it. */
+function advertised(cls: { prototype: unknown }): OperationDescriptor[] {
+  return (Object.create(cls.prototype as object) as { operations(): OperationDescriptor[] }).operations();
+}
+
+const PLUGINS: Record<string, { prototype: unknown }> = {
+  cloudwatch: CloudWatchPlugin,
+  datadog: DatadogPlugin,
+  coralogix: CoralogixPlugin,
+  github: GithubPlugin,
+  sentry: SentryPlugin,
+  prometheus: PrometheusPlugin,
+  loki: LokiPlugin,
+  grafana: GrafanaPlugin,
+  buzz: BuzzPlugin,
+  fake: FakeSourcePlugin,
+};
+
+/** The kinds data-model.md §1 assigns per plugin; a new plugin must be added here on purpose. */
+const EXPECTED_KINDS: Record<string, string[]> = {
+  cloudwatch: ['metrics', 'logs', 'changes'],
+  datadog: ['metrics', 'logs'],
+  coralogix: ['logs'],
+  github: ['changes'],
+  sentry: ['logs'],
+  prometheus: ['metrics'],
+  loki: ['logs'],
+  grafana: ['metrics'],
+  buzz: ['chat'],
+  fake: ['metrics', 'logs'],
+};
+
+describe('descriptor kinds (20260906-204144-data-source-sdk)', () => {
+  it('every descriptor of every bundled plugin has a valid kind', () => {
+    for (const [source, cls] of Object.entries(PLUGINS)) {
+      const ops = advertised(cls);
+      expect(ops.length).toBeGreaterThan(0);
+      for (const d of ops) {
+        expect({ source, operation: d.operation, valid: SOURCE_KINDS.includes(d.kind) }).toEqual({ source, operation: d.operation, valid: true });
+      }
+    }
+  });
+
+  it('each plugin advertises exactly the kinds the data model assigns it', () => {
+    for (const [source, cls] of Object.entries(PLUGINS)) {
+      expect({ source, kinds: [...new Set(advertised(cls).map((d) => d.kind))].sort() }).toEqual({ source, kinds: [...EXPECTED_KINDS[source]].sort() });
+    }
+  });
+
+  it('only a plugin implementing a capability marks canonical operations, and only for that kind', () => {
+    for (const cls of Object.values(PLUGINS)) {
+      const plugin = Object.create(cls.prototype as object) as SourcePlugin;
+      const ops = advertised(cls);
+      for (const d of ops) {
+        if (d.canonical === undefined) continue;
+        expect(['metrics', 'logs']).toContain(d.kind);
+      }
+    }
+    // The fake is the one bundled plugin with capability objects in this phase; its
+    // markers line up with the canonical calls its capabilities expose.
+    const fake = new FakeSourcePlugin();
+    expect(isMetricsSource(fake)).toBe(true);
+    expect(isLogsSource(fake)).toBe(true);
+    const canonical = fake.operations().filter((d) => d.canonical).map((d) => `${d.kind}.${d.canonical}`);
+    expect(canonical.sort()).toEqual(['logs.range', 'logs.streams', 'metrics.list', 'metrics.range']);
+  });
+
+  it('ConnectedPlugin.kinds is derived from the descriptors, distinct and in first-seen order', () => {
+    const registry = new PluginRegistry();
+    registry.register(new FakeSourcePlugin());
+    registry.register({
+      source: 'mixed',
+      operations: () => [
+        { operation: 'a', kind: 'changes', description: '', params: {} },
+        { operation: 'b', kind: 'metrics', description: '', params: {} },
+        { operation: 'c', kind: 'changes', description: '', params: {} },
+      ],
+      invoke: async () => {
+        throw new Error('not invoked');
+      },
+    });
+    const listed = registry.list();
+    expect(listed.find((p) => p.source === 'fake')?.kinds).toEqual(['metrics', 'logs']);
+    expect(listed.find((p) => p.source === 'mixed')?.kinds).toEqual(['changes', 'metrics']);
+    expect(kindsOf([])).toEqual([]);
+  });
+});

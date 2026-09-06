@@ -15,6 +15,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   OperationDescriptor,
   RawResult,
+  SourceKind,
   TenantContext,
 } from '../model/raw';
 import type { SourcePlugin } from '../plugins/plugin';
@@ -31,6 +32,12 @@ import type { SourcePlugin } from '../plugins/plugin';
 export interface ConnectedPlugin {
   source: string;
   operations: OperationDescriptor[];
+  /**
+   * 20260906-204144-data-source-sdk: the distinct kinds of this entry's descriptors, in
+   * first-seen order. DERIVED in `list()` from `operations`, never declared separately,
+   * so the two cannot disagree.
+   */
+  kinds: SourceKind[];
   /** Which of the organization's connections this entry is (e.g. `default`, `landfall-aws`). */
   connectionId?: string;
   /** The connection's human label, when one was configured. */
@@ -49,6 +56,15 @@ export interface ConnectedPlugin {
    * a hint from).
    */
   contextHint?: string;
+}
+
+/** 20260906-204144-data-source-sdk: the distinct kinds a descriptor list advertises, in first-seen order. */
+export function kindsOf(operations: readonly OperationDescriptor[]): SourceKind[] {
+  const seen: SourceKind[] = [];
+  for (const descriptor of operations) {
+    if (!seen.includes(descriptor.kind)) seen.push(descriptor.kind);
+  }
+  return seen;
 }
 
 /** Extract a human-readable message from an unknown thrown value. */
@@ -72,10 +88,14 @@ export class PluginRegistry {
 
   /** Enumerate the connected plugins and the operations each exposes. */
   list(): ConnectedPlugin[] {
-    return [...this.plugins.values()].map((plugin) => ({
-      source: plugin.source,
-      operations: plugin.operations(),
-    }));
+    return [...this.plugins.values()].map((plugin) => {
+      const operations = plugin.operations();
+      return {
+        source: plugin.source,
+        operations,
+        kinds: kindsOf(operations),
+      };
+    });
   }
 
   /** Resolve the plugin for a source, or `undefined` if none is connected. */

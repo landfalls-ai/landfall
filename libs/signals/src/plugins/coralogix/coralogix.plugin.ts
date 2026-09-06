@@ -12,6 +12,7 @@
 // `RawResult.raw` — no normalization into a common shape (feature 013 FR-005).
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult, type SourcePlugin } from '../plugin';
 
 /** Base URL (derived from the stored `domain`) + the stored, already-verified API key. */
@@ -48,6 +49,12 @@ function toIsoString(value: unknown): string | undefined {
 export class CoralogixPlugin implements SourcePlugin {
   readonly source = 'coralogix';
 
+  /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
+   * static and registered at module load so `windowDescriptorFor` needs no instance. */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    query: { start: 'startDate', end: 'endDate', format: 'iso' },
+  };
+
   private readonly apiBase: string;
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
@@ -62,6 +69,7 @@ export class CoralogixPlugin implements SourcePlugin {
     return [
       {
         operation: 'discover',
+        kind: 'logs',
         description:
           'DataPrime query surfacing recent application/subsystem activity — DISCOVER what exists to query.',
         params: {
@@ -70,6 +78,8 @@ export class CoralogixPlugin implements SourcePlugin {
       },
       {
         operation: 'query',
+        kind: 'logs',
+        window: CoralogixPlugin.WINDOWS['query'],
         description: 'Coralogix DataPrime/Lucene query — run a query against Coralogix log data.',
         params: {
           query: 'DataPrime or Lucene query string',
@@ -140,3 +150,6 @@ export class CoralogixPlugin implements SourcePlugin {
     return res.json();
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load.
+registerWindows('coralogix', CoralogixPlugin.WINDOWS);

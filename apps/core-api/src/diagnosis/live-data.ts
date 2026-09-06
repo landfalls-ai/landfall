@@ -90,7 +90,12 @@ function logs(logGroupName: string): LiveRead {
  * arrives from the registry, never from a hand-maintained list (SC-004).
  */
 const CLOUDWATCH_SOURCE = 'cloudwatch';
-const CLOUDWATCH_SCENARIO_OPERATIONS = ['getMetricStatistics', 'filterLogEvents'];
+// 20260906-204144-data-source-sdk: a descriptor's `kind` is required, so the two bootstrap
+// operations carry theirs here (the structural spec's allow-list names these literals too).
+const CLOUDWATCH_SCENARIO_OPERATIONS = [
+  { operation: 'getMetricStatistics', kind: 'metrics' },
+  { operation: 'filterLogEvents', kind: 'logs' },
+] as const;
 
 /**
  * scope-resource key → the one concrete, read-only provider call it stands for.
@@ -188,9 +193,9 @@ export async function buildLiveScope(
   // (diagnosis-scope.structural.spec.ts).
   for (const capability of capabilities) {
     if (capability.source !== CLOUDWATCH_SOURCE) continue;
-    for (const operation of CLOUDWATCH_SCENARIO_OPERATIONS) {
+    for (const { operation, kind } of CLOUDWATCH_SCENARIO_OPERATIONS) {
       if (!capability.operations.some((descriptor) => descriptor.operation === operation)) {
-        capability.operations.push({ operation, description: operation, params: {} });
+        capability.operations.push({ operation, kind, description: operation, params: {} });
       }
     }
   }

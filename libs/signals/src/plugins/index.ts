@@ -1,6 +1,9 @@
 // Barrel for the source-plugin contract (feature 002, US2) and the concrete
-// read-only plugins.
+// read-only plugins. 20260906-204144-data-source-sdk: importing a plugin module here is
+// also what registers its `WINDOWS` table with `model/window.ts`, so every plugin must be
+// listed here, even one nothing else in this barrel references.
 export * from './plugin';
+export * from './kinds';
 export {
   CloudWatchPlugin,
   type AwsPluginConfig,
@@ -47,3 +50,10 @@ export {
   type BuzzPluginConfig,
   type BuzzRelayReader,
 } from './buzz/buzz.plugin';
+// 20260906-204144-data-source-sdk: the deterministic fake source (research R9). Reaches a
+// tenant only through the dev-gated `FakeSourceIntegrationAdapter`; exported so the
+// conformance suite and the local harness have one source that needs no credential at all.
+export {
+  FakeSourcePlugin,
+  type FakePluginConfig,
+} from './fake/fake.plugin';

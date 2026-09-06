@@ -11,6 +11,7 @@
 import { client, v1 } from '@datadog/datadog-api-client';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult, type SourcePlugin } from '../plugin';
 
 /** Base URL + API/app keys the Datadog client is built from. */
@@ -51,6 +52,13 @@ function toNumber(value: unknown): number {
 export class DatadogPlugin implements SourcePlugin {
   readonly source = 'datadog';
 
+  /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
+   * static and registered at module load so `windowDescriptorFor` needs no instance. */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    queryMetrics: { start: 'from', end: 'to', format: 'epoch-s' },
+    listLogs: { start: 'from', end: 'to', format: 'iso' },
+  };
+
   private readonly metricsApi: v1.MetricsApi;
   private readonly logsApi: v1.LogsApi;
 
@@ -70,6 +78,8 @@ export class DatadogPlugin implements SourcePlugin {
     return [
       {
         operation: 'queryMetrics',
+        kind: 'metrics',
+        window: DatadogPlugin.WINDOWS['queryMetrics'],
         description: 'Datadog v1 query timeseries points — MetricsQueryResponse.',
         params: {
           from: 'epoch seconds (start)',
@@ -79,6 +89,8 @@ export class DatadogPlugin implements SourcePlugin {
       },
       {
         operation: 'listLogs',
+        kind: 'logs',
+        window: DatadogPlugin.WINDOWS['listLogs'],
         description: 'Datadog v1 logs search — LogsListResponse.',
         params: {
           query: 'log search query',
@@ -129,3 +141,6 @@ export class DatadogPlugin implements SourcePlugin {
     }
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load.
+registerWindows('datadog', DatadogPlugin.WINDOWS);

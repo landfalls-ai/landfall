@@ -56,10 +56,36 @@ export interface OperationDescriptor {
   description: string;
   /** Brief per-param hints (`paramName` → hint), advisory only. */
   params: Record<string, string>;
+  /**
+   * 20260906-204144-data-source-sdk (research R1): what KIND of signal this operation
+   * reads. Required, so a consumer never has to infer it from the payload shape (the
+   * failure mode that made Loki's `streams` result a special case in the widget
+   * planner). Declared by the plugin, next to the vendor knowledge it describes.
+   */
+  kind: SourceKind;
+  /**
+   * 20260906-204144-data-source-sdk: marks the native operation that backs one of the
+   * kind's canonical calls (`metrics.list`/`metrics.range`, `logs.streams`/`logs.range`),
+   * so prompts and codegen can prefer it. Only meaningful on a plugin that implements
+   * that kind's capability object (`plugins/kinds.ts`).
+   */
+  canonical?: 'list' | 'range' | 'streams';
   /** Feature 20260904-130050: how this operation names its time-range params, when it
-   * takes a window (see `model/window.ts`'s static table, which is the source of truth). */
+   * takes a window. 20260906-204144-data-source-sdk: populated from the plugin's own
+   * `static readonly WINDOWS` table (registered through `model/window.ts`). */
   window?: import('./window').WindowSpec;
 }
+
+/**
+ * 20260906-204144-data-source-sdk (research R1): the closed vocabulary of signal kinds a
+ * source can advertise. `metrics` and `logs` have canonical capability objects
+ * (`plugins/kinds.ts`); `changes` (deploys, commits, CloudTrail) and `chat` (Buzz) are
+ * descriptor-only kinds today.
+ */
+export type SourceKind = 'metrics' | 'logs' | 'changes' | 'chat';
+
+/** Every valid {@link SourceKind}, for validation (conformance, `kinds.spec.ts`). */
+export const SOURCE_KINDS: readonly SourceKind[] = ['metrics', 'logs', 'changes', 'chat'];
 
 /**
  * The minimal tenant/caller context every plugin invocation is scoped to and

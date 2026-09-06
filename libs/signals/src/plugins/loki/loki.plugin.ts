@@ -1,13 +1,14 @@
 // Loki read-only source plugin (20260821-160438-loki, US1, T019).
 //
-// Backs its four operations with Loki's own documented HTTP API
+// Backs its three operations with Loki's own documented HTTP API
 // (https://grafana.com/docs/loki/latest/reference/loki-http-api/) — the same host the
 // integrations wizard's `verify()` already calls (`loki-adapter.ts`), so no new
-// credential-handling shape is introduced. `describeLogGroups` is the DISCOVER operation the
-// agent's `discover_log_groups` shortcut tool hardcodes the name of
-// (`libs/diagnosis-agent/src/tools.mjs` — contracts/loki-signal-plugin.md, research.md R5): a
-// plugin advertising any other name for it is simply unreachable from that tool, so this name is
-// not cosmetic.
+// credential-handling shape is introduced.
+//
+// 20260906-204144-data-source-sdk (data-model §1): the `describeLogGroups` alias that mimicked a
+// CloudWatch-shaped log-group listing is dropped; `listLabels` is Loki's own DISCOVER operation
+// and every descriptor now carries `kind: 'logs'`, so a consumer asks the descriptor what it is
+// instead of matching on a borrowed name.
 //
 // RAW passthrough: every operation returns Loki's JSON response verbatim as `RawResult.raw` — no
 // cross-provider normalization (contracts/loki-signal-plugin.md, mirrors every other plugin in
@@ -19,11 +20,8 @@
 // the same graceful-degradation contract every other plugin follows.
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult, type SourcePlugin } from '../plugin';
-
-/** The label `describeLogGroups` lists values of when the caller doesn't ask for a different one
- * — the label Promtail's own relabeling (research.md R2) attaches to every stream. */
-const DEFAULT_DISCOVERY_LABEL = 'container';
 
 /**
  * Base URL (for this deployment, the compose-internal `http://loki:3100` — spec.md's Assumptions
@@ -52,6 +50,12 @@ export interface LokiPluginConfig {
 export class LokiPlugin implements SourcePlugin {
   readonly source = 'loki';
 
+  /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
+   * static and registered at module load so `windowDescriptorFor` needs no instance. */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    queryRange: { start: 'start', end: 'end', format: 'epoch-ns' },
+  };
+
   private readonly baseUrl: string;
   private readonly tenantId?: string;
   private readonly bearerToken?: string;
@@ -71,18 +75,9 @@ export class LokiPlugin implements SourcePlugin {
   operations(): OperationDescriptor[] {
     return [
       {
-        // The exact name `discover_log_groups` (libs/diagnosis-agent/src/tools.mjs) hardcodes —
-        // DO NOT RENAME. Any other name makes this plugin invisible to that tool.
-        operation: 'describeLogGroups',
-        description:
-          "Loki's /loki/api/v1/label/<label>/values — DISCOVER what log streams exist before querying (label defaults to 'container').",
-        params: {
-          logGroupNamePrefix: 'optional prefix to filter the returned label values by (the param name the discover_log_groups shortcut tool actually sends)',
-          label: "optional label name to list values of, defaults to 'container'",
-        },
-      },
-      {
         operation: 'queryRange',
+        kind: 'logs',
+        window: LokiPlugin.WINDOWS['queryRange'],
         description:
           "Loki's /loki/api/v1/query_range — evaluate a LogQL query over a time range, for correlating log lines against an incident's window.",
         params: {
@@ -95,6 +90,7 @@ export class LokiPlugin implements SourcePlugin {
       },
       {
         operation: 'queryInstant',
+        kind: 'logs',
         description: "Loki's /loki/api/v1/query — evaluate a LogQL query at a single point in time (e.g. an aggregate count).",
         params: {
           logql: 'LogQL query',
@@ -104,8 +100,9 @@ export class LokiPlugin implements SourcePlugin {
       },
       {
         operation: 'listLabels',
+        kind: 'logs',
         description:
-          "Loki's /loki/api/v1/labels — which label names exist at all, for building a more targeted LogQL query than describeLogGroups alone supports.",
+          "Loki's /loki/api/v1/labels: DISCOVER which label names exist at all, for building a targeted LogQL query.",
         params: {},
       },
     ];
@@ -118,8 +115,6 @@ export class LokiPlugin implements SourcePlugin {
 
   private async dispatch(operation: string, params: Record<string, unknown>): Promise<unknown> {
     switch (operation) {
-      case 'describeLogGroups':
-        return this.describeLogGroups(params);
       case 'queryRange':
         return this.queryRange(params);
       case 'queryInstant':
@@ -131,23 +126,6 @@ export class LokiPlugin implements SourcePlugin {
         // return a healthy-looking empty result for an unknown operation.
         throw new Error(`Unknown loki operation: ${operation}`);
     }
-  }
-
-  private async describeLogGroups(params: Record<string, unknown>): Promise<unknown> {
-    const label = typeof params['label'] === 'string' && params['label'] ? params['label'] : DEFAULT_DISCOVERY_LABEL;
-    // research.md R5, corrected by the senior design review: `discover_log_groups`'s callback
-    // sends `{ logGroupNamePrefix }`, not `{ label }` — this is the param that MUST be read and
-    // filtered by, or the agent's prefix filter is silently dropped (the same latent defect
-    // PrometheusPlugin.listMetrics already carries for `discover_metrics`'s `Namespace` param).
-    const prefix = typeof params['logGroupNamePrefix'] === 'string' ? params['logGroupNamePrefix'] : undefined;
-    const url = new URL(`${this.baseUrl}/loki/api/v1/label/${encodeURIComponent(label)}/values`);
-    const result = (await this.get(url)) as { status?: string; data?: unknown };
-    if (!prefix) return result;
-    const values = Array.isArray(result?.data) ? (result.data as unknown[]) : [];
-    return {
-      ...result,
-      data: values.filter((v) => typeof v === 'string' && v.startsWith(prefix)),
-    };
   }
 
   private async queryRange(params: Record<string, unknown>): Promise<unknown> {
@@ -198,3 +176,6 @@ export class LokiPlugin implements SourcePlugin {
     return res.json();
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load.
+registerWindows('loki', LokiPlugin.WINDOWS);

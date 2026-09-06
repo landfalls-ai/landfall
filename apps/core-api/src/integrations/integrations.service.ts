@@ -35,6 +35,9 @@ import {
   // 20260905-104436-buzz-acp-integration: Buzz — a chat provider whose key is generated
   // server-side; the adapter needs the runtime mode to decide whether an http relay is allowed.
   BuzzIntegrationAdapter,
+  // 20260906-204144-data-source-sdk: the deterministic fake source, registered only under
+  // LANDFALL_FAKE_SOURCE=1 (research R9).
+  FakeSourceIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -187,6 +190,12 @@ export class IntegrationsService {
     this.registry.register(new BuzzIntegrationAdapter(undefined, this.config.nodeEnv !== 'production'));
     this.registry.register(this.awsAdapter);
     this.registry.register(this.githubAdapter);
+    // 20260906-204144-data-source-sdk (research R9): the fake source is a development aid, never
+    // a provider a customer should see. Gated on an explicit opt-in flag rather than on
+    // nodeEnv, so even a local run has to ask for it and a production process cannot list it.
+    if (process.env.LANDFALL_FAKE_SOURCE === '1') {
+      this.registry.register(new FakeSourceIntegrationAdapter());
+    }
   }
 
   /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant

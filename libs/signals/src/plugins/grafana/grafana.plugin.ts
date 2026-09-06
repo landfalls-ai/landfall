@@ -20,6 +20,7 @@
 // the same graceful-degradation contract every other plugin follows.
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult, type SourcePlugin } from '../plugin';
 
 /**
@@ -42,6 +43,12 @@ export interface GrafanaPluginConfig {
 export class GrafanaPlugin implements SourcePlugin {
   readonly source = 'grafana';
 
+  /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
+   * static and registered at module load so `windowDescriptorFor` needs no instance. */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    queryDatasource: { start: 'from', end: 'to', format: 'grafana' },
+  };
+
   private readonly baseUrl: string;
   private readonly serviceAccountToken: string;
   private readonly fetchImpl: typeof fetch;
@@ -58,12 +65,15 @@ export class GrafanaPlugin implements SourcePlugin {
     return [
       {
         operation: 'listDatasources',
+        kind: 'metrics',
         description:
           "Grafana's /api/datasources — DISCOVER what datasources exist before querying (name, type, uid). Use this before queryDatasource.",
         params: {},
       },
       {
         operation: 'queryDatasource',
+        kind: 'metrics',
+        window: GrafanaPlugin.WINDOWS['queryDatasource'],
         description:
           "Grafana's /api/ds/query — proxies a query through Grafana to the named datasource, reaching anything the organization's own Grafana has configured (Prometheus, Loki, Tempo, or a provider Landfall has no native plugin for). The response is Grafana's own Data Frame JSON shape, NOT the underlying datasource's native format — different from this plugin's Prometheus/Loki siblings.",
         params: {
@@ -133,3 +143,6 @@ export class GrafanaPlugin implements SourcePlugin {
     return res.json();
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load.
+registerWindows('grafana', GrafanaPlugin.WINDOWS);

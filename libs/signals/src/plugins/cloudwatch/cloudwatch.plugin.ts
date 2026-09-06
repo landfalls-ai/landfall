@@ -44,6 +44,7 @@ import {
 } from '@aws-sdk/client-ecs';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult, type SourcePlugin } from '../plugin';
 
 /**
@@ -99,6 +100,19 @@ function toEpochMs(value: unknown): number | undefined {
 export class CloudWatchPlugin implements SourcePlugin {
   readonly source = 'cloudwatch';
 
+  /**
+   * 20260906-204144-data-source-sdk: how each windowed operation names its time-range
+   * params (moved here from the central `OPERATION_WINDOWS` table, research R1). Static
+   * so the dashboard engine's render-time `windowDescriptorFor` never touches a
+   * credentialed instance; registered at module load below.
+   */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    getMetricStatistics: { start: 'StartTime', end: 'EndTime', step: 'Period', format: 'date', stepFormat: 'seconds', minStepSeconds: 60 },
+    getMetricData: { start: 'StartTime', end: 'EndTime', format: 'date' },
+    filterLogEvents: { start: 'startTime', end: 'endTime', format: 'epoch-ms' },
+    lookupEvents: { start: 'StartTime', end: 'EndTime', format: 'date' },
+  };
+
   private readonly cloudWatch: CloudWatchClient;
   private readonly logs: CloudWatchLogsClient;
   private readonly cloudTrail: CloudTrailClient;
@@ -133,6 +147,8 @@ export class CloudWatchPlugin implements SourcePlugin {
     return [
       {
         operation: 'getMetricStatistics',
+        kind: 'metrics',
+        window: CloudWatchPlugin.WINDOWS['getMetricStatistics'],
         description: 'CloudWatch GetMetricStatistics — a metric statistic series.',
         params: {
           Namespace: 'e.g. AWS/CloudFront',
@@ -146,6 +162,8 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'getMetricData',
+        kind: 'metrics',
+        window: CloudWatchPlugin.WINDOWS['getMetricData'],
         description: 'CloudWatch GetMetricData — one or more metric-data queries.',
         params: {
           MetricDataQueries: '[{ Id, MetricStat|Expression, ... }]',
@@ -155,6 +173,8 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'filterLogEvents',
+        kind: 'logs',
+        window: CloudWatchPlugin.WINDOWS['filterLogEvents'],
         description: 'CloudWatch Logs FilterLogEvents — log events in a group/window.',
         params: {
           logGroupName: 'the log group to read',
@@ -166,16 +186,20 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'describeTargetHealth',
+        kind: 'metrics',
         description: 'ELBv2 DescribeTargetHealth — target-group health (Pro-gated on LocalStack).',
         params: { TargetGroupArn: 'the target group ARN' },
       },
       {
         operation: 'describeServices',
+        kind: 'metrics',
         description: 'ECS DescribeServices — service task counts/deployments (Pro-gated on LocalStack).',
         params: { services: '[serviceName|ARN]', cluster: 'optional cluster' },
       },
       {
         operation: 'lookupEvents',
+        kind: 'changes',
+        window: CloudWatchPlugin.WINDOWS['lookupEvents'],
         description: 'CloudTrail LookupEvents — management events (Pro-gated on LocalStack).',
         params: {
           StartTime: 'RFC3339 or epoch',
@@ -187,6 +211,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       // then query the one it wants. RAW passthrough like every other op.
       {
         operation: 'listMetrics',
+        kind: 'metrics',
         description: 'CloudWatch ListMetrics — DISCOVER available metrics (namespace/name/dimensions).',
         params: {
           Namespace: 'optional filter, e.g. AWS/CloudFront',
@@ -196,6 +221,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'describeLogGroups',
+        kind: 'logs',
         description: 'CloudWatch Logs DescribeLogGroups — DISCOVER available log groups.',
         params: {
           logGroupNamePrefix: 'optional prefix filter',
@@ -204,6 +230,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'describeLogStreams',
+        kind: 'logs',
         description: 'CloudWatch Logs DescribeLogStreams — DISCOVER streams within a log group.',
         params: {
           logGroupName: 'the log group to enumerate streams for',
@@ -298,3 +325,7 @@ export class CloudWatchPlugin implements SourcePlugin {
     }
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load, so the static
+// `windowDescriptorFor` lookup works before any credentialed instance exists.
+registerWindows('cloudwatch', CloudWatchPlugin.WINDOWS);

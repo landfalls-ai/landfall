@@ -20,6 +20,7 @@
 // distinguishable from "fine, nothing there".
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult, type SourcePlugin } from '../plugin';
 
 /**
@@ -48,6 +49,12 @@ const DEFAULT_LOOKBACK_MINUTES = 60;
 export class PrometheusPlugin implements SourcePlugin {
   readonly source = 'prometheus';
 
+  /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
+   * static and registered at module load so `windowDescriptorFor` needs no instance. */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    rangeQuery: { start: 'start', end: 'end', step: 'step', format: 'iso', stepFormat: 'duration' },
+  };
+
   private readonly baseUrl: string;
   private readonly bearerToken?: string;
   private readonly basicAuth?: { username: string; password: string };
@@ -68,6 +75,7 @@ export class PrometheusPlugin implements SourcePlugin {
         // The exact name `discover_metrics` (libs/diagnosis-agent/src/tools.mjs) hardcodes —
         // DO NOT RENAME. Any other name makes this plugin invisible to that tool.
         operation: 'listMetrics',
+        kind: 'metrics',
         description:
           "Prometheus's /api/v1/label/__name__/values — DISCOVER what metric names exist before querying.",
         params: {
@@ -76,6 +84,7 @@ export class PrometheusPlugin implements SourcePlugin {
       },
       {
         operation: 'instantQuery',
+        kind: 'metrics',
         description: "Prometheus's /api/v1/query — evaluate a PromQL expression at a single point in time.",
         params: {
           promql: 'PromQL expression',
@@ -84,6 +93,8 @@ export class PrometheusPlugin implements SourcePlugin {
       },
       {
         operation: 'rangeQuery',
+        kind: 'metrics',
+        window: PrometheusPlugin.WINDOWS['rangeQuery'],
         description:
           "Prometheus's /api/v1/query_range — evaluate a PromQL expression over a time range, for correlating a metric against an incident's window.",
         params: {
@@ -95,6 +106,7 @@ export class PrometheusPlugin implements SourcePlugin {
       },
       {
         operation: 'listAlerts',
+        kind: 'metrics',
         description:
           "Prometheus's /api/v1/alerts — currently-firing alerts, independent of whether one has already triggered a Landfall incident.",
         params: {},
@@ -177,3 +189,6 @@ export class PrometheusPlugin implements SourcePlugin {
     return res.json();
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load.
+registerWindows('prometheus', PrometheusPlugin.WINDOWS);

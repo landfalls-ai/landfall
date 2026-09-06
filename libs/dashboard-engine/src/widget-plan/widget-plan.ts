@@ -9,6 +9,7 @@
 
 import { WIDGET_TYPES, type WidgetType } from '../contracts/widget-contracts';
 import { TONES, WIDGET_LIMITS } from '@landfall/widget-catalog';
+import { epochToIso, type RawSeries } from '@landfall/signals';
 
 export type RawShape = 'metric-series' | 'scalar' | 'log-events' | 'trail-events' | 'metric-list' | 'unknown';
 
@@ -138,31 +139,15 @@ function placeOf(e: unknown): string | undefined {
 // agent sees it — this only shapes the RAW for rendering.
 // ---------------------------------------------------------------------------
 
-export interface RawSeries {
-  label: string;
-  unit?: string;
-  points: Array<{ t: string; v: number }>;
-}
+// 20260906-204144-data-source-sdk (research R2): `RawSeries` and the epoch helper now live in
+// `@landfall/signals` (`model/shapes.ts`) so a plugin's own `toSeries` can share them; both
+// are re-exported here unchanged for this module's importers (`host.ts`).
+export type { RawSeries };
 
 const MAX_SERIES = WIDGET_LIMITS.MAX_SERIES;
 
 /** Epoch in seconds, milliseconds, microseconds or nanoseconds (Loki) → ISO; undefined when not a time. */
-function iso(t: unknown): string | undefined {
-  if (t instanceof Date) return Number.isNaN(t.getTime()) ? undefined : t.toISOString();
-  if (typeof t === 'number') {
-    if (!Number.isFinite(t) || t < 0) return undefined;
-    // Magnitude tells the unit: s (< 1e11, before 5138 AD), ms (< 1e14), µs (< 1e17), ns.
-    const ms = t < 1e11 ? t * 1000 : t < 1e14 ? t : t < 1e17 ? t / 1e3 : t / 1e6;
-    const d = new Date(ms);
-    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
-  }
-  if (typeof t === 'string') {
-    if (/^\d+(\.\d+)?$/.test(t)) return iso(Number(t));
-    const ms = Date.parse(t);
-    return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
-  }
-  return undefined;
-}
+const iso = epochToIso;
 
 function sortPoints(points: Array<{ t: string; v: number }>): Array<{ t: string; v: number }> {
   return points.slice().sort((a, b) => a.t.localeCompare(b.t));

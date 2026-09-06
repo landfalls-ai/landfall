@@ -11,7 +11,7 @@ import type { ConfigStore } from '@landfall/integrations';
 const TENANT_ID = '11111111-1111-4111-8111-111111111111';
 
 function githubOperations() {
-  return [{ operation: 'searchCode', description: 'x', params: {} }];
+  return [{ operation: 'searchCode', kind: 'changes' as const, description: 'x', params: {} }];
 }
 
 function makeFakes(repoMappings: Array<{ service: string; owner: string; repo: string }> | undefined) {
@@ -22,7 +22,7 @@ function makeFakes(repoMappings: Array<{ service: string; owner: string; repo: s
       source: 'github',
       integrationId: 'github',
       connectionId: 'default',
-      registry: { list: () => [{ source: 'github', operations: githubOperations() }] },
+      registry: { list: () => [{ source: 'github', operations: githubOperations(), kinds: ['changes'] }] },
     }),
   } as unknown as TenantCredentialResolver;
   const store = {
@@ -74,7 +74,7 @@ describe('TenantPluginRegistry.listFor — contextHint assembly (feature 2026081
         source: 'cloudwatch',
         integrationId: 'aws',
         connectionId: 'default',
-        registry: { list: () => [{ source: 'cloudwatch', operations: [] }] },
+        registry: { list: () => [{ source: 'cloudwatch', operations: [], kinds: [] }] },
       }),
     } as unknown as TenantCredentialResolver;
     const store = { get: jest.fn() } as unknown as ConfigStore;

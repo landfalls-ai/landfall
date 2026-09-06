@@ -75,6 +75,10 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   // 20260905-104436-buzz-acp-integration: Buzz — the org's connected channel, read with the
   // server-generated bot key (research.md R8). The first chat source in the catalog.
   buzz: 'buzz',
+  // 20260906-204144-data-source-sdk: the deterministic fake source (research R9). Its adapter is
+  // registered only under LANDFALL_FAKE_SOURCE=1, so without that flag no connection can exist
+  // and this entry offers nothing; with it, the fake reaches a tenant exactly like any source.
+  fake: 'fake',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -548,6 +552,16 @@ export class TenantCredentialResolver {
             // The plugin's reader takes loosely-typed filters; the bridge's client takes RelayFilter.
             relay: { query: (filters) => new FetchRelayClient(effectiveRelay, secretKey).query(filters as never) },
           },
+        }),
+      };
+    }
+
+    if (source === 'fake') {
+      // 20260906-204144-data-source-sdk: no credential at all; the only stored value is the seed.
+      const seed = typeof config.seed === 'string' ? config.seed.trim() : '';
+      return {
+        registry: createPluginRegistry({
+          fake: seed ? { seed } : {},
         }),
       };
     }

@@ -9,7 +9,7 @@
 // the port actually invoked — the mock's received `source` argument, not the
 // return shape, because the bug this feature fixes was a call that looked right
 // and went somewhere else.
-import { PluginRegistry, type ConnectedPlugin, type RawResult, type TenantContext } from '@landfall/signals';
+import { PluginRegistry, type ConnectedPlugin, type RawResult, type SourceKind, type TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 import { FakeSourcePlugin } from '../signals/test-fixtures/fake-plugin';
 import { buildLiveScope, buildLiveDataPorts } from './live-data';
@@ -17,19 +17,22 @@ import { buildLiveScope, buildLiveDataPorts } from './live-data';
 const TENANT: TenantContext = { tenantId: 'tenant-acme', actorId: 'diagnosis-agent' };
 const INCIDENT_ID = 'inc-cf-5xx-001';
 
-/** An operation descriptor with the advisory fields the registry always carries. */
-const op = (operation: string) => ({ operation, description: `${operation} (test)`, params: {} });
+/** An operation descriptor with the advisory fields the registry always carries
+ * (20260906-204144-data-source-sdk: `kind` is required on every descriptor). */
+const op = (operation: string, kind: SourceKind = 'metrics') => ({ operation, kind, description: `${operation} (test)`, params: {} });
 
 /** The CloudWatch connection as the registry reports it (feature 002 shape). */
 const CLOUDWATCH: ConnectedPlugin = {
   source: 'cloudwatch',
-  operations: [op('getMetricStatistics'), op('filterLogEvents')],
+  operations: [op('getMetricStatistics'), op('filterLogEvents', 'logs')],
+  kinds: ['metrics', 'logs'],
 };
 
 /** The Datadog connection — a different source with its OWN operation vocabulary. */
 const DATADOG: ConnectedPlugin = {
   source: 'datadog',
-  operations: [op('queryMetrics'), op('listLogs')],
+  operations: [op('queryMetrics'), op('listLogs', 'logs')],
+  kinds: ['metrics', 'logs'],
 };
 
 interface SignalsDouble {
@@ -93,10 +96,11 @@ describe('buildLiveScope — the run scope is a per-source capability catalog de
   it('(a.i — 079 FR-002) descriptor docs ride the capability VERBATIM (description + params)', async () => {
     const descriptor = {
       operation: 'query',
+      kind: 'logs' as const,
       description: 'Coralogix DataPrime/Lucene query — run a query against Coralogix log data.',
       params: { query: 'DataPrime or Lucene query string', syntax: "optional: 'dataprime' | 'lucene'" },
     };
-    const signals = signalsDouble([{ source: 'coralogix', operations: [descriptor] }]);
+    const signals = signalsDouble([{ source: 'coralogix', operations: [descriptor], kinds: ['logs'] }]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
@@ -151,7 +155,7 @@ describe('buildLiveScope — the run scope is a per-source capability catalog de
     // Same organization, but the plugin advertises only one of the two reads. The
     // scenario still resolves — that is what "additive bootstrap" has to mean, or
     // the canonical path breaks the first time a plugin's listing changes.
-    const signals = signalsDouble([{ source: 'cloudwatch', operations: [op('getMetricStatistics')] }]);
+    const signals = signalsDouble([{ source: 'cloudwatch', operations: [op('getMetricStatistics')], kinds: ['metrics'] }]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 

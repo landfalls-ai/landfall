@@ -66,6 +66,12 @@ import {
   BuzzPlugin,
   type BuzzPluginConfig,
 } from '../plugins/buzz/buzz.plugin';
+// 20260906-204144-data-source-sdk: the deterministic fake source (research R9), dev-gated at
+// the adapter, so a registry only ever carries it for a tenant that connected it.
+import {
+  FakeSourcePlugin,
+  type FakePluginConfig,
+} from '../plugins/fake/fake.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -93,6 +99,8 @@ export interface SignalsProxyConfig {
   // 20260905-104436-buzz-acp-integration: Buzz — the connected channel plus a relay reader that
   // owns the bot's key; the plugin itself never sees credential material.
   buzz?: BuzzPluginConfig;
+  // 20260906-204144-data-source-sdk: the fake source; holds a seed, never a credential.
+  fake?: FakePluginConfig;
 }
 
 /**
@@ -111,5 +119,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.loki) registry.register(new LokiPlugin(config.loki));
   if (config.grafana) registry.register(new GrafanaPlugin(config.grafana));
   if (config.buzz) registry.register(new BuzzPlugin(config.buzz));
+  if (config.fake) registry.register(new FakeSourcePlugin(config.fake));
   return registry;
 }
