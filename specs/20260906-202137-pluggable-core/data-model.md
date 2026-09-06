@@ -28,7 +28,7 @@ is the existing `{ subject, text, html }`.
 **ModelProvider** (ESM types): `createModel(): unknown` (Strands `Model`), `modelLabel(): string`,
 `capabilities(): { toolCalling: boolean; streaming: boolean; maxTokens: number }`.
 
-**BillingProvider**: `ensureCustomer(input)`, `syncSubscription(input)`,
+**BillingProvider**: `ensureCustomer(input)`, `changeSubscription(input)`,
 `createPortalSession(input)`, `constructWebhookEvent(rawBody, signature)`; inputs are the
 existing `StripeCustomerInput`, `StripeSubscriptionInput`, `StripePlanInput` renamed to
 provider-neutral names with identical fields.
@@ -51,15 +51,16 @@ compare-and-delete on `token`.
 
 **EventBus**: `publish(subject, event)`, `subscribe(subject, handler)`,
 `subscribeDurable(subject, { durableName, ... }, handler)`, `assertReachable()`; event envelope
-unchanged (`libs/events/src/envelope.ts`).
+unchanged (`libs/events/src/domain-event.ts`).
 
 **ScheduledJob**: `{ name: string; cron: string; ownedBy: 'diagnosis' | 'relay' | 'sweeps' |
 'reactors'; run(): Promise<void> }`. Registry state per process: `{ name, ownedHere: boolean,
 lastRunAt?, lastResult?: 'ran' | 'skipped-lock' | 'failed' }`, exposed at `GET /health/jobs`.
 
-**WidgetExecutor**: `publish(module: SignedModule): Promise<{ moduleId }>`,
-`render(moduleId, descriptor, window): Promise<RenderResult>`, `health()`, `limits(): { wallMs,
-memoryMb }`. `SignedModule` and `RenderResult` are the existing dashboard-engine types.
+**WidgetExecutor**: `publish(manifest: ModuleManifest): Promise<{ moduleId }>`,
+`render(request: RenderRequest): Promise<ExecutionResult>`, `health()`, `limits(): { wallMs,
+memoryMb }`. `ModuleManifest`, `RenderRequest`, `ExecutionResult` and `DescriptorConfig` are the
+existing dashboard-engine types.
 
 **AgentPorts** (ESM types): `data.query(op, params)`, `discover?()`, `narrate?(text)`,
 `finding(f)`, `hypothesis(h)`, `widget(req)`, `proposal(p)`, `room?.updates()`,
@@ -68,20 +69,22 @@ as constructed in `diagnosis.service.ts` today.
 
 ## Phase 2 shapes
 
-**MemoryEntry** (port-level, backend-neutral): `{ id, tenantId, subject, statement, tags[],
-confidence, validFrom, validTo?, sourceIncidentId, sourceClaimSeq, state: 'active' |
-'downgraded' }`. Postgres maps to `org_memory_entries`; Zep maps to one `graph.add` JSON episode
+**MemoryEntry** (port-level, backend-neutral): the existing `libs/org-memory/src/types.ts`
+entry with `status: MemoryEntryStatus = 'active' | 'conflicted' | 'downgraded' | 'deleted'`
+(`types.ts:34`), subject, statement, tags, confidence, validity window, source incident and
+claim refs. Postgres maps to `org_memory_entries`; Zep maps to one `graph.add` JSON episode
 with `createdAt = validFrom`.
 
 **MemoryCitation**: `{ entryId, incidentId, seq, at }`.
 
-**MemoryStore**: `upsertEntries(tenantId, entries[])`, `getById(tenantId, id)`,
-`listActive(tenantId, { limit, cursor })`, `recordCitation(tenantId, citation)`,
-`downgrade(tenantId, id, reason)`, `capabilities(): { embeddingDimensions: number | null;
-temporal: boolean; extractsItself: boolean }`.
+**MemoryStore** (the repository's full surface): `applyWrite`, `listExistingForExtraction`,
+`listActiveSourceClaimRefs`, `listAll`, `listVisible`, `getById`, `recordCitation`,
+`listCitations`, `correct`, `delete`, `createManual`, `downgrade`, each tenant-scoped as today;
+`capabilities(): { embeddingDimensions: number | null; temporal: boolean; extractsItself:
+boolean }`.
 
 **MemoryRetriever**: `findRelevant(tenantId, topic, { limit }): Promise<RankedEntry[]>`,
-`summary(tenantId)`, `indexEntry(tenantId, entry)`; `RankedEntry = { entry, score, lexical:
+`findRelevantByEmbedding(tenantId, vector, { limit })`, `summary(tenantId)`, `indexEntry(tenantId, entry)`; `RankedEntry = { entry, score, lexical:
 boolean, vector: boolean }` and a `degraded: boolean` flag on the result when the embedder failed.
 
 **SourcePluginFactory**: `sourceId`, `credentialSchema: ZodType`, `buildFrom(config, secrets,
@@ -108,18 +111,21 @@ ensureChannel }`, `RelayPort { publish, query, count }`.
 `describeForAgent()`, `op: CodegenOp`; UI side `WidgetRenderer { type, Body, flexBasis }`.
 
 **RemediationAdapter**: `name`, `describe(): AdapterDescription`, `dryRun(proposal):
-Promise<DryRunResult>`, `capabilities(): { dryRun: boolean }`. No other members, by test.
+Promise<DryRunResult>`, `capabilities(): { dryRun: boolean }`. No other members, by a type-level
+test using a new `Expect`/`Equal` helper in `libs/testing` and a source scan.
 
-**Authorizer**: `check(tuple)`, `write(tuples)`, `read(filter)`, `listObjects(query)`; model
-unchanged (`libs/auth/src/openfga.service.ts:41`).
+**Authorizer**: `check`, `writeTuples`, `deleteTuples` (the existing `OpenFgaService` surface at
+`libs/auth/src/openfga.service.ts:152,178,201`); model unchanged (`:45`).
 
-**AuditSink**: `record(entry: AuditEntryInput)`, `append(tx, entry)`,
-`verifyChain(entries)`; `FanOutAuditSink` forwards to N sinks and returns the primary's result.
+**AuditSink**: `record(entry: AuditEntryInput)` (the existing `AuditService` surface);
+`verifyAuditChain` stays a pure function. `FanOutAuditSink.record` writes the primary and
+forwards to N secondaries, returning the primary's result.
 
 **Flags**: OpenFeature `Provider`; evaluation context `{ targetingKey: tenantId, plan }`;
 `BuiltinFlagProvider` reads plan `featureFlags` and env booleans.
 
-**WorkflowRunner**: `start(config, trigger)`, `signal(runId, signal)`, `status(runId)`.
+**WorkflowRunner**: `runStage(config, stage, ctx)` (the existing `WorkflowStepRunnerService`
+surface); the NATS subscription stays in the module.
 
 ## State transitions
 
@@ -127,4 +133,5 @@ unchanged (`libs/auth/src/openfga.service.ts:41`).
   startup error`; `unknown → startup error`; `known+missing companion → startup error`.
 - **Scheduled job run**: `owned? no → deferred`; `yes → tryAcquire → null → skipped-lock`;
   `handle → run → release → ran | failed`.
-- **Memory entry**: `admitted claim → upsert (active) → cited* → downgraded`; never deleted.
+- **Memory entry**: `admitted claim → applyWrite (active) → cited* → conflicted | downgraded |
+  deleted` (admin `delete` sets `deleted`; rows are never physically removed).

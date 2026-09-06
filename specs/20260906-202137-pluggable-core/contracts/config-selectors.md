@@ -12,7 +12,7 @@ behaviour. Companion variables are validated by the resolver.
 | `INTEGRATION_SECRETS_BACKEND` | `aws`, `memory`, `vault` | `vault`: `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_KV_MOUNT` (default `secret`) | 0 |
 | `KV_STORE` | `redis`, `memory` | `redis`: `REDIS_URL` | 1 |
 | `EVENT_BUS` | `nats`, `memory` | `nats`: `NATS_URL` | 1 |
-| `WIDGET_EXECUTOR` | `inprocess`, `sandbox-worker` | `sandbox-worker`: `SANDBOX_WORKER_URL` | 1 |
+| `WIDGET_EXECUTOR` | `inprocess`, `sandbox-worker` | `sandbox-worker`: `SANDBOX_WORKER_URL`, `SANDBOX_WORKER_TOKEN`; the worker reads `WIDGET_DATA_ENDPOINT`, `SANDBOX_WORKER_TOKEN` | 1 |
 | `ORG_MEMORY_BACKEND` | `postgres`, `memory`, `zep` | `zep`: `ZEP_API_KEY` | 2 |
 | `ONCALL_PROVIDER` | `pagerduty`, `memory` | per-tenant override from integration config | 2 |
 | `AUTHORIZER` | `openfga`, `memory` | `openfga`: existing `OPENFGA_*` | 3 |

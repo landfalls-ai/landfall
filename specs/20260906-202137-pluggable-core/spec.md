@@ -109,7 +109,7 @@ copied guard code, and widget code runs in the isolated executor that already ex
 in-process.
 
 **Why this priority**: These are the seams with the most duplicated code (fifteen hand-built
-cache clients, eleven copies of the job-ownership guard, five near-identical process
+cache clients, ten copies of the job-ownership guard on scheduled sweeps, five near-identical process
 bootstraps) and the biggest correctness risk (two processes can both believe they own a
 scheduled sweep). They are also prerequisites: the memory port and the trigger port in later
 stories build on the bus and cache ports.
@@ -434,7 +434,7 @@ capability toggles per organization.
   code change, and its read operations appear in the investigator's catalog within one
   connection flow.
 - **SC-005**: The number of hand-built cache clients drops from 15 to 0, copies of the
-  job-ownership guard from 11 to 0, and duplicated entrypoint bootstraps from 5 to 0.
+  job-ownership guard on scheduled sweeps from 10 to 0, and duplicated entrypoint bootstraps from 5 to 0.
 - **SC-006**: Misconfiguring any selector fails startup within the health-check window with a
   message naming the variable, in 100% of cases covered by the selector tests.
 - **SC-007**: The organization memory conformance suite passes on the default backend, the
@@ -468,5 +468,6 @@ capability toggles per organization.
   community edition in the local compose stack); the unit path uses a recorded fixture.
 - Removing the unused command/query scaffolding does not change the event backbone: the
   timeline remains the source of truth and projections remain hand-written reactors.
-- The isolated widget executor already exists as a deployable; this feature wires it behind a
-  port and does not change its isolation technology.
+- The isolated widget executor exists as a built and deployed process but today exposes only an
+  info route and is not called; this feature adds its publish and render routes and a
+  service-to-service token, wires it behind a port, and does not change its isolation technology.

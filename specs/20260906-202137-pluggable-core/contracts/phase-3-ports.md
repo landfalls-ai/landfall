@@ -26,19 +26,19 @@ interface RemediationAdapter {
 }
 ```
 Tests: `Expect<Equal<keyof RemediationAdapter, 'name' | 'capabilities' | 'describe' | 'dryRun'>>`
-and a source scan of `libs/remediation` and `apps/core-api/src/remediation` for
+(helper added to `libs/testing`) and a source scan of `libs/remediation` and `apps/core-api/src/remediation` for
 `execute|apply|rollback` members.
 
 ## Authorizer (`libs/auth`, token `AUTHORIZER`)
 
-`check({ user, relation, object })`, `write(tuples)`, `read(filter)`, `listObjects(query)`.
-`OpenFgaAuthorizer` keeps the model. `InMemoryAuthorizer` implements the model's relations for
+`check`, `writeTuples`, `deleteTuples` (the existing `OpenFgaService` surface).
+`OpenFgaAuthorizer` is that class implementing the port and keeps the model. `InMemoryAuthorizer` implements the model's relations for
 the fixtures the permission tests use. Conformance: default deny; write then check true;
 tenant-scoped objects never satisfy another tenant's user.
 
 ## AuditSink (`libs/observability`, token `AUDIT_SINK`)
 
-`record(entry)`, `append(tx, entry)`, `verifyChain(entries)`. `FanOutAuditSink(primary,
+`record(entry)` only; `verifyAuditChain` stays a pure function. `FanOutAuditSink(primary,
 secondaries[])`. `dashboard-engine`'s `AuditSink` renamed `RenderAuditSink` first.
 Conformance: chain verifies after N records; a tampered entry fails verification; fan-out
 delivers to every sink.
@@ -51,5 +51,6 @@ tenant's plan is false for another.
 
 ## WorkflowRunner (`apps/core-api/src/workflows`, token `WORKFLOW_RUNNER`)
 
-`start(config, trigger)`, `signal(runId, signal)`, `status(runId)`. `StepWorkflowRunner` wraps
-today's step runner; `InMemoryWorkflowRunner` records calls.
+`runStage(config, stage, ctx)` (today's surface). `StepWorkflowRunner` is the existing step
+runner implementing the port; the NATS subscription stays in the module;
+`InMemoryWorkflowRunner` records calls.

@@ -93,7 +93,7 @@ any particular replacement.
 | Prompts and persona | `composeSystemPrompt(orgInstructions)` plus a disjoint file-based persona pack for third-party harnesses | **C** | `PersonaProvider` (`basePrompt / hardRules / compose / openingPrompt`) | Persona packs as versioned files (the Buzz pack shape) | One persona contract for both the in-house agent and external harnesses | S |
 | **Telemetry source plugins** | `SourcePlugin` registry, 9 providers; construction is a 9-arm `if` chain in `tenant-credential-resolver.ts:387-545` | **A** read / **D** construct | `SourcePluginFactory` (`sourceId / credentialSchema / buildFrom / operations`) | A generic `McpSourcePlugin` wrapping vendor MCP servers: Datadog (remote MCP, March 2026), Grafana `mcp-grafana`, AWS MCP servers, Honeycomb, Sentry, OpenObserve | New sources with zero Landfall code once vendors ship an MCP server | M |
 | Widget catalog + renderer + codegen | Closed union; `switch` in `WidgetCard.tsx:109`; five files per new widget type; a text-scraping drift spec | **D** | `WidgetTypePlugin` (`type / validate / describeForAgent / render / defaultTransform`) | Third-party widget packs | Removes the five-file edit and the drift test | M |
-| Widget execution | `PanelHost` built in-process in `dashboards.engine.ts:296`; `apps/sandbox-worker` exists but nothing calls it | **D** | `WidgetExecutor` (`publish / render / health / limits`), selected like `DIAGNOSIS_EXECUTION` | Sandbox-worker (microVM), E2B, Daytona, Modal, Firecracker, gVisor | Production silently runs in-process today | S |
+| Widget execution | `PanelHost` built in-process in `dashboards.engine.ts:296`; `apps/sandbox-worker` is deployed but exposes only `GET /sandbox/info` and nothing calls it | **D** | `WidgetExecutor` (`publish / render / health / limits`), selected like `DIAGNOSIS_EXECUTION` | Sandbox-worker (microVM), E2B, Daytona, Modal, Firecracker, gVisor | Production silently runs in-process today | S |
 | Remediation adapter | Named in a result type, does not exist | greenfield | `RemediationAdapter` (`describe / dryRun / capabilities`), propose-only by shape | Terraform plan, Argo CD diff, AWS SSM dry-run, Kubernetes dry-run | Highest blast radius; design it before anyone needs it | M |
 | Voice STT / media | Interfaces exist; mock implementations only, `new`'d in field initializers and asserted by a spec | **B** | exists; add `VOICE_STT` / `VOICE_MEDIA` tokens | Deepgram, AssemblyAI, Whisper (faster-whisper), LiveKit, Daily, Twilio | Unblocks a real voice room | S |
 | Simulation scenarios | `SCENARIOS` keyed factory map, injected `TriggerGateway` | **A-** | exists | — | Scenarios are already data | — |
@@ -123,7 +123,7 @@ any particular replacement.
 | Product analytics | `AnalyticsTransport` interface, PostHog or null-object | **B** | exists | Mixpanel, Amplitude, Segment, RudderStack, Umami | — | XS |
 | Feature flags | None: plan JSON + env booleans | — | OpenFeature SDK | flagd, Unleash, Flagsmith, GrowthBook, LaunchDarkly | Per-tenant rollouts without a deploy | S |
 | Rate limiting | `RedisThrottlerStorage implements ThrottlerStorage`, `new`'d in 3 root modules | **C** | exists (third-party interface); make it a shared provider | `@nestjs/throttler-storage-redis`, Envoy or Caddy limits | Dedupe | XS |
-| Scheduler | 11 `@Cron` sites, each copying the `BACKGROUND_ROLES` ownership guard; no leader election | **D** | `ScheduledJob` (`name / schedule / ownedBy / run`) + registry | Temporal, Inngest, Hatchet, Restate, pg-boss, BullMQ | Single-owner enforcement becomes structural | M |
+| Scheduler | 10 `@Cron` sites (all `sweeps`), each copying the `BACKGROUND_ROLES` ownership guard; `ScheduleModule.forRoot()` imported by 7 feature modules; no leader election | **D** | `ScheduledJob` (`name / schedule / ownedBy / run`) + registry | Temporal, Inngest, Hatchet, Restate, pg-boss, BullMQ | Single-owner enforcement becomes structural | M |
 | Workflow engine | Config-driven step runner reacting to NATS events | **D** | `WorkflowRunner` (`start / signal / status`) | Temporal, Inngest, Restate | The most plausible "adopt an engine" candidate | L |
 | Entrypoint bootstrap | 5 `main.ts` files duplicating telemetry, logger, Redis emitter, throttler, shutdown hooks | **D** | `bootstrapEntrypoint({ name, module, port, roles })` | — | Pure deduplication | S |
 
@@ -216,7 +216,7 @@ How the candidates fit:
 - **Testability.** In-memory implementations and a conformance suite replace the mocks that
   currently assert "no real adapter is constructed" (voice) or scrape source text for drift (widget
   catalog).
-- **Less duplicated code.** Fifteen Redis constructions, eleven copies of the cron ownership guard,
+- **Less duplicated code.** Fifteen Redis constructions, ten copies of the cron ownership guard,
   five entrypoint bootstraps, two secrets factories, and a duplicated model-label table all exist
   because there is no seam to put the shared behaviour behind.
 - **Cost control.** A `ModelProvider` and an LLM gateway make per-tenant model choice, fallback

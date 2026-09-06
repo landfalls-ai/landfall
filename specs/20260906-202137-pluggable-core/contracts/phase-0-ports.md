@@ -5,6 +5,7 @@
 ```ts
 abstract class MailTransport {
   abstract readonly name: string;
+  abstract readonly from: string;
   abstract capabilities(): { html: boolean };
   abstract send(to: string, email: RenderedEmail): Promise<void>;
 }
@@ -23,8 +24,10 @@ interface ModelProvider {
   modelLabel(): string;   // shown to responders; replaces diagnosis.service.ts:44-68
 }
 ```
-Conformance: `modelLabel()` non-empty; `createModel()` returns an object with `converse` or
-`stream` (Strands Model shape); `memory` provider replays a scripted tool-call sequence.
+Split across the boundary: the CJS resolver owns `name`, `config` and `modelLabel()`; the ESM
+`buildModel(config)` returns a Strands `Model` (`stream`/`streamAggregated`). Conformance:
+`modelLabel()` non-empty; `buildModel(config)` returns an object with `stream`; `memory`
+provider replays a scripted tool-call sequence; `model.mjs` contains no `process.env` read.
 
 ## BillingProvider (abstract class)
 
@@ -33,7 +36,7 @@ abstract class BillingProvider {
   abstract readonly name: string;
   abstract capabilities(): { portal: boolean; webhooks: boolean };
   abstract ensureCustomer(input: CustomerInput): Promise<{ customerId: string }>;
-  abstract syncSubscription(input: SubscriptionInput): Promise<void>;
+  abstract changeSubscription(input: SubscriptionInput): Promise<void>;
   abstract createPortalSession(input: PortalInput): Promise<{ url: string } | null>;
   abstract constructWebhookEvent(rawBody: Buffer, signature: string): unknown;
 }
@@ -42,6 +45,7 @@ Behaviour unchanged from `StripeService` (best-effort, never throws to callers).
 
 ## SecretsBackend (existing abstract class) — `vault` arm
 
+Provided once by `SecretsModule`, imported by `IntegrationsModule` and `TenantIdpModule`.
 `VaultSecretsBackend(addr, token, mount)`: `put` → `POST /v1/<mount>/data/landfall/<ref>`
 `{ data: secrets }`; `get` → `GET .../data/landfall/<ref>` returning `data.data`; `delete` →
 `DELETE .../metadata/landfall/<ref>`. 404 on `get` returns `null` (matches AWS backend).

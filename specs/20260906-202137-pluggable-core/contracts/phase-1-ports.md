@@ -39,30 +39,37 @@ durable subscription resumes from last ack after re-subscribe with the same dura
 ```ts
 interface ScheduledJob { readonly name: string; readonly cron: string; readonly ownedBy: BackgroundRole; run(): Promise<void>; }
 ```
-Registry: registers with `SchedulerRegistry` only when `runsBackgroundRole(ownedBy)`; wraps
+Jobs are providers decorated `@ScheduledJobProvider()` and discovered with `DiscoveryService`.
+`ScheduledJobsModule` (imports `ScheduleModule.forRoot()` once) is mounted in `AppModule` and
+`WorkerAppModule` only. Registry: registers with `SchedulerRegistry` only when `runsBackgroundRole(ownedBy)`; wraps
 `run` in `DistributedLock.tryAcquire('job:' + name, ttl)`; exposes `GET /health/jobs`
 `[{ name, cron, ownedBy, ownedHere, lastRunAt, lastResult }]`. Test: two registries sharing one
 lock, both owning the role, fire the same job once.
 
 ## Entrypoint bootstrap
 
-`bootstrapEntrypoint({ serviceName, module, defaultPort, realtime: 'gateway' | 'publisher' | 'none', roles?: BackgroundRole[] })`.
+`bootstrapEntrypoint({ serviceName, module, defaultPort, realtime: 'gateway' | 'publisher' | 'none' })` returns the
+app; each `main.ts` keeps its own `app.enableShutdownHooks()` then `listen()` (structural spec).
 
 ## WidgetExecutor (`libs/dashboard-engine`, token `WIDGET_EXECUTOR`)
 
 ```ts
 interface WidgetExecutor {
   readonly name: 'inprocess' | 'sandbox-worker' | 'memory';
-  capabilities(): { isolation: 'in-process' | 'worker' | 'microvm'; wallMs: number };
-  publish(module: SignedModule): Promise<{ moduleId: string }>;
-  render(moduleId: string, descriptor: DataDescriptor, window: TimeWindow): Promise<RenderResult>;
+  capabilities(): { isolation: 'in-process' | 'worker'; wallMs: number };
+  publish(manifest: ModuleManifest): Promise<{ moduleId: string }>;
+  render(request: RenderRequest): Promise<ExecutionResult>;
   health(): Promise<{ ok: boolean }>;
 }
 ```
-Parity test: the same module and descriptor render identical `RenderResult` on `inprocess`
+Sandbox worker routes added: `POST /sandbox/publish`, `POST /sandbox/render`, guarded by a
+bearer `SANDBOX_WORKER_TOKEN`; `GET /sandbox/info` unchanged.
+
+Parity test: the same manifest and request render an identical `ExecutionResult` on `inprocess`
 and `sandbox-worker`.
 
 ## AgentPorts (`libs/diagnosis-agent/src/ports.d.mts`)
 
-The typed capability wall; `DiagnosisEngine` and every constructor of the ports object compile
-against it. No runtime change.
+The typed capability wall; `DiagnosisEngine` (`buildModel`, `runInvestigation`,
+`answerDirectedMessage`) and every constructor of the ports object compile against it;
+`tsconfig.lib.json` gains `allowJs`/`checkJs` over `src/**/*.mjs`. No runtime change.
