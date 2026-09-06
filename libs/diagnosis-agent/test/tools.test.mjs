@@ -723,3 +723,104 @@ test('describe_widget_types (v3): returns the injected catalog; the fallback lis
   const out = await addWidget.invoke({ widgetType: 'chart', title: 't', source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', rationale: 'r' });
   assert.match(out, /requested/);
 });
+
+// ---------------------------------------------------------------------------
+// 20260906-204144-data-source-sdk (T036): discover_metrics / discover_log_groups speak KINDS.
+// They call ports.metrics.list / ports.logs.streams, never a provider operation name, and
+// are guarded by canDiscoverKind on the descriptor kinds the source itself declared.
+// ---------------------------------------------------------------------------
+
+const kindedCap = (source, ops) => ({
+  source,
+  operations: ops.map(([operation, kind]) => ({ operation, kind, description: `${operation} (test)`, params: {} })),
+});
+
+function kindedCtx() {
+  return {
+    scope: {
+      capabilities: [
+        kindedCap('prometheus', [['listMetrics', 'metrics'], ['rangeQuery', 'metrics']]),
+        kindedCap('loki', [['listLabels', 'logs'], ['queryRange', 'logs']]),
+      ],
+      resources: ['prometheus/query', 'loki/query'],
+    },
+  };
+}
+
+function toolsByName(ctx, ports) {
+  const tools = buildTools(ctx, { finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {}, ...ports });
+  return Object.fromEntries(tools.map((t) => [t.name, t]));
+}
+
+test('T036: discover_metrics routes to ports.metrics.list with source/namespace/connection/account and narrates the native operation the plugin ran', async () => {
+  const received = [];
+  const narrated = [];
+  const ports = {
+    data: { query: async () => { throw new Error('data port must not be used for kind discovery'); } },
+    metrics: { list: async (_c, i) => { received.push(i); return { source: i.source, operation: 'listMetrics', params: {}, raw: { status: 'success', data: ['up'] } }; } },
+    narrate: (e) => narrated.push(e),
+  };
+  const { discover_metrics } = toolsByName(kindedCtx(), ports);
+  const out = await discover_metrics.invoke({ source: 'prometheus', namespace: 'ns', connection: 'main', account: '111' });
+
+  assert.deepEqual(received, [{ source: 'prometheus', namespace: 'ns', connection: 'main', account: '111' }]);
+  assert.deepEqual(JSON.parse(out).raw, { status: 'success', data: ['up'] });
+  assert.deepEqual(narrated, [{ kind: 'query', source: 'prometheus', operation: 'listMetrics', resource: '(discovery)' }]);
+});
+
+test('T036: discover_log_groups routes to ports.logs.streams with the prefix; no CloudWatch name is involved', async () => {
+  const received = [];
+  const ports = {
+    data: { query: async () => ({}) },
+    logs: { streams: async (_c, i) => { received.push(i); return { source: i.source, operation: 'listLabels', params: {}, raw: { data: ['app'] } }; } },
+    narrate: () => {},
+  };
+  const { discover_log_groups } = toolsByName(kindedCtx(), ports);
+  const out = await discover_log_groups.invoke({ source: 'loki', prefix: 'app' });
+
+  assert.deepEqual(received, [{ source: 'loki', prefix: 'app' }]);
+  assert.deepEqual(JSON.parse(out).raw, { data: ['app'] });
+  assert.doesNotMatch(JSON.stringify(received), /describeLogGroups|logGroupNamePrefix/);
+});
+
+test('T036: a source that declares no descriptor of the kind is DENIED at the guard, before the port', async () => {
+  let called = false;
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({}) },
+    metrics: { list: async () => { called = true; return {}; } },
+    logs: { streams: async () => { called = true; return {}; } },
+    narrate: (e) => narrated.push(e),
+  };
+  const { discover_metrics, discover_log_groups } = toolsByName(kindedCtx(), ports);
+
+  assert.equal(await discover_metrics.invoke({ source: 'loki' }), "DENIED: discovery loki/metrics.list is outside this incident's scope.");
+  assert.equal(await discover_log_groups.invoke({ source: 'prometheus' }), "DENIED: discovery prometheus/logs.streams is outside this incident's scope.");
+  assert.equal(await discover_metrics.invoke({ source: 'datadog' }), "DENIED: discovery datadog/metrics.list is outside this incident's scope.");
+  assert.equal(called, false);
+  assert.deepEqual(narrated.map((e) => e.kind), ['denied', 'denied', 'denied']);
+  assert.deepEqual(narrated[0], { kind: 'denied', source: 'loki', operation: 'metrics.list', resource: '(discovery)' });
+});
+
+test('T036: a port refusal (kind-not-declared / not-configured) is returned verbatim and narrated as query-failed', async () => {
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({}) },
+    metrics: { list: async () => ({ error: 'kind-not-declared: prometheus declares metrics (no canonical metrics capability)' }) },
+    narrate: (e) => narrated.push(e),
+  };
+  const { discover_metrics } = toolsByName(kindedCtx(), ports);
+  const out = JSON.parse(await discover_metrics.invoke({ source: 'prometheus' }));
+  assert.match(out.error, /^kind-not-declared: prometheus declares metrics/);
+  assert.equal(narrated[0].kind, 'query-failed');
+  assert.equal(narrated[0].operation, 'metrics.list');
+});
+
+test('T036: without kind ports wired (the fixture/eval path) discovery answers an honest error, never the data port', async () => {
+  let dataCalled = false;
+  const ports = { data: { query: async () => { dataCalled = true; return {}; } }, narrate: () => {} };
+  const { discover_metrics } = toolsByName(kindedCtx(), ports);
+  const out = JSON.parse(await discover_metrics.invoke({ source: 'prometheus' }));
+  assert.match(out.error, /^discovery-unavailable: this run has no metrics\.list port/);
+  assert.equal(dataCalled, false);
+});

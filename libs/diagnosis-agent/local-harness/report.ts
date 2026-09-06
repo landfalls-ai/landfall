@@ -59,6 +59,8 @@ export function makeCheck(input: Omit<Check, 'verdict'> & { verdict: Check['verd
 
 const CHECK_NAMES: Record<string, string> = {
   'investigation-concluded': 'investigation reached a terminal state',
+  // 20260906-204144-data-source-sdk (T039, SC-001)
+  'discovery-reaches-declared-kinds': 'kind-based discovery reached every connected source declaring metrics or logs',
   'dashboard-widgets-match-scenario': 'dashboard shows scenario-appropriate widgets',
   'dashboard-live-update': 'a second investigation pass produces new widgets',
   'chat-reply': 'a directed chat message gets a real agent reply',

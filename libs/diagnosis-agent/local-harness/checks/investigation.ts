@@ -107,4 +107,95 @@ export async function runInvestigationCheck(
   });
 }
 
+/** One connected source as `GET /o/:slug/plugins` lists it (`ConnectedPlugin`). */
+interface ListedPlugin {
+  source: string;
+  kinds?: string[];
+}
+
+const DISCOVERY_KINDS = ['metrics', 'logs'] as const;
+
+/**
+ * 20260906-204144-data-source-sdk (T039, SC-001): after the investigation, every connected
+ * source whose catalog declares `metrics` or `logs` must have been reached by a kind-based
+ * discovery call (`discover_metrics` / `discover_log_groups`), observed as an `agent.query`
+ * timeline event with the `(discovery)` resource that was neither denied nor failed. A
+ * source declaring a kind the agent never discovered is the exact regression the
+ * kind-based tools exist to prevent (a source spelling its listing differently from
+ * CloudWatch was unreachable before). Run after `runInvestigationCheck`, on the same
+ * incident, so the timeline is complete.
+ */
+export async function runDiscoveryCoverageCheck(
+  accessToken: string,
+  orgSlug: string,
+  incidentId: string,
+): Promise<Check> {
+  const start = Date.now();
+  const id = 'discovery-reaches-declared-kinds';
+
+  const pluginsRes = await api(`/o/${orgSlug}/plugins`, { token: accessToken });
+  if (!pluginsRes.ok) {
+    return makeCheck({
+      id,
+      verdict: 'fail',
+      evidence: {},
+      shortfall: `GET /o/${orgSlug}/plugins failed: ${pluginsRes.status} ${await pluginsRes.text()}`,
+      durationMs: Date.now() - start,
+      genuineEvidence: false,
+    });
+  }
+  const listed = ((await pluginsRes.json()) as { plugins?: ListedPlugin[] }).plugins ?? [];
+  const expected = new Map<string, Set<string>>();
+  for (const plugin of listed) {
+    for (const kind of DISCOVERY_KINDS) {
+      if (!(plugin.kinds ?? []).includes(kind)) continue;
+      if (!expected.has(plugin.source)) expected.set(plugin.source, new Set());
+      expected.get(plugin.source)!.add(kind);
+    }
+  }
+
+  const timeline = await getTimeline(accessToken, orgSlug, incidentId);
+  const reached = new Set<string>();
+  let lastSeq: number | undefined;
+  for (const e of timeline) {
+    const p = e.payload ?? {};
+    if (e.type !== 'agent.query' || p['resource'] !== '(discovery)' || p['denied'] || p['failed']) continue;
+    if (typeof p['source'] === 'string') {
+      reached.add(p['source']);
+      lastSeq = e.seq;
+    }
+  }
+
+  const durationMs = Date.now() - start;
+  if (expected.size === 0) {
+    return makeCheck({
+      id,
+      verdict: 'fail',
+      evidence: {},
+      shortfall: 'no connected source declares metrics or logs, so kind-based discovery had nothing to reach (connect at least one source, e.g. LANDFALL_FAKE_SOURCE=1)',
+      durationMs,
+      genuineEvidence: false,
+    });
+  }
+  const missing = [...expected.entries()].filter(([source]) => !reached.has(source)).map(([source, kinds]) => `${source} [${[...kinds].join(', ')}]`);
+  if (missing.length > 0) {
+    return makeCheck({
+      id,
+      verdict: 'fail',
+      evidence: lastSeq !== undefined ? { seq: lastSeq } : {},
+      shortfall: `discovery never reached: ${missing.join('; ')} (reached: [${[...reached].join(', ')}])`,
+      durationMs,
+      genuineEvidence: reached.size > 0,
+    });
+  }
+  return makeCheck({
+    id,
+    verdict: 'pass',
+    evidence: lastSeq !== undefined ? { seq: lastSeq } : {},
+    shortfall: null,
+    durationMs,
+    genuineEvidence: reached.size > 0,
+  });
+}
+
 export { getTimeline, TERMINAL_TYPES };

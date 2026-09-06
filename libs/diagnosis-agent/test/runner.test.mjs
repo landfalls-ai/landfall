@@ -280,3 +280,33 @@ test('orgInstructions passed to runInvestigation does not break Agent constructi
   }
   assert.equal(called, true);
 });
+
+test('20260906-204144-data-source-sdk (T037): each operation line renders its [kind] and its (canonical <call>) marker, and a descriptor without them renders exactly as before', () => {
+  const ctx = {
+    ...BASE_CTX,
+    scope: {
+      capabilities: [
+        {
+          source: 'prometheus',
+          operations: [
+            { operation: 'listMetrics', kind: 'metrics', canonical: 'list', description: 'Which metric names exist.', params: { match: 'optional selector' } },
+            { operation: 'rangeQuery', kind: 'metrics', canonical: 'range', description: 'A series over a window.', params: {} },
+            { operation: 'listAlerts', kind: 'metrics', description: 'Firing alerts.', params: {} },
+          ],
+        },
+        {
+          source: 'cloudwatch',
+          operations: [{ operation: 'getMetricStatistics', description: 'Read a metric statistic series.', params: {} }],
+        },
+      ],
+      resources: ['prometheus/query'],
+    },
+  };
+  const rendered = renderScope(ctx);
+
+  assert.match(rendered, /  - listMetrics: Which metric names exist\. \[params — match: optional selector\] \[metrics\] \(canonical list\)\n/);
+  assert.match(rendered, /  - rangeQuery: A series over a window\. \[metrics\] \(canonical range\)\n/);
+  assert.match(rendered, /  - listAlerts: Firing alerts\. \[metrics\]\n/);
+  assert.match(rendered, /  - getMetricStatistics: Read a metric statistic series\.\n/);
+  assert.doesNotMatch(rendered, /getMetricStatistics: Read a metric statistic series\. \[/);
+});

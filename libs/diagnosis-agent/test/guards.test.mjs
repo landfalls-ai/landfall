@@ -8,7 +8,7 @@
 // cross-source pairing can slip through to fail inside a provider.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inScope, isScopedResource, canDiscover } from '../src/guards.mjs';
+import { inScope, isScopedResource, canDiscover, canDiscoverKind } from '../src/guards.mjs';
 
 /** One capability-catalog entry, descriptor docs included (the registry shape). */
 const cap = (source, ops, extra = {}) => ({
@@ -174,4 +174,66 @@ test('scope is read from the context, never widened by the arguments', () => {
   const narrowCtx = { ...ctx, scope: { ...ctx.scope, resources: ['cloudfront/5xxErrorRate'] } };
   assert.equal(isScopedResource(narrowCtx, 'origin/p99'), false);
   assert.equal(isScopedResource(narrowCtx, 'cloudfront/5xxErrorRate'), true);
+});
+
+// ---------------------------------------------------------------------------
+// 20260906-204144-data-source-sdk (T035): discovery by KIND. The kind-based tools name no
+// provider operation, so the guard reads the `kind` each descriptor carries.
+// ---------------------------------------------------------------------------
+
+/** A capability entry whose descriptors carry `kind` (the registry shape since this feature). */
+const kindedCap = (source, ops, extra = {}) => ({
+  source,
+  operations: ops.map(([operation, kind, canonical]) => ({ operation, kind, description: `${operation} (test)`, params: {}, ...(canonical ? { canonical } : {}) })),
+  ...extra,
+});
+
+const kindedCtx = {
+  ...ctx,
+  scope: {
+    capabilities: [
+      kindedCap('prometheus', [['listMetrics', 'metrics', 'list'], ['rangeQuery', 'metrics', 'range']]),
+      kindedCap('loki', [['listLabels', 'logs', 'streams'], ['queryRange', 'logs', 'range']]),
+      kindedCap('github', [['searchCode', 'changes']]),
+      kindedCap('fake', [['listMetrics', 'metrics', 'list'], ['listStreams', 'logs', 'streams']]),
+    ],
+    resources: ['prometheus/query', 'loki/query'],
+  },
+};
+
+test('T035 canDiscoverKind: allowed when the source advertises ANY operation of that kind, whatever it is named', () => {
+  assert.equal(canDiscoverKind(kindedCtx, 'prometheus', 'metrics'), true);
+  assert.equal(canDiscoverKind(kindedCtx, 'loki', 'logs'), true);
+  assert.equal(canDiscoverKind(kindedCtx, 'fake', 'metrics'), true);
+  assert.equal(canDiscoverKind(kindedCtx, 'fake', 'logs'), true);
+});
+
+test('T035 canDiscoverKind: denied for a kind the source does not declare, an unconnected source, or a kind nobody declares', () => {
+  assert.equal(canDiscoverKind(kindedCtx, 'prometheus', 'logs'), false);   // metrics-only source
+  assert.equal(canDiscoverKind(kindedCtx, 'loki', 'metrics'), false);      // logs-only source
+  assert.equal(canDiscoverKind(kindedCtx, 'github', 'metrics'), false);    // changes-only source
+  assert.equal(canDiscoverKind(kindedCtx, 'datadog', 'metrics'), false);   // not connected
+  assert.equal(canDiscoverKind(kindedCtx, 'prometheus', 'chat'), false);
+});
+
+test('T035 canDiscoverKind: descriptors without a kind (the legacy fixture scope) never satisfy a kind, and absent capabilities refuse everything', () => {
+  assert.equal(canDiscoverKind(ctx, 'cloudwatch', 'metrics'), false);
+  assert.equal(canDiscoverKind({ ...ctx, scope: { resources: [] } }, 'cloudwatch', 'metrics'), false);
+  assert.equal(canDiscoverKind({ ...ctx, scope: { capabilities: [], resources: [] } }, 'cloudwatch', 'metrics'), false);
+});
+
+test('T035 canDiscoverKind: the pairing is per source across all of its connections (a kind advertised by any connection counts)', () => {
+  const twoConn = {
+    ...ctx,
+    scope: {
+      capabilities: [
+        kindedCap('cloudwatch', [['getMetricStatistics', 'metrics', 'range']], { connectionId: 'a' }),
+        kindedCap('cloudwatch', [['describeLogGroups', 'logs', 'streams']], { connectionId: 'b' }),
+      ],
+      resources: [],
+    },
+  };
+  assert.equal(canDiscoverKind(twoConn, 'cloudwatch', 'metrics'), true);
+  assert.equal(canDiscoverKind(twoConn, 'cloudwatch', 'logs'), true);
+  assert.equal(canDiscoverKind(twoConn, 'cloudwatch', 'changes'), false);
 });

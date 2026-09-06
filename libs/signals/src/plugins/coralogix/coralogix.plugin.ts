@@ -12,8 +12,9 @@
 // `RawResult.raw` — no normalization into a common shape (feature 013 FR-005).
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
-import { registerWindows, type WindowSpec } from '../../model/window';
-import { rawResult, type SourcePlugin } from '../plugin';
+import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
+import type { LogsCapability, LogsSource } from '../kinds';
+import { rawResult } from '../plugin';
 
 /** Base URL (derived from the stored `domain`) + the stored, already-verified API key. */
 export interface CoralogixPluginConfig {
@@ -46,7 +47,7 @@ function toIsoString(value: unknown): string | undefined {
  * it is never exposed to callers. Operations return Coralogix's DataPrime query
  * response verbatim.
  */
-export class CoralogixPlugin implements SourcePlugin {
+export class CoralogixPlugin implements LogsSource {
   readonly source = 'coralogix';
 
   /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
@@ -55,11 +56,22 @@ export class CoralogixPlugin implements SourcePlugin {
     query: { start: 'startDate', end: 'endDate', format: 'iso' },
   };
 
+  /** 20260906-204144-data-source-sdk (T032): the canonical logs capability; every call
+   * delegates to `invoke()`. `streams` is the platform-built activity `discover` query;
+   * `range` takes `query` as DataPrime (the operation's default syntax). Metrics are
+   * deliberately not declared: Coralogix's query surface is logs-shaped (data-model §1). */
+  readonly logs: LogsCapability;
+
   private readonly apiBase: string;
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(config: CoralogixPluginConfig, fetchImpl: typeof fetch = fetch) {
+    this.logs = {
+      window: CoralogixPlugin.WINDOWS['query'],
+      streams: (_filter, ctx) => this.invoke('discover', {}, ctx),
+      range: (q, ctx) => this.invoke('query', applyWindow(this.logs.window, { query: q.query }, q.window), ctx),
+    };
     this.apiBase = config.apiBase;
     this.apiKey = config.apiKey;
     this.fetchImpl = fetchImpl;
@@ -70,6 +82,7 @@ export class CoralogixPlugin implements SourcePlugin {
       {
         operation: 'discover',
         kind: 'logs',
+        canonical: 'streams',
         description:
           'DataPrime query surfacing recent application/subsystem activity — DISCOVER what exists to query.',
         params: {
@@ -79,6 +92,7 @@ export class CoralogixPlugin implements SourcePlugin {
       {
         operation: 'query',
         kind: 'logs',
+        canonical: 'range',
         window: CoralogixPlugin.WINDOWS['query'],
         description: 'Coralogix DataPrime/Lucene query — run a query against Coralogix log data.',
         params: {

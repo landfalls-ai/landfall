@@ -11,7 +11,7 @@
 // before the port is ever called, and this port independently refuses a source
 // the organization has not connected. Read-only by construction (the signals
 // plugins expose no writes).
-import type { OperationDescriptor, TenantContext } from '@landfall/signals';
+import { isLogsSource, isMetricsSource, kindsOf, type OperationDescriptor, type TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 
 /** Matches the canonical cloudfront-5xx scenario handles (libs/simulation). */
@@ -318,5 +318,62 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
       }
       return signals.invoke(i.source, i.operation, i.params ?? {}, contextFor(i), incidentId);
     },
+    // 20260906-204144-data-source-sdk (T034): the KIND-based discovery ports. The agent's
+    // discover_metrics / discover_log_groups tools no longer name a provider operation;
+    // they ask for the source's canonical `metrics.list` / `logs.streams`, and the plugin
+    // itself decides which native operation that is (research R3). A source that declares
+    // no such capability is refused with the kinds its catalog does declare, so the model
+    // learns the vocabulary instead of guessing a name. Same order of gates as `discover`:
+    // unconfigured first (never attempted), then the plugin instance, then the capability.
+    // The capability call is audited through `invokeCanonical`, the same record `invoke`
+    // writes, with the plugin's own native operation name in it.
+    metrics: {
+      list: async (
+        _ctx: unknown,
+        i: { source: string; connection?: string; account?: string; namespace?: string; match?: string },
+      ): Promise<unknown> => {
+        if (!(await offers(i.source))) {
+          return { error: `not-configured: this organization has no "${i.source}" connection` };
+        }
+        const ctx = contextFor(i);
+        const resolved = await signals.pluginFor(ctx, i.source);
+        if ('reason' in resolved) return { error: resolved.reason };
+        const plugin = resolved.plugin;
+        if (!isMetricsSource(plugin)) {
+          return { error: kindNotDeclared(i.source, 'metrics', kindsOf(plugin.operations())) };
+        }
+        const filter = { ...(i.namespace ? { namespace: i.namespace } : {}), ...(i.match ? { match: i.match } : {}) };
+        return signals.invokeCanonical(i.source, 'metrics.list', ctx, () => plugin.metrics.list(filter, ctx), incidentId);
+      },
+    },
+    logs: {
+      streams: async (
+        _ctx: unknown,
+        i: { source: string; connection?: string; account?: string; prefix?: string; label?: string },
+      ): Promise<unknown> => {
+        if (!(await offers(i.source))) {
+          return { error: `not-configured: this organization has no "${i.source}" connection` };
+        }
+        const ctx = contextFor(i);
+        const resolved = await signals.pluginFor(ctx, i.source);
+        if ('reason' in resolved) return { error: resolved.reason };
+        const plugin = resolved.plugin;
+        if (!isLogsSource(plugin)) {
+          return { error: kindNotDeclared(i.source, 'logs', kindsOf(plugin.operations())) };
+        }
+        const filter = { ...(i.prefix ? { prefix: i.prefix } : {}), ...(i.label ? { label: i.label } : {}) };
+        return signals.invokeCanonical(i.source, 'logs.streams', ctx, () => plugin.logs.streams(filter, ctx), incidentId);
+      },
+    },
   };
+}
+
+/**
+ * 20260906-204144-data-source-sdk: the refusal a kind-based discovery port answers with when
+ * the source implements no canonical capability for that kind. Names the kinds the source's
+ * catalog DOES declare so the model can retarget rather than retry.
+ */
+function kindNotDeclared(source: string, kind: 'metrics' | 'logs', declared: readonly string[]): string {
+  const kinds = declared.length ? declared.join(', ') : 'no kinds';
+  return `kind-not-declared: ${source} declares ${kinds} (no canonical ${kind} capability)`;
 }

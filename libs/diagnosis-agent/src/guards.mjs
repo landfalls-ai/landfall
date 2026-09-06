@@ -48,3 +48,18 @@ export function isScopedResource(ctx, resource) {
 export function canDiscover(ctx, source, operation) {
   return pairedCapability(ctx, source, operation);
 }
+
+/**
+ * 20260906-204144-data-source-sdk (T035): discovery by KIND. The kind-based discovery
+ * tools (`discover_metrics`, `discover_log_groups`) name no provider operation, so the
+ * name-based guard above cannot answer for them; this one allows discovery for a source
+ * when ANY capability entry for that source advertises an operation of that kind
+ * (`kind` is declared by the plugin on each descriptor, research R1). Same posture as
+ * `canDiscover`: scope comes from the trusted RunContext, a source the organization has
+ * not connected has no capability entry, and absent `capabilities` refuses everything.
+ */
+export function canDiscoverKind(ctx, source, kind) {
+  return (ctx.scope.capabilities ?? []).some(
+    (c) => c.source === source && c.operations.some((o) => o.kind === kind),
+  );
+}

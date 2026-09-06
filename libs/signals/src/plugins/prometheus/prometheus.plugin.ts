@@ -20,8 +20,9 @@
 // distinguishable from "fine, nothing there".
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
-import { registerWindows, type WindowSpec } from '../../model/window';
-import { rawResult, type SourcePlugin } from '../plugin';
+import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
+import type { MetricsCapability, MetricsSource } from '../kinds';
+import { rawResult } from '../plugin';
 
 /**
  * Base URL (for this deployment, the compose-internal `http://prometheus:9090` — spec.md's
@@ -46,7 +47,7 @@ const DEFAULT_LOOKBACK_MINUTES = 60;
  * Read-only plugin for the `prometheus` source. OWNS the credentialed `bearerToken`/`basicAuth`;
  * neither is ever exposed to a caller. Operations return Prometheus's JSON API response verbatim.
  */
-export class PrometheusPlugin implements SourcePlugin {
+export class PrometheusPlugin implements MetricsSource {
   readonly source = 'prometheus';
 
   /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
@@ -55,12 +56,37 @@ export class PrometheusPlugin implements SourcePlugin {
     rangeQuery: { start: 'start', end: 'end', step: 'step', format: 'iso', stepFormat: 'duration' },
   };
 
+  /** 20260906-204144-data-source-sdk (T030): the canonical metrics capability; every call
+   * delegates to `invoke()`. `range`/`instant` take `expr` (PromQL); `step` is seconds and
+   * is encoded as Prometheus's duration string. */
+  readonly metrics: MetricsCapability;
+
   private readonly baseUrl: string;
   private readonly bearerToken?: string;
   private readonly basicAuth?: { username: string; password: string };
   private readonly fetchImpl: typeof fetch;
 
   constructor(config: PrometheusPluginConfig, fetchImpl: typeof fetch = fetch) {
+    this.metrics = {
+      window: PrometheusPlugin.WINDOWS['rangeQuery'],
+      list: (filter, ctx) => this.invoke('listMetrics', filter.match ? { match: filter.match } : {}, ctx),
+      range: (q, ctx) =>
+        this.invoke(
+          'rangeQuery',
+          applyWindow(
+            this.metrics.window,
+            { promql: q.expr ?? '', ...(q.step ? { step: `${q.step}s` } : {}) },
+            q.window,
+          ),
+          ctx,
+        ),
+      instant: (q, ctx) =>
+        this.invoke(
+          'instantQuery',
+          { promql: q.expr ?? '', ...(q.atMs ? { time: new Date(q.atMs).toISOString() } : {}) },
+          ctx,
+        ),
+    };
     // Trailing slash stripped so `${this.baseUrl}/api/v1/...` never doubles up — the same
     // defensive trim `sentryApiBase`/`coralogixApiBase` apply in tenant-credential-resolver.ts.
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
@@ -76,6 +102,7 @@ export class PrometheusPlugin implements SourcePlugin {
         // DO NOT RENAME. Any other name makes this plugin invisible to that tool.
         operation: 'listMetrics',
         kind: 'metrics',
+        canonical: 'list',
         description:
           "Prometheus's /api/v1/label/__name__/values — DISCOVER what metric names exist before querying.",
         params: {
@@ -94,6 +121,7 @@ export class PrometheusPlugin implements SourcePlugin {
       {
         operation: 'rangeQuery',
         kind: 'metrics',
+        canonical: 'range',
         window: PrometheusPlugin.WINDOWS['rangeQuery'],
         description:
           "Prometheus's /api/v1/query_range — evaluate a PromQL expression over a time range, for correlating a metric against an incident's window.",

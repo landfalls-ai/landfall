@@ -7,6 +7,7 @@ import {
   type ConnectedPlugin,
   type EntityRef,
   type RawResult,
+  type SourcePlugin,
   type TenantContext,
 } from '@landfall/signals';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -82,6 +83,57 @@ export class SignalsService {
    */
   listPlugins(tenantId: string): Promise<ConnectedPlugin[]> {
     return this.tenantRegistry.listFor(tenantId);
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (T034): the organization's plugin instance for `source`
+   * (its capability objects and shape adapters), or the refusal reason. Resolves through
+   * the per-tenant registry (`TenantPluginRegistry.pluginFor`, itself over
+   * `TenantCredentialResolver.resolve`); a plain process-wide registry, as some unit tests
+   * bind, answers from its own `get()`. Consumers: the live-data discovery ports and, in
+   * T045-T047, the dashboard engine, the watcher and live metrics.
+   */
+  async pluginFor(ctx: TenantContext, source: string): Promise<{ plugin: SourcePlugin } | { reason: string }> {
+    const registry = this.registry as Partial<TenantPluginRegistry>;
+    if (typeof registry.pluginFor === 'function') {
+      return registry.pluginFor(ctx, source);
+    }
+    const plugin = this.registry.get(source);
+    return plugin ? { plugin } : { reason: `unknown-source: no telemetry source "${source}"` };
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (T034): run a CANONICAL capability call (`metrics.list`,
+   * `logs.streams`, ...) on a plugin obtained from `pluginFor` with the same audit record a
+   * raw `invoke()` writes. The capability delegates to the plugin's own `invoke()`, which
+   * throws on a provider failure; that throw is caught into the registry's `partial` +
+   * `error` envelope here so the graceful-degradation contract (FR-010) holds on this door
+   * too, and the envelope's own `source`/`operation`/`params` feed the audit entry.
+   */
+  async invokeCanonical(
+    source: string,
+    operation: string,
+    ctx: TenantContext,
+    run: () => Promise<RawResult>,
+    incidentId?: string,
+    attribution?: CallAttribution,
+  ): Promise<RawResult> {
+    let result: RawResult;
+    try {
+      result = await run();
+    } catch (error) {
+      result = {
+        source,
+        operation,
+        params: {},
+        fetchedAt: new Date().toISOString(),
+        raw: undefined,
+        partial: true,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+    await this.recordInvoke(ctx, result.source, result.operation, result.params, result, incidentId, attribution);
+    return result;
   }
 
   /**

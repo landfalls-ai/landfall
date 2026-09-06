@@ -358,6 +358,9 @@ export class ChatReactionService implements OnModuleInit {
     const ports = {
       data: { query: live.query },
       ...(live.discover ? { discover: live.discover } : {}),
+      // 20260906-204144-data-source-sdk (T034): the kind-based discovery ports.
+      metrics: live.metrics,
+      logs: live.logs,
       room: {
         updates: async (_c: unknown, sinceSeq: number) =>
           visible

@@ -44,8 +44,9 @@ import {
 } from '@aws-sdk/client-ecs';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
-import { registerWindows, type WindowSpec } from '../../model/window';
-import { rawResult, type SourcePlugin } from '../plugin';
+import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
+import type { LogsCapability, LogsSource, MetricsCapability, MetricsSource } from '../kinds';
+import { rawResult } from '../plugin';
 
 /**
  * Endpoint + region + credentials the AWS read clients are built from.
@@ -97,7 +98,7 @@ function toEpochMs(value: unknown): number | undefined {
  * callers. Operations map 1:1 onto AWS read commands and return the SDK response
  * verbatim.
  */
-export class CloudWatchPlugin implements SourcePlugin {
+export class CloudWatchPlugin implements MetricsSource, LogsSource {
   readonly source = 'cloudwatch';
 
   /**
@@ -113,8 +114,19 @@ export class CloudWatchPlugin implements SourcePlugin {
     lookupEvents: { start: 'StartTime', end: 'EndTime', format: 'date' },
   };
 
+  /**
+   * 20260906-204144-data-source-sdk (T028): the canonical capability objects. Each call
+   * delegates to `invoke()` with CloudWatch's own operation and params, so audit, scope and
+   * provenance are identical whichever door a caller used. `metrics.range` takes a
+   * `selector` (Namespace, MetricName, Dimensions, optional Statistics/Period), never an
+   * `expr`: CloudWatch has no query language. `logs.range` reads `query` as
+   * `<logGroupName>[ <filterPattern>]` (first whitespace-separated token is the group).
+   */
+  readonly metrics: MetricsCapability;
+  readonly logs: LogsCapability;
+
   private readonly cloudWatch: CloudWatchClient;
-  private readonly logs: CloudWatchLogsClient;
+  private readonly logsClient: CloudWatchLogsClient;
   private readonly cloudTrail: CloudTrailClient;
   private readonly elbv2: ElasticLoadBalancingV2Client;
   private readonly ecs: ECSClient;
@@ -137,10 +149,59 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
     };
     this.cloudWatch = new CloudWatchClient(clientConfig);
-    this.logs = new CloudWatchLogsClient(clientConfig);
+    this.logsClient = new CloudWatchLogsClient(clientConfig);
     this.cloudTrail = new CloudTrailClient(clientConfig);
     this.elbv2 = new ElasticLoadBalancingV2Client(clientConfig);
     this.ecs = new ECSClient(clientConfig);
+
+    this.metrics = {
+      window: CloudWatchPlugin.WINDOWS['getMetricStatistics'],
+      list: (filter, ctx) =>
+        this.invoke(
+          'listMetrics',
+          {
+            ...(filter.namespace ? { Namespace: filter.namespace } : {}),
+            ...(filter.match ? { MetricName: filter.match } : {}),
+          },
+          ctx,
+        ),
+      range: (q, ctx) =>
+        this.invoke(
+          'getMetricStatistics',
+          applyWindow(
+            this.metrics.window,
+            {
+              Statistics: ['Average'],
+              ...(q.selector ?? {}),
+              ...(q.step ? { Period: q.step } : {}),
+            },
+            q.window,
+          ),
+          ctx,
+        ),
+    };
+    this.logs = {
+      window: CloudWatchPlugin.WINDOWS['filterLogEvents'],
+      streams: (filter, ctx) =>
+        this.invoke('describeLogGroups', filter.prefix ? { logGroupNamePrefix: filter.prefix } : {}, ctx),
+      range: (q, ctx) => {
+        const [logGroupName, ...rest] = q.query.trim().split(/\s+/);
+        const filterPattern = rest.join(' ');
+        return this.invoke(
+          'filterLogEvents',
+          applyWindow(
+            this.logs.window,
+            {
+              logGroupName,
+              ...(filterPattern ? { filterPattern } : {}),
+              ...(q.limit ? { limit: q.limit } : {}),
+            },
+            q.window,
+          ),
+          ctx,
+        );
+      },
+    };
   }
 
   operations(): OperationDescriptor[] {
@@ -148,6 +209,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       {
         operation: 'getMetricStatistics',
         kind: 'metrics',
+        canonical: 'range',
         window: CloudWatchPlugin.WINDOWS['getMetricStatistics'],
         description: 'CloudWatch GetMetricStatistics — a metric statistic series.',
         params: {
@@ -174,6 +236,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       {
         operation: 'filterLogEvents',
         kind: 'logs',
+        canonical: 'range',
         window: CloudWatchPlugin.WINDOWS['filterLogEvents'],
         description: 'CloudWatch Logs FilterLogEvents — log events in a group/window.',
         params: {
@@ -212,6 +275,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       {
         operation: 'listMetrics',
         kind: 'metrics',
+        canonical: 'list',
         description: 'CloudWatch ListMetrics — DISCOVER available metrics (namespace/name/dimensions).',
         params: {
           Namespace: 'optional filter, e.g. AWS/CloudFront',
@@ -222,6 +286,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       {
         operation: 'describeLogGroups',
         kind: 'logs',
+        canonical: 'streams',
         description: 'CloudWatch Logs DescribeLogGroups — DISCOVER available log groups.',
         params: {
           logGroupNamePrefix: 'optional prefix filter',
@@ -281,7 +346,7 @@ export class CloudWatchPlugin implements SourcePlugin {
           } as unknown as GetMetricDataCommandInput),
         );
       case 'filterLogEvents':
-        return this.logs.send(
+        return this.logsClient.send(
           new FilterLogEventsCommand({
             ...params,
             startTime: toEpochMs(params['startTime']),
@@ -313,11 +378,11 @@ export class CloudWatchPlugin implements SourcePlugin {
           new ListMetricsCommand({ ...params } as unknown as ListMetricsCommandInput),
         );
       case 'describeLogGroups':
-        return this.logs.send(
+        return this.logsClient.send(
           new DescribeLogGroupsCommand({ ...params } as unknown as DescribeLogGroupsCommandInput),
         );
       case 'describeLogStreams':
-        return this.logs.send(
+        return this.logsClient.send(
           new DescribeLogStreamsCommand({ ...params } as unknown as DescribeLogStreamsCommandInput),
         );
       default:

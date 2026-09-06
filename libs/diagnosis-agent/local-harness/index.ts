@@ -11,7 +11,7 @@ import type { Scenario } from '@landfall/simulation';
 
 import { bootstrap, CORE_API_BASE_URL, type Session } from './bootstrap';
 import { releaseLock } from './lock';
-import { runInvestigationCheck } from './checks/investigation';
+import { runDiscoveryCoverageCheck, runInvestigationCheck } from './checks/investigation';
 import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck, runCanvasV3WidgetsCheck, runWidgetWindowRequeryCheck } from './checks/dashboard';
 import { runChatReplyCheck } from './checks/chat';
 import { joinAsInvestigator } from './mcp-investigator';
@@ -84,6 +84,13 @@ async function runScenarioChecks(session: Session, scenarioKey: string): Promise
   checks.push(
     ...(await isolated('investigation-concluded', () =>
       runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, scenarioKey),
+    )),
+  );
+
+  // 20260906-204144-data-source-sdk (T039, SC-001): on the completed timeline.
+  checks.push(
+    ...(await isolated('discovery-reaches-declared-kinds', () =>
+      runDiscoveryCoverageCheck(session.accessToken, session.orgSlug, incidentId),
     )),
   );
 

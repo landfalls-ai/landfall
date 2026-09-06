@@ -20,8 +20,9 @@
 // the same graceful-degradation contract every other plugin follows.
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
-import { registerWindows, type WindowSpec } from '../../model/window';
-import { rawResult, type SourcePlugin } from '../plugin';
+import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
+import type { LogsCapability, LogsSource } from '../kinds';
+import { rawResult } from '../plugin';
 
 /**
  * Base URL (for this deployment, the compose-internal `http://loki:3100` — spec.md's Assumptions
@@ -47,7 +48,7 @@ export interface LokiPluginConfig {
  * `basicAuth`; none is ever exposed to a caller. Operations return Loki's JSON API response
  * verbatim.
  */
-export class LokiPlugin implements SourcePlugin {
+export class LokiPlugin implements LogsSource {
   readonly source = 'loki';
 
   /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
@@ -56,6 +57,11 @@ export class LokiPlugin implements SourcePlugin {
     queryRange: { start: 'start', end: 'end', format: 'epoch-ns' },
   };
 
+  /** 20260906-204144-data-source-sdk (T031): the canonical logs capability; every call
+   * delegates to `invoke()`. `range` takes `query` as LogQL. `streams` is Loki's label
+   * listing (it takes no filter; `prefix`/`label` are not sent). */
+  readonly logs: LogsCapability;
+
   private readonly baseUrl: string;
   private readonly tenantId?: string;
   private readonly bearerToken?: string;
@@ -63,6 +69,16 @@ export class LokiPlugin implements SourcePlugin {
   private readonly fetchImpl: typeof fetch;
 
   constructor(config: LokiPluginConfig, fetchImpl: typeof fetch = fetch) {
+    this.logs = {
+      window: LokiPlugin.WINDOWS['queryRange'],
+      streams: (_filter, ctx) => this.invoke('listLabels', {}, ctx),
+      range: (q, ctx) =>
+        this.invoke(
+          'queryRange',
+          applyWindow(this.logs.window, { logql: q.query, ...(q.limit ? { limit: q.limit } : {}) }, q.window),
+          ctx,
+        ),
+    };
     // Trailing slash stripped so `${this.baseUrl}/loki/api/v1/...` never doubles up — the same
     // defensive trim `PrometheusPlugin`/`sentryApiBase` apply.
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
@@ -77,6 +93,7 @@ export class LokiPlugin implements SourcePlugin {
       {
         operation: 'queryRange',
         kind: 'logs',
+        canonical: 'range',
         window: LokiPlugin.WINDOWS['queryRange'],
         description:
           "Loki's /loki/api/v1/query_range — evaluate a LogQL query over a time range, for correlating log lines against an incident's window.",
@@ -101,6 +118,7 @@ export class LokiPlugin implements SourcePlugin {
       {
         operation: 'listLabels',
         kind: 'logs',
+        canonical: 'streams',
         description:
           "Loki's /loki/api/v1/labels: DISCOVER which label names exist at all, for building a targeted LogQL query.",
         params: {},
