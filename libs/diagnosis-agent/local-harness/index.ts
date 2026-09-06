@@ -17,7 +17,14 @@ import { runChatReplyCheck } from './checks/chat';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
 import { runOrgMemorySequence } from './checks/org-memory';
+// 20260906-204144-data-source-sdk (US6, T070): the fake-source path, under --with-fake-source.
+import { runSdkChecks } from './checks/sdk';
 import { formatLedger, writeReport, allPassed, type Check, type Run } from './report';
+
+/** 20260906-204144-data-source-sdk (T070): per-run switches from the command line. */
+interface RunOptions {
+  withFakeSource: boolean;
+}
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -77,9 +84,17 @@ async function materializeAndTrigger(
 }
 
 /** Run every check for one scenario against a fresh incident. */
-async function runScenarioChecks(session: Session, scenarioKey: string): Promise<Check[]> {
+async function runScenarioChecks(session: Session, scenarioKey: string, options: RunOptions): Promise<Check[]> {
   const { incidentId, scenario } = await materializeAndTrigger(session, scenarioKey);
   const checks: Check[] = [];
+
+  // 20260906-204144-data-source-sdk (US6, T070, SC-007): with the fake source connected,
+  // the SDK path runs on this incident before the investigation: discovery of both kinds,
+  // a range read, a widget shaped through the plugin's own adapters, and a joining agent's
+  // catalog read. Additive: every existing check below still runs against LocalStack.
+  if (options.withFakeSource) {
+    checks.push(...(await isolated('sdk-fake-source', () => runSdkChecks(session.accessToken, session.orgSlug, incidentId))));
+  }
 
   checks.push(
     ...(await isolated('investigation-concluded', () =>
@@ -157,15 +172,17 @@ async function main(): Promise<void> {
     throw new Error(`Unknown scenario "${requestedScenario}". Available: ${Object.keys(SCENARIOS).join(', ')}`);
   }
   const scenarioKeys = requestedScenario ? [requestedScenario] : Object.keys(SCENARIOS);
+  // 20260906-204144-data-source-sdk (T070): opt-in; core-api must run under LANDFALL_FAKE_SOURCE=1.
+  const options: RunOptions = { withFakeSource: args.includes('--with-fake-source') };
 
-  const session = await bootstrap();
+  const session = await bootstrap({ withFakeSource: options.withFakeSource });
   const runId = `run-${Date.now()}`;
   const startedAt = new Date().toISOString();
   const allChecks: Check[] = [];
 
   for (const scenarioKey of scenarioKeys) {
     process.stdout.write(`\n=== scenario: ${scenarioKey} ===\n`);
-    const checks = await runScenarioChecks(session, scenarioKey);
+    const checks = await runScenarioChecks(session, scenarioKey, options);
     allChecks.push(...checks);
     process.stdout.write(`${formatLedger(checks)}\n`);
   }

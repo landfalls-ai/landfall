@@ -20,18 +20,27 @@ import { CONFIG_STORE } from '../integrations/config-store.token';
 import { AppConfigService } from '@landfall/config';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
 import { TenantPluginRegistry } from './tenant-plugin-registry';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
+// module, so the resolver can refuse an uninstalled source without a new cycle.
+import { SourceInstallModule } from '../marketplace/source-install.module';
+import { SourceInstallService } from '../marketplace/source-install.service';
 
 @Module({
-  imports: [IntegrationsModule],
+  imports: [IntegrationsModule, SourceInstallModule],
   providers: [
     {
       provide: TenantCredentialResolver,
-      useFactory: (store: ConfigStore, aws: AwsIntegrationAdapter, githubAppAuth: GithubAppAuth, config: AppConfigService) =>
-        new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv),
+      useFactory: (
+        store: ConfigStore,
+        aws: AwsIntegrationAdapter,
+        githubAppAuth: GithubAppAuth,
+        config: AppConfigService,
+        installs: SourceInstallService,
+      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, installs),
       // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
       // dev-relay override (`buzz/relay-url.ts`) never reads the environment
       // itself. No credential from it reaches the resolver (see the header).
-      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService],
+      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourceInstallService],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is

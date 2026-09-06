@@ -32,6 +32,9 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+// 20260906-204144-data-source-sdk (US5): the data source marketplace, per-organization
+// install state over the same provider registry IntegrationsModule holds.
+import { MarketplaceModule } from './marketplace/marketplace.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { VoiceModule } from './voice/voice.module';
 import { CommsModule } from './comms/comms.module';
@@ -173,6 +176,7 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,
+    MarketplaceModule,
     MetricsModule,
     VoiceModule,
     // Feature 054 — Org Memory: per-organization institutional memory that

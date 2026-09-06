@@ -155,7 +155,17 @@ export function sourceConformance(name: string, factory: SourceFactory, fixtures
       for (const d of plugin.operations()) {
         const fixture = fixtures.invoke[d.operation];
         if (fixture) {
-          const result = await plugin.invoke(d.operation, fixture.params, ctx);
+          // T069: a fixture is the author's statement that this call is handled, so a
+          // rejection here is the violation spec US6 scenario 1 names (an advertised
+          // operation the invoke does not handle), reported with the operation's name.
+          let result: Awaited<ReturnType<SourcePlugin['invoke']>>;
+          try {
+            result = await plugin.invoke(d.operation, fixture.params, ctx);
+          } catch (error) {
+            throw new Error(
+              `conformance: operation "${d.operation}" is advertised but invoke rejected its fixture: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
           assert(result.source === plugin.source, `operation "${d.operation}": envelope.source "${result.source}" is not "${plugin.source}"`);
           assert(result.operation === d.operation, `operation "${d.operation}": envelope.operation is "${result.operation}"`);
           assert(deepEqual(result.params, fixture.params), `operation "${d.operation}": envelope.params do not echo the request`);

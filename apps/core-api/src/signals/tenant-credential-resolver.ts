@@ -167,12 +167,25 @@ export interface RefusedSource {
     | 'unknown-connection'
     | 'unknown-source'
     | 'invalid-config'
-    | 'unknown-account';
+    | 'unknown-account'
+    // 20260906-204144-data-source-sdk (US5, T066): the organization uninstalled the source
+    // from the marketplace. Checked before the cache, so it takes effect on the next read.
+    | 'not-installed';
   source: string;
   reason: string;
 }
 
 export type SourceResolution = ResolvedSource | RefusedSource;
+
+/**
+ * 20260906-204144-data-source-sdk (US5, T066): the marketplace's install-state port,
+ * structurally `SourceInstallService`. Keyed by INTEGRATION id (`aws`, `remote-source`),
+ * the same key the install rows carry, never by signals source name.
+ */
+export interface SourceInstallCheck {
+  isInstalled(tenantId: string, integrationId: string): Promise<boolean>;
+  uninstalledSourceIds(tenantId: string): Promise<Set<string>>;
+}
 
 interface CacheEntry {
   value: SourceResolution;
@@ -219,6 +232,10 @@ export class TenantCredentialResolver {
     // an undefined mode honours the override only when one is set, which is
     // what local dev wants and what production never has.
     private readonly nodeEnv: string | undefined = undefined,
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state. Optional
+    // for the same positional-construction reason; absent means every source counts as
+    // installed, which is what `resolveInstalled()` says of an organization that never chose.
+    private readonly installs?: SourceInstallCheck,
   ) {}
 
   private static key(
@@ -253,7 +270,7 @@ export class TenantCredentialResolver {
   async configuredSources(tenantId: string): Promise<string[]> {
     const key = TenantCredentialResolver.key(tenantId, '*sources*', '');
     const hit = this.sourceCache.get(key);
-    if (hit && hit.expiresAt > this.now()) return hit.value;
+    if (hit && hit.expiresAt > this.now()) return this.installedOnly(tenantId, hit.value, (s) => s);
 
     const stored = await this.store.list(tenantId);
     const sources: string[] = [];
@@ -263,7 +280,20 @@ export class TenantCredentialResolver {
     }
     sources.sort();
     this.sourceCache.set(key, { value: sources, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
-    return sources;
+    return this.installedOnly(tenantId, sources, (s) => s);
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (US5, T066): drop every entry whose source the
+   * organization has uninstalled. Applied AFTER the cache on purpose: the cached value is
+   * the connection listing (a 60-second bound the operator accepted), while the install
+   * flag is read fresh so an uninstall hides the catalog entry on the very next request.
+   */
+  private async installedOnly<T>(tenantId: string, items: T[], sourceOf: (item: T) => string): Promise<T[]> {
+    if (!this.installs || items.length === 0) return items;
+    const uninstalled = await this.installs.uninstalledSourceIds(tenantId);
+    if (uninstalled.size === 0) return items;
+    return items.filter((item) => !uninstalled.has(SOURCE_TO_INTEGRATION[sourceOf(item)] ?? ''));
   }
 
   /** Every configured connection for a provider (for the integrations UI and for
@@ -289,7 +319,7 @@ export class TenantCredentialResolver {
   ): Promise<Array<{ source: string; connectionId: string; label?: string }>> {
     const key = TenantCredentialResolver.key(tenantId, '*connections*', '');
     const hit = this.connectionsCache.get(key);
-    if (hit && hit.expiresAt > this.now()) return hit.value;
+    if (hit && hit.expiresAt > this.now()) return this.installedOnly(tenantId, hit.value, (r) => r.source);
 
     const stored = await this.store.list(tenantId);
     const rows: Array<{ source: string; connectionId: string; label?: string }> = [];
@@ -300,7 +330,7 @@ export class TenantCredentialResolver {
       }
     }
     this.connectionsCache.set(key, { value: rows, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
-    return rows;
+    return this.installedOnly(tenantId, rows, (r) => r.source);
   }
 
   /**
@@ -321,6 +351,17 @@ export class TenantCredentialResolver {
     const integrationId = SOURCE_TO_INTEGRATION[source];
     if (!integrationId) {
       return { status: 'unknown-source', source, reason: `unknown-source: no telemetry source "${source}"` };
+    }
+
+    // 20260906-204144-data-source-sdk (US5, T066): checked BEFORE the cache and never
+    // cached itself, so a read already in flight completes on the plugin it resolved
+    // while the next read after an uninstall is refused; a reinstall is just as immediate.
+    if (this.installs && !(await this.installs.isInstalled(tenantId, integrationId))) {
+      return {
+        status: 'not-installed',
+        source,
+        reason: `not-installed: "${integrationId}" is not installed for this organization (install it from the marketplace)`,
+      };
     }
 
     // The cache key must include the REQUESTED connection (and, 079, the

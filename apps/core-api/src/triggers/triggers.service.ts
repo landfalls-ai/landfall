@@ -20,6 +20,10 @@ import { normalizeManual, remoteConnectionIdOf } from './normalize';
 import { resolveTrigger } from './resolve';
 import type { ConfigStore } from '@landfall/integrations';
 import { CONFIG_STORE } from '../integrations/config-store.token';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state and the
+// source-name to integration-id map the install rows are keyed by.
+import { SourceInstallService } from '../marketplace/source-install.service';
+import { SOURCE_TO_INTEGRATION } from '../signals/tenant-credential-resolver';
 import type {
   NormalizedOpsgenieAction,
   NormalizedTrigger,
@@ -88,6 +92,9 @@ export class TriggersService {
     // Optional so the spec files that construct this class positionally are untouched; absent
     // means a remote trigger is refused (fail closed), never admitted unchecked.
     @Optional() @Inject(CONFIG_STORE) private readonly configStore?: ConfigStore,
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state. Optional
+    // for the same reason; absent means every source counts as installed (`resolveInstalled`).
+    @Optional() private readonly installs?: SourceInstallService,
   ) {}
 
   /**
@@ -326,14 +333,15 @@ export class TriggersService {
   }
 
   /**
-   * Install-state hook (20260906-204144-data-source-sdk, data-model §3): whether the
-   * organization has the source installed from the marketplace. The `source_installs`
-   * check lands with the marketplace phase; until then every source counts as installed,
-   * which keeps the connection and health checks above the only gates.
+   * Install-state hook (20260906-204144-data-source-sdk, data-model §3, T066): whether the
+   * organization has the source installed from the marketplace. `source` is the signals
+   * source name (`remote`); the install rows are keyed by integration id (`remote-source`),
+   * so the map translates. Without the service (a positional construction in a spec) every
+   * source counts as installed, the same default `resolveInstalled()` gives a row-less org.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  protected async isSourceInstalled(_tenantId: string, _source: string): Promise<boolean> {
-    return true;
+  protected async isSourceInstalled(tenantId: string, source: string): Promise<boolean> {
+    if (!this.installs) return true;
+    return this.installs.isInstalled(tenantId, SOURCE_TO_INTEGRATION[source] ?? source);
   }
 
   /** Best-effort `trigger.rejected` audit row, the ingest guard's own shape (never blocks the 422). */

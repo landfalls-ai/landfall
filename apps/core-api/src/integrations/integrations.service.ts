@@ -5,7 +5,7 @@
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
 import { effectiveRelayUrl } from '../buzz/relay-url';
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
   describeResolution,
@@ -43,6 +43,7 @@ import {
   validateConfig,
   type ConfigStore,
   type IntegrationConfigValues,
+  type IntegrationDescriptor,
   type StoredIntegration,
   type PdScheduleResult,
   type PdEscalationPolicyResult,
@@ -58,6 +59,9 @@ import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
 import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+// 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
+// marketplace. A leaf module (no cycle back through this one); see its header.
+import { SourceInstallService } from '../marketplace/source-install.service';
 
 /** A failing connection re-notifies at most once per 24h (feature 048
  * follow-up): flapping or frequent re-checks must not spam the admins. */
@@ -188,6 +192,11 @@ export class IntegrationsService {
     // 2026-08-17: the activation emitter (`integration.connected`). Provided by
     // the global AnalyticsModule, so no module import is needed.
     private readonly analytics: AnalyticsService,
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state. Optional
+    // so the spec files that construct this class positionally are untouched; absent means
+    // every source counts as installed, which is also what an organization that never
+    // chose resolves to (`resolveInstalled`).
+    @Optional() private readonly installs?: SourceInstallService,
   ) {
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
     // because the adapter reads the runtime mode (an http relay is only acceptable outside
@@ -251,7 +260,14 @@ export class IntegrationsService {
     const tenantId = await this.tenantId(slug);
     const stored = await this.store.list(tenantId);
     const now = Date.now();
-    const providers = this.registry.describe(capability as never).map((p) => {
+    // 20260906-204144-data-source-sdk (US5, T066): a source the organization uninstalled
+    // from the marketplace has no wizard card. Only telemetry providers are marketplace
+    // sources, so a chat/paging/cloud-only provider is never hidden by an install row.
+    const uninstalled = this.installs ? await this.installs.uninstalledSourceIds(tenantId) : new Set<string>();
+    const providers = this.registry
+      .describe(capability as never)
+      .filter((p) => !(uninstalled.has(p.id) && p.capabilities.includes('telemetry')))
+      .map((p) => {
       // Feature 046: a provider may now have SEVERAL connections. The
       // provider-level view reports the first (by configuredAt) for backwards
       // compatibility with the existing page, plus the full connection list.
@@ -271,6 +287,15 @@ export class IntegrationsService {
       };
     });
     return { providers };
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (US5, T065): the registry's safe descriptors (schema
+   * only, never a secret value), unfiltered by tenant. The marketplace lists every
+   * bundled source from this, including the ones an organization has uninstalled.
+   */
+  describeProviders(capability?: string): IntegrationDescriptor[] {
+    return this.registry.describe(capability as never);
   }
 
   /** The organization's configured connections for one provider. Never a secret value. */
@@ -334,6 +359,12 @@ export class IntegrationsService {
   ) {
     const adapter = this.registry.get(id);
     if (!adapter) throw new BadRequestException(`unknown integration "${id}"`);
+    // 20260906-204144-data-source-sdk (US5, T066): no connection for a source the
+    // organization uninstalled; the wizard has no card for it, and a direct call gets
+    // told where the switch is rather than a generic validation error.
+    if (this.installs && adapter.capabilities.includes('telemetry') && !(await this.installs.isInstalled(tenantId, id))) {
+      throw new BadRequestException(`"${id}" is not installed for this organization; install it from the marketplace first`);
+    }
     const v = validateConfig(adapter.configSchema, config ?? {});
     if (!v.ok) throw new BadRequestException(`missing required: ${v.missing.join(', ')}`);
 

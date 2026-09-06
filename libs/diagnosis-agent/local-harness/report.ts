@@ -68,6 +68,11 @@ const CHECK_NAMES: Record<string, string> = {
   'investigator-contribution-visible': "a joined investigator's contribution is visible back on the incident",
   'org-memory-cited': 'a second investigation cites the first entry',
   'org-memory-citation-visible': 'the citation record is visible via the API',
+  // 20260906-204144-data-source-sdk (T070, --with-fake-source)
+  'sdk-fake-discover': 'the catalog lists the fake source with metrics and logs',
+  'sdk-fake-query': 'the fake source answers list reads through the tenant proxy',
+  'sdk-fake-widget': "a range read shapes a chart widget through the plugin's own adapters",
+  'sdk-joining-agent-catalog': 'a joining agent reads the fake source from the incident catalog',
 };
 
 /** Render the ledger format quickstart.md describes — mirrors

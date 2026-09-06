@@ -31,10 +31,24 @@
 // copies: materialise the real policy text and probe it as an unprivileged
 // role. Without that, this exact regression is invisible to every other
 // integration test in this suite — which is exactly how it shipped.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 
 const TABLES = ['cli_refresh_chains', 'api_keys', 'mcp_authorization_codes'] as const;
+
+// 20260906-204144-data-source-sdk (T067): tables with the strict tenant-only policy shape
+// (0056/0057), asserted by the second block at the bottom of this file.
+const STRICT_TABLES = ['source_installs'] as const;
+const MIGRATION_0057 = resolve(__dirname, '../../../../libs/persistence/prisma/migrations/0057_source_installs/migration.sql');
+
+// 0057's policy, copied verbatim from the migration (0056's block, name substituted).
+const STRICT_POLICY = (table: string) => `
+  CREATE POLICY tenant_isolation ON ${table}
+    USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+    WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid)
+`;
 
 const BUGGY_POLICY = (table: string) => `
   CREATE POLICY tenant_isolation ON ${table}
@@ -121,6 +135,36 @@ describe('RLS permissive-when-unset policies survive an empty (not just absent) 
           '00000000-0000-0000-0000-000000000000',
         )) as Array<{ count: bigint }>;
         expect(typeof result[0]!.count).toBe('bigint');
+      });
+    });
+  }
+
+  // 20260906-204144-data-source-sdk (US5, T067; R12 row 14): `source_installs` (0057)
+  // carries the STRICT tenant-only policy copied byte-for-byte from 0056 (it is only ever
+  // read inside `withTenant`, which always sets the GUC), not the permissive-when-unset
+  // shape above. Its row here asserts two things: the migration text really carries the
+  // block (FORCE + policy + grant), and that exact policy, materialised, isolates on a real
+  // tenant GUC and does not fall open. The empty-GUC probe is expected to REJECT for this
+  // shape: that is the documented reason the table is never read outside `withTenant`.
+  for (const table of STRICT_TABLES) {
+    describe(`${table} (strict tenant-only policy, 0056 shape)`, () => {
+      afterEach(async () => {
+        await restore(prisma, table);
+      });
+
+      it('the migration carries the RLS block: ENABLE, FORCE, the tenant_isolation policy and the app grant', () => {
+        const sql = readFileSync(MIGRATION_0057, 'utf8');
+        expect(sql).toContain(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`);
+        expect(sql).toContain(`ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY`);
+        expect(sql).toContain(`CREATE POLICY "tenant_isolation" ON "${table}"`);
+        expect(sql).toContain(`GRANT SELECT, INSERT, UPDATE, DELETE ON "${table}" TO "landfall_app"`);
+      });
+
+      it('the strict policy isolates on a real tenant GUC and rejects (never falls open on) an empty one', async () => {
+        await materialize(prisma, table, STRICT_POLICY(table));
+        const result = (await probe(prisma, table, '00000000-0000-0000-0000-000000000000')) as Array<{ count: bigint }>;
+        expect(result[0]!.count).toBe(0n);
+        await expect(probe(prisma, table, '')).rejects.toThrow(/invalid input syntax for type uuid/);
       });
     });
   }

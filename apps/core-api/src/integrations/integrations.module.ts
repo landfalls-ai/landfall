@@ -20,6 +20,9 @@ import { SecretsBackend } from './secrets-backend.port';
 import { AwsSecretsManagerBackend } from './aws-secrets-manager-backend';
 import { InMemorySecretsBackend } from './in-memory-secrets-backend';
 import { AwsOnboardingInfoService } from './aws-onboarding-info.service';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
+// module (PrismaService only) so this import cannot close a cycle.
+import { SourceInstallModule } from '../marketplace/source-install.module';
 
 function secretsBackendFactory(config: AppConfigService): SecretsBackend {
   const { backend } = config.integrationSecrets;
@@ -49,7 +52,7 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
   // GithubRepoMappingService avoids the dependency entirely: it calls
   // GithubAppAuth directly (already a plain, non-circular provider in THIS
   // module) instead of going through SignalsService/TenantPluginRegistry.
-  imports: [IncidentsModule],
+  imports: [IncidentsModule, SourceInstallModule],
   // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
   // controller from IntegrationsController — it is deliberately NOT under
   // `@Controller('o/:slug/integrations')` because its callback route
