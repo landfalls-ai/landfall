@@ -232,6 +232,7 @@ model Organization {
   outboxEvents    OutboxEvent[]
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
+  sourceInstalls     SourceInstall[]
   /// Derived per-incident metrics rollup (feature 047). Droppable/rebuildable.
   incidentMetrics IncidentMetrics[]
   /// The role granted by JIT provisioning (feature 043). Named relation so it
@@ -1089,6 +1090,35 @@ model IntegrationConfig {
   @@unique([tenantId, integrationId, connectionId])
   @@index([tenantId])
   @@map("integration_configs")
+}
+
+/// Marketplace install state (20260906-204144-data-source-sdk, US5; research.md
+/// R8, data-model.md §3): whether one organization has a data source enabled.
+/// One row per (tenant, source id). NO ROW MEANS INSTALLED (the 0055
+/// convention: never configured resolves to the default, and the default is
+/// on), so an existing organization keeps every source without a backfill.
+/// Read through `resolveInstalled()` in `@landfall/contracts` so that rule
+/// lives in exactly one place. Tenant-owned: FORCE ROW LEVEL SECURITY, same
+/// `tenant_isolation` policy as `IntegrationConfig`. Every write is audited
+/// (`marketplace.source.installed` / `.uninstalled`).
+model SourceInstall {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// The integration id (`datadog`, `remote-source`, …) — the same key
+  /// `IntegrationConfig.integrationId` carries, never a connection id.
+  sourceId  String  @map("source_id")
+  installed Boolean
+
+  /// User sub of the admin who last flipped it.
+  changedBy String   @map("changed_by")
+  changedAt DateTime @map("changed_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, sourceId])
+  @@index([tenantId])
+  @@map("source_installs")
 }
 
 /// The audio recording ledger (feature 051, GitHub issue #124): one row per

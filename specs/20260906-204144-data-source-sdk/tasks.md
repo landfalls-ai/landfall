@@ -151,11 +151,11 @@ incident-scoped catalog and read from it under the existing grant and audit.
 **Independent Test**: spec US5; quickstart §6.
 
 - [ ] T063 [US5] Add `SourceInstall` model to `libs/persistence/prisma/schema.prisma` and write `libs/persistence/prisma/migrations/0057_source_installs/migration.sql` (table, unique, FK, RLS block and grant copied from `0056_buzz_integration`); run `pnpm nx run persistence:db:generate`
-- [ ] T064 [P] [US5] Create `libs/contracts/src/dto/marketplace.ts` (`MarketplaceListingSchema`, `resolveInstalled`, audit action constants) and export it
+- [X] T064 [P] [US5] Create `libs/contracts/src/dto/marketplace.ts` (`MarketplaceListingSchema`, `resolveInstalled`, audit action constants) and export it
 - [ ] T065 [US5] Create `apps/core-api/src/marketplace/{marketplace.module,marketplace.service,marketplace.controller}.ts`: `GET o/:slug/marketplace` (member), `POST o/:slug/marketplace/:id/install|uninstall` (admin, `RequirePermission`), listing = telemetry adapters + `remote-source` joined with install rows and connection counts, 409 `has-connections`, audit records; register in `apps/core-api/src/app.module.ts`
 - [ ] T066 [US5] Enforce install state: filter uninstalled telemetry providers in `IntegrationsService.listProviders` and refuse `configure` for them; skip uninstalled sources in `TenantCredentialResolver.configuredConnections` (denial reason `not-installed` on `resolve`); reject source-attributed remote triggers for uninstalled sources in `triggers.service.ts`
 - [ ] T067 [US5] Add `apps/core-api/src/marketplace/marketplace.integration-spec.ts` (default installed; uninstall hides card/catalog for one org only; 409 with connection; member cannot install; audit rows; an in-flight read completes while the next read after uninstall is refused `not-installed`; RLS row present in the table listing of `rls-permissive-empty-tenant.integration-spec.ts`)
-- [ ] T068 [P] [US5] Web: `apps/web/src/api/marketplace.ts`, `apps/web/src/features/marketplace/{useMarketplace.ts,MarketplacePanel.tsx}` (cards grouped by kind, install/uninstall for admins, view-only otherwise, hosted vs bundled badge, docs link) and a "Marketplace" tab in `apps/web/src/pages/IntegrationsPage.tsx`; component test
+- [X] T068 [P] [US5] Web: `apps/web/src/api/marketplace.ts`, `apps/web/src/features/marketplace/{useMarketplace.ts,MarketplacePanel.tsx}` (cards grouped by kind, install/uninstall for admins, view-only otherwise, hosted vs bundled badge, docs link) and a "Marketplace" tab in `apps/web/src/pages/IntegrationsPage.tsx`; component test
 
 **Checkpoint**: quickstart §6.
 

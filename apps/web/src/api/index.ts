@@ -34,6 +34,8 @@ export * from './warroom';
 export * from './comms';
 export * from './voice';
 export * from './integrations';
+// Data source marketplace (20260906-204144-data-source-sdk, US5).
+export * from './marketplace';
 export * from './metrics';
 export * from './oncall';
 export * from './vetting';

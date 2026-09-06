@@ -54,7 +54,9 @@ import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
 import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
-import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
+// Integrations catalog + the data source Marketplace as two tabs
+// (20260906-204144-data-source-sdk, US5); was `IntegrationsPanel` directly.
+import { IntegrationsTabs } from '../features/integrations/IntegrationsTabs';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { SettingsManagedByAdmins } from '../features/settings/SettingsManagedByAdmins';
 import { AuditLogPanel } from '../features/settings/AuditLogPanel';
@@ -517,7 +519,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
               </>
             )}
 
-            {tab === 'integrations' && <IntegrationsPanel slug={slug} />}
+            {tab === 'integrations' && <IntegrationsTabs slug={slug} />}
 
             {tab === 'grandbo' && <GrandboPage slug={slug} />}
 
