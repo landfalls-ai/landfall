@@ -126,6 +126,37 @@ export function redact<T>(view: T): T {
 }
 
 /**
+ * 20260906-204144-data-source-sdk: mask UUID-shaped substrings inside every
+ * string of a view, in place of dropping the view.
+ *
+ * The value-shaped assertion above exists for the platform's OWN projections,
+ * where a UUID is a raw identifier that should never have been built into the
+ * view. A provider's raw payload (a log line carrying a request id, a
+ * resource id in a metric dimension) is third-party DATA, and refusing the
+ * whole read because one line contains one UUID would make `query_signals`
+ * unusable against any real log source. Masking keeps the invariant
+ * (`serializeToolResult` still asserts) while the read still answers; nothing
+ * of Landfall's own identity model travels in a provider payload to begin
+ * with. Key-shaped secrets are still DROPPED by `redact`, never masked.
+ */
+export function maskRawIdentifiers<T>(view: T): T {
+  return maskValue(view) as T;
+}
+
+const UUID_RE_GLOBAL = new RegExp(UUID_RE.source, 'gi');
+
+function maskValue(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(UUID_RE_GLOBAL, '[uuid]');
+  if (Array.isArray(value)) return value.map(maskValue);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = maskValue(v);
+    return out;
+  }
+  return value;
+}
+
+/**
  * Redact, serialize, and ASSERT. This is the single function every tool result
  * passes through on its way out (see `mapping.ts`), so both layers are applied
  * exactly once and cannot be forgotten by a new capability.

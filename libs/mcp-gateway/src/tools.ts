@@ -220,6 +220,46 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
     readOnly: true,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  // 20260906-204144-data-source-sdk (T025, research R4): the incident's source
+  // catalog and one read against it. Both are reads pinned to an incident:
+  // `incidentScopedOnly` is enforced in `dispatchTool`, and the read itself
+  // goes through the same signals proxy, audit and grant revocation every
+  // other joining agent uses.
+  {
+    name: 'get_signal_catalog',
+    title: 'Get signal catalog',
+    description:
+      "List the telemetry sources connected for this incident's organization: each source, the kinds " +
+      'of signal it serves (metrics, logs, traces, events, ...) and the read operations it advertises ' +
+      'with parameter hints. Incident-scoped connections only. Call before query_signals.',
+    requiredScope: 'mcp:read',
+    readOnly: true,
+    incidentScopedOnly: true,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'query_signals',
+    title: 'Query signals',
+    description:
+      "Read from one connected source through Landfall's credential proxy and return the provider's raw " +
+      'response envelope. Only operations the catalog advertises can be queried; partial: true with an ' +
+      'error means the source degraded, not that you were refused. Incident-scoped connections only.',
+    requiredScope: 'mcp:read',
+    readOnly: true,
+    incidentScopedOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'A source from get_signal_catalog, e.g. cloudwatch, datadog, loki.' },
+        operation: { type: 'string', description: 'An operation that source advertises.' },
+        params: { type: 'object', description: 'Provider-shaped parameters for the operation.' },
+        connection: { type: 'string', description: "The catalog entry's connectionId, when the organization has more than one for this source." },
+        account: { type: 'string', description: "The catalog entry's accountId, for a management connection with declared member accounts." },
+      },
+      required: ['source', 'operation'],
+      additionalProperties: false,
+    },
+  },
 ] as const;
 
 /** THE ONE WRITE. Advertised only when the grant carries `mcp:ack` (FR-036). */

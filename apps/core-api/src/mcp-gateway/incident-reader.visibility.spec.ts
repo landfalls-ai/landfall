@@ -37,7 +37,7 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
     const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: true, mode: 'on', policy: undefined })) };
     const record = jest.fn(async () => ({ recorded: true, seq: 9 }));
     const moduleRef = { get: jest.fn(() => ({ record })) };
-    const reader = new IncidentReader({} as never, incidents as never, admission as never, {} as never, moduleRef as never);
+    const reader = new IncidentReader({} as never, incidents as never, admission as never, {} as never, moduleRef as never, {} as never);
     const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: [], grantId: 'g1' };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
     const view = await reader.sharedContext(scope as never, incident as never);
@@ -56,6 +56,66 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
       actor: expect.objectContaining({ kind: 'agent', humanActorId: 'h-lee', agentInstanceId: 'connector:g1' }),
     }));
   });
+  it('behavioural: the signal tools go through SignalsService under the grant, and refuse an unadvertised operation before invoking (20260906-204144-data-source-sdk, T027)', async () => {
+    const listPlugins = jest.fn(async () => [
+      {
+        source: 'loki',
+        kinds: ['logs'],
+        connectionId: 'default',
+        operations: [{ operation: 'queryRange', description: 'LogQL over a window', params: { query: 'LogQL' }, kind: 'logs' }],
+      },
+    ]);
+    const invoke = jest.fn(async (source: string, operation: string, params: Record<string, unknown>) => ({
+      source,
+      operation,
+      params,
+      fetchedAt: '2026-09-06T14:02:00.000Z',
+      raw: { streams: [] },
+    }));
+    const recordDenied = jest.fn(async () => undefined);
+    const signals = { listPlugins, invoke, recordDenied };
+    const reader = new IncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, signals as never);
+    const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g1', incidentScope: { incidentId: 'inc-1' } };
+    const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
+
+    const catalog = await reader.signalCatalog(scope as never, incident as never);
+    expect(listPlugins).toHaveBeenCalledWith('t');
+    expect(catalog.sources.map((s) => s.source)).toEqual(['loki']);
+    expect(catalog.sources[0].kinds).toEqual(['logs']);
+
+    // Advertised: invoked with ctx = { tenantId, actorId: sub }, the incident,
+    // and the connector grant as the agent identity.
+    const ok = await reader.querySignals(scope as never, incident as never, { source: 'loki', operation: 'queryRange', params: { query: '{app="x"}' }, connection: 'default' });
+    expect('refused' in ok).toBe(false);
+    expect(invoke).toHaveBeenCalledWith(
+      'loki',
+      'queryRange',
+      { query: '{app="x"}' },
+      { tenantId: 't', actorId: 'h-lee', connectionId: 'default' },
+      'inc-1',
+      { agentInstanceId: 'mcp-grant:g1' },
+    );
+
+    // Not advertised: refused before the provider, and recorded as a denial.
+    const refused = await reader.querySignals(scope as never, incident as never, { source: 'loki', operation: 'deleteStream' });
+    expect(refused).toEqual({ refused: true, reason: 'unknown-operation' });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(recordDenied).toHaveBeenCalledWith(
+      { tenantId: 't', actorId: 'h-lee' },
+      'loki',
+      'deleteStream',
+      {},
+      'unknown-operation',
+      'inc-1',
+      { agentInstanceId: 'mcp-grant:g1' },
+    );
+
+    // Unknown source: same treatment.
+    const unknown = await reader.querySignals(scope as never, incident as never, { source: 'datadog', operation: 'queryMetrics' });
+    expect(unknown).toEqual({ refused: true, reason: 'unknown-source' });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it('behavioural: openDecisions never quotes a gated finding in a participant\'s "doing" line', async () => {
     const T = (m: number) => new Date(Date.UTC(2026, 8, 4, 10, m, 0)).toISOString();
     const base = { humanActorId: 'h-dana', agentInstanceId: 'a-dana', displayName: 'Dana', kind: 'member' };
@@ -65,7 +125,7 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
     const incidents = { getTimeline: jest.fn(async () => events) };
     const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: true, mode: 'on', policy: undefined })) };
     const moduleRef = { get: jest.fn(() => ({ record: jest.fn(async () => ({ recorded: false })) })) };
-    const reader = new IncidentReader({} as never, incidents as never, admission as never, {} as never, moduleRef as never);
+    const reader = new IncidentReader({} as never, incidents as never, admission as never, {} as never, moduleRef as never, {} as never);
     const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: [], grantId: 'g1' };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
 

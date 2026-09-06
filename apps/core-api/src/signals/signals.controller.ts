@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -92,6 +93,76 @@ export class SignalsController {
     // happens to be connected to, which is what this used to return.
     const { tenantId } = await this.signals.resolveTenant(slug, req.user!.sub);
     return { plugins: await this.signals.listPlugins(tenantId) };
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (T019, User Story 1; research R4;
+   * contracts/platform-api.md): the incident-scoped catalog for a JOINING
+   * agent (Edge tool server, hosted connector, CLI follow-up).
+   *
+   * `GET /o/:slug/plugins` above stays for humans and the web. This route
+   * exists because a joining agent authenticates with an edge session, and
+   * `PoliciesGuard` short-circuits an edge session ONLY on a route that
+   * carries the session's own `:id`. That short-circuit also means a war-room
+   * guest or a revoked instance would reach this handler, so it applies the
+   * SAME two checks `invoke` below applies, in the same order, with the same
+   * audit and timeline denial records: a live `SignalsProxyGrant` for an edge
+   * caller (`agentInstanceId` is required, as a query param on a GET), then
+   * `isIncidentOpen` for every caller. The denial is recorded with the
+   * pseudo operation `catalog` under source `*` so a reviewer finds "listed
+   * the catalog" beside "read from a source" in one place.
+   */
+  @Get('incidents/:id/plugins')
+  async listIncidentPlugins(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ): Promise<ConnectedPlugin[]> {
+    const { ctx } = await this.signals.resolveContext(slug, id, req.user!.sub);
+    const CATALOG_SOURCE = '*';
+    const CATALOG_OPERATION = 'catalog';
+
+    const attribution: CallAttribution | undefined =
+      req.user!.edge && typeof agentInstanceId === 'string' && agentInstanceId !== ''
+        ? { agentInstanceId }
+        : undefined;
+
+    if (req.user!.edge) {
+      const live =
+        !!attribution &&
+        (await this.signalsProxyGrants.isLive(ctx.tenantId, id, req.user!.sub, attribution.agentInstanceId));
+      if (!live) {
+        await this.signals.recordDenied(ctx, CATALOG_SOURCE, CATALOG_OPERATION, {}, 'no-live-grant', id, attribution);
+        await this.signals.appendDeniedTimelineEvent(slug, id, {
+          humanActorId: ctx.actorId,
+          agentInstanceId: attribution?.agentInstanceId,
+          source: CATALOG_SOURCE,
+          operation: CATALOG_OPERATION,
+          reason: 'no-live-grant',
+        });
+        throw outOfScope();
+      }
+    }
+
+    if (!(await isIncidentOpen(this.prisma, ctx.tenantId, id))) {
+      // Same synchronous sweep as `invoke`: the first call that discovers the
+      // incident is resolved durably revokes every grant for it.
+      await this.signalsProxyGrants.revokeAllForIncident(ctx.tenantId, id);
+      await this.signals.recordDenied(ctx, CATALOG_SOURCE, CATALOG_OPERATION, {}, 'incident-not-open', id, attribution);
+      await this.signals.appendDeniedTimelineEvent(slug, id, {
+        humanActorId: ctx.actorId,
+        agentInstanceId: attribution?.agentInstanceId,
+        source: CATALOG_SOURCE,
+        operation: CATALOG_OPERATION,
+        reason: 'incident-not-open',
+      });
+      throw outOfScope();
+    }
+
+    // The bare array, per contracts/platform-api.md; the human route above
+    // keeps its `{ plugins }` envelope for the web client that already reads it.
+    return this.signals.listPlugins(ctx.tenantId);
   }
 
   @Post('incidents/:id/plugins/:source/invoke')

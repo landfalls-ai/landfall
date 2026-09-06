@@ -22,6 +22,10 @@ import type {
   ResolvedIncident,
   SessionScope,
   SharedContextView,
+  SignalCatalogView,
+  SignalQueryArgs,
+  SignalQueryRefusal,
+  SignalQueryView,
 } from '../src/types';
 import type { ConfidenceInputs } from '../src/confidence';
 import type { BriefInput } from '../src/brief';
@@ -251,6 +255,41 @@ export class SpyReader implements IncidentReader {
   async memoryOverview(_s: SessionScope): Promise<MemoryOverviewView> {
     this.calls.push('memoryOverview');
     return { totalEntries: 0, bySubjectType: {}, byStatus: {}, mostRecentUpdateAt: null };
+  }
+
+  // 20260906-204144-data-source-sdk (T026): the two signal reads. The catalog
+  // carries one source with a UUID-shaped connection label and the query
+  // answers with a UUID inside a log line, so the mapping spec can prove the
+  // provider payload is masked rather than refused.
+  async signalCatalog(_s: SessionScope, i: ResolvedIncident): Promise<SignalCatalogView> {
+    this.calls.push(`signalCatalog:${i.incidentId}`);
+    return {
+      sources: [
+        {
+          source: 'loki',
+          kinds: ['logs'],
+          connectionId: 'default',
+          label: 'conn 0199a0f0-0000-7000-8000-0000000000aa',
+          operations: [{ operation: 'queryRange', description: 'LogQL over a window', params: { query: 'LogQL' }, kind: 'logs' }],
+        },
+      ],
+    };
+  }
+
+  async querySignals(
+    _s: SessionScope,
+    i: ResolvedIncident,
+    args: SignalQueryArgs,
+  ): Promise<SignalQueryView | SignalQueryRefusal> {
+    this.calls.push(`querySignals:${i.incidentId}:${args.source}.${args.operation}`);
+    if (args.operation === 'deleteEverything') return { refused: true, reason: 'unknown-operation' };
+    return {
+      source: args.source,
+      operation: args.operation,
+      params: args.params ?? {},
+      fetchedAt: '2026-09-06T14:02:00.000Z',
+      raw: { lines: ['request 0199a0f0-0000-7000-8000-0000000000bb failed with 503'] },
+    };
   }
 
   async acknowledge(

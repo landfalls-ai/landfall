@@ -22,7 +22,13 @@ import { InMemoryMirrorKeyStore } from '../src/daemon/mirror/crypto';
 import { createMcpServer, createToolHandlers, MCP_SERVE_TOOLS } from '../src/mcp-serve/main';
 import { DaemonRpcClient } from '../src/panel/rpc-client';
 import { fakeSocketFactory } from './support/fake-socket';
-import { STUB_INCIDENT_ID, STUB_JOIN_CODE, startStubControlPlane, type StubControlPlane } from './support/stub-control-plane';
+import {
+  STUB_AGENT_INSTANCE_ID,
+  STUB_INCIDENT_ID,
+  STUB_JOIN_CODE,
+  startStubControlPlane,
+  type StubControlPlane,
+} from './support/stub-control-plane';
 
 const LINK = `https://app.landfalls.ai/j/${STUB_JOIN_CODE}`;
 
@@ -61,7 +67,7 @@ describe('T031 — landfall-edge mcp-serve', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('advertises exactly the CLI’s eight tool names, in order, over a real MCP client', async () => {
+  it('advertises exactly ten tools, in order, over a real MCP client: the CLI’s eight, then the two signal tools', async () => {
     const server = createMcpServer({ daemon: rpc });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
@@ -70,11 +76,17 @@ describe('T031 — landfall-edge mcp-serve', () => {
 
     const listed = await mcp.listTools();
     expect(listed.tools.map((t) => t.name)).toEqual([...MCP_SERVE_TOOLS]);
+    expect(listed.tools).toHaveLength(10);
     // Every tool the CLI's BRIDGE mode exposes is here under the same name —
     // the persona skill written for one door works through the other.
     for (const name of ['join_war_room', 'get_brief', 'get_updates', 'share_with_room', 'propose_action']) {
       expect(listed.tools.some((t) => t.name === name)).toBe(true);
     }
+    // 20260906-204144-data-source-sdk (T024): the two signal tools are appended
+    // after the CLI's eight, so the CLI's order is untouched. Parity with the
+    // `landfall` CLI is restored by a follow-up PR in `landfalls-ai/landfall-cli`
+    // that adds the same two tools against the same two routes.
+    expect(listed.tools.slice(8).map((t) => t.name)).toEqual(['get_signal_catalog', 'query_signals']);
     // Nothing that approves, executes or permits.
     for (const t of listed.tools) expect(t.name).not.toMatch(/approve|execute|permit|allow/);
 
@@ -173,6 +185,54 @@ describe('T031 — landfall-edge mcp-serve', () => {
     const note = daemon.spool.all(STUB_INCIDENT_ID).find((e) => e.kind === 'note')!;
     expect(String(note.body.text)).toContain('report.md (42 bytes)');
     expect(note.body.resource).toBe('report.md');
+  });
+
+  it('get_signal_catalog lists the incident’s catalog through the daemon under the registered instance (20260906-204144-data-source-sdk)', async () => {
+    const tools = createToolHandlers({ daemon: rpc });
+    const before = await tools.get_signal_catalog({});
+    expect(before.isError).toBe(true);
+    expect(textOf(before)).toMatch(/join_war_room/);
+    expect(stub.requests.filter((r) => r.includes('/plugins'))).toHaveLength(0);
+
+    await tools.join_war_room({ link: LINK });
+    const listed = await tools.get_signal_catalog({});
+    expect(listed.isError).toBeUndefined();
+    const catalog = JSON.parse(textOf(listed)) as Array<{ source: string; kinds: string[] }>;
+    expect(catalog.map((c) => c.source)).toEqual(['loki']);
+    expect(catalog[0].kinds).toEqual(['logs']);
+    const hit = stub.requests.find((r) => r.includes(`/incidents/${STUB_INCIDENT_ID}/plugins?`));
+    expect(hit).toContain(`agentInstanceId=${STUB_AGENT_INSTANCE_ID}`);
+    // Nothing that looks like a credential reached the agent.
+    expect(JSON.stringify(listed)).not.toContain('stub-edge-session-token');
+  });
+
+  it('query_signals posts the shipped invoke body under the registered instance and returns the RawResult', async () => {
+    const tools = createToolHandlers({ daemon: rpc });
+    await tools.join_war_room({ link: LINK });
+    const missing = await tools.query_signals({ source: 'loki' });
+    expect(missing.isError).toBe(true);
+    expect(stub.invocations).toHaveLength(0);
+
+    const result = await tools.query_signals({
+      source: 'loki',
+      operation: 'queryRange',
+      params: { query: '{app="core-api"}' },
+      connection: 'default',
+    });
+    expect(result.isError).toBeUndefined();
+    const envelope = JSON.parse(textOf(result)) as { source: string; operation: string; raw: unknown; partial?: boolean };
+    expect(envelope).toMatchObject({ source: 'loki', operation: 'queryRange' });
+    expect(envelope.raw).toBeDefined();
+    expect(stub.invocations).toHaveLength(1);
+    expect(stub.invocations[0]).toMatchObject({
+      source: 'loki',
+      body: {
+        operation: 'queryRange',
+        params: { query: '{app="core-api"}' },
+        connectionId: 'default',
+        agentInstanceId: STUB_AGENT_INSTANCE_ID,
+      },
+    });
   });
 
   it('with no daemon behind the socket every tool answers with the same honest sentence', async () => {

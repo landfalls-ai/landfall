@@ -26,6 +26,7 @@ import { validatedFlag } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
 import { OrgMemoryModule } from '../org-memory/org-memory.module';
+import { SignalsModule } from '../signals/signals.module';
 import { McpGatewayController } from './mcp-gateway.controller';
 import { McpGatewayService } from './mcp-gateway.service';
 import { McpIncidentReader } from './incident-reader';
@@ -47,8 +48,12 @@ export class McpGatewayModule {
     const enabled = validatedFlag('MCP_GATEWAY_ENABLED');
     return {
       module: McpGatewayModule,
+      // 20260906-204144-data-source-sdk (T027): `SignalsModule` exports the
+      // `SignalsService` the reader's two signal tools go through. No cycle:
+      // `SignalsModule` imports `IncidentsModule`, which does not import this
+      // module (`module-exports.spec.ts` is the static check).
       imports: enabled
-        ? [ScheduleModule.forRoot(), IncidentsModule, VettingModule, AuditModule, OrgMemoryModule]
+        ? [ScheduleModule.forRoot(), IncidentsModule, VettingModule, AuditModule, OrgMemoryModule, SignalsModule]
         : [],
       controllers: enabled ? [McpGatewayController, McpAssistantsController] : [],
       providers: enabled

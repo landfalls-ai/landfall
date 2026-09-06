@@ -29,6 +29,10 @@ const READ_NAMES = [
   'list_closed_incidents',
   'query_org_memory',
   'get_org_memory_summary',
+  // 20260906-204144-data-source-sdk: the incident's source catalog and one
+  // read against it. Read-only, incident-scoped sessions only.
+  'get_signal_catalog',
+  'query_signals',
 ];
 
 /** Capabilities that take no `incident` argument — they are organization-level. */
@@ -38,11 +42,21 @@ const INCIDENT_LESS = new Set([
   'list_closed_incidents',
   'query_org_memory',
   'get_org_memory_summary',
+  // 20260906-204144-data-source-sdk: pinned to the session's incident, so
+  // they take no reference argument.
+  'get_signal_catalog',
+  'query_signals',
 ]);
 
 describe('the advertised catalog', () => {
-  it('contains exactly the ten reads — no more, ever (invariant 1)', () => {
+  it('contains exactly the thirteen reads — no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
+  });
+
+  it('flags exactly the two signal tools incidentScopedOnly (20260906-204144-data-source-sdk)', () => {
+    const flagged = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS].filter((t) => t.incidentScopedOnly).map((t) => t.name);
+    expect(flagged).toEqual(['get_signal_catalog', 'query_signals']);
+    for (const name of flagged) expect(isReadOnlyTool(name)).toBe(true);
   });
 
   it('keeps feature 030\'s four names and their read-only character', () => {

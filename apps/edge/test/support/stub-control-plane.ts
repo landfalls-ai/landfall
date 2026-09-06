@@ -17,6 +17,8 @@
 //   GET  /o/:slug/incidents/:id/events?sinceSeq=
 //   POST /j/:code/redeem
 //   GET  /o/:slug/incidents/:id/edge/context/search?q=   (feature 20260905-104436, T030)
+//   GET  /o/:slug/incidents/:id/plugins?agentInstanceId=  (20260906-204144-data-source-sdk)
+//   POST /o/:slug/incidents/:id/plugins/:source/invoke   (20260906-204144-data-source-sdk)
 //
 // and it RECORDS every request, so a test can assert the frame→delta cursor
 // chain was followed rather than assert on its consequences (T041). The chain is
@@ -91,6 +93,12 @@ export interface StubControlPlane {
   /** Make the contributions endpoint answer with this status until reset. `0`
    * means "answer normally". Used to drive a permanent 4xx rejection. */
   contributeStatus: number;
+  /** 20260906-204144-data-source-sdk: what `GET …/incidents/:id/plugins`
+   * answers for the registered instance. Mutate it directly. */
+  catalog: Array<Record<string, unknown>>;
+  /** Every `POST …/plugins/:source/invoke` body this stub received, in order,
+   * including the ones it refused. */
+  invocations: Array<{ source: string; body: Record<string, unknown> }>;
   /** Append an event and return it. */
   append(event: Omit<StubEvent, 'seq'> & { seq?: number }): StubEvent;
   /** The seq the earliest event this stub will replay — set above the real
@@ -124,6 +132,16 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     contributionAttempts: [] as Array<Record<string, unknown>>,
     contributeStatus: 0,
     agentInstanceId: STUB_AGENT_INSTANCE_ID,
+    catalog: [
+      {
+        source: 'loki',
+        kinds: ['logs'],
+        operations: [
+          { operation: 'queryRange', description: 'LogQL over a window', params: { query: 'LogQL' }, kind: 'logs' },
+        ],
+      },
+    ] as Array<Record<string, unknown>>,
+    invocations: [] as Array<{ source: string; body: Record<string, unknown> }>,
   };
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
@@ -219,6 +237,38 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
       return;
     }
 
+    // 20260906-204144-data-source-sdk: the incident-scoped catalog and the
+    // shipped invoke route, grant-checked the way `SignalsController` checks
+    // them: an edge caller without the instance id `edge/join` issued is 403.
+    if (req.method === 'GET' && url.pathname.endsWith(`/incidents/${STUB_INCIDENT_ID}/plugins`)) {
+      if (url.searchParams.get('agentInstanceId') !== state.agentInstanceId) {
+        json(403, { message: 'out-of-scope' });
+        return;
+      }
+      json(200, state.catalog);
+      return;
+    }
+
+    const invokeMatch = /\/incidents\/[^/]+\/plugins\/([^/]+)\/invoke$/.exec(url.pathname);
+    if (req.method === 'POST' && invokeMatch) {
+      const source = decodeURIComponent(invokeMatch[1] ?? '');
+      readBody((body) => {
+        state.invocations.push({ source, body });
+        if (body.agentInstanceId !== state.agentInstanceId) {
+          json(403, { message: 'out-of-scope' });
+          return;
+        }
+        json(200, {
+          source,
+          operation: String(body.operation ?? ''),
+          params: (body.params as Record<string, unknown> | undefined) ?? {},
+          fetchedAt: new Date().toISOString(),
+          raw: { rows: [{ ts: '2026-09-06T14:02:00Z', value: 503 }] },
+        });
+      });
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname.endsWith('/edge/context/search')) {
       // `EdgeController.contextSearch` (feature 116): `q` required, `{ hits }`
       // back. Reused as-is by the Full tier's `search_context` (T030).
@@ -310,6 +360,12 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     },
     get contributionAttempts() {
       return state.contributionAttempts;
+    },
+    get catalog() {
+      return state.catalog;
+    },
+    get invocations() {
+      return state.invocations;
     },
     get contributeStatus() {
       return state.contributeStatus;

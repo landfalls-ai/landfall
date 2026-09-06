@@ -102,6 +102,8 @@ import type {
   ContributeAck,
   HookGateVerdictResult,
   SearchResult,
+  SignalsCatalogResult,
+  SignalsQueryResult,
   StatusResult,
 } from './ipc/protocol';
 
@@ -1162,6 +1164,48 @@ export class EdgeDaemon {
         if (!room) throw new Error('not attached to an incident yet — join a war room first');
         await this.ensureAgentInstance();
         return room.client.search(room.slug, room.snapshot.incidentId, query, this.agentInstanceId || undefined);
+      },
+
+      /**
+       * `signals.catalog` / `signals.query` (20260906-204144-data-source-sdk,
+       * T023; research R4; data-model.md §6): the joined incident's source
+       * catalog and one proxied read against it. Both go to the control plane
+       * with the registered instance id, exactly like `search`; there is NO
+       * local mirror of either (the mirror holds room state, never provider
+       * data), so a partition surfaces as a thrown `ControlPlaneUnreachableError`
+       * and a refused grant as a `ControlPlaneHttpError` 403, both named
+       * rather than flattened into an empty answer.
+       */
+      'signals.catalog': async (): Promise<SignalsCatalogResult> => {
+        const room = this.room;
+        if (!room) throw new Error('not attached to an incident yet — join a war room first');
+        await this.ensureAgentInstance();
+        const catalog = await room.client.getSignalCatalog(
+          room.slug,
+          room.snapshot.incidentId,
+          this.agentInstanceId || undefined,
+        );
+        return catalog as SignalsCatalogResult;
+      },
+
+      'signals.query': async (params: Record<string, unknown>): Promise<SignalsQueryResult> => {
+        const source = typeof params.source === 'string' ? params.source.trim() : '';
+        const operation = typeof params.operation === 'string' ? params.operation.trim() : '';
+        if (!source || !operation) throw new Error('signals.query needs a source and an operation');
+        const room = this.room;
+        if (!room) throw new Error('not attached to an incident yet — join a war room first');
+        await this.ensureAgentInstance();
+        const result = await room.client.querySignals(room.slug, room.snapshot.incidentId, {
+          source,
+          operation,
+          ...(params.params && typeof params.params === 'object' && !Array.isArray(params.params)
+            ? { params: params.params as Record<string, unknown> }
+            : {}),
+          ...(typeof params.connection === 'string' && params.connection ? { connectionId: params.connection } : {}),
+          ...(typeof params.account === 'string' && params.account ? { accountId: params.account } : {}),
+          ...(this.agentInstanceId ? { agentInstanceId: this.agentInstanceId } : {}),
+        });
+        return result as unknown as SignalsQueryResult;
       },
 
       contribute: (params: Record<string, unknown>): ContributeAck => {

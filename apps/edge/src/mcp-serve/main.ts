@@ -20,7 +20,9 @@
 // edge session and this process never sees a token (`protocol.ts`'s
 // `FORBIDDEN_VERBS`; `us6-contract-prohibited.spec.ts` asserts the imports).
 // Reads come from the mirror (`frame`, `timeline`, `deliveries`); `search` and
-// `contribute` are the two daemon verbs T030 added for exactly this caller.
+// `contribute` are the two daemon verbs T030 added for exactly this caller, and
+// `signals.catalog`/`signals.query` the two 20260906-204144-data-source-sdk
+// added for `get_signal_catalog`/`query_signals`.
 //
 // ⚠️ IT PERMITS NOTHING. `propose_action` is a `contribute` of kind `action`,
 // which the server stores as a propose-only suggestion with every execution
@@ -39,12 +41,21 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import { socketPathFor, workspaceKey } from '../daemon/ipc/socket-path';
-import type { Aged, ContributeAck, JoinResult, SearchResult } from '../daemon/ipc/protocol';
+import type {
+  Aged,
+  ContributeAck,
+  JoinResult,
+  SearchResult,
+  SignalsCatalogResult,
+  SignalsQueryResult,
+} from '../daemon/ipc/protocol';
 import type { TimelineRow } from '../daemon/ipc/read-verbs';
 import { DaemonRpcClient, DaemonUnavailableError } from '../panel/rpc-client';
 import { parseJoinCode } from '../panel/ui/join-code';
 
-/** The eight tools, in the CLI's own order. Asserted by `us7-mcp-serve.spec.ts`. */
+/** The ten tools: the CLI's eight, in the CLI's own order, then the two
+ * signal tools 20260906-204144-data-source-sdk added (T024; the `landfall`
+ * CLI gains the same two in a follow-up PR). Asserted by `us7-mcp-serve.spec.ts`. */
 export const MCP_SERVE_TOOLS = [
   'join_war_room',
   'get_brief',
@@ -54,6 +65,8 @@ export const MCP_SERVE_TOOLS = [
   'share_with_room',
   'propose_action',
   'upload_artifact',
+  'get_signal_catalog',
+  'query_signals',
 ] as const;
 
 /** What this process is told by the declaration that spawned it. Every value
@@ -182,6 +195,36 @@ const TOOL_DEFINITIONS = [
         description: { type: 'string' },
       },
       required: ['path'],
+    },
+  },
+  // 20260906-204144-data-source-sdk (T024): the incident's source catalog and
+  // one read against it. Both go through the daemon to the control plane's
+  // signals proxy under this machine's live grant; the credential never
+  // reaches this process or the agent, and every operation is a read.
+  {
+    name: 'get_signal_catalog',
+    description:
+      'List the telemetry sources connected for this incident\'s organization: each source, the kinds of signal ' +
+      'it serves (metrics, logs, traces, events, ...) and the read operations it advertises with their parameter ' +
+      'hints. Call this before query_signals; only advertised operations can be queried.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'query_signals',
+    description:
+      'Read from one connected source through Landfall\'s credential proxy. Returns the provider\'s raw ' +
+      'response envelope; partial: true with an error means the source degraded, not that you were refused. ' +
+      'Every operation is read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'A source from get_signal_catalog, e.g. cloudwatch, datadog, loki.' },
+        operation: { type: 'string', description: 'An operation that source advertises.' },
+        params: { type: 'object', description: 'Provider-shaped parameters for the operation.' },
+        connection: { type: 'string', description: 'The catalog entry\'s connectionId, when the organization has more than one for this source.' },
+        account: { type: 'string', description: 'The catalog entry\'s accountId, for a management connection with declared member accounts.' },
+      },
+      required: ['source', 'operation'],
     },
   },
 ] as const;
@@ -354,6 +397,37 @@ export function createToolHandlers(deps: McpServeDeps): Record<(typeof MCP_SERVE
         dryRunPreview: typeof args.undo === 'string' ? `Undo: ${args.undo}` : '',
       });
       return describeAck(ack, 'Proposal recorded for a human to apply outside Landfall. Nothing was executed.');
+    },
+
+    get_signal_catalog: async () => {
+      const current = await frame();
+      if (!current.value?.incidentId) return notJoined();
+      try {
+        const catalog = await daemon.call<SignalsCatalogResult>('signals.catalog');
+        return text(catalog);
+      } catch (error) {
+        return failure(`The signal catalog is unavailable right now: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+
+    query_signals: async (args) => {
+      const source = typeof args.source === 'string' ? args.source.trim() : '';
+      const operation = typeof args.operation === 'string' ? args.operation.trim() : '';
+      if (!source || !operation) return failure('query_signals needs a source and an operation (see get_signal_catalog)');
+      const current = await frame();
+      if (!current.value?.incidentId) return notJoined();
+      try {
+        const result = await daemon.call<SignalsQueryResult>('signals.query', {
+          source,
+          operation,
+          ...(args.params && typeof args.params === 'object' && !Array.isArray(args.params) ? { params: args.params } : {}),
+          ...(typeof args.connection === 'string' && args.connection ? { connection: args.connection } : {}),
+          ...(typeof args.account === 'string' && args.account ? { account: args.account } : {}),
+        });
+        return text(result);
+      } catch (error) {
+        return failure(`The signal read was refused or unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      }
     },
 
     upload_artifact: async (args) => {
