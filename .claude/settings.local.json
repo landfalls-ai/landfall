@@ -7,13 +7,14 @@
       "Bash(env)",
       "Bash(env:*)",
       "Bash(gh api -X DELETE repos/landfalls-ai/landfall-cli/issues/comments/*)",
-      "Bash(gh api -X DELETE repos/landfalls-ai/landfall-cli)"
+      "Bash(gh api -X DELETE repos/landfalls-ai/landfall-cli)",
+      "Bash(python3 *)"
     ],
+    "defaultMode": "default",
     "additionalDirectories": [
       "/Users/pickjonathan/.paperclip/instances/default/companies/587e8e7a-a54a-4b40-af0d-50b058c61b93",
       "/Users/pickjonathan/.paperclip/instances/default/companies/587e8e7a-a54a-4b40-af0d-50b058c61b93/acp-engine/agents/d1801f13-6064-4aff-a845-586cfde1281d",
       "/Users/pickjonathan/.paperclip/instances/default/workspaces/d1801f13-6064-4aff-a845-586cfde1281d"
-    ],
-    "defaultMode": "default"
+    ]
   }
 }
