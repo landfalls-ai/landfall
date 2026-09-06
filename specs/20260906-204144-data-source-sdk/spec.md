@@ -26,8 +26,11 @@ inventory is summarized under Assumptions so the plan can verify each claim agai
 **Depends on**: Pluggable Core (`specs/20260906-202137-pluggable-core/`). That feature moves
 telemetry-source construction from a provider switch to per-provider registration objects and
 registers trigger sources as provider objects. This feature adds typed capability on top of that
-registry. Where Pluggable Core has not merged by the time this feature is planned, the plan MUST
-build on its branch rather than duplicate its work.
+registry. Pluggable Core's implementation is not yet written, so this feature is built on
+`origin/dev` with additive changes shaped to fold into a per-source definition (kinds on operation
+descriptors, canonical operations on the plugins, the remote source added by the existing
+per-source construction pattern) and is rebased when Pluggable Core merges; it does not collapse
+the construction switch itself.
 
 ## Why
 
@@ -61,6 +64,15 @@ is available to it, and one catalog every agent in the room reads.
 - Q: How does this relate to Pluggable Core? → A: Follow-on. Pluggable Core owns the registry and
   the per-source construction; this feature adds kinds, the protocol, the marketplace and the
   agent tools on top and does not re-implement the registry.
+- Q: Pluggable Core's registry is not implemented yet; what does this feature build on? → A:
+  `origin/dev`, now, with additive changes only: the construction switch stays Pluggable Core's,
+  the remote source is added by the existing per-source pattern, and the branch is rebased when
+  Pluggable Core merges. Implementation is not blocked on their pace.
+- Q: How does a developer-hosted remote source open an incident? → A: The protocol defines its
+  own trigger payload (remote connection id, title, severity, entity hints, dedup key), posted to
+  the organization's existing token ingest door, so each remote connection has its own trigger
+  identity and the same dedup and recovery as other sources. The Alertmanager webhook format is
+  not accepted as an alias.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -278,8 +290,11 @@ fails with a named violation; run the local harness scenario against the fake so
   same reason the existing grant check gives.
 - A marketplace uninstall races with a widget that is mid-read: the in-flight read completes; the
   next read is refused as not installed.
-- Pluggable Core has not merged when this feature is implemented: the plan builds on its branch;
-  if it is abandoned, this feature's plan must absorb the registry work explicitly, never silently.
+- Pluggable Core merges while this branch is open: the rebase moves this feature's per-source
+  additions into their definitions; nothing here duplicates their construction registry. If
+  Pluggable Core is abandoned, the switch stays as it is today and this feature still ships.
+- A remote trigger payload names a connection that exists but is uninstalled or unverified: the
+  trigger is rejected and audited, never attributed to another source.
 
 ## Requirements *(mandatory)*
 
@@ -333,9 +348,14 @@ fails with a named violation; run the local harness scenario against the fake so
   MUST be the service's own capabilities, stored per connection and refreshed on health check.
 - **FR-014**: A remote source MUST meet the integration Definition of Done: a docs-site setup guide
   with annotated screenshots, dynamic agent access through the catalog with no agent-side special
-  casing, incident opening from its own signal through the existing ingest door, and an update to
-  the single integrations-architecture page. A reference implementation and a developer guide for
-  protocol authors MUST be published with it.
+  casing, incident opening from its own signal, and an update to the single
+  integrations-architecture page. A reference implementation and a developer guide for protocol
+  authors MUST be published with it.
+- **FR-014a**: The protocol MUST define a trigger payload (remote connection id, title, severity,
+  entity hints, dedup key) that a remote service posts to the organization's existing token ingest
+  door; an incident opened this way MUST be attributed to that remote connection and MUST receive
+  the same dedup and recovery handling as other automated triggers. A payload naming a connection
+  the organization does not have MUST be rejected.
 - **FR-015**: Reads against a remote source MUST pass the same scope guard, tenant scoping,
   connection resolution, audit and timeout budget as bundled sources; failures MUST surface as
   partial envelopes with a reason.
@@ -421,8 +441,8 @@ fails with a named violation; run the local harness scenario against the fake so
 
 ## Assumptions
 
-- Pluggable Core lands first or is built on directly; this feature never re-implements the
-  per-source factory or the trigger provider registration. If Pluggable Core keeps a generic
+- This feature is built on `origin/dev` and never re-implements Pluggable Core's per-source
+  factory or trigger provider registration; its additions are shaped to fold into them on rebase. If Pluggable Core keeps a generic
   source that wraps vendor tool servers, that remains a bundled source like any other and does not
   replace the hosted HTTP/gRPC path chosen here for external developers.
 - The research inventory this spec rests on (verified 2026-09-06 against `origin/dev` at
