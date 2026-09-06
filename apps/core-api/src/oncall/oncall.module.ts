@@ -7,6 +7,8 @@
 import { Module } from '@nestjs/common';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { ONCALL_PROVIDER } from './oncall-provider.token';
 import { CommsModule } from '../comms/comms.module';
 import { EdgeModule } from '../edge/edge.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -69,7 +71,18 @@ import { ChatBridgeController } from './chat-bridge.controller';
     EscalationConfigService,
     EscalationApprovalService,
     EscalationSweepService,
+    // pluggable-core US4 (research.md R18): the PROCESS-LEVEL default
+    // `OnCallProvider` (`ONCALL_PROVIDER` selector: `pagerduty` | `memory`).
+    // Per-tenant callers do not inject this — they go through
+    // `IntegrationsService.onCallReadPort(slug)`, where a tenant's own configured
+    // provider wins and a missing one is a named error, never this default
+    // silently. The binding exists so the port has one injectable process value.
+    {
+      provide: ONCALL_PROVIDER,
+      useFactory: (integrations: IntegrationsService) => integrations.processDefaultOnCallProvider(),
+      inject: [IntegrationsService],
+    },
   ],
-  exports: [OnCallService, EscalationConfigService, EscalationApprovalService],
+  exports: [OnCallService, EscalationConfigService, EscalationApprovalService, ONCALL_PROVIDER],
 })
 export class OnCallModule {}

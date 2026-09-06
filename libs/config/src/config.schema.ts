@@ -510,6 +510,16 @@ export const configSchema = z.object({
   /** Read by the sandbox-worker process: where its capability-token data proxy fetches
    *  widget data (previously a raw process.env read in sandbox.service.ts). */
   WIDGET_DATA_ENDPOINT: z.string().default('http://localhost:3000/widget-data'),
+
+  /** Phase 2 — organization memory (the "second brain") store and retriever. `postgres` =
+   *  today's pgvector-backed repository; `zep` = Zep Cloud (Graphiti temporal graph) and
+   *  requires ZEP_API_KEY; `memory` is test-only. */
+  ORG_MEMORY_BACKEND: z.enum(['postgres', 'memory', 'zep']).default('postgres'),
+  ZEP_API_KEY: z.string().default(''),
+
+  /** Phase 2 — the process-level default on-call provider; a tenant's configured
+   *  integration overrides it per request. `pagerduty` = today's only provider. */
+  ONCALL_PROVIDER: z.enum(['pagerduty', 'memory']).default('pagerduty'),
 });
 
 /** Fully parsed + validated configuration shape. */

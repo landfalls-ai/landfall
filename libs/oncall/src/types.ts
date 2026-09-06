@@ -188,8 +188,13 @@ export interface OutboundDraftInput {
   onboardingSnippet: string;
 }
 
-/** Where an escalation chain came from. `none` is honest, never an empty policy. */
-export type EscalationChainSource = 'pagerduty-policy' | 'org-fallback' | 'none';
+/** Where an escalation chain came from. `none` is honest, never an empty policy.
+ *
+ * pluggable-core US4 (research.md R18): `'provider-policy'` replaced
+ * `'pagerduty-policy'` — the vendor is no longer part of this domain enum. WHICH
+ * provider's policy it was rides in `providerId` on the chain/step/event
+ * provenance, so a human reading a timeline still sees "PagerDuty policy P1". */
+export type EscalationChainSource = 'provider-policy' | 'org-fallback' | 'none';
 
 /** Outcome of resolving the next escalation step (task #243). `chain-exhausted` and
  * `no-chain` are both LOUD results — this lib never signals "nobody" by returning
@@ -207,8 +212,11 @@ export interface EscalationLevel {
 /** The ordered chain to escalate along, from exactly one source (never blended). */
 export interface EscalationChain {
   source: EscalationChainSource;
-  /** The PagerDuty escalation policy this came from; empty for a fallback chain. */
+  /** The provider escalation policy this came from; empty for a fallback chain. */
   policyRef: string;
+  /** The on-call provider that owns `policyRef` (e.g. 'pagerduty'); absent for a
+   * fallback or empty chain. Provenance, so `source` can stay vendor-neutral. */
+  providerId?: string;
   levels: EscalationLevel[];
 }
 
@@ -217,6 +225,8 @@ export interface EscalationStep {
   outcome: EscalationOutcome;
   chainSource: EscalationChainSource;
   policyRef: string;
+  /** Carried from the chain — see `EscalationChain.providerId`. */
+  providerId?: string;
   /** The level to page now; `null` for every non-`next-level` outcome. */
   level: number | null;
   /** Empty for every non-`next-level` outcome — never a fabricated responder. */

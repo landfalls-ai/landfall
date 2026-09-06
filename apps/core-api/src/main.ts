@@ -34,6 +34,7 @@ import {
   isBuzzWebhookFormRequest,
   isBuzzWebhookJsonRequest,
 } from './triggers/buzz-body-limit';
+import { registerTriggerBodyParsers } from './triggers/trigger-body-limit';
 
 async function bootstrap() {
   // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
@@ -152,6 +153,11 @@ async function bootstrap() {
   // ArtifactsService still enforces the real 5 MiB cap on the DECODED bytes, so
   // this only lets a valid near-cap upload reach the policy; it never weakens
   // the size guarantee.
+  // pluggable-core US4 (T092): every registered TriggerProvider's maxBodyBytes
+  // becomes a typed parser for its own generic /triggers/<id> route, registered
+  // BEFORE the permissive parser below so the cap applies (the legacy
+  // per-provider routes above keep their own registrations).
+  registerTriggerBodyParsers(app);
   app.useBodyParser('json', { limit: '12mb' });
 
   // Security headers (T094). core-api serves a cross-origin SPA and a

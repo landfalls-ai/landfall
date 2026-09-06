@@ -54,14 +54,17 @@ function usableLevels(levels: EscalationLevel[] | undefined): EscalationLevel[] 
  */
 export function buildEscalationChain(input: {
   policyRef?: string;
+  /** Which on-call provider `policyRef` belongs to; recorded as provenance. */
+  providerId?: string;
   policyLevels?: EscalationLevel[];
   orgFallback?: OnCallResponder[];
 }): EscalationChain {
   const fromPolicy = usableLevels(input.policyLevels);
   if (fromPolicy.length > 0) {
     return {
-      source: 'pagerduty-policy',
+      source: 'provider-policy',
       policyRef: input.policyRef ?? '',
+      ...(input.providerId ? { providerId: input.providerId } : {}),
       levels: fromPolicy.map((l, i) => ({ level: i + 1, responders: l.responders })),
     };
   }
@@ -133,6 +136,7 @@ export function resolveNextEscalation(
   const base = {
     chainSource: chain?.source ?? ('none' as EscalationChainSource),
     policyRef: chain?.policyRef ?? '',
+    ...(chain?.providerId ? { providerId: chain.providerId } : {}),
     attemptedLevels: attempted,
     totalLevels: chain?.levels?.length ?? 0,
   };

@@ -10,8 +10,18 @@
 // just the two-branch (native vs Keycloak) `User` lookup `MeService.
 // getProfile()` already does, directly against `PrismaService` (already
 // injected here) — same correctness (R12), zero new module edge.
+//
+// pluggable-core T074 (research.md R15, contracts/plugin-contract.md §2): the
+// backend is selected ONCE per process by `resolveMemoryBackend` (keyed on
+// ORG_MEMORY_BACKEND) into the `MEMORY_BACKEND` pair, and `MEMORY_STORE` /
+// `MEMORY_RETRIEVER` are projected off it — one resolution, so a backend whose
+// two halves share state (in-memory, Zep's fold) gets one instance of each.
+// Every consumer injects the tokens; `OrgMemoryRepository` is a deprecated
+// facade kept for two integration suites (see its header).
 import { Module } from '@nestjs/common';
+import { ZepClient } from '@getzep/zep-cloud';
 import { AppConfigService } from '@landfall/config';
+import type { EmbeddingProvider } from '@landfall/org-memory';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -24,12 +34,38 @@ import { OrgMemoryAdminController } from './org-memory-admin.controller';
 import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from './org-memory-summary.controller';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
 import { embeddingProviderFactory } from './org-memory-embedding.provider';
+import { MEMORY_BACKEND, MEMORY_RETRIEVER, MEMORY_STORE } from './memory.tokens';
+import { PostgresMemoryRetriever } from './postgres-memory-retriever';
+import { PostgresMemoryStore } from './postgres-memory-store';
+import { resolveMemoryBackend, type MemoryBackend } from './resolve-memory-backend';
+import { ZepMemoryRetriever } from './zep/zep-memory-retriever';
+import { ZepMemoryStore } from './zep/zep-memory-store';
 
 @Module({
   imports: [IncidentsModule, VettingModule],
   controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController],
   providers: [
+    // The production default (today's behaviour) — always constructed: the
+    // Zep backend composes the Postgres store for its citation side table.
+    PostgresMemoryRetriever,
+    PostgresMemoryStore,
     OrgMemoryRepository,
+    {
+      provide: MEMORY_BACKEND,
+      useFactory: (config: AppConfigService, embeddingProvider: EmbeddingProvider, store: PostgresMemoryStore, retriever: PostgresMemoryRetriever): MemoryBackend =>
+        resolveMemoryBackend(config, {
+          embeddingProvider,
+          postgres: { store, retriever },
+          zep: (apiKey, citations) => {
+            const client = new ZepClient({ apiKey });
+            const zepStore = new ZepMemoryStore(client, citations);
+            return { store: zepStore, retriever: new ZepMemoryRetriever(client, zepStore) };
+          },
+        }),
+      inject: [AppConfigService, EMBEDDING_PROVIDER, PostgresMemoryStore, PostgresMemoryRetriever],
+    },
+    { provide: MEMORY_STORE, useFactory: (b: MemoryBackend) => b.store, inject: [MEMORY_BACKEND] },
+    { provide: MEMORY_RETRIEVER, useFactory: (b: MemoryBackend) => b.retriever, inject: [MEMORY_BACKEND] },
     OrgMemoryReadService,
     OrgMemoryExtractionService,
     OrgMemoryDowngradeService,
@@ -44,11 +80,11 @@ import { embeddingProviderFactory } from './org-memory-embedding.provider';
   ],
   // OrgMemoryReadService is the one read seam diagnosis.service.ts and
   // chat-reaction.service.ts plug into (ports.orgMemory / chat lookup), and
-  // the one the MCP gateway's IncidentReader delegates to.
-  // OrgMemoryRepository is ALSO exported (Grandbo epic, research.md R16/S5 —
-  // was ReadService only): diagnosis.service.ts needs it directly for the
-  // citation write, which is a write path the shared read seam deliberately
-  // never exposes.
-  exports: [OrgMemoryReadService, OrgMemoryRepository],
+  // the one the MCP gateway's IncidentReader delegates to. MEMORY_STORE is
+  // exported for diagnosis.service.ts's citation write (a write the shared
+  // read seam deliberately never exposes); MEMORY_RETRIEVER alongside it.
+  // OrgMemoryRepository stays exported only for the two integration suites
+  // that still resolve it (deprecated, see its header).
+  exports: [OrgMemoryReadService, MEMORY_STORE, MEMORY_RETRIEVER, OrgMemoryRepository],
 })
 export class OrgMemoryModule {}

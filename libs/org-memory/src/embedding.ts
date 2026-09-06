@@ -20,5 +20,14 @@
  * itself or fail the caller's own request over an embedding failure.
  */
 export interface EmbeddingProvider {
+  /**
+   * The width of every vector `embed` returns (pluggable-core T068, FR-025):
+   * 1024 for Titan Embed v2 and for `mxbai-embed-large`. `resolveMemoryBackend`
+   * compares this with the selected `MemoryStore`'s
+   * `capabilities().embeddingDimensions` at boot, so a store whose vector
+   * column is a different width fails startup with both numbers named rather
+   * than failing the first `UPDATE ... ::vector` at runtime.
+   */
+  readonly dimensions: number;
   embed(text: string): Promise<number[] | null>;
 }

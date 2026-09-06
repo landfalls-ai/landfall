@@ -39,6 +39,8 @@ import type { EmbeddingProvider } from '@landfall/org-memory';
  */
 @Injectable()
 export class BedrockEmbeddingProvider implements EmbeddingProvider {
+  /** Titan Embed v2's default output width (verified live, see above). */
+  readonly dimensions = 1024;
   private readonly logger = new Logger(BedrockEmbeddingProvider.name);
   private readonly client: BedrockRuntimeClient;
 
@@ -80,6 +82,8 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
  */
 @Injectable()
 export class OllamaEmbeddingProvider implements EmbeddingProvider {
+  /** `mxbai-embed-large`'s output width, matching `vector(1024)`. */
+  readonly dimensions = 1024;
   private readonly logger = new Logger(OllamaEmbeddingProvider.name);
 
   async embed(text: string): Promise<number[] | null> {

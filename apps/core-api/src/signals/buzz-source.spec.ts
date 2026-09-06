@@ -23,9 +23,13 @@ describe('buzz as a signal source', () => {
     expect(buzz!.operations.map((o) => o.operation)).toEqual(['channel.messages', 'thread']);
   });
 
-  it('the resolver refuses a connection whose bot the relay has not admitted', () => {
-    const src = readFileSync(resolve(__dirname, 'tenant-credential-resolver.ts'), 'utf8');
-    expect(src).toMatch(/source === 'buzz'/);
+  it('the buzz source factory refuses a connection whose bot the relay has not admitted', () => {
+    // pluggable-core US4: the per-source arm moved out of the resolver into the source
+    // factory beside the plugin; the resolver is a lookup and names no source.
+    const src = readFileSync(resolve(__dirname, '../../../../libs/signals/src/plugins/buzz/factory.ts'), 'utf8');
     expect(src).toMatch(/membershipVerifiedAt/);
+    expect(src).toMatch(/has not been admitted/);
+    const resolver = readFileSync(resolve(__dirname, 'tenant-credential-resolver.ts'), 'utf8');
+    expect(resolver).not.toMatch(/source === 'buzz'/);
   });
 });

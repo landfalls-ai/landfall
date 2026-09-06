@@ -2,14 +2,16 @@
 // normalized into ONE canonical trigger so the incident pipeline stays
 // source-agnostic; similarity + paging are projections/drafts over that.
 
-export type TriggerSource = 'datadog' | 'coralogix' | 'grafana' | 'pagerduty';
+// ONE VOCABULARY (pluggable-core US4, research.md R17; closes story #320).
+// `TriggerSource` used to be this file's own four-value union, disagreeing
+// with the contracts enum that actually types `incident.triggered`. It is now
+// the contracts enum, re-exported, and `TRIGGER_SOURCES` is the contracts-
+// derived ordered list. The preview dispatcher below (`normalizeTrigger`) still
+// speaks only for the sources it has a canonical mapper for; see its `default`.
+export type { TriggerSource } from '@landfall/contracts';
+export { TRIGGER_SOURCES } from '@landfall/contracts';
 
-export const TRIGGER_SOURCES: readonly TriggerSource[] = [
-  'datadog',
-  'coralogix',
-  'grafana',
-  'pagerduty',
-];
+import type { TriggerSource } from '@landfall/contracts';
 
 export interface CanonicalTrigger {
   source: TriggerSource;

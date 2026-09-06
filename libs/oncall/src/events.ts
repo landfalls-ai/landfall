@@ -121,10 +121,12 @@ export function escalationPagedEvent(
   chainSource: EscalationChainSource,
   policyRef: string,
   at: string,
+  /** pluggable-core US4: which provider owns `policyRef` (absent for a fallback chain). */
+  providerId?: string,
 ): BuiltEvent {
   return {
     type: ONCALL_EVENT_TYPES.escalationPaged,
-    payload: { resolutionSeq, level, responderIds, chainSource, policyRef, at },
+    payload: { resolutionSeq, level, responderIds, chainSource, policyRef, ...(providerId ? { providerId } : {}), at },
   };
 }
 
@@ -173,6 +175,8 @@ export function escalationExhaustedEvent(
   chainSource: EscalationChainSource,
   policyRef: string | undefined,
   at: string,
+  /** pluggable-core US4: which provider owns `policyRef`; omitted like `policyRef` when absent. */
+  providerId?: string,
 ): BuiltEvent {
   return {
     type: ONCALL_EVENT_TYPES.escalationExhausted,
@@ -181,6 +185,7 @@ export function escalationExhaustedEvent(
       levelsTried,
       chainSource,
       ...(policyRef ? { policyRef } : {}),
+      ...(providerId ? { providerId } : {}),
       at,
     },
   };

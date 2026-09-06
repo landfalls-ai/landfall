@@ -30,7 +30,7 @@ import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } fr
 import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
-import { OrgMemoryRepository } from '../org-memory/org-memory.repository';
+import { MEMORY_STORE, type MemoryStore } from '@landfall/org-memory';
 import { withDeadline } from './run-deadline';
 import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 // pluggable-core T021: the model recorded on `agent.run.started` and the config
@@ -107,11 +107,12 @@ export class DiagnosisService {
     private readonly config: AppConfigService,
     private readonly admission: AdmissionService,
     private readonly orgMemory: OrgMemoryReadService,
-    // Grandbo epic (research.md R4/R16-S5): the repository, not just the read
+    // Grandbo epic (research.md R4/R16-S5): the store port, not just the read
     // seam — citations are a write the shared OrgMemoryReadService
     // deliberately never exposes (it's the one seam every READ-only consumer
     // shares; a write belongs to whichever specific caller performs it).
-    private readonly orgMemoryRepo: OrgMemoryRepository,
+    // pluggable-core T075: the backend-neutral MEMORY_STORE, never a concrete store.
+    @Inject(MEMORY_STORE) private readonly orgMemoryRepo: MemoryStore,
     // Feature 20260904-130050: the one widget build path shared with the chat turn.
     private readonly widgetBuild: WidgetBuildService,
     // pluggable-core T021: the resolved model provider (label + config).

@@ -11,9 +11,26 @@
 // FR-028 is upheld structurally here — this module does not inject
 // `AppConfigService` at all, so there is no process-wide credential in scope to
 // accidentally fall back to.
+//
+// pluggable-core US4 (research R16): this module is also where the telemetry SOURCE
+// FACTORIES are registered — the nine existing sources plus the generic MCP source.
+// Adding a source is one factory file in `libs/signals` and one line here.
 
 import { Module } from '@nestjs/common';
-import { PluginRegistry } from '@landfall/signals';
+import {
+  BuzzSourceFactory,
+  CloudWatchSourceFactory,
+  CoralogixSourceFactory,
+  DatadogSourceFactory,
+  GithubSourceFactory,
+  GrafanaSourceFactory,
+  LokiSourceFactory,
+  McpSourceFactory,
+  PluginRegistry,
+  PrometheusSourceFactory,
+  SentrySourceFactory,
+  SourcePluginFactoryRegistry,
+} from '@landfall/signals';
 import { AwsIntegrationAdapter, GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { CONFIG_STORE } from '../integrations/config-store.token';
@@ -21,17 +38,40 @@ import { AppConfigService } from '@landfall/config';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
 import { TenantPluginRegistry } from './tenant-plugin-registry';
 
+/** The telemetry sources this deployment offers. A duplicate source id throws at
+ * boot (`SourcePluginFactoryRegistry.register`), never silently replaces. */
+export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
+  return new SourcePluginFactoryRegistry()
+    .register(new CloudWatchSourceFactory())
+    .register(new DatadogSourceFactory())
+    .register(new CoralogixSourceFactory())
+    .register(new GithubSourceFactory())
+    .register(new SentrySourceFactory())
+    .register(new PrometheusSourceFactory())
+    .register(new LokiSourceFactory())
+    .register(new GrafanaSourceFactory())
+    .register(new BuzzSourceFactory())
+    // pluggable-core US4: any MCP server over Streamable HTTP, read-only tools only.
+    .register(new McpSourceFactory());
+}
+
 @Module({
   imports: [IntegrationsModule],
   providers: [
+    { provide: SourcePluginFactoryRegistry, useFactory: buildSourceFactoryRegistry },
     {
       provide: TenantCredentialResolver,
-      useFactory: (store: ConfigStore, aws: AwsIntegrationAdapter, githubAppAuth: GithubAppAuth, config: AppConfigService) =>
-        new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv),
+      useFactory: (
+        store: ConfigStore,
+        aws: AwsIntegrationAdapter,
+        githubAppAuth: GithubAppAuth,
+        config: AppConfigService,
+        factories: SourcePluginFactoryRegistry,
+      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, factories),
       // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
       // dev-relay override (`buzz/relay-url.ts`) never reads the environment
       // itself. No credential from it reaches the resolver (see the header).
-      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService],
+      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourcePluginFactoryRegistry],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is
@@ -40,6 +80,6 @@ import { TenantPluginRegistry } from './tenant-plugin-registry';
     // both tokens name the SAME instance — one credential cache, not two.
     { provide: PluginRegistry, useExisting: TenantPluginRegistry },
   ],
-  exports: [PluginRegistry, TenantPluginRegistry, TenantCredentialResolver],
+  exports: [PluginRegistry, TenantPluginRegistry, TenantCredentialResolver, SourcePluginFactoryRegistry],
 })
 export class TenantSignalsModule {}

@@ -158,11 +158,12 @@ export class EscalationSweepService implements ScheduledJob {
     const roundEvents = timeline as OnCallEvent[]; // structurally compatible: {seq?, type, occurredAt?, payload}
 
     const chain = buildEscalationChain({
-      // PD-policy branch: `[BLOCKED: #212]` — `policyLevels` stays `undefined`
-      // until story #212 (specs/058-pd-schedules-escalation) lands. Every org
-      // escalates via its fallback list today; wiring the real adapter here
-      // is a one-line change with zero change to `libs/oncall`
-      // (`buildEscalationChain` already accepts `policyLevels`).
+      // Provider-policy branch: `policyLevels` stays `undefined` — every org
+      // escalates via its fallback list today; wiring the read port here is a
+      // one-line change with zero change to `libs/oncall` (`buildEscalationChain`
+      // already accepts `policyLevels` + `providerId`, and the tenant's
+      // `IntegrationsService.onCallReadPort(slug)` supplies both since
+      // pluggable-core US4).
       orgFallback: config.fallbackResponders.map(widenFallbackResponder),
     });
 
@@ -220,7 +221,7 @@ export class EscalationSweepService implements ScheduledJob {
           Number((e.payload as Record<string, unknown>)?.resolutionSeq) === resolution.lookupSeq,
       );
       if (already) return; // FR-011: at most once per round
-      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at);
+      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at, step.providerId);
       await this.appendSystem(slug, incidentId, ev.type, ev.payload);
       return;
     }
@@ -246,6 +247,7 @@ export class EscalationSweepService implements ScheduledJob {
         resolutionSeq: resolution.lookupSeq,
         chainSource: step.chainSource,
         policyRef: step.policyRef,
+        providerId: step.providerId,
         approvedByUserId: approvalStatus.approvedByUserId,
         standingApprovalVersion: approvalStatus.version,
       });
