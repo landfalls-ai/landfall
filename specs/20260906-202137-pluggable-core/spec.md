@@ -426,7 +426,9 @@ capability toggles per organization.
 - **SC-001**: A deployment upgraded with zero configuration changes shows no behaviour
   difference across the full existing automated test suite and the deployed walkthrough.
 - **SC-002**: Every port in scope (at least 22) has a conformance suite and at least two passing
-  implementations, one of them in-memory.
+  implementations, one of them in-memory; the one exception is the remediation port, whose only
+  shipped implementation is in-memory because a production implementation would need an execute
+  path the product forbids.
 - **SC-003**: Adding a new telemetry source, trigger source, on-call provider or widget type
   touches only new files plus one registration line; a reviewer can verify this from the
   change's file list.

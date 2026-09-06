@@ -47,8 +47,9 @@ conformance suite and the guard spec enforce; it is the same shape `ContextDrive
 - Telemetry ports: no write operation. MCP-derived operations require `readOnlyHint: true`.
 - Remediation: `describe`, `dryRun`, `capabilities` only; a type-level test and a source scan
   forbid `execute`, `apply`, `rollback`.
-- Memory: `upsertEntries` accepts `MemoryEntry` values that carry `sourceClaimSeq` of an
-  admitted claim; the extraction service is the only writer of new entries.
+- Memory: `applyWrite` runs behind the admission guard, which rejects any entry whose
+  `sourceClaimSeq` is not an admitted claim; the extraction service and the audited admin path
+  are the only writers, both through the port.
 - Comms: any adapter is reachable only through `CommsService.send` after `canSend`.
 
 ## 7. Conformance suite

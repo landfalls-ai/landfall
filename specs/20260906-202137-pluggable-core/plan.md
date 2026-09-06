@@ -185,3 +185,9 @@ violations:
 |---|---|---|
 | A fourth PR-sized phase rather than one PR | Clarified 2026-09-06; ~200 touched files in one PR is unreviewable and collides with parallel agents on `dev` | One PR was offered and declined |
 | A new lib (`libs/kv`) instead of placing the Redis ports in `libs/observability` | The KV/lock/pub-sub concern is not observability and would drag ioredis types into a lib that must stay pure | Placing the ports in core-api would make lib-level tests (events, org-memory) depend on core-api |
+
+**Analysis findings** (`/speckit-analyze`, 2026-09-06): 0 critical, 2 medium (negative selector
+tests, stale `upsertEntries` wording), 7 low; all applied in the artifacts before implementation.
+Follow-ups recorded for after this feature: a Graphiti-server memory adapter (self-hosted
+alternative to Zep Cloud), `flagd` in CI, a second on-call provider before Opsgenie's 2027-04-05
+shutdown, and a Postgres advisory-lock `DistributedLock` for deployments without Redis.

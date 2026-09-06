@@ -25,8 +25,10 @@ capability descriptors and configuration values. Existing tables (`org_memory_*`
 **MailTransport**: `send(to: string, email: RenderedEmail): Promise<void>`; `RenderedEmail`
 is the existing `{ subject, text, html }`.
 
-**ModelProvider** (ESM types): `createModel(): unknown` (Strands `Model`), `modelLabel(): string`,
-`capabilities(): { toolCalling: boolean; streaming: boolean; maxTokens: number }`.
+**ModelProvider**: on the CJS side (token `MODEL_PROVIDER`) `{ name, config: ModelProviderConfig,
+modelLabel(): string, capabilities(): { toolCalling; streaming; maxTokens } }`; on the ESM side
+`buildModel(config: ModelProviderConfig)` returns a Strands `Model`. `ModelProviderConfig` is
+declared once in `libs/diagnosis-agent/src/model-provider.d.mts`.
 
 **BillingProvider**: `ensureCustomer(input)`, `changeSubscription(input)`,
 `createPortalSession(input)`, `constructWebhookEvent(rawBody, signature)`; inputs are the

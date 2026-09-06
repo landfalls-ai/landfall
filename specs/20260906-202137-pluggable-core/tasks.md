@@ -32,7 +32,7 @@ live in `apps/core-api/src/<area>/`. In-memory implementations live with the por
 - [ ] T002 [P] Add `assertNotProduction(name)` helper (throws when `NODE_ENV === 'production'`, the `libs/cxi/src/in-memory-driver.ts:27-29` rule) in `libs/config/src/not-production.ts` and export from `libs/config/src/index.ts`
 - [ ] T003 [P] Export the `BackgroundRole` union type from `libs/config/src/app-config.service.ts` (today inline at `:650`) via `libs/config/src/index.ts` (review F18)
 - [ ] T004 [P] Create the guard spec skeleton `apps/core-api/src/ports-injected-by-token.spec.ts` with an empty `PORTS` table `{ token, concrete: string[], allow: string[] }[]` and the source scan from `apps/core-api/src/diagnosis/diagnosis-launcher-only.spec.ts` (contract plugin-contract §8)
-- [ ] T005 [P] Create `apps/core-api/src/selectors-default.spec.ts` that builds `AppConfigService` from an empty env and asserts, per selector added later, that the resolver returns the pre-feature class (contract plugin-contract §8)
+- [ ] T005 [P] Create `apps/core-api/src/selectors-default.spec.ts` with two tables: `DEFAULTS` (empty env → the resolver returns the pre-feature class) and `REJECTS` (unknown value, recognized-but-unavailable value, missing companion → the resolver throws naming the variable and accepted values; SC-006) (contract plugin-contract §8)
 
 ---
 
@@ -103,7 +103,7 @@ same secrets, all tests green; then `MAIL_TRANSPORT=memory`, `MODEL_PROVIDER=mem
 ### Guard, defaults, docs, checkpoint
 
 - [ ] T034 [US1] Register Phase-0 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`MailTransport`/`SmtpMailTransport`, `MODEL_PROVIDER`, `BillingProvider`/`StripeService`, `SecretsBackend`/`AwsSecretsManagerBackend`/`VaultSecretsBackend`) with allow-lists limited to each module and resolver file
-- [ ] T035 [US1] Add Phase-0 rows to `apps/core-api/src/selectors-default.spec.ts` (`smtp`, `ollama`, `stripe`, `aws`)
+- [ ] T035 [US1] Add Phase-0 rows to `apps/core-api/src/selectors-default.spec.ts`: `DEFAULTS` (`smtp`, `ollama`, `stripe`, `aws`) and `REJECTS` (`MAIL_TRANSPORT=bogus`, `MODEL_PROVIDER=anthropic` without `ANTHROPIC_API_KEY`, `INTEGRATION_SECRETS_BACKEND=vault` without `VAULT_ADDR`, `MODEL_PROVIDER` and `LANDFALL_AGENT_PROVIDER` set to different values)
 - [ ] T036 [P] [US1] Update `docs/architecture/pluggability-map.md` grades for mail, model provider, billing, secrets, event store row (CQRS removed)
 - [ ] T037 [US1] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; run `apps/core-api` integration suites `smtp-mail-transport-conformance` and `vault-secrets-backend-conformance` one at a time; boot `core-api` with `MAIL_TRANSPORT=memory MODEL_PROVIDER=memory`; open PR "feat(pluggable-core): plugin contract and Phase 0 ports" to `dev` (merge is the operator's call: `dev` deploys to production)
 
@@ -169,7 +169,7 @@ processes owning `sweeps` run each job once; `WIDGET_EXECUTOR=sandbox-worker` re
 
 ### Guard, defaults, docs, checkpoint
 
-- [ ] T064 [US2] Register Phase-1 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`KV_STORE`/`DISTRIBUTED_LOCK`/`PUB_SUB` vs `Redis*`, `EVENT_BUS` vs `NatsEventBus`, `WIDGET_EXECUTOR` vs `InProcessWidgetExecutor`, plus a `new Redis(` scan allowing only `apps/core-api/src/kv/`); add rows to `selectors-default.spec.ts`
+- [ ] T064 [US2] Register Phase-1 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`KV_STORE`/`DISTRIBUTED_LOCK`/`PUB_SUB` vs `Redis*`, `EVENT_BUS` vs `NatsEventBus`, `WIDGET_EXECUTOR` vs `InProcessWidgetExecutor`, plus a `new Redis(` scan allowing only `apps/core-api/src/kv/`); add `DEFAULTS` and `REJECTS` rows to `selectors-default.spec.ts` (`WIDGET_EXECUTOR=sandbox-worker` without `SANDBOX_WORKER_URL`)
 - [ ] T065 [P] [US2] Update `docs/architecture/pluggability-map.md` grades for Redis, event bus, scheduler, entrypoints, widget execution, agent ports
 - [ ] T066 [US2] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; run integration suites `redis-kv-conformance`, `nats-event-bus-conformance`, `widget-executor-parity` one at a time; full unit suite with `KV_STORE=memory EVENT_BUS=memory`; open PR "feat(pluggable-core): plumbing ports" to `dev` stacked on Phase 0
 
@@ -196,7 +196,7 @@ in a new one; conformance passes on postgres, memory and (with `ZEP_API_KEY`) ze
 - [ ] T075 [US3] Move the 8 injectors of `OrgMemoryRepository` to the tokens: `org-memory-read.service.ts`, `org-memory-extraction.service.ts`, `org-memory-downgrade.service.ts`, `org-memory-backfill.service.ts`, `org-memory-admin.controller.ts`, `org-memory-summary.controller.ts`, `apps/core-api/src/diagnosis/diagnosis.service.ts:522`, `apps/core-api/src/mcp-gateway/incident-reader.ts`
 - [ ] T076 [P] [US3] Write `libs/org-memory/conformance/memory-conformance.ts` (applyWrite/getById, listVisible excludes downgraded and deleted, createManual/correct/delete transitions, citations, findRelevant own subject, degraded lexical on embed failure, tenant isolation, admission rejection) and `libs/org-memory/test/in-memory.conformance.spec.ts`
 - [ ] T077 [P] [US3] Write `apps/core-api/test/integration/postgres-memory-conformance.integration-spec.ts` and `apps/core-api/test/integration/zep-memory-conformance.integration-spec.ts` (the latter `describe.skip` unless `ZEP_API_KEY` is set) plus `apps/core-api/src/org-memory/zep/zep-mapping.spec.ts` on a recorded fixture `apps/core-api/src/org-memory/zep/fixtures/graph-search.json`
-- [ ] T078 [US3] Register memory ports in `apps/core-api/src/ports-injected-by-token.spec.ts` and `selectors-default.spec.ts` (`postgres`); update `docs/architecture/pluggability-map.md` and `docs/architecture/pluggability-map.md` section 5; add the Zep and Graphiti note from research R15 to `apps/docs/src/pages/architecture/OrgMemory.tsx`
+- [ ] T078 [US3] Register memory ports in `apps/core-api/src/ports-injected-by-token.spec.ts` and `selectors-default.spec.ts` (`DEFAULTS`: `postgres`; `REJECTS`: `zep` without `ZEP_API_KEY`, dimension mismatch); update `docs/architecture/pluggability-map.md` sections 3.1 and 5; add the Zep and Graphiti note from research R15 to `apps/docs/src/pages/architecture/OrgMemory.tsx`
 
 **Checkpoint**: memory conformance passes on three backends; default behaviour unchanged.
 
@@ -240,11 +240,11 @@ new file plus one registration; the MCP fixture server's read-only tools appear 
 - [ ] T097 [US4] Replace the provider-named methods at `apps/core-api/src/integrations/integrations.service.ts:657-800` with `onCallReadPort(slug)`, `chatPort(slug, providerId)`, `relayPort(slug)` resolved from the registry by `Capability`; update their callers (`oncall.service.ts`, `comms.service.ts`, `buzz/*`)
 - [ ] T098 [P] [US4] Add `sendMessage` to `libs/integrations/src/teams-adapter.ts` (incoming-webhook URL field, Adaptive Card payload) and `libs/integrations/src/telegram-adapter.ts` (Bot API `sendMessage`, bot token + chat id fields), `lookupUser`/`ensureChannel` unsupported in `capabilities()`
 - [ ] T099 [US4] Create `libs/comms/src/{teams-comms-adapter.ts,telegram-comms-adapter.ts}` over `ChatPort`; add `channelKinds()` to `CommsAdapter` (`libs/comms/src/adapter.ts:27`) and prefer it in `selectAdapter` (`:33`); add both to `CommsService.adaptersFor` (`apps/core-api/src/comms/comms.service.ts:81-95`)
-- [ ] T100 [P] [US4] Write `libs/comms/test/teams-telegram-adapters.spec.ts` (send goes through `canSend` gate; unapproved never sends) and `apps/core-api/src/oncall/oncall-provider.conformance.spec.ts` against the in-memory provider
+- [ ] T100 [P] [US4] Write `libs/comms/test/teams-telegram-adapters.spec.ts` (send goes through `canSend` gate; unapproved never sends), `apps/core-api/src/oncall/oncall-provider.conformance.spec.ts` against the in-memory provider, and a case in `apps/core-api/src/integrations/capability-ports.spec.ts` where a tenant's configured provider is missing: the request fails with a clear error and the process-level default is not used
 
 ### Guard, defaults, docs, checkpoint
 
-- [ ] T101 [US4] Register Phase-2 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`ONCALL_PROVIDER`, `MEMORY_*`, factory registry vs concrete plugin classes outside `libs/signals/src/plugins/*/factory.ts`) and `selectors-default.spec.ts`
+- [ ] T101 [US4] Register Phase-2 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`ONCALL_PROVIDER`, `MEMORY_*`, factory registry vs concrete plugin classes outside `libs/signals/src/plugins/*/factory.ts`) and `selectors-default.spec.ts` (`DEFAULTS` and `REJECTS` rows for `ONCALL_PROVIDER`)
 - [ ] T102 [P] [US4] Update `docs/architecture/pluggability-map.md` grades for org memory, telemetry sources, trigger pipeline, on-call, integration capabilities, comms
 - [ ] T103 [US4] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; integration suites `postgres-memory-conformance`, `signals-catalog`, trigger fixtures; boot with `ORG_MEMORY_BACKEND=memory`; open PR "feat(pluggable-core): memory, sources, triggers, on-call" to `dev` stacked on Phase 1; list the operator-owed items (docs screenshots for the MCP page, Caddy apply, Zep key for the live test)
 
@@ -298,7 +298,7 @@ per tenant.
 
 ### Guard, defaults, docs, checkpoint
 
-- [ ] T120 [US5] Register Phase-3 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`AUTHORIZER` vs `OpenFgaService`, `AUDIT_SINK` vs `PostgresAuditSink`, `WORKFLOW_RUNNER`, `REMEDIATION_ADAPTER`) and `selectors-default.spec.ts`
+- [ ] T120 [US5] Register Phase-3 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`AUTHORIZER` vs `OpenFgaService`, `AUDIT_SINK` vs `PostgresAuditSink`, `WORKFLOW_RUNNER`, `REMEDIATION_ADAPTER`) and `selectors-default.spec.ts` (`DEFAULTS` and `REJECTS` rows, including `FEATURE_FLAGS_PROVIDER=flagd` without `FLAGD_HOST`)
 - [ ] T121 [P] [US5] Update `docs/architecture/pluggability-map.md` grades for widget types, remediation, authorization, audit, feature flags, workflow; set the spec status line in `specs/20260906-202137-pluggable-core/spec.md` to Implemented with the four PR numbers
 - [ ] T122 [US5] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; integration suites `openfga-authorizer-conformance`, audit; open PR "feat(pluggable-core): long-lived contracts" to `dev` stacked on Phase 2
 
@@ -309,9 +309,9 @@ per tenant.
 ## Phase 8: Polish & Cross-Cutting Concerns
 
 - [ ] T123 [P] Update `CLAUDE.md`'s Active-plan pointer only once the Phase-3 PR merges (operator rule: lean pointer, updated when a feature ships)
-- [ ] T124 [P] Write `specs/20260906-202137-pluggable-core/verification-deployed.md` after each phase's `dev` push: integration run link, selector defaults observed in the deployed `.env`, `GET /health/jobs` output from the API and worker processes
+- [ ] T124 [P] Write `specs/20260906-202137-pluggable-core/verification-deployed.md` after each phase's `dev` push: integration run link, selector defaults observed in the deployed `.env`, `GET /health/jobs` output from the API and worker processes, and the operator runbook note for the cross-process "job no process owns" check (research R11)
 - [ ] T125 [P] Record follow-ups in `specs/20260906-202137-pluggable-core/plan.md` under Complexity Tracking: Graphiti-server memory adapter, `flagd` in CI, a second on-call provider (Opsgenie shutdown 2027-04-05), Postgres advisory-lock `DistributedLock`
-- [ ] T126 Run `/speckit-analyze` findings closure: every FR-001 to FR-037 mapped to at least one task above; fix gaps
+- [ ] T126 Close the analysis findings recorded in `specs/20260906-202137-pluggable-core/plan.md` (Complexity Tracking, "Analysis findings") and confirm every FR-001 to FR-037 maps to at least one completed task
 
 ---
 
@@ -325,9 +325,9 @@ per tenant.
 - **US3 (memory)** depends on US2 (`libs/kv` in-memory for tests) and on US1's `EmbeddingProvider`
   work being untouched. **US4 (integrations)** depends on US2 (`EventBus` for trigger fixtures) and
   ships in the same PR as US3.
-- **US5 (Phase-3 PR)** depends on US2 (`AuditSink` fan-out uses `PubSub` for nothing; `Authorizer`
-  and flags are independent) and on US4 for the `Capability` ports the widget registry does not
-  touch; it can start once US2 merges.
+- **US5 (Phase-3 PR)** depends on US2 only for the `libs/kv` in-memory implementations its tests
+  use; `Authorizer`, flags, audit and workflow are otherwise independent, so it can start once US2
+  merges and does not wait for US3/US4.
 - Within a story, tasks marked `[P]` touch disjoint files and may run in parallel; unmarked tasks
   follow the listed order because they edit shared files (`config.schema.ts`, module files, the
   guard spec).
