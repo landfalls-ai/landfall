@@ -47,3 +47,25 @@ export {
   type BuzzPluginConfig,
   type BuzzRelayReader,
 } from './buzz/buzz.plugin';
+// pluggable-core US4 (research R16): the source-factory port and one factory per plugin.
+export * from './factory';
+export { CloudWatchSourceFactory, cloudwatchCredentialSchema } from './cloudwatch/factory';
+export { DatadogSourceFactory, datadogCredentialSchema, datadogApiBase } from './datadog/factory';
+export { CoralogixSourceFactory, coralogixCredentialSchema, coralogixApiBase } from './coralogix/factory';
+export { GithubSourceFactory, githubCredentialSchema } from './github/factory';
+export { SentrySourceFactory, sentryCredentialSchema, sentryApiBase } from './sentry/factory';
+export { PrometheusSourceFactory, prometheusCredentialSchema } from './prometheus/factory';
+export { LokiSourceFactory, lokiCredentialSchema } from './loki/factory';
+export { GrafanaSourceFactory, grafanaCredentialSchema } from './grafana/factory';
+export { BuzzSourceFactory, buzzCredentialSchema, BUZZ_CONTEXT_HINT } from './buzz/factory';
+// pluggable-core US4: the generic MCP source — any MCP server's read-only tools.
+export {
+  McpSourcePlugin,
+  MCP_SOURCE,
+  MCP_CLIENT_INFO,
+  partitionTools,
+  paramsFromInputSchema,
+  type McpPluginConfig,
+  type McpDiscovery,
+} from './mcp/mcp-source-plugin';
+export { McpSourceFactory, mcpCredentialSchema } from './mcp/factory';

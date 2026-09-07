@@ -76,7 +76,12 @@ export class OnCallHandoffSweepService implements ScheduledJob {
         // Skip an org with no default escalation policy configured (FR-012) —
         // it has nothing this feature could have appended, so the timeline
         // query below would always come back empty; this saves it.
-        const policyIds = await this.integrations.pagerDutyDefaultEscalationPolicyIds(org.slug).catch(() => undefined);
+        // pluggable-core US4: through the tenant's on-call READ port; a tenant
+        // with no usable provider reads as "no default" and is skipped.
+        const policyIds = await this.integrations
+          .onCallReadPort(org.slug)
+          .then((port) => port.defaultEscalationPolicyIds())
+          .catch(() => undefined);
         if (!policyIds || policyIds.length === 0) continue;
         await this.sweepOrg(org.id, org.slug, now);
       } catch (err) {

@@ -105,5 +105,12 @@ export function normalizeTrigger(source: string, payload: Record<string, unknown
       }
       return normalizePagerDuty(parsed, receivedAt);
     }
+    default:
+      // A member of the (now single, contracts-owned) vocabulary that has no
+      // canonical PREVIEW mapper here. The real ingest path for it is its
+      // `TriggerProvider` in core-api; this session-authenticated preview
+      // dispatcher (feature 011) never grew one, and pretending otherwise
+      // would fabricate a trigger — FR-001's exact prohibition.
+      throw new Error(`no preview normalizer for trigger source "${source}"`);
   }
 }

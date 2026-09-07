@@ -262,6 +262,14 @@ export function DocsIndex(): React.ReactElement {
             investigation, reaching every datasource Grafana already has configured.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/mcp-server">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">MCP server</div>
+          <div className="dc-desc">
+            Connect any MCP server you already run as a source Beacon can query during an
+            investigation. Only the tools the server marks read-only are offered.
+          </div>
+        </a>
         <a className="doc-card" href="/triggering/alertmanager">
           <div className="dc-cap">Triggering integrations</div>
           <div className="dc-title">The shared Alertmanager webhook</div>
@@ -291,6 +299,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-desc">
             Open a Landfall incident automatically the moment a Grafana Unified Alerting rule
             fires.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/mcp-server">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">MCP servers (not applicable)</div>
+          <div className="dc-desc">
+            Why a connected MCP server is a read-only tool source that cannot open a war room, and
+            where the provider behind it keeps its own trigger.
           </div>
         </a>
         <a className="doc-card" href="/architecture/integrations">

@@ -43,14 +43,14 @@
 // One log line per tenant. Role-gated like the reactors it runs beside
 // (`BACKGROUND_ROLES`), and run fire-and-forget from `onModuleInit` so a large
 // organization's sweep never delays the process's readiness.
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import { CLAIM_EVENT_TYPES, projectClaims, type VettingEvent } from '@landfall/vetting';
 import type { SourceClaimRef } from '@landfall/org-memory';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
-import { OrgMemoryRepository } from './org-memory.repository';
+import { MEMORY_STORE, type MemoryStore } from '@landfall/org-memory';
 import { verifiedSeqsOf } from './claim-mapping';
 
 export const BACKFILL_ACTOR = 'system:backfill';
@@ -80,7 +80,8 @@ export class OrgMemoryBackfillService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly admission: AdmissionService,
-    private readonly repo: OrgMemoryRepository,
+    // pluggable-core T075: the backend-neutral port, never a concrete store.
+    @Inject(MEMORY_STORE) private readonly repo: MemoryStore,
   ) {}
 
   onModuleInit(): void {

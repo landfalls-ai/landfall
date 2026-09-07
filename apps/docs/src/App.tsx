@@ -30,6 +30,8 @@ import { LokiTriggeringDoc } from './pages/triggering/Loki';
 import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { BuzzDoc } from './pages/integrations/Buzz';
 import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
+import { McpServerDoc } from './pages/integrations/McpServer';
+import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
@@ -76,6 +78,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/integrations/buzz': () => <BuzzDoc />,
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
+  '/integrations/mcp-server': () => <McpServerDoc />,
+  '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,

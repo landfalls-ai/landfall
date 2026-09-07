@@ -22,7 +22,8 @@ function build(opts: { connected?: boolean; timeline?: Array<{ seq: number; type
     resolvedConfigFor: async () => ({ relayUrl: 'https://r', channelId: 'c', secretKey: 'k' }),
   };
   const integrations = {
-    buzzRelayPort: () => ({
+    // pluggable-core US4: the reactor reads the thread root through the tenant's RelayPort.
+    relayPort: async () => ({
       query: async () => (opts.rootLookup === null ? [] : [{ id: MESSAGE, tags: [['e', opts.rootLookup ?? ROOT, '', 'root']] }]),
     }),
   };

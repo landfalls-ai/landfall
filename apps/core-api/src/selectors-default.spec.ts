@@ -23,6 +23,7 @@ import { resolveModelProvider } from './diagnosis/resolve-model-provider';
 import { resolveSecretsBackend } from './secrets/resolve-secrets-backend';
 import { resolveEventBus } from '@landfall/events';
 import { resolveWidgetExecutor } from './dashboards/resolve-widget-executor';
+import { resolveMemoryBackend } from './org-memory/resolve-memory-backend';
 
 /**
  * The service over a validated env: `validate()` applies the schema (defaults,
@@ -56,7 +57,8 @@ const DEFAULTS: DefaultRow[] = [
   { selector: 'KV_STORE', read: (c) => c.kvStore, expected: 'redis' },
   { selector: 'EVENT_BUS', read: (c) => c.eventBus, expected: 'nats' },
   { selector: 'WIDGET_EXECUTOR', read: (c) => c.widgetExecutor.executor, expected: 'inprocess' },
-  // Phase 2+: ORG_MEMORY_BACKEND → 'postgres', ONCALL_PROVIDER → 'pagerduty', ...
+  { selector: 'ORG_MEMORY_BACKEND', read: (c) => c.orgMemoryBackend.backend, expected: 'postgres' },
+  { selector: 'ONCALL_PROVIDER', read: (c) => c.oncallProvider, expected: 'pagerduty' },
   // Phase 3+: AUTHORIZER → 'openfga', AUDIT_SINK → 'postgres', FEATURE_FLAGS_PROVIDER → 'builtin', ...
 ];
 
@@ -144,8 +146,20 @@ const REJECTS: RejectRow[] = [
     at: (c) => resolveWidgetExecutor(c, {} as never),
     message: [/SANDBOX_WORKER_TOKEN/],
   },
-  // Later phases append their resolver rejects here (ORG_MEMORY_BACKEND=zep without
-  // ZEP_API_KEY, ...). Do not reference a resolver that is not merged.
+  {
+    name: 'ORG_MEMORY_BACKEND=zep without ZEP_API_KEY fails closed naming both',
+    env: { ORG_MEMORY_BACKEND: 'zep' },
+    at: (c) => resolveMemoryBackend(c, {} as never),
+    message: [/ORG_MEMORY_BACKEND/, /ZEP_API_KEY/],
+  },
+  {
+    name: 'ORG_MEMORY_BACKEND=memory refuses to construct in production',
+    env: { ORG_MEMORY_BACKEND: 'memory', NODE_ENV: 'production' },
+    at: (c) => resolveMemoryBackend(c, { nodeEnv: 'production' } as never),
+    message: [/production/],
+  },
+  // Later phases append their resolver rejects here (FEATURE_FLAGS_PROVIDER=flagd
+  // without FLAGD_HOST, ...). Do not reference a resolver that is not merged.
 ];
 
 describe('selectors resolve to the pre-feature implementation with an empty environment', () => {

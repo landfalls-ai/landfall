@@ -733,6 +733,16 @@ export class AppConfigService {
     };
   }
 
+  /** Phase 2: organization-memory backend selector and its Zep companion. */
+  get orgMemoryBackend(): { backend: 'postgres' | 'memory' | 'zep'; zepApiKey: string } {
+    return { backend: this.get('ORG_MEMORY_BACKEND'), zepApiKey: this.get('ZEP_API_KEY') };
+  }
+
+  /** Phase 2: process-level default on-call provider (per-tenant override wins). */
+  get oncallProvider(): 'pagerduty' | 'memory' {
+    return this.get('ONCALL_PROVIDER');
+  }
+
   /** Read by the sandbox-worker process only. */
   get widgetDataEndpoint(): string {
     return this.get('WIDGET_DATA_ENDPOINT');

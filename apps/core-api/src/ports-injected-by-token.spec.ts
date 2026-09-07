@@ -85,6 +85,45 @@ const PORTS: PortRow[] = [
     concrete: ['NatsEventBus', 'InMemoryEventBus'],
     allow: [],
   },
+  // ── Phase 2 (pluggable-core US3/US4) ─────────────────────────────────────
+  {
+    port: 'MEMORY_STORE / MEMORY_RETRIEVER',
+    concrete: [
+      'PostgresMemoryStore',
+      'PostgresMemoryRetriever',
+      'ZepMemoryStore',
+      'ZepMemoryRetriever',
+      'InMemoryMemoryStore',
+      'InMemoryMemoryRetriever',
+    ],
+    allow: [
+      'org-memory/resolve-memory-backend.ts',
+      // The owning module hands the resolver its Postgres pair and a Zep
+      // constructor thunk (so the SDK loads only when `zep` is selected).
+      'org-memory/org-memory.module.ts',
+      // The deprecated facade kept for two integration suites that still resolve
+      // it by class; it is built from the two Postgres implementations.
+      'org-memory/org-memory.repository.ts',
+      // Within one backend the store and retriever know each other: Postgres'
+      // store fire-and-forgets indexEntry on its retriever; Zep's retriever
+      // reads the store's episode fold, and Zep's store composes the Postgres
+      // store for citations (research R15).
+      'org-memory/postgres-memory-store.ts',
+      'org-memory/zep/zep-memory-store.ts',
+      'org-memory/zep/zep-memory-retriever.ts',
+    ],
+  },
+  {
+    port: 'ONCALL_PROVIDER',
+    concrete: ['PagerDutyOnCallProvider', 'InMemoryOnCallProvider'],
+    allow: [
+      'oncall/resolve-oncall-provider.ts',
+      // Per-tenant resolution: the tenant's configured on-call connection wins
+      // over the process default, and only IntegrationsService can see the
+      // tenant's connections (research R18).
+      'integrations/integrations.service.ts',
+    ],
+  },
   {
     port: 'WIDGET_EXECUTOR',
     concrete: ['InProcessWidgetExecutor', 'SandboxWorkerWidgetExecutor', 'InMemoryWidgetExecutor'],

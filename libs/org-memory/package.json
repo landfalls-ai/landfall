@@ -5,6 +5,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
+    "@landfall/config": "workspace:*",
     "@landfall/mcp-gateway": "workspace:*",
     "@landfall/vetting": "workspace:*"
   },

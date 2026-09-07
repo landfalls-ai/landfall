@@ -12,3 +12,8 @@ export * from './mock-http-adapter';
 export * from './slack-comms-adapter';
 // 20260905-104436-buzz-acp-integration: Buzz — posts go through THIS gate, never a parallel sender.
 export * from './buzz-comms-adapter';
+// pluggable-core US4 (research.md R18): the chat send-port shape every chat
+// comms adapter takes, and the Teams + Telegram adapters over it — the same gate.
+export * from './chat-send-port';
+export * from './teams-comms-adapter';
+export * from './telegram-comms-adapter';

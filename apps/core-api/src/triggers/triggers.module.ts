@@ -30,6 +30,9 @@ import { AlertmanagerWebhookController } from './alertmanager-webhook.controller
 import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
 import { BuzzWebhookController } from './buzz-webhook.controller';
 import { BuzzWebhookGuard } from './buzz-webhook.guard';
+import { TriggerProviderRegistry, defaultTriggerProviderRegistry } from './registry';
+import { TriggerWebhookGuard } from './trigger-webhook.guard';
+import { TriggerProviderController } from './triggers-provider.controller';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -86,8 +89,21 @@ import { BuzzWebhookGuard } from './buzz-webhook.guard';
     // until an organization issues itself a Buzz trigger secret — the guard's only way to
     // resolve a tenant is a stored secret hash, and no organization has one by default.
     BuzzWebhookController,
+    // pluggable-core US4 (research.md R17). `POST /triggers/<provider>[/<slug>]`
+    // for EVERY registered `TriggerProvider`, guarded by the one generic
+    // `TriggerWebhookGuard`. Registered LAST on purpose: Express matches routes
+    // in registration order, so the per-provider controllers above keep
+    // answering their own URLs for the compatibility release, and this one
+    // answers the same URLs' generic spelling plus the providers that have no
+    // controller of their own (Grafana, and the ingest-token family by name).
+    TriggerProviderController,
   ],
   providers: [
+    // The registry of shipped providers — a plain object, provided under its
+    // class token so injected code and the hand-constructed thin guards hold
+    // the SAME instance.
+    { provide: TriggerProviderRegistry, useValue: defaultTriggerProviderRegistry() },
+    TriggerWebhookGuard,
     TriggersService,
     MultiSourceTriggersService,
     IngestTokenGuard,

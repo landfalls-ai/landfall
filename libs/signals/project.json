@@ -21,6 +21,12 @@
       "options": {
         "command": "pnpm exec jest --config libs/signals/jest.config.ts --runInBand"
       }
+    },
+    "mcp-fixture-server": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec ts-node --project libs/signals/tsconfig.spec.json --transpile-only libs/signals/test/fixtures/mcp/fixture-server.ts"
+      }
     }
   }
 }

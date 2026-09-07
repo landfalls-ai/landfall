@@ -37,6 +37,9 @@ const config: Config = {
     '^@landfall/kv/conformance$': '<rootDir>/../../libs/kv/conformance/kv-conformance.ts',
     '^@landfall/observability$': '<rootDir>/../../libs/observability/src/index.ts',
     '^@landfall/org-memory$': '<rootDir>/../../libs/org-memory/src/index.ts',
+    // pluggable-core T076/T077: the memory conformance suite is not on the
+    // lib barrel (Jest globals); the Postgres/Zep conformance specs import it here.
+    '^@landfall/org-memory/conformance$': '<rootDir>/../../libs/org-memory/conformance/memory-conformance.ts',
     '^@landfall/org-metrics$': '<rootDir>/../../libs/org-metrics/src/index.ts',
     '^@landfall/persistence$': '<rootDir>/../../libs/persistence/src/index.ts',
     '^@landfall/self-monitoring$': '<rootDir>/../../libs/self-monitoring/src/index.ts',

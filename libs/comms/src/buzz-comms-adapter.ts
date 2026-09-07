@@ -54,6 +54,10 @@ export class BuzzCommsAdapter implements CommsAdapter {
     private readonly resolveConfig: BuzzConfigResolver,
   ) {}
 
+  channelKinds(): string[] {
+    return ['buzz'];
+  }
+
   /** Buzz-shaped targets only (`buzz:<channelId>…`); everything else falls through. */
   supports(channel: string): boolean {
     return isBuzzTarget(channel);

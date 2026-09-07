@@ -12,11 +12,10 @@ import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { projectVetting, projectClaims, VETTING_EVENT_TYPES, CLAIM_EVENT_TYPES, type VettingEvent } from '@landfall/vetting';
-import { isSourceClaimStillAdmitted, type SourceClaimRef } from '@landfall/org-memory';
+import { isSourceClaimStillAdmitted, MEMORY_STORE, type MemoryStore, type SourceClaimRef } from '@landfall/org-memory';
 import { IncidentsService } from '../incidents/incidents.service';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
-import { OrgMemoryRepository } from './org-memory.repository';
 import { verifiedSeqsOf } from './claim-mapping';
 
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
@@ -44,7 +43,8 @@ export class OrgMemoryDowngradeService implements OnModuleInit {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly admission: AdmissionService,
-    private readonly repo: OrgMemoryRepository,
+    // pluggable-core T075: the backend-neutral port, never a concrete store.
+    @Inject(MEMORY_STORE) private readonly repo: MemoryStore,
   ) {}
 
   async onModuleInit(): Promise<void> {

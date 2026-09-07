@@ -5,6 +5,7 @@
 // of heavy setup this file avoids), isolating just the NEW contextHint
 // assembly logic in listFor()/contextHintFor().
 import { TenantPluginRegistry } from './tenant-plugin-registry';
+import { createDefaultSourceFactoryRegistry } from '@landfall/signals';
 import type { TenantCredentialResolver } from './tenant-credential-resolver';
 import type { ConfigStore } from '@landfall/integrations';
 
@@ -16,6 +17,9 @@ function githubOperations() {
 
 function makeFakes(repoMappings: Array<{ service: string; owner: string; repo: string }> | undefined) {
   const resolver = {
+    // pluggable-core US4: the hint text lives on the source factories; the registry looks
+    // the factory up through the resolver.
+    factories: createDefaultSourceFactoryRegistry(),
     configuredConnections: jest.fn().mockResolvedValue([{ source: 'github', connectionId: 'default' }]),
     resolve: jest.fn().mockResolvedValue({
       status: 'ok',
@@ -68,6 +72,7 @@ describe('TenantPluginRegistry.listFor — contextHint assembly (feature 2026081
 
   it('a non-GitHub source never gets a contextHint (the mechanism is generic but only GitHub populates it today)', async () => {
     const resolver = {
+      factories: createDefaultSourceFactoryRegistry(),
       configuredConnections: jest.fn().mockResolvedValue([{ source: 'cloudwatch', connectionId: 'default' }]),
       resolve: jest.fn().mockResolvedValue({
         status: 'ok',

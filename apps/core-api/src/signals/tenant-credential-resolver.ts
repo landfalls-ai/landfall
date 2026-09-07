@@ -18,6 +18,14 @@
 // choice between two connections, or a named connection that no longer exists
 // each produce a REFUSAL carrying its reason — never a fallback to another
 // organization's credentials and never a fallback to a global default (FR-004).
+//
+// pluggable-core US4 (research R16, review F22): the nine per-source `if (source ===
+// 'x')` arms that used to live in `buildRegistry` are gone. Each source's construction
+// now lives in its own factory next to its plugin (`libs/signals/src/plugins/<x>/
+// factory.ts`), and this class is a LOOKUP: `factories.get(source).buildFrom(nonSecrets,
+// secrets, deps)`. What a factory needs from this process (the STS-performing AWS
+// credential resolver, the platform GitHub App auth, the dev relay-URL override) is
+// handed over as `FactoryDeps`, so the lib never imports core-api.
 
 import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
@@ -30,8 +38,17 @@ import {
   type ConnectionResolution,
   type ConfigStore,
 } from '@landfall/integrations';
-import { createPluginRegistry, PluginRegistry } from '@landfall/signals';
-import { FetchRelayClient } from '@landfall/buzz-bridge';
+import {
+  createDefaultSourceFactoryRegistry,
+  PluginRegistry,
+  SourceConfigError,
+  SourcePluginFactoryRegistry,
+  type FactoryDeps,
+} from '@landfall/signals';
+
+// The api-base helpers moved into the source factories with the arms that used them;
+// re-exported so their existing importers (`datadog-migration.spec.ts`, …) are unchanged.
+export { datadogApiBase, coralogixApiBase, sentryApiBase } from '@landfall/signals';
 
 /**
  * How long a resolved credential may be reused, how long a rotated credential
@@ -43,93 +60,17 @@ import { FetchRelayClient } from '@landfall/buzz-bridge';
  */
 export const CREDENTIAL_CACHE_TTL_MS = 60_000;
 
-/** Which stored integration serves which signals source. This map is the ONLY
- * place the two vocabularies meet; a source absent from it is not a telemetry
- * source an organization can configure, and is therefore never offered. */
-export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
-  cloudwatch: 'aws',
-  datadog: 'datadog',
-  coralogix: 'coralogix',
-  // Feature 20260818: GitHub — the first source-control (not telemetry)
-  // source through this same seam. Its "credential" is the connection's
-  // installationId, resolved against the platform-level GithubAppAuth
-  // (research D2) rather than a per-tenant secret, but it's threaded through
-  // this exact map like every other source (review finding M2).
-  github: 'github',
-  // Feature 20260819-121117: Sentry — a plain per-tenant bearer token, same
-  // shape as datadog/coralogix.
-  sentry: 'sentry',
-  // 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector
-  // feeds. For this deployment the connection's baseUrl is the compose-internal
-  // http://prometheus:9090 (spec.md's Assumptions record this as a dogfooding limitation, not a
-  // customer-ready one).
-  prometheus: 'prometheus',
-  // 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail. For this
-  // deployment the connection's baseUrl is the compose-internal http://loki:3100, same dogfooding
-  // limitation as Prometheus's own entry above.
-  loki: 'loki',
-  // 20260822-124217-grafana: Grafana — datasource-proxy reach to anything the org's own Grafana
-  // has configured. For this deployment the connection's baseUrl is the compose-internal
-  // http://grafana:3000, same dogfooding limitation as Prometheus's/Loki's own entries above.
-  grafana: 'grafana',
-  // 20260905-104436-buzz-acp-integration: Buzz — the org's connected channel, read with the
-  // server-generated bot key (research.md R8). The first chat source in the catalog.
-  buzz: 'buzz',
-};
+/** Which stored integration serves which signals source. Derived from the shipped
+ * source factories (each names its `integrationId`) — the ONLY place the two
+ * vocabularies meet; a source without a factory is not a telemetry source an
+ * organization can configure, and is therefore never offered. */
+export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> =
+  createDefaultSourceFactoryRegistry().sourceToIntegration();
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
 export const INTEGRATION_TO_SOURCE: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(SOURCE_TO_INTEGRATION).map(([source, integration]) => [integration, source]),
 );
-
-/** Datadog's default site, matching `DatadogIntegrationAdapter`'s own default,
- * so a pre-046 row that never had a `site` field resolves identically (FR-009). */
-const DATADOG_DEFAULT_SITE = 'datadoghq.com';
-
-/**
- * FR-009: the signals plugin reads the SAME stored connection the integrations
- * wizard writes. The plugin wants an `apiBase`; the wizard collects a `site`. The
- * base is therefore DERIVED rather than stored as a second field, which is what
- * lets an existing Datadog configuration survive with no key re-entry and nothing
- * new to fill in. An explicit `apiBase` override wins when present — that is how
- * the simulation harness points at its mock Datadog, now that the process-wide
- * `DATADOG_API_BASE` has stopped being a credential source (FR-028).
- */
-export function datadogApiBase(config: Record<string, unknown>): string {
-  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
-  if (override) return override;
-  const site = typeof config.site === 'string' && config.site.trim() ? config.site.trim() : DATADOG_DEFAULT_SITE;
-  return `https://api.${site}`;
-}
-
-/**
- * Story #277: mirrors {@link datadogApiBase} exactly. The stored `domain`
- * (already collected by `CoralogixIntegrationAdapter`'s configSchema) is the
- * SAME value `coralogix-adapter.ts`'s own `verify()` derives its host from —
- * this helper and that inline derivation agree by construction.
- */
-export function coralogixApiBase(config: Record<string, unknown>): string {
-  // 079: the same explicit-override escape hatch datadogApiBase has, for the
-  // same reason — it is how a test harness points the TENANT-resolved path at
-  // a mock Coralogix. A real customer connection stores only `domain`.
-  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
-  if (override) return override;
-  const domain = typeof config.domain === 'string' ? config.domain.trim() : '';
-  return `https://api.${domain}`;
-}
-
-/**
- * Feature 20260819-121117: mirrors {@link datadogApiBase}/{@link
- * coralogixApiBase}'s override-wins shape exactly. Sentry Cloud
- * (`https://sentry.io`) is the default; a self-hosted origin is an explicit
- * override, matching `SentryIntegrationAdapter`'s own `verify()` derivation
- * (they agree by construction). Trailing slash stripped so a self-hosted
- * `https://sentry.acme.com/` cannot produce a doubled `//api/0/...`.
- */
-export function sentryApiBase(config: Record<string, unknown>): string {
-  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
-  return (override || 'https://sentry.io').replace(/\/+$/, '');
-}
 
 /** A successful resolution: one source, one connection, one credentialed registry. */
 export interface ResolvedSource {
@@ -199,9 +140,9 @@ export class TenantCredentialResolver {
     private readonly now: () => number = Date.now,
     // Feature 20260818: optional (not a positional-arg break for the several
     // spec files that construct this class directly without exercising
-    // `github`) — `buildRegistry()`'s github arm refuses cleanly when absent
-    // rather than throwing, the same posture `resolve()` already has for any
-    // other misconfiguration.
+    // `github`) — the github factory refuses cleanly when absent rather than
+    // throwing, the same posture `resolve()` already has for any other
+    // misconfiguration.
     private readonly githubAppAuth?: GithubAppAuth,
     // The runtime mode for the dev relay override (`buzz/relay-url.ts`), from
     // `AppConfigService.nodeEnv` via the module factory; never read from the
@@ -210,6 +151,10 @@ export class TenantCredentialResolver {
     // an undefined mode honours the override only when one is set, which is
     // what local dev wants and what production never has.
     private readonly nodeEnv: string | undefined = undefined,
+    // pluggable-core US4: the source factories. `TenantSignalsModule` passes the
+    // registry it assembles; a spec constructing this class positionally gets the
+    // lib's shipped defaults, which are the same ten.
+    readonly factories: SourcePluginFactoryRegistry = createDefaultSourceFactoryRegistry(),
   ) {}
 
   private static key(
@@ -231,6 +176,26 @@ export class TenantCredentialResolver {
     this.connectionsCache.clear();
   }
 
+  /** Source id → integration id, over the factories THIS resolver was given. */
+  private sourceMap(): Record<string, string> {
+    return this.factories.sourceToIntegration();
+  }
+
+  /** What the factories may need from this process. Built per call: it closes over
+   * nothing but this resolver's own collaborators and holds no credential. */
+  private deps(): FactoryDeps {
+    const aws = this.aws;
+    type AwsConnection = Parameters<AwsIntegrationAdapter['resolveCredentials']>[0];
+    return {
+      aws: {
+        read: readAwsConnection,
+        resolveCredentials: (conn, memberAccountId) => aws.resolveCredentials(conn as AwsConnection, memberAccountId),
+      },
+      ...(this.githubAppAuth ? { githubAppAuth: this.githubAppAuth } : {}),
+      relayUrl: (configured) => effectiveRelayUrl(configured, { nodeEnv: this.nodeEnv }),
+    };
+  }
+
   /**
    * The sources this organization has actually configured — FR-033's capability
    * set. A source is offered only when resolution would succeed, so "offered" and
@@ -248,7 +213,7 @@ export class TenantCredentialResolver {
 
     const stored = await this.store.list(tenantId);
     const sources: string[] = [];
-    for (const [source, integrationId] of Object.entries(SOURCE_TO_INTEGRATION)) {
+    for (const [source, integrationId] of Object.entries(this.sourceMap())) {
       const r = resolveConnection(integrationId, stored);
       if (r.status === 'ok') sources.push(source);
     }
@@ -284,7 +249,7 @@ export class TenantCredentialResolver {
 
     const stored = await this.store.list(tenantId);
     const rows: Array<{ source: string; connectionId: string; label?: string }> = [];
-    for (const [source, integrationId] of Object.entries(SOURCE_TO_INTEGRATION)) {
+    for (const [source, integrationId] of Object.entries(this.sourceMap())) {
       for (const c of stored) {
         if (c.integrationId !== integrationId || !c.configured) continue;
         rows.push({ source, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}) });
@@ -309,10 +274,11 @@ export class TenantCredentialResolver {
     connectionId?: string,
     accountId?: string,
   ): Promise<SourceResolution> {
-    const integrationId = SOURCE_TO_INTEGRATION[source];
-    if (!integrationId) {
+    const factory = this.factories.get(source);
+    if (!factory) {
       return { status: 'unknown-source', source, reason: `unknown-source: no telemetry source "${source}"` };
     }
+    const integrationId = factory.integrationId;
 
     // The cache key must include the REQUESTED connection (and, 079, the
     // requested member account), not the resolved one: a request naming a
@@ -355,203 +321,35 @@ export class TenantCredentialResolver {
       };
     }
 
-    const config = { ...entry.nonSecrets, ...entry.secrets };
-    const registry = await this.buildRegistry(source, config, accountId);
-    if ('reason' in registry) {
+    const factory = this.factories.get(source)!;
+    const deps = this.deps();
+    const nonSecrets = entry.nonSecrets as Record<string, unknown>;
+    const secrets = entry.secrets as Record<string, string>;
+    let registry: PluginRegistry;
+    try {
+      const plugin = await factory.buildFrom(nonSecrets, secrets, deps, { accountId });
+      registry = new PluginRegistry();
+      registry.register(plugin);
+    } catch (e) {
       // 079: an undeclared member account is its own refusal family, not a
       // generic invalid-config — the connection itself is fine; the ADDRESS is
       // wrong, and refusing (never falling back to the management account) is
-      // the same posture as `unknown-connection` one level up.
-      const status = registry.reason.startsWith('unknown-account') ? 'unknown-account' : 'invalid-config';
-      return { status, source, reason: registry.reason };
+      // the same posture as `unknown-connection` one level up. Anything that is
+      // not a factory refusal (a secrets-backend fault, a bug) still propagates.
+      if (e instanceof SourceConfigError) return { status: e.kind, source, reason: e.reason };
+      throw e;
     }
+    // 079: only on the CONNECTION's own resolution (no accountId) — the declared
+    // member fan-out for the capability listing. A member-account resolution
+    // serves that one account and fans out nothing.
+    const memberAccounts = accountId ? undefined : factory.memberAccounts?.({ ...nonSecrets, ...secrets }, deps);
     return {
       status: 'ok',
       source,
       integrationId,
       connectionId: resolution.connectionId,
-      registry: registry.registry,
-      ...(registry.memberAccounts ? { memberAccounts: registry.memberAccounts } : {}),
+      registry,
+      ...(memberAccounts ? { memberAccounts } : {}),
     };
-  }
-
-  /** Turn one connection's resolved config into a one-source registry. */
-  private async buildRegistry(
-    source: string,
-    config: Record<string, unknown>,
-    accountId?: string,
-  ): Promise<
-    | { registry: PluginRegistry; memberAccounts?: Array<{ accountId: string; label?: string }> }
-    | { reason: string }
-  > {
-    if (source === 'cloudwatch') {
-      const parsed = readAwsConnection(config);
-      if (!parsed.ok) return { reason: `invalid-config: aws connection is unusable — ${parsed.detail}` };
-      // 079 (FR-013): an addressed member account must be DECLARED. Refused
-      // here, before any STS call — the same "never guess, never fall back"
-      // posture as unknown-connection.
-      if (accountId && !parsed.value.memberAccounts?.some((m) => m.accountId === accountId)) {
-        return { reason: `unknown-account: no member account "${accountId}" is declared on this connection` };
-      }
-      try {
-        // For an assumed role this performs the STS AssumeRole and yields
-        // SHORT-LIVED credentials (FR-026b) — chained a second hop for a
-        // declared member account (079). Bounded by the 60s cache, so the
-        // assumption is re-performed at most once a minute per target.
-        const credentials = await this.aws.resolveCredentials(parsed.value, accountId);
-        if (!credentials) return { reason: 'invalid-config: aws connection produced no credentials' };
-        return {
-          registry: createPluginRegistry({
-            aws: {
-              region: parsed.value.region,
-              endpoint: parsed.value.endpoint,
-              accessKeyId: credentials.accessKeyId,
-              secretAccessKey: credentials.secretAccessKey,
-              sessionToken: credentials.sessionToken,
-            },
-          }),
-          // 079: only on the CONNECTION's own resolution (no accountId) — the
-          // declared member fan-out for the capability listing. A member-account
-          // resolution serves that one account and fans out nothing.
-          ...(accountId ? {} : parsed.value.memberAccounts ? { memberAccounts: parsed.value.memberAccounts } : {}),
-        };
-      } catch (e) {
-        return { reason: `invalid-config: aws credentials could not be resolved — ${(e as Error).message}` };
-      }
-    }
-
-    if (source === 'datadog') {
-      const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
-      if (!apiKey) return { reason: 'invalid-config: datadog connection has no apiKey' };
-      return {
-        registry: createPluginRegistry({
-          datadog: {
-            apiBase: datadogApiBase(config),
-            apiKey,
-            appKey: typeof config.appKey === 'string' ? config.appKey : '',
-          },
-        }),
-      };
-    }
-
-    if (source === 'coralogix') {
-      const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
-      if (!apiKey) return { reason: 'invalid-config: coralogix connection has no apiKey' };
-      return {
-        registry: createPluginRegistry({
-          coralogix: {
-            apiBase: coralogixApiBase(config),
-            apiKey,
-          },
-        }),
-      };
-    }
-
-    if (source === 'github') {
-      const installationId = typeof config.installationId === 'string' ? config.installationId.trim() : '';
-      if (!installationId) return { reason: 'invalid-config: github connection has no installationId' };
-      if (!this.githubAppAuth) {
-        // The platform App itself isn't wired into this resolver instance —
-        // never crash the caller for a deployment-level gap; refuse the same
-        // way an unconfigured connection refuses.
-        return { reason: 'invalid-config: platform GitHub App auth is not available' };
-      }
-      const auth = this.githubAppAuth;
-      return {
-        registry: createPluginRegistry({
-          github: { getInstallationToken: () => auth.installationToken(installationId) },
-        }),
-      };
-    }
-
-    if (source === 'sentry') {
-      const authToken = typeof config.authToken === 'string' ? config.authToken.trim() : '';
-      const orgSlug = typeof config.orgSlug === 'string' ? config.orgSlug.trim() : '';
-      if (!authToken) return { reason: 'invalid-config: sentry connection has no authToken' };
-      if (!orgSlug) return { reason: 'invalid-config: sentry connection has no orgSlug' };
-      const projectSlug = typeof config.projectSlug === 'string' ? config.projectSlug.trim() : '';
-      return {
-        registry: createPluginRegistry({
-          sentry: {
-            apiBase: sentryApiBase(config),
-            authToken,
-            orgSlug,
-            ...(projectSlug ? { defaultProjectSlug: projectSlug } : {}),
-          },
-        }),
-      };
-    }
-
-    if (source === 'prometheus') {
-      const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : '';
-      if (!baseUrl) return { reason: 'invalid-config: prometheus connection has no baseUrl' };
-      const bearerToken = typeof config.bearerToken === 'string' ? config.bearerToken.trim() : '';
-      const basicUser = typeof config.basicAuthUsername === 'string' ? config.basicAuthUsername.trim() : '';
-      const basicPass = typeof config.basicAuthPassword === 'string' ? config.basicAuthPassword.trim() : '';
-      return {
-        registry: createPluginRegistry({
-          prometheus: {
-            baseUrl,
-            ...(bearerToken ? { bearerToken } : {}),
-            ...(basicUser && basicPass ? { basicAuth: { username: basicUser, password: basicPass } } : {}),
-          },
-        }),
-      };
-    }
-
-    if (source === 'loki') {
-      const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : '';
-      if (!baseUrl) return { reason: 'invalid-config: loki connection has no baseUrl' };
-      const tenantId = typeof config.tenantId === 'string' ? config.tenantId.trim() : '';
-      const bearerToken = typeof config.bearerToken === 'string' ? config.bearerToken.trim() : '';
-      const basicUser = typeof config.basicAuthUsername === 'string' ? config.basicAuthUsername.trim() : '';
-      const basicPass = typeof config.basicAuthPassword === 'string' ? config.basicAuthPassword.trim() : '';
-      return {
-        registry: createPluginRegistry({
-          loki: {
-            baseUrl,
-            ...(tenantId ? { tenantId } : {}),
-            ...(bearerToken ? { bearerToken } : {}),
-            ...(basicUser && basicPass ? { basicAuth: { username: basicUser, password: basicPass } } : {}),
-          },
-        }),
-      };
-    }
-
-    if (source === 'grafana') {
-      const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : '';
-      if (!baseUrl) return { reason: 'invalid-config: grafana connection has no baseUrl' };
-      const serviceAccountToken = typeof config.serviceAccountToken === 'string' ? config.serviceAccountToken.trim() : '';
-      if (!serviceAccountToken) return { reason: 'invalid-config: grafana connection has no serviceAccountToken' };
-      return {
-        registry: createPluginRegistry({
-          grafana: { baseUrl, serviceAccountToken },
-        }),
-      };
-    }
-
-    if (source === 'buzz') {
-      // 20260905-104436-buzz-acp-integration: the entry appears only once the relay has
-      // admitted the bot (`membershipVerifiedAt`) — an unadmitted identity would make every
-      // read fail, and "not offered" is more truthful than "offered and failing" (FR-024).
-      const relayUrl = typeof config.relayUrl === 'string' ? config.relayUrl.trim() : '';
-      const channelId = typeof config.channelId === 'string' ? config.channelId.trim() : '';
-      const secretKey = typeof config.secretKey === 'string' ? config.secretKey : '';
-      if (!relayUrl || !channelId) return { reason: 'invalid-config: buzz connection has no relayUrl/channelId' };
-      if (!secretKey) return { reason: 'invalid-config: buzz connection has no bot identity' };
-      if (!config.membershipVerifiedAt) return { reason: 'invalid-config: buzz bot has not been admitted to the channel yet' };
-      const effectiveRelay = effectiveRelayUrl(relayUrl, { nodeEnv: this.nodeEnv });
-      return {
-        registry: createPluginRegistry({
-          buzz: {
-            channelId,
-            // The plugin's reader takes loosely-typed filters; the bridge's client takes RelayFilter.
-            relay: { query: (filters) => new FetchRelayClient(effectiveRelay, secretKey).query(filters as never) },
-          },
-        }),
-      };
-    }
-
-    return { reason: `unknown-source: no telemetry source "${source}"` };
   }
 }

@@ -104,6 +104,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1093.0
         version: 3.1093.0
+      '@getzep/zep-cloud':
+        specifier: ^3.28.0
+        version: 3.28.0
       '@grpc/grpc-js':
         specifier: 1.14.4
         version: 1.14.4
@@ -737,6 +740,9 @@ importers:
 
   libs/org-memory:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
       '@landfall/mcp-gateway':
         specifier: workspace:*
         version: link:../mcp-gateway
@@ -819,6 +825,9 @@ importers:
       '@landfall/config':
         specifier: workspace:*
         version: link:../config
+      '@modelcontextprotocol/sdk':
+        specifier: 1.29.0
+        version: 1.29.0(zod@3.25.76)
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -828,6 +837,9 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.1
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
 
   libs/simulation:
     dependencies:
@@ -2447,6 +2459,10 @@ packages:
   '@fastify/busboy@2.1.1':
     resolution: {integrity: sha512-vBZP4NlzfOlerQTnba4aqZoMhE/a9HY7HRqoOPaETQcSQuWEIyZMHGfVu6w9wGtGK5fED5qRs2DteVCjOH60sA==}
     engines: {node: '>=14'}
+
+  '@getzep/zep-cloud@3.28.0':
+    resolution: {integrity: sha512-OcvQzq7Fq3W3zxeZsCM8RMsvx3Kim6sBrfJGFpAMAkDgAllU7+x7Gl5l6MnmFN9ZEhYBECqYSGwlDxjWRzdz6g==}
+    engines: {node: '>=18.0.0'}
 
   '@grpc/grpc-js@1.14.4':
     resolution: {integrity: sha512-k9Dj3DV/itK9D06Y8f190Qgop7/Ui+D0njFV3LHMPwPT75DpXLQohE9Wmz0QElrJnzsjB7KPWiKJbOl7IPDArQ==}
@@ -11572,6 +11588,10 @@ snapshots:
 
   '@fastify/busboy@2.1.1': {}
 
+  '@getzep/zep-cloud@3.28.0':
+    dependencies:
+      zod: 3.25.76
+
   '@grpc/grpc-js@1.14.4':
     dependencies:
       '@grpc/proto-loader': 0.8.1
@@ -12115,6 +12135,28 @@ snapshots:
       - supports-color
 
   '@microsoft/tsdoc@0.16.0': {}
+
+  '@modelcontextprotocol/sdk@1.29.0(zod@3.25.76)':
+    dependencies:
+      '@hono/node-server': 1.19.14(hono@4.12.31)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.0
+      express: 5.2.1
+      express-rate-limit: 8.6.0(express@5.2.1)
+      hono: 4.12.31
+      jose: 6.2.4
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 3.25.76
+      zod-to-json-schema: 3.25.2(zod@3.25.76)
+    transitivePeerDependencies:
+      - supports-color
 
   '@modelcontextprotocol/sdk@1.29.0(zod@4.4.3)':
     dependencies:
@@ -19900,6 +19942,10 @@ snapshots:
       archiver-utils: 5.0.2
       compress-commons: 6.0.2
       readable-stream: 4.7.0
+
+  zod-to-json-schema@3.25.2(zod@3.25.76):
+    dependencies:
+      zod: 3.25.76
 
   zod-to-json-schema@3.25.2(zod@4.4.3):
     dependencies:

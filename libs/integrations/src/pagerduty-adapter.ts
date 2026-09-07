@@ -11,25 +11,34 @@
 // path (feature 018) so its existing contract test is undisturbed.
 import { api } from '@pagerduty/pdjs';
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import type {
+  EscalationPolicyQuery,
+  OnCallQuery,
+  OnCallReadResponder,
+  OnCallReadResult,
+  PdEscalationLevel,
+  PdEscalationPolicyResult,
+  PdScheduleResult,
+  PdScheduleShift,
+  ScheduleQuery,
+} from './oncall-types';
 
-/** One resolved on-call responder (read-only projection of GET /oncalls). */
-export interface OnCallReadResponder {
-  id: string;
-  name: string;
-  email?: string;
-  role: 'primary' | 'secondary' | 'other';
-  escalationPolicyRef: string;
-}
-
-export interface OnCallReadResult {
-  responders: OnCallReadResponder[];
-  outcome: 'resolved' | 'no-oncall';
-}
-
-export interface OnCallQuery {
-  escalationPolicyIds?: string[];
-  serviceIds?: string[];
-}
+// pluggable-core US4 (research.md R18): the query/result shapes moved to the
+// provider-neutral `./oncall-types.ts` so `OnCallProvider` can be typed over them
+// without naming PagerDuty. Re-exported here so every existing importer of this
+// module keeps compiling unchanged.
+export type {
+  EscalationPolicyQuery,
+  OnCallQuery,
+  OnCallReadResponder,
+  OnCallReadResult,
+  PdEscalationLevel,
+  PdEscalationPolicyResult,
+  PdScheduleOutcome,
+  PdScheduleResult,
+  PdScheduleShift,
+  ScheduleQuery,
+} from './oncall-types';
 
 /** The minimal slice of the pdjs client this adapter uses (read-only GET). The real
  * `api({token})` client satisfies it structurally; tests inject a fake. */
@@ -58,54 +67,10 @@ function roleForLevel(level: unknown): 'primary' | 'secondary' | 'other' {
 // Neither ever writes to PagerDuty. Deliberately flat, libs/integrations-local
 // shapes — NOT libs/oncall's ScheduleResolution/ScheduleShift (already shipped,
 // different shapes; libs/integrations cannot and must not import @landfall/oncall).
+// The shapes (`PdScheduleShift`, `PdScheduleResult`, `ScheduleQuery`,
+// `PdEscalationLevel`, `PdEscalationPolicyResult`, `EscalationPolicyQuery`) now
+// live in `./oncall-types.ts` and are re-exported above.
 // ---------------------------------------------------------------------------
-
-/** One shift on a PagerDuty schedule — a flat, adapter-local shape (see header note). */
-export interface PdScheduleShift {
-  responders: OnCallReadResponder[];
-  startsAt: string; // ISO8601, passed through verbatim
-  endsAt: string;
-}
-
-export type PdScheduleOutcome = 'resolved' | 'no-coverage' | 'lookup-failed';
-
-export interface PdScheduleResult {
-  scheduleId: string;
-  outcome: PdScheduleOutcome;
-  current: PdScheduleShift | null;
-  next: PdScheduleShift | null;
-}
-
-export interface ScheduleQuery {
-  scheduleIds: string[];
-  /** Horizon for the "next" shift lookahead; a caller-supplied default is applied if absent. */
-  sinceIso?: string;
-  untilIso?: string;
-}
-
-export interface PdEscalationLevel {
-  level: number; // 1-based, ascending — renumbered over non-empty rules only
-  responders: OnCallReadResponder[];
-  /** EVERY schedule id that fed this level's responders (one entry per distinct
-   * `schedule_reference` target — a split/follow-the-sun level commonly has more
-   * than one). Lets a caller fetch the FULL current+next shift detail (with
-   * boundary timing) for this level via `readSchedules`, which this level's own
-   * `responders` alone don't carry (no shift start/end here). Absent/empty for a
-   * `user_reference`-only level. Corrected from an earlier single-`scheduleId`
-   * field (PR review finding): that shape silently dropped any level fed by more
-   * than one schedule, since a caller doing `.find(l => l.scheduleId)` would
-   * skip a real, schedule-backed level in favor of a lower-priority one. */
-  scheduleIds?: string[];
-}
-
-export interface PdEscalationPolicyResult {
-  policyId: string;
-  levels: PdEscalationLevel[];
-}
-
-export interface EscalationPolicyQuery {
-  policyIds: string[];
-}
 
 interface PdRenderedScheduleEntry {
   start?: unknown;

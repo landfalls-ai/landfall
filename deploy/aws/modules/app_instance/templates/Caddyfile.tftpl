@@ -184,6 +184,28 @@ ${api_domains} {
 			lb_try_interval 500ms
 		}
 	}
+	# pluggable-core US4 (research.md R17): the GENERIC provider route,
+	# `POST /triggers/<provider>[/<slug>]` for every registered TriggerProvider
+	# (`apps/core-api/src/triggers/triggers-provider.controller.ts`) — the only
+	# way a provider without a controller of its own (Grafana, and the
+	# ingest-token family addressed by name) is reachable on AWS at all.
+	#
+	# ORDER MATTERS: Caddy matches the FIRST `handle` whose matcher fits, so
+	# this broad `/triggers/*` MUST sit BELOW the `/triggers/slack/*` entry
+	# above. Placed higher it would swallow the Slack interactivity route and
+	# send every customer's vote button to trigger-ingest, a process that has no
+	# such route (exactly the failure that entry's own comment predicted). The
+	# per-provider entries above are left in place: they already route to the
+	# same upstream, and this entry is the catch-all beneath them, not their
+	# replacement.
+	handle /triggers/* {
+		reverse_proxy trigger-ingest:3012 {
+			# Same dial retry as every other upstream in this file: a deploy
+			# recreates the container and the new one takes 10-40 s to listen.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
+	}
 	handle /triggers {
 		reverse_proxy trigger-ingest:3012 {
 			# A deploy recreates this container (`docker compose up -d`), and for the

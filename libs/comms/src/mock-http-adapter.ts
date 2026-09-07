@@ -12,6 +12,11 @@ export class MockHttpCommsAdapter implements CommsAdapter {
   readonly id = 'mock-http';
   constructor(private readonly webhookUrl: string, private readonly fetchImpl: typeof fetch = globalThis.fetch) {}
 
+  /** No kind of its own: answers by list position, like the simulation adapter. */
+  channelKinds(): string[] {
+    return [];
+  }
+
   supports(_channel: string): boolean {
     return true; // the local mock accepts any channel
   }

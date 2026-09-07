@@ -20,6 +20,8 @@ import {
   SimulationCommsAdapter,
   SlackCommsAdapter,
   BuzzCommsAdapter,
+  TeamsCommsAdapter,
+  TelegramCommsAdapter,
   MockHttpCommsAdapter,
   type CommsAdapter,
   type CommsEvent,
@@ -81,12 +83,23 @@ export class CommsService {
   private async adaptersFor(slug: string): Promise<CommsAdapter[]> {
     try {
       if (await this.integrations.isRealEgress(slug)) {
-        const slack = new SlackCommsAdapter(this.integrations.slackSendPort, this.integrations.slackConfigResolver());
+        // pluggable-core US4 (research.md R18): every chat adapter takes a
+        // RESOLVER that hands back the tenant's already-credential-bound
+        // `ChatPort` for one provider (or undefined when that provider is not
+        // configured for the tenant, which the adapter records as a failure).
+        // The tenant id comes from the SEND context, so a port can only ever be
+        // bound to the tenant whose message is being sent (FR-018).
+        const chat = (providerId: string) => (tenantId: string) => this.integrations.chatSendPortFor(tenantId, providerId);
+        const slack = new SlackCommsAdapter(chat('slack'));
         // 20260905-104436-buzz-acp-integration: Buzz targets (`buzz:<channel>…`) are served
         // by the Buzz adapter; it answers only its own prefix, so a Slack-shaped channel is
         // unaffected and everything else still falls through to simulation.
         const buzz = new BuzzCommsAdapter((cfg) => this.integrations.buzzRelayPort(cfg), this.integrations.buzzConfigResolver());
-        return [slack, buzz, ...this.baseAdapters];
+        // Teams (`teams:` targets) and Telegram (`telegram:` targets) under the SAME
+        // real-egress rule as Slack; `selectAdapter` matches them by channel kind.
+        const teams = new TeamsCommsAdapter(chat('teams'));
+        const telegram = new TelegramCommsAdapter(chat('telegram'));
+        return [slack, buzz, teams, telegram, ...this.baseAdapters];
       }
     } catch {
       // config lookup failed → stay on the safe default (simulation only).

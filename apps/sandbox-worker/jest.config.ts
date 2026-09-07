@@ -20,7 +20,12 @@ const config: Config = {
   },
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
+    '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true, module: 'commonjs', target: 'es2022', esModuleInterop: true } }],
   },
+  // pluggable-core US4: @landfall/signals now reaches nostr-tools (ESM-only
+  // @noble/@scure) through the buzz source factory; transform those two like
+  // core-api's configs do.
+  transformIgnorePatterns: ['/node_modules/(?!.*(?:@noble|@scure)[/+])'],
   testTimeout: 15_000,
   forceExit: true,
 };

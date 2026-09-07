@@ -15,6 +15,7 @@ import { PD_WEBHOOK_BODY_LIMIT, isPagerDutyWebhookRequest } from './triggers/pag
 import { OG_WEBHOOK_BODY_LIMIT, isOpsgenieWebhookRequest } from './triggers/opsgenie-body-limit';
 import { GITHUB_WEBHOOK_BODY_LIMIT, isGithubWebhookRequest } from './triggers/github-body-limit';
 import { AM_WEBHOOK_BODY_LIMIT, isAlertmanagerWebhookRequest } from './triggers/alertmanager-body-limit';
+import { registerTriggerBodyParsers } from './triggers/trigger-body-limit';
 
 async function bootstrap(): Promise<void> {
   // `rawBody: true` mirrors main.ts — the GitHub signature guard verifies the
@@ -38,6 +39,11 @@ async function bootstrap(): Promise<void> {
   // Permissive default kept at core-api's 12mb — the generic `POST /triggers`
   // path inherits this limit TODAY, and US2 promises no provider-facing
   // behavior change; tightening it is a separate decision, not a side effect.
+  // pluggable-core US4 (T092): every registered TriggerProvider's maxBodyBytes
+  // becomes a typed parser for its own generic /triggers/<id> route, registered
+  // BEFORE the permissive parser below so the cap applies (the legacy
+  // per-provider routes above keep their own registrations).
+  registerTriggerBodyParsers(app);
   app.useBodyParser('json', { limit: '12mb' });
 
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
