@@ -99,34 +99,9 @@ export async function buildModule(
   const { code, scope } = input;
   const wasm = await compile(code);
 
-  // (2a) compile + import allowlist
-  let module: WasmModule;
-  try {
-    module = await WA.compile(wasm);
-  } catch (e) {
-    throw new BuildError('compile', `${code.name}: artifact did not compile — ${(e as Error).message}`);
-  }
-  const imports = WA.Module.imports(module).map((i) => `${i.module}.${i.name}`);
-  const forbidden = imports.filter((i) => !IMPORT_ALLOWLIST.has(i));
-  if (forbidden.length) {
-    throw new BuildError('import-denied', `${code.name}: imports outside allowlist: ${forbidden.join(', ')}`);
-  }
-
-  // (2b) bounded memory
-  const mem = readDeclaredMemory(wasm);
-  if (!mem || mem.max === undefined) {
-    throw new BuildError('memory-limit', `${code.name}: module must declare a bounded (max) memory`);
-  }
-  if (mem.max > MAX_MEMORY_PAGES) {
-    throw new BuildError('memory-limit', `${code.name}: declared memory max ${mem.max} exceeds cap ${MAX_MEMORY_PAGES}`);
-  }
-
-  // (3) required exports
-  const exports = WA.Module.exports(module).map((e) => e.name);
-  const missing = REQUIRED_EXPORTS.filter((e) => !exports.includes(e));
-  if (missing.length) {
-    throw new BuildError('missing-export', `${code.name}: missing required exports: ${missing.join(', ')}`);
-  }
+  // (2)+(3): the artifact-level checks, shared with `adoptModule` so an artifact
+  // compiled in another process is re-validated exactly as one built here.
+  const exports = await validateArtifact(wasm, code.name);
 
   // (4) hash + stable id (derived from name+tenant, so a rebuild overwrites in place)
   const hash = sha256(wasm);
@@ -146,4 +121,89 @@ export async function buildModule(
   // (6) publish
   registry.put(moduleId, wasm, manifest);
   return manifest;
+}
+
+/**
+ * The build-time checks that apply to a compiled artifact regardless of where it
+ * was compiled: it compiles, imports ONLY allowlisted host functions, declares a
+ * bounded memory within MAX_MEMORY_PAGES, and exposes the required export ABI.
+ * Returns the artifact's export names. Throws a `BuildError` on any violation.
+ */
+export async function validateArtifact(wasm: Uint8Array, name: string): Promise<string[]> {
+  // (2a) compile + import allowlist
+  let module: WasmModule;
+  try {
+    module = await WA.compile(wasm);
+  } catch (e) {
+    throw new BuildError('compile', `${name}: artifact did not compile — ${(e as Error).message}`);
+  }
+  const imports = WA.Module.imports(module).map((i) => `${i.module}.${i.name}`);
+  const forbidden = imports.filter((i) => !IMPORT_ALLOWLIST.has(i));
+  if (forbidden.length) {
+    throw new BuildError('import-denied', `${name}: imports outside allowlist: ${forbidden.join(', ')}`);
+  }
+
+  // (2b) bounded memory
+  const mem = readDeclaredMemory(wasm);
+  if (!mem || mem.max === undefined) {
+    throw new BuildError('memory-limit', `${name}: module must declare a bounded (max) memory`);
+  }
+  if (mem.max > MAX_MEMORY_PAGES) {
+    throw new BuildError('memory-limit', `${name}: declared memory max ${mem.max} exceeds cap ${MAX_MEMORY_PAGES}`);
+  }
+
+  // (3) required exports
+  const exports = WA.Module.exports(module).map((e) => e.name);
+  const missing = REQUIRED_EXPORTS.filter((e) => !exports.includes(e));
+  if (missing.length) {
+    throw new BuildError('missing-export', `${name}: missing required exports: ${missing.join(', ')}`);
+  }
+  return exports;
+}
+
+/**
+ * A compiled, signed module as it travels between processes (pluggable-core,
+ * `WidgetExecutor.publish`). The manifest alone cannot run anything — the registry
+ * stores the artifact bytes next to it — so a publication carries both.
+ */
+export interface ModulePublication {
+  manifest: ModuleManifest;
+  artifact: Uint8Array;
+}
+
+/**
+ * Adopt a module compiled and signed ELSEWHERE into this process's registry
+ * (pluggable-core: the sandbox worker receiving a publication from core-api, or an
+ * executor that owns its own registry). The integrity property the runtime host
+ * relies on is re-established locally: `sha256(artifact)` must equal
+ * `manifest.hash`, the artifact passes every build-time check again
+ * (`validateArtifact`), the manifest's declared exports must match the artifact's,
+ * and the body is re-signed under THIS process's key so `ModuleRegistry.getManifest`
+ * verifies it. Nothing in the body changes (moduleId, hash, scope, exports,
+ * signedBy, createdAt), only `sig`, so provenance and results are identical
+ * wherever the module runs. ed25519 signatures are deterministic, so adopting
+ * under the key that signed it yields the very same manifest.
+ *
+ * Trust in the SENDER is the transport's job (the worker's bearer-token guard);
+ * this function only guarantees that what runs is exactly what was hashed.
+ */
+export async function adoptModule(
+  publication: ModulePublication,
+  keys: KeyProvider,
+  registry: ModuleRegistry,
+): Promise<ModuleManifest> {
+  const { manifest, artifact } = publication;
+  const { sig: _sig, ...body } = manifest;
+  void _sig;
+  const actualHash = sha256(artifact);
+  if (actualHash !== body.hash) {
+    throw new BuildError('compile', `${body.moduleId}: artifact hash ${actualHash} does not match manifest hash ${body.hash}`);
+  }
+  const exports = await validateArtifact(artifact, body.moduleId);
+  if ([...body.exports].sort().join(',') !== [...exports].sort().join(',')) {
+    throw new BuildError('missing-export', `${body.moduleId}: manifest exports do not match the artifact`);
+  }
+  const adopted = signManifest(body, keys);
+  registry.put(body.moduleId, artifact, adopted);
+  return adopted;
 }

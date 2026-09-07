@@ -47,7 +47,7 @@ describe('buildEscalationChain — one source, never blended (task #243)', () =>
       orgFallback: [responder('fallback-person')],
     });
 
-    expect(chain.source).toBe('pagerduty-policy');
+    expect(chain.source).toBe('provider-policy');
     expect(chain.policyRef).toBe('PPOLICY1');
     expect(chain.levels).toHaveLength(2);
     // The fallback list is NOT appended to the tail. Escalating past the end of a
@@ -135,13 +135,13 @@ describe('attemptedEscalationLevels — folded from the timeline, never memory',
   });
 
   it('round-trips the event this lib builds', () => {
-    const built = escalationPagedEvent(7, 2, ['ben'], 'pagerduty-policy', 'PPOLICY1', 'now');
+    const built = escalationPagedEvent(7, 2, ['ben'], 'provider-policy', 'PPOLICY1', 'now');
     expect(isOnCallEvent(built.type)).toBe(true);
     expect(attemptedEscalationLevels([built as OnCallEvent])).toEqual([2]);
     // Provenance: the timeline says WHY this person was reached (Principle IV).
     expect(built.payload).toMatchObject({
       resolutionSeq: 7,
-      chainSource: 'pagerduty-policy',
+      chainSource: 'provider-policy',
       policyRef: 'PPOLICY1',
     });
   });
@@ -185,7 +185,7 @@ describe('resolveNextEscalation — a result on every path, never silence', () =
     expect(step.outcome).toBe('next-level');
     expect(step.level).toBe(1);
     expect(step.responders.map((r) => r.responderId)).toEqual(['ana']);
-    expect(step.chainSource).toBe('pagerduty-policy');
+    expect(step.chainSource).toBe('provider-policy');
     expect(step.policyRef).toBe('PPOLICY1');
   });
 

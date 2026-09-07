@@ -19,7 +19,7 @@ import {
   infiniteLoopModule,
   missingExportModule,
   overMemoryModule,
-  type AuditSink,
+  type RenderAuditSink,
   type CallerContext,
   type DataProxy,
   type ExecutionAudit,
@@ -46,7 +46,7 @@ function scopeFor(tenantId: string): Scope {
   };
 }
 
-class RecordingAudit implements AuditSink {
+class RecordingAudit implements RenderAuditSink {
   entries: ExecutionAudit[] = [];
   record(entry: ExecutionAudit): void {
     this.entries.push(entry);

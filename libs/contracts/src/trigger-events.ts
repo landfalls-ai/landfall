@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TRIGGER_SOURCES } from './trigger-sources';
 
 // New TimelineEvent `type` values emitted by feature 002 onto feature 001's
 // existing append-only timeline (no schema change). See
@@ -45,85 +46,34 @@ export type TriggerEventType =
 /**
  * The trigger sources an incident can originate from.
  *
+ * ONE VOCABULARY (pluggable-core US4, research.md R17; closes story #320). The
+ * members live in `./trigger-sources.ts` — `TRIGGER_PROVIDER_IDS` (the webhook
+ * providers, each backed by a `TriggerProvider` in
+ * `apps/core-api/src/triggers/providers/`) plus `INTERNAL_TRIGGER_SOURCES`
+ * (`manual`, `edge-investigation`: a person, not a monitoring system). This
+ * schema is BUILT from that list rather than spelling the members again, so the
+ * enum and the registered providers cannot drift: a registry test asserts
+ * `TriggerSourceSchema.options` equals the registered ids plus the two internal
+ * sources, and the closed-vocabulary test in `test/trigger-events.spec.ts`
+ * asserts nothing else is admitted.
+ *
  * `edge-investigation` (story #192, task #235) is the odd one out and is meant
- * to be: the other three are a monitoring system saying "something is wrong",
- * while this one is a *person* saying "I am looking at production". It is
- * therefore a weaker signal by construction, and the incidents it opens are
- * PROVISIONAL — marked `edge.provisional` on the timeline and archived by the
- * sweep unless a second, independent signal lands. Keeping it in this enum
- * rather than inventing a parallel vocabulary is what lets it ride the existing
+ * to be: the others are a monitoring system saying "something is wrong", while
+ * this one is a *person* saying "I am looking at production". It is therefore
+ * a weaker signal by construction, and the incidents it opens are PROVISIONAL —
+ * marked `edge.provisional` on the timeline and archived by the sweep unless a
+ * second, independent signal lands. Keeping it in this enum rather than
+ * inventing a parallel vocabulary is what lets it ride the existing
  * `TriggersService.ingest()` path unchanged.
  *
- * `opsgenie` (story #207) is the source stamped on an incident opened or
- * attached by the Opsgenie action webhook. NOTE: this is NOT the same enum as
- * the `TriggerSource` type in `libs/triggers/src/types.ts` (`datadog |
- * coralogix | grafana`), which serves feature 011's session-authenticated
- * `normalizeTrigger()` preview dispatcher. The two vocabularies genuinely
- * disagree; reconciling them is story #320's job, not this one's.
+ * Widening this enum is always additive: every `incident.triggered` payload
+ * written before a member was added still validates, because a wider `z.enum`
+ * only ever admits more. The rule for admitting a member is R17's: a source
+ * enters the vocabulary at the same time as a real ingest path for it, never
+ * before (`grafana` was refused here for exactly that reason until its
+ * provider existed).
  */
-export const TriggerSourceSchema = z.enum([
-  'datadog',
-  'cloudwatch',
-  'manual',
-  'edge-investigation',
-  // Story #206 / task #238. A PagerDuty page is the strongest of the automated
-  // signals in one specific respect: a HUMAN is already being woken up for it.
-  'pagerduty',
-  'opsgenie',
-  // Story #412 / task #413. Coralogix reaches the SAME token-authenticated
-  // `POST /triggers` surface Datadog and CloudWatch already use — it is a third
-  // structural shape on one endpoint, not a new credential or a new route.
-  //
-  // This member is additive, which is what keeps it safe: every
-  // `incident.triggered` payload written before this line still validates
-  // unchanged, because widening a `z.enum` only ever admits more. It also
-  // narrows (by one) the gap this doc comment describes above — `coralogix` now
-  // exists in BOTH vocabularies. That is not the reconciliation story #320
-  // owns, and it must not be mistaken for it: the two enums still disagree on
-  // `grafana`, on `cloudwatch`, and on the severity vocabulary itself
-  // (`SEV-1` vs `sev1`).
-  'coralogix',
-  // Feature 20260818 (GitHub source-control integration, US6, research D8(b)).
-  // A critical GitHub signal (code-scanning/secret-scanning/Dependabot alert,
-  // failed deploy-critical workflow run) reaches the SAME public webhook shape
-  // as PagerDuty/Opsgenie's own controllers, stamped here rather than on the
-  // OTHER `TriggerSource` union (`libs/triggers/src/types.ts`) — this is the
-  // vocabulary that actually types `incident.triggered`, confirmed against
-  // `NormalizedTrigger.source`'s own import in
-  // `apps/core-api/src/triggers/triggers.types.ts`. Additive, same as
-  // `coralogix` above — no existing payload is invalidated.
-  'github',
-  // Feature 20260819-121117 (Sentry integration). A Sentry issue-alert webhook
-  // reaches the SAME shared, ingest-token-authenticated `POST /triggers` surface
-  // Datadog/CloudWatch/Coralogix already use — a fourth structural shape on one
-  // endpoint, not a new credential or a new route (research.md Decision 3/4).
-  // Additive, same as `coralogix`/`github` above — no existing payload is
-  // invalidated by widening this enum.
-  'sentry',
-  // 20260824-otel-collector (US3, FR-008). Alertmanager firing on a Prometheus rule reaches its
-  // own dedicated webhook (`POST /triggers/alertmanager`), authenticated by a per-organization
-  // shared secret header (Opsgenie's model — a static header, since Alertmanager cannot compute
-  // an HMAC) rather than the shared token-authenticated `POST /triggers` surface. Additive, same
-  // as every member above — no existing payload is invalidated by widening this enum.
-  // `libs/triggers/src/types.ts`'s separate `TriggerSource` union is NOT touched (research.md R5).
-  'alertmanager',
-  // 20260905-104436-buzz-acp-integration (US4, FR-019). A Buzz workflow's `call_webhook` step
-  // reaches its own dedicated webhook (`POST /triggers/buzz/:slug`), authenticated by a
-  // per-organization shared secret header (the Opsgenie/Alertmanager model — Buzz's
-  // `call_webhook` cannot sign a request). Additive, same as every member above — no existing
-  // payload is invalidated by widening this enum. `libs/triggers/src/types.ts`'s separate
-  // `TriggerSource` union is NOT touched (research.md R6).
-  'buzz',
-  // 20260906-204144-data-source-sdk (US4, research R7). A hosted data source speaking the
-  // Landfall Source Protocol opens an incident by POSTing `SourceTriggerPayload`
-  // (`landfallSource: 'remote'`) to the SAME token-authenticated `POST /triggers` surface
-  // Datadog/CloudWatch/Coralogix/Sentry already use: the last, narrowest branch of that
-  // sniff chain, not a new credential or a new route. Each remote connection keeps its own
-  // identity through `externalRef.system: 'remote:<connectionId>'`. Additive, same as every
-  // member above; no existing payload is invalidated by widening this enum, and
-  // `libs/triggers/src/types.ts`'s separate `TriggerSource` union is NOT touched.
-  'remote',
-]);
+export const TriggerSourceSchema = z.enum(TRIGGER_SOURCES);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
 /** A resolved entity reference as embedded in a timeline payload. */
@@ -182,7 +132,7 @@ export const IncidentTriggeredPayloadSchema = z.object({
   // radius, which is the same reason `opsgenie` is its own member rather than reusing `token`.
   // 20260905-104436-buzz-acp-integration (US4): 'buzz' added the same way — a distinct credential
   // (a per-organization shared secret on `POST /triggers/buzz/:slug`) with a distinct blast radius.
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz']),
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *

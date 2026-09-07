@@ -20,7 +20,6 @@
 // decision, `@landfall/persistence`'s RLS path, `@nestjs/throttler`, the global
 // audit interceptor, and the vetting/on-call/dual-track/edge projections.
 import { Module, type DynamicModule } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
 import { validatedFlag } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
@@ -53,7 +52,7 @@ export class McpGatewayModule {
       // `SignalsModule` imports `IncidentsModule`, which does not import this
       // module (`module-exports.spec.ts` is the static check).
       imports: enabled
-        ? [ScheduleModule.forRoot(), IncidentsModule, VettingModule, AuditModule, OrgMemoryModule, SignalsModule]
+        ? [IncidentsModule, VettingModule, AuditModule, OrgMemoryModule, SignalsModule]
         : [],
       controllers: enabled ? [McpGatewayController, McpAssistantsController] : [],
       providers: enabled

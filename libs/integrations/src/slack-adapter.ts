@@ -16,6 +16,7 @@
 // adapter (libs/comms), so nothing posts to a real Slack workspace by default.
 import { WebClient } from '@slack/web-api';
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import type { ChatIntegrationAdapter, ChatPortCapabilities } from './capability-ports';
 
 export interface SlackUserLookup {
   userRef?: string;
@@ -102,10 +103,16 @@ function slackErrorCode(e: unknown): string {
   return data?.error ?? (e as Error)?.message ?? 'slack error';
 }
 
-export class SlackIntegrationAdapter implements IntegrationAdapter {
+export class SlackIntegrationAdapter implements IntegrationAdapter, ChatIntegrationAdapter {
   readonly id = 'slack';
   readonly name = 'Slack';
   readonly capabilities = ['chat'] as const;
+
+  /** pluggable-core US4: what the per-tenant `ChatPort` over this adapter can do.
+   * Slack is the one provider that does all three (send, directory, channels). */
+  chatCapabilities(): ChatPortCapabilities {
+    return { send: true, lookupUser: true, ensureChannel: true };
+  }
   // Feature 20260818 (US4): apps/docs/src/pages/integrations/Slack.tsx.
   readonly docsPath = 'integrations/slack';
   readonly configSchema = {

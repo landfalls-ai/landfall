@@ -14,7 +14,7 @@
 // `sweepTenant()` is public for tests and `sweep()` tolerates the function
 // being absent.
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { BuzzDeliveryRepository, ABANDON_AFTER_MS } from './buzz-delivery.repository';
@@ -22,20 +22,35 @@ import { BuzzPostPipeline } from './buzz-post.pipeline';
 
 export const BUZZ_SWEEP_CRON = '*/30 * * * * *';
 
+@ScheduledJobProvider()
 @Injectable()
-export class BuzzDeliverySweepService {
+export class BuzzDeliverySweepService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'buzz-delivery-sweep';
+  readonly cron = BUZZ_SWEEP_CRON;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.sweep();
+  }
+
   private readonly logger = new Logger(BuzzDeliverySweepService.name);
 
   constructor(
-    private readonly config: AppConfigService,
+    // Kept as a constructor parameter so the injection order (and every spec's
+    // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2).
+    _config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly deliveries: BuzzDeliveryRepository,
     private readonly pipeline: BuzzPostPipeline,
   ) {}
-
-  @Cron(BUZZ_SWEEP_CRON)
   async sweep(): Promise<void> {
-    if (!this.config.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     let tenantIds: Array<{ tenant_id: string }> = [];
     try {
       tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`SELECT * FROM landfall_list_open_incident_tenant_ids()`;

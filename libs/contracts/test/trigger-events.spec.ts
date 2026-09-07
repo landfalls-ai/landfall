@@ -12,23 +12,55 @@ import {
   IncidentTriggeredPayloadSchema,
   OpsgenieAlertActionPayloadSchema,
 } from '../src/trigger-events';
+import {
+  INTERNAL_TRIGGER_SOURCES,
+  TRIGGER_PROVIDER_IDS,
+  TRIGGER_SOURCES,
+  isTriggerProviderId,
+  isTriggerSource,
+} from '../src/trigger-sources';
 
 describe('TriggerSourceSchema', () => {
-  it('accepts opsgenie', () => {
-    expect(TriggerSourceSchema.parse('opsgenie')).toBe('opsgenie');
+  // ── ONE VOCABULARY (pluggable-core US4, research.md R17; closes #320) ──────
+  // This block used to name members one by one and assert that `grafana` was
+  // refused, because `grafana` had no ingest path. It now has one (a Grafana
+  // `TriggerProvider`), and the enum is BUILT from `TRIGGER_SOURCES` rather
+  // than spelled twice, so the property worth pinning is no longer "these
+  // members exist" but "the schema admits exactly that list and nothing else".
+  // The registry-side half — that the list equals the registered provider ids
+  // plus the two internal sources — lives next to the registry
+  // (`apps/core-api/src/triggers/providers/providers.spec.ts`).
+  it('accepts exactly the ordered TRIGGER_SOURCES list', () => {
+    expect([...TriggerSourceSchema.options]).toEqual([...TRIGGER_SOURCES]);
+    for (const source of TRIGGER_SOURCES) {
+      expect(TriggerSourceSchema.parse(source)).toBe(source);
+    }
   });
 
-  it('still accepts every source that predates story #207', () => {
+  it('is the provider ids followed by the two person-originated sources', () => {
+    expect([...TRIGGER_SOURCES]).toEqual([...TRIGGER_PROVIDER_IDS, ...INTERNAL_TRIGGER_SOURCES]);
+    expect([...INTERNAL_TRIGGER_SOURCES]).toEqual(['manual', 'edge-investigation']);
+    // Every member that predates this feature is still here, by name — a
+    // union member silently disappearing would fail at some unrelated call
+    // site rather than here.
     for (const source of [
       'datadog',
       'cloudwatch',
       'manual',
       'edge-investigation',
-      // Story #206, landed on dev while this branch was open.
       'pagerduty',
+      'opsgenie',
+      'coralogix',
+      'github',
+      'sentry',
+      'alertmanager',
+      'buzz',
     ]) {
-      expect(TriggerSourceSchema.parse(source)).toBe(source);
+      expect(TRIGGER_SOURCES).toContain(source);
     }
+    // The members this feature and its follow-ons admitted, together with their ingest paths.
+    expect(TRIGGER_PROVIDER_IDS).toContain('grafana');
+    expect(TRIGGER_PROVIDER_IDS).toContain('remote');
   });
 
   it('accepts coralogix', () => {
@@ -40,27 +72,14 @@ describe('TriggerSourceSchema', () => {
   });
 
   it('is still a closed vocabulary', () => {
-    // ── CONSCIOUS RE-LOCK (story #412 / task #413) ───────────────────────────
-    // This case used to assert that `coralogix` THROWS, guarding the enum
-    // against "silently acquiring" a member of the separate `TriggerSource`
-    // type in libs/triggers/src/types.ts ahead of story #320's reconciliation.
-    //
-    // Story #412 is that decision made deliberately and out loud: Coralogix now
-    // reaches the real token-authenticated `POST /triggers` ingest path, so an
-    // `incident.triggered` payload genuinely carries `source: 'coralogix'` and
-    // an enum that rejected it would reject a real, correctly-normalized
-    // incident. The word the original comment turned on was *silently*, and
-    // this is not that.
-    //
-    // What the case still guards is unchanged and is the part that matters: the
-    // vocabulary is CLOSED. `grafana` — the other member of that separate type,
-    // which has no ingest path on this endpoint and therefore no reason to be
-    // here — is still refused, as is the empty string. #320's reconciliation is
-    // still #320's; this widened the enum by exactly the one member a shipped
-    // ingest path needs.
-    expect(() => TriggerSourceSchema.parse('grafana')).toThrow();
+    // An unregistered id is refused, as is the empty string. The vocabulary is
+    // CLOSED: widening it means adding a provider (R17), never a string here.
+    expect(() => TriggerSourceSchema.parse('bogus')).toThrow();
     expect(() => TriggerSourceSchema.parse('')).toThrow();
     expect(() => TriggerSourceSchema.parse('nagios')).toThrow();
+    expect(isTriggerSource('bogus')).toBe(false);
+    expect(isTriggerProviderId('manual')).toBe(false);
+    expect(isTriggerProviderId('grafana')).toBe(true);
   });
 });
 

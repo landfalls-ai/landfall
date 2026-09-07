@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
 import { inScope as inScopeGuard, isScopedResource, canDiscoverKind } from './guards.mjs';
 import { buildGithubPermalink } from './github-permalink.mjs';
+import { QUERY_BACKED_WIDGET_TYPES } from '@landfall/widget-catalog/src/widget-type-table.cjs';
 
 // 20260822-beacon-core-loop-hardening (Story 2, research.md R2/data-model.md): a widget
 // build that fails is retried with a genuinely different approach; one that can never
@@ -14,11 +15,28 @@ import { buildGithubPermalink } from './github-permalink.mjs';
 const MAX_WIDGET_ATTEMPTS = 3;
 
 // 20260904-130050: the fallback widget type list for runs whose ctx carries no
-// catalog (the fixture/eval path). MUST equal the catalog's query-backed types —
-// libs/widget-catalog/test/drift.spec.ts reads this file and asserts it.
-export const FALLBACK_WIDGET_TYPES = Object.freeze(['stat', 'chart', 'table', 'logView', 'timeline', 'geo']);
+// catalog (the fixture/eval path). It IS the catalog's query-backed types: since
+// pluggable-core US5 (T107) it is read from the widget type plugin table's generated
+// CommonJS snapshot (this ESM engine cannot import the TypeScript lib at runtime), and
+// libs/widget-catalog/test/drift.spec.ts asserts that snapshot equals the plugins.
+export const FALLBACK_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;
 
+/**
+ * The read a widget was built from, as add_widget's retry check compares it
+ * (type, transform, window, groupBy, params — a different window on the same
+ * resource is a different widget, not a retry).
+ * @typedef {{ widgetType: string; transform: string; window?: import('./ports.d.mts').AgentTimeWindow; groupBy?: string; params?: Record<string, unknown> }} WidgetReadKey
+ */
+
+/**
+ * pluggable-core T062 (research.md R14): `ctx` and `ports` are the typed
+ * capability wall declared in ports.d.mts — this annotation is what makes the
+ * JSDoc checks real under `checkJs`, for every construction of the ports.
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {import('./ports.d.mts').AgentPorts} ports
+ */
 export function buildTools(ctx, ports) {
+  /** @param {string} s @param {string} o @param {string} r */
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
 
   // 20260822-beacon-core-loop-hardening (Story 2): per-run, closure-scoped — same
@@ -42,6 +60,7 @@ export function buildTools(ctx, ports) {
   // the first time (research.md R3/M7 — previously this act was invisible even when
   // it happened). Citation recording is an existing, automatic side effect of
   // ports.orgMemory.query itself (diagnosis.service.ts) — not duplicated here.
+  /** @param {string} topic */
   const consultOrgMemory = async (topic) => {
     if (!ports.orgMemory) {
       orgMemoryConsulted = true;
@@ -146,7 +165,7 @@ export function buildTools(ctx, ports) {
         // carries source/operation/resource, and the app layer now persists
         // all three, which is what makes a denial diagnosable from the
         // timeline alone.
-        ports.narrate({ kind: 'denied', ...i });
+        ports.narrate?.({ kind: 'denied', ...i });
         return `DENIED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope.`;
       }
       const raw = await ports.data.query(ctx, i);
@@ -157,8 +176,9 @@ export function buildTools(ctx, ports) {
       // nothing else usable; narrate it distinctly so the app layer can track
       // which resource's last read failed, the same way it already tracks
       // denied resources (`hypothesis-evidence.ts`, `remediation-widget.ts`).
-      const failed = Boolean(raw && typeof raw === 'object' && raw.error);
-      ports.narrate({ kind: failed ? 'query-failed' : 'query', ...i, ...(failed ? { error: String(raw.error) } : {}) });
+      const error = raw && typeof raw === 'object' && 'error' in raw ? raw.error : undefined;
+      const failed = Boolean(error);
+      ports.narrate?.({ kind: failed ? 'query-failed' : 'query', ...i, ...(failed ? { error: String(error) } : {}) });
       return JSON.stringify(raw);
     },
   });
@@ -211,6 +231,7 @@ export function buildTools(ctx, ports) {
         // text-only finding the model thought had become a widget.
         return 'REJECTED: codeRef and snippet must be given together, or not at all.';
       }
+      /** @type {import('./ports.d.mts').AgentFinding} */
       const payload = { text: i.text, resource: i.resource };
       if (i.codeRef && i.snippet) {
         payload.codeRef = { provider: 'github', ...i.codeRef, permalink: buildGithubPermalink(i.codeRef) };
@@ -320,6 +341,7 @@ export function buildTools(ctx, ports) {
       }
       // "Identical" means the whole read: type, transform, window, groupBy and params
       // (a different window on the same resource is a different widget, not a retry).
+      /** @param {WidgetReadKey | undefined} a */
       const sameRead = (a) => a && a.widgetType === i.widgetType && a.transform === i.transform && JSON.stringify(a.window ?? null) === JSON.stringify(i.window ?? null) && (a.groupBy ?? null) === (i.groupBy ?? null) && JSON.stringify(a.params ?? null) === JSON.stringify(i.params ?? null);
       if (prior && sameRead(prior.lastParams) && prior.stage !== 'ok') {
         return 'REJECTED: identical retry — vary widgetType, transform, window or params, or check_widget_status if you believe it already succeeded.';

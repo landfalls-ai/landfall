@@ -37,6 +37,9 @@ export * from './grafana-adapter';
 // 20260905-104436-buzz-acp-integration: Buzz — a chat provider whose credential is generated
 // server-side and never typed into the wizard (research.md R5).
 export * from './buzz-adapter';
+// pluggable-core US4 (research R16): any MCP server over Streamable HTTP, as a read-only
+// telemetry source (`McpSourcePlugin` in @landfall/signals reads its tools).
+export * from './mcp-server-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';
@@ -50,3 +53,10 @@ export * from './fake-source-adapter';
 // 20260906-204144-data-source-sdk (research R6): the generic remote source, any service that
 // implements the Landfall Source Protocol over HTTP or gRPC, connected by URL.
 export * from './remote-source-adapter';
+// pluggable-core US4 (research.md R18): the provider-neutral on-call shapes, the
+// OnCallProvider port + token, and the per-tenant capability ports
+// (OnCallReadPort / ChatPort / RelayPort). The conformance battery is deliberately
+// NOT here — it is `@landfall/integrations/conformance`.
+export * from './oncall-types';
+export * from './oncall-provider';
+export * from './capability-ports';

@@ -17,3 +17,14 @@ export { isSourceClaimStillAdmitted } from './downgrade';
 export { deriveSubject, type DerivedSubject, type SubjectSourceEvent } from './subject';
 export { computeOrgMemorySummary } from './summary';
 export { nextStatus } from './state-machine';
+
+// pluggable-core Phase 2 (research.md R15): the MemoryStore / MemoryRetriever
+// ports, their tokens and error taxonomy, the shared admission guard, the
+// fused-ranking helper every retriever uses, and the in-memory pair. The
+// conformance suite is deliberately NOT re-exported here (it uses Jest
+// globals); import it from `@landfall/org-memory/conformance`.
+export * from './ports';
+export { rankEntries } from './ranking';
+export { withAdmissionGuard, type IsAdmitted } from './admission-guard';
+export { InMemoryMemoryStore } from './in-memory/store';
+export { InMemoryMemoryRetriever } from './in-memory/retriever';

@@ -53,9 +53,31 @@ export {
   AuditService,
   type AuditEntryInput,
 } from './audit/audit.service';
+// The audit sink port (pluggable-core US5 / T114): `AuditService.record`
+// delegates to whatever `AUDIT_SINK` resolves to. The conformance suite is NOT
+// on this barrel — import it from `@landfall/observability/conformance`.
+export {
+  AUDIT_SINK,
+  AuditSinkUnavailableError,
+  type AuditSink,
+  type AuditSinkCapabilities,
+} from './audit/audit-sink';
+export { PostgresAuditSink } from './audit/postgres-audit-sink';
+export {
+  InMemoryAuditSink,
+  type InMemoryAuditSinkOptions,
+} from './audit/in-memory-audit-sink';
+export { FanOutAuditSink } from './audit/fan-out-audit-sink';
+export {
+  AUDIT_FANOUT_SINKS,
+  resolveAuditSink,
+  type AuditSinkConfig,
+} from './audit/resolve-audit-sink';
 // Tamper-evidence: hash-chain verifier + canonical hashing helpers (T081).
 export {
   verifyAuditChain,
+  verifyAuditEntries,
+  type AuditChainEntry,
   type AuditChainResult,
 } from './audit/audit.verify';
 export {
@@ -63,3 +85,17 @@ export {
   canonicalJson,
   type AuditHashFields,
 } from './audit/audit.hash';
+
+// Scheduled jobs — single-owner cron registry (specs/20260906-202137-pluggable-core R11).
+export {
+  DEFAULT_JOB_LOCK_TTL_MS,
+  SCHEDULED_JOB_METADATA_KEY,
+  SCHEDULED_JOB_REGISTRY_OPTIONS,
+  ScheduledJobProvider,
+  ScheduledJobRegistry,
+  jobLockKey,
+  type JobResult,
+  type JobState,
+  type ScheduledJob,
+  type ScheduledJobRegistryOptions,
+} from './schedule';

@@ -9,9 +9,9 @@
 // (same subscription pattern as ChatReactionService, feature 026) rather than
 // special-casing the demo incident inside libs/remediation (FR-003/FR-004:
 // nothing about remediation itself may know a "demo mode" exists).
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ScribeService } from '../scribe/scribe.service';
 
@@ -25,7 +25,7 @@ export class DemoAutoArchiveService implements OnModuleInit {
   private readonly logger = new Logger(DemoAutoArchiveService.name);
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly scribe: ScribeService,

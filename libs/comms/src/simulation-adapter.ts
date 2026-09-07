@@ -9,6 +9,11 @@ import type { CommsAdapterResult } from './types';
 export class SimulationCommsAdapter implements CommsAdapter {
   readonly id = 'simulation';
 
+  /** No kind of its own: the catch-all, always last (pluggable-core US4). */
+  channelKinds(): string[] {
+    return [];
+  }
+
   supports(_channel: string): boolean {
     return true;
   }

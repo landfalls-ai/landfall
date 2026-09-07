@@ -48,6 +48,7 @@ import {
   siDatadog,
   siGithub,
   siGooglecloud,
+  siModelcontextprotocol,
   siOpsgenie,
   siPagerduty,
   siTelegram,
@@ -73,6 +74,11 @@ const BRAND_ICONS: Readonly<Record<string, SimpleIcon>> = {
   datadog: siDatadog,
   gcp: siGooglecloud,
   github: siGithub,
+  // pluggable-core US4: the generic MCP source (`mcp-server-adapter.ts`). Not a vendor
+  // brand but the protocol's own mark, from `simple-icons` like the rest; its near-black
+  // #000000 fails the luminance band below and renders as `currentColor`, which is how
+  // the protocol's own monochrome mark is meant to be shown.
+  'mcp-server': siModelcontextprotocol,
   opsgenie: siOpsgenie,
   pagerduty: siPagerduty,
   telegram: siTelegram,

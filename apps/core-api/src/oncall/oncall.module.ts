@@ -5,9 +5,10 @@
 // dashboard link + agent-onboarding snippet via EdgeModule's EdgeShareService. No
 // new deployable service, no new real-write capability enabled by default.
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { ONCALL_PROVIDER } from './oncall-provider.token';
 import { CommsModule } from '../comms/comms.module';
 import { EdgeModule } from '../edge/edge.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -38,7 +39,7 @@ import { ChatBridgeController } from './chat-bridge.controller';
   // this module and the inbound `SlackBridgeModule` resolve the SAME instance —
   // see that module's own header for why a second one is a second place a stale
   // approval can survive a re-point.
-  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule, ScheduleModule.forRoot()],
+  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule],
   // AckRedeemController is the ONE unguarded route in this module (feature 055):
   // the acknowledgement link in a paging DM, whose signed ticket is its own
   // credential. It is listed separately from the session-guarded controllers so
@@ -70,7 +71,18 @@ import { ChatBridgeController } from './chat-bridge.controller';
     EscalationConfigService,
     EscalationApprovalService,
     EscalationSweepService,
+    // pluggable-core US4 (research.md R18): the PROCESS-LEVEL default
+    // `OnCallProvider` (`ONCALL_PROVIDER` selector: `pagerduty` | `memory`).
+    // Per-tenant callers do not inject this — they go through
+    // `IntegrationsService.onCallReadPort(slug)`, where a tenant's own configured
+    // provider wins and a missing one is a named error, never this default
+    // silently. The binding exists so the port has one injectable process value.
+    {
+      provide: ONCALL_PROVIDER,
+      useFactory: (integrations: IntegrationsService) => integrations.processDefaultOnCallProvider(),
+      inject: [IntegrationsService],
+    },
   ],
-  exports: [OnCallService, EscalationConfigService, EscalationApprovalService],
+  exports: [OnCallService, EscalationConfigService, EscalationApprovalService, ONCALL_PROVIDER],
 })
 export class OnCallModule {}

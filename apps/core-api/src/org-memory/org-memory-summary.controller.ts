@@ -4,8 +4,8 @@
 // every other Edge-Bridge-reachable route already uses. Two controllers in one
 // file, same pattern as `declared-intent.controller.ts`'s member/admin split,
 // here it's incident-scoped vs. org-scoped instead (contracts/edge-bridge-tool.md).
-import { Controller, Get, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission, OpenFgaService } from '@landfall/auth';
+import { Controller, Get, Inject, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
+import { AUTHORIZER, PoliciesGuard, RequirePermission, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { orgByTenantId, resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -64,7 +64,7 @@ export class OrgMemorySummaryController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly read: OrgMemoryReadService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
   ) {}
 
   @Get('summary')
@@ -110,7 +110,7 @@ export class OrgMemorySummaryController {
       createdAt: e.createdAt,
       updatedAt: e.updatedAt,
     }));
-    const canAdminister = await this.openfga.check(this.openfga.userSubject(req.user!.sub), 'admin', this.openfga.orgObject(tenantId));
+    const canAdminister = await this.authz.check(userSubject(req.user!.sub), 'admin', orgObject(tenantId));
     return { entries, canAdminister };
   }
 

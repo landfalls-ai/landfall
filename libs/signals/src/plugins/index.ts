@@ -79,3 +79,32 @@ export {
 } from './remote/client';
 export { HttpSourceClient } from './remote/http-client';
 export { GrpcSourceClient, parseGrpcEndpoint } from './remote/grpc-client';
+// pluggable-core US4 (research R16): the source-factory port and one factory per plugin.
+export * from './factory';
+export { CloudWatchSourceFactory, cloudwatchCredentialSchema } from './cloudwatch/factory';
+export { DatadogSourceFactory, datadogCredentialSchema, datadogApiBase } from './datadog/factory';
+export { CoralogixSourceFactory, coralogixCredentialSchema, coralogixApiBase } from './coralogix/factory';
+export { GithubSourceFactory, githubCredentialSchema } from './github/factory';
+export { SentrySourceFactory, sentryCredentialSchema, sentryApiBase } from './sentry/factory';
+export { PrometheusSourceFactory, prometheusCredentialSchema } from './prometheus/factory';
+export { LokiSourceFactory, lokiCredentialSchema } from './loki/factory';
+export { GrafanaSourceFactory, grafanaCredentialSchema } from './grafana/factory';
+export { BuzzSourceFactory, buzzCredentialSchema, BUZZ_CONTEXT_HINT } from './buzz/factory';
+// pluggable-core US4: the generic MCP source — any MCP server's read-only tools.
+export {
+  McpSourcePlugin,
+  MCP_SOURCE,
+  MCP_CLIENT_INFO,
+  partitionTools,
+  paramsFromInputSchema,
+  type McpPluginConfig,
+  type McpDiscovery,
+} from './mcp/mcp-source-plugin';
+export { McpSourceFactory, mcpCredentialSchema } from './mcp/factory';
+// 20260906-204144-data-source-sdk: factories for the remote and fake sources above.
+export { RemoteSourceFactory, remoteCredentialSchema } from './remote/factory';
+export { FakeSourceFactory, fakeCredentialSchema } from './fake/factory';
+// 20260906-204144-data-source-sdk: the credential-free shape registry the dashboard
+// engine's WidgetExecutor wires in (see the file header for why it is separate from
+// `shape-adapters.ts`'s per-tenant, credentialed lookup).
+export { STATIC_SHAPE_BY_SOURCE, shapeRawBySource, type StaticShapeAdapters } from './shape-registry';

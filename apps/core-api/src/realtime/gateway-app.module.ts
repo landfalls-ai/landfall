@@ -9,18 +9,19 @@
 // IncidentsModule (and therefore Postgres, the events lib, analytics) is a
 // real dependency; readiness gates Postgres + Redis via GatewayHealthModule
 // (deliberately NOT NATS — see that module's header; PR #2008 review).
-import { Module, type ExecutionContext } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule, AppConfigService } from '@landfall/config';
+import { AppConfigModule } from '@landfall/config';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { KvModule } from '../kv/kv.module';
+import { MailModule } from '../mail/mail.module';
 import { AppThrottlerGuard } from '../app-throttler.guard';
 import { GatewayHealthModule } from './gateway-health.module';
 import { IncidentsModule } from '../incidents/incidents.module';
-import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
+import { sharedThrottlerModule } from '../rate-limit/throttler-options';
 import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { RealtimeGateway } from './realtime.gateway';
@@ -33,21 +34,16 @@ import { RealtimeVettingFilter } from './realtime-vetting.filter';
     AuthModule.forRoot(),
     EventsModule,
     AnalyticsModule,
+    // Pluggable-core: MailTransport for IncidentsModule's MailerService.
+    MailModule,
+    // Pluggable-core: the shared Redis client and the KV/lock/pub-sub ports
+    // (KV_STORE); the throttler, the readiness probe and the Socket.IO Redis
+    // adapter realtime-gateway.main.ts attaches all take the client from here.
+    KvModule,
     // Parity with core-api's posture on the same WS handlers: the global
     // guard is WS-aware (AppThrottlerGuard) and the storage is the shared
     // Redis so budgets stay consistent across processes.
-    ThrottlerModule.forRootAsync({
-      inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => ({
-        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
-        storage: new RedisThrottlerStorage(config),
-        skipIf: (context: ExecutionContext) => {
-          if (context.getType() !== 'http') return false;
-          const req = context.switchToHttp().getRequest();
-          return req?.path === '/health/live' || req?.path === '/health/ready';
-        },
-      }),
-    }),
+    sharedThrottlerModule(),
     GatewayHealthModule,
     // Global publisher-only module (shared with the worker + ingest
     // entrypoints): IncidentsService injects RealtimePublisher without a

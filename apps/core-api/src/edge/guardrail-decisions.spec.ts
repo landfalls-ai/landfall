@@ -311,12 +311,12 @@ describe('T162/T163/T166 — the route\'s structure, asserted from source', () =
 
 describe('T167 — the hash-chain fork exposure is RESOLVED, not inherited', () => {
   const source = readFileSync(
-    join(__dirname, '..', '..', '..', '..', 'libs', 'observability', 'src', 'audit', 'audit.service.ts'),
+    join(__dirname, '..', '..', '..', '..', 'libs', 'observability', 'src', 'audit', 'postgres-audit-sink.ts'),
     'utf8',
   );
 
   it('serializes per chain with an advisory lock, taken BEFORE the tail read', () => {
-    // ⚠️ THE RIDER ON THE RECORDED PRINCIPLE-IV DEVIATION. `audit.service.ts`
+    // ⚠️ THE RIDER ON THE RECORDED PRINCIPLE-IV DEVIATION. `postgres-audit-sink.ts (the Postgres AuditSink the AuditService delegates to since pluggable-core Phase 3)`
     // already recorded that two concurrent same-tenant writes under READ
     // COMMITTED can both read the same tail and fork the chain — a note written
     // for SPARSE writers. A per-tool-call decision stream flushed in bursts after

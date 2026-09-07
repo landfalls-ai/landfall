@@ -6,12 +6,19 @@
 // is chosen by KIND, from the source's own catalog. A widget type maps to a kind
 // (chart/stat/table read metrics, logView/timeline read logs); the source's descriptor
 // marked `canonical: 'range'` for that kind wins, then any descriptor of that kind. The
-// provider-ordered `OP_FOR` table and its fallback ladders are gone: a source added later
-// needs no entry here. The old CloudWatch preference survives ONLY as the last resort for a
-// catalog whose descriptors carry no `kind` at all (the fixture/eval scope), so that path
-// keeps producing the same spec it always did.
+// provider-ordered fallback ladders that used to live here are gone: a source added later
+// needs no entry here. The last resort — a catalog whose descriptors carry no `kind` at
+// all (the fixture/eval scope) — reads from `OP_FOR`, so that path keeps producing the
+// same spec it always did.
+//
+// pluggable-core US5 (T107, research.md R19), rebased onto the above: `OP_FOR` (the
+// type → operation table for that last resort) is now each widget type plugin's own `op`
+// (libs/widget-catalog/src/types/*.ts), not a literal here. This ESM engine cannot import
+// that TypeScript lib at runtime, so it reads the generated CommonJS snapshot of the
+// plugin table (`widget-type-table.cjs`; the catalog's drift test keeps it in sync).
+import { OP_FOR } from '@landfall/widget-catalog/src/widget-type-table.cjs';
+
 const KIND_FOR = { chart: 'metrics', stat: 'metrics', table: 'metrics', logView: 'logs', timeline: 'logs' };
-const LEGACY_OP_FOR_KIND = { metrics: 'getMetricData', logs: 'filterLogEvents' };
 
 /**
  * Pick a sensible numeric transform for the widget TYPE. A time-series widget
@@ -22,6 +29,7 @@ const LEGACY_OP_FOR_KIND = { metrics: 'getMetricData', logs: 'filterLogEvents' }
  * raw trend) unless the agent explicitly asked for `rate`. `last-value` is only
  * meaningful for a single-number `stat`. Defends against an unreliable model
  * choosing a series-destroying transform.
+ * @param {string} widgetType @param {string} [requested]
  */
 export function transformFor(widgetType, requested) {
   const t = requested ?? 'passthrough';
@@ -40,6 +48,7 @@ export function transformFor(widgetType, requested) {
  * (`widenResourcesForConfiguredSources`), so the prefix match wins; a canonical
  * non-prefixed key falls back to the FIRST capability, which `buildLiveScope`
  * orders canonical-source-first for exactly this reason.
+ * @param {import('./ports.d.mts').AgentContext} ctx @param {string} resource
  */
 function widgetSource(ctx, resource) {
   const caps = ctx.scope.capabilities ?? [];
@@ -47,7 +56,8 @@ function widgetSource(ctx, resource) {
   return (prefixed ?? caps[0])?.source;
 }
 
-/** A small, stable, dependency-free hash (FNV-1a, 32-bit) for widget ids. */
+/** A small, stable, dependency-free hash (FNV-1a, 32-bit) for widget ids.
+ * @param {string} s */
 function fnv(s) {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -63,6 +73,13 @@ function fnv(s) {
  * feature 112's generic `${source}/query` resources meant every widget on one
  * source shared ONE id — the canvas folded them into a single card (senior design
  * review, finding 3). Same request → same id (a re-run replaces, never duplicates).
+ * @param {string | undefined} title
+ * @param {string} resource
+ * @param {unknown} query
+ * @param {import('./ports.d.mts').AgentTimeWindow | undefined} window
+ * @param {string | undefined} groupBy
+ * @param {string | undefined} incidentId
+ * @param {string | undefined} widgetType
  */
 export function widgetIdFor(title, resource, query, window, groupBy, incidentId, widgetType) {
   const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'widget';
@@ -83,7 +100,10 @@ export function kindForWidgetType(widgetType) {
  * The operation a widget reads with when the agent named none, chosen by kind from the
  * source's own catalog (all of that source's connections' capabilities): the descriptor
  * marked canonical `range` for the widget's kind, else any descriptor of that kind, else
- * (descriptors without `kind`, the fixture scope) the legacy CloudWatch name.
+ * (descriptors without `kind`, the fixture scope) `OP_FOR[widgetType]` — the widget type's
+ * own registered operation (`libs/widget-catalog`), the same value this function used
+ * before kinds existed.
+ * @param {import('./ports.d.mts').AgentContext} ctx @param {string | undefined} source @param {string} widgetType
  */
 export function defaultOperationFor(ctx, source, widgetType) {
   const kind = kindForWidgetType(widgetType);
@@ -94,7 +114,7 @@ export function defaultOperationFor(ctx, source, widgetType) {
   if (canonical) return canonical.operation;
   const ofKind = advertised.find((o) => o.kind === kind);
   if (ofKind) return ofKind.operation;
-  const legacy = LEGACY_OP_FOR_KIND[kind];
+  const legacy = OP_FOR[widgetType] ?? 'getMetricStatistics';
   // A kinded catalog with nothing of this kind: the legacy name, which the scope guard will
   // reject honestly rather than aiming a log widget at a metrics read.
   if (advertised.some((o) => o.kind !== undefined)) return legacy;
@@ -103,6 +123,29 @@ export function defaultOperationFor(ctx, source, widgetType) {
   return advertised.some((o) => o.operation === legacy) || advertised.length === 0 ? legacy : advertised[0].operation;
 }
 
+/**
+ * add_widget's structured request (its zod input, verbatim).
+ * @typedef {{
+ *   widgetType: string;
+ *   title: string;
+ *   source?: string;
+ *   operation?: string;
+ *   resource: string;
+ *   params?: Record<string, unknown>;
+ *   connection?: string;
+ *   account?: string;
+ *   window?: import('./ports.d.mts').AgentTimeWindow;
+ *   groupBy?: string;
+ *   transform?: string;
+ *   rationale: string;
+ * }} WidgetRequest
+ */
+
+/**
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {WidgetRequest} req
+ * @returns {import('./ports.d.mts').AgentWidgetSpec}
+ */
 export function buildWidgetSpec(ctx, req) {
   // 20260904-130050: the widget carries the SAME read as query_metric — the agent's
   // source/operation/params/connection/account — plus its window and grouping hint.
@@ -110,7 +153,10 @@ export function buildWidgetSpec(ctx, req) {
   const source = req.source ?? widgetSource(ctx, req.resource);
   const operation = req.operation ?? defaultOperationFor(ctx, source, req.widgetType);
   const query = {
-    source,
+    // A scope with no capabilities leaves `source` undefined; add_widget then
+    // rejects the spec on the `inScope` check before it reaches ports.widget,
+    // so a spec that is handed to a port always carries a string here.
+    source: /** @type {string} */ (source),
     operation,
     resource: req.resource,
     ...(req.params && typeof req.params === 'object' ? { params: req.params } : {}),

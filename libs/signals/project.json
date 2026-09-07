@@ -27,6 +27,12 @@
       "options": {
         "command": "node libs/signals/scripts/gen-protocol.mjs"
       }
+    },
+    "mcp-fixture-server": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec ts-node --project libs/signals/tsconfig.spec.json --transpile-only libs/signals/test/fixtures/mcp/fixture-server.ts"
+      }
     }
   }
 }

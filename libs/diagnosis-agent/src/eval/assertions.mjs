@@ -1,9 +1,12 @@
 // Outcome-based eval assertions over a scenario run (US5). Asserts WHAT the agent
 // achieved, never verbatim wording — so normal LLM nondeterminism doesn't fail CI.
+/** @param {import('../scenario.mjs').ScenarioOutcome} out */
 export function assertOutcomes(out) {
   const text = JSON.stringify(out).toLowerCase();
   const hyp = (out.hypotheses[0]?.statement ?? '').toLowerCase();
+  /** @type {Array<{ name: string; passed: boolean; detail: string }>} */
   const a = [];
+  /** @param {string} name @param {boolean} passed @param {string} detail */
   const add = (name, passed, detail) => a.push({ name, passed, detail });
 
   add('entity', text.includes('web-edge') || text.includes('e123') || text.includes('alb'),

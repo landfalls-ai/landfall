@@ -7,3 +7,7 @@
 export * from './types';
 export * from './events';
 export * from './state-machine';
+// pluggable-core T109 (research R20): the RemediationAdapter port — describe /
+// dryRun / capabilities only, never execute — and its in-memory echo.
+export * from './adapter';
+export * from './in-memory-adapter';

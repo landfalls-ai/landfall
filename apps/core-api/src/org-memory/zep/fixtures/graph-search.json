@@ -1,0 +1,106 @@
+{
+  "_comment": "Recorded shape of @getzep/zep-cloud@3.28.0 graph.search({ scope: 'edges' }) results (Zep.GraphSearchResults) for the graph landfall-<tenant>, alongside the episodes graph.episode.getByGraphId returned for that graph. Written from the SDK's own response typings; field names match dist/cjs/api/types/{GraphSearchResults,EntityEdge,Episode}.d.ts.",
+  "episodes": [
+    {
+      "uuid": "ep-0001",
+      "content": "{\"kind\":\"landfall.memory.entry\",\"entry\":{\"id\":\"e1\",\"subjectType\":\"service\",\"subjectKey\":\"checkout-api\",\"tags\":[\"checkout-api\",\"pool\",\"exhausted\"],\"title\":\"checkout-api connection pool exhausted\",\"summary\":\"checkout-api ran out of database connections under load\",\"confidence\":\"established\",\"status\":\"active\",\"revision\":1,\"sourceIncidentIds\":[\"inc-1\"],\"createdAt\":\"2026-09-01T10:00:00.000Z\",\"updatedAt\":\"2026-09-01T10:00:00.000Z\"},\"sourceClaimRefs\":[{\"incidentId\":\"inc-1\",\"seq\":7}]}",
+      "createdAt": "2026-09-01T10:00:00.000Z",
+      "processed": true,
+      "source": "json",
+      "sourceDescription": "landfall org-memory entry e1 rev 1"
+    },
+    {
+      "uuid": "ep-0002",
+      "content": "{\"kind\":\"landfall.memory.entry\",\"entry\":{\"id\":\"e1\",\"subjectType\":\"service\",\"subjectKey\":\"checkout-api\",\"tags\":[\"checkout-api\",\"pool\",\"exhausted\"],\"title\":\"checkout-api connection pool exhausted\",\"summary\":\"checkout-api ran out of database connections under load; pool raised to 40\",\"confidence\":\"established\",\"status\":\"active\",\"revision\":2,\"sourceIncidentIds\":[\"inc-1\",\"inc-2\"],\"createdAt\":\"2026-09-01T10:00:00.000Z\",\"updatedAt\":\"2026-09-03T08:30:00.000Z\"},\"sourceClaimRefs\":[{\"incidentId\":\"inc-1\",\"seq\":7},{\"incidentId\":\"inc-2\",\"seq\":3}]}",
+      "createdAt": "2026-09-01T10:00:00.000Z",
+      "processed": true,
+      "source": "json",
+      "sourceDescription": "landfall org-memory entry e1 rev 2"
+    },
+    {
+      "uuid": "ep-0003",
+      "content": "{\"kind\":\"landfall.memory.entry\",\"entry\":{\"id\":\"e2\",\"subjectType\":\"dependency\",\"subjectKey\":\"redis-sessions\",\"tags\":[\"redis\",\"sessions\",\"eviction\"],\"title\":\"redis-sessions eviction under memory pressure\",\"summary\":\"session keys were evicted when maxmemory was hit\",\"confidence\":\"unconfirmed\",\"status\":\"downgraded\",\"revision\":2,\"sourceIncidentIds\":[\"inc-3\"],\"createdAt\":\"2026-08-20T12:00:00.000Z\",\"updatedAt\":\"2026-09-02T09:00:00.000Z\"},\"sourceClaimRefs\":[{\"incidentId\":\"inc-3\",\"seq\":11}]}",
+      "createdAt": "2026-08-20T12:00:00.000Z",
+      "processed": true,
+      "source": "json",
+      "sourceDescription": "landfall org-memory entry e2 rev 2"
+    },
+    {
+      "uuid": "ep-0004",
+      "content": "{\"kind\":\"landfall.memory.entry\",\"entry\":{\"id\":\"e3\",\"subjectType\":\"runbook\",\"subjectKey\":\"rollback-origin\",\"tags\":[\"rollback\",\"origin\",\"cloudfront\"],\"title\":\"Roll back the origin deploy on CloudFront 5xx\",\"summary\":\"A CloudFront 5xx spike after a deploy is resolved by rolling the origin back\",\"confidence\":\"established\",\"status\":\"active\",\"revision\":1,\"sourceIncidentIds\":[],\"createdByName\":\"Ada Admin\",\"createdAt\":\"2026-08-28T15:45:00.000Z\",\"updatedAt\":\"2026-08-28T15:45:00.000Z\"},\"createdByUserId\":\"user-42\",\"sourceClaimRefs\":[]}",
+      "createdAt": "2026-08-28T15:45:00.000Z",
+      "processed": true,
+      "source": "json",
+      "sourceDescription": "landfall org-memory entry e3 rev 1"
+    },
+    {
+      "uuid": "ep-9999",
+      "content": "A stray text episode someone added by hand; not a Landfall entry.",
+      "createdAt": "2026-09-04T00:00:00.000Z",
+      "processed": true,
+      "source": "text"
+    }
+  ],
+  "search": {
+    "edges": [
+      {
+        "uuid": "edge-a",
+        "name": "EXHAUSTED_CONNECTION_POOL",
+        "fact": "checkout-api ran out of database connections under load",
+        "sourceNodeUuid": "node-checkout-api",
+        "targetNodeUuid": "node-db-pool",
+        "sourceNodeName": "checkout-api",
+        "targetNodeName": "database connection pool",
+        "episodes": ["ep-0001", "ep-0002"],
+        "createdAt": "2026-09-01T10:00:00.000Z",
+        "validAt": "2026-09-01T10:00:00.000Z",
+        "score": 0.91
+      },
+      {
+        "uuid": "edge-b",
+        "name": "EVICTED_SESSIONS",
+        "fact": "redis-sessions evicted session keys when maxmemory was hit",
+        "sourceNodeUuid": "node-redis",
+        "targetNodeUuid": "node-sessions",
+        "episodes": ["ep-0003"],
+        "createdAt": "2026-08-20T12:00:00.000Z",
+        "validAt": "2026-08-20T12:00:00.000Z",
+        "invalidAt": "2026-09-02T09:00:00.000Z",
+        "score": 0.74
+      },
+      {
+        "uuid": "edge-c",
+        "name": "RESOLVED_BY",
+        "fact": "A CloudFront 5xx spike after a deploy is resolved by rolling the origin back",
+        "sourceNodeUuid": "node-cloudfront-5xx",
+        "targetNodeUuid": "node-origin-rollback",
+        "episodes": ["ep-0004"],
+        "createdAt": "2026-08-28T15:45:00.000Z",
+        "score": 0.62
+      },
+      {
+        "uuid": "edge-d",
+        "name": "RAISED_POOL_SIZE",
+        "fact": "checkout-api's pool was raised to 40",
+        "sourceNodeUuid": "node-checkout-api",
+        "targetNodeUuid": "node-pool-size",
+        "episodes": ["ep-0002"],
+        "createdAt": "2026-09-03T08:30:00.000Z",
+        "validAt": "2026-09-03T08:30:00.000Z",
+        "score": 0.55
+      },
+      {
+        "uuid": "edge-e",
+        "name": "MENTIONS",
+        "fact": "someone added a stray note",
+        "sourceNodeUuid": "node-x",
+        "targetNodeUuid": "node-y",
+        "episodes": ["ep-9999"],
+        "createdAt": "2026-09-04T00:00:00.000Z",
+        "score": 0.2
+      }
+    ],
+    "nodes": [],
+    "episodes": []
+  }
+}

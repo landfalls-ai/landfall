@@ -42,17 +42,16 @@
 //     admitted between the two closes is added; `buildMemoryWrites` revises by
 //     `sourceClaimRef`, so nothing duplicates and an unchanged entry is not
 //     touched).
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type Claim, type VettingEvent } from '@landfall/vetting';
-import { computeTags, buildMemoryWrites, deriveSubject, type CandidateMemoryFact } from '@landfall/org-memory';
+import { computeTags, buildMemoryWrites, deriveSubject, withAdmissionGuard, MEMORY_STORE, type CandidateMemoryFact, type MemoryStore } from '@landfall/org-memory';
 import type { TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
-import { OrgMemoryRepository } from './org-memory.repository';
 import { toClaimLikes, verifiedSeqsOf } from './claim-mapping';
 
 const AGENT_ACTOR = 'system:extraction';
@@ -77,11 +76,12 @@ export class OrgMemoryExtractionService implements OnModuleInit {
 
   constructor(
     private readonly config: AppConfigService,
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly admission: AdmissionService,
-    private readonly repo: OrgMemoryRepository,
+    // pluggable-core T075: the backend-neutral port, never a concrete store.
+    @Inject(MEMORY_STORE) private readonly store: MemoryStore,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -274,9 +274,15 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     // Re-fetched fresh on every call (including a post-crash retry), so a
     // partially-completed prior attempt is reflected here as `existing`
     // entries — a retry converges via `revise`, it does not duplicate.
-    const existing = await this.repo.listExistingForExtraction(tenantId);
+    const existing = await this.store.listExistingForExtraction(tenantId);
     const writes = buildMemoryWrites(candidates, existing);
-    for (const write of writes) await this.repo.applyWrite(tenantId, write, AGENT_ACTOR);
+    // pluggable-core T071 (plugin-contract §6): the port's shared admission
+    // guard, fed by the SAME `admittedSeqs` the candidates were filtered by
+    // above, so no backend — Postgres, Zep, in-memory — is ever handed a write
+    // resting on a claim this incident did not admit. With every candidate
+    // already admitted this is a no-op; it is the belt to the filter's braces.
+    const guarded = withAdmissionGuard(this.store, (_tenant, ref) => ref.incidentId === incidentId && admittedSeqs.has(ref.seq));
+    for (const write of writes) await guarded.applyWrite(tenantId, write, AGENT_ACTOR);
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {

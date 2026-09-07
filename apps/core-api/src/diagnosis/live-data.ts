@@ -13,6 +13,7 @@
 // plugins expose no writes).
 import { isLogsSource, isMetricsSource, kindsOf, type OperationDescriptor, type TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
+import type { AgentContext, AgentPorts, DataQueryInput, DataQueryResult } from './agent-ports';
 
 /** Matches the canonical cloudfront-5xx scenario handles (libs/simulation). */
 const DIST = 'E123ABC';
@@ -139,6 +140,16 @@ export interface ScopeCapability {
   connectionId?: string;
   label?: string;
   accountId?: string;
+  /**
+   * pluggable-core T063: the registry's trusted, server-computed hint
+   * (`ConnectedPlugin.contextHint`, e.g. GitHub's service→repo mappings). The
+   * engine's `renderScope` (runner.mjs, feature 20260818-202035 T036) has
+   * rendered `c.contextHint` since that feature, on the stated assumption that
+   * this function carried the listing through "unchanged" — it never did (the
+   * map below names its fields), so the hint was silently dropped on every
+   * live run. Typing the scope against `AgentContext` is what surfaced it.
+   */
+  contextHint?: string;
   operations: OperationDescriptor[];
 }
 
@@ -182,6 +193,7 @@ export async function buildLiveScope(
     ...(plugin.connectionId ? { connectionId: plugin.connectionId } : {}),
     ...(plugin.label ? { label: plugin.label } : {}),
     ...(plugin.accountId ? { accountId: plugin.accountId } : {}),
+    ...(plugin.contextHint ? { contextHint: plugin.contextHint } : {}),
     operations: [...(plugin.operations ?? [])],
   }));
 
@@ -210,6 +222,32 @@ export async function buildLiveScope(
 }
 
 /**
+ * The read `buildLiveDataPorts().query` accepts (pluggable-core T063): the
+ * engine's full `DataQueryInput` triple, OR the canonical-key-only read the two
+ * non-agent callers make — `verification.service.ts` re-resolving a claim's
+ * descriptor, and `chat-reaction.service.ts` before it had an engine — with no
+ * `source`/`operation`. Wider than `AgentPorts['data']['query']`'s parameter on
+ * purpose, so the same function serves both without a second port.
+ */
+export type LiveQueryInput = Omit<DataQueryInput, 'source' | 'operation'> & { source?: string; operation?: string };
+
+/** `ports.discover`'s input; `connection`/`account` ride the context, never `params` (079 FR-011). */
+export type LiveDiscoveryInput = Parameters<NonNullable<AgentPorts['discover']>>[1] & { connection?: string; account?: string };
+
+/**
+ * What `buildLiveDataPorts` returns: `AgentPorts['data']` plus the `discover`
+ * port, both bound to one tenant. `ctx` is accepted for the port signature but
+ * unused (the tenant was bound at construction) — which is why
+ * `verification.service.ts` may pass `null`; the engine always passes its
+ * `AgentContext`. Assignability to `AgentPorts` is checked where the two
+ * services build their ports object.
+ */
+export interface LiveDataPorts {
+  query: (ctx: AgentContext | null, i: LiveQueryInput) => Promise<DataQueryResult>;
+  discover: (ctx: AgentContext | null, i: LiveDiscoveryInput) => Promise<DataQueryResult>;
+}
+
+/**
  * The live ports.data/ports.discover pair bound to one tenant + incident.
  *
  * Feature 046 (FR-033): the discover port is gated on the ORGANIZATION's own
@@ -230,7 +268,7 @@ export async function buildLiveScope(
  * every credential resolution uses (FR-010), so the capability set follows
  * configuration within that bound and no restart is needed (FR-034).
  */
-export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContext, incidentId: string) {
+export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContext, incidentId: string): LiveDataPorts {
   const offers = async (source: string): Promise<boolean> =>
     (await signals.listPlugins(tenant.tenantId)).some((p) => p.source === source);
 
@@ -250,17 +288,7 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
       : tenant;
 
   return {
-    query: async (
-      _ctx: unknown,
-      i: {
-        resource: string;
-        source?: string;
-        operation?: string;
-        params?: Record<string, unknown>;
-        connection?: string;
-        account?: string;
-      },
-    ): Promise<unknown> => {
+    query: async (_ctx: AgentContext | null, i: LiveQueryInput): Promise<DataQueryResult> => {
       const read = LIVE_RESOURCES[i.resource];
 
       // A canonical scenario resource resolves off its OWN recorded provider
@@ -299,16 +327,7 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
       // the registry's own partial/error envelope rather than throwing.
       return signals.invoke(i.source, i.operation, i.params ?? {}, contextFor(i), incidentId);
     },
-    discover: async (
-      _ctx: unknown,
-      i: {
-        source: string;
-        operation: string;
-        params?: Record<string, unknown>;
-        connection?: string;
-        account?: string;
-      },
-    ): Promise<unknown> => {
+    discover: async (_ctx: AgentContext | null, i: LiveDiscoveryInput): Promise<DataQueryResult> => {
       // Refused BEFORE the registry, so an unconfigured source is not merely a
       // read that fails — it is a read that is never attempted (FR-004). The
       // agent's discovery port cannot reach a source the organization has not

@@ -61,6 +61,20 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         GitHub's adapter is the same shape as AWS's or Datadog's; only what it stores and how it
         authenticates differ.
       </p>
+      <p>
+        {/* pluggable-core US4 (research R16): the source-factory registry replaced the two
+            per-source chains (the resolver's arms and the proxy's constructor ladder). */}
+        A telemetry source has one more piece beside its adapter: a <strong>source factory</strong>{' '}
+        (<span className="mono">SourcePluginFactory</span>), shipped next to the source's read
+        plugin. It declares the schema of the stored connection and the one step that turns that
+        stored connection into a credentialed, read-only plugin. A registry of these factories,
+        keyed by source, is the only thing the per-tenant credential resolver consults: there is
+        no per-source branch anywhere in the resolution path, so a new source is one factory
+        file registered once, and it becomes queryable everywhere the existing ten already are.
+        Anything a factory needs from the running service (the AWS role assumption, the platform
+        GitHub App) is handed to it, so the factories themselves hold no credential and no
+        service code.
+      </p>
 
       <h3 id="remote-source-shape">The remote source: a service you host, connected by URL</h3>
       <p>
@@ -165,6 +179,28 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         by the marketplace: an uninstalled source has no wizard card, no trigger door and no
         catalog entry for that organization. The whole model, including the query round-trip, is
         on <a href="/architecture/data-sources">Data sources architecture</a>.
+      </p>
+
+      <h2 id="mcp-source">Any MCP server as a source</h2>
+      <p>
+        {/* pluggable-core US4 (research R16): the generic MCP source, the one integration on
+            this page that is a protocol rather than a vendor. */}
+        The dynamic-access model above has one consequence worth stating on its own: a source
+        does not have to be a provider Landfall wrote a plugin for. The{' '}
+        <a href="/integrations/mcp-server">MCP server</a> integration connects any server that
+        speaks the Model Context Protocol over Streamable HTTP, and its factory builds the
+        catalog entry from the server's own <span className="mono">tools/list</span>: one
+        operation per tool, parameter hints from the tool's input schema, and the connection's
+        label so two servers stay distinguishable. The filter is the protocol's own annotation:
+        only tools the server marks <span className="mono">readOnlyHint: true</span> are offered,
+        and an unannotated tool is treated as not read-only, which is the MCP specification's
+        default rather than a Landfall guess. A call is <span className="mono">tools/call</span>{' '}
+        with the result passed through verbatim as data; a transport or tool error degrades that
+        one read, never the catalog. The credential is the bearer token the server requires, if
+        any, sent on every request and stored like any other secret. Connecting Grafana's own
+        MCP server, for instance, gives the agent its 53 read-only tools with no Grafana-specific
+        code added to Landfall; Grafana's native connection above remains the narrower, typed
+        path.
       </p>
 
       <h2 id="incident-triggering">The incident-triggering model</h2>
@@ -304,6 +340,17 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         itself has configured, not only Prometheus or Loki. See{' '}
         <a href="/triggering/grafana">Triggering Integrations: Grafana</a> for its own setup and
         worked example.
+      </p>
+
+      <p>
+        {/* pluggable-core US4: item 3 of the integration requirement, recorded as not
+            applicable with the reason rather than as an open gap. */}
+        One connected source belongs to no trigger family at all, by design rather than by
+        omission: an <a href="/integrations/mcp-server">MCP server</a> answers tool calls and
+        never initiates a delivery, and Landfall only calls the tools it marks read-only, so
+        there is no event it could send that the pipeline above would receive. The provider
+        behind such a server keeps its own trigger (Grafana's alerting, Sentry's issue alerts).
+        See <a href="/triggering/mcp-server">Triggering Integrations: MCP servers</a>.
       </p>
 
       <h2 id="inbound-decisions">Inbound is a separate, narrower door than triggering</h2>
@@ -541,6 +588,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-connection base URL + transport + bearer token or mTLS client certificate; capabilities stored on the connection</td>
               <td>Yes: the service's own operations, with kinds, through the same signal catalog</td>
               <td>Yes: the Source Protocol trigger payload on POST /triggers, attributed to the connection, deduplicated by its own key</td>
+            </tr>
+            <tr>
+              <td>MCP server (any)</td>
+              <td>Per-tenant endpoint URL + optional bearer token + label; several may be connected</td>
+              <td>Yes: the server's tools annotated readOnlyHint, through the same signal catalog</td>
+              <td>Not applicable: a read-only tool source has no outbound signal (see above)</td>
             </tr>
           </tbody>
         </table>

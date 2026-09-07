@@ -48,13 +48,13 @@ export class RemediationController {
 
   /** Retired: Landfall does not approve remediations. Answers old clients, writes nothing. */
   @Post('proposals/:remediationId/approve')
-  approve() {
+  approveRetired() {
     throw new GoneException(REMEDIATION_NOT_EXECUTABLE);
   }
 
   /** Retired: Landfall does not run remediations. Answers old clients, writes nothing. */
   @Post('proposals/:remediationId/execute')
-  execute() {
+  executeRetired() {
     throw new GoneException(REMEDIATION_NOT_EXECUTABLE);
   }
 

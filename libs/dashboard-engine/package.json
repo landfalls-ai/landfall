@@ -5,6 +5,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
+    "@landfall/config": "workspace:*",
     "@landfall/signals": "workspace:*",
     "@landfall/widget-catalog": "workspace:*"
   },

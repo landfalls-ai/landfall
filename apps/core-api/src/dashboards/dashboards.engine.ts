@@ -2,38 +2,49 @@
 //
 // Builds + signs + publishes agent-generated widget modules and executes them
 // for live data, with the credential wall backed by feature-002's PluginRegistry
-// (SignalsDataProxy). Uses in-process isolation here; production delegates
-// execution to the isolated sandbox-worker (microVM, T026) behind the same
-// IsolationRunner seam. Registry is in-memory (per process); production persists.
-import { Injectable, Optional } from '@nestjs/common';
-import { PluginRegistry } from '@landfall/signals';
+// (SignalsDataProxy). Registry is in-memory (per process); production persists.
+//
+// Pluggable-core (T060, research.md R13): WHERE a module executes is the
+// `WIDGET_EXECUTOR` port, injected by token. codegen + `buildModule` (compile,
+// validate, sign) stay here — the agent is here — and the finished publication
+// is handed to the executor; a render goes through `executor.render`, never a
+// `new PanelHost(` in this file. `inprocess` (the default) is built over this
+// engine's own registry/keys/proxy (`WidgetModuleStore`), so its output is
+// exactly what the host produced before the port existed; `sandbox-worker`
+// ships the compiled module over HTTP and gets a per-render capability token
+// (feature 046) minted here from the VIEWER's session.
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   inferConnection,
   type IncidentConnectionContext,
   type StoredIntegration,
 } from '@landfall/integrations';
 import { resolveGeoPlaces } from '@landfall/widget-catalog';
-import { SignalsService } from '../signals/signals.service';
-import { shapeAdaptersFor, shapeRaw, type ShapeAdapters } from '../signals/shape-adapters';
-import { buildLiveResourceResolver } from './live-resource-catalog';
+import { SOURCE_TO_INTEGRATION } from '../signals/tenant-credential-resolver';
+import { WidgetTokenService } from '../widget-data/widget-token.service';
 import type { BuildInputs } from './widget-build.service';
+import { WidgetModuleStore } from './widget-module-store';
 import {
   buildModule,
-  EphemeralKeyProvider,
   honestModule,
-  ModuleRegistry,
-  PanelHost,
   runSelfDebug,
+  shapeSeriesSet,
   shapeWidgetData,
-  SignalsDataProxy,
   TemplateCodeGenerator,
   validateWidgetData,
+  WIDGET_EXECUTOR,
+  WidgetExecutorNotFoundError,
+  WidgetExecutorRejectedError,
+  WidgetExecutorUnavailableError,
   WIDGET_TYPES,
   type CodeGenerator,
+  type ExecutionResult,
   type GeneratedCode,
-  type KeyProvider,
+  type ModuleManifest,
   type Provenance,
+  type RenderRequest,
   type Scope,
+  type WidgetExecutor,
   type WidgetIntent,
   type WidgetTransform,
   type WidgetType,
@@ -106,6 +117,32 @@ function asType(type: string): WidgetType {
 }
 
 /**
+ * Exactly what `PanelHost.render` returns for a module its registry does not
+ * hold (`host.ts`: `fail({ kind: 'scope-denied', message: 'unknown module …' })`
+ * over the base provenance). The port raises `WidgetExecutorNotFoundError` for
+ * that case; callers of this engine keep seeing the host's shape.
+ */
+function unknownModuleResult(moduleId: string, started: number): ExecutionResult {
+  return {
+    outcome: 'error',
+    error: { kind: 'scope-denied', message: `unknown module ${moduleId}` },
+    provenance: { moduleId, hash: '', pluginCalls: [] },
+    resourceUsage: { wallMs: Date.now() - started },
+  };
+}
+
+/** A `worker` executor that cannot be reached: an honest execute-stage failure,
+ * never a fabricated series and never a silent fall back to in-process. */
+function unavailableResult(moduleId: string, e: WidgetExecutorUnavailableError, started: number): ExecutionResult {
+  return {
+    outcome: 'error',
+    error: { kind: 'runtime-throw', message: `widget executor unavailable: ${e.message}` },
+    provenance: { moduleId, hash: '', pluginCalls: [] },
+    resourceUsage: { wallMs: Date.now() - started },
+  };
+}
+
+/**
  * FR-042a: pin the inferred connection into the durable scope, ONCE, at build
  * time — or leave it unset and let the widget render as needing a choice.
  *
@@ -129,23 +166,96 @@ export function withInferredConnection(
 
 @Injectable()
 export class DashboardsEngine {
-  private readonly keys: KeyProvider = new EphemeralKeyProvider(); // TODO(D4): Vault
-  private readonly registry = new ModuleRegistry(this.keys);
-  private readonly proxy: SignalsDataProxy;
+  private get keys() {
+    return this.store.keys;
+  }
+  private get registry() {
+    return this.store.registry;
+  }
+
+  constructor(
+    private readonly store: WidgetModuleStore,
+    @Inject(WIDGET_EXECUTOR) private readonly executor: WidgetExecutor,
+    // Feature 046's capability-token mint. Only a `worker`-isolated executor
+    // needs one (its data path is the widget-data endpoint); the in-process
+    // executors read through this process's own proxy and ignore it.
+    @Optional() private readonly tokens?: WidgetTokenService,
+  ) {}
 
   /**
-   * 20260906-204144-data-source-sdk (T045): `signals` resolves the organization's plugin
-   * for the source a render read from, so the host can ask that source's own
-   * `toSeries`/`toEntries` before its structural fallback. Optional so a harness that
-   * builds the engine without the signals module still renders through the raw path.
+   * Hand a compiled, signed module to the executor. For `inprocess` this is a
+   * no-op over the registry `buildModule` already wrote to; for `sandbox-worker`
+   * it is the HTTP publish. A refusal or an unreachable executor is a build
+   * failure, reported the way a build failure always was (`BuiltWidget.error`).
    */
-  constructor(
-    pluginRegistry: PluginRegistry,
-    @Optional() private readonly signals?: SignalsService,
-  ) {
-    // Feature 022: give the proxy the live resource catalog so an agent-built
-    // widget's abstract resource key resolves to real CloudWatch data (LocalStack).
-    this.proxy = new SignalsDataProxy(pluginRegistry, buildLiveResourceResolver());
+  private async publishToExecutor(manifest: ModuleManifest): Promise<string | undefined> {
+    const artifact = this.registry.getArtifact(manifest.moduleId);
+    if (!artifact) return `no artifact for ${manifest.moduleId}`;
+    try {
+      await this.executor.publish({ manifest, artifact });
+      return undefined;
+    } catch (e) {
+      if (e instanceof WidgetExecutorRejectedError) return `executor rejected module: ${e.message}`;
+      if (e instanceof WidgetExecutorUnavailableError) return `widget executor unavailable: ${e.message}`;
+      throw e;
+    }
+  }
+
+  /**
+   * The mint for ONE viewer opening ONE widget (feature 046, FR-038). Claims come
+   * from the SIGNED scope and the verified session, never from the module; the
+   * allow-list is every `source:operation` pair the scope was signed for, and
+   * the integration is the one serving the descriptor's source.
+   */
+  private capabilityTokenFor(manifest: ModuleManifest, tenantId: string, actorId: string, sourceIndex: number): string | undefined {
+    if (!this.tokens || this.executor.capabilities().isolation !== 'worker') return undefined;
+    const { scope } = manifest;
+    const source = scope.sources[sourceIndex] ?? scope.sources[0];
+    const integrationId = source ? SOURCE_TO_INTEGRATION[source] : undefined;
+    if (!integrationId) return undefined;
+    return this.tokens.mint({
+      tenantId,
+      integrationId,
+      ...(scope.connectionId ? { connectionId: scope.connectionId } : {}),
+      moduleId: manifest.moduleId,
+      viewerActorId: actorId,
+      resources: scope.sources.flatMap((s) => scope.operations.map((o) => `${s}:${o}`)),
+    });
+  }
+
+  /**
+   * `executor.render`, with the port's typed errors folded back into the
+   * `ExecutionResult` shape `PanelHost.render` produced for the same situations:
+   * an unknown module was (and is) a `scope-denied` error, not a throw. A
+   * NotFound from a `worker` executor that this process DID build (a worker
+   * restart) is republished from the local registry and retried once.
+   */
+  private async execute(request: RenderRequest, capabilityToken: string | undefined): Promise<ExecutionResult> {
+    const started = Date.now();
+    const options = capabilityToken ? { capabilityToken } : undefined;
+    try {
+      return await this.executor.render(request, options);
+    } catch (e) {
+      if (e instanceof WidgetExecutorNotFoundError) {
+        const manifest = this.registry.getManifest(request.moduleId);
+        const artifact = this.registry.getArtifact(request.moduleId);
+        if (manifest && artifact && this.executor.capabilities().isolation === 'worker') {
+          try {
+            await this.executor.publish({ manifest, artifact });
+            return await this.executor.render(request, options);
+          } catch (again) {
+            if (again instanceof WidgetExecutorNotFoundError || again instanceof WidgetExecutorRejectedError) {
+              return unknownModuleResult(request.moduleId, started);
+            }
+            if (again instanceof WidgetExecutorUnavailableError) return unavailableResult(request.moduleId, again, started);
+            throw again;
+          }
+        }
+        return unknownModuleResult(request.moduleId, started);
+      }
+      if (e instanceof WidgetExecutorUnavailableError) return unavailableResult(request.moduleId, e, started);
+      throw e;
+    }
   }
 
   /**
@@ -181,6 +291,8 @@ export class DashboardsEngine {
     if (session.finalOutcome !== 'produced' || !session.manifest) {
       return { ok: false, type: wtype, error: session.lastError };
     }
+    const published = await this.publishToExecutor(session.manifest);
+    if (published) return { ok: false, type: wtype, error: published };
     return { ok: true, moduleId: session.manifest.moduleId, hash: session.manifest.hash, type: wtype };
   }
 
@@ -224,6 +336,9 @@ export class DashboardsEngine {
     if (session.finalOutcome !== 'produced' || !session.manifest) {
       return { ok: false, type: wtype, error: session.lastError };
     }
+    // The executor receives the COMPILED module: codegen never leaves core-api.
+    const published = await this.publishToExecutor(session.manifest);
+    if (published) return { ok: false, type: wtype, error: published };
     return { ok: true, moduleId: session.manifest.moduleId, hash: session.manifest.hash, type: wtype };
   }
 
@@ -305,36 +420,26 @@ export class DashboardsEngine {
   ): Promise<RenderedWidget> {
     // FR-042a/FR-042b: read the connection from the SIGNED, DURABLE descriptor.
     // Never re-inferred here — inference happens once, at build time.
-    const scope = this.registry.getManifest(moduleId)?.scope;
+    const manifest = this.registry.getManifest(moduleId);
+    const scope = manifest?.scope;
     const connection = {
       ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}),
       resolved: Boolean(scope?.connectionId),
       ...(scope?.connectionEvidence ? { evidence: scope.connectionEvidence } : {}),
     };
-    const ctx = { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}) };
 
-    // 20260906-204144-data-source-sdk (T045): the shape adapters of every source this
-    // module is signed for, resolved up front (the host's `shape` dep is synchronous);
-    // the dep picks the one matching the source that actually answered.
-    const adapters = new Map<string, ShapeAdapters>();
-    if (this.signals && scope) {
-      for (const source of scope.sources) adapters.set(source, await shapeAdaptersFor(this.signals, ctx, source));
-    }
-    const host = new PanelHost({
-      registry: this.registry,
-      proxy: this.proxy,
-      audit: { record() {} },
-      tenants: [tenantId],
-      shape: (raw) => shapeRaw(adapters.get(raw.source), raw.raw),
-    });
-
-    const result = await host.render({
-      ctx,
-      moduleId,
-      config,
-      widgetType: type,
-      ...(window ? { window } : {}),
-    });
+    // The executor builds its host with `tenants: [ctx.tenantId]`, the same
+    // trusted vocabulary this method passed `new PanelHost` before the port.
+    const result = await this.execute(
+      {
+        ctx: { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}) },
+        moduleId,
+        config,
+        widgetType: type,
+        ...(window ? { window } : {}),
+      },
+      manifest ? this.capabilityTokenFor(manifest, tenantId, actorId, config.sourceId) : undefined,
+    );
     const windowOut = window ? { from: new Date(window.fromMs).toISOString(), to: new Date(window.toMs).toISOString() } : undefined;
     if (result.outcome !== 'ok' || !result.data) {
       return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance, connection, ...(windowOut ? { window: windowOut } : {}) };
@@ -351,10 +456,11 @@ export class DashboardsEngine {
     // 20260904-130050: timestamped series sets shape per type (chart keeps every
     // series; geo makes one point per series), and geo places resolve here so a
     // region name the provider used becomes coordinates before the closed
-    // contract check. 20260906-204144-data-source-sdk (T045): the host already
-    // shaped the series set with this render's window and groupBy, through the
-    // same `shape` dep; there is ONE shaping decision, so no second fork here.
-    let data = result.data.shaped ?? shapeWidgetData(type, result.data.series);
+    // contract check.
+    let data =
+      result.data.shaped ??
+      (result.data.seriesSet?.length ? shapeSeriesSet(type, result.data.seriesSet, { window: windowOut, groupBy: scope?.query?.groupBy }) : undefined) ??
+      shapeWidgetData(type, result.data.series);
     if (type === 'geo' && Array.isArray((data as { points?: unknown }).points)) {
       data = resolveGeoPlaces(data as { points: Array<{ place: string; lat?: number; lon?: number; label?: string }> }) as Record<string, unknown>;
     }

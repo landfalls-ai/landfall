@@ -32,6 +32,7 @@ import {
   // 20260822-124217-grafana: Grafana — datasource-proxy reach plus incident-triggering via its
   // own Unified Alerting → the already-existing Alertmanager (zero new trigger code).
   GrafanaIntegrationAdapter,
+  McpServerIntegrationAdapter,
   // 20260905-104436-buzz-acp-integration: Buzz — a chat provider whose key is generated
   // server-side; the adapter needs the runtime mode to decide whether an http relay is allowed.
   BuzzIntegrationAdapter,
@@ -45,12 +46,25 @@ import {
   type IntegrationConfigValues,
   type IntegrationDescriptor,
   type StoredIntegration,
-  type PdScheduleResult,
-  type PdEscalationPolicyResult,
+  // pluggable-core US4 (research.md R18): the per-tenant capability ports that
+  // replaced this service's provider-named methods, and the OnCallProvider port.
+  bindChatPort,
+  bindOnCallReadPort,
+  isChatIntegrationAdapter,
+  isOnCallCapableAdapter,
+  ProviderNotConfiguredError,
+  type ChatPort,
+  type OnCallCapableAdapter,
+  type OnCallProvider,
+  type OnCallReadPort,
+  type RelayPort,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
 import type { BuzzResolvedConfig } from '@landfall/comms';
+import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
+import { PagerDutyOnCallProvider } from '../oncall/pagerduty-oncall-provider';
+import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve-oncall-provider';
 import { AppConfigService } from '@landfall/config';
 // 20260906-204144-data-source-sdk: the transport-aware verify probe for the remote source.
 import { probeRemoteSource } from '@landfall/signals';
@@ -75,6 +89,9 @@ export interface EgressStatus {
   pagerDutyConfigured: boolean;
   /** 20260905-104436-buzz-acp-integration: a Buzz connection whose bot the relay has admitted. */
   buzzConfigured: boolean;
+  /** pluggable-core US4: chat providers with a real send path of their own. */
+  teamsConfigured: boolean;
+  telegramConfigured: boolean;
   realEgressEnabled: boolean;
 }
 
@@ -165,7 +182,10 @@ export class IntegrationsService {
     .register(new LokiIntegrationAdapter())
     // 20260822-124217-grafana: no DI dependency needed — Grafana has no platform-level credential
     // to share with another call site, same as Prometheus/Loki above.
-    .register(new GrafanaIntegrationAdapter());
+    .register(new GrafanaIntegrationAdapter())
+    // pluggable-core US4 (T084): the generic MCP-server telemetry source. One
+    // registration line is the whole integration-side cost of a new source.
+    .register(new McpServerIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,
@@ -698,8 +718,21 @@ export class IntegrationsService {
     // Buzz connection counts once the relay has admitted its bot (`membershipVerifiedAt`).
     const buzzEntry = byId.get('buzz');
     const buzzConfigured = Boolean(buzzEntry?.configured && buzzEntry.nonSecrets?.['membershipVerifiedAt']);
+    // pluggable-core US4: Teams and Telegram now have real send paths, so a
+    // connection to either counts as "configured" for the gate the same way
+    // Slack and Buzz do (the Buzz precedent, senior review finding 2). The
+    // explicit enable is still required; nothing here turns egress on by itself.
+    const teamsConfigured = Boolean(byId.get('teams')?.configured);
+    const telegramConfigured = Boolean(byId.get('telegram')?.configured);
     const flag = Boolean(byId.get(EGRESS_FLAG_ID)?.nonSecrets?.['realEgressEnabled']);
-    return { slackConfigured, pagerDutyConfigured, buzzConfigured, realEgressEnabled: (slackConfigured || buzzConfigured) && flag };
+    return {
+      slackConfigured,
+      pagerDutyConfigured,
+      buzzConfigured,
+      teamsConfigured,
+      telegramConfigured,
+      realEgressEnabled: (slackConfigured || buzzConfigured || teamsConfigured || telegramConfigured) && flag,
+    };
   }
 
   /** Whether real egress should be used for this tenant (creds + explicit enable). */
@@ -724,16 +757,117 @@ export class IntegrationsService {
     return this.getEgressStatus(slug);
   }
 
-  /** Resolver used by the comms SlackCommsAdapter: the tenant's Slack config, or
-   * undefined when Slack isn't configured (→ the adapter records a failure, never
-   * uses another tenant's creds). SERVER-SIDE ONLY. */
-  slackConfigResolver(): (tenantId: string) => Promise<IntegrationConfigValues | undefined> {
-    return (tenantId: string) => this.configWithSecrets(tenantId, 'slack');
+  // ---- pluggable-core US4 (research.md R18): capability ports, resolved per
+  // tenant from the registry by `Capability`. These replaced the provider-named
+  // methods (`readOnCall`, `lookupSlackUser`, `ensureSlackChannel`, …): a caller
+  // asks for the CAPABILITY it needs and gets a port already bound to the
+  // tenant's own credentials, so FR-018 is a property of the shape. ----
+
+  /** Adapter-backed on-call providers, one per registry adapter that has the read
+   * operations (PagerDuty today); built once, keyed by provider id. */
+  private readonly adapterOnCallProviders = new Map<string, OnCallProvider>();
+  private inMemoryOnCall?: InMemoryOnCallProvider;
+
+  /**
+   * Every on-call provider this deployment can offer. Registry adapters with the
+   * `oncall-read` capability AND the read operations back one each; the in-memory
+   * provider is offered only when `ONCALL_PROVIDER=memory` selects it (and it
+   * refuses to construct in production).
+   */
+  private onCallProviders(): ReadonlyMap<string, OnCallProvider> {
+    const providers = new Map<string, OnCallProvider>();
+    for (const d of this.registry.describe('oncall-read')) {
+      const adapter = this.registry.get(d.id);
+      if (!isOnCallCapableAdapter(adapter)) continue;
+      let provider = this.adapterOnCallProviders.get(d.id);
+      if (!provider) {
+        provider = new PagerDutyOnCallProvider(adapter as OnCallCapableAdapter, (tenantId) => this.configWithSecrets(tenantId, d.id));
+        this.adapterOnCallProviders.set(d.id, provider);
+      }
+      providers.set(d.id, provider);
+    }
+    if (this.processDefaultOnCallProviderId() === 'memory') {
+      this.inMemoryOnCall ??= new InMemoryOnCallProvider(this.config.nodeEnv);
+      providers.set('memory', this.inMemoryOnCall);
+    }
+    return providers;
   }
 
-  /** The Slack send port for the comms bridge (the concrete integrations adapter). */
-  get slackSendPort() {
-    return this.slackAdapter;
+  private processDefaultOnCallProviderId(): string {
+    return this.config.oncallProvider ?? 'pagerduty';
+  }
+
+  /** The PROCESS-LEVEL default provider — what `ONCALL_PROVIDER` (the DI token) binds. */
+  processDefaultOnCallProvider(): OnCallProvider {
+    return resolveOnCallProvider({ tenantId: '', processDefault: this.processDefaultOnCallProviderId(), providers: this.onCallProviders() });
+  }
+
+  /**
+   * The on-call provider answering for ONE tenant. The tenant's own configured
+   * provider wins; a tenant whose configured provider is not available here gets
+   * `OnCallProviderUnavailableError` naming it, never the process default silently
+   * (`resolve-oncall-provider.ts` records the rule and its reasons).
+   */
+  async onCallProviderFor(slug: string): Promise<{ provider: OnCallProvider; tenantId: string }> {
+    const tenantId = await this.tenantId(slug);
+    const tenantProviderId = tenantOnCallProviderId(await this.store.list(tenantId), this.registry);
+    const provider = resolveOnCallProvider({
+      tenantId,
+      tenantProviderId,
+      processDefault: this.processDefaultOnCallProviderId(),
+      providers: this.onCallProviders(),
+    });
+    return { provider, tenantId };
+  }
+
+  /** The tenant-bound READ port over `onCallProviderFor`. Reads throw
+   * `OnCallProviderNotConfiguredError` when the tenant has no credentials for
+   * the provider; callers record an honest `lookup-failed`. */
+  async onCallReadPort(slug: string): Promise<OnCallReadPort> {
+    const { provider, tenantId } = await this.onCallProviderFor(slug);
+    return bindOnCallReadPort(provider, { tenantId });
+  }
+
+  /**
+   * The tenant-bound chat port for ONE chat provider (`slack` | `teams` |
+   * `telegram`; Buzz posts through `relayPort`). Throws `ProviderNotConfiguredError`
+   * when the tenant has no configured connection for it, and rethrows a
+   * secrets-backend failure untouched (FR-015) — neither is ever a silent
+   * fall-through to another tenant or another provider.
+   */
+  async chatPort(slug: string, providerId: string): Promise<ChatPort> {
+    return this.chatPortForTenant(await this.tenantId(slug), providerId);
+  }
+
+  /** `chatPort` keyed by tenant id — what the comms adapters' resolvers use, so
+   * the port is bound to the SAME tenant the send context names. */
+  async chatPortForTenant(tenantId: string, providerId: string): Promise<ChatPort> {
+    const adapter = this.registry.get(providerId);
+    if (!adapter || !adapter.capabilities.includes('chat')) throw new BadRequestException(`"${providerId}" is not a chat provider`);
+    if (!isChatIntegrationAdapter(adapter)) throw new BadRequestException(`chat provider "${providerId}" has no send port`);
+    const config = await this.configWithSecrets(tenantId, providerId);
+    if (!config) throw new ProviderNotConfiguredError(providerId, tenantId);
+    return bindChatPort(adapter, config, tenantId);
+  }
+
+  /** `chatPortForTenant`, with "not configured" as `undefined` for the comms
+   * adapters (which record it as a failure); any other error still propagates. */
+  async chatSendPortFor(tenantId: string, providerId: string): Promise<ChatPort | undefined> {
+    try {
+      return await this.chatPortForTenant(tenantId, providerId);
+    } catch (e) {
+      if (e instanceof ProviderNotConfiguredError) return undefined;
+      throw e;
+    }
+  }
+
+  /** The tenant's signed Buzz relay client. Throws `ProviderNotConfiguredError`
+   * when Buzz is not connected for the tenant. */
+  async relayPort(slug: string): Promise<RelayPort> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.buzzConfigResolver()(tenantId);
+    if (!config) throw new ProviderNotConfiguredError('buzz', tenantId);
+    return this.buzzRelayPort(config);
   }
 
   /**
@@ -768,72 +902,33 @@ export class IntegrationsService {
     return effectiveRelayUrl(relayUrl, { nodeEnv: this.config.nodeEnv });
   }
 
+  // The PagerDuty reads (`readOnCall` / `readSchedules` / `readEscalationPolicy` /
+  // `pagerDutyDefaultEscalationPolicyIds`) are gone: callers use
+  // `onCallReadPort(slug)` (pluggable-core US4). No caller outside this feature's
+  // ownership needed them, so no delegate is kept.
+
   /**
-   * READ-ONLY PagerDuty on-call resolution for a tenant. Returns undefined when
-   * PagerDuty isn't configured (caller records an honest lookup-failed rather than
-   * calling a real API without creds). Throws on a provider/transport error.
+   * @deprecated pluggable-core US4 — the comms Slack adapter now takes a
+   * `ChatSendPortResolver` over `chatSendPortFor(tenantId, 'slack')`. Kept as a
+   * thin delegate because the Testcontainers durability suite
+   * (`integration-config-durability.integration-spec.ts`) asserts the FR-015
+   * fail-closed contract (and SC-004 cross-tenant isolation) through it by name.
+   * SERVER-SIDE ONLY: returns the tenant's config WITH secrets.
    */
-  async readOnCall(
-    slug: string,
-    q: { escalationPolicyIds?: string[]; serviceIds?: string[] },
-  ): Promise<{ responders: Array<{ id: string; name: string; email?: string; role: 'primary' | 'secondary' | 'other'; escalationPolicyRef: string }>; outcome: 'resolved' | 'no-oncall' } | undefined> {
-    const tenantId = await this.tenantId(slug);
-    const config = await this.configWithSecrets(tenantId, 'pagerduty');
-    if (!config) return undefined;
-    return this.pagerDutyAdapter.readOnCall(config, q, { tenantId });
+  slackConfigResolver(): (tenantId: string) => Promise<IntegrationConfigValues | undefined> {
+    return (tenantId: string) => this.configWithSecrets(tenantId, 'slack');
   }
 
   /**
-   * READ-ONLY PagerDuty schedule resolution (story #212, epic #193 P0-3). Same
-   * fail-closed contract as `readOnCall`: `undefined` when PagerDuty isn't
-   * configured for this tenant; throws on a provider/transport error.
+   * @deprecated pluggable-core US4 — use `chatPort(slug, 'slack').lookupUser(email)`.
+   * Kept as a thin delegate because the Testcontainers durability suite
+   * (`integration-config-durability.integration-spec.ts`) asserts its FR-015
+   * fail-closed behaviour by name. Same contract as before: `undefined` when Slack
+   * isn't configured; a secrets-backend failure propagates.
    */
-  async readSchedules(
-    slug: string,
-    q: { scheduleIds: string[]; sinceIso?: string; untilIso?: string },
-  ): Promise<PdScheduleResult[] | undefined> {
-    const tenantId = await this.tenantId(slug);
-    const config = await this.configWithSecrets(tenantId, 'pagerduty');
-    if (!config) return undefined;
-    return this.pagerDutyAdapter.readSchedules(config, q, { tenantId });
-  }
-
-  /**
-   * READ-ONLY PagerDuty escalation policy resolution (story #212, epic #193
-   * P0-3). Same fail-closed contract as `readOnCall`.
-   */
-  async readEscalationPolicy(
-    slug: string,
-    q: { policyIds: string[] },
-  ): Promise<PdEscalationPolicyResult[] | undefined> {
-    const tenantId = await this.tenantId(slug);
-    const config = await this.configWithSecrets(tenantId, 'pagerduty');
-    if (!config) return undefined;
-    return this.pagerDutyAdapter.readEscalationPolicy(config, q, { tenantId });
-  }
-
-  /**
-   * The org-level default escalation policy id(s) (epic #193 P0-3 reachability
-   * closure — plan.md CLOSED DECISION, `specs/20260819-121322-oncall-context-room`).
-   * `undefined` when PagerDuty isn't configured OR the org hasn't set a default —
-   * both collapse to the same "not reachable" outcome callers already handle.
-   */
-  async pagerDutyDefaultEscalationPolicyIds(slug: string): Promise<string[] | undefined> {
-    const tenantId = await this.tenantId(slug);
-    const config = await this.configWithSecrets(tenantId, 'pagerduty');
-    const raw = config?.escalationPolicyIds;
-    if (typeof raw !== 'string' || !raw.trim()) return undefined;
-    const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
-    return ids.length ? ids : undefined;
-  }
-
-  /** Match a responder email to a Slack user id (real egress only). undefined when
-   * Slack isn't configured; `{unmatched:true}` when no Slack account matches. */
   async lookupSlackUser(slug: string, email: string): Promise<{ userRef?: string; unmatched?: true } | undefined> {
-    const tenantId = await this.tenantId(slug);
-    const config = await this.configWithSecrets(tenantId, 'slack');
-    if (!config) return undefined;
-    return this.slackAdapter.lookupUserByEmail(config, email, { tenantId });
+    const port = await this.chatSendPortFor(await this.tenantId(slug), 'slack');
+    return port?.lookupUser(email);
   }
 
   /**
@@ -862,12 +957,12 @@ export class IntegrationsService {
     return this.slackAdapter.readUserById(config, userId, { tenantId });
   }
 
-  /** Ensure/bind the dedicated Slack incident channel (real egress only). undefined
-   * when Slack isn't configured (caller uses a simulated channel ref). */
+  /**
+   * @deprecated pluggable-core US4 — use `chatPort(slug, 'slack').ensureChannel(args)`.
+   * Kept as a thin delegate for the same durability suite as `lookupSlackUser`.
+   */
   async ensureSlackChannel(slug: string, args: { incidentId: string; name?: string }): Promise<{ channelRef: string; created: boolean } | undefined> {
-    const tenantId = await this.tenantId(slug);
-    const config = await this.configWithSecrets(tenantId, 'slack');
-    if (!config) return undefined;
-    return this.slackAdapter.ensureIncidentChannel(config, args, { tenantId });
+    const port = await this.chatSendPortFor(await this.tenantId(slug), 'slack');
+    return port?.ensureChannel(args);
   }
 }

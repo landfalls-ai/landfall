@@ -16,7 +16,9 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
-import { normalizeManual, remoteConnectionIdOf } from './normalize';
+import { normalizeManual } from './normalize';
+import { toOpsgenieTrigger } from './providers/opsgenie.provider';
+import { remoteConnectionIdOf } from './providers/remote.provider';
 import { resolveTrigger } from './resolve';
 import type { ConfigStore } from '@landfall/integrations';
 import { CONFIG_STORE } from '../integrations/config-store.token';
@@ -63,7 +65,12 @@ export type IngestPath =
   // that org's own Buzz workflow `call_webhook` step — again Opsgenie's shape (a static header;
   // Buzz cannot sign) and again a DIFFERENT credential: it admits Buzz workflow bodies on
   // `POST /triggers/buzz/:slug` only.
-  | 'buzz';
+  | 'buzz'
+  // pluggable-core US4 (research.md R17). Grafana's webhook contact point presents a static
+  // header (Opsgenie's shape; a contact point cannot sign a body) on the generic
+  // `POST /triggers/grafana` route. Until a dedicated secret column exists the header carries
+  // the organization's ingest token — see `providers/grafana.provider.ts`'s header.
+  | 'grafana';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -393,6 +400,21 @@ export class TriggersService {
       ...(typeof raw['emoji'] === 'string' ? { emoji: raw['emoji'] } : {}),
     };
     return this.ingestIdentityBearing(normalized, org, 'buzz', { buzz });
+  }
+
+  /**
+   * Seed an incident from an authenticated Grafana alerting delivery on the
+   * generic provider route (pluggable-core US4). The SAME open / attach /
+   * repeat / recovery decision as {@link ingestAutomated} — `normalizeGrafana`
+   * always states an `externalRef` (the alert group, else the rule) with a
+   * DERIVED delivery id — with `ingest: 'grafana'` on the seed event so the
+   * credential path is recorded truthfully.
+   */
+  async ingestGrafana(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'grafana');
   }
 
   /**
@@ -963,36 +985,3 @@ export class TriggersService {
   }
 }
 
-/**
- * `NormalizedOpsgenieAction` → the {@link NormalizedTrigger} the shared ingest
- * core speaks (story #207, task #390).
- *
- * A deliberately thin, total mapping. Note what it does NOT do: it re-derives
- * nothing. `normalizeOpsgenie` already decided what the title, entity hint and
- * severity bucket are; re-reading `alert.priority` here would put the
- * Opsgenie-priority→severity table in two places, and two copies of a mapping
- * table drift. `resolveSeverity`'s `opsgenie` arm translates the bucket this
- * carries into the timeline's own `sev1..sev4` vocabulary, exactly as the
- * `pagerduty` arm translates `pdSeverity`'s.
- *
- * `occurredAt` is when LANDFALL received the delivery, not when the underlying
- * condition started: Opsgenie's action payload does not carry the alert's
- * `createdAt`, and inventing a more precise-looking timestamp than we have
- * would be a false claim on a timeline whose whole contract is provenance.
- */
-function toOpsgenieTrigger(
-  normalized: NormalizedOpsgenieAction,
-): NormalizedTrigger {
-  return {
-    source: 'opsgenie',
-    title: normalized.title,
-    occurredAt: normalized.receivedAt,
-    // One hint, verbatim: `service:checkout-service` resolves to that service,
-    // while a bare tag like `prod` deliberately does not resolve to anything —
-    // the honest outcome the normalizer's own header calls out.
-    entityHints: [normalized.entity],
-    severityHints: { priority: normalized.severity },
-    rawSummary: `Opsgenie alert (${normalized.signal}): ${normalized.title}`,
-    rawPayload: normalized.raw,
-  };
-}

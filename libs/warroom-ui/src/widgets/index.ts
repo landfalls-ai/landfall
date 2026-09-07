@@ -10,3 +10,4 @@ export { Sparkline } from './viz/Sparkline';
 export { TimeSeriesChart } from './viz/TimeSeriesChart';
 export { WorldMap } from './viz/WorldMap';
 export { StatBody, ChartBody, TableBody, LogViewBody, TimelineBody, GeoBody } from './bodies';
+export { WIDGET_RENDERERS, rendererFor, rendererSelfCheck, DEFAULT_FLEX_BASIS, type WidgetRenderer, type WidgetBodyProps } from './registry';

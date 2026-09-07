@@ -32,3 +32,11 @@ export * from './host/host';
 export * from './host/worker-runner';
 export * from './host/isolation';
 export * from './proxy/signals-data-proxy';
+// Pluggable-core (T058): the WidgetExecutor port and its two in-process
+// implementations. The executor-agnostic conformance suite (T061) is deliberately
+// NOT re-exported here: it uses Jest globals, and this barrel is compiled into
+// apps whose tsconfig has no jest types. Specs import it by path:
+// `libs/dashboard-engine/conformance/executor-conformance`.
+export * from './ports/executor';
+export * from './executors/in-process-executor';
+export * from './executors/in-memory-executor';

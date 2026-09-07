@@ -22,7 +22,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import type { PrismaService } from '@landfall/persistence';
 import { PoliciesGuard } from '../src/policies.guard';
 import { PERMISSION_METADATA_KEY, type PermissionRequirement } from '../src/decorators';
-import { OpenFgaService } from '../src/openfga.service';
+import type { Authorizer } from '../src/authorizer';
 import type { AuthenticatedRequest } from '../src/types';
 
 const TENANT = 'org-b-tenant-id';
@@ -47,20 +47,20 @@ function fakePrisma(behaviour: LookupBehaviour): PrismaService {
   } as unknown as PrismaService;
 }
 
-/** An OpenFGA stand-in that records whether it was consulted at all. */
-function fakeOpenFga(allowed: boolean): OpenFgaService & { checks: string[] } {
+/** An Authorizer stand-in that records whether it was consulted at all. */
+function fakeOpenFga(allowed: boolean): Authorizer & { checks: string[] } {
   const checks: string[] = [];
-  const service = {
+  return {
+    name: 'fake',
     checks,
-    userSubject: (id: string) => `user:${id}`,
-    orgObject: (id: string) => `organization:${id}`,
-    incidentObject: (id: string) => `incident:${id}`,
+    capabilities: () => ({ listObjects: false, consistency: 'strong' as const }),
     check: async (subject: string, relation: string, object: string) => {
       checks.push(`${subject}#${relation}@${object}`);
       return allowed;
     },
+    writeTuples: async () => undefined,
+    deleteTuples: async () => undefined,
   };
-  return service as unknown as OpenFgaService & { checks: string[] };
 }
 
 function context(

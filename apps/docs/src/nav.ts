@@ -240,6 +240,16 @@ export const PAGES: DocPage[] = [
       'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
   },
   {
+    // pluggable-core US4 (research R16, constitution integration DoD item 1): the generic MCP
+    // source. Not one vendor: any MCP server over Streamable HTTP, read-only tools only.
+    path: '/integrations/mcp-server',
+    label: 'MCP server',
+    section: 'Integrations',
+    title: 'Connect an MCP server to Landfall · Landfall Docs',
+    description:
+      'Connect any MCP server you already run as a source Beacon, the diagnosis agent, can query during an investigation. Landfall offers only the tools the server marks read-only.',
+  },
+  {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
     // always described a trigger mechanism, it just predates the
     // 'Triggering integrations' section (added by the concurrent GitHub
@@ -322,6 +332,16 @@ export const PAGES: DocPage[] = [
     title: 'A remote source opens a war room · Landfall Docs',
     description:
       'Open a Landfall incident automatically from a service you host: post the Source Protocol trigger payload to the shared trigger endpoint with the organization ingest token, attributed to the remote connection and deduplicated by your own key.',
+  },
+  {
+    // pluggable-core US4 (constitution integration DoD item 3): recorded as NOT APPLICABLE with
+    // the reason, in its own subsection of this area, rather than left as an open gap.
+    path: '/triggering/mcp-server',
+    label: 'MCP servers (not applicable)',
+    section: 'Triggering integrations',
+    title: 'MCP servers cannot open a war room · Landfall Docs',
+    description:
+      'Why a connected MCP server is a read-only tool source that cannot open a Landfall incident, and where the provider behind it keeps its own triggering path.',
   },
   {
     path: '/architecture/integrations',

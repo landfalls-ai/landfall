@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { DashboardsModule } from '../dashboards/dashboards.module';
 import { SignalsModule } from '../signals/signals.module';
@@ -21,6 +22,12 @@ import { SharedRateWindow } from './shared-rate-window';
 // PrismaService and the ESM dynamic import already used by DiagnosisService.
 import { AgentDefinitionController } from './agent-definition.controller';
 import { AgentDefinitionService } from './agent-definition.service';
+// pluggable-core T020: the CJS half of the model-provider port. The resolver
+// owns the single table of per-provider defaults and the timeline label;
+// DiagnosisService and ChatReactionService inject the token and hand its
+// `config` to the ESM engine's buildModel(config).
+import { MODEL_PROVIDER } from './model-provider.token';
+import { resolveModelProvider } from './resolve-model-provider';
 
 @Module({
   imports: [IncidentsModule, DashboardsModule, SignalsModule, VettingModule, OrgMemoryModule],
@@ -32,7 +39,15 @@ import { AgentDefinitionService } from './agent-definition.service';
   // sanctioned run starter (inline vs queue per DIAGNOSIS_EXECUTION); it is
   // what call sites import, while DiagnosisService.startRun/executeRun stay
   // reachable for the launcher and the background worker's consumer alone.
-  providers: [DiagnosisService, DiagnosisLauncher, ChatReactionService, AgentDefinitionService, SessionAuthGuard, SharedRateWindow],
-  exports: [DiagnosisService, DiagnosisLauncher],
+  providers: [
+    DiagnosisService,
+    DiagnosisLauncher,
+    ChatReactionService,
+    AgentDefinitionService,
+    SessionAuthGuard,
+    SharedRateWindow,
+    { provide: MODEL_PROVIDER, useFactory: resolveModelProvider, inject: [AppConfigService] },
+  ],
+  exports: [DiagnosisService, DiagnosisLauncher, MODEL_PROVIDER],
 })
 export class DiagnosisModule {}

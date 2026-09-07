@@ -20,7 +20,7 @@ import { classifyRaw, extractEntries, extractSeriesSet, planWidget, shapeSeriesS
 import type { WidgetType } from '../contracts/widget-contracts';
 import type { ModuleRegistry } from '../registry/registry';
 import { sha256 } from '../signing/signing';
-import type { AuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
+import type { RenderAuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
 import type { ExecutionResult, Limits, DescriptorConfig, Provenance, StructuredError } from '../execution/types';
 import { DEFAULT_LIMITS } from '../execution/types';
 import { TimeoutError } from './worker-runner';
@@ -29,7 +29,7 @@ import { InProcessIsolation, type IsolationRunner } from './isolation';
 export interface PanelHostDeps {
   registry: ModuleRegistry;
   proxy: DataProxy;
-  audit: AuditSink;
+  audit: RenderAuditSink;
   /** The trusted tenant vocabulary: descriptor tenant index -> tenantId. Host-owned. */
   tenants: string[];
   /** How untrusted phases are isolated. Defaults to in-process worker threads; production injects a microVM-backed runner (T026). */

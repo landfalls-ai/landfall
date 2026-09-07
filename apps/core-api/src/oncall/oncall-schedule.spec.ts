@@ -3,7 +3,13 @@
 // Testcontainers suite proves this against a real Postgres; what belongs here is
 // the org-default-vs-explicit-ids fallback, the honest no-coverage/lookup-failed
 // branches, and the handoff-warning derivation — same spirit as oncall-ack.spec.ts.
+//
+// pluggable-core US4: the service reads through the tenant's `OnCallReadPort`
+// (`IntegrationsService.onCallReadPort(slug)`) rather than provider-named
+// methods, so the fakes here are PORTS, and "PagerDuty not configured" is the
+// port's named throw rather than an `undefined` return.
 import { ConflictException } from '@nestjs/common';
+import { OnCallProviderNotConfiguredError, type OnCallReadPort } from '@landfall/integrations';
 import type { CommsService } from '../comms/comms.service';
 import type { EdgeShareService } from '../edge/edge-share.service';
 import type { IncidentsService } from '../incidents/incidents.service';
@@ -46,18 +52,32 @@ function fakeIncidents(initial: FakeEvent[] = []) {
   };
 }
 
+/** A tenant-bound read port with the given members; everything else rejects loudly. */
+function portWith(members: Partial<OnCallReadPort>): OnCallReadPort {
+  const reject = (name: string) => jest.fn().mockRejectedValue(new Error(`unexpected ${name}`));
+  return {
+    providerId: 'pagerduty',
+    readOnCall: reject('readOnCall'),
+    readSchedules: reject('readSchedules'),
+    readEscalationPolicy: reject('readEscalationPolicy'),
+    defaultEscalationPolicyIds: jest.fn().mockResolvedValue(undefined),
+    ...members,
+  };
+}
+
 function makeService(
   fake: ReturnType<typeof fakeIncidents>,
-  integrations: Partial<IntegrationsService>,
+  port: Partial<OnCallReadPort> | (() => Promise<OnCallReadPort>) = {},
   warningMinutes: number | null = null,
 ): OnCallService {
   persistence.resolveTenantIdBySlug.mockResolvedValue(TENANT_ID);
   persistence.orgByTenantId.mockResolvedValue({ onCallHandoffWarningMinutes: warningMinutes });
+  const onCallReadPort = typeof port === 'function' ? jest.fn(port) : jest.fn(async () => portWith(port));
   return new OnCallService(
     fake.service,
     // `mapResponders` (private, used by `resolveSchedule`) always calls
     // `isRealEgress` — default it to simulation (false) unless a test overrides it.
-    { isRealEgress: jest.fn().mockResolvedValue(false), ...integrations } as unknown as IntegrationsService,
+    { isRealEgress: jest.fn().mockResolvedValue(false), onCallReadPort } as unknown as IntegrationsService,
     undefined as unknown as CommsService,
     undefined as unknown as EdgeShareService,
     undefined as unknown as AckTicketService,
@@ -82,13 +102,13 @@ describe('OnCallService.resolveSchedule', () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [], scheduleIds: ['SCHED1'] }] }]);
     const readSchedules = jest.fn().mockResolvedValue(SCHEDULE_RESULT);
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
-    const svc = makeService(fake, { readEscalationPolicy, readSchedules, pagerDutyDefaultEscalationPolicyIds });
+    const defaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, readSchedules, defaultEscalationPolicyIds });
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
-    expect(pagerDutyDefaultEscalationPolicyIds).toHaveBeenCalledWith(SLUG);
-    expect(readEscalationPolicy).toHaveBeenCalledWith(SLUG, { policyIds: ['POLICY1'] });
-    expect(readSchedules).toHaveBeenCalledWith(SLUG, { scheduleIds: ['SCHED1'] });
+    expect(defaultEscalationPolicyIds).toHaveBeenCalledTimes(1);
+    expect(readEscalationPolicy).toHaveBeenCalledWith({ policyIds: ['POLICY1'] });
+    expect(readSchedules).toHaveBeenCalledWith({ scheduleIds: ['SCHED1'] });
     expect(res.outcome).toBe('resolved');
     expect(res.current?.responders[0].displayName).toBe('Dana');
     expect(res.next?.responders[0].displayName).toBe('Ravi');
@@ -98,19 +118,19 @@ describe('OnCallService.resolveSchedule', () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY2', levels: [{ level: 1, responders: [], scheduleIds: ['SCHED1'] }] }]);
     const readSchedules = jest.fn().mockResolvedValue(SCHEDULE_RESULT);
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn();
-    const svc = makeService(fake, { readEscalationPolicy, readSchedules, pagerDutyDefaultEscalationPolicyIds });
+    const defaultEscalationPolicyIds = jest.fn();
+    const svc = makeService(fake, { readEscalationPolicy, readSchedules, defaultEscalationPolicyIds });
 
     await svc.resolveSchedule(SLUG, INCIDENT, { escalationPolicyIds: ['POLICY2'] });
-    expect(pagerDutyDefaultEscalationPolicyIds).not.toHaveBeenCalled();
-    expect(readEscalationPolicy).toHaveBeenCalledWith(SLUG, { policyIds: ['POLICY2'] });
+    expect(defaultEscalationPolicyIds).not.toHaveBeenCalled();
+    expect(readEscalationPolicy).toHaveBeenCalledWith({ policyIds: ['POLICY2'] });
   });
 
-  it('no org default and no arg → honest no-coverage, no PagerDuty call', async () => {
+  it('no org default and no arg → honest no-coverage, no provider read', async () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn();
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(undefined);
-    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+    const defaultEscalationPolicyIds = jest.fn().mockResolvedValue(undefined);
+    const svc = makeService(fake, { readEscalationPolicy, defaultEscalationPolicyIds });
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
     expect(res.outcome).toBe('no-coverage');
@@ -118,21 +138,33 @@ describe('OnCallService.resolveSchedule', () => {
     expect(readEscalationPolicy).not.toHaveBeenCalled();
   });
 
-  it('PagerDuty not configured (undefined from integrations) → honest lookup-failed', async () => {
+  it('provider not configured (the port’s named throw) → honest lookup-failed naming the provider', async () => {
     const fake = fakeIncidents();
-    const readEscalationPolicy = jest.fn().mockResolvedValue(undefined);
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
-    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+    const readEscalationPolicy = jest.fn().mockRejectedValue(new OnCallProviderNotConfiguredError('pagerduty', TENANT_ID));
+    const defaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, defaultEscalationPolicyIds });
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
     expect(res.outcome).toBe('lookup-failed');
+    expect(res.detail).toMatch(/"pagerduty" is not configured/);
   });
 
-  it('PR review finding (blocking) — a genuine secrets-backend REJECTION from pagerDutyDefaultEscalationPolicyIds must become lookup-failed, NEVER the false "not configured" no-coverage', async () => {
+  it('a tenant whose configured provider is unavailable → lookup-failed naming it (port resolution throws inside the same try)', async () => {
+    const fake = fakeIncidents();
+    const svc = makeService(fake, async () => {
+      throw new Error('on-call provider "incident-io" is configured for this organization but is not available in this deployment');
+    });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(res.outcome).toBe('lookup-failed');
+    expect(res.detail).toMatch(/incident-io/);
+  });
+
+  it('PR review finding (blocking) — a genuine secrets-backend REJECTION from defaultEscalationPolicyIds must become lookup-failed, NEVER the false "not configured" no-coverage', async () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn();
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockRejectedValue(new Error('secrets backend unreachable'));
-    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+    const defaultEscalationPolicyIds = jest.fn().mockRejectedValue(new Error('secrets backend unreachable'));
+    const svc = makeService(fake, { readEscalationPolicy, defaultEscalationPolicyIds });
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
     expect(res.outcome).toBe('lookup-failed');
@@ -146,8 +178,8 @@ describe('OnCallService.resolveSchedule', () => {
   it('a policy with no schedule-backed level → honest no-coverage', async () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [{ id: 'r9', name: 'Static', role: 'other', escalationPolicyRef: '' }] }] }]);
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
-    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+    const defaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, defaultEscalationPolicyIds });
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
     expect(res.outcome).toBe('no-coverage');
@@ -157,8 +189,8 @@ describe('OnCallService.resolveSchedule', () => {
   it('adapter throw → honest lookup-failed, never fabricated', async () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn().mockRejectedValue(new Error('PagerDuty GET /escalation_policies HTTP 500'));
-    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
-    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+    const defaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, defaultEscalationPolicyIds });
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
     expect(res.outcome).toBe('lookup-failed');
@@ -199,7 +231,7 @@ describe('OnCallService.resolveSchedule', () => {
 
     const res = await svc.resolveSchedule(SLUG, INCIDENT, { escalationPolicyIds: ['POLICY1'] });
 
-    expect(readSchedules).toHaveBeenCalledWith(SLUG, { scheduleIds: ['SCHED-DAY', 'SCHED-NIGHT'] });
+    expect(readSchedules).toHaveBeenCalledWith({ scheduleIds: ['SCHED-DAY', 'SCHED-NIGHT'] });
     expect(res.outcome).toBe('resolved');
     // current: the DE-DUPED union of both schedules' current responders.
     expect(res.current?.responders.map((r) => r.displayName).sort()).toEqual(['Day Person', 'Night Person']);

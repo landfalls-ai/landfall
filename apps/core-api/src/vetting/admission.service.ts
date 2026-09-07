@@ -17,7 +17,7 @@
 // is a membership decision about shared context; it is NOT approval (FR-020),
 // and the cleanest way to keep that true is for this service to be structurally
 // incapable of touching approval state.
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   admittedEvent,
   buildConsideredNotAdmitted,
@@ -38,7 +38,7 @@ import {
   type ProvenanceRef,
   type VettingEvent,
 } from '@landfall/vetting';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import {
@@ -74,7 +74,7 @@ export class AdmissionService {
     // Both from GLOBAL modules (AuthModule, PersistenceModule), so no module
     // import is added and the EdgeModule ring `edge.module.ts` documents is
     // untouched. Used only by `assertOrgAdmin` below.
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -405,7 +405,7 @@ export class AdmissionService {
   private async assertOrgAdmin(slug: string, humanActorId: string): Promise<void> {
     const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
     const allowed = tenantId
-      ? await this.openfga.check(this.openfga.userSubject(humanActorId), 'admin', this.openfga.orgObject(tenantId))
+      ? await this.authz.check(userSubject(humanActorId), 'admin', orgObject(tenantId))
       : false;
     if (!allowed) throw new ForbiddenException(ADMIN_ADMIT_FORBIDDEN_MESSAGE);
   }

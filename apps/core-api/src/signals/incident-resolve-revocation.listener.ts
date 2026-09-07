@@ -12,9 +12,9 @@
 // (`org-memory-extraction.service.ts`) already established for exactly this
 // event — subscribe to `landfall.events.*.incident.*`, react to a
 // `status.changed` transition into a resolved-like status.
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { DEFAULT_RESOLVED_STATUSES } from '@landfall/org-metrics';
 import { SignalsProxyGrantService } from './signals-proxy-grant.service';
 
@@ -27,7 +27,7 @@ export class IncidentResolveRevocationListener implements OnModuleInit {
 
   constructor(
     private readonly config: AppConfigService,
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly signalsProxyGrants: SignalsProxyGrantService,
   ) {}
 

@@ -43,7 +43,7 @@ import {
   type OnCallResponder,
   type ScheduleResolution,
 } from '@landfall/oncall';
-import type { PdScheduleResult, PdScheduleShift } from '@landfall/integrations';
+import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift } from '@landfall/integrations';
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -142,13 +142,13 @@ export class OnCallService {
     } else {
       const query = `GET /oncalls?${(args.escalationPolicyIds ?? []).map((id) => `escalation_policy_ids[]=${id}`).join('&') || (args.serviceIds ?? []).map((id) => `service_ids[]=${id}`).join('&')}`;
       try {
-        const read = await this.integrations.readOnCall(slug, { escalationPolicyIds: args.escalationPolicyIds, serviceIds: args.serviceIds });
-        if (!read) {
-          resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query, at, detail: 'pagerduty not configured for tenant (simulation)' };
-        } else {
-          const responders = await this.mapResponders(slug, read.responders, query);
-          resolution = { outcome: read.outcome, responders, serviceRef, query, at };
-        }
+        // pluggable-core US4: the tenant's on-call READ port. An unconfigured
+        // provider throws a named error, which the catch below records as an
+        // honest lookup-failed — never a fabricated responder.
+        const port = await this.integrations.onCallReadPort(slug);
+        const read = await port.readOnCall({ escalationPolicyIds: args.escalationPolicyIds, serviceIds: args.serviceIds });
+        const responders = await this.mapResponders(slug, read.responders, query);
+        resolution = { outcome: read.outcome, responders, serviceRef, query, at };
       } catch (e) {
         resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query, at, detail: (e as Error).message };
       }
@@ -196,7 +196,11 @@ export class OnCallService {
       let slackHandle: string | undefined;
       let slackReachable: OnCallResponder['slackReachable'] = 'unmatched';
       if (realEgress && r.email) {
-        const match = await this.integrations.lookupSlackUser(slug, r.email).catch(() => undefined);
+        const email = r.email;
+        const match = await this.integrations
+          .chatPort(slug, 'slack')
+          .then((chat) => chat.lookupUser(email))
+          .catch(() => undefined);
         if (match?.userRef) { slackHandle = match.userRef; slackReachable = 'reachable'; }
       } else if (r.email) {
         // simulation: target the (real) email as a clearly-simulated DM handle.
@@ -248,7 +252,11 @@ export class OnCallService {
     // protection and mislabel a real outage as "no default configured").
     let query = '';
     try {
-      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await this.integrations.pagerDutyDefaultEscalationPolicyIds(slug);
+      // pluggable-core US4: the tenant's on-call READ port; resolving it can
+      // throw too (a configured-but-unavailable provider), which lands in the
+      // same catch as an honest lookup-failed naming the provider.
+      const port = await this.integrations.onCallReadPort(slug);
+      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await port.defaultEscalationPolicyIds();
 
       if (!policyIds || policyIds.length === 0) {
         resolution = {
@@ -262,10 +270,10 @@ export class OnCallService {
         };
       } else {
         query = `GET /escalation_policies?${policyIds.map((id) => `ids[]=${id}`).join('&')}`;
-        const policies = await this.integrations.readEscalationPolicy(slug, { policyIds });
-        if (!policies) {
-          resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
-        } else {
+        // An unconfigured provider throws `OnCallProviderNotConfiguredError` here
+        // (the port never answers `undefined`), caught below as lookup-failed.
+        const policies = await port.readEscalationPolicy({ policyIds });
+        {
           // Every schedule id feeding the earliest escalation LEVEL that has at
           // least one (spec.md Clarification: one merged picture per level — the
           // single most time-urgent boundary across whichever schedules feed
@@ -283,7 +291,7 @@ export class OnCallService {
           if (scheduleIds.length === 0) {
             resolution = { outcome: 'no-coverage', scheduleRef: '', current: null, next: null, query, at, detail: 'configured escalation policy has no schedule-backed level' };
           } else {
-            const scheduleResults = await this.integrations.readSchedules(slug, { scheduleIds });
+            const scheduleResults = await port.readSchedules({ scheduleIds });
             resolution = await this.mergeScheduleResults(slug, scheduleIds, scheduleResults, query, at);
           }
         }
@@ -721,6 +729,8 @@ export class OnCallService {
       resolutionSeq: number;
       chainSource: EscalationChainSource;
       policyRef: string;
+      /** pluggable-core US4: which on-call provider owns `policyRef` (absent for a fallback chain). */
+      providerId?: string;
       approvedByUserId: string;
       standingApprovalVersion: string;
     },
@@ -789,7 +799,7 @@ export class OnCallService {
         onboardingSnippet: page.onboardingSnippet,
         slackReachable: args.responder.slackReachable,
         escalationLevel: args.level,
-        chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined },
+        chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined, ...(args.providerId ? { providerId: args.providerId } : {}) },
         standingApprovalVersion: args.standingApprovalVersion,
       };
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -826,6 +836,7 @@ export class OnCallService {
       args.chainSource,
       args.policyRef,
       new Date().toISOString(),
+      args.providerId,
     );
     await this.appendOcc(slug, incidentId, pagedEvent.type, pagedEvent.payload);
 
@@ -845,7 +856,15 @@ export class OnCallService {
     let created: boolean;
     const real = await this.integrations.isRealEgress(slug).catch(() => false);
     if (real) {
-      const ensured = await this.integrations.ensureSlackChannel(slug, { incidentId });
+      // pluggable-core US4: the tenant's Slack chat port. "Not configured" binds a
+      // simulated ref as before; any other failure (a real Slack API error) still
+      // propagates, exactly as `ensureSlackChannel` did.
+      let ensured: { channelRef: string; created: boolean } | undefined;
+      try {
+        ensured = await (await this.integrations.chatPort(slug, 'slack')).ensureChannel({ incidentId });
+      } catch (e) {
+        if (!(e instanceof ProviderNotConfiguredError)) throw e;
+      }
       if (ensured) ({ channelRef, created } = ensured);
       else { channelRef = `sim-inc-${incidentId}`; created = true; }
     } else {

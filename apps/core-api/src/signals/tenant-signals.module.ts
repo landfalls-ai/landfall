@@ -11,9 +11,33 @@
 // FR-028 is upheld structurally here — this module does not inject
 // `AppConfigService` at all, so there is no process-wide credential in scope to
 // accidentally fall back to.
+//
+// pluggable-core US4 (research R16): this module is also where the telemetry SOURCE
+// FACTORIES are registered — the nine original sources plus the generic MCP source.
+// Adding a source is one factory file in `libs/signals` and one line here.
+//
+// 20260906-204144-data-source-sdk (US5, T066), rebased onto the above: also where the
+// remote and fake source factories join the list, and where the marketplace's
+// `SourceInstallService` is handed to the resolver so a resolution can be refused
+// `not-installed`.
 
 import { Module } from '@nestjs/common';
-import { PluginRegistry } from '@landfall/signals';
+import {
+  BuzzSourceFactory,
+  CloudWatchSourceFactory,
+  CoralogixSourceFactory,
+  DatadogSourceFactory,
+  FakeSourceFactory,
+  GithubSourceFactory,
+  GrafanaSourceFactory,
+  LokiSourceFactory,
+  McpSourceFactory,
+  PluginRegistry,
+  PrometheusSourceFactory,
+  RemoteSourceFactory,
+  SentrySourceFactory,
+  SourcePluginFactoryRegistry,
+} from '@landfall/signals';
 import { AwsIntegrationAdapter, GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { CONFIG_STORE } from '../integrations/config-store.token';
@@ -25,9 +49,32 @@ import { TenantPluginRegistry } from './tenant-plugin-registry';
 import { SourceInstallModule } from '../marketplace/source-install.module';
 import { SourceInstallService } from '../marketplace/source-install.service';
 
+/** The telemetry sources this deployment offers. A duplicate source id throws at
+ * boot (`SourcePluginFactoryRegistry.register`), never silently replaces. */
+export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
+  return new SourcePluginFactoryRegistry()
+    .register(new CloudWatchSourceFactory())
+    .register(new DatadogSourceFactory())
+    .register(new CoralogixSourceFactory())
+    .register(new GithubSourceFactory())
+    .register(new SentrySourceFactory())
+    .register(new PrometheusSourceFactory())
+    .register(new LokiSourceFactory())
+    .register(new GrafanaSourceFactory())
+    .register(new BuzzSourceFactory())
+    // pluggable-core US4: any MCP server over Streamable HTTP, read-only tools only.
+    .register(new McpSourceFactory())
+    // 20260906-204144-data-source-sdk: a developer-hosted service over the Landfall
+    // Source Protocol, and the dev-only fake source (reachable only once the fake
+    // integration adapter is itself registered under LANDFALL_FAKE_SOURCE=1).
+    .register(new RemoteSourceFactory())
+    .register(new FakeSourceFactory());
+}
+
 @Module({
   imports: [IntegrationsModule, SourceInstallModule],
   providers: [
+    { provide: SourcePluginFactoryRegistry, useFactory: buildSourceFactoryRegistry },
     {
       provide: TenantCredentialResolver,
       useFactory: (
@@ -35,12 +82,14 @@ import { SourceInstallService } from '../marketplace/source-install.service';
         aws: AwsIntegrationAdapter,
         githubAppAuth: GithubAppAuth,
         config: AppConfigService,
+        factories: SourcePluginFactoryRegistry,
         installs: SourceInstallService,
-      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, installs),
+      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, factories, installs),
       // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
-      // dev-relay override (`buzz/relay-url.ts`) never reads the environment
-      // itself. No credential from it reaches the resolver (see the header).
-      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourceInstallService],
+      // dev-relay override (`buzz/relay-url.ts`) and the remote source's
+      // plaintext-endpoint gate never read the environment themselves. No
+      // credential from it reaches the resolver (see the header).
+      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourcePluginFactoryRegistry, SourceInstallService],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is
@@ -49,6 +98,6 @@ import { SourceInstallService } from '../marketplace/source-install.service';
     // both tokens name the SAME instance — one credential cache, not two.
     { provide: PluginRegistry, useExisting: TenantPluginRegistry },
   ],
-  exports: [PluginRegistry, TenantPluginRegistry, TenantCredentialResolver],
+  exports: [PluginRegistry, TenantPluginRegistry, TenantCredentialResolver, SourcePluginFactoryRegistry],
 })
 export class TenantSignalsModule {}

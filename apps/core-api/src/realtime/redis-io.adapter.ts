@@ -2,8 +2,9 @@ import { Logger, type INestApplicationContext } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { AppConfigService } from '@landfall/config';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
+import { requireRedisClient } from '../bootstrap/require-redis-client';
 import { buildAllowedOrigins, buildCorsOriginCheck } from '../cors/cors-allow-list';
 
 /**
@@ -17,14 +18,20 @@ import { buildAllowedOrigins, buildCorsOriginCheck } from '../cors/cors-allow-li
  * (FR-034, SC-012) — no authoritative state lives in the gateway process
  * (FR-039).
  *
- * Two dedicated `ioredis` connections are required: one to publish, one to
- * subscribe (a subscriber connection cannot issue normal commands). Both are
- * built from {@link AppConfigService.redisUrl} and connected via
- * {@link connectToRedis} before the WS server is created.
+ * Two `ioredis` connections are required: one to publish, one to subscribe (a
+ * subscriber connection cannot issue normal commands). Pluggable-core T045:
+ * the PUBLISH side is the process's shared `REDIS_CLIENT` (the same client
+ * the throttler, the sign-in state and the emitter use — a PUBLISH is an
+ * ordinary command), and the SUBSCRIBE side is a `duplicate()` of it (same
+ * URL and options), opened here and closed by {@link disconnectFromRedis}.
+ * The shared client itself is `KvModule`'s to close.
+ *
+ * Under `KV_STORE=memory` there is no client and {@link connectToRedis} fails
+ * closed naming the selector: a gateway whose broadcasts stop at its own
+ * process is not a gateway.
  */
 export class RedisIoAdapter extends IoAdapter {
   private readonly logger = new Logger(RedisIoAdapter.name);
-  private pubClient?: Redis;
   private subClient?: Redis;
   private adapterConstructor?: ReturnType<typeof createAdapter>;
 
@@ -33,20 +40,29 @@ export class RedisIoAdapter extends IoAdapter {
   }
 
   /**
-   * Opens the pub/sub Redis connections and prepares the redis-adapter factory.
-   * Must be awaited before {@link createIOServer} runs (i.e. before the app
-   * starts listening) so the adapter is attached to the Socket.IO server.
+   * Resolves the shared client, opens the dedicated subscriber connection and
+   * prepares the redis-adapter factory. Must be awaited before
+   * {@link createIOServer} runs (i.e. before the app starts listening) so the
+   * adapter is attached to the Socket.IO server.
    */
   async connectToRedis(): Promise<void> {
-    const config = this.app.get(AppConfigService);
-    const url = config.redisUrl;
+    const pubClient = requireRedisClient(this.app, 'the Socket.IO Redis adapter');
+    this.subClient = pubClient.duplicate();
+    // The duplicate has its own event emitter; without a listener ioredis
+    // raises an unhandled 'error' for the subscriber socket and crashes the
+    // process. The shared client's provider already carries its own.
+    this.subClient.on('error', (e: Error) => this.logger.warn(`Socket.IO subscriber connection error: ${e.message}`));
 
-    this.pubClient = new Redis(url, { lazyConnect: true });
-    this.subClient = this.pubClient.duplicate();
+    // Both clients are lazy; connect eagerly so a Redis that is down at boot
+    // fails the boot rather than the first broadcast. The shared client may
+    // already have been connected by an earlier consumer — `connect()` rejects
+    // on an already-connecting client, so only a pristine one is connected here.
+    await Promise.all([
+      pubClient.status === 'wait' ? pubClient.connect() : Promise.resolve(),
+      this.subClient.connect(),
+    ]);
 
-    await Promise.all([this.pubClient.connect(), this.subClient.connect()]);
-
-    this.adapterConstructor = createAdapter(this.pubClient, this.subClient);
+    this.adapterConstructor = createAdapter(pubClient, this.subClient);
     this.logger.log('Socket.IO Redis adapter connected');
   }
 
@@ -57,10 +73,10 @@ export class RedisIoAdapter extends IoAdapter {
    * — the decorator's `cors` option is evaluated at class-definition time,
    * before any injector exists, so it genuinely cannot read `AppConfigService`
    * (the same constraint as the three feature-flag modules in Story 1). This
-   * method already reaches `AppConfigService` via the application context
-   * (see `connectToRedis` above), and Nest merges the decorator's own options
-   * into `options` before calling `createIOServer`, so overriding `cors` here
-   * wins over the decorator's wider default.
+   * method already reaches `AppConfigService` via the application context,
+   * and Nest merges the decorator's own options into `options` before calling
+   * `createIOServer`, so overriding `cors` here wins over the decorator's wider
+   * default.
    */
   override createIOServer(port: number, options?: ServerOptions): Server {
     const config = this.app.get(AppConfigService);
@@ -87,11 +103,12 @@ export class RedisIoAdapter extends IoAdapter {
     return server;
   }
 
-  /** Closes both Redis connections (called on graceful shutdown / test teardown). */
+  /**
+   * Closes the subscriber connection this adapter opened (graceful shutdown /
+   * test teardown). The publish side is the shared client, which `KvModule`
+   * closes with the application.
+   */
   async disconnectFromRedis(): Promise<void> {
-    await Promise.allSettled([
-      this.pubClient?.quit(),
-      this.subClient?.quit(),
-    ]);
+    await Promise.allSettled([this.subClient?.quit()]);
   }
 }

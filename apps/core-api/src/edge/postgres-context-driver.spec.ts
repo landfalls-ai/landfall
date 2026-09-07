@@ -6,24 +6,19 @@
 // covered by postgres-context-driver.conformance.spec.ts (Testcontainers).
 import { PostgresContextDriver } from './postgres-context-driver';
 
+// Since pluggable-core T045 the driver takes the shared REDIS_CLIENT as a
+// constructor argument, so the mock is handed in directly.
 const mockRedisInstance = {
   hset: jest.fn(),
   hgetall: jest.fn(),
   expire: jest.fn(),
-  quit: jest.fn(),
-  on: jest.fn(),
 };
 
-jest.mock('ioredis', () => ({
-  Redis: jest.fn().mockImplementation(() => mockRedisInstance),
-}));
-
-function makeDriver(): PostgresContextDriver {
-  const config = { redisUrl: 'redis://localhost:6379' } as never;
+function makeDriver(client: unknown = mockRedisInstance): PostgresContextDriver {
   const prisma = {} as never;
   const incidents = {} as never;
   const realtime = { publishIncidentEvent: jest.fn() } as never;
-  return new PostgresContextDriver(config, prisma, incidents, realtime);
+  return new PostgresContextDriver(client as never, prisma, incidents, realtime);
 }
 
 const SCOPE = { tenantId: 'tenant-1', incidentId: 'inc-1' };
@@ -35,6 +30,10 @@ describe('PostgresContextDriver.listPresence — fail-as-miss (research.md D2, r
     mockRedisInstance.hgetall.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     const driver = makeDriver();
     await expect(driver.listPresence(SCOPE)).resolves.toEqual([]);
+  });
+
+  it('with no Redis client (KV_STORE=memory) a read resolves to [] rather than throwing', async () => {
+    await expect(makeDriver(null).listPresence(SCOPE)).resolves.toEqual([]);
   });
 
   it('a corrupt entry is skipped, not fatal to the rest of the read', async () => {

@@ -3,15 +3,26 @@
 // 4), correct one (also resolves a conflict back to `active`), or delete one.
 // Admin-gated exactly like every other admin-only mutation surface in this
 // platform (contracts/admin-api.md) — no new permission tier (R11).
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, UseGuards, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, UseGuards, Req } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
-import { computeTags } from '@landfall/org-memory';
+import { computeTags, MEMORY_STORE, MemoryNotFoundError, type MemoryStore } from '@landfall/org-memory';
 import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, type CorrectMemoryEntry, type CreateMemoryEntry } from '@landfall/contracts';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrgMemoryReadService } from './org-memory-read.service';
-import { OrgMemoryRepository } from './org-memory.repository';
+
+/** The port's `MemoryNotFoundError` (unknown id OR an invalid-state
+ * correction — byte-identical by design) is this controller's 404, exactly
+ * what the repository used to throw itself before pluggable-core T072. */
+async function or404<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    if (e instanceof MemoryNotFoundError) throw new NotFoundException();
+    throw e;
+  }
+}
 
 /** Grandbo epic (Story 3, research.md R12) — resolves an acting admin's real
  * display name, never `SessionUser.displayName` (Keycloak-token-only,
@@ -45,7 +56,9 @@ export class OrgMemoryAdminController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly read: OrgMemoryReadService,
-    private readonly repo: OrgMemoryRepository,
+    // pluggable-core T075: the backend-neutral port — the audited admin path
+    // is one of the two writers, both through the port (plugin-contract §6).
+    @Inject(MEMORY_STORE) private readonly repo: MemoryStore,
   ) {}
 
   /** GET /o/:slug/memory — every entry, any status (FR-012, Story 6 scenario 4). */
@@ -90,7 +103,7 @@ export class OrgMemoryAdminController {
     @Req() req: SessionRequest,
   ) {
     const tenantId = await this.resolveTenantId(slug);
-    return this.repo.correct(tenantId, entryId, req.user!.sub, body);
+    return or404(this.repo.correct(tenantId, entryId, req.user!.sub, body));
   }
 
   /** DELETE /o/:slug/memory/:entryId — event-sourced; row retained, excluded
@@ -99,7 +112,7 @@ export class OrgMemoryAdminController {
   @HttpCode(204)
   async remove(@Param('slug') slug: string, @Param('entryId') entryId: string, @Req() req: SessionRequest): Promise<void> {
     const tenantId = await this.resolveTenantId(slug);
-    await this.repo.delete(tenantId, entryId, req.user!.sub);
+    await or404(this.repo.delete(tenantId, entryId, req.user!.sub));
   }
 
   private async resolveTenantId(slug: string): Promise<string> {

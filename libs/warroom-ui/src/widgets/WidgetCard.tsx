@@ -8,7 +8,7 @@
 // a query-backed card, and a card in flight dims instead of flashing empty.
 import React from 'react';
 import type { WidgetVM } from './types';
-import { ChartBody, CodeFindingBody, GeoBody, LogViewBody, StatBody, TableBody, TimelineBody } from './bodies';
+import { DEFAULT_FLEX_BASIS, rendererFor } from './registry';
 import { SourceBadge } from '../ds';
 import { attributionLabel } from '../lib/attribution';
 
@@ -106,37 +106,17 @@ function body(w: WidgetVM): React.ReactElement | null {
   if (w.status === 'no-data' && !w.data) {
     return <div className="wg-empty">No data in this window{w.error ? ` (${w.error})` : ''}. Try the incident window.</div>;
   }
-  switch (w.type) {
-    case 'stat':
-      return <StatBody data={w.data} />;
-    case 'chart':
-      return <ChartBody data={w.data} sliding={w.refresh === 'live'} />;
-    case 'table':
-      return <TableBody data={w.data} />;
-    case 'logView':
-      return <LogViewBody data={w.data} />;
-    case 'timeline':
-      return <TimelineBody data={w.data} />;
-    case 'geo':
-      return <GeoBody data={w.data} />;
-    case 'codeFinding':
-      return <CodeFindingBody data={w.data} />;
-    default:
-      return <div className="wg-failed">Unknown widget type: {w.type}</div>;
-  }
+  // pluggable-core US5 (T106): the body per type is a registry lookup (registry.ts),
+  // no longer a switch here; an unknown type keeps its visible failure line.
+  const renderer = rendererFor(w.type);
+  if (!renderer) return <div className="wg-failed">Unknown widget type: {w.type}</div>;
+  const Body = renderer.Body;
+  return <Body data={w.data} sliding={w.refresh === 'live'} />;
 }
 
-/** Flex basis per type so the wall reflows like the design (chart and map wide). */
+/** Flex basis per type so the wall reflows like the design (chart and map wide); the registry's value. */
 export function flexFor(type: string): string {
-  switch (type) {
-    case 'chart':
-    case 'geo':
-      return '2.4 1 460px';
-    case 'stat':
-      return '1 1 230px';
-    default:
-      return '1.5 1 340px';
-  }
+  return rendererFor(type)?.flexBasis ?? DEFAULT_FLEX_BASIS;
 }
 
 /**
