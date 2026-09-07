@@ -17,7 +17,11 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
   useEffect(() => {
     // Client-side, replacing the history entry — `window.location.replace`
     // here was a full document reload on every rail/legacy Integrations link.
-    navigate(`${href.org(slug)}&tab=integrations`, { replace: true });
+    // `?integrations=1&section=marketplace` lands on the Marketplace tab
+    // (20260906-204144-data-source-sdk, US5); anything else is the catalog.
+    const section = new URLSearchParams(window.location.search).get('section');
+    const suffix = section === 'marketplace' ? '&section=marketplace' : '';
+    navigate(`${href.org(slug)}&tab=integrations${suffix}`, { replace: true });
   }, [slug]);
 
   // This renders for the brief moment before the redirect above takes effect —

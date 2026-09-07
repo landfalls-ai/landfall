@@ -21,6 +21,7 @@ import {
   rawResult,
   type OperationDescriptor,
   type RawResult,
+  type SourceKind,
   type SourcePlugin,
   type TenantContext,
 } from '@landfall/signals';
@@ -37,6 +38,8 @@ export interface FakePluginOptions {
   source?: string;
   /** Advertised read operations → the raw payload each answers with. */
   responses?: Record<string, unknown>;
+  /** 20260906-204144-data-source-sdk: the kind every advertised operation carries. Defaults to `metrics`. */
+  kind?: SourceKind;
 }
 
 /**
@@ -54,9 +57,11 @@ export class FakeSourcePlugin implements SourcePlugin {
   readonly calls: FakePluginCall[] = [];
 
   private readonly responses: Record<string, unknown>;
+  private readonly kind: SourceKind;
 
   constructor(options: FakePluginOptions = {}) {
     this.source = options.source ?? 'fake-provider';
+    this.kind = options.kind ?? 'metrics';
     this.responses = options.responses ?? {
       fetchWidgets: { widgets: ['widget-a', 'widget-b'] },
       searchEntries: { entries: [{ message: 'fake entry' }] },
@@ -66,6 +71,7 @@ export class FakeSourcePlugin implements SourcePlugin {
   operations(): OperationDescriptor[] {
     return Object.keys(this.responses).map((operation) => ({
       operation,
+      kind: this.kind,
       description: `${operation} (fake provider, test fixture)`,
       params: {},
     }));

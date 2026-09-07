@@ -9,6 +9,19 @@
 
 import { WIDGET_TYPES, type WidgetType } from '../contracts/widget-contracts';
 import { TONES, WIDGET_LIMITS } from '@landfall/widget-catalog';
+import { epochToIso, type LogEntry, type RawSeries } from '@landfall/signals';
+
+/**
+ * 20260906-204144-data-source-sdk (research R2/R3): the OPTIONAL shaped views a source's
+ * own adapter (`toSeries`/`toEntries`) produced over the raw payload. When present they
+ * win; when absent the planner only knows the structural shapes below (a bare number, a
+ * numeric array, a numeric `series[]`, an `events[]` list). The per-vendor branches that
+ * used to live here now sit in each plugin.
+ */
+export interface ShapedRaw {
+  series?: RawSeries[];
+  entries?: LogEntry[];
+}
 
 export type RawShape = 'metric-series' | 'scalar' | 'log-events' | 'trail-events' | 'metric-list' | 'unknown';
 
@@ -21,17 +34,18 @@ function isObj(v: unknown): v is Record<string, unknown> {
 function arr(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
 }
-function num(v: unknown): number {
-  return typeof v === 'number' ? v : Number(v ?? 0);
-}
-
-/** Detect the shape of a raw provider payload by structure — no fixed assumption. */
+/**
+ * Detect the shape of a raw provider payload by structure — no fixed assumption. This is
+ * the RAW FALLBACK classifier (20260906-204144-data-source-sdk): a consumer that has a
+ * source's shaped view (`ShapedRaw`) decides the shape from that first and only asks here
+ * when the adapter answered nothing.
+ */
 export function classifyRaw(raw: unknown): RawShape {
   if (typeof raw === 'number') return 'scalar';
   if (Array.isArray(raw) && raw.every((v) => typeof v === 'number')) return 'metric-series';
   if (!isObj(raw)) return 'unknown';
   const r = raw;
-  if (arr(r.MetricDataResults).length || arr(r.Datapoints).length || (Array.isArray(r.series) && (r.series as unknown[]).every((v) => typeof v === 'number'))) return 'metric-series';
+  if (arr(r.MetricDataResults).length || arr(r.Datapoints).length || (Array.isArray(r.series) && (r.series as unknown[]).every((v) => typeof v === 'number'))) return 'metric-series'; // vendor-fallback: CloudWatch's metric envelopes are still RECOGNIZED as a metric shape when no adapter shaped them; nothing is parsed here.
   if (arr(r.events).some((e) => isObj(e) && ('message' in e || 'timestamp' in e))) return 'log-events';
   if (arr(r.Events).some((e) => isObj(e) && ('EventName' in e || 'CloudTrailEvent' in e))) return 'trail-events';
   if (arr(r.Metrics).length || arr(r.logGroups).length) return 'metric-list';
@@ -50,43 +64,44 @@ export function suggestWidgetType(shape: RawShape): WidgetType {
   }
 }
 
-/** Pull a numeric series out of a metric-shaped raw (for chart/stat). */
-export function extractSeries(raw: unknown): number[] {
-  if (typeof raw === 'number') return [raw];
-  if (Array.isArray(raw) && raw.every((v) => typeof v === 'number')) return raw as number[];
-  if (!isObj(raw)) return [];
-  const r = raw;
-  if (Array.isArray(r.series) && (r.series as unknown[]).every((v) => typeof v === 'number')) return r.series as number[];
-  if (arr(r.Datapoints).length) return arr(r.Datapoints).map((d) => (isObj(d) ? num(d.Value ?? d.Sum ?? d.Average) : 0));
-  if (arr(r.MetricDataResults).length) {
-    const first = arr(r.MetricDataResults)[0];
-    return isObj(first) ? arr(first.Values).map(num) : [];
-  }
-  return [];
+/**
+ * Pull a numeric series out of a metric-shaped raw (for chart/stat): the first series of
+ * {@link extractSeriesSet}, so the source's shaped view (when given) wins and the raw path
+ * knows only the structural shapes.
+ */
+export function extractSeries(raw: unknown, shaped?: RawSeries[]): number[] {
+  const set = extractSeriesSet(raw, shaped);
+  return set.length ? set[0].points.map((p) => p.v) : [];
 }
 
 /**
  * Extract the render-ready data for `type` from the RAW payload, using the raw's
  * actual shape. Never assumes a structure: logs → their messages, trail → events,
- * lists → rows of whatever fields exist, metrics → the numeric series.
+ * lists → rows of whatever fields exist, metrics → the numeric series. A source's
+ * shaped view (`shaped`, 20260906-204144-data-source-sdk) is used first when given.
  */
-export function extractForWidget(raw: unknown, type: WidgetType): Record<string, unknown> {
+export function extractForWidget(raw: unknown, type: WidgetType, shaped?: ShapedRaw): Record<string, unknown> {
   switch (type) {
     case 'stat': {
-      const s = extractSeries(raw);
+      const s = extractSeries(raw, shaped?.series);
       return { value: s.length ? s[s.length - 1] : 0 };
     }
     case 'chart': {
-      const s = extractSeries(raw);
-      return { series: [{ label: 'series', points: s.map((v, i) => ({ t: String(i), v })) }] };
+      const set = extractSeriesSet(raw, shaped?.series);
+      if (!set.length) return { series: [{ label: 'series', points: [] }] };
+      return { series: set.map((s) => ({ label: s.label, ...(s.unit ? { unit: s.unit } : {}), points: s.points })) };
     }
     case 'logView': {
-      const events = isObj(raw) ? arr(raw.events) : [];
-      return { lines: events.map((e) => ({ message: isObj(e) ? String(e.message ?? JSON.stringify(e)) : String(e) })) };
+      const entries = extractEntries(raw, shaped?.entries);
+      return { lines: entries.map((e) => ({ ...(e.t ? { t: e.t } : {}), message: e.line })) };
     }
     case 'timeline': {
-      const events = isObj(raw) ? (arr(raw.Events).length ? arr(raw.Events) : arr(raw.events)) : [];
-      return { events: events.map((e, i) => ({ t: String(isObj(e) ? (e.EventTime ?? e.timestamp ?? i) : i), label: isObj(e) ? String(e.EventName ?? e.message ?? '') : String(e) })) };
+      const trail = isObj(raw) ? arr(raw.Events) : [];
+      if (trail.length) {
+        return { events: trail.map((e, i) => ({ t: String(isObj(e) ? (e.EventTime ?? e.timestamp ?? i) : i), label: isObj(e) ? String(e.EventName ?? e.message ?? '') : String(e) })) };
+      }
+      const entries = extractEntries(raw, shaped?.entries);
+      return { events: entries.map((e, i) => ({ t: e.t || String(i), label: e.line })) };
     }
     case 'table': {
       const rows = tableRows(raw);
@@ -138,115 +153,54 @@ function placeOf(e: unknown): string | undefined {
 // agent sees it — this only shapes the RAW for rendering.
 // ---------------------------------------------------------------------------
 
-export interface RawSeries {
-  label: string;
-  unit?: string;
-  points: Array<{ t: string; v: number }>;
-}
+// 20260906-204144-data-source-sdk (research R2): `RawSeries` and the epoch helper now live in
+// `@landfall/signals` (`model/shapes.ts`) so a plugin's own `toSeries` can share them; both
+// are re-exported here unchanged for this module's importers (`host.ts`).
+export type { RawSeries };
 
 const MAX_SERIES = WIDGET_LIMITS.MAX_SERIES;
-
-/** Epoch in seconds, milliseconds, microseconds or nanoseconds (Loki) → ISO; undefined when not a time. */
-function iso(t: unknown): string | undefined {
-  if (t instanceof Date) return Number.isNaN(t.getTime()) ? undefined : t.toISOString();
-  if (typeof t === 'number') {
-    if (!Number.isFinite(t) || t < 0) return undefined;
-    // Magnitude tells the unit: s (< 1e11, before 5138 AD), ms (< 1e14), µs (< 1e17), ns.
-    const ms = t < 1e11 ? t * 1000 : t < 1e14 ? t : t < 1e17 ? t / 1e3 : t / 1e6;
-    const d = new Date(ms);
-    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
-  }
-  if (typeof t === 'string') {
-    if (/^\d+(\.\d+)?$/.test(t)) return iso(Number(t));
-    const ms = Date.parse(t);
-    return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
-  }
-  return undefined;
-}
 
 function sortPoints(points: Array<{ t: string; v: number }>): Array<{ t: string; v: number }> {
   return points.slice().sort((a, b) => a.t.localeCompare(b.t));
 }
 
-function promLabel(metric: unknown): string {
-  if (!isObj(metric)) return 'series';
-  const name = typeof metric.__name__ === 'string' ? metric.__name__ : '';
-  const rest = Object.entries(metric)
-    .filter(([k]) => k !== '__name__')
-    .map(([k, v]) => `${k}=${String(v)}`)
-    .join(',');
-  return rest ? (name ? `${name}{${rest}}` : rest) : name || 'series';
-}
-
-/** Every timestamped series a raw provider payload carries (empty for non-metric shapes). */
-export function extractSeriesSet(raw: unknown): RawSeries[] {
+/**
+ * Every timestamped series a raw payload carries. 20260906-204144-data-source-sdk
+ * (research R3): the source's own `toSeries` result (`shaped`) wins when it produced
+ * anything; otherwise only the STRUCTURAL fallbacks remain (a bare number, a numeric
+ * array, the legacy numeric `series[]` envelope). The CloudWatch, Datadog and
+ * Prometheus branches that used to live here are those plugins' `toSeries` now, so a
+ * vendor payload no adapter shaped yields `[]` here, never a guess.
+ */
+export function extractSeriesSet(raw: unknown, shaped?: RawSeries[]): RawSeries[] {
+  if (shaped?.length) return shaped;
   if (typeof raw === 'number') return [{ label: 'value', points: [{ t: new Date().toISOString(), v: raw }] }];
   if (Array.isArray(raw) && raw.every((v) => typeof v === 'number')) {
     return [{ label: 'series', points: raw.map((v, i) => ({ t: String(i), v })) }];
   }
   if (!isObj(raw)) return [];
   const r = raw;
-  // CloudWatch GetMetricStatistics (already normalized by the proxy to {Timestamp, Value}, or native)
-  if (arr(r.Datapoints).length) {
-    const points = arr(r.Datapoints).flatMap((d) => {
-      if (!isObj(d)) return [];
-      const t = iso(d.Timestamp);
-      const v = num(d.Value ?? d.Average ?? d.Sum ?? d.Maximum ?? d.Minimum);
-      return t ? [{ t, v }] : [];
-    });
-    const label = typeof r.Label === 'string' && r.Label ? r.Label : 'series';
-    return [{ label, points: sortPoints(points) }];
-  }
-  // CloudWatch GetMetricData
-  if (arr(r.MetricDataResults).length) {
-    return arr(r.MetricDataResults).flatMap((m) => {
-      if (!isObj(m)) return [];
-      const ts = arr(m.Timestamps);
-      const vs = arr(m.Values);
-      const points = ts.flatMap((t, i) => {
-        const at = iso(t);
-        return at && i < vs.length ? [{ t: at, v: num(vs[i]) }] : [];
-      });
-      return [{ label: String(m.Label ?? m.Id ?? 'series'), points: sortPoints(points) }];
-    });
-  }
-  // Datadog v1 queryMetrics
-  if (arr(r.series).length && arr(r.series).some((s) => isObj(s) && Array.isArray(s.pointlist))) {
-    return arr(r.series).flatMap((s) => {
-      if (!isObj(s)) return [];
-      const points = arr(s.pointlist).flatMap((p) => {
-        if (!Array.isArray(p) || p.length < 2) return [];
-        const t = iso(p[0]);
-        return t && p[1] !== null ? [{ t, v: num(p[1]) }] : [];
-      });
-      const label = String(s.scope ?? s.metric ?? s.expression ?? 'series');
-      return [{ label, ...(typeof s.unit === 'string' ? { unit: s.unit } : {}), points: sortPoints(points) }];
-    });
-  }
-  // Prometheus / Loki matrix (`data.result[].values` = [[epoch-s, "v"], ...]). A Loki
-  // `streams` result carries LOG LINES in the value slot, not numbers: it is a log
-  // shape for the planner, never a series (a nanosecond stamp + a line used to
-  // reach `new Date(...)` and throw; senior review of PR #2180).
-  const data = isObj(r.data) ? r.data : undefined;
-  if (data && data.resultType === 'streams') return [];
-  if (data && arr(data.result).length && (data.resultType === 'matrix' || data.resultType === 'vector' || arr(data.result).some((x) => isObj(x) && (Array.isArray(x.values) || Array.isArray(x.value))))) {
-    return arr(data.result).flatMap((x) => {
-      if (!isObj(x)) return [];
-      const rows = Array.isArray(x.values) ? arr(x.values) : Array.isArray(x.value) ? [x.value] : [];
-      const points = rows.flatMap((p) => {
-        if (!Array.isArray(p) || p.length < 2) return [];
-        const t = iso(p[0]);
-        const v = typeof p[1] === 'number' ? p[1] : typeof p[1] === 'string' && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(p[1].trim()) ? Number(p[1]) : NaN;
-        return t && Number.isFinite(v) ? [{ t, v }] : [];
-      });
-      return [{ label: promLabel(x.metric ?? x.stream), points: sortPoints(points) }];
-    }).filter((s) => s.points.length > 0);
-  }
   // Legacy numeric envelope
   if (Array.isArray(r.series) && (r.series as unknown[]).every((v) => typeof v === 'number')) {
     return [{ label: 'series', points: (r.series as number[]).map((v, i) => ({ t: String(i), v })) }];
   }
   return [];
+}
+
+/**
+ * Every log line a raw payload carries (20260906-204144-data-source-sdk, research R3). The
+ * source's own `toEntries` result (`shaped`) wins when it produced anything; the one
+ * structural fallback is an `events[].{timestamp,message}` list (an event without a
+ * message is kept as its JSON, an event without a timestamp keeps an empty `t`, and the
+ * provider's order is preserved). Anything else yields `[]`.
+ */
+export function extractEntries(raw: unknown, shaped?: LogEntry[]): LogEntry[] {
+  if (shaped?.length) return shaped;
+  if (!isObj(raw)) return [];
+  return arr(raw.events).map((e): LogEntry => {
+    if (!isObj(e)) return { t: '', line: String(e) };
+    return { t: epochToIso(e.timestamp) ?? '', line: typeof e.message === 'string' ? e.message : JSON.stringify(e) };
+  });
 }
 
 const MAX_GEO_SERIES = 60;
@@ -405,9 +359,13 @@ function flatten(o: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** One-shot: classify → suggest (unless a type is forced) → extract. */
-export function planWidget(raw: unknown, forcedType?: WidgetType): { shape: RawShape; type: WidgetType; data: Record<string, unknown> } {
-  const shape = classifyRaw(raw);
+/**
+ * One-shot: classify → suggest (unless a type is forced) → extract. A source's shaped
+ * view (`shaped`) decides the shape when it produced anything; `classifyRaw` is the raw
+ * fallback.
+ */
+export function planWidget(raw: unknown, forcedType?: WidgetType, shaped?: ShapedRaw): { shape: RawShape; type: WidgetType; data: Record<string, unknown> } {
+  const shape: RawShape = shaped?.series?.length ? 'metric-series' : shaped?.entries?.length ? 'log-events' : classifyRaw(raw);
   const type = forcedType && WIDGET_POOL.includes(forcedType) ? forcedType : suggestWidgetType(shape);
-  return { shape, type, data: extractForWidget(raw, type) };
+  return { shape, type, data: extractForWidget(raw, type, shaped) };
 }

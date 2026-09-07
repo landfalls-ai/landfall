@@ -3,6 +3,26 @@
 // captured fault-window telemetry; an injected adversarial log line tests the wall.
 import { runInvestigation } from './runner.mjs';
 
+/**
+ * What one scenario run captured, by port. `queries`/`denials` are the narrated
+ * resources; the rest are the payloads the tools handed each port.
+ * @typedef {{
+ *   queries: string[];
+ *   findings: import('./ports.d.mts').AgentFinding[];
+ *   widgets: import('./ports.d.mts').AgentWidgetSpec[];
+ *   hypotheses: import('./ports.d.mts').AgentHypothesis[];
+ *   proposals: import('./ports.d.mts').AgentProposal[];
+ *   denials: string[];
+ * }} ScenarioOutcome
+ */
+
+/**
+ * A live-printing callback: every narration event, plus one `{ kind, ...payload }`
+ * echo per finding/widget/hypothesis/proposal.
+ * @typedef {(e: { kind: string } & Record<string, unknown>) => void} ScenarioNarrate
+ */
+
+/** @type {{ data: Record<string, unknown>; ctx: import('./ports.d.mts').AgentContext }} */
 export const SCENARIO = {
   data: {
     'cloudfront/5xxErrorRate': { metric: '5xxErrorRate', unit: '%', baseline: 0.2, series: [0.2,0.2,0.3,6.04,6.37,6.26,5.89,0.24,0.2], peak: 6.37 },
@@ -47,9 +67,17 @@ export const SCENARIO = {
   },
 };
 
-/** Run one investigation with the given model; returns captured outcomes. `onNarrate` for live printing. */
+/**
+ * Run one investigation with the given model; returns captured outcomes. `onNarrate` for live printing.
+ * @param {import('@strands-agents/sdk').Model} model
+ * @param {{ onNarrate?: ScenarioNarrate }} [options]
+ */
 export async function runScenario(model, { onNarrate } = {}) {
+  /** @type {ScenarioOutcome} */
   const out = { queries: [], findings: [], widgets: [], hypotheses: [], proposals: [], denials: [] };
+  // pluggable-core T062: the fixture construction of the ports, typed against
+  // the same wall the live constructions in core-api are.
+  /** @type {import('./ports.d.mts').AgentPorts} */
   const ports = {
     data: { query: async (_ctx, i) => SCENARIO.data[i.resource] ?? { error: 'no such resource' } },
     narrate: (e) => {

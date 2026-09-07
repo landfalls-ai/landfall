@@ -1,58 +1,37 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import { AppConfigService } from '@landfall/config';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '@landfall/kv';
 import { ReadinessCheck } from '@landfall/observability';
-import { Redis } from 'ioredis';
 
 /**
  * Redis reachability for `/health/ready` (issue #161).
  *
- * core-api holds no shared Redis handle — the realtime adapter, the SLO cache, the
- * voice retention sweep and the sign-in state store each open their own client. So
- * readiness opens its own too, mirroring the `lazyConnect` pattern those use, and
- * closes it on shutdown.
+ * Pluggable-core T045: probes the process's ONE shared `REDIS_CLIENT` (the
+ * client the throttler, the sign-in state store, the edge presence hash and
+ * the realtime emitter all use) rather than a private handle of its own —
+ * so what readiness reports is the reachability of the connection requests
+ * actually ride on. The shared client is lazy (`lazyConnect: true`), and a
+ * `PING` on a never-connected client opens the socket, so the first probe
+ * connects exactly as the old private handle did; retries are bounded
+ * (`maxRetriesPerRequest: 2`, one more than the previous private client's 1),
+ * so a dead Redis still fails the probe within a few hundred milliseconds.
  *
- * `PING` rather than a connection-state flag: the failure this probe must catch is a
- * Redis that accepts the socket and then stops answering.
+ * `PING` rather than a connection-state flag: the failure this probe must
+ * catch is a Redis that accepts the socket and then stops answering.
+ *
+ * `KV_STORE=memory` provides no client, and then Redis is genuinely not a
+ * dependency of this process: the probe resolves. Reporting "down" for a
+ * backend the process was configured not to use would drain a replica for
+ * nothing.
  */
 @Injectable()
-export class RedisReadinessCheck implements ReadinessCheck, OnModuleDestroy {
+export class RedisReadinessCheck implements ReadinessCheck {
   readonly key = 'redis';
 
-  private readonly logger = new Logger(RedisReadinessCheck.name);
-  private client?: Redis;
-
-  constructor(private readonly config: AppConfigService) {}
-
-  /**
-   * Created on first probe, not in the constructor.
-   *
-   * Every integration spec that boots the app would otherwise open a Redis socket
-   * whether or not it ever probes readiness, and Jest exits non-zero on handles that
-   * outlive the run (the same reasoning as `SloBurnRateCache`).
-   */
-  private get redis(): Redis {
-    if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, {
-        lazyConnect: true,
-        maxRetriesPerRequest: 1,
-      });
-      // Without a listener, ioredis emits an unhandled 'error' and crashes the
-      // process — the probe must report an outage, not become one.
-      this.client.on('error', (e) => this.logger.warn(`readiness redis error: ${e.message}`));
-    }
-    return this.client;
-  }
+  constructor(@Inject(REDIS_CLIENT) private readonly client: Redis | null) {}
 
   async probe(): Promise<void> {
-    await this.redis.ping();
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.client) return; // never probed — nothing to close
-    try {
-      await this.client.quit();
-    } catch {
-      /* shutting down anyway */
-    }
+    if (!this.client) return;
+    await this.client.ping();
   }
 }

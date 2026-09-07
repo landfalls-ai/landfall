@@ -16,22 +16,11 @@ import { IntegrationsService } from './integrations.service';
 import { GithubRepoMappingService } from './github-repo-mapping.service';
 import { CONFIG_STORE } from './config-store.token';
 import { PrismaConfigStore } from './prisma-config-store';
-import { SecretsBackend } from './secrets-backend.port';
-import { AwsSecretsManagerBackend } from './aws-secrets-manager-backend';
-import { InMemorySecretsBackend } from './in-memory-secrets-backend';
+import { SecretsModule } from '../secrets/secrets.module';
 import { AwsOnboardingInfoService } from './aws-onboarding-info.service';
-
-function secretsBackendFactory(config: AppConfigService): SecretsBackend {
-  const { backend } = config.integrationSecrets;
-  switch (backend) {
-    case 'aws':
-      return new AwsSecretsManagerBackend(config);
-    case 'memory':
-      return new InMemorySecretsBackend(config.nodeEnv);
-    case 'vault':
-      throw new Error('INTEGRATION_SECRETS_BACKEND=vault is not implemented in this release');
-  }
-}
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
+// module (PrismaService only) so this import cannot close a cycle.
+import { SourceInstallModule } from '../marketplace/source-install.module';
 
 @Module({
   // Feature 20260818-202035 (US5, T032): IncidentsModule is a safe, direct
@@ -49,7 +38,9 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
   // GithubRepoMappingService avoids the dependency entirely: it calls
   // GithubAppAuth directly (already a plain, non-circular provider in THIS
   // module) instead of going through SignalsService/TenantPluginRegistry.
-  imports: [IncidentsModule],
+  // Pluggable-core T029: SecretsBackend comes from the ONE SecretsModule
+  // binding (shared with TenantIdpModule) instead of a module-local factory.
+  imports: [IncidentsModule, SecretsModule, SourceInstallModule],
   // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
   // controller from IntegrationsController — it is deliberately NOT under
   // `@Controller('o/:slug/integrations')` because its callback route
@@ -66,7 +57,6 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
     // existing chain, so that import would close a cycle. The service is a
     // stateless transport over the global AppConfigService.
     MailerService,
-    { provide: SecretsBackend, useFactory: secretsBackendFactory, inject: [AppConfigService] },
     { provide: CONFIG_STORE, useClass: PrismaConfigStore },
     // Feature 046: AWS is now a configurable provider like any other. The adapter
     // is a provider (not a `new` in the service) because the signals path also

@@ -1,30 +1,82 @@
-import { OPERATION_WINDOWS, applyWindow, stepSecondsFor, windowDescriptorFor } from '../src';
+// window.spec.ts, feature 20260904-130050 (canvas widgets v3), rewritten by
+// 20260906-204144-data-source-sdk (T013): the window vocabulary now lives on each plugin's
+// own `static readonly WINDOWS` (research R1), registered at module load. This spec holds
+// every plugin to the same two rules: a window entry names an advertised operation with the
+// same param names, and every descriptor whose params include the plugin's declared
+// start/end names carries that window. `applyWindow`/`stepSecondsFor` are unchanged.
+import { applyWindow, registeredWindowSources, stepSecondsFor, windowDescriptorFor, type OperationDescriptor, type WindowSpec } from '../src';
 import { CloudWatchPlugin } from '../src/plugins/cloudwatch/cloudwatch.plugin';
 import { DatadogPlugin } from '../src/plugins/datadog/datadog.plugin';
 import { PrometheusPlugin } from '../src/plugins/prometheus/prometheus.plugin';
 import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
 import { CoralogixPlugin } from '../src/plugins/coralogix/coralogix.plugin';
 import { GrafanaPlugin } from '../src/plugins/grafana/grafana.plugin';
+import { FakeSourcePlugin } from '../src/plugins/fake/fake.plugin';
 
 const FROM = Date.parse('2026-09-04T14:00:00Z');
 const TO = Date.parse('2026-09-04T15:00:00Z');
 
-describe('operation windows (feature 20260904-130050)', () => {
+interface WindowedPluginClass {
+  WINDOWS: Record<string, WindowSpec>;
+  prototype: { operations(): OperationDescriptor[] };
+}
+
+/** Every plugin that declares a window table. `operations()` is a literal array with no `this`,
+ * so a prototype-only instance (no constructor, no credential) is enough to read it. */
+const WINDOWED: Record<string, WindowedPluginClass> = {
+  cloudwatch: CloudWatchPlugin,
+  datadog: DatadogPlugin,
+  prometheus: PrometheusPlugin,
+  loki: LokiPlugin,
+  coralogix: CoralogixPlugin,
+  grafana: GrafanaPlugin,
+  fake: FakeSourcePlugin,
+};
+
+function advertised(cls: WindowedPluginClass): OperationDescriptor[] {
+  return (Object.create(cls.prototype) as { operations(): OperationDescriptor[] }).operations();
+}
+
+describe('operation windows (feature 20260904-130050, per-plugin since 20260906-204144-data-source-sdk)', () => {
+  it('every plugin with a WINDOWS static registered it under its own source name', () => {
+    for (const source of Object.keys(WINDOWED)) {
+      expect(registeredWindowSources()).toContain(source);
+      for (const [operation, spec] of Object.entries(WINDOWED[source].WINDOWS)) {
+        expect(windowDescriptorFor(source, operation)).toBe(spec);
+      }
+    }
+  });
+
   it('every window entry names an operation its plugin advertises, with the same param names', () => {
-    const plugins: Record<string, { operations(): Array<{ operation: string; params: Record<string, string> }> }> = {
-      cloudwatch: Object.create(CloudWatchPlugin.prototype),
-      datadog: Object.create(DatadogPlugin.prototype),
-      prometheus: Object.create(PrometheusPlugin.prototype),
-      loki: Object.create(LokiPlugin.prototype),
-      coralogix: Object.create(CoralogixPlugin.prototype),
-      grafana: Object.create(GrafanaPlugin.prototype),
-    };
-    for (const [source, ops] of Object.entries(OPERATION_WINDOWS)) {
-      const advertised = plugins[source].operations();
-      for (const [operation, spec] of Object.entries(ops)) {
-        const d = advertised.find((o) => o.operation === operation);
+    for (const [source, cls] of Object.entries(WINDOWED)) {
+      const ops = advertised(cls);
+      for (const [operation, spec] of Object.entries(cls.WINDOWS)) {
+        const d = ops.find((o) => o.operation === operation);
         expect(d).toBeDefined();
-        expect(Object.keys(d!.params)).toEqual(expect.arrayContaining([spec.start, spec.end]));
+        const names = Object.keys(d!.params);
+        expect(names).toEqual(expect.arrayContaining([spec.start, spec.end]));
+        if (spec.step) expect(names).toContain(spec.step);
+        // The descriptor carries the same spec object the static table holds (`source`: the
+        // one string the assertion message needs when this fails).
+        expect({ source, window: d!.window }).toEqual({ source, window: spec });
+      }
+    }
+  });
+
+  it('every descriptor whose params include the plugin declared start/end names carries a window', () => {
+    for (const [source, cls] of Object.entries(WINDOWED)) {
+      const pairs = new Set(Object.values(cls.WINDOWS).map((w) => `${w.start}|${w.end}`));
+      for (const d of advertised(cls)) {
+        const names = Object.keys(d.params);
+        const windowed = [...pairs].some((pair) => {
+          const [start, end] = pair.split('|');
+          return names.includes(start) && names.includes(end);
+        });
+        if (windowed) {
+          expect({ source, operation: d.operation, window: d.window }).toEqual({ source, operation: d.operation, window: cls.WINDOWS[d.operation] });
+        } else {
+          expect(d.window).toBeUndefined();
+        }
       }
     }
   });
@@ -41,11 +93,13 @@ describe('operation windows (feature 20260904-130050)', () => {
     expect(applyWindow(windowDescriptorFor('prometheus', 'rangeQuery'), { promql: 'up' }, { fromMs: FROM, toMs: TO })).toMatchObject({ start: '2026-09-04T14:00:00.000Z', step: '10s', promql: 'up' });
     expect(applyWindow(windowDescriptorFor('loki', 'queryRange'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ start: `${FROM}000000` });
     expect(applyWindow(windowDescriptorFor('coralogix', 'query'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ endDate: '2026-09-04T15:00:00.000Z' });
+    expect(applyWindow(windowDescriptorFor('fake', 'rangeQuery'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ start: '2026-09-04T14:00:00.000Z', end: '2026-09-04T15:00:00.000Z', step: 10 });
   });
 
   it('leaves params untouched for operations without a window', () => {
     const p = { TargetGroupArn: 'x' };
     expect(applyWindow(windowDescriptorFor('cloudwatch', 'describeTargetHealth'), p, { fromMs: FROM, toMs: TO })).toBe(p);
+    expect(windowDescriptorFor('no-such-source', 'anything')).toBeUndefined();
   });
 
   it('respects a requested step and the CloudWatch 60s floor', () => {

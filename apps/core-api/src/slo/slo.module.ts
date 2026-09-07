@@ -5,7 +5,6 @@
 // for the evaluator tick. No new deployable service; relies on the global
 // PersistenceModule (Prisma) and AuthModule (PoliciesGuard).
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { SignalsModule } from '../signals/signals.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SloController } from './slo.controller';
@@ -14,7 +13,7 @@ import { SloEvaluatorService } from './slo-evaluator.service';
 import { SloBurnRateCache } from './slo-burn-rate.cache';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), SignalsModule],
+  imports: [SignalsModule],
   controllers: [SloController],
   providers: [SloDefinitionsService, SloEvaluatorService, SloBurnRateCache, SessionAuthGuard],
   exports: [SloDefinitionsService, SloEvaluatorService, SloBurnRateCache],

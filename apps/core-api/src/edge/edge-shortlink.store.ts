@@ -18,10 +18,20 @@
 // was consumed" would strand a still-valid ticket behind a burned code, with
 // no way to retry. Letting the ticket be the one place single-use is decided
 // avoids that.
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+//
+// Pluggable-core T045: plain get/set-with-TTL, so this is a `KeyValueStore`
+// consumer — with one twist. The port's production implementation is
+// FAIL-OPEN (a backend error reads as "missing"), and this store's contract is
+// FAIL-CLOSED (a backend error is a 503, never "no such link"). So under
+// `KV_STORE=redis` it wraps the shared `REDIS_CLIENT` in a `RedisKeyValueStore`
+// configured `{ failOpen: false }`, which throws `KvUnavailableError` instead
+// of collapsing "down" into "missing"; under `KV_STORE=memory` the injected
+// in-memory store never fails, so the same code path serves both.
+import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import Redis from 'ioredis';
-import { AppConfigService } from '@landfall/config';
+import type { Redis } from 'ioredis';
+import { KV_STORE, REDIS_CLIENT, type KeyValueStore } from '@landfall/kv';
+import { RedisKeyValueStore } from '../kv/redis-kv';
 
 const KEY_PREFIX = 'landfall:edge:shortlink:';
 
@@ -34,21 +44,13 @@ export interface EdgeShortLinkEntry {
 @Injectable()
 export class EdgeShortLinkStore {
   private readonly logger = new Logger(EdgeShortLinkStore.name);
-  private client: Redis | undefined;
+  private readonly store: KeyValueStore;
 
-  constructor(private readonly config: AppConfigService) {}
-
-  private redis(): Redis {
-    if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, {
-        maxRetriesPerRequest: 2,
-        lazyConnect: false,
-      });
-      this.client.on('error', (error) => {
-        this.logger.warn(`edge short-link store: ${error.message}`);
-      });
-    }
-    return this.client;
+  constructor(
+    @Inject(KV_STORE) kv: KeyValueStore,
+    @Inject(REDIS_CLIENT) client: Redis | null,
+  ) {
+    this.store = client ? new RedisKeyValueStore(client, { failOpen: false }, this.logger) : kv;
   }
 
   /**
@@ -67,7 +69,7 @@ export class EdgeShortLinkStore {
   async create(entry: EdgeShortLinkEntry, ttlSeconds: number): Promise<string> {
     const code = randomBytes(6).toString('base64url');
     try {
-      await this.redis().set(KEY_PREFIX + code, JSON.stringify(entry), 'EX', ttlSeconds);
+      await this.store.set(KEY_PREFIX + code, JSON.stringify(entry), ttlSeconds * 1000);
     } catch (error) {
       this.logger.error(
         `could not write short link: ${error instanceof Error ? error.message : String(error)}`,
@@ -82,7 +84,7 @@ export class EdgeShortLinkStore {
     if (!code || code.length > 64) return null;
     let raw: string | null;
     try {
-      raw = await this.redis().get(KEY_PREFIX + code);
+      raw = await this.store.get(KEY_PREFIX + code);
     } catch (error) {
       this.logger.error(
         `could not resolve short link: ${error instanceof Error ? error.message : String(error)}`,
@@ -95,9 +97,5 @@ export class EdgeShortLinkStore {
     } catch {
       return null;
     }
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.client?.quit().catch(() => undefined);
   }
 }

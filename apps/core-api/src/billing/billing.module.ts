@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { AuditModule } from '@landfall/observability';
 import {
   BillingController,
   BillingWebhookController,
 } from './billing.controller';
 import { BillingService } from './billing.service';
+import { BillingProvider } from './billing-provider.port';
+import { resolveBillingProvider } from './resolve-billing-provider';
 import { StripeService } from './stripe.service';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 
@@ -23,7 +26,20 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 @Module({
   imports: [AuditModule],
   controllers: [BillingController, BillingWebhookController],
-  providers: [BillingService, StripeService, SessionAuthGuard],
-  exports: [BillingService],
+  providers: [
+    BillingService,
+    // StripeService stays a provider so the BillingProvider factory can hand
+    // back the SAME instance Nest built (BILLING_PROVIDER=stripe, the default).
+    // Nothing injects StripeService directly any more — the port is the token
+    // (pluggable-core T026; billing behaviour itself is frozen).
+    StripeService,
+    {
+      provide: BillingProvider,
+      useFactory: resolveBillingProvider,
+      inject: [AppConfigService, StripeService],
+    },
+    SessionAuthGuard,
+  ],
+  exports: [BillingService, BillingProvider],
 })
 export class BillingModule {}

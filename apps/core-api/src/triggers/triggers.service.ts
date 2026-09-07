@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { Prisma, PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
@@ -17,7 +17,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
 import { normalizeManual } from './normalize';
+import { toOpsgenieTrigger } from './providers/opsgenie.provider';
+import { remoteConnectionIdOf } from './providers/remote.provider';
 import { resolveTrigger } from './resolve';
+import type { ConfigStore } from '@landfall/integrations';
+import { CONFIG_STORE } from '../integrations/config-store.token';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state and the
+// source-name to integration-id map the install rows are keyed by.
+import { SourceInstallService } from '../marketplace/source-install.service';
+import { SOURCE_TO_INTEGRATION } from '../signals/tenant-credential-resolver';
 import type {
   NormalizedOpsgenieAction,
   NormalizedTrigger,
@@ -57,7 +65,12 @@ export type IngestPath =
   // that org's own Buzz workflow `call_webhook` step — again Opsgenie's shape (a static header;
   // Buzz cannot sign) and again a DIFFERENT credential: it admits Buzz workflow bodies on
   // `POST /triggers/buzz/:slug` only.
-  | 'buzz';
+  | 'buzz'
+  // pluggable-core US4 (research.md R17). Grafana's webhook contact point presents a static
+  // header (Opsgenie's shape; a contact point cannot sign a body) on the generic
+  // `POST /triggers/grafana` route. Until a dedicated secret column exists the header carries
+  // the organization's ingest token — see `providers/grafana.provider.ts`'s header.
+  | 'grafana';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -81,6 +94,14 @@ export class TriggersService {
     private readonly config: AppConfigService,
     private readonly diagnosis: DiagnosisLauncher,
     private readonly opsgenieLinks: OpsgenieLinkService,
+    // 20260906-204144-data-source-sdk (research R7): the org's integration connections, read
+    // to attribute a remote source's trigger to a connection that exists and is healthy.
+    // Optional so the spec files that construct this class positionally are untouched; absent
+    // means a remote trigger is refused (fail closed), never admitted unchecked.
+    @Optional() @Inject(CONFIG_STORE) private readonly configStore?: ConfigStore,
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state. Optional
+    // for the same reason; absent means every source counts as installed (`resolveInstalled`).
+    @Optional() private readonly installs?: SourceInstallService,
   ) {}
 
   /**
@@ -288,7 +309,64 @@ export class TriggersService {
     normalized: NormalizedTrigger,
     org: TriggerOrg,
   ): Promise<TriggerResult> {
+    if (normalized.source === 'remote') {
+      await this.assertRemoteConnection(normalized, org);
+    }
     return this.ingestIdentityBearing(normalized, org, 'token');
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R7): a remote source's trigger is
+   * admitted only for a connection this organization has configured, installed
+   * and last saw healthy; anything else is 422 with a `trigger.rejected` audit
+   * row (the ingest guard's own shape), so an incident is never attributed to a
+   * connection that does not exist or has gone dark. `normalizeAutomated` is
+   * pure and has no tenant, which is why the check lives here.
+   */
+  private async assertRemoteConnection(normalized: NormalizedTrigger, org: TriggerOrg): Promise<void> {
+    const connectionId = remoteConnectionIdOf(normalized);
+    const reject = async (reason: string): Promise<never> => {
+      await this.auditRejection(org.id, reason, connectionId);
+      throw new UnprocessableEntityException(`Remote source trigger refused: ${reason}`);
+    };
+    if (!connectionId) return reject('no connection id');
+    if (!this.configStore) return reject('connection lookup unavailable');
+    const connection = await this.configStore.get(org.id, 'remote-source', connectionId);
+    if (!connection?.configured) return reject(`no configured remote-source connection "${connectionId}"`);
+    if (!(await this.isSourceInstalled(org.id, 'remote'))) return reject('the remote source is not installed for this organization');
+    if (connection.lastHealthStatus !== 'connected') {
+      return reject(`remote-source connection "${connectionId}" is not healthy (last health: ${connection.lastHealthStatus ?? 'never checked'})`);
+    }
+  }
+
+  /**
+   * Install-state hook (20260906-204144-data-source-sdk, data-model §3, T066): whether the
+   * organization has the source installed from the marketplace. `source` is the signals
+   * source name (`remote`); the install rows are keyed by integration id (`remote-source`),
+   * so the map translates. Without the service (a positional construction in a spec) every
+   * source counts as installed, the same default `resolveInstalled()` gives a row-less org.
+   */
+  protected async isSourceInstalled(tenantId: string, source: string): Promise<boolean> {
+    if (!this.installs) return true;
+    return this.installs.isInstalled(tenantId, SOURCE_TO_INTEGRATION[source] ?? source);
+  }
+
+  /** Best-effort `trigger.rejected` audit row, the ingest guard's own shape (never blocks the 422). */
+  private async auditRejection(tenantId: string, reason: string, connectionId?: string): Promise<void> {
+    try {
+      await this.audit.record({
+        tenantId,
+        actorType: 'system',
+        actorId: 'trigger-ingest',
+        action: 'trigger.rejected',
+        targetType: 'trigger',
+        targetId: null,
+        outcome: 'denied',
+        metadata: { reason, source: 'remote', ...(connectionId ? { connectionId } : {}) },
+      });
+    } catch (error) {
+      this.logger.warn(`Failed to audit trigger rejection: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**
@@ -322,6 +400,21 @@ export class TriggersService {
       ...(typeof raw['emoji'] === 'string' ? { emoji: raw['emoji'] } : {}),
     };
     return this.ingestIdentityBearing(normalized, org, 'buzz', { buzz });
+  }
+
+  /**
+   * Seed an incident from an authenticated Grafana alerting delivery on the
+   * generic provider route (pluggable-core US4). The SAME open / attach /
+   * repeat / recovery decision as {@link ingestAutomated} — `normalizeGrafana`
+   * always states an `externalRef` (the alert group, else the rule) with a
+   * DERIVED delivery id — with `ingest: 'grafana'` on the seed event so the
+   * credential path is recorded truthfully.
+   */
+  async ingestGrafana(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'grafana');
   }
 
   /**
@@ -892,36 +985,3 @@ export class TriggersService {
   }
 }
 
-/**
- * `NormalizedOpsgenieAction` → the {@link NormalizedTrigger} the shared ingest
- * core speaks (story #207, task #390).
- *
- * A deliberately thin, total mapping. Note what it does NOT do: it re-derives
- * nothing. `normalizeOpsgenie` already decided what the title, entity hint and
- * severity bucket are; re-reading `alert.priority` here would put the
- * Opsgenie-priority→severity table in two places, and two copies of a mapping
- * table drift. `resolveSeverity`'s `opsgenie` arm translates the bucket this
- * carries into the timeline's own `sev1..sev4` vocabulary, exactly as the
- * `pagerduty` arm translates `pdSeverity`'s.
- *
- * `occurredAt` is when LANDFALL received the delivery, not when the underlying
- * condition started: Opsgenie's action payload does not carry the alert's
- * `createdAt`, and inventing a more precise-looking timestamp than we have
- * would be a false claim on a timeline whose whole contract is provenance.
- */
-function toOpsgenieTrigger(
-  normalized: NormalizedOpsgenieAction,
-): NormalizedTrigger {
-  return {
-    source: 'opsgenie',
-    title: normalized.title,
-    occurredAt: normalized.receivedAt,
-    // One hint, verbatim: `service:checkout-service` resolves to that service,
-    // while a bare tag like `prod` deliberately does not resolve to anything —
-    // the honest outcome the normalizer's own header calls out.
-    entityHints: [normalized.entity],
-    severityHints: { priority: normalized.severity },
-    rawSummary: `Opsgenie alert (${normalized.signal}): ${normalized.title}`,
-    rawPayload: normalized.raw,
-  };
-}

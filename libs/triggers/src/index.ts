@@ -3,6 +3,9 @@
 // one canonical trigger, similarity is a deterministic ranking, and paging is a
 // draft sent only through feature-009's approval-gated dry-run egress.
 export * from './types';
+// pluggable-core US4 (research.md R17): the `TriggerProvider` port and the
+// pipeline's `NormalizedTrigger` shape. Implementations live in core-api.
+export * from './provider';
 export * from './normalize';
 export * from './pagerduty';
 export * from './github';

@@ -10,14 +10,11 @@
 // whether tenant federation is switched on.
 
 import { DynamicModule, Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
-import { AppConfigService, validatedFlag } from '@landfall/config';
+import { validatedFlag } from '@landfall/config';
 import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
-import { SecretsBackend } from '../integrations/secrets-backend.port';
-import { AwsSecretsManagerBackend } from '../integrations/aws-secrets-manager-backend';
-import { InMemorySecretsBackend } from '../integrations/in-memory-secrets-backend';
+import { SecretsModule } from '../secrets/secrets.module';
 import { EntitlementsGuard } from '../billing/entitlements.guard';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IdentityResolverService } from './identity-resolver.service';
@@ -42,19 +39,6 @@ import { OrgSignInController } from './org-signin.controller';
 import { KeycloakAuthService } from './keycloak-auth.service';
 import { KeycloakAuthController } from './keycloak-auth.controller';
 
-/** Mirrors `IntegrationsModule`'s factory so both resolve the same backend. */
-function secretsBackendFactory(config: AppConfigService): SecretsBackend {
-  const { backend } = config.integrationSecrets;
-  switch (backend) {
-    case 'aws':
-      return new AwsSecretsManagerBackend(config);
-    case 'memory':
-      return new InMemorySecretsBackend(config.nodeEnv);
-    case 'vault':
-      throw new Error('INTEGRATION_SECRETS_BACKEND=vault is not implemented in this release');
-  }
-}
-
 @Module({})
 export class TenantIdpModule {
   static register(): DynamicModule {
@@ -68,7 +52,10 @@ export class TenantIdpModule {
       // cli-handoff-sweep.service.ts's header for why. Importing a
       // `@Global()` dynamic module like this from more than one place in the
       // app is the standard, documented-safe NestJS pattern.
-      imports: [AuditModule, OnboardingModule, IntegrationsModule, ScheduleModule.forRoot()],
+      // Pluggable-core T029: SecretsBackend comes from the ONE SecretsModule
+      // binding (shared with IntegrationsModule) — the module-local factory that
+      // used to mirror IntegrationsModule's gave `memory` two disjoint stores.
+      imports: [AuditModule, OnboardingModule, IntegrationsModule, SecretsModule],
       controllers: [
         // ── Feature 045, MOUNTED UNCONDITIONALLY — deliberately outside the
         //    `enabled` ternary below.
@@ -127,11 +114,6 @@ export class TenantIdpModule {
         SsoPolicyService,
         EntitlementsGuard,
         SessionAuthGuard,
-        {
-          provide: SecretsBackend,
-          useFactory: secretsBackendFactory,
-          inject: [AppConfigService],
-        },
       ],
       exports: [
         IdentityResolverService,

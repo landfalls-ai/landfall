@@ -2,48 +2,18 @@
 // persisted — a trigger is normalized, resolved to an entity + proposed
 // severity, and then seeded onto the incident timeline. See data-model.md.
 
-import type { ExternalTriggerRef, TriggerSource } from '@landfall/contracts';
+import type { NormalizedTrigger } from '@landfall/triggers';
 
 /**
  * A Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger,
  * parsed into one shape before entity/severity resolution (data-model.md).
+ *
+ * Since pluggable-core US4 (research.md R17) the shape itself is declared in
+ * `@landfall/triggers` (`libs/triggers/src/provider.ts`), next to the
+ * `TriggerProvider` port whose `normalize()` produces it; it is re-exported
+ * here, unchanged, so every existing import keeps resolving.
  */
-export interface NormalizedTrigger {
-  source: TriggerSource;
-  title: string;
-  /** RFC3339 instant the underlying condition occurred. */
-  occurredAt: string;
-  /** Raw identifiers from the payload (distribution id, ARNs, tags/dimensions). */
-  entityHints: string[];
-  /** Thresholds/priority signals that drive the proposed severity. */
-  severityHints: {
-    priority?: string;
-    state?: string;
-    metric?: string;
-    threshold?: number;
-  };
-  /** A short human summary of the trigger (for the timeline payload). */
-  rawSummary: string;
-  /** The original payload, retained for provenance. */
-  rawPayload: Record<string, unknown>;
-  /**
-   * 20260904-090804 (alert dedup and recovery): the alert's identity (`id`,
-   * the ATTACH key) and this delivery's identity (`deliveryId`), when the
-   * source can state them — Datadog and CloudWatch today. Absent for every
-   * other automated source, which keeps their behavior unchanged.
-   */
-  externalRef?: ExternalTriggerRef;
-  /**
-   * Whether `externalRef.deliveryId` came from the provider (an event id, a
-   * state-change time) or was derived here from the payload's content. Only a
-   * provider id is a replay key: a re-notification with an unchanged message
-   * hashes identically and must still be recorded as a repeat. Same shape as
-   * `NormalizedOpsgenieAction.actionAtSource`.
-   */
-  deliveryIdSource?: 'provider' | 'derived';
-  /** What the delivery says happened. Absent means `trigger`. */
-  kind?: 'trigger' | 'recovery' | 'no-data';
-}
+export type { NormalizedTrigger };
 
 /**
  * An Opsgenie action webhook delivery, mapped (story #207, task #383).

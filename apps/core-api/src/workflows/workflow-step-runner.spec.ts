@@ -46,7 +46,6 @@ function makeService(opts: {
   persistence.orgByTenantId.mockResolvedValue({ workflowConfig: opts.config });
 
   const { incidents, appended } = fakeIncidents(opts.timelineEvents);
-  const bus = { subscribe: jest.fn() } as never;
   const prisma = {} as never;
   const signals = {
     resolveContext: jest.fn(async () => ({ ctx: { tenantId: TENANT_ID, actorId: 'system:workflow' }, entity: { kind: 'unknown', id: 'inc-1' } })),
@@ -56,7 +55,7 @@ function makeService(opts: {
     proposeAsSystem: opts.proposeAsSystem ?? jest.fn(async () => ({ remediationId: 'rem-1', version: 'v1', status: 'proposed' })),
   } as never;
 
-  const service = new WorkflowStepRunnerService(bus, prisma, incidents as never, signals, remediation);
+  const service = new WorkflowStepRunnerService(prisma, incidents as never, signals, remediation);
   return { service, appended, incidents };
 }
 

@@ -11,9 +11,9 @@
 // `BuzzCommsAdapter` reads the current document and replaces only the
 // `<!-- landfall:start/end -->` block, so a team's own notes on the canvas are
 // preserved byte for byte.
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { renderCanvasMarkdown, type CanvasIncidentSection, type CanvasWidgetLine } from '@landfall/buzz-bridge';
 import { DashboardsService } from '../dashboards/dashboards.service';
@@ -35,7 +35,7 @@ export class BuzzCanvasService implements OnModuleInit, OnModuleDestroy {
   debounceMs = CANVAS_DEBOUNCE_MS;
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly dashboards: DashboardsService,

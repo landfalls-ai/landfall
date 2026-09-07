@@ -8,6 +8,9 @@ import type { AppConfig } from './config.schema';
  * Wraps the underlying `@nestjs/config` {@link ConfigService}, whose store is
  * populated from the zod-validated `process.env` (see `AppConfigModule`).
  */
+/** The background roles a process can own (pluggable-core T003; was an inline union). */
+export type BackgroundRole = 'diagnosis' | 'relay' | 'sweeps' | 'reactors';
+
 @Injectable()
 export class AppConfigService {
   constructor(private readonly config: ConfigService<AppConfig, true>) {}
@@ -647,7 +650,7 @@ export class AppConfigService {
    * `BACKGROUND_ROLES=` for an unconfigured environment and that must not
    * silently disable in-process sweeps.
    */
-  runsBackgroundRole(role: 'diagnosis' | 'relay' | 'sweeps' | 'reactors'): boolean {
+  runsBackgroundRole(role: BackgroundRole): boolean {
     const raw = (this.get('BACKGROUND_ROLES') ?? '').trim();
     if (raw === '') return true; // unset/empty ⇒ legacy: everything in-process
     if (raw === 'none') return false;
@@ -658,6 +661,119 @@ export class AppConfigService {
   }
 
   /** US1: 'inline' (default, byte-identical to today) or 'queue' — see DiagnosisLauncher. */
+  // ── Pluggable core selectors (specs/20260906-202137-pluggable-core) ─────────────────────
+
+  /** Phase 0: mail delivery port selector. */
+  get mailTransport(): 'smtp' | 'memory' {
+    return this.get('MAIL_TRANSPORT');
+  }
+
+  /**
+   * Phase 0: the investigator's model provider, with the legacy LANDFALL_AGENT_PROVIDER alias
+   * (research R3, review F15). Fail closed: both set to different values is a configuration
+   * error, and an alias value outside the enum is rejected here rather than silently mapped.
+   */
+  get modelProvider(): {
+    name: 'ollama' | 'bedrock' | 'anthropic' | 'openai-compatible' | 'memory';
+    ollama: { baseUrl: string; modelId: string };
+    bedrock: { modelId: string };
+    anthropic: { apiKey: string; modelId: string };
+    openaiCompatible: { baseUrl: string; apiKey: string; modelId: string };
+  } {
+    const explicit = this.get('MODEL_PROVIDER');
+    const legacy = (this.get('LANDFALL_AGENT_PROVIDER') ?? '').trim();
+    const names = ['ollama', 'bedrock', 'anthropic', 'openai-compatible', 'memory'] as const;
+    let name: (typeof names)[number] = 'ollama';
+    if (explicit && legacy && explicit !== legacy) {
+      throw new Error(
+        `MODEL_PROVIDER=${explicit} and LANDFALL_AGENT_PROVIDER=${legacy} disagree; set only MODEL_PROVIDER (accepted: ${names.join(', ')})`,
+      );
+    }
+    if (explicit) name = explicit;
+    else if (legacy) {
+      if (!(names as readonly string[]).includes(legacy)) {
+        throw new Error(`LANDFALL_AGENT_PROVIDER=${legacy} is not a known model provider (accepted: ${names.join(', ')})`);
+      }
+      name = legacy as (typeof names)[number];
+    }
+    return {
+      name,
+      ollama: { baseUrl: this.get('OLLAMA_BASE_URL'), modelId: this.get('OLLAMA_MODEL') },
+      bedrock: { modelId: this.get('BEDROCK_MODEL_ID') },
+      anthropic: { apiKey: this.get('ANTHROPIC_API_KEY'), modelId: this.get('ANTHROPIC_MODEL') },
+      openaiCompatible: {
+        baseUrl: this.get('OPENAI_COMPAT_BASE_URL'),
+        apiKey: this.get('OPENAI_COMPAT_API_KEY'),
+        modelId: this.get('OPENAI_COMPAT_MODEL'),
+      },
+    };
+  }
+
+  /** Phase 0: billing provider port selector (port only; billing behaviour is frozen). */
+  get billingProvider(): 'stripe' | 'memory' {
+    return this.get('BILLING_PROVIDER');
+  }
+
+  /** Phase 1: key-value store / lock / pub-sub selector (libs/kv). */
+  get kvStore(): 'redis' | 'memory' {
+    return this.get('KV_STORE');
+  }
+
+  /** Phase 1: domain event bus selector. */
+  get eventBus(): 'nats' | 'memory' {
+    return this.get('EVENT_BUS');
+  }
+
+  /** Phase 1: widget executor selector and its sandbox-worker companions. */
+  get widgetExecutor(): { executor: 'inprocess' | 'sandbox-worker' | 'memory'; workerUrl: string; workerToken: string } {
+    return {
+      executor: this.get('WIDGET_EXECUTOR'),
+      workerUrl: this.get('SANDBOX_WORKER_URL'),
+      workerToken: this.get('SANDBOX_WORKER_TOKEN'),
+    };
+  }
+
+  /** Phase 2: organization-memory backend selector and its Zep companion. */
+  get orgMemoryBackend(): { backend: 'postgres' | 'memory' | 'zep'; zepApiKey: string } {
+    return { backend: this.get('ORG_MEMORY_BACKEND'), zepApiKey: this.get('ZEP_API_KEY') };
+  }
+
+  /** Phase 2: process-level default on-call provider (per-tenant override wins). */
+  get oncallProvider(): 'pagerduty' | 'memory' {
+    return this.get('ONCALL_PROVIDER');
+  }
+
+  /** Phase 3: authorization engine selector. */
+  get authorizer(): 'openfga' | 'memory' {
+    return this.get('AUTHORIZER');
+  }
+
+  /** Phase 3: audit sink selector and fan-out list. */
+  get auditSink(): { primary: 'postgres' | 'memory'; fanout: string[] } {
+    const raw = this.get('AUDIT_SINK_FANOUT').trim();
+    return { primary: this.get('AUDIT_SINK'), fanout: raw === '' ? [] : raw.split(',').map((s) => s.trim()).filter(Boolean) };
+  }
+
+  /** Phase 3: OpenFeature provider selector and flagd companions. */
+  get featureFlags(): { provider: 'builtin' | 'flagd'; flagdHost: string; flagdPort: number } {
+    return { provider: this.get('FEATURE_FLAGS_PROVIDER'), flagdHost: this.get('FLAGD_HOST'), flagdPort: this.get('FLAGD_PORT') };
+  }
+
+  /** Phase 3: workflow runner selector. */
+  get workflowRunner(): 'steps' | 'memory' {
+    return this.get('WORKFLOW_RUNNER');
+  }
+
+  /** Read by the sandbox-worker process only. */
+  get widgetDataEndpoint(): string {
+    return this.get('WIDGET_DATA_ENDPOINT');
+  }
+
+  /** Phase 0: companions for INTEGRATION_SECRETS_BACKEND=vault (OpenBao/Vault KV v2). */
+  get vault(): { addr: string; token: string; mount: string } {
+    return { addr: this.get('VAULT_ADDR'), token: this.get('VAULT_TOKEN'), mount: this.get('VAULT_KV_MOUNT') };
+  }
+
   get diagnosisExecution(): 'inline' | 'queue' {
     return this.get('DIAGNOSIS_EXECUTION');
   }

@@ -13,7 +13,8 @@
 // (Principle III, research.md R1).
 import { AppConfigService } from '@landfall/config';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
 import {
   ONCALL_EVENT_TYPES,
@@ -36,12 +37,27 @@ import { EscalationApprovalService } from './escalation-approval.service';
 
 const SWEEP_ACTOR = 'escalation-sweep';
 
+@ScheduledJobProvider()
 @Injectable()
-export class EscalationSweepService {
+export class EscalationSweepService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'oncall-escalation-sweep';
+  readonly cron = CronExpression.EVERY_MINUTE;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.sweep();
+  }
+
   private readonly logger = new Logger(EscalationSweepService.name);
 
   constructor(
-    private readonly appConfig: AppConfigService,
+    // Kept as a constructor parameter so the injection order (and every spec's
+    // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2).
+    _appConfig: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly oncall: OnCallService,
@@ -59,12 +75,13 @@ export class EscalationSweepService {
    * Redis lock is a cost optimization to add later, not a correctness
    * requirement (research.md R1 addendum).
    */
-  @Cron(CronExpression.EVERY_MINUTE)
   async sweep(): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.appConfig.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     const tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
       SELECT * FROM landfall_list_open_incident_tenant_ids()
     `;
@@ -141,11 +158,12 @@ export class EscalationSweepService {
     const roundEvents = timeline as OnCallEvent[]; // structurally compatible: {seq?, type, occurredAt?, payload}
 
     const chain = buildEscalationChain({
-      // PD-policy branch: `[BLOCKED: #212]` — `policyLevels` stays `undefined`
-      // until story #212 (specs/058-pd-schedules-escalation) lands. Every org
-      // escalates via its fallback list today; wiring the real adapter here
-      // is a one-line change with zero change to `libs/oncall`
-      // (`buildEscalationChain` already accepts `policyLevels`).
+      // Provider-policy branch: `policyLevels` stays `undefined` — every org
+      // escalates via its fallback list today; wiring the read port here is a
+      // one-line change with zero change to `libs/oncall` (`buildEscalationChain`
+      // already accepts `policyLevels` + `providerId`, and the tenant's
+      // `IntegrationsService.onCallReadPort(slug)` supplies both since
+      // pluggable-core US4).
       orgFallback: config.fallbackResponders.map(widenFallbackResponder),
     });
 
@@ -203,7 +221,7 @@ export class EscalationSweepService {
           Number((e.payload as Record<string, unknown>)?.resolutionSeq) === resolution.lookupSeq,
       );
       if (already) return; // FR-011: at most once per round
-      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at);
+      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at, step.providerId);
       await this.appendSystem(slug, incidentId, ev.type, ev.payload);
       return;
     }
@@ -229,6 +247,7 @@ export class EscalationSweepService {
         resolutionSeq: resolution.lookupSeq,
         chainSource: step.chainSource,
         policyRef: step.policyRef,
+        providerId: step.providerId,
         approvedByUserId: approvalStatus.approvedByUserId,
         standingApprovalVersion: approvalStatus.version,
       });

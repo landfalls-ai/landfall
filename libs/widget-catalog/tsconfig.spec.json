@@ -3,6 +3,7 @@
   "compilerOptions": {
     "module": "commonjs",
     "isolatedModules": true,
+    "allowJs": true,
     "outDir": "../../dist/out-tsc",
     "types": ["node", "jest"],
     "esModuleInterop": true,

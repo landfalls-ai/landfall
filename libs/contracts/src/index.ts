@@ -26,7 +26,10 @@ export * from './dto/edge-routing';
 export * from './dto/governance';
 export * from './dto/org-memory';
 export * from './dto/api-keys';
+// Data source marketplace (20260906-204144-data-source-sdk, US5).
+export * from './dto/marketplace';
 export * from './events';
+export * from './trigger-sources';
 export * from './trigger-events';
 export * from './buzz-events';
 

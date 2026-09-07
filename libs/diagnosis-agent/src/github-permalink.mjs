@@ -11,6 +11,7 @@
 // artifact). Mirrors GitHub's own blob-permalink URL scheme exactly:
 //   https://github.com/{owner}/{repo}/blob/{ref}/{path}#L{start}-L{end}
 // (a single line omits the range: #L{start}).
+/** @param {{ owner: string; repo: string; ref: string; path?: string; lineStart?: number; lineEnd?: number }} codeRef */
 export function buildGithubPermalink({ owner, repo, ref, path, lineStart, lineEnd }) {
   const base = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/blob/${encodeURIComponent(ref)}`;
   const withPath = path

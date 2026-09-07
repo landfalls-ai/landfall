@@ -61,6 +61,38 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         GitHub's adapter is the same shape as AWS's or Datadog's; only what it stores and how it
         authenticates differ.
       </p>
+      <p>
+        {/* pluggable-core US4 (research R16): the source-factory registry replaced the two
+            per-source chains (the resolver's arms and the proxy's constructor ladder). */}
+        A telemetry source has one more piece beside its adapter: a <strong>source factory</strong>{' '}
+        (<span className="mono">SourcePluginFactory</span>), shipped next to the source's read
+        plugin. It declares the schema of the stored connection and the one step that turns that
+        stored connection into a credentialed, read-only plugin. A registry of these factories,
+        keyed by source, is the only thing the per-tenant credential resolver consults: there is
+        no per-source branch anywhere in the resolution path, so a new source is one factory
+        file registered once, and it becomes queryable everywhere the existing ten already are.
+        Anything a factory needs from the running service (the AWS role assumption, the platform
+        GitHub App) is handed to it, so the factories themselves hold no credential and no
+        service code.
+      </p>
+
+      <h3 id="remote-source-shape">The remote source: a service you host, connected by URL</h3>
+      <p>
+        {/* 20260906-204144-data-source-sdk (FR-014 item 4): the remote source and the source
+            contract are recorded here, in the shared page, rather than forked into a parallel
+            description. The full developer architecture is /architecture/data-sources. */}
+        Every provider above is a package Landfall ships. The <strong>remote source</strong> is the
+        same adapter contract with the vendor knowledge moved out of Landfall: one generic
+        adapter (<span className="mono">remote-source</span>) whose config is a base URL, a
+        transport (HTTP or gRPC) and a credential (a bearer token, or a client certificate and
+        key for mutual TLS), pointed at a service you host that speaks the Landfall Source
+        Protocol. Its <span className="mono">verify()</span> calls the service's health endpoint
+        and then its capabilities listing, and stores what the service declared on the connection;
+        every later health check refreshes it. Landfall never ships code for the system behind the
+        service, and connecting a second service is a second connection of the same adapter, the
+        way a second AWS account is. See <a href="/integrations/remote-source">Remote source</a>{' '}
+        for the setup and the <a href="/reference/source-sdk">Source SDK</a> for the protocol.
+      </p>
 
       <h2 id="one-platform-app">GitHub's shape: one platform App, not a per-tenant secret</h2>
       <p>
@@ -120,6 +152,55 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         other field here, it only ever shapes the prompt's framing; it cannot widen{' '}
         <span className="mono">ctx.scope</span> itself, so a hostile or malformed hint can change
         what the agent is told, never what it's allowed to query.
+      </p>
+
+      <h3 id="kinds-and-catalog">Kinds: what every operation declares, and who reads the catalog</h3>
+      <p>
+        {/* 20260906-204144-data-source-sdk (FR-001, FR-016): a typed contract on top of the
+            connector framework; the catalog is now read by joining agents too. */}
+        The operation descriptors above carry one more field since the Data Source SDK: a{' '}
+        <strong>kind</strong>, one of <span className="mono">metrics</span>,{' '}
+        <span className="mono">logs</span>, <span className="mono">changes</span> or{' '}
+        <span className="mono">chat</span>. A source that declares metrics or logs also provides
+        that kind's canonical calls (list what exists, read over a window) and its own window
+        declaration, so the investigator's discovery tools reach every connected source in that
+        source's own vocabulary with no vendor names in the agent, and the dashboard engine admits
+        whatever the catalog lists instead of a fixed provider list. The provider's raw payload
+        still passes through verbatim; a source may offer an optional shape adapter for charts,
+        and every consumer falls back to raw when it is absent.
+      </p>
+      <p>
+        The same catalog is no longer Beacon's alone. An agent that joins the war room through
+        Landfall Edge, the <span className="mono">landfall</span> CLI, or the hosted manager
+        connector reads it with <span className="mono">get_signal_catalog</span> and queries it
+        with <span className="mono">query_signals</span>, through the existing gated read routes
+        under its own grant (see <a href="#investigator-access">below</a>), with every read
+        audited under the agent as actor. Which sources appear at all is decided per organization
+        by the marketplace: an uninstalled source has no wizard card, no trigger door and no
+        catalog entry for that organization. The whole model, including the query round-trip, is
+        on <a href="/architecture/data-sources">Data sources architecture</a>.
+      </p>
+
+      <h2 id="mcp-source">Any MCP server as a source</h2>
+      <p>
+        {/* pluggable-core US4 (research R16): the generic MCP source, the one integration on
+            this page that is a protocol rather than a vendor. */}
+        The dynamic-access model above has one consequence worth stating on its own: a source
+        does not have to be a provider Landfall wrote a plugin for. The{' '}
+        <a href="/integrations/mcp-server">MCP server</a> integration connects any server that
+        speaks the Model Context Protocol over Streamable HTTP, and its factory builds the
+        catalog entry from the server's own <span className="mono">tools/list</span>: one
+        operation per tool, parameter hints from the tool's input schema, and the connection's
+        label so two servers stay distinguishable. The filter is the protocol's own annotation:
+        only tools the server marks <span className="mono">readOnlyHint: true</span> are offered,
+        and an unannotated tool is treated as not read-only, which is the MCP specification's
+        default rather than a Landfall guess. A call is <span className="mono">tools/call</span>{' '}
+        with the result passed through verbatim as data; a transport or tool error degrades that
+        one read, never the catalog. The credential is the bearer token the server requires, if
+        any, sent on every request and stored like any other secret. Connecting Grafana's own
+        MCP server, for instance, gives the agent its 53 read-only tools with no Grafana-specific
+        code added to Landfall; Grafana's native connection above remains the narrower, typed
+        path.
       </p>
 
       <h2 id="incident-triggering">The incident-triggering model</h2>
@@ -222,6 +303,18 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         setup.
       </p>
       <p>
+        {/* 20260906-204144-data-source-sdk (FR-014a): the remote source joins the shared-route
+            family with its own payload and its own connection-bound identity; no new route. */}
+        A <a href="/integrations/remote-source">remote source</a> joins the shared-route family
+        with its own payload rather than borrowing another provider's: a body carrying{' '}
+        <span className="mono">landfallSource: "remote"</span> and the connection it belongs to,
+        recognized last in the chain so nothing above changes. Its severity is read from the
+        payload directly, its dedup key gives it the open / attach / record / ignore handling
+        above, and the named connection must exist, be installed and be connected before an
+        incident opens; otherwise the delivery is rejected and audited, never attributed to another
+        source. See <a href="/triggering/remote-source">Triggering Integrations: Remote source</a>.
+      </p>
+      <p>
         {/* 20260821-160438-loki: no new code-level family here at all, Loki's own bundled ruler
             is a second CALLER into the already-existing Alertmanager route above, not a new
             route. Recorded here rather than adding a third family, per this page's own "update,
@@ -247,6 +340,17 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         itself has configured, not only Prometheus or Loki. See{' '}
         <a href="/triggering/grafana">Triggering Integrations: Grafana</a> for its own setup and
         worked example.
+      </p>
+
+      <p>
+        {/* pluggable-core US4: item 3 of the integration requirement, recorded as not
+            applicable with the reason rather than as an open gap. */}
+        One connected source belongs to no trigger family at all, by design rather than by
+        omission: an <a href="/integrations/mcp-server">MCP server</a> answers tool calls and
+        never initiates a delivery, and Landfall only calls the tools it marks read-only, so
+        there is no event it could send that the pipeline above would receive. The provider
+        behind such a server keeps its own trigger (Grafana's alerting, Sentry's issue alerts).
+        See <a href="/triggering/mcp-server">Triggering Integrations: MCP servers</a>.
       </p>
 
       <h2 id="inbound-decisions">Inbound is a separate, narrower door than triggering</h2>
@@ -478,6 +582,18 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Server-generated Nostr identity (public key shown, private key kept) + per-organization secret header for the trigger route</td>
               <td>Yes: channel messages and threads through the same signal catalog</td>
               <td>Yes: a Buzz workflow's call_webhook, deduplicated per message id</td>
+            </tr>
+            <tr>
+              <td>Remote source</td>
+              <td>Per-connection base URL + transport + bearer token or mTLS client certificate; capabilities stored on the connection</td>
+              <td>Yes: the service's own operations, with kinds, through the same signal catalog</td>
+              <td>Yes: the Source Protocol trigger payload on POST /triggers, attributed to the connection, deduplicated by its own key</td>
+            </tr>
+            <tr>
+              <td>MCP server (any)</td>
+              <td>Per-tenant endpoint URL + optional bearer token + label; several may be connected</td>
+              <td>Yes: the server's tools annotated readOnlyHint, through the same signal catalog</td>
+              <td>Not applicable: a read-only tool source has no outbound signal (see above)</td>
             </tr>
           </tbody>
         </table>

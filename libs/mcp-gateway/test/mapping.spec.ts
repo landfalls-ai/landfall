@@ -277,6 +277,82 @@ describe('feature 081 — org-wide memory reads', () => {
   });
 });
 
+describe('20260906-204144-data-source-sdk, the two signal tools', () => {
+  const pinned = () => scope({ incidentScope: { incidentId: acme42.incidentId } });
+
+  it('REFUSES both on an organization-scoped session, before the reader is touched', async () => {
+    for (const [name, args] of [
+      ['get_signal_catalog', {}],
+      ['query_signals', { source: 'loki', operation: 'queryRange' }],
+    ] as const) {
+      const r = reader();
+      const res = await dispatchTool(name, args, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('not permitted: incident-scoped session required');
+      expect(r.calls).toEqual([]);
+    }
+  });
+
+  it('still refuses both without mcp:read, before the reader (gate 2 precedes 3b)', async () => {
+    const r = reader();
+    const res = await dispatchTool('get_signal_catalog', {}, pinned().scopes.length ? scope({ scopes: [], incidentScope: { incidentId: acme42.incidentId } }) : pinned(), r);
+    expect(res.isError).toBe(true);
+    expect(body(res).error).toContain('mcp:read');
+    expect(r.calls).toEqual([]);
+  });
+
+  it('get_signal_catalog answers for the pinned incident with no incident argument, and masks UUID-shaped provider text', async () => {
+    const r = reader();
+    const res = await dispatchTool('get_signal_catalog', {}, pinned(), r);
+    expect(res.isError).toBeUndefined();
+    expect(r.calls).toEqual(['lookup', 'signalCatalog:incident-42']);
+    const sources = body(res).sources as Array<{ source: string; kinds: string[]; label: string }>;
+    expect(sources.map((s) => s.source)).toEqual(['loki']);
+    expect(sources[0].kinds).toEqual(['logs']);
+    expect(sources[0].label).toBe('conn [uuid]');
+    expect(res.content[0].text).not.toContain('0199a0f0');
+    expect(body(res).presentationRules).toBeDefined();
+  });
+
+  it('query_signals validates its arguments purely, before the reader', async () => {
+    for (const args of [{}, { source: 'loki' }, { operation: 'queryRange' }, { source: 'loki', operation: 'queryRange', params: 'nope' }]) {
+      const r = reader();
+      const res = await dispatchTool('query_signals', args, pinned(), r);
+      expect(res.isError).toBe(true);
+      expect(r.calls).toEqual([]);
+    }
+  });
+
+  it('query_signals dispatches the validated read and returns the envelope with provider UUIDs masked', async () => {
+    const r = reader();
+    const res = await dispatchTool(
+      'query_signals',
+      { source: 'loki', operation: 'queryRange', params: { query: '{app="core-api"}' }, connection: 'default' },
+      pinned(),
+      r,
+    );
+    expect(res.isError).toBeUndefined();
+    expect(r.calls).toEqual(['lookup', 'querySignals:incident-42:loki.queryRange']);
+    expect(body(res)).toMatchObject({ source: 'loki', operation: 'queryRange', params: { query: '{app="core-api"}' } });
+    expect((body(res).raw as { lines: string[] }).lines[0]).toBe('request [uuid] failed with 503');
+    expect(res.content[0].text).not.toContain('0199a0f0');
+  });
+
+  it('a reader refusal (an operation the catalog does not advertise) is an error result, never a payload', async () => {
+    const r = reader();
+    const res = await dispatchTool('query_signals', { source: 'loki', operation: 'deleteEverything' }, pinned(), r);
+    expect(res.isError).toBe(true);
+    expect(body(res).error).toBe('not permitted: unknown-operation');
+  });
+
+  it('an incident-scoped session cannot reach another incident\'s signals by naming it', async () => {
+    const r = reader([acme42, acme43]);
+    const res = await dispatchTool('get_signal_catalog', { incident: 'Acme 43' }, pinned(), r);
+    expect(res.isError).toBe(true);
+    expect(r.calls).toEqual(['lookup']);
+  });
+});
+
 describe('feature 081 — the widened search alias (research D7)', () => {
   const closed7 = candidate(7, 'January CDN outage', 'closed');
 

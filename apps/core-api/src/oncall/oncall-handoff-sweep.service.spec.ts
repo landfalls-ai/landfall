@@ -57,8 +57,12 @@ function makeSweep(oncallOverrides: Partial<OnCallService> = {}) {
     organization: { findMany: jest.fn().mockResolvedValue([{ id: TENANT_ID, slug: SLUG }]) },
   } as unknown as PrismaService;
 
+  // pluggable-core US4: the sweep reads the org default through the tenant's
+  // on-call READ port. `defaultEscalationPolicyIds` is the seam a test overrides.
+  const defaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
   const integrations = {
-    pagerDutyDefaultEscalationPolicyIds: jest.fn().mockResolvedValue(['POLICY1']),
+    onCallReadPort: jest.fn(async () => ({ providerId: 'pagerduty', defaultEscalationPolicyIds })),
+    defaultEscalationPolicyIds,
   } as unknown as IntegrationsService;
 
   return { sweep: new OnCallHandoffSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma, integrations, oncall), oncall, prisma, integrations, appendHandoffIfAbsent };
@@ -189,7 +193,7 @@ describe('OnCallHandoffSweepService.sweepIncident (via a direct call, story #213
 describe('OnCallHandoffSweepService.sweep — org discovery skip (story #213)', () => {
   it('skips an org with no default escalation policy configured — never touches the timeline', async () => {
     const { sweep, integrations, oncall } = makeSweep();
-    (integrations.pagerDutyDefaultEscalationPolicyIds as jest.Mock).mockResolvedValue(undefined);
+    ((integrations as unknown as { defaultEscalationPolicyIds: jest.Mock }).defaultEscalationPolicyIds).mockResolvedValue(undefined);
     // `sweep()` itself will still attempt `prisma.organization.findMany` and the
     // per-org `withTenant` scan; what matters here is that the per-incident work
     // (which needs a real DB) is never reached for an org with no default.

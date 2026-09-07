@@ -8,6 +8,13 @@ import { buildTools } from './tools.mjs';
 // existing caller that omits it gets composeSystemPrompt(undefined), which
 // returns the original SYSTEM_PROMPT literal unchanged (byte-identical,
 // FR-004). No existing call site's behavior changes.
+/**
+ * pluggable-core T062 (research.md R14): typed against the capability wall in
+ * ports.d.mts, so every host construction of `ctx`/`ports` is checked.
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {import('./ports.d.mts').AgentPorts} ports
+ * @param {{ model: import('@strands-agents/sdk').Model; cancelSignal?: AbortSignal; orgInstructions?: string }} options
+ */
 export async function runInvestigation(ctx, ports, { model, cancelSignal, orgInstructions }) {
   // T054 (Polish, feature 20260812-010632, incidental pitfall P7): the SDK's
   // `AgentPrinter` defaults ON (`config?.printer ?? true` in
@@ -44,6 +51,7 @@ export async function runInvestigation(ctx, ports, { model, cancelSignal, orgIns
 // identical to the original hardcoded sentence (spec 053 research.md R1 — the
 // recorded eval cassette is matched purely by call order in cassette.mjs and
 // never inspects the prompt, so this change cannot affect it either way).
+/** @param {import('./ports.d.mts').AgentContext} ctx */
 export function buildOpeningPrompt(ctx) {
   const scopeLine = renderScope(ctx);
 
@@ -78,6 +86,7 @@ export function buildOpeningPrompt(ctx) {
  * 20260904-130050 (FR-021): the widget catalog summary in the opening message —
  * one line per type the model may build, from the catalog core-api injected as
  * `ctx.widgetCatalog` (trusted, server-derived, static). Empty on the fixture path.
+ * @param {import('./ports.d.mts').AgentContext} ctx
  */
 export function renderWidgetCatalog(ctx) {
   const catalog = Array.isArray(ctx.widgetCatalog) ? ctx.widgetCatalog : [];
@@ -98,6 +107,7 @@ export function renderWidgetCatalog(ctx) {
   );
 }
 
+/** @param {import('./ports.d.mts').AgentContext} ctx */
 export function renderScope(ctx) {
   const caps = ctx.scope.capabilities ?? [];
   const resourcesLine =
@@ -124,7 +134,12 @@ export function renderScope(ctx) {
         const params = Object.entries(o.params ?? {})
           .map(([name, hint]) => `${name}: ${hint}`)
           .join('; ');
-        return `  - ${o.operation}: ${o.description}${params ? ` [params — ${params}]` : ''}`;
+        // 20260906-204144-data-source-sdk (T037): the descriptor's kind and its canonical
+        // marker are rendered so the model sees which door a discovery tool will use and
+        // which native operation backs it. Absent on a descriptor (the fixture scope) means
+        // nothing is appended, which keeps the eval-path prompt byte-identical.
+        const marks = `${o.kind ? ` [${o.kind}]` : ''}${o.canonical ? ` (canonical ${o.canonical})` : ''}`;
+        return `  - ${o.operation}: ${o.description}${params ? ` [params — ${params}]` : ''}${marks}`;
       })
       .join('\n');
     // Feature 20260818-202035 (US5, T036, closing research D15/T044):

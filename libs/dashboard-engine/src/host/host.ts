@@ -14,12 +14,13 @@
 //   5. run transform in the sandbox (worker, timeout, output cap) → widget data
 //   6. audit the execution with full provenance
 
+import type { LogEntry } from '@landfall/signals';
 import { DESCRIPTOR_SLOTS } from '../abi/abi';
-import { classifyRaw, extractSeriesSet, planWidget, shapeSeriesSet, type RawSeries } from '../widget-plan/widget-plan';
+import { classifyRaw, extractEntries, extractSeriesSet, planWidget, shapeSeriesSet, type RawSeries, type RawShape, type ShapedRaw } from '../widget-plan/widget-plan';
 import type { WidgetType } from '../contracts/widget-contracts';
 import type { ModuleRegistry } from '../registry/registry';
 import { sha256 } from '../signing/signing';
-import type { AuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
+import type { RenderAuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
 import type { ExecutionResult, Limits, DescriptorConfig, Provenance, StructuredError } from '../execution/types';
 import { DEFAULT_LIMITS } from '../execution/types';
 import { TimeoutError } from './worker-runner';
@@ -28,11 +29,18 @@ import { InProcessIsolation, type IsolationRunner } from './isolation';
 export interface PanelHostDeps {
   registry: ModuleRegistry;
   proxy: DataProxy;
-  audit: AuditSink;
+  audit: RenderAuditSink;
   /** The trusted tenant vocabulary: descriptor tenant index -> tenantId. Host-owned. */
   tenants: string[];
   /** How untrusted phases are isolated. Defaults to in-process worker threads; production injects a microVM-backed runner (T026). */
   isolation?: IsolationRunner;
+  /**
+   * 20260906-204144-data-source-sdk (research R2/R3): the source's OWN shape adapter over
+   * the raw payload (core-api wires it to the plugin's `toSeries`/`toEntries` by
+   * `raw.source`). Tried first, host-side, before the structural path; `undefined`,
+   * empty, or a throw means "use the raw path as today".
+   */
+  shape?: (raw: RawData) => { series?: RawSeries[]; entries?: LogEntry[] } | undefined;
 }
 
 export interface RenderRequest {
@@ -48,37 +56,6 @@ export interface RenderRequest {
   /** Feature 20260904-130050: the bounded window this render reads. Host-resolved,
    * never from the module; the proxy writes it into the provider's own time params. */
   window?: { fromMs: number; toMs: number };
-}
-
-/** Extract a numeric array from a RAW provider payload (host owns raw->memory marshalling). */
-export function extractValues(raw: unknown): number[] {
-  if (Array.isArray(raw) && raw.every((v) => typeof v === 'number')) return raw as number[];
-  if (raw && typeof raw === 'object') {
-    const r = raw as Record<string, unknown>;
-    if (Array.isArray(r.series) && r.series.every((v) => typeof v === 'number')) return r.series as number[];
-    // CloudWatch GetMetricStatistics/GetMetricData datapoints — read the first
-    // present statistic (Average/Sum/Maximum/Minimum) or a plain Value, sorted by
-    // timestamp when present so the series is chronological.
-    if (Array.isArray(r.Datapoints)) {
-      const pts = r.Datapoints as Array<Record<string, unknown>>;
-      const sorted = [...pts].sort((a, b) => tsMs(a.Timestamp) - tsMs(b.Timestamp));
-      return sorted.map((d) => firstStat(d));
-    }
-  }
-  return [];
-}
-
-function tsMs(t: unknown): number {
-  if (t instanceof Date) return t.getTime();
-  if (typeof t === 'string' || typeof t === 'number') return new Date(t).getTime();
-  return 0;
-}
-
-function firstStat(d: Record<string, unknown>): number {
-  for (const k of ['Average', 'Sum', 'Maximum', 'Minimum', 'Value']) {
-    if (typeof d[k] === 'number') return d[k] as number;
-  }
-  return 0;
 }
 
 export class PanelHost {
@@ -197,14 +174,24 @@ export class PanelHost {
     if (raw.partial) {
       return fail({ kind: 'partial-data', message: raw.error ?? 'source unavailable' }, provenance);
     }
+    // 20260906-204144-data-source-sdk: the source's own shape adapter goes first. It is
+    // best effort by contract: nothing, an empty answer, or a throw all mean "raw path".
+    let adapted: ShapedRaw | undefined;
+    try {
+      adapted = this.deps.shape?.(raw);
+    } catch {
+      adapted = undefined;
+    }
     // 20260904-130050: every timestamped series the provider returned, not just a
     // flat number list. The transform still runs over plain f64 arrays (ABI
     // unchanged) — once per series, in one isolated run.
     let seriesSet: RawSeries[];
     let values: number[];
+    let entries: LogEntry[];
     try {
-      seriesSet = extractSeriesSet(raw.raw);
-      values = seriesSet.length ? seriesSet[0].points.map((p) => p.v) : extractValues(raw.raw);
+      seriesSet = extractSeriesSet(raw.raw, adapted?.series);
+      values = seriesSet.length ? seriesSet[0].points.map((p) => p.v) : [];
+      entries = seriesSet.length ? [] : extractEntries(raw.raw, adapted?.entries);
     } catch (e) {
       // Shaping the RAW is host code over an untrusted payload: it fails the render
       // structurally, never the caller (the host's own "never throw" rule).
@@ -263,10 +250,12 @@ export class PanelHost {
     // (7) feature 013 — shape the RAW payload agnostically. Metric shapes keep the
     // transformed numeric `series`; NON-numeric shapes (logs/events/lists) get
     // `shaped` from the actual raw via the planner (never forced into numbers).
-    const shape = classifyRaw(raw.raw);
+    // 20260906-204144-data-source-sdk: what the adapter (or the structural path)
+    // produced decides the shape; `classifyRaw` is the raw fallback when neither did.
+    const shape: RawShape = seriesSet.length ? 'metric-series' : entries.length ? 'log-events' : classifyRaw(raw.raw);
     let shaped: Record<string, unknown> | undefined;
     if (shape !== 'metric-series' && shape !== 'scalar') {
-      shaped = planWidget(raw.raw, req.widgetType).data;
+      shaped = planWidget(raw.raw, req.widgetType, { entries }).data;
     } else if (transformed.length && req.widgetType) {
       const window = req.window ? { from: new Date(req.window.fromMs).toISOString(), to: new Date(req.window.toMs).toISOString() } : undefined;
       shaped = shapeSeriesSet(req.widgetType, transformed, { window, groupBy: manifest.scope.query?.groupBy });

@@ -16,9 +16,9 @@
 //  • A Buzz-triggered incident's root post replies in the originating thread
 //    (FR-021) — resolved server-side with a signed relay read, never taken from
 //    the trigger body, which Buzz's workflow variables cannot carry (R6).
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { CLAIM_EVENT_TYPES } from '@landfall/vetting';
 import { renderAck, renderClaim, renderRetraction, renderRoot, renderSeverity, renderStatus, threadRootOf } from '@landfall/buzz-bridge';
@@ -58,7 +58,7 @@ export class BuzzReactorService implements OnModuleInit {
   private readonly inFlight = new Set<string>();
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
@@ -119,7 +119,7 @@ export class BuzzReactorService implements OnModuleInit {
         const severity = str(payload.severity) ?? state.severity ?? 'unknown';
         const body = renderRoot({ title, severity, openedAt: at, warRoomUrl: url });
         if (event.type === 'incident.triggered' && payload.source === 'buzz') {
-          const reply = await this.resolveReply(tenantId, payload);
+          const reply = await this.resolveReply(slug, payload);
           return { ...base, body, root: reply?.root ?? null, reply: reply?.reply ?? null, replyResolved: Boolean(reply) };
         }
         return { ...base, body };
@@ -171,14 +171,14 @@ export class BuzzReactorService implements OnModuleInit {
    * resolved with a signed relay read. Undefined when the lookup fails — the
    * pipeline then posts a top-level root and records `replyResolved: false`.
    */
-  private async resolveReply(tenantId: string, payload: Record<string, unknown>): Promise<{ root: string; reply: string } | undefined> {
+  private async resolveReply(slug: string, payload: Record<string, unknown>): Promise<{ root: string; reply: string } | undefined> {
     const buzz = (payload.buzz ?? {}) as Record<string, unknown>;
     const messageId = str(buzz.messageId);
     if (!messageId || !/^[0-9a-f]{64}$/.test(messageId)) return undefined;
     try {
-      const config = await this.connections.resolvedConfigFor(tenantId);
-      if (!config) return undefined;
-      const client = this.integrations.buzzRelayPort(config);
+      // pluggable-core US4: the tenant's signed relay port (throws when Buzz is
+      // not connected, caught below as "unresolved").
+      const client = await this.integrations.relayPort(slug);
       const [message] = await client.query([{ ids: [messageId], limit: 1 }]);
       const root = message ? threadRootOf(message) ?? messageId : messageId;
       return { root, reply: messageId };

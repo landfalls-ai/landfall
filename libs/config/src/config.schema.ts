@@ -461,6 +461,79 @@ export const configSchema = z.object({
    *  all when off — the SELFMON_ENABLED posture. The CLI/edge base64 path is
    *  unaffected by this flag in either state. */
   ARTIFACT_DIRECT_UPLOAD_ENABLED: z.string().default('false'),
+
+  // ── Pluggable core selectors (specs/20260906-202137-pluggable-core, contracts/config-selectors.md) ──
+  // One validated enum per port. Every default reproduces pre-feature behaviour, so a deployment
+  // with no configuration change is unaffected. Companion settings that are only meaningful for
+  // one value are validated by the port's resolver (the CXI_ENDPOINT rule above), not here.
+  // `memory` values are test-only and refuse to construct when NODE_ENV=production.
+
+  /** Phase 0 — mail delivery. `smtp` = today's nodemailer transport over SMTP_*. */
+  MAIL_TRANSPORT: z.enum(['smtp', 'memory']).default('smtp'),
+
+  /** Phase 0 — the investigator's model provider. Replaces the raw LANDFALL_AGENT_PROVIDER
+   *  reads (research R3/R5). Unset ⇒ the legacy LANDFALL_AGENT_PROVIDER value ⇒ `ollama`;
+   *  see AppConfigService.modelProvider for the alias rule (both set and different fails). */
+  MODEL_PROVIDER: z.enum(['ollama', 'bedrock', 'anthropic', 'openai-compatible', 'memory']).optional(),
+  /** Legacy alias of MODEL_PROVIDER, accepted for one release. */
+  LANDFALL_AGENT_PROVIDER: z.string().optional(),
+  OLLAMA_BASE_URL: z.string().default('http://localhost:11434/v1'),
+  OLLAMA_MODEL: z.string().default('qwen3-coder:30b'),
+  BEDROCK_MODEL_ID: z.string().default('amazon.nova-lite-v1:0'),
+  ANTHROPIC_API_KEY: z.string().default(''),
+  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5'),
+  OPENAI_COMPAT_BASE_URL: z.string().default(''),
+  OPENAI_COMPAT_API_KEY: z.string().default(''),
+  OPENAI_COMPAT_MODEL: z.string().default(''),
+
+  /** Phase 0 — billing provider port. `stripe` = today's StripeService; no behaviour changes
+   *  (billing work is frozen by standing directive; this is a port only). */
+  BILLING_PROVIDER: z.enum(['stripe', 'memory']).default('stripe'),
+
+  /** Phase 0 — companions for INTEGRATION_SECRETS_BACKEND=vault (OpenBao or Vault, KV v2). */
+  VAULT_ADDR: z.string().default(''),
+  VAULT_TOKEN: z.string().default(''),
+  VAULT_KV_MOUNT: z.string().default('secret'),
+
+  /** Phase 1 — key-value store, distributed lock and pub/sub (libs/kv). `redis` = today's
+   *  ioredis clients over REDIS_URL, now one shared client per process. */
+  KV_STORE: z.enum(['redis', 'memory']).default('redis'),
+  /** Phase 1 — the domain event bus. `nats` = today's JetStream bus over NATS_URL. */
+  EVENT_BUS: z.enum(['nats', 'memory']).default('nats'),
+  /** Phase 1 — where widget code runs. `inprocess` = today's PanelHost inside core-api;
+   *  `sandbox-worker` = the separate sandbox-worker process over HTTP. */
+  WIDGET_EXECUTOR: z.enum(['inprocess', 'sandbox-worker', 'memory']).default('inprocess'),
+  /** Companions for WIDGET_EXECUTOR=sandbox-worker: the worker's base URL and the shared
+   *  bearer token core-api presents on /sandbox/publish and /sandbox/render. */
+  SANDBOX_WORKER_URL: z.string().default(''),
+  SANDBOX_WORKER_TOKEN: z.string().default(''),
+  /** Read by the sandbox-worker process: where its capability-token data proxy fetches
+   *  widget data (previously a raw process.env read in sandbox.service.ts). */
+  WIDGET_DATA_ENDPOINT: z.string().default('http://localhost:3000/widget-data'),
+
+  /** Phase 2 — organization memory (the "second brain") store and retriever. `postgres` =
+   *  today's pgvector-backed repository; `zep` = Zep Cloud (Graphiti temporal graph) and
+   *  requires ZEP_API_KEY; `memory` is test-only. */
+  ORG_MEMORY_BACKEND: z.enum(['postgres', 'memory', 'zep']).default('postgres'),
+  ZEP_API_KEY: z.string().default(''),
+
+  /** Phase 2 — the process-level default on-call provider; a tenant's configured
+   *  integration overrides it per request. `pagerduty` = today's only provider. */
+  ONCALL_PROVIDER: z.enum(['pagerduty', 'memory']).default('pagerduty'),
+
+  /** Phase 3 — fine-grained authorization engine. `openfga` = today's OpenFgaService. */
+  AUTHORIZER: z.enum(['openfga', 'memory']).default('openfga'),
+  /** Phase 3 — the hash-chained audit trail's primary sink, plus optional fan-out sinks
+   *  (comma list; today only `memory` exists as a secondary). */
+  AUDIT_SINK: z.enum(['postgres', 'memory']).default('postgres'),
+  AUDIT_SINK_FANOUT: z.string().default(''),
+  /** Phase 3 — OpenFeature provider. `builtin` = plan entitlements + env booleans, today's
+   *  behaviour; `flagd` requires FLAGD_HOST (evaluation only, not run in CI). */
+  FEATURE_FLAGS_PROVIDER: z.enum(['builtin', 'flagd']).default('builtin'),
+  FLAGD_HOST: z.string().default(''),
+  FLAGD_PORT: z.coerce.number().int().default(8013),
+  /** Phase 3 — workflow runner. `steps` = today's config-driven step runner. */
+  WORKFLOW_RUNNER: z.enum(['steps', 'memory']).default('steps'),
 });
 
 /** Fully parsed + validated configuration shape. */

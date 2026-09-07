@@ -3,6 +3,7 @@ import {
   GoneException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -15,7 +16,7 @@ import {
   resolveTenantIdBySlug,
   withTenant,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
@@ -76,7 +77,7 @@ export class InvitationsService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly mailer: MailerService,
     private readonly organizations: OrganizationsService,
     private readonly analytics: AnalyticsService,
@@ -366,14 +367,14 @@ export class InvitationsService {
     // Mirror the new membership into OpenFGA so PoliciesGuard checks reflect
     // real membership (US4/T050). Owner/admin invitees become `admin`,
     // everyone else `member`. Best-effort: a down FGA never breaks accept.
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.userSubject(user.id),
+        user: userSubject(user.id),
         relation:
           roleKey !== undefined && ADMIN_ROLE_KEYS.has(roleKey)
             ? 'admin'
             : 'member',
-        object: this.openfga.orgObject(tenantId),
+        object: orgObject(tenantId),
       },
     ]);
 

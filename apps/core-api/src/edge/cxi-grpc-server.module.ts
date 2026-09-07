@@ -46,6 +46,8 @@ import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { KvModule } from '../kv/kv.module';
+import { MailModule } from '../mail/mail.module';
 import { IncidentsService } from '../incidents/incidents.service';
 import { MailerService } from '../onboarding/mailer.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
@@ -53,7 +55,19 @@ import { PostgresContextDriver } from './postgres-context-driver';
 import { ContextDriverGrpcController } from './cxi-grpc-server.controller';
 
 @Module({
-  imports: [AppConfigModule.forRoot(), PersistenceModule, AuthModule.forRoot(), EventsModule, AnalyticsModule],
+  // MailModule (global) supplies the MailTransport the directly-provided
+  // MailerService below now injects (pluggable-core T015). KvModule (global)
+  // supplies the shared REDIS_CLIENT PostgresContextDriver's presence hash
+  // and cxi-grpc-server.main.ts's emitter binding inject (pluggable-core T045).
+  imports: [
+    AppConfigModule.forRoot(),
+    PersistenceModule,
+    AuthModule.forRoot(),
+    EventsModule,
+    AnalyticsModule,
+    MailModule,
+    KvModule,
+  ],
   controllers: [ContextDriverGrpcController],
   providers: [IncidentsService, MailerService, RealtimePublisher, PostgresContextDriver],
 })

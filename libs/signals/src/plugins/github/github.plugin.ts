@@ -53,6 +53,7 @@ export class GithubPlugin implements SourcePlugin {
     return [
       {
         operation: 'searchCode',
+        kind: 'changes',
         description:
           'GitHub code search — file-level matches only, no line number (research D12). ' +
           'Follow with getFileContents to locate a specific line within a matched file.',
@@ -60,36 +61,43 @@ export class GithubPlugin implements SourcePlugin {
       },
       {
         operation: 'getFileContents',
+        kind: 'changes',
         description: "A file's contents at a ref (default: the repo's default branch).",
         params: { owner: '', repo: '', path: '', ref: 'optional commit SHA or branch' },
       },
       {
         operation: 'listCommits',
+        kind: 'changes',
         description: 'Commit history for a repo, optionally bounded to a path or time window.',
         params: { owner: '', repo: '', path: 'optional', since: 'optional ISO8601', until: 'optional ISO8601', sha: 'optional starting branch/SHA' },
       },
       {
         operation: 'listPullRequests',
+        kind: 'changes',
         description: 'Recent pull requests for a repo.',
         params: { owner: '', repo: '', state: 'optional open|closed|all', sort: 'optional' },
       },
       {
         operation: 'getPullRequest',
+        kind: 'changes',
         description: "One pull request's detail (title, description, review state).",
         params: { owner: '', repo: '', number: 'PR number' },
       },
       {
         operation: 'diffCommit',
+        kind: 'changes',
         description: 'File-level, line-level diff for one commit (or a PR merge commit).',
         params: { owner: '', repo: '', ref: 'commit SHA' },
       },
       {
         operation: 'getBlame',
+        kind: 'changes',
         description: "Commit/author attribution for a file's lines, via GraphQL (REST has no blame endpoint).",
         params: { owner: '', repo: '', path: '', ref: 'optional commit SHA or branch, default HEAD' },
       },
       {
         operation: 'correlateDeploy',
+        kind: 'changes',
         description:
           'Commits/PRs between two deploy markers. Accepts explicit SHAs, or timestamps resolved to ' +
           "SHAs via listCommits on the repo's default branch first.",
@@ -112,6 +120,7 @@ export class GithubPlugin implements SourcePlugin {
         // connection-verify step already calls successfully — not new API
         // integration risk, just a new operation exposing it generically.
         operation: 'listInstallationRepositories',
+        kind: 'changes',
         description: "This GitHub App installation's accessible repositories (paginated by GitHub, up to 100 per call).",
         params: { page: 'optional, default 1' },
       },

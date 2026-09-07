@@ -1,25 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import Stripe from 'stripe';
+import {
+  BillingProvider,
+  type BillingProviderCapabilities,
+  type CustomerInput,
+  type PlanInput,
+  type SubscriptionInput,
+} from './billing-provider.port';
 
 /** Minimal org shape needed to create/associate a Stripe customer. */
-export interface StripeCustomerInput {
-  tenantId: string;
-  name: string;
-  email?: string | null;
-}
+export type StripeCustomerInput = CustomerInput;
 
 /** Minimal subscription shape needed to sync a plan change to Stripe. */
-export interface StripeSubscriptionInput {
-  stripeCustomerId?: string | null;
-  stripeSubscriptionId?: string | null;
-}
+export type StripeSubscriptionInput = SubscriptionInput;
 
 /** Minimal plan shape needed to sync a plan change to Stripe. */
-export interface StripePlanInput {
-  key: string;
-  stripePriceId?: string | null;
-}
+export type StripePlanInput = PlanInput;
 
 /**
  * Thin wrapper over the `stripe` SDK (US5). The client is pointed at
@@ -33,12 +30,14 @@ export interface StripePlanInput {
  * expected to throw on an invalid signature so the caller can reject the call.
  */
 @Injectable()
-export class StripeService {
+export class StripeService extends BillingProvider {
+  readonly name = 'stripe';
   private readonly logger = new Logger(StripeService.name);
   private readonly stripe: Stripe;
   private readonly webhookSecret: string;
 
   constructor(private readonly config: AppConfigService) {
+    super();
     const { apiBase, secretKey, webhookSecret } = this.config.stripe;
     this.webhookSecret = webhookSecret;
 
@@ -59,6 +58,10 @@ export class StripeService {
       maxNetworkRetries: 0,
       timeout: 3000,
     });
+  }
+
+  capabilities(): BillingProviderCapabilities {
+    return { portal: true, webhooks: true };
   }
 
   /**

@@ -25,7 +25,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PANEL_WIDTH, panelWindowOptions } from '../src/panel/main';
-import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS } from '../src/daemon/ipc/protocol';
+import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS, TOOL_VERBS } from '../src/daemon/ipc/protocol';
 
 const WORK_AREA = { x: 0, y: 25, width: 1512, height: 950 };
 
@@ -124,6 +124,20 @@ describe('the preload bridge', () => {
     expect(source).toContain("from '../daemon/ipc/protocol'");
     expect(source).toContain('READ_VERBS');
     expect(source).toContain('WRITE_VERBS');
+  });
+
+  it('admits none of the tool verbs: the panel is not the MCP tool server (20260906-204144-data-source-sdk)', () => {
+    // `search`, `contribute`, `signals.catalog` and `signals.query` are called
+    // by `landfall-edge mcp-serve` on the agent's behalf. The panel's bridge
+    // builds its allow-list from READ + WRITE + LIFECYCLE only, so a renderer
+    // cannot list or query telemetry through it.
+    const panelMain = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    expect(panelMain).toMatch(/\[\.\.\.READ_VERBS, \.\.\.WRITE_VERBS, \.\.\.LIFECYCLE_VERBS\]/);
+    expect(panelMain).not.toContain('TOOL_VERBS');
+    for (const verb of TOOL_VERBS) {
+      expect(READ_VERBS as readonly string[]).not.toContain(verb);
+      expect(WRITE_VERBS as readonly string[]).not.toContain(verb);
+    }
   });
 
   it('exposes NO verb that returns a credential, runs a command, or writes config', () => {

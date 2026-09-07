@@ -25,12 +25,22 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
 
 /**
  * The pin every Minimum-tier claim in this feature is anchored to.
- * `contracts/minimum-tier-mcp.md` enumerates the tool surface "at pin
- * 6d8c3ba"; `research.md` R6 records the hook vocabulary at the same pin. A
- * fixture diffed against a DIFFERENT commit is not the regression check it
- * claims to be, so the pin is asserted alongside the presence check.
+ * `contracts/minimum-tier-mcp.md` and `apps/edge/test/fixtures/
+ * minimum-tier-tool-surface.json` enumerate the tool surface at this pin;
+ * `research.md` R6 records the hook vocabulary (unaffected by the bump below —
+ * only the MCP tool surface changed). A fixture diffed against a DIFFERENT
+ * commit is not the regression check it claims to be, so the pin is asserted
+ * alongside the presence check.
+ *
+ * Re-pinned 2026-09-07 (20260907-cli-pin-drift-fix): the previous pin
+ * (6d8c3ba6, recorded 2026-08-31) had drifted from `external/landfall-cli`'s
+ * actual tip through two unrelated CLI-side changes that never updated this
+ * fixture — `describe_widget_types` (feature 20260904-130050) and
+ * `get_signal_catalog`/`query_signals` (feature 20260906-204144-data-source-sdk,
+ * landfall-cli#12, the change that motivated this re-pin). Both are now
+ * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = '6d8c3ba66d5b96c0c6f0d0f0866ac94f8c9d6e8c';
+export const CLI_PINNED_COMMIT = '4820f9bb1b09a738c81b0d6aa681e86af58d2a6f';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

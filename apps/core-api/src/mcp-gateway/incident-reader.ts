@@ -70,6 +70,10 @@ import {
   type ResolvedIncident,
   type SessionScope,
   type SharedContextView,
+  type SignalCatalogView,
+  type SignalQueryArgs,
+  type SignalQueryRefusal,
+  type SignalQueryView,
 } from '@landfall/mcp-gateway';
 import {
   buildClosedList,
@@ -87,6 +91,7 @@ import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
+import { SignalsService } from '../signals/signals.service';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -117,6 +122,10 @@ export class McpIncidentReader implements IncidentReader {
     // and is not exported; it is resolved lazily the way
     // `incidents.controller.ts` resolves its edge-side collaborators.
     private readonly moduleRef: ModuleRef,
+    // 20260906-204144-data-source-sdk (T027): the SAME audited, tenant-scoped
+    // signals facade the war room and every edge agent read through. Exported
+    // by `SignalsModule`, which `McpGatewayModule` now imports.
+    private readonly signals: SignalsService,
   ) {}
 
   /**
@@ -587,6 +596,97 @@ export class McpIncidentReader implements IncidentReader {
       byStatus: {},
       mostRecentUpdateAt: null,
     }));
+  }
+
+  // -------------------------------------------------------------------------
+  // Signals (20260906-204144-data-source-sdk, T027; research R4)
+  // -------------------------------------------------------------------------
+
+  /** The connector's audit identity on a signals row: the grant is the
+   * agent, the grant's human is `ctx.actorId`, so the row names both the way
+   * an edge agent's row does (data-model.md §5). */
+  private signalsAttribution(scope: SessionScope): { agentInstanceId: string } {
+    return { agentInstanceId: `mcp-grant:${scope.grantId}` };
+  }
+
+  /**
+   * The incident-scoped catalog. The dispatcher has already pinned `incident`
+   * to the session's own and required it to be ongoing, so this is the plain
+   * per-organization listing (`SignalsService.listPlugins`): one entry per
+   * connected source with its `kinds` and advertised operations.
+   */
+  async signalCatalog(scope: SessionScope, _incident: ResolvedIncident): Promise<SignalCatalogView> {
+    const plugins = await this.signals.listPlugins(scope.tenantId);
+    return {
+      sources: plugins.map((p) => ({
+        source: p.source,
+        kinds: [...p.kinds],
+        operations: p.operations.map((o) => ({
+          operation: o.operation,
+          description: o.description,
+          params: { ...o.params },
+          kind: o.kind,
+          ...(o.canonical ? { canonical: o.canonical } : {}),
+        })),
+        ...(p.connectionId ? { connectionId: p.connectionId } : {}),
+        ...(p.label ? { label: p.label } : {}),
+        ...(p.accountId ? { accountId: p.accountId } : {}),
+        ...(p.contextHint ? { contextHint: p.contextHint } : {}),
+      })),
+    };
+  }
+
+  /**
+   * One proxied read, refused BEFORE any provider is touched when the catalog
+   * does not advertise `operation` for `source` (the same guard the
+   * investigator agent applies to its own tool calls): the refusal is
+   * recorded through `SignalsService.recordDenied` so it lands beside every
+   * other denied proxied call, and the caller gets a `SignalQueryRefusal`.
+   * An advertised operation goes through `SignalsService.invoke`, which
+   * audits the call under `mcp-grant:<grantId>` with the human as metadata,
+   * and returns the provider's envelope verbatim, `partial` included.
+   */
+  async querySignals(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+    args: SignalQueryArgs,
+  ): Promise<SignalQueryView | SignalQueryRefusal> {
+    const ctx = { tenantId: scope.tenantId, actorId: scope.sub };
+    const params = args.params ?? {};
+    const attribution = this.signalsAttribution(scope);
+    const catalog = await this.signals.listPlugins(scope.tenantId);
+    const entries = catalog.filter(
+      (p) => p.source === args.source && (!args.connection || p.connectionId === args.connection),
+    );
+    const refuse = async (reason: SignalQueryRefusal['reason']): Promise<SignalQueryRefusal> => {
+      await this.signals.recordDenied(ctx, args.source, args.operation, params, reason, incident.incidentId, attribution);
+      return { refused: true, reason };
+    };
+    if (entries.length === 0) return refuse('unknown-source');
+    if (!entries.some((p) => p.operations.some((o) => o.operation === args.operation))) {
+      return refuse('unknown-operation');
+    }
+    const result = await this.signals.invoke(
+      args.source,
+      args.operation,
+      params,
+      {
+        ...ctx,
+        ...(args.connection ? { connectionId: args.connection } : {}),
+        ...(args.account ? { accountId: args.account } : {}),
+      },
+      incident.incidentId,
+      attribution,
+    );
+    return {
+      source: result.source,
+      operation: result.operation,
+      params: result.params,
+      fetchedAt: result.fetchedAt,
+      raw: result.raw,
+      ...(result.partial !== undefined ? { partial: result.partial } : {}),
+      ...(result.error !== undefined ? { error: result.error } : {}),
+    };
   }
 
   /**

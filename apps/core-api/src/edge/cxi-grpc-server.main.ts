@@ -6,17 +6,26 @@
 // rather than through AppConfigService, because NestFactory.createMicroservice
 // needs the transport's `url` option SYNCHRONOUSLY, before any DI resolution
 // happens — there is no app instance yet to inject AppConfigService from.
+//
+// The shared boot sequence (logger, NestFactory, the realtime EMITTER binding
+// on the shared Redis client) lives in bootstrap/bootstrap-entrypoint.ts
+// (pluggable-core T057). The emitter binding is research.md R9's B1 fix (an
+// Opus review finding): this process has no Socket.IO server of its own, so
+// RealtimePublisher.publishIncidentEvent's `if (!this.server) return;` guard
+// would otherwise silently no-op on every write PostgresContextDriver.append()
+// commits here. Found and fixed by a REAL failing integration test:
+// `RealtimeGateway` binds the `/realtime` NAMESPACE, and a bare `new
+// Emitter(client)` broadcasts to the root namespace nothing is subscribed on —
+// the helper's `.of('/realtime')` is what reaches the same namespace every
+// real client connects to. Bound BEFORE app.listen() so no request can be
+// served before realtime fan-out actually works.
 import 'reflect-metadata';
 import { existsSync, unlinkSync } from 'node:fs';
 import { Logger } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
 import { Transport, type MicroserviceOptions } from '@nestjs/microservices';
 import { validate } from '@landfall/config';
 import { resolveCxiProtoPath, CXI_PROTO_LOADER_OPTIONS } from '@landfall/cxi';
-import { Redis } from 'ioredis';
-import { Emitter } from '@socket.io/redis-emitter';
-import type { Namespace } from 'socket.io';
-import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { bootstrapEntrypoint } from '../bootstrap/bootstrap-entrypoint';
 import { CxiGrpcServerModule } from './cxi-grpc-server.module';
 
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024; // research.md R4 — spec.md's own large-read edge case
@@ -50,7 +59,7 @@ async function bootstrap(): Promise<void> {
     }
   }
 
-  const app = await NestFactory.createMicroservice<MicroserviceOptions>(CxiGrpcServerModule, {
+  const microservice: MicroserviceOptions = {
     transport: Transport.GRPC,
     options: {
       package: 'cxi.v1',
@@ -62,7 +71,7 @@ async function bootstrap(): Promise<void> {
         'grpc.max_receive_message_length': MAX_MESSAGE_BYTES,
       },
     },
-  });
+  };
 
   // No custom exception filter is registered here, deliberately: NestJS's
   // DEFAULT filter (BaseRpcExceptionFilter, verified by reading its source)
@@ -76,31 +85,23 @@ async function bootstrap(): Promise<void> {
   // rpc-exception only) — deep-importing an unexported internal file for a
   // guarantee the default filter already provides would be needless
   // coupling to that package's implementation details, not its contract.
+  const { app } = await bootstrapEntrypoint({
+    serviceName: 'cxi-grpc-server',
+    module: CxiGrpcServerModule,
+    // A gRPC microservice listens on `url`, not a TCP port; the value is
+    // unused here and kept only because the helper's contract requires one.
+    defaultPort: 0,
+    realtime: 'publisher',
+    microservice,
+    // This process never initialised OpenTelemetry before the helper existed;
+    // kept that way (a tracing rollout for it is its own decision).
+    telemetry: false,
+  });
 
-  // research.md R9 (the B1 fix, an Opus review finding): this process has no
-  // Socket.IO server of its own, so RealtimePublisher.publishIncidentEvent's
-  // existing `if (!this.server) return;` guard would otherwise silently
-  // no-op on every write PostgresContextDriver.append() commits here. Bind
-  // it to a @socket.io/redis-emitter Emitter instead — the exact companion
-  // package to @socket.io/redis-adapter (already relied on by
-  // RedisIoAdapter for cross-replica fan-out, confirmed to share the same
-  // default Redis key convention by reading both source files) — so a
-  // broadcast issued from THIS process reaches every real Socket.IO server
-  // on every core-api replica, the same as if the write had happened
-  // in-process there. Bound BEFORE app.listen() so no request can be served
-  // before realtime fan-out actually works.
-  //
-  // Found and fixed by a REAL failing integration test, not by inspection:
-  // `RealtimeGateway` (realtime.gateway.ts) binds a `/realtime` NAMESPACE
-  // server, not the root — `@WebSocketGateway({namespace: '/realtime'})`.
-  // `Emitter`'s default constructor targets the root namespace ('/'), so a
-  // bare `new Emitter(redisClient)` broadcasts to a namespace nothing is
-  // subscribed on; `.of('/realtime')` is required to reach the SAME
-  // namespace every real client actually connects to.
-  const redisClient = new Redis(config.REDIS_URL, { lazyConnect: true });
-  await redisClient.connect();
-  const emitter = new Emitter(redisClient).of('/realtime');
-  app.get(RealtimePublisher).bind(emitter as unknown as Namespace);
+  // Same shutdown discipline as the HTTP entrypoints (issue #160): without
+  // this, PostgresContextDriver's and Prisma's OnModuleDestroy are dead code
+  // on SIGTERM. A microservice listens on `url`, so `listen()` takes no port.
+  app.enableShutdownHooks();
 
   await app.listen();
   logger.log(`Listening on ${url}`);

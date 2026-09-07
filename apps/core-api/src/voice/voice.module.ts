@@ -10,7 +10,6 @@
 // module metadata is computed before the DI container — and therefore
 // AppConfigService — exists.
 import { Module, type Type } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { ObjectStoreModule } from '../object-store/object-store.module';
@@ -26,7 +25,7 @@ const AUDIO_ENABLED = process.env.VOICE_AUDIO_ENABLED === 'true';
 const audioControllers: Type<unknown>[] = AUDIO_ENABLED ? [VoiceRecordingController, VoiceRetentionController] : [];
 
 @Module({
-  imports: [IncidentsModule, ObjectStoreModule, ScheduleModule.forRoot()],
+  imports: [IncidentsModule, ObjectStoreModule],
   controllers: [VoiceController, ...audioControllers],
   providers: [VoiceService, VoiceRecordingService, VoiceRetentionService, SessionAuthGuard],
 })

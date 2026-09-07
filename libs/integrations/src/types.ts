@@ -27,6 +27,13 @@ export interface HealthResult {
   status: 'connected' | 'failed';
   detail?: string;
   checkedAt?: string;
+  /**
+   * 20260906-204144-data-source-sdk (research R6): non-secret facts a successful verify
+   * learned that the connection should keep, merged into the stored `nonSecrets` by
+   * `IntegrationsService.configureForTenant` and `healthCheck`. The remote source stores the
+   * capabilities document it captured; every other adapter leaves this absent.
+   */
+  data?: Record<string, unknown>;
 }
 
 /** Credentials/config the user entered in the wizard (opaque map; secrets included). */

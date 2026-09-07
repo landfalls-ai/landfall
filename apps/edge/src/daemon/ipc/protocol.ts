@@ -240,7 +240,19 @@ export type AcpVerb = (typeof ACP_VERBS)[number];
  * WRITE_VERBS + LIFECYCLE_VERBS` only. The caller is the MCP tool server the
  * Full tier declares on `session/new`, running as this user beside the agent.
  */
-export const TOOL_VERBS = ['search', 'contribute'] as const;
+/*
+ * `signals.catalog` and `signals.query` (20260906-204144-data-source-sdk, T021;
+ * research R4; data-model.md §6) are TOOL verbs for the same reason `search` is:
+ * both await the network. The catalog is the control plane's incident-scoped
+ * listing (`GET …/incidents/:id/plugins?agentInstanceId=`) and a query is the
+ * shipped proxied read (`POST …/plugins/:source/invoke`), grant-checked
+ * server-side against the live `SignalsProxyGrant` this daemon's instance id
+ * names. The mirror holds no catalog and no provider data, so neither can be
+ * a `READ_VERBS` member without making "a read never awaits the network" false.
+ * Neither permits anything: every operation a source advertises is a read, and
+ * `FORBIDDEN_VERBS` is unchanged.
+ */
+export const TOOL_VERBS = ['search', 'contribute', 'signals.catalog', 'signals.query'] as const;
 export type ToolVerb = (typeof TOOL_VERBS)[number];
 
 export const IPC_VERBS = [
@@ -576,6 +588,55 @@ export type ContributeAck =
   | { outcome: 'accepted'; id: string; redactionCount: number }
   | { outcome: 'duplicate'; id: string }
   | { outcome: 'refused'; reason: string };
+
+/**
+ * `signals.catalog`: the incident-scoped source catalog for the joined
+ * incident, answered by the control plane. One entry per connected source
+ * (`ConnectedPlugin` in `@landfall/signals`: `source`, `kinds`, `operations`,
+ * and the connection/account hints an agent passes back on a query).
+ * Typed structurally here so this package does not import `@landfall/signals`.
+ */
+export type SignalsCatalogParams = Record<string, never>;
+
+export interface SignalsCatalogEntry {
+  source: string;
+  kinds: string[];
+  operations: Array<{ operation: string; description: string; params: Record<string, string>; kind: string; [k: string]: unknown }>;
+  connectionId?: string;
+  label?: string;
+  accountId?: string;
+  contextHint?: string;
+  [k: string]: unknown;
+}
+
+export type SignalsCatalogResult = SignalsCatalogEntry[];
+
+/**
+ * `signals.query`: one read against one source of the joined incident, in
+ * the shipped `POST …/plugins/:source/invoke` body shape. `connection` and
+ * `account` are the catalog entry's `connectionId`/`accountId`, required only
+ * when the organization has more than one; the server refuses an ambiguous
+ * or unknown one rather than guessing.
+ */
+export interface SignalsQueryParams {
+  source: string;
+  operation: string;
+  params?: Record<string, unknown>;
+  connection?: string;
+  account?: string;
+}
+
+/** The provider's `RawResult` envelope, verbatim: `partial: true` plus `error`
+ * is a degraded read, never a refusal (a refusal is a thrown error). */
+export interface SignalsQueryResult {
+  source: string;
+  operation: string;
+  params: Record<string, unknown>;
+  fetchedAt: string;
+  raw: unknown;
+  partial?: boolean;
+  error?: string;
+}
 
 /** `hookEvent` — one raw post-execution delivery from a harness hook.
  *

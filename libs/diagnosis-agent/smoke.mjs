@@ -1,18 +1,16 @@
-// Live smoke test: Strands Agent + local Ollama (Qwen) + a tool call + streaming.
+// Live smoke test: Strands Agent + the configured provider (local Ollama/Qwen by
+// default) + a tool call + streaming.
 // Run:  node libs/diagnosis-agent/smoke.mjs
+//       MODEL_PROVIDER=ollama OLLAMA_MODEL=llama3:70b node libs/diagnosis-agent/smoke.mjs
 import { Agent, tool } from '@strands-agents/sdk';
-import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import { z } from 'zod';
+import { buildModel } from './src/model.mjs';
+import { modelConfigFromEnv } from './src/model-config-from-env.mjs';
 
-const MODEL = process.env.OLLAMA_MODEL ?? 'qwen3-coder:30b';
-console.log(`[smoke] model=${MODEL} via Ollama (localhost:11434/v1)`);
+const config = modelConfigFromEnv();
+console.log(`[smoke] model=${config.label}${config.baseUrl ? ` via ${config.baseUrl}` : ''}`);
 
-const model = new OpenAIModel({
-  api: 'chat',
-  modelId: MODEL,
-  apiKey: 'ollama', // Ollama ignores the key
-  clientConfig: { baseURL: 'http://localhost:11434/v1' },
-});
+const model = buildModel(config);
 
 let toolCalled = false;
 const getMetric = tool({

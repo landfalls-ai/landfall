@@ -53,22 +53,27 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     expect(fixture.source.path).toBe('internal/tools/tools.go');
   });
 
-  it('enumerates exactly the tools tools.go declares — 16 distinct names', () => {
+  it('enumerates exactly the tools tools.go declares — 19 distinct names', () => {
     const declared = toolNamesInSourceOrder();
     expect(new Set(declared).size).toBe(declared.length); // no duplicate declarations
     expect([...declared].sort()).toEqual([...fixture.union.tools].sort());
-    expect(fixture.union.count).toBe(16);
-    expect(declared).toHaveLength(16);
+    expect(fixture.union.count).toBe(19);
+    expect(declared).toHaveLength(19);
   });
 
-  it('splits the declarations the way the source does: 14 base + 1 direct-only + 1 bridge-only', () => {
+  it('splits the declarations the way the source does: 16 base + record_activity + describe_widget_types + share_with_room', () => {
     const declared = toolNamesInSourceOrder();
-    // Source order is base literal first, then record_activity, then
-    // share_with_room — both appended after the literal, deliberately, so the
-    // existing surface's ordering is untouched.
-    expect(declared.slice(0, 14)).toEqual(fixture.baseLiteral.tools);
-    expect(declared.slice(14)).toEqual([
+    // Source TEXT order is the base literal, then record_activity (direct-mode
+    // only, conditionally appended), then describe_widget_types (appended
+    // unconditionally, present in BOTH modes — it is not "mode-only" the way
+    // record_activity/share_with_room are, even though it textually sits
+    // between them), then share_with_room (bridge-mode only). Regex order
+    // follows the source text regardless of which runtime branch a reader's
+    // eye follows, so this is the literal tail after the 16-entry base.
+    expect(declared.slice(0, 16)).toEqual(fixture.baseLiteral.tools);
+    expect(declared.slice(16)).toEqual([
       ...fixture.modeOnly.direct,
+      'describe_widget_types',
       ...fixture.modeOnly.bridge,
     ]);
   });
@@ -78,21 +83,33 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     expect(fixture.movedToWorker.count).toBe(7);
   });
 
-  it('direct mode is the base literal plus record_activity — 15 tools', () => {
+  it('direct mode is the base literal plus record_activity plus describe_widget_types — 18 tools', () => {
     expect(fixture.modes.direct.tools).toEqual([
       ...fixture.baseLiteral.tools,
       'record_activity',
+      'describe_widget_types',
     ]);
     expect(fixture.modes.direct.tools).toHaveLength(fixture.modes.direct.count);
-    expect(fixture.modes.direct.count).toBe(15);
+    expect(fixture.modes.direct.count).toBe(18);
   });
 
-  it('bridge mode is the base literal minus the seven, plus share_with_room — 8 tools', () => {
+  it('bridge mode is the base literal minus the seven, plus describe_widget_types and share_with_room — 11 tools', () => {
     const moved = new Set(fixture.movedToWorker.tools);
-    const expected = [...fixture.baseLiteral.tools.filter((t) => !moved.has(t)), 'share_with_room'];
+    const expected = [
+      ...fixture.baseLiteral.tools.filter((t) => !moved.has(t)),
+      'describe_widget_types',
+      'share_with_room',
+    ];
     expect(fixture.modes.bridge.tools).toEqual(expected);
     expect(fixture.modes.bridge.tools).toHaveLength(fixture.modes.bridge.count);
-    expect(fixture.modes.bridge.count).toBe(8);
+    expect(fixture.modes.bridge.count).toBe(11);
+  });
+
+  it('the signal-read tools (landfall-cli#12) appear identically in both modes, unlike the room-write verbs', () => {
+    for (const verb of ['get_signal_catalog', 'query_signals']) {
+      expect(fixture.modes.direct.tools).toContain(verb);
+      expect(fixture.modes.bridge.tools).toContain(verb);
+    }
   });
 
   it('records the capability ceiling: bridge mode has no direct vetting or publish verb', () => {
@@ -128,8 +145,8 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
       ),
       'utf8',
     );
-    expect(contract).toContain('15 tools');
-    expect(contract).toContain('8 tools');
-    expect(contract).toContain('16 distinct tool names');
+    expect(contract).toContain('18 tools');
+    expect(contract).toContain('11 tools');
+    expect(contract).toContain('19 distinct tool names');
   });
 });

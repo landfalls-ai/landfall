@@ -2,16 +2,17 @@ import {
   CanActivate,
   ExecutionContext,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { AUTHORIZER, incidentObject, orgObject, userSubject, type Authorizer } from './authorizer';
 import {
   PERMISSION_METADATA_KEY,
   type PermissionRequirement,
 } from './decorators';
-import { OpenFgaService } from './openfga.service';
 import type { AuthenticatedRequest } from './types';
 
 /**
@@ -76,7 +77,7 @@ export class PoliciesGuard implements CanActivate {
 
   constructor(
     private readonly reflector: Reflector,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -124,7 +125,7 @@ export class PoliciesGuard implements CanActivate {
       }
     }
 
-    const subject = this.openfga.userSubject(subjectId);
+    const subject = userSubject(subjectId);
 
     const resolution = await this.resolveObject(requirement, request);
     if (resolution.kind !== 'resolved') {
@@ -143,7 +144,7 @@ export class PoliciesGuard implements CanActivate {
       throw new ForbiddenException('Authorization target could not be resolved');
     }
 
-    const allowed = await this.openfga.check(
+    const allowed = await this.authz.check(
       subject,
       requirement.relation,
       resolution.object,
@@ -181,7 +182,7 @@ export class PoliciesGuard implements CanActivate {
       const paramName = requirement.param ?? 'id';
       const incidentId = request.params?.[paramName];
       return incidentId
-        ? { kind: 'resolved', object: this.openfga.incidentObject(incidentId) }
+        ? { kind: 'resolved', object: incidentObject(incidentId) }
         : { kind: 'indeterminate' };
     }
 
@@ -190,7 +191,7 @@ export class PoliciesGuard implements CanActivate {
     if (tenantId.kind !== 'resolved') {
       return tenantId;
     }
-    return { kind: 'resolved', object: this.openfga.orgObject(tenantId.object) };
+    return { kind: 'resolved', object: orgObject(tenantId.object) };
   }
 
   /**

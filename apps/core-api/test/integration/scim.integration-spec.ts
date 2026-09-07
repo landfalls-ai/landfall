@@ -7,7 +7,7 @@
 
 import request from 'supertest';
 import type { Server } from 'node:http';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { withTenant } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -15,7 +15,7 @@ import { onboardUser } from './flows';
 describe('SCIM provisioning (US6) integration', () => {
   let stack: IntegrationStack;
   let server: Server;
-  let openfga: OpenFgaService;
+  let openfga: Authorizer;
 
   const slugA = 'scim-org-a';
   const slugB = 'scim-org-b';
@@ -29,7 +29,7 @@ describe('SCIM provisioning (US6) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    openfga = stack.app.get(OpenFgaService);
+    openfga = stack.app.get<Authorizer>(AUTHORIZER);
 
     // Org A: owner onboards + creates the org (owner gets the FGA admin tuple).
     const ownerA = await onboardUser(stack.app, 'owner-a@example.com');
@@ -116,9 +116,9 @@ describe('SCIM provisioning (US6) integration', () => {
 
     // The OpenFGA `member` tuple was written.
     const isMember = await openfga.check(
-      openfga.userSubject(provisionedUserId),
+      userSubject(provisionedUserId),
       'member',
-      openfga.orgObject(orgAId),
+      orgObject(orgAId),
     );
     expect(isMember).toBe(true);
   });
@@ -194,9 +194,9 @@ describe('SCIM provisioning (US6) integration', () => {
 
     // The FGA member tuple is gone.
     const isMember = await openfga.check(
-      openfga.userSubject(provisionedUserId),
+      userSubject(provisionedUserId),
       'member',
-      openfga.orgObject(orgAId),
+      orgObject(orgAId),
     );
     expect(isMember).toBe(false);
   });

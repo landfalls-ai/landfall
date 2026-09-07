@@ -20,7 +20,11 @@
 // distinguishable from "fine, nothing there".
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
-import { rawResult, type SourcePlugin } from '../plugin';
+import { epochToIso, type RawSeries } from '../../model/shapes';
+import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
+import type { MetricsCapability, MetricsSource } from '../kinds';
+import { rawResult } from '../plugin';
+import { asArray, finiteNumber, isRecord, promLabel, sortPoints } from '../shape-utils';
 
 /**
  * Base URL (for this deployment, the compose-internal `http://prometheus:9090` — spec.md's
@@ -45,8 +49,19 @@ const DEFAULT_LOOKBACK_MINUTES = 60;
  * Read-only plugin for the `prometheus` source. OWNS the credentialed `bearerToken`/`basicAuth`;
  * neither is ever exposed to a caller. Operations return Prometheus's JSON API response verbatim.
  */
-export class PrometheusPlugin implements SourcePlugin {
+export class PrometheusPlugin implements MetricsSource {
   readonly source = 'prometheus';
+
+  /** 20260906-204144-data-source-sdk: per-operation time-range vocabulary (research R1),
+   * static and registered at module load so `windowDescriptorFor` needs no instance. */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    rangeQuery: { start: 'start', end: 'end', step: 'step', format: 'iso', stepFormat: 'duration' },
+  };
+
+  /** 20260906-204144-data-source-sdk (T030): the canonical metrics capability; every call
+   * delegates to `invoke()`. `range`/`instant` take `expr` (PromQL); `step` is seconds and
+   * is encoded as Prometheus's duration string. */
+  readonly metrics: MetricsCapability;
 
   private readonly baseUrl: string;
   private readonly bearerToken?: string;
@@ -54,6 +69,27 @@ export class PrometheusPlugin implements SourcePlugin {
   private readonly fetchImpl: typeof fetch;
 
   constructor(config: PrometheusPluginConfig, fetchImpl: typeof fetch = fetch) {
+    this.metrics = {
+      window: PrometheusPlugin.WINDOWS['rangeQuery'],
+      toSeries: (raw) => PrometheusPlugin.toSeries(raw),
+      list: (filter, ctx) => this.invoke('listMetrics', filter.match ? { match: filter.match } : {}, ctx),
+      range: (q, ctx) =>
+        this.invoke(
+          'rangeQuery',
+          applyWindow(
+            this.metrics.window,
+            { promql: q.expr ?? '', ...(q.step ? { step: `${q.step}s` } : {}) },
+            q.window,
+          ),
+          ctx,
+        ),
+      instant: (q, ctx) =>
+        this.invoke(
+          'instantQuery',
+          { promql: q.expr ?? '', ...(q.atMs ? { time: new Date(q.atMs).toISOString() } : {}) },
+          ctx,
+        ),
+    };
     // Trailing slash stripped so `${this.baseUrl}/api/v1/...` never doubles up — the same
     // defensive trim `sentryApiBase`/`coralogixApiBase` apply in tenant-credential-resolver.ts.
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
@@ -68,6 +104,8 @@ export class PrometheusPlugin implements SourcePlugin {
         // The exact name `discover_metrics` (libs/diagnosis-agent/src/tools.mjs) hardcodes —
         // DO NOT RENAME. Any other name makes this plugin invisible to that tool.
         operation: 'listMetrics',
+        kind: 'metrics',
+        canonical: 'list',
         description:
           "Prometheus's /api/v1/label/__name__/values — DISCOVER what metric names exist before querying.",
         params: {
@@ -76,6 +114,7 @@ export class PrometheusPlugin implements SourcePlugin {
       },
       {
         operation: 'instantQuery',
+        kind: 'metrics',
         description: "Prometheus's /api/v1/query — evaluate a PromQL expression at a single point in time.",
         params: {
           promql: 'PromQL expression',
@@ -84,6 +123,9 @@ export class PrometheusPlugin implements SourcePlugin {
       },
       {
         operation: 'rangeQuery',
+        kind: 'metrics',
+        canonical: 'range',
+        window: PrometheusPlugin.WINDOWS['rangeQuery'],
         description:
           "Prometheus's /api/v1/query_range — evaluate a PromQL expression over a time range, for correlating a metric against an incident's window.",
         params: {
@@ -95,11 +137,41 @@ export class PrometheusPlugin implements SourcePlugin {
       },
       {
         operation: 'listAlerts',
+        kind: 'metrics',
         description:
           "Prometheus's /api/v1/alerts — currently-firing alerts, independent of whether one has already triggered a Landfall incident.",
         params: {},
       },
     ];
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R2, T040): shaped view over a Prometheus
+   * API payload, `data.result[]` as a `matrix` (`values: [[epochS, "v"], ...]`) or a
+   * `vector` (`value: [epochS, "v"]`), one series per result labeled `name{k=v,...}`.
+   * A Loki `streams` result carries log lines in the value slot and is never a series.
+   * `undefined` for any other payload. Moved here from the dashboard engine's planner.
+   */
+  static toSeries(raw: unknown): RawSeries[] | undefined {
+    if (!isRecord(raw) || !isRecord(raw['data'])) return undefined;
+    const data = raw['data'];
+    if (data['resultType'] === 'streams' || !Array.isArray(data['result'])) return undefined;
+    const result = asArray(data['result']);
+    const known = data['resultType'] === 'matrix' || data['resultType'] === 'vector';
+    if (!known && !result.some((x) => isRecord(x) && (Array.isArray(x['values']) || Array.isArray(x['value'])))) return undefined;
+    return result
+      .flatMap((x) => {
+        if (!isRecord(x)) return [];
+        const rows = Array.isArray(x['values']) ? asArray(x['values']) : Array.isArray(x['value']) ? [x['value']] : [];
+        const points = rows.flatMap((p) => {
+          if (!Array.isArray(p) || p.length < 2) return [];
+          const t = epochToIso(p[0]);
+          const v = finiteNumber(p[1]);
+          return t && v !== undefined ? [{ t, v }] : [];
+        });
+        return [{ label: promLabel(x['metric']), points: sortPoints(points) }];
+      })
+      .filter((s) => s.points.length > 0);
   }
 
   async invoke(operation: string, params: Record<string, unknown>, _ctx: TenantContext): Promise<RawResult> {
@@ -177,3 +249,6 @@ export class PrometheusPlugin implements SourcePlugin {
     return res.json();
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load.
+registerWindows('prometheus', PrometheusPlugin.WINDOWS);

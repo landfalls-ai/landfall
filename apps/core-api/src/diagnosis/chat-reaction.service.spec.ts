@@ -15,7 +15,7 @@
 // `appendSystemEvent`'s optimistic-concurrency semantics.
 import type { WidgetBuildService } from '../dashboards/widget-build.service';
 import { ChatReactionService } from './chat-reaction.service';
-import type { NatsEventBus, DomainEvent } from '@landfall/events';
+import type { EventBus, DomainEvent } from '@landfall/events';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { PrismaService } from '@landfall/persistence';
 import type { AppConfigService } from '@landfall/config';
@@ -23,6 +23,7 @@ import type { SignalsService } from '../signals/signals.service';
 import type { AdmissionService } from '../vetting/admission.service';
 import type { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import type { SharedRateWindow } from './shared-rate-window';
+import type { ModelProviderPort } from './model-provider.token';
 
 jest.mock('@landfall/persistence', () => ({
   orgByTenantId: jest.fn(async () => ({ slug: 'acme', name: 'Acme' })),
@@ -62,7 +63,7 @@ function makeFakeIncidents() {
 
 function makeDeps() {
   const { incidents, events } = makeFakeIncidents();
-  const bus = { subscribe: jest.fn() } as unknown as NatsEventBus;
+  const bus = { subscribe: jest.fn() } as unknown as EventBus;
   const prisma = {} as unknown as PrismaService;
   const config = {
     chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent' },
@@ -77,7 +78,16 @@ function makeDeps() {
   const rateWindow = { tryAcquire: jest.fn(async () => true) } as unknown as SharedRateWindow;
   // 20260904-130050: the shared widget build path; the chat path used to append an empty card.
   const widgetBuild = { buildAndRender: jest.fn(async () => ({ ok: true })) } as unknown as WidgetBuildService;
-  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, widgetBuild, rateWindow);
+  // pluggable-core T021: the MODEL_PROVIDER port; the engine is mocked above, so
+  // only `config` needs to be a value buildModel can be handed.
+  const memoryConfig = { name: 'memory', modelId: 'scripted', label: 'scripted (memory)', maxTokens: 256 } as const;
+  const modelProvider: ModelProviderPort = {
+    name: 'memory',
+    config: memoryConfig,
+    modelLabel: () => memoryConfig.label,
+    capabilities: () => ({ toolCalling: false, streaming: true, maxTokens: 256 }),
+  };
+  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, widgetBuild, rateWindow, modelProvider);
   return { svc, incidents, events, config, rateWindow };
 }
 

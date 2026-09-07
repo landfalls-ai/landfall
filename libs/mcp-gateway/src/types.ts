@@ -313,7 +313,11 @@ export type ReadToolName =
   | 'list_closed_incidents'
   | 'query_org_memory'
   | 'get_org_memory_summary'
-  | 'describe_widget_types';
+  | 'describe_widget_types'
+  // 20260906-204144-data-source-sdk (T025): the incident's source catalog and
+  // one read against it, incident-scoped sessions only.
+  | 'get_signal_catalog'
+  | 'query_signals';
 
 export type WriteToolName = 'acknowledge_incident';
 
@@ -338,6 +342,14 @@ export interface ToolDescriptor {
   readOnly: boolean;
   /** True for the ChatGPT aliases, which are advertised only behind the flag. */
   alias?: boolean;
+  /**
+   * 20260906-204144-data-source-sdk (research R4): dispatchable ONLY on a
+   * session pinned to one incident. An organization-scoped session is refused
+   * at the gate, before the reader is touched: the signals proxy audits and
+   * revokes per incident, and a read with no incident to attribute it to
+   * would have no row to land in.
+   */
+  incidentScopedOnly?: boolean;
   inputSchema: {
     type: 'object';
     properties: Record<
@@ -637,6 +649,67 @@ export interface AcknowledgementView {
 // The reader facade
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Signals (20260906-204144-data-source-sdk, T025)
+// ---------------------------------------------------------------------------
+
+/** One advertised read operation of a connected source. Structurally the
+ * `OperationDescriptor` of `@landfall/signals`, retyped here so this pure
+ * library does not import the provider SDKs that package pulls in. */
+export interface SignalOperationView {
+  operation: string;
+  description: string;
+  params: Record<string, string>;
+  kind: string;
+  canonical?: string;
+}
+
+/** One catalog entry (`ConnectedPlugin` in `@landfall/signals`). */
+export interface SignalCatalogEntryView {
+  source: string;
+  kinds: string[];
+  operations: SignalOperationView[];
+  connectionId?: string;
+  label?: string;
+  accountId?: string;
+  contextHint?: string;
+}
+
+/** `get_signal_catalog` result. */
+export interface SignalCatalogView {
+  sources: SignalCatalogEntryView[];
+}
+
+/** `query_signals` arguments, validated by the dispatcher before the reader. */
+export interface SignalQueryArgs {
+  source: string;
+  operation: string;
+  params?: Record<string, unknown>;
+  connection?: string;
+  account?: string;
+}
+
+/** A read the reader REFUSED before invoking any provider: the source is not
+ * in the incident's catalog, or the operation is not one it advertises. The
+ * dispatcher turns this into an error result; a degraded provider read is
+ * NOT this shape (it is a `SignalQueryView` with `partial: true`). */
+export interface SignalQueryRefusal {
+  refused: true;
+  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account';
+}
+
+/** `query_signals` result: the provider's `RawResult` envelope, verbatim.
+ * `partial: true` plus `error` is a degraded read, not a refusal. */
+export interface SignalQueryView {
+  source: string;
+  operation: string;
+  params: Record<string, unknown>;
+  fetchedAt: string;
+  raw: unknown;
+  partial?: boolean;
+  error?: string;
+}
+
 /**
  * The facade the dispatcher reads through, implemented in core-api over the
  * platform's existing tenant-isolated read surfaces. Every method except
@@ -670,6 +743,17 @@ export interface IncidentReader {
   queryMemory(scope: SessionScope, topic: string): Promise<MemoryTopicView>;
   /** Feature 081 (US2): the org-wide memory overview, counts only. */
   memoryOverview(scope: SessionScope): Promise<MemoryOverviewView>;
+  /** 20260906-204144-data-source-sdk (T025): the incident-scoped source
+   * catalog, from `SignalsService.listPlugins`. Read-only. */
+  signalCatalog(scope: SessionScope, incident: ResolvedIncident): Promise<SignalCatalogView>;
+  /** 20260906-204144-data-source-sdk (T025): one proxied read through
+   * `SignalsService.invoke`, audited under `mcp-grant:<grantId>`. Read-only;
+   * an operation the catalog does not advertise is refused before invoking. */
+  querySignals(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+    args: SignalQueryArgs,
+  ): Promise<SignalQueryView | SignalQueryRefusal>;
   /** THE ONE WRITE. Appends one attributed event and changes nothing else. */
   acknowledge(
     scope: SessionScope,

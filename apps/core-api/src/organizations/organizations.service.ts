@@ -1,6 +1,7 @@
 import {
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -14,7 +15,7 @@ import {
   withTenant, resolveTenantIdBySlug,
   type Membership as MembershipRow,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
@@ -79,7 +80,7 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly demoSeed: DemoSeedService,
     private readonly analytics: AnalyticsService,
   ) {}
@@ -206,13 +207,13 @@ export class OrganizationsService {
     this.analytics.capture(ownerUserId, 'org.created', { source: 'onboarding' });
 
     // Mirror the owner membership into OpenFGA so PoliciesGuard checks reflect
-    // real membership (US4/T050). Best-effort: OpenFgaService swallows errors,
+    // real membership (US4/T050). Best-effort: the authorizer swallows errors,
     // so a down FGA never breaks org creation.
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.userSubject(ownerUserId),
+        user: userSubject(ownerUserId),
         relation: 'admin',
-        object: this.openfga.orgObject(newOrgId),
+        object: orgObject(newOrgId),
       },
     ]);
 

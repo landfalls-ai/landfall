@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { acquireLock } from './lock';
+import { resolveModelProviderName } from '@landfall/config';
 
 // Note: libs/diagnosis-agent/package.json declares "type": "module" (its
 // existing .mjs scripts), but this local-harness/ subtree carries its own
@@ -22,6 +23,12 @@ const HARNESS_ORG_SLUG = 'local-investigation-harness';
 const HARNESS_ORG_NAME = 'Local Investigation Harness';
 
 const SESSION_PATH = join(__dirname, '.runs', 'session.json');
+
+/** 20260906-204144-data-source-sdk (T070): what `--with-fake-source` turns on. */
+export interface BootstrapOptions {
+  /** Also configure the org's `fake` connection (requires core-api under LANDFALL_FAKE_SOURCE=1). */
+  withFakeSource?: boolean;
+}
 
 export interface Session {
   accessToken: string;
@@ -128,10 +135,16 @@ export function checkLocalEnvConfig(): void {
     );
   }
 
-  const provider = get('LANDFALL_AGENT_PROVIDER');
-  if (provider && provider !== 'ollama') {
+  // pluggable-core T010: the same MODEL_PROVIDER / LANDFALL_AGENT_PROVIDER alias
+  // rule core-api applies, evaluated over the .env file's values (not this
+  // process's env). The ollama-only rejection is deliberate and unchanged.
+  const provider = resolveModelProviderName({
+    MODEL_PROVIDER: get('MODEL_PROVIDER'),
+    LANDFALL_AGENT_PROVIDER: get('LANDFALL_AGENT_PROVIDER'),
+  });
+  if (provider !== 'ollama') {
     throw new Error(
-      `LANDFALL_AGENT_PROVIDER=${provider} in .env — this harness requires the locally-hosted model, not a cloud provider (FR-004, \`/speckit-analyze\` finding U1)`,
+      `MODEL_PROVIDER=${provider} in .env — this harness requires the locally-hosted model, not a cloud provider (FR-004, \`/speckit-analyze\` finding U1)`,
     );
   }
 }
@@ -222,6 +235,35 @@ async function configureAwsConnection(accessToken: string, orgSlug: string): Pro
   }
 }
 
+/**
+ * 20260906-204144-data-source-sdk (US6, T070): configure the org's `fake` connection
+ * through the same wizard route AWS uses, only under `--with-fake-source`. The adapter is
+ * registered by core-api only when it was started with `LANDFALL_FAKE_SOURCE=1`, so the
+ * provider listing is checked first and a missing card fails with the switch named,
+ * rather than as an opaque 400 from `configure`.
+ */
+async function configureFakeConnection(accessToken: string, orgSlug: string): Promise<void> {
+  const providers = await api(`/o/${orgSlug}/integrations`, { token: accessToken });
+  if (!providers.ok) {
+    throw new Error(`provider listing failed while looking for the fake source: ${providers.status} ${await providers.text()}`);
+  }
+  const listed = ((await providers.json()) as { providers?: Array<{ id: string }> }).providers ?? [];
+  if (!listed.some((p) => p.id === 'fake')) {
+    throw new Error(
+      '--with-fake-source: core-api lists no `fake` provider. Start it with LANDFALL_FAKE_SOURCE=1 (the adapter is registered only under that flag), ' +
+        'or check that the fake source is still installed in the marketplace for this organization.',
+    );
+  }
+  const res = await api(`/o/${orgSlug}/integrations/fake/configure`, {
+    method: 'POST',
+    token: accessToken,
+    body: { config: { seed: 'local-harness' }, label: 'local-harness (fake source)' },
+  });
+  if (!res.ok) {
+    throw new Error(`fake source connection failed to configure: ${res.status} ${await res.text()}`);
+  }
+}
+
 /** T012: mint (or reuse) the org's trigger ingest token. */
 async function mintIngestToken(accessToken: string, orgSlug: string): Promise<string> {
   const res = await api(`/o/${orgSlug}/triggers/ingest-token`, { method: 'POST', token: accessToken });
@@ -235,7 +277,7 @@ async function mintIngestToken(accessToken: string, orgSlug: string): Promise<st
  * cached session is reused if present, so repeated harness invocations in one
  * session don't re-register/re-configure every time.
  */
-export async function bootstrap(): Promise<Session> {
+export async function bootstrap(options: BootstrapOptions = {}): Promise<Session> {
   // Feature 120, FR-001: refuse immediately if another invocation is already running,
   // before touching anything else — the earliest possible point to fail loudly.
   acquireLock();
@@ -248,12 +290,18 @@ export async function bootstrap(): Promise<Session> {
   if (cached) {
     // Lightweight liveness check on the cached token before trusting it.
     const probe = await api(`/o/${cached.orgSlug}/incidents`, { token: cached.accessToken });
-    if (probe.ok) return cached;
+    if (probe.ok) {
+      // The fake connection is not part of the cached session: it is configured (an
+      // idempotent verify-and-save on the `default` connection) whenever the flag asks.
+      if (options.withFakeSource) await configureFakeConnection(cached.accessToken, cached.orgSlug);
+      return cached;
+    }
   }
 
   const accessToken = await registerOrLogin();
   const orgSlug = await createOrReuseOrg(accessToken);
   await configureAwsConnection(accessToken, orgSlug);
+  if (options.withFakeSource) await configureFakeConnection(accessToken, orgSlug);
   const ingestToken = await mintIngestToken(accessToken, orgSlug);
 
   const session: Session = { accessToken, orgSlug, ingestToken };
