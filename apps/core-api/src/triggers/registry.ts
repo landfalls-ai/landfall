@@ -26,6 +26,10 @@ import { grafanaProvider } from './providers/grafana.provider';
 import { opsgenieProvider } from './providers/opsgenie.provider';
 import { pagerdutyProvider } from './providers/pagerduty.provider';
 import { sentryProvider } from './providers/sentry.provider';
+// 20260906-204144-data-source-sdk (research R7): a developer-hosted service speaking
+// the Landfall Source Protocol, on the same ingest-token surface as CloudWatch/Datadog/
+// Coralogix/Sentry above.
+import { remoteProvider } from './providers/remote.provider';
 
 export class TriggerProviderRegistry {
   private readonly providers = new Map<TriggerSource, TriggerProvider>();
@@ -95,6 +99,7 @@ export const TRIGGER_PROVIDERS: readonly TriggerProvider[] = [
   alertmanagerProvider,
   buzzProvider,
   grafanaProvider,
+  remoteProvider,
 ];
 
 let defaultRegistry: TriggerProviderRegistry | undefined;

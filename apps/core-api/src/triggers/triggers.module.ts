@@ -15,6 +15,9 @@ import {
   SimilarIncidentsController,
 } from './multi-source.controller';
 import { IntegrationsModule } from '../integrations/integrations.module';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state for the
+// remote source's trigger door; a leaf module, so no new edge in the cycle-prone graph.
+import { SourceInstallModule } from '../marketplace/source-install.module';
 import { PagerDutyWebhookController } from './pagerduty.controller';
 import { PagerDutyWebhookService } from './pagerduty.service';
 import { PagerDutySignatureGuard } from './pagerduty-signature.guard';
@@ -57,6 +60,7 @@ import { TriggerProviderController } from './triggers-provider.controller';
     IncidentsModule,
     AuditModule,
     IntegrationsModule,
+    SourceInstallModule,
     forwardRef(() => DiagnosisModule),
   ],
   controllers: [

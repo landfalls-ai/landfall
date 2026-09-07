@@ -130,6 +130,14 @@ export class McpSourcePlugin implements SourcePlugin {
       operation: tool.name,
       description: describe(tool),
       params: paramsFromInputSchema(tool.inputSchema),
+      // 20260906-204144-data-source-sdk: `kind` is now required on every descriptor.
+      // An MCP server's tools are arbitrary and this plugin implements no canonical
+      // capability of its own (raw `tools/call` passthrough only), so there is no
+      // per-tool signal to derive a kind from; `metrics` is the least-surprising
+      // default — the servers this integration exists for (mcp-grafana and similar
+      // observability tools) are metrics-shaped, and a wrong kind here only affects
+      // which discovery tool groups the operation under, never what it returns.
+      kind: 'metrics',
     }));
   }
 

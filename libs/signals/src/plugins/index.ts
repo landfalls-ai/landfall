@@ -1,6 +1,9 @@
 // Barrel for the source-plugin contract (feature 002, US2) and the concrete
-// read-only plugins.
+// read-only plugins. 20260906-204144-data-source-sdk: importing a plugin module here is
+// also what registers its `WINDOWS` table with `model/window.ts`, so every plugin must be
+// listed here, even one nothing else in this barrel references.
 export * from './plugin';
+export * from './kinds';
 export {
   CloudWatchPlugin,
   type AwsPluginConfig,
@@ -47,6 +50,35 @@ export {
   type BuzzPluginConfig,
   type BuzzRelayReader,
 } from './buzz/buzz.plugin';
+// 20260906-204144-data-source-sdk: the deterministic fake source (research R9). Reaches a
+// tenant only through the dev-gated `FakeSourceIntegrationAdapter`; exported so the
+// conformance suite and the local harness have one source that needs no credential at all.
+export {
+  FakeSourcePlugin,
+  type FakePluginConfig,
+} from './fake/fake.plugin';
+// 20260906-204144-data-source-sdk (research R6): the generic `remote` source, one plugin for any
+// service implementing the Landfall Source Protocol over HTTP or gRPC.
+export {
+  RemoteSourcePlugin,
+  probeRemoteSource,
+  createSourceClient,
+  remoteTenantRef,
+  type RemotePluginConfig,
+  type RemoteTransport,
+  type RemoteRawResult,
+  type RemoteSourceProbeResult,
+} from './remote/remote.plugin';
+export {
+  REMOTE_SOURCE_TIMEOUT_MS,
+  REMOTE_SOURCE_MAX_RESPONSE_BYTES,
+  SourceClientError,
+  type SourceClient,
+  type SourceClientOptions,
+  type SourceClientErrorKind,
+} from './remote/client';
+export { HttpSourceClient } from './remote/http-client';
+export { GrpcSourceClient, parseGrpcEndpoint } from './remote/grpc-client';
 // pluggable-core US4 (research R16): the source-factory port and one factory per plugin.
 export * from './factory';
 export { CloudWatchSourceFactory, cloudwatchCredentialSchema } from './cloudwatch/factory';
@@ -69,3 +101,10 @@ export {
   type McpDiscovery,
 } from './mcp/mcp-source-plugin';
 export { McpSourceFactory, mcpCredentialSchema } from './mcp/factory';
+// 20260906-204144-data-source-sdk: factories for the remote and fake sources above.
+export { RemoteSourceFactory, remoteCredentialSchema } from './remote/factory';
+export { FakeSourceFactory, fakeCredentialSchema } from './fake/factory';
+// 20260906-204144-data-source-sdk: the credential-free shape registry the dashboard
+// engine's WidgetExecutor wires in (see the file header for why it is separate from
+// `shape-adapters.ts`'s per-tenant, credentialed lookup).
+export { STATIC_SHAPE_BY_SOURCE, shapeRawBySource, type StaticShapeAdapters } from './shape-registry';

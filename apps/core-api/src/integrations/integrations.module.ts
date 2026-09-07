@@ -18,6 +18,9 @@ import { CONFIG_STORE } from './config-store.token';
 import { PrismaConfigStore } from './prisma-config-store';
 import { SecretsModule } from '../secrets/secrets.module';
 import { AwsOnboardingInfoService } from './aws-onboarding-info.service';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
+// module (PrismaService only) so this import cannot close a cycle.
+import { SourceInstallModule } from '../marketplace/source-install.module';
 
 @Module({
   // Feature 20260818-202035 (US5, T032): IncidentsModule is a safe, direct
@@ -37,7 +40,7 @@ import { AwsOnboardingInfoService } from './aws-onboarding-info.service';
   // module) instead of going through SignalsService/TenantPluginRegistry.
   // Pluggable-core T029: SecretsBackend comes from the ONE SecretsModule
   // binding (shared with TenantIdpModule) instead of a module-local factory.
-  imports: [IncidentsModule, SecretsModule],
+  imports: [IncidentsModule, SecretsModule, SourceInstallModule],
   // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
   // controller from IntegrationsController — it is deliberately NOT under
   // `@Controller('o/:slug/integrations')` because its callback route

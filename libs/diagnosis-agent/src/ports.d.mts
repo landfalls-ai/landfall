@@ -29,6 +29,12 @@ export type ScopeOperation = {
   description: string;
   /** Per-param hints (`paramName` → hint), advisory only; rendered into the opening prompt. */
   params: Record<string, string>;
+  /** 20260906-204144-data-source-sdk: what this operation reads (`metrics` | `logs` |
+   * `changes` | `chat`) — `renderScope` and `defaultOperationFor` route by it. */
+  kind?: 'metrics' | 'logs' | 'changes' | 'chat';
+  /** Which canonical call this operation backs, when it does (`metrics.list` /
+   * `metrics.range` / `logs.streams` / `logs.range`), rendered by `renderScope`. */
+  canonical?: 'list' | 'range' | 'streams';
 };
 
 /**
@@ -261,5 +267,18 @@ export type AgentPorts = {
   /** The organization's own institutional memory (`query_org_memory`). Absent → `{ entries: [] }`. */
   orgMemory?: {
     query: (ctx: AgentContext, topic: string) => Promise<OrgMemoryLookup>;
+  };
+  /**
+   * 20260906-204144-data-source-sdk (T034, T036): the KIND-based discovery ports.
+   * `discover_metrics` / `discover_log_groups` call these instead of naming a
+   * provider operation; absent means "this run has no kind ports" (the
+   * fixture/eval scope), and the tools answer `discovery-unavailable` honestly
+   * rather than inventing data.
+   */
+  metrics?: {
+    list: (ctx: AgentContext, i: { source: string; connection?: string; account?: string; namespace?: string; match?: string }) => Promise<unknown>;
+  };
+  logs?: {
+    streams: (ctx: AgentContext, i: { source: string; connection?: string; account?: string; prefix?: string; label?: string }) => Promise<unknown>;
   };
 };

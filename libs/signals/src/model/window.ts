@@ -5,8 +5,11 @@
 // to operations). Static on purpose: the per-tenant registry's `list()` throws and
 // `listFor()` resolves credentials, so a render-time lookup must not go near
 // either (senior design review, finding 5). `operations()` on every plugin is a
-// literal array with no `this` dependence — this table mirrors those literals and
-// `window.spec.ts` asserts every entry names an operation the plugin advertises.
+// literal array with no `this` dependence; each plugin's `WINDOWS` static mirrors
+// those literals and `window.spec.ts` asserts every entry names an operation the
+// plugin advertises.
+
+import type { WindowBounds } from './shapes';
 
 export type WindowFormat = 'date' | 'iso' | 'epoch-s' | 'epoch-ms' | 'epoch-ns' | 'grafana';
 
@@ -25,38 +28,29 @@ export interface WindowSpec {
   minStepSeconds?: number;
 }
 
-export const OPERATION_WINDOWS: Record<string, Record<string, WindowSpec>> = {
-  cloudwatch: {
-    getMetricStatistics: { start: 'StartTime', end: 'EndTime', step: 'Period', format: 'date', stepFormat: 'seconds', minStepSeconds: 60 },
-    getMetricData: { start: 'StartTime', end: 'EndTime', format: 'date' },
-    filterLogEvents: { start: 'startTime', end: 'endTime', format: 'epoch-ms' },
-    lookupEvents: { start: 'StartTime', end: 'EndTime', format: 'date' },
-  },
-  datadog: {
-    queryMetrics: { start: 'from', end: 'to', format: 'epoch-s' },
-    listLogs: { start: 'from', end: 'to', format: 'iso' },
-  },
-  prometheus: {
-    rangeQuery: { start: 'start', end: 'end', step: 'step', format: 'iso', stepFormat: 'duration' },
-  },
-  loki: {
-    queryRange: { start: 'start', end: 'end', format: 'epoch-ns' },
-  },
-  coralogix: {
-    query: { start: 'startDate', end: 'endDate', format: 'iso' },
-  },
-  grafana: {
-    queryDatasource: { start: 'from', end: 'to', format: 'grafana' },
-  },
-};
+/**
+ * 20260906-204144-data-source-sdk (research R1): the static table is no longer central.
+ * Each plugin class exports `static readonly WINDOWS: Record<operation, WindowSpec>` and
+ * registers it here at module load (`registerWindows(source, table)`), so
+ * `windowDescriptorFor` stays a static, credential-free lookup for the dashboard engine's
+ * render path while the vocabulary itself lives with the plugin that speaks it. The barrel
+ * (`plugins/index.ts`) imports every plugin module, which is what guarantees registration
+ * happened before any consumer of `@landfall/signals` can ask.
+ */
+const WINDOW_TABLES = new Map<string, Record<string, WindowSpec>>();
 
-export function windowDescriptorFor(source: string, operation: string): WindowSpec | undefined {
-  return OPERATION_WINDOWS[source]?.[operation];
+/** Register (or replace) a source's per-operation window table. Called at module load. */
+export function registerWindows(source: string, table: Record<string, WindowSpec>): void {
+  WINDOW_TABLES.set(source, table);
 }
 
-export interface WindowBounds {
-  fromMs: number;
-  toMs: number;
+/** The sources that registered a window table (for tests and diagnostics). */
+export function registeredWindowSources(): string[] {
+  return [...WINDOW_TABLES.keys()];
+}
+
+export function windowDescriptorFor(source: string, operation: string): WindowSpec | undefined {
+  return WINDOW_TABLES.get(source)?.[operation];
 }
 
 /** A step (seconds) that keeps a series to roughly 120-360 points across the window. */

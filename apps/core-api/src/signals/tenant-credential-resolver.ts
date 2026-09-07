@@ -26,6 +26,16 @@
 // secrets, deps)`. What a factory needs from this process (the STS-performing AWS
 // credential resolver, the platform GitHub App auth, the dev relay-URL override) is
 // handed over as `FactoryDeps`, so the lib never imports core-api.
+//
+// 20260906-204144-data-source-sdk (US5, T066), rebased onto the factory registry above:
+// a resolved source is also checked against the marketplace's per-organization install
+// state (`SourceInstallService`) before it is returned `ok`. Deliberately AFTER the
+// credential build (not before): an uninstalled source's connection may still be
+// present, and the refusal should say `not-installed`, not surface a spurious
+// credential failure for a connection that was never the problem. The check is NOT
+// cached — the resolution result IS — so an uninstall takes effect on this source's
+// very next `resolve()` call even while a still-cached `ok` value for another source
+// keeps serving (spec US5 scenario 2).
 
 import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
@@ -45,6 +55,7 @@ import {
   SourcePluginFactoryRegistry,
   type FactoryDeps,
 } from '@landfall/signals';
+import { SourceInstallService } from '../marketplace/source-install.service';
 
 // The api-base helpers moved into the source factories with the arms that used them;
 // re-exported so their existing importers (`datadog-migration.spec.ts`, …) are unchanged.
@@ -91,7 +102,9 @@ export interface ResolvedSource {
  * `not-configured` in particular to be distinguishable from "the provider is
  * down"; 079 adds `unknown-account` — an accountId the connection does not
  * declare is an ERROR, never a fallback (the connection-level refuse-to-guess
- * posture, one level down). */
+ * posture, one level down). 20260906-204144-data-source-sdk adds
+ * `not-installed` — the connection and credential are fine, the organization
+ * has switched this source off in the marketplace. */
 export interface RefusedSource {
   status:
     | 'not-configured'
@@ -99,7 +112,8 @@ export interface RefusedSource {
     | 'unknown-connection'
     | 'unknown-source'
     | 'invalid-config'
-    | 'unknown-account';
+    | 'unknown-account'
+    | 'not-installed';
   source: string;
   reason: string;
 }
@@ -144,17 +158,23 @@ export class TenantCredentialResolver {
     // throwing, the same posture `resolve()` already has for any other
     // misconfiguration.
     private readonly githubAppAuth?: GithubAppAuth,
-    // The runtime mode for the dev relay override (`buzz/relay-url.ts`), from
-    // `AppConfigService.nodeEnv` via the module factory; never read from the
-    // environment here. Optional so the spec files that construct this class
-    // positionally are untouched; absent means "not production" is NOT assumed:
-    // an undefined mode honours the override only when one is set, which is
-    // what local dev wants and what production never has.
+    // The runtime mode for the dev relay override (`buzz/relay-url.ts`) and the
+    // remote source's plaintext-endpoint gate, from `AppConfigService.nodeEnv`
+    // via the module factory; never read from the environment here. Optional so
+    // the spec files that construct this class positionally are untouched;
+    // absent means "not production" is NOT assumed: an undefined mode honours
+    // neither override, which is what production wants and what a spec that
+    // never sets it gets for free.
     private readonly nodeEnv: string | undefined = undefined,
     // pluggable-core US4: the source factories. `TenantSignalsModule` passes the
     // registry it assembles; a spec constructing this class positionally gets the
-    // lib's shipped defaults, which are the same ten.
+    // lib's shipped defaults, which are the same twelve.
     readonly factories: SourcePluginFactoryRegistry = createDefaultSourceFactoryRegistry(),
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state.
+    // Optional for the same reason `githubAppAuth` is — a spec constructing this class
+    // without it gets the pre-marketplace behaviour (every configured source usable),
+    // never a spurious refusal for a check it never asked for.
+    private readonly installs?: SourceInstallService,
   ) {}
 
   private static key(
@@ -193,6 +213,7 @@ export class TenantCredentialResolver {
       },
       ...(this.githubAppAuth ? { githubAppAuth: this.githubAppAuth } : {}),
       relayUrl: (configured) => effectiveRelayUrl(configured, { nodeEnv: this.nodeEnv }),
+      remoteInsecureAllowed: this.nodeEnv !== 'production',
     };
   }
 
@@ -200,26 +221,36 @@ export class TenantCredentialResolver {
    * The sources this organization has actually configured — FR-033's capability
    * set. A source is offered only when resolution would succeed, so "offered" and
    * "usable" cannot drift apart. An `ambiguous` source is NOT offered without a
-   * named connection, because a read against it would be refused.
+   * named connection, because a read against it would be refused. A source the
+   * organization has explicitly uninstalled from the marketplace is skipped the
+   * same way — configured but switched off reads as not offered.
    *
    * Cached under the SAME 60-second bound as credential resolution, because the
    * agent's discovery port consults this on every tool call. FR-034's "without a
-   * restart — bounded by FR-010's cache" is exactly this.
+   * restart — bounded by FR-010's cache" is exactly this. The install check
+   * itself, added by the marketplace, still reads through on every call (see the
+   * header) — only the resolvability sweep above it is cached.
    */
   async configuredSources(tenantId: string): Promise<string[]> {
     const key = TenantCredentialResolver.key(tenantId, '*sources*', '');
     const hit = this.sourceCache.get(key);
-    if (hit && hit.expiresAt > this.now()) return hit.value;
-
-    const stored = await this.store.list(tenantId);
-    const sources: string[] = [];
-    for (const [source, integrationId] of Object.entries(this.sourceMap())) {
-      const r = resolveConnection(integrationId, stored);
-      if (r.status === 'ok') sources.push(source);
+    let sources: string[];
+    if (hit && hit.expiresAt > this.now()) {
+      sources = hit.value;
+    } else {
+      const stored = await this.store.list(tenantId);
+      sources = [];
+      for (const [source, integrationId] of Object.entries(this.sourceMap())) {
+        const r = resolveConnection(integrationId, stored);
+        if (r.status === 'ok') sources.push(source);
+      }
+      sources.sort();
+      this.sourceCache.set(key, { value: sources, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
     }
-    sources.sort();
-    this.sourceCache.set(key, { value: sources, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
-    return sources;
+    if (!this.installs) return sources;
+    const uninstalled = await this.installs.uninstalledSourceIds(tenantId);
+    if (uninstalled.size === 0) return sources;
+    return sources.filter((source) => !uninstalled.has(this.sourceMap()[source] ?? source));
   }
 
   /** Every configured connection for a provider (for the integrations UI and for
@@ -238,30 +269,42 @@ export class TenantCredentialResolver {
    * discover gate but the wrong one for the capability listing — an org with
    * two AWS connections resolves `ambiguous` unnamed and vanished from the
    * listing entirely. Names only, never a secret value; not separately cached
-   * (one `store.list` per listing, same as `connectionsFor`).
+   * (one `store.list` per listing, same as `connectionsFor`). An uninstalled
+   * source's connections are skipped for the same reason `configuredSources`
+   * skips it — no wizard card, no catalog entry, per organization.
    */
   async configuredConnections(
     tenantId: string,
   ): Promise<Array<{ source: string; connectionId: string; label?: string }>> {
     const key = TenantCredentialResolver.key(tenantId, '*connections*', '');
     const hit = this.connectionsCache.get(key);
-    if (hit && hit.expiresAt > this.now()) return hit.value;
-
-    const stored = await this.store.list(tenantId);
-    const rows: Array<{ source: string; connectionId: string; label?: string }> = [];
-    for (const [source, integrationId] of Object.entries(this.sourceMap())) {
-      for (const c of stored) {
-        if (c.integrationId !== integrationId || !c.configured) continue;
-        rows.push({ source, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}) });
+    let rows: Array<{ source: string; connectionId: string; label?: string }>;
+    if (hit && hit.expiresAt > this.now()) {
+      rows = hit.value;
+    } else {
+      const stored = await this.store.list(tenantId);
+      rows = [];
+      for (const [source, integrationId] of Object.entries(this.sourceMap())) {
+        for (const c of stored) {
+          if (c.integrationId !== integrationId || !c.configured) continue;
+          rows.push({ source, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}) });
+        }
       }
+      this.connectionsCache.set(key, { value: rows, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
     }
-    this.connectionsCache.set(key, { value: rows, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
-    return rows;
+    if (!this.installs) return rows;
+    const uninstalled = await this.installs.uninstalledSourceIds(tenantId);
+    if (uninstalled.size === 0) return rows;
+    const sourceMap = this.sourceMap();
+    return rows.filter((r) => !uninstalled.has(sourceMap[r.source] ?? r.source));
   }
 
   /**
    * Resolve one source for one organization, honouring an explicitly requested
-   * connection. Cached for {@link CREDENTIAL_CACHE_TTL_MS}.
+   * connection. Cached for {@link CREDENTIAL_CACHE_TTL_MS} — EXCEPT the
+   * install-state check, which reads through on every call (see the header) so
+   * an uninstall refuses the very next read even while the credential build it
+   * would have produced stays cached and unused.
    *
    * Refusals are cached under the same TTL, deliberately. That is what keeps
    * FR-034 ("configuration changes take effect without a restart") bounded but
@@ -279,6 +322,14 @@ export class TenantCredentialResolver {
       return { status: 'unknown-source', source, reason: `unknown-source: no telemetry source "${source}"` };
     }
     const integrationId = factory.integrationId;
+
+    if (this.installs && !(await this.installs.isInstalled(tenantId, integrationId))) {
+      return {
+        status: 'not-installed',
+        source,
+        reason: `not-installed: "${source}" has been uninstalled from the marketplace for this organization`,
+      };
+    }
 
     // The cache key must include the REQUESTED connection (and, 079, the
     // requested member account), not the resolved one: a request naming a

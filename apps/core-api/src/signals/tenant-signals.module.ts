@@ -13,8 +13,13 @@
 // accidentally fall back to.
 //
 // pluggable-core US4 (research R16): this module is also where the telemetry SOURCE
-// FACTORIES are registered — the nine existing sources plus the generic MCP source.
+// FACTORIES are registered — the nine original sources plus the generic MCP source.
 // Adding a source is one factory file in `libs/signals` and one line here.
+//
+// 20260906-204144-data-source-sdk (US5, T066), rebased onto the above: also where the
+// remote and fake source factories join the list, and where the marketplace's
+// `SourceInstallService` is handed to the resolver so a resolution can be refused
+// `not-installed`.
 
 import { Module } from '@nestjs/common';
 import {
@@ -22,12 +27,14 @@ import {
   CloudWatchSourceFactory,
   CoralogixSourceFactory,
   DatadogSourceFactory,
+  FakeSourceFactory,
   GithubSourceFactory,
   GrafanaSourceFactory,
   LokiSourceFactory,
   McpSourceFactory,
   PluginRegistry,
   PrometheusSourceFactory,
+  RemoteSourceFactory,
   SentrySourceFactory,
   SourcePluginFactoryRegistry,
 } from '@landfall/signals';
@@ -37,6 +44,10 @@ import { CONFIG_STORE } from '../integrations/config-store.token';
 import { AppConfigService } from '@landfall/config';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
 import { TenantPluginRegistry } from './tenant-plugin-registry';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
+// module, so the resolver can refuse an uninstalled source without a new cycle.
+import { SourceInstallModule } from '../marketplace/source-install.module';
+import { SourceInstallService } from '../marketplace/source-install.service';
 
 /** The telemetry sources this deployment offers. A duplicate source id throws at
  * boot (`SourcePluginFactoryRegistry.register`), never silently replaces. */
@@ -52,11 +63,16 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new GrafanaSourceFactory())
     .register(new BuzzSourceFactory())
     // pluggable-core US4: any MCP server over Streamable HTTP, read-only tools only.
-    .register(new McpSourceFactory());
+    .register(new McpSourceFactory())
+    // 20260906-204144-data-source-sdk: a developer-hosted service over the Landfall
+    // Source Protocol, and the dev-only fake source (reachable only once the fake
+    // integration adapter is itself registered under LANDFALL_FAKE_SOURCE=1).
+    .register(new RemoteSourceFactory())
+    .register(new FakeSourceFactory());
 }
 
 @Module({
-  imports: [IntegrationsModule],
+  imports: [IntegrationsModule, SourceInstallModule],
   providers: [
     { provide: SourcePluginFactoryRegistry, useFactory: buildSourceFactoryRegistry },
     {
@@ -67,11 +83,13 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         githubAppAuth: GithubAppAuth,
         config: AppConfigService,
         factories: SourcePluginFactoryRegistry,
-      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, factories),
+        installs: SourceInstallService,
+      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, factories, installs),
       // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
-      // dev-relay override (`buzz/relay-url.ts`) never reads the environment
-      // itself. No credential from it reaches the resolver (see the header).
-      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourcePluginFactoryRegistry],
+      // dev-relay override (`buzz/relay-url.ts`) and the remote source's
+      // plaintext-endpoint gate never read the environment themselves. No
+      // credential from it reaches the resolver (see the header).
+      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourcePluginFactoryRegistry, SourceInstallService],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is

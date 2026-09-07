@@ -21,6 +21,8 @@ import {
   WRITE_VERBS,
   type ContributeAck,
   type SearchResult,
+  type SignalsCatalogResult,
+  type SignalsQueryResult,
 } from '../src/daemon/ipc/protocol';
 import { DaemonRpcClient } from '../src/panel/rpc-client';
 import { fakeSocketFactory } from './support/fake-socket';
@@ -71,8 +73,11 @@ describe('T030 — the tool verbs (search, contribute)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('declares both verbs, in their own category, and forbids the same names as before', () => {
-    expect([...TOOL_VERBS]).toEqual(['search', 'contribute']);
+  it('declares the tool verbs, in their own category, and forbids the same names as before', () => {
+    // 20260906-204144-data-source-sdk (T021) appended `signals.catalog` and
+    // `signals.query`: both await the network, so they belong here and not
+    // among the reads.
+    expect([...TOOL_VERBS]).toEqual(['search', 'contribute', 'signals.catalog', 'signals.query']);
     for (const verb of TOOL_VERBS) {
       expect(IPC_VERBS as readonly string[]).toContain(verb);
       // NOT a read (reads never touch the network) and NOT a write (writes are
@@ -83,11 +88,52 @@ describe('T030 — the tool verbs (search, contribute)', () => {
     for (const forbidden of FORBIDDEN_VERBS) expect(IPC_VERBS as readonly string[]).not.toContain(forbidden);
   });
 
-  it('refuses both before a room is joined, with a reason and no network call', async () => {
+  it('refuses every tool verb before a room is joined, with a reason and no network call', async () => {
     await expect(client.call('search', { query: 'origin' })).rejects.toThrow(/join a war room first/);
     const ack = await client.call<ContributeAck>('contribute', { kind: 'finding', text: 'x' });
     expect(ack).toEqual({ outcome: 'refused', reason: expect.stringMatching(/join a war room first/) });
-    expect(stub.requests.filter((r) => r.includes('/edge/'))).toHaveLength(0);
+    await expect(client.call('signals.catalog')).rejects.toThrow(/join a war room first/);
+    await expect(client.call('signals.query', { source: 'loki', operation: 'queryRange' })).rejects.toThrow(/join a war room first/);
+    expect(stub.requests.filter((r) => r.includes('/edge/') || r.includes('/plugins'))).toHaveLength(0);
+  });
+
+  it('`signals.catalog` goes to the incident-scoped catalog route under the registered instance (20260906-204144-data-source-sdk)', async () => {
+    await client.call('join', { code: STUB_JOIN_CODE });
+    const catalog = await client.call<SignalsCatalogResult>('signals.catalog');
+    expect(catalog.map((c) => c.source)).toEqual(['loki']);
+    expect(catalog[0].kinds).toEqual(['logs']);
+    expect(catalog[0].operations.map((o) => o.operation)).toEqual(['queryRange']);
+    const hit = stub.requests.find((r) => r.includes(`/incidents/${STUB_INCIDENT_ID}/plugins?`));
+    expect(hit).toBeDefined();
+    expect(hit).toContain(`agentInstanceId=${STUB_AGENT_INSTANCE_ID}`);
+  });
+
+  it('`signals.query` POSTs the shipped invoke body with the instance id, and returns the RawResult verbatim', async () => {
+    await client.call('join', { code: STUB_JOIN_CODE });
+    const result = await client.call<SignalsQueryResult>('signals.query', {
+      source: 'loki',
+      operation: 'queryRange',
+      params: { query: '{app="core-api"}' },
+      account: 'prod-eu',
+    });
+    expect(result).toMatchObject({ source: 'loki', operation: 'queryRange', params: { query: '{app="core-api"}' } });
+    expect(result.raw).toBeDefined();
+    expect(stub.invocations).toHaveLength(1);
+    expect(stub.invocations[0].source).toBe('loki');
+    expect(stub.invocations[0].body).toMatchObject({
+      operation: 'queryRange',
+      params: { query: '{app="core-api"}' },
+      accountId: 'prod-eu',
+      agentInstanceId: STUB_AGENT_INSTANCE_ID,
+    });
+    expect(stub.invocations[0].body).not.toHaveProperty('connectionId');
+  });
+
+  it('`signals.query` refuses a missing source or operation without asking the network', async () => {
+    await client.call('join', { code: STUB_JOIN_CODE });
+    await expect(client.call('signals.query', { source: 'loki' })).rejects.toThrow(/source and an operation/);
+    await expect(client.call('signals.query', { operation: 'queryRange' })).rejects.toThrow(/source and an operation/);
+    expect(stub.invocations).toHaveLength(0);
   });
 
   it('`search` goes to the control plane’s own search route and returns its hits', async () => {

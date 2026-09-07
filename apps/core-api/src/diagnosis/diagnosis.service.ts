@@ -454,6 +454,8 @@ export class DiagnosisService {
               : async (_c: unknown, i: { resource: string }) => (SCENARIO.data as Record<string, unknown>)[i.resource] ?? { error: 'no such resource' },
           },
           ...(live ? { discover: live.discover } : {}),
+          // 20260906-204144-data-source-sdk (T034): the kind-based discovery ports.
+          ...(live ? { metrics: live.metrics, logs: live.logs } : {}),
           // read_room_activity (022): what other investigators published, compact
           // + attributed. Their text is untrusted DATA (the tool says so too).
           room: {

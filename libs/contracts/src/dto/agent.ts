@@ -29,9 +29,21 @@ export const QueryMetricInputSchema = z.object({
   operation: z.string().min(1),
   resource: z.string().min(1),
 });
-/** Discovery (feature 013): enumerate what exists; resource is discovered, not required. */
-export const DiscoverMetricsInputSchema = z.object({ source: z.string().min(1), namespace: z.string().optional() });
-export const DiscoverLogGroupsInputSchema = z.object({ source: z.string().min(1), prefix: z.string().optional() });
+/** Discovery (feature 013): enumerate what exists; resource is discovered, not required.
+ * 20260906-204144-data-source-sdk (T036): kind-based (the source's canonical `metrics.list` /
+ * `logs.streams`), addressable to a connection / member account like `query_metric`. */
+export const DiscoverMetricsInputSchema = z.object({
+  source: z.string().min(1),
+  namespace: z.string().optional(),
+  connection: z.string().optional(),
+  account: z.string().optional(),
+});
+export const DiscoverLogGroupsInputSchema = z.object({
+  source: z.string().min(1),
+  prefix: z.string().optional(),
+  connection: z.string().optional(),
+  account: z.string().optional(),
+});
 
 /**
  * Feature 20260818 (GitHub source-control integration): pins a finding to a

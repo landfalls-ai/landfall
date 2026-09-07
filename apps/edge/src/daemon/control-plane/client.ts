@@ -9,6 +9,8 @@
 //   GET  /o/:slug/incidents/:id/events?sinceSeq=…           IncidentsController.getTimeline
 //   POST /j/:code/redeem                                    EdgeShortLinkController.redeem
 //   GET  /o/:slug/incidents/:id/edge/context/search?q=…     EdgeController.contextSearch
+//   GET  /o/:slug/incidents/:id/plugins?agentInstanceId=…   SignalsController.listIncidentPlugins
+//   POST /o/:slug/incidents/:id/plugins/:source/invoke      SignalsController.invoke
 //
 // THE HYDRATION CHAIN IS A CHAIN, NOT TWO INDEPENDENT READS. `frame` returns
 // `version = asOfSeq + 1` alongside `asOfSeq`, and the delta that follows must
@@ -412,6 +414,71 @@ export class ControlPlaneClient {
       `${this.incidentPath(slug, incidentId)}/edge/context/search?q=${encodeURIComponent(query)}${agent}`,
     );
     return { hits: Array.isArray(result?.hits) ? result.hits : [] };
+  }
+
+  /**
+   * `GET …/incidents/:id/plugins?agentInstanceId=`: the incident-scoped source
+   * catalog (20260906-204144-data-source-sdk, T022; research R4).
+   *
+   * Follows `readGuardrailConfig`: the route is grant-checked server-side for
+   * an edge session, so the SERVER-ISSUED instance id from `edge/join` rides
+   * along and a 403 ("no live grant") is surfaced as `ControlPlaneHttpError`,
+   * never swallowed into an empty catalog. The daemon calls
+   * `ensureAgentInstance()` before this; the caller here is the daemon's own
+   * `signals.catalog` verb. A network read, and said so (`TOOL_VERBS`).
+   *
+   * The route answers the bare array; the sibling human route answers
+   * `{ plugins }`, and a client that only ever accepted one shape would break on
+   * the other, so both are accepted here.
+   */
+  async getSignalCatalog(
+    slug: string,
+    incidentId: string,
+    agentInstanceId?: string,
+  ): Promise<unknown[]> {
+    const query = agentInstanceId
+      ? `?agentInstanceId=${encodeURIComponent(agentInstanceId)}`
+      : '';
+    const result = await this.getJson<unknown[] | { plugins?: unknown[] }>(
+      `${this.incidentPath(slug, incidentId)}/plugins${query}`,
+    );
+    if (Array.isArray(result)) return result;
+    return Array.isArray(result?.plugins) ? result.plugins : [];
+  }
+
+  /**
+   * `POST …/incidents/:id/plugins/:source/invoke`: one proxied read through the
+   * shipped signals proxy (20260906-204144-data-source-sdk, T022). The body is
+   * `SignalsController.invoke`'s own: `{ operation, params, connectionId?,
+   * accountId?, agentInstanceId }`. The credential never comes near this
+   * process; the control plane resolves the organization's connection and
+   * audits the call under the instance id. A 403 (no live grant, resolved
+   * incident) is a `ControlPlaneHttpError`; a provider-side failure is a 200
+   * with `partial: true` and is returned as-is.
+   */
+  async querySignals(
+    slug: string,
+    incidentId: string,
+    body: {
+      source: string;
+      operation: string;
+      params?: Record<string, unknown>;
+      connectionId?: string;
+      accountId?: string;
+      agentInstanceId?: string;
+    },
+  ): Promise<Record<string, unknown>> {
+    const { source, ...rest } = body;
+    return this.postJson<Record<string, unknown>>(
+      `${this.incidentPath(slug, incidentId)}/plugins/${encodeURIComponent(source)}/invoke`,
+      {
+        operation: rest.operation,
+        params: rest.params ?? {},
+        ...(rest.connectionId ? { connectionId: rest.connectionId } : {}),
+        ...(rest.accountId ? { accountId: rest.accountId } : {}),
+        ...(rest.agentInstanceId ? { agentInstanceId: rest.agentInstanceId } : {}),
+      },
+    );
   }
 
   private postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {

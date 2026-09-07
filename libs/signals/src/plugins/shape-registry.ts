@@ -1,0 +1,61 @@
+// shape-registry.ts — a source-keyed lookup of shape adapters that need no credential
+// (20260906-204144-data-source-sdk, research R2/R3, rebased onto pluggable-core's
+// WidgetExecutor port).
+//
+// Every bundled plugin's `toSeries`/`toEntries` is a STATIC, stateless function of the
+// raw payload alone (`CloudWatchPlugin.toSeries`, `DatadogPlugin.toSeries`, …) — shaping
+// a CloudWatch response does not depend on which AWS account produced it. That is what
+// makes this registry possible: the dashboard engine's `WidgetExecutor` port builds its
+// render host ONCE per process, with a synchronous `shape(raw)` dependency that carries
+// no tenant context (`RawData` is `{source, operation, params, raw, ...}`, never a
+// credential or a `ctx`). A per-tenant, credential-resolving lookup
+// (`apps/core-api/src/signals/shape-adapters.ts`, used by the discovery/query agent
+// ports and by the watcher/live-metrics pollers, which ARE async-friendly) cannot be
+// threaded through that synchronous, DI-time-constructed callback.
+//
+// `remote` is deliberately absent: its shaping reads the specific response's own
+// optional `series`/`entries` field alongside the paired `raw` payload (a stateful,
+// per-connection instance method, `RemoteSourcePlugin#toSeries`), not a pure function of
+// `raw` alone — it cannot be made static without losing that pairing. A remote-sourced
+// widget therefore renders from raw in the dashboard host today; its catalog reads
+// (`libs/diagnosis-agent`) and its own conformance suite already exercise the real
+// shape adapter through the credentialed instance.
+import type { LogEntry, RawSeries } from '../model/shapes';
+import { CloudWatchPlugin } from './cloudwatch/cloudwatch.plugin';
+import { DatadogPlugin } from './datadog/datadog.plugin';
+import { PrometheusPlugin } from './prometheus/prometheus.plugin';
+import { LokiPlugin } from './loki/loki.plugin';
+import { CoralogixPlugin } from './coralogix/coralogix.plugin';
+import { FakeSourcePlugin } from './fake/fake.plugin';
+
+export interface StaticShapeAdapters {
+  toSeries?: (raw: unknown) => RawSeries[] | undefined;
+  toEntries?: (raw: unknown) => LogEntry[] | undefined;
+}
+
+/** Every bundled source whose shaping needs no credential. */
+export const STATIC_SHAPE_BY_SOURCE: Readonly<Record<string, StaticShapeAdapters>> = {
+  cloudwatch: { toSeries: CloudWatchPlugin.toSeries, toEntries: CloudWatchPlugin.toEntries },
+  datadog: { toSeries: DatadogPlugin.toSeries, toEntries: DatadogPlugin.toEntries },
+  prometheus: { toSeries: PrometheusPlugin.toSeries },
+  loki: { toEntries: LokiPlugin.toEntries },
+  coralogix: { toEntries: CoralogixPlugin.toEntries },
+  fake: { toSeries: FakeSourcePlugin.toSeries, toEntries: FakeSourcePlugin.toEntries },
+};
+
+/** `{series}` or `{entries}` for a source this registry knows, best effort; `undefined`
+ * (never a throw) for an unknown source, an adapter that answers nothing, or one that
+ * throws — the dashboard host's own contract is to fall back to raw in every such case. */
+export function shapeRawBySource(source: string, raw: unknown): { series?: RawSeries[]; entries?: LogEntry[] } | undefined {
+  const adapters = STATIC_SHAPE_BY_SOURCE[source];
+  if (!adapters) return undefined;
+  try {
+    const series = adapters.toSeries?.(raw);
+    if (series?.length) return { series };
+    const entries = adapters.toEntries?.(raw);
+    if (entries?.length) return { entries };
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}

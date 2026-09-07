@@ -17,6 +17,7 @@
 // the port requires.
 import {
   InProcessWidgetExecutor,
+  type PanelHostDeps,
   type RenderAuditSink,
   type DataProxy,
   type KeyProvider,
@@ -31,6 +32,9 @@ export interface InProcessExecutorDeps {
   keys: KeyProvider;
   proxy: DataProxy;
   audit?: RenderAuditSink;
+  /** 20260906-204144-data-source-sdk: the credential-free shape registry
+   * (`shapeRawBySource`), wired in by `resolve-widget-executor.ts`'s caller. */
+  shape?: PanelHostDeps['shape'];
 }
 
 /** Same as `DashboardsEngine` passed the host before the port existed. */
@@ -53,5 +57,6 @@ export function createInProcessWidgetExecutor(deps: InProcessExecutorDeps): Widg
     keys: deps.keys,
     proxy: deps.proxy,
     audit: deps.audit ?? NO_AUDIT,
+    ...(deps.shape ? { shape: deps.shape } : {}),
   });
 }

@@ -11,7 +11,7 @@
 
 import { adoptModule, BuildError, type ModulePublication } from '../build-pipeline/build-pipeline';
 import { DEFAULT_LIMITS, type ExecutionResult } from '../execution/types';
-import { PanelHost, type RenderRequest } from '../host/host';
+import { PanelHost, type PanelHostDeps, type RenderRequest } from '../host/host';
 import type { IsolationRunner } from '../host/isolation';
 import type { RenderAuditSink, DataProxy } from '../ports/ports';
 import type { ModuleRegistry } from '../registry/registry';
@@ -31,6 +31,10 @@ export interface InProcessWidgetExecutorDeps {
   audit?: RenderAuditSink;
   /** Defaults to the host's own `InProcessIsolation` (worker threads). */
   isolation?: IsolationRunner;
+  /** 20260906-204144-data-source-sdk (research R2/R3): the source's own shape adapter,
+   * passed straight through to `PanelHost`. Optional; absent means every render falls
+   * back to the raw-shape planner, exactly as before this feature. */
+  shape?: PanelHostDeps['shape'];
 }
 
 const NO_AUDIT: RenderAuditSink = { record() {} };
@@ -69,6 +73,7 @@ export class InProcessWidgetExecutor implements WidgetExecutor {
       audit: this.deps.audit ?? NO_AUDIT,
       tenants: request.ctx ? [request.ctx.tenantId] : [],
       ...(this.deps.isolation ? { isolation: this.deps.isolation } : {}),
+      ...(this.deps.shape ? { shape: this.deps.shape } : {}),
     });
     return host.render(request);
   }

@@ -3,10 +3,13 @@
 //
 //   * `tenant-credential-resolver.ts` names NO source: it is a lookup over the factory
 //     registry. Likewise `libs/signals/src/proxy/proxy.ts` no longer constructs a plugin.
-//   * `TenantSignalsModule` registers the same ten factories `@landfall/signals` ships as
-//     its defaults (the list `createPluginRegistry` iterates), so a source registered in
-//     one place is registered in the other.
+//   * `TenantSignalsModule` registers the same twelve factories `@landfall/signals` ships
+//     as its defaults (the list `createPluginRegistry` iterates), so a source registered
+//     in one place is registered in the other.
 //   * The generic MCP source is mapped provider ↔ source like every other source.
+//
+// 20260906-204144-data-source-sdk, rebased onto this: the remote and fake sources join
+// the same list, at the end (registration order is preserved, never reordered).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createDefaultSourceFactoryRegistry, createPluginRegistry, MCP_SOURCE } from '@landfall/signals';
@@ -31,6 +34,8 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
       'grafana',
       'buzz',
       MCP_SOURCE,
+      'remote',
+      'fake',
     ]);
   });
 
@@ -39,6 +44,10 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
     expect(SOURCE_TO_INTEGRATION[MCP_SOURCE]).toBe('mcp-server');
     expect(INTEGRATION_TO_SOURCE['mcp-server']).toBe(MCP_SOURCE);
     expect(SOURCE_TO_INTEGRATION.cloudwatch).toBe('aws');
+    // 20260906-204144-data-source-sdk: the remote source's integration id and the
+    // dev-only fake source, derived the same way as every other entry.
+    expect(SOURCE_TO_INTEGRATION.remote).toBe('remote-source');
+    expect(SOURCE_TO_INTEGRATION.fake).toBe('fake');
   });
 
   it('the resolver and the proxy name no source: both are lookups over the registry', () => {

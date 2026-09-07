@@ -230,6 +230,16 @@ export const PAGES: DocPage[] = [
       "Connect your own Grafana as a source Beacon, the diagnosis agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.",
   },
   {
+    // 20260906-204144-data-source-sdk (FR-014): a developer-hosted service speaking the Landfall
+    // Source Protocol, connected by base URL. Triggering has its own page below.
+    path: '/integrations/remote-source',
+    label: 'Remote source',
+    section: 'Integrations',
+    title: 'Connect a remote source to Landfall · Landfall Docs',
+    description:
+      'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
+  },
+  {
     // pluggable-core US4 (research R16, constitution integration DoD item 1): the generic MCP
     // source. Not one vendor: any MCP server over Streamable HTTP, read-only tools only.
     path: '/integrations/mcp-server',
@@ -315,6 +325,15 @@ export const PAGES: DocPage[] = [
       'Open a Landfall incident automatically from a Buzz workflow: a reaction, a keyword or a manual run calls Landfall with a per-organization secret, one incident per distinct message.',
   },
   {
+    // 20260906-204144-data-source-sdk (FR-014a): its own triggering page.
+    path: '/triggering/remote-source',
+    label: 'Remote source',
+    section: 'Triggering integrations',
+    title: 'A remote source opens a war room · Landfall Docs',
+    description:
+      'Open a Landfall incident automatically from a service you host: post the Source Protocol trigger payload to the shared trigger endpoint with the organization ingest token, attributed to the remote connection and deduplicated by your own key.',
+  },
+  {
     // pluggable-core US4 (constitution integration DoD item 3): recorded as NOT APPLICABLE with
     // the reason, in its own subsection of this area, rather than left as an open gap.
     path: '/triggering/mcp-server',
@@ -349,12 +368,30 @@ export const PAGES: DocPage[] = [
       'How Grandbo, Landfall’s institutional memory, decides which past incidents are relevant to a new one: hybrid lexical + vector retrieval fused with Reciprocal Rank Fusion.',
   },
   {
+    // 20260906-204144-data-source-sdk (R10): the developer architecture of telemetry sources.
+    path: '/architecture/data-sources',
+    label: 'Data sources architecture',
+    section: 'Architecture',
+    title: 'Data sources architecture · Landfall Docs',
+    description:
+      'The one typed contract behind every telemetry source Landfall reads: kinds on every operation, the catalog every agent reads, canonical operations over native ones, raw payloads with source-owned shaping, the Source Protocol, and the per-organization marketplace.',
+  },
+  {
     path: '/reference/widgets',
     label: 'Canvas widgets',
     section: 'Reference',
     title: 'Canvas widgets: types, time windows, live and snapshot · Landfall Docs',
     description:
       'Every widget type the war-room canvas can render (stat, time series, table, log view, timeline, world map, code finding), the time-window control, the live and snapshot badges, and how agents add widgets.',
+  },
+  {
+    // 20260906-204144-data-source-sdk (FR-014): the developer guide for protocol authors.
+    path: '/reference/source-sdk',
+    label: 'Source SDK',
+    section: 'Reference',
+    title: 'Source SDK: implement the Landfall Source Protocol · Landfall Docs',
+    description:
+      'Write a telemetry source Landfall can read without a Landfall code change: the protocol endpoints, authentication, the response envelope, the reference server, the conformance suite, the trigger payload and versioning.',
   },
   {
     path: '/cli',

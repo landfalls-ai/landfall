@@ -44,7 +44,11 @@ import {
 } from '@aws-sdk/client-ecs';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
-import { rawResult, type SourcePlugin } from '../plugin';
+import { epochToIso, type LogEntry, type RawSeries } from '../../model/shapes';
+import { applyWindow, registerWindows, type WindowSpec } from '../../model/window';
+import type { LogsCapability, LogsSource, MetricsCapability, MetricsSource } from '../kinds';
+import { rawResult } from '../plugin';
+import { asArray, finiteNumber, isRecord, sortEntries, sortPoints } from '../shape-utils';
 
 /**
  * Endpoint + region + credentials the AWS read clients are built from.
@@ -96,11 +100,35 @@ function toEpochMs(value: unknown): number | undefined {
  * callers. Operations map 1:1 onto AWS read commands and return the SDK response
  * verbatim.
  */
-export class CloudWatchPlugin implements SourcePlugin {
+export class CloudWatchPlugin implements MetricsSource, LogsSource {
   readonly source = 'cloudwatch';
 
+  /**
+   * 20260906-204144-data-source-sdk: how each windowed operation names its time-range
+   * params (moved here from the central `OPERATION_WINDOWS` table, research R1). Static
+   * so the dashboard engine's render-time `windowDescriptorFor` never touches a
+   * credentialed instance; registered at module load below.
+   */
+  static readonly WINDOWS: Record<string, WindowSpec> = {
+    getMetricStatistics: { start: 'StartTime', end: 'EndTime', step: 'Period', format: 'date', stepFormat: 'seconds', minStepSeconds: 60 },
+    getMetricData: { start: 'StartTime', end: 'EndTime', format: 'date' },
+    filterLogEvents: { start: 'startTime', end: 'endTime', format: 'epoch-ms' },
+    lookupEvents: { start: 'StartTime', end: 'EndTime', format: 'date' },
+  };
+
+  /**
+   * 20260906-204144-data-source-sdk (T028): the canonical capability objects. Each call
+   * delegates to `invoke()` with CloudWatch's own operation and params, so audit, scope and
+   * provenance are identical whichever door a caller used. `metrics.range` takes a
+   * `selector` (Namespace, MetricName, Dimensions, optional Statistics/Period), never an
+   * `expr`: CloudWatch has no query language. `logs.range` reads `query` as
+   * `<logGroupName>[ <filterPattern>]` (first whitespace-separated token is the group).
+   */
+  readonly metrics: MetricsCapability;
+  readonly logs: LogsCapability;
+
   private readonly cloudWatch: CloudWatchClient;
-  private readonly logs: CloudWatchLogsClient;
+  private readonly logsClient: CloudWatchLogsClient;
   private readonly cloudTrail: CloudTrailClient;
   private readonly elbv2: ElasticLoadBalancingV2Client;
   private readonly ecs: ECSClient;
@@ -123,16 +151,70 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
     };
     this.cloudWatch = new CloudWatchClient(clientConfig);
-    this.logs = new CloudWatchLogsClient(clientConfig);
+    this.logsClient = new CloudWatchLogsClient(clientConfig);
     this.cloudTrail = new CloudTrailClient(clientConfig);
     this.elbv2 = new ElasticLoadBalancingV2Client(clientConfig);
     this.ecs = new ECSClient(clientConfig);
+
+    this.metrics = {
+      window: CloudWatchPlugin.WINDOWS['getMetricStatistics'],
+      toSeries: (raw) => CloudWatchPlugin.toSeries(raw),
+      list: (filter, ctx) =>
+        this.invoke(
+          'listMetrics',
+          {
+            ...(filter.namespace ? { Namespace: filter.namespace } : {}),
+            ...(filter.match ? { MetricName: filter.match } : {}),
+          },
+          ctx,
+        ),
+      range: (q, ctx) =>
+        this.invoke(
+          'getMetricStatistics',
+          applyWindow(
+            this.metrics.window,
+            {
+              Statistics: ['Average'],
+              ...(q.selector ?? {}),
+              ...(q.step ? { Period: q.step } : {}),
+            },
+            q.window,
+          ),
+          ctx,
+        ),
+    };
+    this.logs = {
+      window: CloudWatchPlugin.WINDOWS['filterLogEvents'],
+      toEntries: (raw) => CloudWatchPlugin.toEntries(raw),
+      streams: (filter, ctx) =>
+        this.invoke('describeLogGroups', filter.prefix ? { logGroupNamePrefix: filter.prefix } : {}, ctx),
+      range: (q, ctx) => {
+        const [logGroupName, ...rest] = q.query.trim().split(/\s+/);
+        const filterPattern = rest.join(' ');
+        return this.invoke(
+          'filterLogEvents',
+          applyWindow(
+            this.logs.window,
+            {
+              logGroupName,
+              ...(filterPattern ? { filterPattern } : {}),
+              ...(q.limit ? { limit: q.limit } : {}),
+            },
+            q.window,
+          ),
+          ctx,
+        );
+      },
+    };
   }
 
   operations(): OperationDescriptor[] {
     return [
       {
         operation: 'getMetricStatistics',
+        kind: 'metrics',
+        canonical: 'range',
+        window: CloudWatchPlugin.WINDOWS['getMetricStatistics'],
         description: 'CloudWatch GetMetricStatistics — a metric statistic series.',
         params: {
           Namespace: 'e.g. AWS/CloudFront',
@@ -146,6 +228,8 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'getMetricData',
+        kind: 'metrics',
+        window: CloudWatchPlugin.WINDOWS['getMetricData'],
         description: 'CloudWatch GetMetricData — one or more metric-data queries.',
         params: {
           MetricDataQueries: '[{ Id, MetricStat|Expression, ... }]',
@@ -155,6 +239,9 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'filterLogEvents',
+        kind: 'logs',
+        canonical: 'range',
+        window: CloudWatchPlugin.WINDOWS['filterLogEvents'],
         description: 'CloudWatch Logs FilterLogEvents — log events in a group/window.',
         params: {
           logGroupName: 'the log group to read',
@@ -166,16 +253,20 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'describeTargetHealth',
+        kind: 'metrics',
         description: 'ELBv2 DescribeTargetHealth — target-group health (Pro-gated on LocalStack).',
         params: { TargetGroupArn: 'the target group ARN' },
       },
       {
         operation: 'describeServices',
+        kind: 'metrics',
         description: 'ECS DescribeServices — service task counts/deployments (Pro-gated on LocalStack).',
         params: { services: '[serviceName|ARN]', cluster: 'optional cluster' },
       },
       {
         operation: 'lookupEvents',
+        kind: 'changes',
+        window: CloudWatchPlugin.WINDOWS['lookupEvents'],
         description: 'CloudTrail LookupEvents — management events (Pro-gated on LocalStack).',
         params: {
           StartTime: 'RFC3339 or epoch',
@@ -187,6 +278,8 @@ export class CloudWatchPlugin implements SourcePlugin {
       // then query the one it wants. RAW passthrough like every other op.
       {
         operation: 'listMetrics',
+        kind: 'metrics',
+        canonical: 'list',
         description: 'CloudWatch ListMetrics — DISCOVER available metrics (namespace/name/dimensions).',
         params: {
           Namespace: 'optional filter, e.g. AWS/CloudFront',
@@ -196,6 +289,8 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'describeLogGroups',
+        kind: 'logs',
+        canonical: 'streams',
         description: 'CloudWatch Logs DescribeLogGroups — DISCOVER available log groups.',
         params: {
           logGroupNamePrefix: 'optional prefix filter',
@@ -204,6 +299,7 @@ export class CloudWatchPlugin implements SourcePlugin {
       },
       {
         operation: 'describeLogStreams',
+        kind: 'logs',
         description: 'CloudWatch Logs DescribeLogStreams — DISCOVER streams within a log group.',
         params: {
           logGroupName: 'the log group to enumerate streams for',
@@ -212,6 +308,57 @@ export class CloudWatchPlugin implements SourcePlugin {
         },
       },
     ];
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R2, T040): shaped view over a
+   * `GetMetricStatistics` (`Datapoints`) or `GetMetricData` (`MetricDataResults`) payload.
+   * One series per result, points ascending, finite values only; `undefined` for any
+   * other payload so the consumer falls back to the raw path. Moved here from the
+   * dashboard engine's widget planner, where it was one branch of a per-vendor switch.
+   */
+  static toSeries(raw: unknown): RawSeries[] | undefined {
+    if (!isRecord(raw)) return undefined;
+    if (Array.isArray(raw['Datapoints'])) {
+      const points = asArray(raw['Datapoints']).flatMap((d) => {
+        if (!isRecord(d)) return [];
+        const t = epochToIso(d['Timestamp']);
+        const v = finiteNumber(d['Value'] ?? d['Average'] ?? d['Sum'] ?? d['Maximum'] ?? d['Minimum']);
+        return t && v !== undefined ? [{ t, v }] : [];
+      });
+      const label = typeof raw['Label'] === 'string' && raw['Label'] ? raw['Label'] : 'series';
+      return [{ label, points: sortPoints(points) }];
+    }
+    if (Array.isArray(raw['MetricDataResults'])) {
+      return asArray(raw['MetricDataResults']).flatMap((m) => {
+        if (!isRecord(m)) return [];
+        const ts = asArray(m['Timestamps']);
+        const vs = asArray(m['Values']);
+        const points = ts.flatMap((t, i) => {
+          const at = epochToIso(t);
+          const v = i < vs.length ? finiteNumber(vs[i]) : undefined;
+          return at && v !== undefined ? [{ t: at, v }] : [];
+        });
+        return [{ label: String(m['Label'] ?? m['Id'] ?? 'series'), points: sortPoints(points) }];
+      });
+    }
+    return undefined;
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (T040): shaped view over a `FilterLogEvents` payload
+   * (`events[].{timestamp,message,logStreamName}`); `undefined` for anything else.
+   */
+  static toEntries(raw: unknown): LogEntry[] | undefined {
+    if (!isRecord(raw) || !Array.isArray(raw['events'])) return undefined;
+    const entries: LogEntry[] = [];
+    for (const e of asArray(raw['events'])) {
+      if (!isRecord(e)) continue;
+      const t = epochToIso(e['timestamp']);
+      if (!t || typeof e['message'] !== 'string') continue;
+      entries.push({ t, line: e['message'], ...(typeof e['logStreamName'] === 'string' ? { stream: e['logStreamName'] } : {}) });
+    }
+    return sortEntries(entries);
   }
 
   /** Discovery operations enumerate what exists (no specific resource required). */
@@ -254,7 +401,7 @@ export class CloudWatchPlugin implements SourcePlugin {
           } as unknown as GetMetricDataCommandInput),
         );
       case 'filterLogEvents':
-        return this.logs.send(
+        return this.logsClient.send(
           new FilterLogEventsCommand({
             ...params,
             startTime: toEpochMs(params['startTime']),
@@ -286,11 +433,11 @@ export class CloudWatchPlugin implements SourcePlugin {
           new ListMetricsCommand({ ...params } as unknown as ListMetricsCommandInput),
         );
       case 'describeLogGroups':
-        return this.logs.send(
+        return this.logsClient.send(
           new DescribeLogGroupsCommand({ ...params } as unknown as DescribeLogGroupsCommandInput),
         );
       case 'describeLogStreams':
-        return this.logs.send(
+        return this.logsClient.send(
           new DescribeLogStreamsCommand({ ...params } as unknown as DescribeLogStreamsCommandInput),
         );
       default:
@@ -298,3 +445,7 @@ export class CloudWatchPlugin implements SourcePlugin {
     }
   }
 }
+
+// 20260906-204144-data-source-sdk: register the window table at module load, so the static
+// `windowDescriptorFor` lookup works before any credentialed instance exists.
+registerWindows('cloudwatch', CloudWatchPlugin.WINDOWS);

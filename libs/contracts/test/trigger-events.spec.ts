@@ -58,8 +58,17 @@ describe('TriggerSourceSchema', () => {
     ]) {
       expect(TRIGGER_SOURCES).toContain(source);
     }
-    // The one member this feature admitted, together with its ingest path.
+    // The members this feature and its follow-ons admitted, together with their ingest paths.
     expect(TRIGGER_PROVIDER_IDS).toContain('grafana');
+    expect(TRIGGER_PROVIDER_IDS).toContain('remote');
+  });
+
+  it('accepts coralogix', () => {
+    expect(TriggerSourceSchema.parse('coralogix')).toBe('coralogix');
+    // 20260905-104436-buzz-acp-integration (US4): additive widening, same as every member.
+    expect(TriggerSourceSchema.parse('buzz')).toBe('buzz');
+    // 20260906-204144-data-source-sdk (US4): the generic remote source, same additive widening.
+    expect(TriggerSourceSchema.parse('remote')).toBe('remote');
   });
 
   it('is still a closed vocabulary', () => {

@@ -189,13 +189,13 @@ export function LokiDoc(): React.ReactElement {
               <tr>
                 <td>Read operations</td>
                 <td>
-                  <span className="mono">describeLogGroups</span> (discover what log streams exist,{' '}
-                  <span className="mono">/loki/api/v1/label/&lt;label&gt;/values</span>, defaults to the{' '}
-                  <span className="mono">container</span> label),{' '}
+                  <span className="mono">listLabels</span> (discover what log streams exist,{' '}
+                  <span className="mono">/loki/api/v1/labels</span>; this is Loki's own name for
+                  stream discovery, the earlier <span className="mono">describeLogGroups</span>{' '}
+                  alias is gone now that every source declares its kinds),{' '}
                   <span className="mono">queryRange</span> (<span className="mono">/loki/api/v1/query_range</span>,
                   for correlating log lines against an incident's time window),{' '}
-                  <span className="mono">queryInstant</span> (<span className="mono">/loki/api/v1/query</span>),{' '}
-                  <span className="mono">listLabels</span> (<span className="mono">/loki/api/v1/labels</span>)
+                  <span className="mono">queryInstant</span> (<span className="mono">/loki/api/v1/query</span>)
                 </td>
               </tr>
             </tbody>

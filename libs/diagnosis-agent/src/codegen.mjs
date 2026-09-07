@@ -1,16 +1,24 @@
 // Template codegen adapter (US2): turn the agent's STRUCTURED widget request into
 // a feature-003-shaped widget spec (the request a template compiles into the
 // engine's WASM module via the CodeGenerator port). The agent never writes WASM.
-// Operation names aligned to the feature-003 engine ABI catalog + the CloudWatch
-// plugin (feature 005): metric widgets use getMetricData, log/timeline widgets
-// use filterLogEvents. The core-api mapper (dashboards/widget-request.ts) is the
-// single source of truth that resolves these to catalog indices for the engine.
 //
-// pluggable-core US5 (T107, research.md R19): the type → operation table is each widget
-// type plugin's `op` (libs/widget-catalog/src/types/*.ts). This ESM engine cannot import
+// 20260906-204144-data-source-sdk (T038, research R3): the default operation for a widget
+// is chosen by KIND, from the source's own catalog. A widget type maps to a kind
+// (chart/stat/table read metrics, logView/timeline read logs); the source's descriptor
+// marked `canonical: 'range'` for that kind wins, then any descriptor of that kind. The
+// provider-ordered fallback ladders that used to live here are gone: a source added later
+// needs no entry here. The last resort — a catalog whose descriptors carry no `kind` at
+// all (the fixture/eval scope) — reads from `OP_FOR`, so that path keeps producing the
+// same spec it always did.
+//
+// pluggable-core US5 (T107, research.md R19), rebased onto the above: `OP_FOR` (the
+// type → operation table for that last resort) is now each widget type plugin's own `op`
+// (libs/widget-catalog/src/types/*.ts), not a literal here. This ESM engine cannot import
 // that TypeScript lib at runtime, so it reads the generated CommonJS snapshot of the
 // plugin table (`widget-type-table.cjs`; the catalog's drift test keeps it in sync).
 import { OP_FOR } from '@landfall/widget-catalog/src/widget-type-table.cjs';
+
+const KIND_FOR = { chart: 'metrics', stat: 'metrics', table: 'metrics', logView: 'logs', timeline: 'logs' };
 
 /**
  * Pick a sensible numeric transform for the widget TYPE. A time-series widget
@@ -83,19 +91,39 @@ export function widgetIdFor(title, resource, query, window, groupBy, incidentId,
   return `w-${slug}-${fnv(key)}`;
 }
 
+/** The kind a widget type reads (unknown types read metrics).
+ * @param {string} widgetType
+ * @returns {'metrics' | 'logs'}
+ */
+export function kindForWidgetType(widgetType) {
+  return /** @type {'metrics' | 'logs'} */ (KIND_FOR[/** @type {keyof typeof KIND_FOR} */ (widgetType)] ?? 'metrics');
+}
+
 /**
- * The operation a widget reads with when the agent named none: the type's usual
- * operation if the source advertises it, else the first metric read the source
- * does advertise (the fixture/eval scope only advertises getMetricStatistics).
+ * The operation a widget reads with when the agent named none, chosen by kind from the
+ * source's own catalog (all of that source's connections' capabilities): the descriptor
+ * marked canonical `range` for the widget's kind, else any descriptor of that kind, else
+ * (descriptors without `kind`, the fixture scope) `OP_FOR[widgetType]` — the widget type's
+ * own registered operation (`libs/widget-catalog`), the same value this function used
+ * before kinds existed.
  * @param {import('./ports.d.mts').AgentContext} ctx @param {string | undefined} source @param {string} widgetType
  */
 export function defaultOperationFor(ctx, source, widgetType) {
-  const cap = (ctx.scope.capabilities ?? []).find((c) => c.source === source);
-  const advertised = new Set((cap?.operations ?? []).map((o) => o.operation));
-  const preferred = OP_FOR[widgetType] ?? 'getMetricStatistics';
-  if (!advertised.size || advertised.has(preferred)) return preferred;
-  const fallbacks = widgetType === 'logView' || widgetType === 'timeline' ? ['filterLogEvents', 'listLogs', 'queryRange', 'query'] : ['getMetricStatistics', 'getMetricData', 'queryMetrics', 'rangeQuery'];
-  return fallbacks.find((op) => advertised.has(op)) ?? preferred;
+  const kind = kindForWidgetType(widgetType);
+  const advertised = (ctx.scope.capabilities ?? [])
+    .filter((c) => c.source === source)
+    .flatMap((c) => c.operations ?? []);
+  const canonical = advertised.find((o) => o.kind === kind && o.canonical === 'range');
+  if (canonical) return canonical.operation;
+  const ofKind = advertised.find((o) => o.kind === kind);
+  if (ofKind) return ofKind.operation;
+  const legacy = OP_FOR[widgetType] ?? 'getMetricStatistics';
+  // A kinded catalog with nothing of this kind: the legacy name, which the scope guard will
+  // reject honestly rather than aiming a log widget at a metrics read.
+  if (advertised.some((o) => o.kind !== undefined)) return legacy;
+  // A kindless catalog (the fixture/eval scope): the legacy name when advertised, else the
+  // one operation it does advertise, so that path keeps producing the spec it always did.
+  return advertised.some((o) => o.operation === legacy) || advertised.length === 0 ? legacy : advertised[0].operation;
 }
 
 /**
@@ -124,7 +152,7 @@ export function defaultOperationFor(ctx, source, widgetType) {
 export function buildWidgetSpec(ctx, req) {
   // 20260904-130050: the widget carries the SAME read as query_metric — the agent's
   // source/operation/params/connection/account — plus its window and grouping hint.
-  // The legacy resource-only call keeps its defaults (capability prefix, OP_FOR).
+  // The legacy resource-only call keeps its defaults (capability prefix, kind-based operation).
   const source = req.source ?? widgetSource(ctx, req.resource);
   const operation = req.operation ?? defaultOperationFor(ctx, source, req.widgetType);
   const query = {

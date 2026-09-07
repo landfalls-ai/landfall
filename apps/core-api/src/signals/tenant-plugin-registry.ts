@@ -145,6 +145,24 @@ export class TenantPluginRegistry extends PluginRegistry {
   }
 
   /**
+   * 20260906-204144-data-source-sdk (T034): the calling ORGANIZATION's plugin INSTANCE for
+   * this source, or the resolver's refusal reason. Resolved the same way `invoke()` resolves
+   * (connection and member account off the context), so a canonical capability call made on
+   * the returned plugin reaches the same credentialed instance a raw `invoke()` would. The
+   * instance is handed out for its capability objects and shape adapters only; it holds no
+   * write method and never exposes its credential.
+   */
+  async pluginFor(ctx: TenantContext, source: string): Promise<{ plugin: SourcePlugin } | { reason: string }> {
+    const resolved = await this.resolver.resolve(ctx.tenantId, source, ctx.connectionId, ctx.accountId);
+    if (resolved.status !== 'ok') {
+      this.logger.debug(`signals plugin lookup refused for tenant ${ctx.tenantId}: ${resolved.reason}`);
+      return { reason: resolved.reason };
+    }
+    const plugin = resolved.registry.get(source);
+    return plugin ? { plugin } : { reason: `unknown-source: the resolved registry serves no "${source}" plugin` };
+  }
+
+  /**
    * Route a read to the calling ORGANIZATION's plugin for this source.
    *
    * Graceful degradation is preserved exactly (FR-019): this never throws for a

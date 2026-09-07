@@ -17,9 +17,19 @@
 // (`ports-injected-by-token.spec.ts`). `WidgetDataModule` is imported for the
 // capability-token mint the sandbox-worker path needs (feature 046); it is
 // already in the root module, so this adds no new boot requirement.
+//
+// 20260906-204144-data-source-sdk (T045), rebased onto the port above: the render
+// host's `shape` dependency is wired here too, from `shapeRawBySource` — a
+// CREDENTIAL-FREE, source-keyed lookup (`@landfall/signals`), not `SignalsService`.
+// The executor is built once per process at DI time with a synchronous callback, and
+// `shapeRawBySource` is exactly that: shaping a CloudWatch/Datadog/… payload needs no
+// tenant credential, only the payload and which source produced it (see
+// `libs/signals/src/plugins/shape-registry.ts`'s header for why `remote` is the one
+// bundled source this cannot cover, and where its own shaping still happens).
 import { Module } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { WIDGET_EXECUTOR } from '@landfall/dashboard-engine';
+import { shapeRawBySource } from '@landfall/signals';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { TenantSignalsModule } from '../signals/tenant-signals.module';
@@ -40,7 +50,13 @@ import { WidgetModuleStore } from './widget-module-store';
     WidgetModuleStore,
     {
       provide: WIDGET_EXECUTOR,
-      useFactory: (config: AppConfigService, store: WidgetModuleStore) => resolveWidgetExecutor(config, store),
+      useFactory: (config: AppConfigService, store: WidgetModuleStore) =>
+        resolveWidgetExecutor(config, {
+          registry: store.registry,
+          keys: store.keys,
+          proxy: store.proxy,
+          shape: (raw) => shapeRawBySource(raw.source, raw.raw),
+        }),
       inject: [AppConfigService, WidgetModuleStore],
     },
     DashboardsEngine,

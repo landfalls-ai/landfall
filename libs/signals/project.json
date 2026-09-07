@@ -22,6 +22,12 @@
         "command": "pnpm exec jest --config libs/signals/jest.config.ts --runInBand"
       }
     },
+    "gen-protocol": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node libs/signals/scripts/gen-protocol.mjs"
+      }
+    },
     "mcp-fixture-server": {
       "executor": "nx:run-commands",
       "options": {

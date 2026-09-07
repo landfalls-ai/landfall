@@ -147,7 +147,10 @@ function reachableLiterals(src: string, declaration: string): string[] {
  * Not a source list — a one-source exception with a recorded reason. Every other
  * source must arrive from `SignalsService.listPlugins`.
  */
-const BOOTSTRAP_LITERALS = ['cloudwatch', 'getMetricStatistics', 'filterLogEvents'];
+// 20260906-204144-data-source-sdk: `kind` became a required descriptor field, so the two
+// bootstrap descriptors name their kinds ('metrics', 'logs'). Kind vocabulary, not a source
+// list: the one-line, reviewed, intentional addition the comment above describes.
+const BOOTSTRAP_LITERALS = ['cloudwatch', 'getMetricStatistics', 'filterLogEvents', 'metrics', 'logs'];
 
 describe('SC-004 — the diagnosis agent’s reachable-source set is DERIVED, not restated', () => {
   const literals = reachableLiterals(read(LIVE_DATA), 'export async function buildLiveScope');

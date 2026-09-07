@@ -44,6 +44,9 @@ import type { LokiPluginConfig } from '../plugins/loki/loki.plugin';
 import type { GrafanaPluginConfig } from '../plugins/grafana/grafana.plugin';
 import type { BuzzPluginConfig } from '../plugins/buzz/buzz.plugin';
 import type { McpPluginConfig } from '../plugins/mcp/mcp-source-plugin';
+// 20260906-204144-data-source-sdk: the fake source and the generic remote source.
+import type { FakePluginConfig } from '../plugins/fake/fake.plugin';
+import type { RemotePluginConfig } from '../plugins/remote/remote.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -75,6 +78,10 @@ export interface SignalsProxyConfig {
   // pluggable-core US4: any MCP server over Streamable HTTP, offering its read-only tools.
   // The plugin advertises nothing until its `refresh()` has run (`McpSourcePlugin`).
   mcp?: McpPluginConfig;
+  // 20260906-204144-data-source-sdk: the fake source; holds a seed, never a credential.
+  fake?: FakePluginConfig;
+  // 20260906-204144-data-source-sdk: a hosted service speaking the Landfall Source Protocol.
+  remote?: RemotePluginConfig;
 }
 
 /** The default factory registry, built once per process for the config-keyed path. */

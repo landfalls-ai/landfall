@@ -5,7 +5,7 @@
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
 import { effectiveRelayUrl } from '../buzz/relay-url';
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
   describeResolution,
@@ -36,10 +36,15 @@ import {
   // 20260905-104436-buzz-acp-integration: Buzz — a chat provider whose key is generated
   // server-side; the adapter needs the runtime mode to decide whether an http relay is allowed.
   BuzzIntegrationAdapter,
+  // 20260906-204144-data-source-sdk: the deterministic fake source, registered only under
+  // LANDFALL_FAKE_SOURCE=1 (research R9).
+  FakeSourceIntegrationAdapter,
+  RemoteSourceIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
   type IntegrationConfigValues,
+  type IntegrationDescriptor,
   type StoredIntegration,
   // pluggable-core US4 (research.md R18): the per-tenant capability ports that
   // replaced this service's provider-named methods, and the OnCallProvider port.
@@ -61,11 +66,16 @@ import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
 import { PagerDutyOnCallProvider } from '../oncall/pagerduty-oncall-provider';
 import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve-oncall-provider';
 import { AppConfigService } from '@landfall/config';
+// 20260906-204144-data-source-sdk: the transport-aware verify probe for the remote source.
+import { probeRemoteSource } from '@landfall/signals';
 import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
 import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+// 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
+// marketplace. A leaf module (no cycle back through this one); see its header.
+import { SourceInstallService } from '../marketplace/source-install.service';
 
 /** A failing connection re-notifies at most once per 24h (feature 048
  * follow-up): flapping or frequent re-checks must not spam the admins. */
@@ -106,7 +116,9 @@ const EGRESS_FLAG_ID = 'oncall-egress';
 // equally cheap (research.md R11).
 // 20260824-otel-collector: 'prometheus' joins this set — its verify() is one cheap
 // /api/v1/status/buildinfo call, the same shape as coralogix's/sentry's own pre-save checks.
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus', 'loki', 'grafana']);
+// 20260906-204144-data-source-sdk (research R6): `remote-source` joins the set so a row is never
+// saved unverified, and because its verify is what CAPTURES the capabilities the row stores.
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus', 'loki', 'grafana', 'remote-source']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -200,6 +212,11 @@ export class IntegrationsService {
     // 2026-08-17: the activation emitter (`integration.connected`). Provided by
     // the global AnalyticsModule, so no module import is needed.
     private readonly analytics: AnalyticsService,
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state. Optional
+    // so the spec files that construct this class positionally are untouched; absent means
+    // every source counts as installed, which is also what an organization that never
+    // chose resolves to (`resolveInstalled`).
+    @Optional() private readonly installs?: SourceInstallService,
   ) {
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
     // because the adapter reads the runtime mode (an http relay is only acceptable outside
@@ -207,6 +224,21 @@ export class IntegrationsService {
     this.registry.register(new BuzzIntegrationAdapter(undefined, this.config.nodeEnv !== 'production'));
     this.registry.register(this.awsAdapter);
     this.registry.register(this.githubAdapter);
+    // 20260906-204144-data-source-sdk (research R9): the fake source is a development aid, never
+    // a provider a customer should see. Gated on an explicit opt-in flag rather than on
+    // nodeEnv, so even a local run has to ask for it and a production process cannot list it.
+    if (process.env.LANDFALL_FAKE_SOURCE === '1') {
+      this.registry.register(new FakeSourceIntegrationAdapter());
+    }
+    // 20260906-204144-data-source-sdk (research R6): the generic remote source. The adapter is
+    // handed the platform's probe (health then capabilities over the connection's own transport,
+    // schema-validated) so gRPC verifies here too. A plaintext endpoint is only acceptable outside
+    // production, the same gate Buzz's http relay uses above; a production connection is https/grpcs.
+    this.registry.register(
+      new RemoteSourceIntegrationAdapter((connection, ctx) =>
+        probeRemoteSource({ ...connection, insecure: this.config.nodeEnv !== 'production', fetchImpl: ctx.fetchImpl }),
+      ),
+    );
   }
 
   /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant
@@ -248,7 +280,14 @@ export class IntegrationsService {
     const tenantId = await this.tenantId(slug);
     const stored = await this.store.list(tenantId);
     const now = Date.now();
-    const providers = this.registry.describe(capability as never).map((p) => {
+    // 20260906-204144-data-source-sdk (US5, T066): a source the organization uninstalled
+    // from the marketplace has no wizard card. Only telemetry providers are marketplace
+    // sources, so a chat/paging/cloud-only provider is never hidden by an install row.
+    const uninstalled = this.installs ? await this.installs.uninstalledSourceIds(tenantId) : new Set<string>();
+    const providers = this.registry
+      .describe(capability as never)
+      .filter((p) => !(uninstalled.has(p.id) && p.capabilities.includes('telemetry')))
+      .map((p) => {
       // Feature 046: a provider may now have SEVERAL connections. The
       // provider-level view reports the first (by configuredAt) for backwards
       // compatibility with the existing page, plus the full connection list.
@@ -268,6 +307,15 @@ export class IntegrationsService {
       };
     });
     return { providers };
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (US5, T065): the registry's safe descriptors (schema
+   * only, never a secret value), unfiltered by tenant. The marketplace lists every
+   * bundled source from this, including the ones an organization has uninstalled.
+   */
+  describeProviders(capability?: string): IntegrationDescriptor[] {
+    return this.registry.describe(capability as never);
   }
 
   /** The organization's configured connections for one provider. Never a secret value. */
@@ -331,6 +379,12 @@ export class IntegrationsService {
   ) {
     const adapter = this.registry.get(id);
     if (!adapter) throw new BadRequestException(`unknown integration "${id}"`);
+    // 20260906-204144-data-source-sdk (US5, T066): no connection for a source the
+    // organization uninstalled; the wizard has no card for it, and a direct call gets
+    // told where the switch is rather than a generic validation error.
+    if (this.installs && adapter.capabilities.includes('telemetry') && !(await this.installs.isInstalled(tenantId, id))) {
+      throw new BadRequestException(`"${id}" is not installed for this organization; install it from the marketplace first`);
+    }
     const v = validateConfig(adapter.configSchema, config ?? {});
     if (!v.ok) throw new BadRequestException(`missing required: ${v.missing.join(', ')}`);
 
@@ -359,6 +413,10 @@ export class IntegrationsService {
     // written — not the row, and not the secret — so a credential that cannot
     // authenticate never becomes a configuration that looks healthy until an
     // incident touches it.
+    // 20260906-204144-data-source-sdk (research R6): what verify learned (`HealthResult.data`,
+    // the remote source's captured capabilities) is kept and merged into the stored
+    // non-secrets below, the same shallow merge `patchConfig` performs.
+    let verified: Record<string, unknown> | undefined;
     if (VERIFY_BEFORE_SAVE.has(id)) {
       const check = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
       if (check.status !== 'connected') {
@@ -366,6 +424,7 @@ export class IntegrationsService {
           `"${id}" credentials were refused by the provider: ${check.detail ?? 'verification failed'}`,
         );
       }
+      verified = check.data;
     }
 
     const { secrets, nonSecrets } = partitionSecrets(adapter.configSchema, config ?? {});
@@ -374,7 +433,7 @@ export class IntegrationsService {
       connectionId,
       ...(options.label ? { label: options.label } : {}),
       configured: true,
-      nonSecrets,
+      nonSecrets: verified ? { ...nonSecrets, ...verified } : nonSecrets,
       secretKeys: Object.keys(secrets),
       secrets,
       configuredAt: new Date().toISOString(),
@@ -492,22 +551,36 @@ export class IntegrationsService {
     // resolver performs). An unconfigured id keeps the old empty-config path,
     // so a pre-save "Test connection" behaves exactly as before.
     let effective = config ?? {};
-    if (Object.keys(effective).length === 0) {
-      const stored = await this.store.get(tenantId, id, connectionId);
-      if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
-    }
+    let stored = Object.keys(effective).length === 0 ? await this.store.get(tenantId, id, connectionId) : undefined;
+    if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
     const result = await this.registry.runHealthCheck(id, effective, { tenantId });
     const failed = result.status !== 'connected';
     // Read the row BEFORE recording the outcome: it says both whether this
     // connection is configured at all (a pre-save "Test connection" must not
     // email anyone) and what the PREVIOUS outcome/time were — which is the
     // notification throttle state, derived rather than stored (no migration).
-    const prior = failed ? await this.store.get(tenantId, id, connectionId) : undefined;
+    const prior = failed ? (stored ?? (await this.store.get(tenantId, id, connectionId))) : undefined;
     // Record the outcome on a configured connection so the dashboard can flag staleness (019d).
     // No-op for an unconfigured provider (a pre-save "Test connection").
-    await this.store.recordHealth(tenantId, id, connectionId, failed ? 'failed' : 'connected', new Date().toISOString());
+    const checkedAt = new Date().toISOString();
+    await this.store.recordHealth(tenantId, id, connectionId, failed ? 'failed' : 'connected', checkedAt);
     if (failed && prior?.configured) {
       await this.notifyStaleIntegration(slug, tenantId, id, connectionId, prior, result.detail ?? null);
+    }
+    // 20260906-204144-data-source-sdk (research R6): a successful check that learned something
+    // (`HealthResult.data`, the remote source's re-captured capabilities) refreshes the stored
+    // non-secrets with the same shallow merge `patchConfig` performs. Only a configured row is
+    // touched; a pre-save "Test connection" stores nothing.
+    if (!failed && result.data && Object.keys(result.data).length > 0) {
+      stored = stored ?? (await this.store.get(tenantId, id, connectionId));
+      if (stored?.configured) {
+        await this.store.save(tenantId, {
+          ...stored,
+          nonSecrets: { ...stored.nonSecrets, ...result.data },
+          lastHealthStatus: 'connected',
+          lastHealthCheckAt: checkedAt,
+        });
+      }
     }
     return result;
   }

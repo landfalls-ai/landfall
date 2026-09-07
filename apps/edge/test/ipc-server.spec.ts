@@ -16,7 +16,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { IpcServer, RUN_DIR_MODE, SOCKET_MODE } from '../src/daemon/ipc/server';
-import { FORBIDDEN_VERBS, JSON_RPC, READ_VERBS, WRITE_VERBS } from '../src/daemon/ipc/protocol';
+import { FORBIDDEN_VERBS, IPC_VERBS, JSON_RPC, READ_VERBS, TOOL_VERBS, WRITE_VERBS } from '../src/daemon/ipc/protocol';
 
 /** A minimal JSON-RPC client over the socket, so the test speaks the real
  * protocol rather than calling handlers directly. */
@@ -186,12 +186,25 @@ describe('the verb surface is the contract', () => {
     ]);
   });
 
+  it('tool verbs are the four the MCP tool server calls, and none of them is a read or a write', () => {
+    // `search`/`contribute` (feature 20260905-104436, T030) and
+    // `signals.catalog`/`signals.query` (20260906-204144-data-source-sdk, T021).
+    // Every one awaits the network, which is exactly why none may be a
+    // `READ_VERBS` member: a read is served from the local mirror, always.
+    expect([...TOOL_VERBS]).toEqual(['search', 'contribute', 'signals.catalog', 'signals.query']);
+    for (const verb of TOOL_VERBS) {
+      expect(IPC_VERBS as readonly string[]).toContain(verb);
+      expect(READ_VERBS as readonly string[]).not.toContain(verb);
+      expect(WRITE_VERBS as readonly string[]).not.toContain(verb);
+    }
+  });
+
   it('NO verb returns a token, executes a command, or writes a harness config', () => {
     // Asserted, not documented. §6.1.1's original rule is that the panel
     // authenticates by filesystem permission and never by holding a secret;
     // command execution and config writes are daemon-internal, JOURNALED
     // operations (data-model.md §11) and not panel-callable at all.
-    const surface = [...READ_VERBS, ...WRITE_VERBS];
+    const surface = [...READ_VERBS, ...WRITE_VERBS, ...TOOL_VERBS];
     for (const forbidden of FORBIDDEN_VERBS) {
       expect(surface).not.toContain(forbidden);
     }

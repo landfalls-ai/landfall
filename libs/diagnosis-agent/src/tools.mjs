@@ -3,7 +3,7 @@
 import { tool } from '@strands-agents/sdk';
 import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
-import { inScope as inScopeGuard, isScopedResource, canDiscover } from './guards.mjs';
+import { inScope as inScopeGuard, isScopedResource, canDiscoverKind } from './guards.mjs';
 import { buildGithubPermalink } from './github-permalink.mjs';
 import { QUERY_BACKED_WIDGET_TYPES } from '@landfall/widget-catalog/src/widget-type-table.cjs';
 
@@ -73,18 +73,41 @@ export function buildTools(ctx, ports) {
   };
 
   // feature 013 — discovery: map what telemetry exists, then query the one you
-  // want. Returns the provider's RAW response (never normalized). Uses ports.discover
-  // if wired, else falls back to the data port with the discovery operation.
-  /** @param {string} source @param {string} operation @param {Record<string, unknown>} params */
-  const discover = async (source, operation, params) => {
-    if (!canDiscover(ctx, source, operation)) {
-      ports.narrate?.({ kind: 'denied', source, operation, resource: '(discovery)' });
-      return `DENIED: discovery ${source}/${operation} is outside this incident's scope.`;
+  // want. Returns the provider's RAW response (never normalized).
+  //
+  // 20260906-204144-data-source-sdk (T036, research R3): discovery speaks KINDS. The two
+  // tools used to hard-code CloudWatch's `listMetrics`/`describeLogGroups` names, so any
+  // source that spelled its listing differently was unreachable from them. They now ask
+  // the app layer's kind ports (`ports.metrics.list`, `ports.logs.streams`); the port
+  // resolves the source's plugin and calls its canonical capability, which picks the
+  // provider's own native operation. The guard is `canDiscoverKind`: allowed when the
+  // source's catalog advertises ANY operation of that kind. Narration keeps the same
+  // `(discovery)` resource and the same kinds (`query` / `query-failed` / `denied`); the
+  // operation narrated is the native one the plugin actually ran, off the envelope.
+  const CANONICAL_DISCOVERY = { metrics: 'metrics.list', logs: 'logs.streams' };
+  /** @param {'metrics' | 'logs'} kind @param {{ source: string; connection?: string; account?: string; namespace?: string; prefix?: string; match?: string; label?: string }} i */
+  const discoverKind = async (kind, i) => {
+    const canonical = CANONICAL_DISCOVERY[kind];
+    if (!canDiscoverKind(ctx, i.source, kind)) {
+      ports.narrate?.({ kind: 'denied', source: i.source, operation: canonical, resource: '(discovery)' });
+      return `DENIED: discovery ${i.source}/${canonical} is outside this incident's scope.`;
     }
-    const raw = ports.discover
-      ? await ports.discover(ctx, { source, operation, params })
-      : await ports.data.query(ctx, { source, operation, resource: '*', params });
-    ports.narrate?.({ kind: 'query', source, operation, resource: '(discovery)' });
+    const port = kind === 'metrics' ? ports.metrics?.list : ports.logs?.streams;
+    if (!port) {
+      // The fixture/eval path wires no kind ports; say so rather than inventing data.
+      return JSON.stringify({ error: `discovery-unavailable: this run has no ${canonical} port` });
+    }
+    const raw = await port(ctx, i);
+    const record = raw && typeof raw === 'object' ? /** @type {Record<string, unknown>} */ (raw) : undefined;
+    const failed = Boolean(record?.error);
+    const operation = typeof record?.operation === 'string' ? record.operation : canonical;
+    ports.narrate?.({
+      kind: failed ? 'query-failed' : 'query',
+      source: i.source,
+      operation,
+      resource: '(discovery)',
+      ...(failed ? { error: String(record?.error) } : {}),
+    });
     return JSON.stringify(raw);
   };
 
@@ -95,25 +118,31 @@ export function buildTools(ctx, ports) {
   const discover_metrics = tool({
     name: 'discover_metrics',
     description:
-      'DISCOVER available metrics for a scope source that advertises a metric-listing operation. ' +
+      'DISCOVER which metrics a scope source can read, through its canonical metrics listing ' +
+      '(any source whose capability list shows a [metrics] operation). ' +
       'Map what exists before querying — do not assume metric names.',
     inputSchema: z.object({
       source: z.string().describe('one of your scope sources'),
       namespace: z.string().optional().describe('optional provider-side namespace filter'),
+      connection: z.string().optional().describe("which of the source's connections to read, when it has more than one"),
+      account: z.string().optional().describe('member account id, only under a management connection that declares it'),
     }),
-    callback: (i) => discover(i.source, 'listMetrics', { Namespace: i.namespace }),
+    callback: (i) => discoverKind('metrics', i),
   });
 
   const discover_log_groups = tool({
     name: 'discover_log_groups',
     description:
-      'DISCOVER available log groups for a scope source that advertises a log-group listing operation. ' +
+      'DISCOVER which log groups, streams, indexes or labels a scope source can read, through its ' +
+      'canonical logs listing (any source whose capability list shows a [logs] operation). ' +
       'Find the right group before reading it.',
     inputSchema: z.object({
       source: z.string().describe('one of your scope sources'),
-      prefix: z.string().optional().describe('optional log-group-name prefix filter'),
+      prefix: z.string().optional().describe('optional name prefix filter'),
+      connection: z.string().optional().describe("which of the source's connections to read, when it has more than one"),
+      account: z.string().optional().describe('member account id, only under a management connection that declares it'),
     }),
-    callback: (i) => discover(i.source, 'describeLogGroups', { logGroupNamePrefix: i.prefix }),
+    callback: (i) => discoverKind('logs', i),
   });
 
   const query_metric = tool({

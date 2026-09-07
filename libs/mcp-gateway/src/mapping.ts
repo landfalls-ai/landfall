@@ -20,6 +20,11 @@
 //      incident exists elsewhere (FR-011).
 //   6. SERIALIZATION → every result passes through `serializeToolResult`, which
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
+//
+//   3b. INCIDENT-SCOPED ONLY (20260906-204144-data-source-sdk) → a capability
+//      flagged `incidentScopedOnly` is refused on an organization-scoped
+//      session, between the write gate and reference resolution, before the
+//      reader is touched.
 
 import {
   INCIDENT_SCOPED_MEMORY_REFUSAL,
@@ -35,12 +40,13 @@ import {
   parseIncidentReference,
   resolveIncidentReference,
 } from './incident-ref';
-import { serializeToolResult } from './redact';
+import { maskRawIdentifiers, serializeToolResult } from './redact';
 import { PRESENTATION_RULES, isKnownTool, isReadOnlyTool, toolByName } from './tools';
 import type {
   IncidentReader,
   ResolvedIncident,
   SessionScope,
+  SignalQueryArgs,
   ToolResult,
 } from './types';
 import { catalogForAgents } from '@landfall/widget-catalog';
@@ -117,6 +123,34 @@ async function resolveIncident(
   }
 }
 
+/** Fixed refusal text for an `incidentScopedOnly` capability on an
+ * organization-scoped session (20260906-204144-data-source-sdk). */
+export const INCIDENT_SCOPED_ONLY_REFUSAL = 'not permitted: incident-scoped session required';
+
+/** Validate `query_signals` arguments purely, so the reader never re-validates. */
+function parseSignalQueryArgs(args: unknown): { ok: true; args: SignalQueryArgs } | { ok: false; error: string } {
+  const source = readString(args, 'source');
+  const operation = readString(args, 'operation');
+  if (!source || !operation) return { ok: false, error: 'query_signals needs a source and an operation (see get_signal_catalog)' };
+  const record = args as Record<string, unknown>;
+  const params = record['params'];
+  if (params !== undefined && (params === null || typeof params !== 'object' || Array.isArray(params))) {
+    return { ok: false, error: 'query_signals params must be an object' };
+  }
+  const connection = readString(args, 'connection');
+  const account = readString(args, 'account');
+  return {
+    ok: true,
+    args: {
+      source: source.trim().slice(0, 100),
+      operation: operation.trim().slice(0, 100),
+      ...(params ? { params: params as Record<string, unknown> } : {}),
+      ...(connection ? { connection: connection.trim() } : {}),
+      ...(account ? { account: account.trim() } : {}),
+    },
+  };
+}
+
 /**
  * Dispatch one MCP tool call.
  *
@@ -149,6 +183,13 @@ export async function dispatchTool(
   //     both non-read-only and dispatchable, and only with `mcp:ack`.
   if (!isReadOnlyTool(name) && name !== 'acknowledge_incident') {
     return err(`not permitted: ${sanitizeToolName(name)} would change state`);
+  }
+
+  // (3b) 20260906-204144-data-source-sdk: the signal tools answer for ONE
+  //      incident's grant; an organization-scoped session has none to answer
+  //      under, so it is refused here, before any reader call.
+  if (tool.incidentScopedOnly && typeof scope.incidentScope !== 'object') {
+    return err(INCIDENT_SCOPED_ONLY_REFUSAL);
   }
 
   // Feature 20260904-130050: static catalog read, no reader, no incident.
@@ -216,6 +257,12 @@ export async function dispatchTool(
     return ok({ results: [...incidentResults, ...memoryResults] });
   }
 
+  // 20260906-204144-data-source-sdk: `query_signals` arguments are validated
+  // purely, BEFORE resolution, so a malformed call touches no reader at all
+  // (the same order `list_closed_incidents` uses for its window).
+  const signalQuery = name === 'query_signals' ? parseSignalQueryArgs(args) : undefined;
+  if (signalQuery && !signalQuery.ok) return err(signalQuery.error);
+
   // (4)+(5) Everything else names one incident.
   const resolved = await resolveIncident(name, args, scope, reader);
   if ('refusal' in resolved) return resolved.refusal;
@@ -244,6 +291,18 @@ export async function dispatchTool(
       return ok({ ...(await reader.openDecisions(scope, incident)), ...assumedNote });
     case 'get_org_history':
       return ok({ ...(await reader.getOrgHistory(scope, incident)), ...assumedNote });
+    // 20260906-204144-data-source-sdk (T026): provider payloads are DATA and
+    // may carry UUID-shaped strings of their own (request ids in log lines);
+    // they are masked rather than failing the read. See `maskRawIdentifiers`.
+    case 'get_signal_catalog':
+      return ok({ ...maskRawIdentifiers(await reader.signalCatalog(scope, incident)), ...assumedNote });
+    case 'query_signals': {
+      /* istanbul ignore next: parsed above; the guard keeps the narrowing honest. */
+      if (!signalQuery || !signalQuery.ok) return err('query_signals needs a source and an operation (see get_signal_catalog)');
+      const view = await reader.querySignals(scope, incident, signalQuery.args);
+      if ('refused' in view) return err(`not permitted: ${view.reason}`);
+      return ok({ ...maskRawIdentifiers(view), ...assumedNote });
+    }
     case 'acknowledge_incident': {
       // Members only — a guest or an incident-scoped link participant may not
       // speak for leadership (FR-036).

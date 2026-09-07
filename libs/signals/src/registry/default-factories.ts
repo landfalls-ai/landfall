@@ -13,6 +13,10 @@ import { LokiSourceFactory } from '../plugins/loki/factory';
 import { GrafanaSourceFactory } from '../plugins/grafana/factory';
 import { BuzzSourceFactory } from '../plugins/buzz/factory';
 import { McpSourceFactory } from '../plugins/mcp/factory';
+// 20260906-204144-data-source-sdk: the developer-hosted Source Protocol source and the
+// dev-only fake source (see each factory's own header for why registration is unconditional).
+import { RemoteSourceFactory } from '../plugins/remote/factory';
+import { FakeSourceFactory } from '../plugins/fake/factory';
 import { SourcePluginFactoryRegistry } from './factory-registry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,6 +32,8 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new GrafanaSourceFactory(),
     new BuzzSourceFactory(),
     new McpSourceFactory(),
+    new RemoteSourceFactory(),
+    new FakeSourceFactory(),
   ];
 }
 

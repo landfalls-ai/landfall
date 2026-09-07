@@ -36,6 +36,13 @@ export const TRIGGER_PROVIDER_IDS = [
   // shared-header auth, Alertmanager-compatible payload) — research.md R17's
   // rule that the enum never admits a source that cannot open an incident.
   'grafana',
+  // 20260906-204144-data-source-sdk (research R7). A hosted data source speaking the
+  // Landfall Source Protocol opens an incident by POSTing `SourceTriggerPayload`
+  // (`landfallSource: 'remote'`) to the same ingest-token surface Datadog/CloudWatch/
+  // Coralogix/Sentry use. Placed LAST: its detector is the narrowest of the shared-surface
+  // providers (a literal `landfallSource === 'remote'` field), so it is tried only after
+  // every other shared-surface shape has had its chance, per this file's own ordering rule.
+  'remote',
 ] as const;
 
 /**

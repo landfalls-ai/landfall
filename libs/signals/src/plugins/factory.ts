@@ -60,6 +60,10 @@ export interface FactoryDeps {
   /** buzz: maps the stored relay URL to the effective one (the dev override lives in
    * core-api's `buzz/relay-url.ts`; identity when absent). */
   relayUrl?: (configured: string) => string;
+  /** remote (20260906-204144-data-source-sdk): whether a plaintext http:// / grpc://
+   * endpoint is accepted. Derived from `AppConfigService.nodeEnv !== 'production'`, the
+   * same "outside production only" gate the wizard's own health check applied. */
+  remoteInsecureAllowed?: boolean;
 }
 
 /** Per-build addressing that is not part of the stored configuration. */

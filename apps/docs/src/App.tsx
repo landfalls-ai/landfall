@@ -30,6 +30,10 @@ import { LokiTriggeringDoc } from './pages/triggering/Loki';
 import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { BuzzDoc } from './pages/integrations/Buzz';
 import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
+import { RemoteSourceDoc } from './pages/integrations/RemoteSource';
+import { RemoteSourceTriggeringDoc } from './pages/triggering/RemoteSource';
+import { DataSourcesArchitectureDoc } from './pages/architecture/DataSources';
+import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
 import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
@@ -78,6 +82,10 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/integrations/buzz': () => <BuzzDoc />,
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
+  '/integrations/remote-source': () => <RemoteSourceDoc />,
+  '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/architecture/data-sources': () => <DataSourcesArchitectureDoc />,
+  '/reference/source-sdk': () => <SourceSdkDoc />,
   '/integrations/mcp-server': () => <McpServerDoc />,
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,

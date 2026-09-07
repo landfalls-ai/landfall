@@ -1,0 +1,61 @@
+/* Marketplace tab (20260906-204144-data-source-sdk, US5). Builds on the
+ * Integrations card classes in ../integrations/integrations.css; only what the
+ * catalog card does not already have lives here: the kind chips, the transport
+ * badge, the action row and the inline notice. */
+.mkt-card {
+  cursor: default;
+  text-align: left;
+}
+.mkt-card--off {
+  opacity: 0.72;
+}
+.mkt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.mkt-chip {
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  color: var(--t2);
+}
+.mkt-badge {
+  margin-left: auto;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--acdim);
+  color: var(--t2);
+}
+.mkt-badge--hosted {
+  color: var(--ac);
+}
+.mkt-connections {
+  margin-left: auto;
+  color: var(--t3);
+  font-size: 12px;
+}
+.mkt-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.mkt-notice {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--warn, var(--t2));
+}
+.mkt-changed {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--t3);
+}

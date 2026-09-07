@@ -540,7 +540,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(connected.provider.tokensValue?.access_token).not.toBe(sessionA);
     });
 
-    it('advertises exactly the ten reads (054 added get_org_history; 081 adds closed history + the two memory reads), and NO capability that changes state (SC-007)', async () => {
+    it('advertises exactly the thirteen reads (054 added get_org_history; 081 adds closed history + the two memory reads; 20260906-204144-data-source-sdk adds the two signal tools), and NO capability that changes state (SC-007)', async () => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual(
         [
@@ -550,10 +550,12 @@ describe('hosted manager connector (feature 042) — end to end', () => {
           'get_manager_brief',
           'get_org_history',
           'get_org_memory_summary',
+          'get_signal_catalog', // 20260906-204144-data-source-sdk: incident-scoped sessions only
           'list_closed_incidents',
           'list_incidents',
           'list_open_decisions',
           'query_org_memory',
+          'query_signals', // 20260906-204144-data-source-sdk: incident-scoped sessions only
           'read_shared_context',
         ].sort(),
       );

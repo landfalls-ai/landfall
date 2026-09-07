@@ -11,7 +11,7 @@
 // before the port is ever called, and this port independently refuses a source
 // the organization has not connected. Read-only by construction (the signals
 // plugins expose no writes).
-import type { OperationDescriptor, TenantContext } from '@landfall/signals';
+import { isLogsSource, isMetricsSource, kindsOf, type OperationDescriptor, type TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 import type { AgentContext, AgentPorts, DataQueryInput, DataQueryResult } from './agent-ports';
 
@@ -91,7 +91,12 @@ function logs(logGroupName: string): LiveRead {
  * arrives from the registry, never from a hand-maintained list (SC-004).
  */
 const CLOUDWATCH_SOURCE = 'cloudwatch';
-const CLOUDWATCH_SCENARIO_OPERATIONS = ['getMetricStatistics', 'filterLogEvents'];
+// 20260906-204144-data-source-sdk: a descriptor's `kind` is required, so the two bootstrap
+// operations carry theirs here (the structural spec's allow-list names these literals too).
+const CLOUDWATCH_SCENARIO_OPERATIONS = [
+  { operation: 'getMetricStatistics', kind: 'metrics' },
+  { operation: 'filterLogEvents', kind: 'logs' },
+] as const;
 
 /**
  * scope-resource key → the one concrete, read-only provider call it stands for.
@@ -200,9 +205,9 @@ export async function buildLiveScope(
   // (diagnosis-scope.structural.spec.ts).
   for (const capability of capabilities) {
     if (capability.source !== CLOUDWATCH_SOURCE) continue;
-    for (const operation of CLOUDWATCH_SCENARIO_OPERATIONS) {
+    for (const { operation, kind } of CLOUDWATCH_SCENARIO_OPERATIONS) {
       if (!capability.operations.some((descriptor) => descriptor.operation === operation)) {
-        capability.operations.push({ operation, description: operation, params: {} });
+        capability.operations.push({ operation, kind, description: operation, params: {} });
       }
     }
   }
@@ -240,6 +245,18 @@ export type LiveDiscoveryInput = Parameters<NonNullable<AgentPorts['discover']>>
 export interface LiveDataPorts {
   query: (ctx: AgentContext | null, i: LiveQueryInput) => Promise<DataQueryResult>;
   discover: (ctx: AgentContext | null, i: LiveDiscoveryInput) => Promise<DataQueryResult>;
+  /**
+   * 20260906-204144-data-source-sdk (T034): the KIND-based discovery ports —
+   * `discover_metrics` / `discover_log_groups` route here, never to a hardcoded
+   * provider operation name. See `buildLiveDataPorts`'s own comment on these two
+   * for the refusal shape.
+   */
+  metrics: {
+    list: (ctx: unknown, i: { source: string; connection?: string; account?: string; namespace?: string; match?: string }) => Promise<unknown>;
+  };
+  logs: {
+    streams: (ctx: unknown, i: { source: string; connection?: string; account?: string; prefix?: string; label?: string }) => Promise<unknown>;
+  };
 }
 
 /**
@@ -332,5 +349,62 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
       }
       return signals.invoke(i.source, i.operation, i.params ?? {}, contextFor(i), incidentId);
     },
+    // 20260906-204144-data-source-sdk (T034): the KIND-based discovery ports. The agent's
+    // discover_metrics / discover_log_groups tools no longer name a provider operation;
+    // they ask for the source's canonical `metrics.list` / `logs.streams`, and the plugin
+    // itself decides which native operation that is (research R3). A source that declares
+    // no such capability is refused with the kinds its catalog does declare, so the model
+    // learns the vocabulary instead of guessing a name. Same order of gates as `discover`:
+    // unconfigured first (never attempted), then the plugin instance, then the capability.
+    // The capability call is audited through `invokeCanonical`, the same record `invoke`
+    // writes, with the plugin's own native operation name in it.
+    metrics: {
+      list: async (
+        _ctx: unknown,
+        i: { source: string; connection?: string; account?: string; namespace?: string; match?: string },
+      ): Promise<unknown> => {
+        if (!(await offers(i.source))) {
+          return { error: `not-configured: this organization has no "${i.source}" connection` };
+        }
+        const ctx = contextFor(i);
+        const resolved = await signals.pluginFor(ctx, i.source);
+        if ('reason' in resolved) return { error: resolved.reason };
+        const plugin = resolved.plugin;
+        if (!isMetricsSource(plugin)) {
+          return { error: kindNotDeclared(i.source, 'metrics', kindsOf(plugin.operations())) };
+        }
+        const filter = { ...(i.namespace ? { namespace: i.namespace } : {}), ...(i.match ? { match: i.match } : {}) };
+        return signals.invokeCanonical(i.source, 'metrics.list', ctx, () => plugin.metrics.list(filter, ctx), incidentId);
+      },
+    },
+    logs: {
+      streams: async (
+        _ctx: unknown,
+        i: { source: string; connection?: string; account?: string; prefix?: string; label?: string },
+      ): Promise<unknown> => {
+        if (!(await offers(i.source))) {
+          return { error: `not-configured: this organization has no "${i.source}" connection` };
+        }
+        const ctx = contextFor(i);
+        const resolved = await signals.pluginFor(ctx, i.source);
+        if ('reason' in resolved) return { error: resolved.reason };
+        const plugin = resolved.plugin;
+        if (!isLogsSource(plugin)) {
+          return { error: kindNotDeclared(i.source, 'logs', kindsOf(plugin.operations())) };
+        }
+        const filter = { ...(i.prefix ? { prefix: i.prefix } : {}), ...(i.label ? { label: i.label } : {}) };
+        return signals.invokeCanonical(i.source, 'logs.streams', ctx, () => plugin.logs.streams(filter, ctx), incidentId);
+      },
+    },
   };
+}
+
+/**
+ * 20260906-204144-data-source-sdk: the refusal a kind-based discovery port answers with when
+ * the source implements no canonical capability for that kind. Names the kinds the source's
+ * catalog DOES declare so the model can retarget rather than retry.
+ */
+function kindNotDeclared(source: string, kind: 'metrics' | 'logs', declared: readonly string[]): string {
+  const kinds = declared.length ? declared.join(', ') : 'no kinds';
+  return `kind-not-declared: ${source} declares ${kinds} (no canonical ${kind} capability)`;
 }

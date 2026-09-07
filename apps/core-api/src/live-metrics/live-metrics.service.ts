@@ -5,9 +5,12 @@
 // datapoints. Read-only; no writes; the plugin owns the AWS creds.
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { seriesOf, shapeAdaptersFor, type ShapeAdapters } from '../signals/shape-adapters';
 import { SignalsService } from '../signals/signals.service';
 
 const ACTOR = 'live-metrics';
+/** The one source the demo definitions below read from. */
+const SOURCE = 'cloudwatch';
 /** Trailing window the widgets show (ms). */
 const WINDOW_MS = 15 * 60 * 1000;
 
@@ -78,15 +81,18 @@ export class LiveMetricsService {
   async getWidgets(slug: string, incidentId: string, profile = 'cloudfront'): Promise<{ widgets: LiveWidget[]; fetchedAt: string }> {
     const tenantId = await this.resolveTenantId(slug);
     const now = Date.now();
+    // 20260906-204144-data-source-sdk (T047): the source's own `toSeries` shapes every
+    // answer; resolved once per call, not once per widget.
+    const adapters = await shapeAdaptersFor(this.signals, { tenantId, actorId: ACTOR }, SOURCE);
     const widgets = await Promise.all(
-      this.defs(profile).map((d) => this.buildWidget(d, tenantId, incidentId, now)),
+      this.defs(profile).map((d) => this.buildWidget(d, tenantId, incidentId, now, adapters)),
     );
     return { widgets, fetchedAt: new Date(now).toISOString() };
   }
 
-  private async buildWidget(d: MetricDef, tenantId: string, incidentId: string, now: number): Promise<LiveWidget> {
-    const raw = (await this.signals.invoke(
-      'cloudwatch',
+  private async buildWidget(d: MetricDef, tenantId: string, incidentId: string, now: number, adapters: ShapeAdapters): Promise<LiveWidget> {
+    const result = await this.signals.invoke(
+      SOURCE,
       'getMetricStatistics',
       {
         Namespace: d.namespace,
@@ -99,11 +105,10 @@ export class LiveMetricsService {
       },
       { tenantId, actorId: ACTOR },
       incidentId,
-    )) as { raw?: { Datapoints?: Array<{ Timestamp?: string | Date; Average?: number }> } };
+    );
 
-    const points: Point[] = (raw?.raw?.Datapoints ?? [])
-      .map((p) => ({ t: new Date(p.Timestamp ?? now).toISOString(), v: Number(p.Average ?? 0) }))
-      .sort((a, b) => a.t.localeCompare(b.t));
+    const series = seriesOf(adapters, result.raw);
+    const points: Point[] = series ? series[0].points.map((p) => ({ t: p.t, v: p.v })) : fallbackPoints(result.raw, now);
 
     if (points.length === 0) {
       return { id: d.id, type: d.render, title: d.title, status: 'no-data', data: {}, resource: `live · cloudwatch/${d.metricName}`, unit: d.unit };
@@ -139,4 +144,12 @@ export class LiveMetricsService {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/** Structural fallback when the source offered no `toSeries`: the raw CloudWatch statistics answer, ascending. */
+function fallbackPoints(raw: unknown, now: number): Point[] {
+  const datapoints = (raw as { Datapoints?: Array<{ Timestamp?: string | Date; Average?: number }> } | undefined)?.Datapoints ?? []; // vendor-fallback: only reached when the source has no shape adapter.
+  return datapoints
+    .map((p) => ({ t: new Date(p.Timestamp ?? now).toISOString(), v: Number(p.Average ?? 0) }))
+    .sort((a, b) => a.t.localeCompare(b.t));
 }

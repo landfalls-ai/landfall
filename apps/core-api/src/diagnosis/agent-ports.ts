@@ -202,4 +202,12 @@ export type AgentPorts = {
   orgMemory?: {
     query: (ctx: AgentContext, topic: string) => Promise<OrgMemoryLookup>;
   };
+  /** 20260906-204144-data-source-sdk (T034, T036): the KIND-based discovery ports;
+   * mirrors `libs/diagnosis-agent/src/ports.d.mts`'s `AgentPorts`. */
+  metrics?: {
+    list: (ctx: AgentContext, i: { source: string; connection?: string; account?: string; namespace?: string; match?: string }) => Promise<unknown>;
+  };
+  logs?: {
+    streams: (ctx: AgentContext, i: { source: string; connection?: string; account?: string; prefix?: string; label?: string }) => Promise<unknown>;
+  };
 };

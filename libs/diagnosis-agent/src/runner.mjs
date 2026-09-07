@@ -134,7 +134,12 @@ export function renderScope(ctx) {
         const params = Object.entries(o.params ?? {})
           .map(([name, hint]) => `${name}: ${hint}`)
           .join('; ');
-        return `  - ${o.operation}: ${o.description}${params ? ` [params — ${params}]` : ''}`;
+        // 20260906-204144-data-source-sdk (T037): the descriptor's kind and its canonical
+        // marker are rendered so the model sees which door a discovery tool will use and
+        // which native operation backs it. Absent on a descriptor (the fixture scope) means
+        // nothing is appended, which keeps the eval-path prompt byte-identical.
+        const marks = `${o.kind ? ` [${o.kind}]` : ''}${o.canonical ? ` (canonical ${o.canonical})` : ''}`;
+        return `  - ${o.operation}: ${o.description}${params ? ` [params — ${params}]` : ''}${marks}`;
       })
       .join('\n');
     // Feature 20260818-202035 (US5, T036, closing research D15/T044):
