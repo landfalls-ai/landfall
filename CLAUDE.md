@@ -3,21 +3,34 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-**Active plan:** `specs/20260905-104436-buzz-acp-integration/plan.md` (Buzz integration via
-ACP: a Landfall investigator inside Block's Buzz, Buzz as Landfall Edge's first attach host,
-incident updates and a canvas summary posted into one Buzz channel through the comms gate, and
-a Buzz workflow trigger). PR #2185 to `dev` (2026-09-05). Public persona pack repo
-`landfalls-ai/landfall-buzz-pack` (submodule `external/landfall-buzz-pack`); the `landfall-edge`
-command (`acp`, `mcp-serve`); new Edge daemon verbs `search`/`contribute`; `libs/buzz-bridge`;
-migration `0056`; `POST /triggers/buzz/:slug`. Default off until an admin connects a Buzz
-workspace. Still owed by the operator: the live checks (T028, T041), the read-only capture of
-real relay events that replaces the placeholder tag-layout fixture (T071), a captured
-`call_webhook` delivery (T072), and the deployed walkthrough with docs screenshots (T073); two
-CLI follow-ups in `landfalls-ai/landfall-cli` (`landfall install --buzz`, a real
-`landfall --version`). The feature just before it, canvas widgets v3
-(`specs/20260904-130050-canvas-widgets-v3/plan.md`, PR #2180), keeps its own record and its CLI
-follow-up branch `widget-catalog-v3`.
-Main-context integrity, merged before both of those
+**Active plan:** `specs/20260906-202137-pluggable-core/plan.md` (Pluggable core: one plugin
+contract — port + token + resolver factory + conformance suite + in-memory implementation + guard
+spec — applied across the core in four phases, each its own PR to `dev`; inventory and grades in
+`docs/architecture/pluggability-map.md`). Merged as four stacked PRs (#2188 Phase 0, #2189 Phase 1,
+#2191 Phase 2, #2192 Phase 3, 2026-09-07); every selector defaults to today's behaviour. Ships:
+`libs/kv` (KeyValueStore/DistributedLock/PubSub over one shared Redis client), an `EventBus` port
+over NATS, `ScheduledJobRegistry` (structural single-owner via `BACKGROUND_ROLES`, `GET
+/health/jobs`), a `WidgetExecutor` port (in-process or the sandbox-worker process), typed
+`AgentPorts`, organization-memory ports (`MEMORY_STORE`/`MEMORY_RETRIEVER`: Postgres, in-memory,
+Zep Cloud), `SourcePluginFactory` telemetry sources plus a generic MCP-server source (real
+`mcp-grafana` capture as its fixture), `TriggerProvider` (ten providers, one guard, one contracts
+vocabulary), an `OnCallProvider` with per-tenant override, capability ports (Teams/Telegram now
+send), `WidgetTypePlugin`, a propose-only `RemediationAdapter`, an `Authorizer` port over OpenFGA,
+an `AuditSink` port with fan-out, OpenFeature flags, and a `WorkflowRunner` port. One real
+regression was caught by CI and fixed before merging (Phase 2's dashboard-engine/sandbox-worker
+ESM-transform gap; see `verification-deployed.md`'s dedicated section). The Caddy route for the
+generic trigger endpoint was applied live via a targeted Terraform apply, verified against
+`api.landfalls.ai`. Still owed by the operator: four docs screenshots for the MCP-server
+integration page, and a `ZEP_API_KEY` to run the live Zep conformance suite.
+The feature just before it, Buzz via ACP
+(`specs/20260905-104436-buzz-acp-integration/plan.md`, PR #2185), keeps its own record. Still owed
+by the operator there: the live checks (T028, T041), the read-only capture of real relay events
+that replaces the placeholder tag-layout fixture (T071), a captured `call_webhook` delivery
+(T072), and the deployed walkthrough with docs screenshots (T073); two CLI follow-ups in
+`landfalls-ai/landfall-cli` (`landfall install --buzz`, a real `landfall --version`).
+Canvas widgets v3 (`specs/20260904-130050-canvas-widgets-v3/plan.md`, PR #2180) keeps its own
+record and its CLI follow-up branch `widget-catalog-v3`.
+Main-context integrity
 (`specs/20260904-095747-main-context-integrity/plan.md`, PR #2174, commit `3d8d1533`, all 50 tasks), shipped a **behavior change**: every finding or hypothesis an external agent shares is staged through the
 admission gate and reaches other agents' context only once admitted; an org admin can admit
 directly with a required reason, controlled by "Admins may admit items directly" under Settings

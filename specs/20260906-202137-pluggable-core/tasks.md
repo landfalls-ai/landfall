@@ -308,7 +308,7 @@ per tenant.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T123 [P] Update `CLAUDE.md`'s Active-plan pointer only once the Phase-3 PR merges (operator rule: lean pointer, updated when a feature ships)
+- [x] T123 [P] Update `CLAUDE.md`'s Active-plan pointer only once the Phase-3 PR merges (operator rule: lean pointer, updated when a feature ships)
 - [x] T124 [P] Write `specs/20260906-202137-pluggable-core/verification-deployed.md` after each phase's `dev` push: integration run link, selector defaults observed in the deployed `.env`, `GET /health/jobs` output from the API and worker processes, and the operator runbook note for the cross-process "job no process owns" check (research R11)
 - [x] T125 [P] Record follow-ups in `specs/20260906-202137-pluggable-core/plan.md` under Complexity Tracking: Graphiti-server memory adapter, `flagd` in CI, a second on-call provider (Opsgenie shutdown 2027-04-05), Postgres advisory-lock `DistributedLock`
 - [x] T126 Close the analysis findings recorded in `specs/20260906-202137-pluggable-core/plan.md` (Complexity Tracking, "Analysis findings") and confirm every FR-001 to FR-037 maps to at least one completed task
