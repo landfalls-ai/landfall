@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,7 +13,7 @@ import {
   type DbClient,
   type TimelineEvent as TimelineRow,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, incidentObject, orgObject, type Authorizer } from '@landfall/auth';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import {
   isHumanOnlyEventType,
@@ -135,7 +136,7 @@ export class IncidentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly realtime: RealtimePublisher,
     private readonly mailer: MailerService,
     private readonly config: AppConfigService,
@@ -266,11 +267,11 @@ export class IncidentsService {
 
     // Best-effort: a down FGA never breaks incident creation (mirrors org
     // creation). `incident:<id> parent organization:<tenantId>`.
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.orgObject(tenantId),
+        user: orgObject(tenantId),
         relation: 'parent',
-        object: this.openfga.incidentObject(incident.id),
+        object: incidentObject(incident.id),
       },
     ]);
 

@@ -79,8 +79,13 @@ export interface CodeGenerator {
   generate(intent: WidgetIntent, priorError?: string): Promise<GeneratedCode>;
 }
 
-/** Where per-execution audit records are emitted (feature-001 audit in production). */
-export interface AuditSink {
+/**
+ * Where per-execution RENDER audit records are emitted (feature-001 audit in
+ * production). Pluggable-core R22 renamed this from `AuditSink`: the platform's
+ * hash-chained audit port of that name now lives in `@landfall/observability`
+ * (`AUDIT_SINK`); this one is the sandbox host's per-render provenance line.
+ */
+export interface RenderAuditSink {
   record(entry: ExecutionAudit): void;
 }
 

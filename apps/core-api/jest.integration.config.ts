@@ -21,6 +21,9 @@ const config: Config = {
   // ts-jest compiles them inline (mirrors tsconfig.base.json `paths`).
   moduleNameMapper: {
     '^@landfall/auth$': '<rootDir>/../../libs/auth/src/index.ts',
+    // pluggable-core T112: the Authorizer conformance suite is not on the lib
+    // barrel (Jest globals); openfga-authorizer-conformance.integration-spec.ts imports it here.
+    '^@landfall/auth/conformance$': '<rootDir>/../../libs/auth/conformance/authorizer-conformance.ts',
     '^@landfall/buzz-bridge$': '<rootDir>/../../libs/buzz-bridge/src/index.ts',
     '^@landfall/config$': '<rootDir>/../../libs/config/src/index.ts',
     '^@landfall/contracts$': '<rootDir>/../../libs/contracts/src/index.ts',
@@ -36,6 +39,9 @@ const config: Config = {
     '^@landfall/kv$': '<rootDir>/../../libs/kv/src/index.ts',
     '^@landfall/kv/conformance$': '<rootDir>/../../libs/kv/conformance/kv-conformance.ts',
     '^@landfall/observability$': '<rootDir>/../../libs/observability/src/index.ts',
+    // pluggable-core T115: the audit sink conformance suite is not on the lib
+    // barrel (Jest globals); audit-sink-conformance.integration-spec.ts imports it here.
+    '^@landfall/observability/conformance$': '<rootDir>/../../libs/observability/conformance/audit-sink-conformance.ts',
     '^@landfall/org-memory$': '<rootDir>/../../libs/org-memory/src/index.ts',
     // pluggable-core T076/T077: the memory conformance suite is not on the
     // lib barrel (Jest globals); the Postgres/Zep conformance specs import it here.

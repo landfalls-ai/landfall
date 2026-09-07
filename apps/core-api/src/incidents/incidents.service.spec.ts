@@ -59,7 +59,7 @@ function build() {
   persistence.resolveTenantIdBySlug.mockResolvedValue(TENANT);
   persistence.withTenant.mockImplementation((async (_prisma: unknown, _tenantId: string, fn: (tx: unknown) => unknown) =>
     fn(ownTx)) as never);
-  const openfga = { writeTuples: jest.fn(async () => undefined), orgObject: (id: string) => `organization:${id}`, incidentObject: (id: string) => `incident:${id}` };
+  const openfga = { writeTuples: jest.fn(async () => undefined) };
   const realtime = { publishIncidentEvent: jest.fn() };
   const analytics = { capture: jest.fn() };
   const service = new IncidentsService(

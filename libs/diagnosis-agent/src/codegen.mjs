@@ -5,8 +5,12 @@
 // plugin (feature 005): metric widgets use getMetricData, log/timeline widgets
 // use filterLogEvents. The core-api mapper (dashboards/widget-request.ts) is the
 // single source of truth that resolves these to catalog indices for the engine.
-/** @type {Record<string, string>} */
-const OP_FOR = { chart: 'getMetricData', stat: 'getMetricData', table: 'getMetricData', logView: 'filterLogEvents', timeline: 'filterLogEvents' };
+//
+// pluggable-core US5 (T107, research.md R19): the type → operation table is each widget
+// type plugin's `op` (libs/widget-catalog/src/types/*.ts). This ESM engine cannot import
+// that TypeScript lib at runtime, so it reads the generated CommonJS snapshot of the
+// plugin table (`widget-type-table.cjs`; the catalog's drift test keeps it in sync).
+import { OP_FOR } from '@landfall/widget-catalog/src/widget-type-table.cjs';
 
 /**
  * Pick a sensible numeric transform for the widget TYPE. A time-series widget

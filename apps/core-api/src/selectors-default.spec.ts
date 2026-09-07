@@ -24,6 +24,8 @@ import { resolveSecretsBackend } from './secrets/resolve-secrets-backend';
 import { resolveEventBus } from '@landfall/events';
 import { resolveWidgetExecutor } from './dashboards/resolve-widget-executor';
 import { resolveMemoryBackend } from './org-memory/resolve-memory-backend';
+import { resolveFlagProvider } from './flags/resolve-flag-provider';
+import { resolveAuditSink } from '@landfall/observability';
 
 /**
  * The service over a validated env: `validate()` applies the schema (defaults,
@@ -59,7 +61,11 @@ const DEFAULTS: DefaultRow[] = [
   { selector: 'WIDGET_EXECUTOR', read: (c) => c.widgetExecutor.executor, expected: 'inprocess' },
   { selector: 'ORG_MEMORY_BACKEND', read: (c) => c.orgMemoryBackend.backend, expected: 'postgres' },
   { selector: 'ONCALL_PROVIDER', read: (c) => c.oncallProvider, expected: 'pagerduty' },
-  // Phase 3+: AUTHORIZER → 'openfga', AUDIT_SINK → 'postgres', FEATURE_FLAGS_PROVIDER → 'builtin', ...
+  { selector: 'AUTHORIZER', read: (c) => c.authorizer, expected: 'openfga' },
+  { selector: 'AUDIT_SINK', read: (c) => c.auditSink.primary, expected: 'postgres' },
+  { selector: 'AUDIT_SINK_FANOUT', read: (c) => c.auditSink.fanout, expected: [] },
+  { selector: 'FEATURE_FLAGS_PROVIDER', read: (c) => c.featureFlags.provider, expected: 'builtin' },
+  { selector: 'WORKFLOW_RUNNER', read: (c) => c.workflowRunner, expected: 'steps' },
 ];
 
 interface RejectRow {
@@ -158,8 +164,24 @@ const REJECTS: RejectRow[] = [
     at: (c) => resolveMemoryBackend(c, { nodeEnv: 'production' } as never),
     message: [/production/],
   },
-  // Later phases append their resolver rejects here (FEATURE_FLAGS_PROVIDER=flagd
-  // without FLAGD_HOST, ...). Do not reference a resolver that is not merged.
+  {
+    name: 'FEATURE_FLAGS_PROVIDER=flagd without FLAGD_HOST fails closed naming both',
+    env: { FEATURE_FLAGS_PROVIDER: 'flagd' },
+    at: (c) => resolveFlagProvider(c),
+    message: [/FEATURE_FLAGS_PROVIDER/, /FLAGD_HOST/],
+  },
+  {
+    name: 'AUDIT_SINK_FANOUT naming an unknown sink fails closed naming AUDIT_SINK_FANOUT',
+    env: { AUDIT_SINK_FANOUT: 'bogus' },
+    at: (c) => resolveAuditSink(c, {} as never),
+    message: [/AUDIT_SINK_FANOUT/],
+  },
+  {
+    name: 'AUTHORIZER outside its enum fails schema validation naming AUTHORIZER',
+    env: { AUTHORIZER: 'bogus' },
+    at: 'schema',
+    message: [/AUTHORIZER/],
+  },
 ];
 
 describe('selectors resolve to the pre-feature implementation with an empty environment', () => {

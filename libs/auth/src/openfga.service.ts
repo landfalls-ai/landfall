@@ -10,13 +10,18 @@ import {
   type TupleKeyWithoutCondition,
   type WriteAuthorizationModelRequest,
 } from '@openfga/sdk';
+import {
+  incidentObject,
+  orgObject,
+  userSubject,
+  type Authorizer,
+  type AuthorizerCapabilities,
+  type RelationTuple,
+} from './authorizer';
 
-/** A relation tuple in `{ user, relation, object }` form. */
-export interface RelationTuple {
-  user: string;
-  relation: string;
-  object: string;
-}
+// The tuple shape now lives on the port (pluggable-core T111); re-exported so
+// the existing `import { RelationTuple } from './openfga.service'` sites hold.
+export type { RelationTuple } from './authorizer';
 
 /** The store name Landfall reuses / creates in OpenFGA. */
 const STORE_NAME = 'landfall';
@@ -42,7 +47,7 @@ const STORE_NAME = 'landfall';
  * `this: {}` is the direct-assignment sentinel; `union` is `or`;
  * `tupleToUserset` is `<relation> from <tupleset>` (here: `admin from parent`).
  */
-const AUTHORIZATION_MODEL: WriteAuthorizationModelRequest = {
+export const AUTHORIZATION_MODEL: WriteAuthorizationModelRequest = {
   schema_version: '1.1',
   type_definitions: [
     { type: 'user', relations: {}, metadata: { relations: {} } },
@@ -106,9 +111,15 @@ const AUTHORIZATION_MODEL: WriteAuthorizationModelRequest = {
  *
  * All relationship checks are **default-deny**: any transport or API error
  * resolves to `false` rather than throwing, so an OpenFGA outage fails closed.
+ *
+ * Pluggable-core T111 (research.md R21): this class is the `openfga`
+ * implementation of the {@link Authorizer} port; its public surface is the
+ * port's, unchanged. Injectors take `@Inject(AUTHORIZER)`; the class token is
+ * only provided when the `AUTHORIZER` selector says `openfga`.
  */
 @Injectable()
-export class OpenFgaService implements OnModuleInit {
+export class OpenFgaService implements OnModuleInit, Authorizer {
+  readonly name = 'openfga';
   private readonly logger = new Logger(OpenFgaService.name);
   private readonly client: OpenFgaClient;
 
@@ -143,6 +154,15 @@ export class OpenFgaService implements OnModuleInit {
         )}`,
       );
     }
+  }
+
+  /**
+   * ListObjects is part of the OpenFGA API (not yet used by any caller); a
+   * check is served from the store without a consistency preference, which the
+   * SDK documents as eventual (the server may answer from its check cache).
+   */
+  capabilities(): AuthorizerCapabilities {
+    return { listObjects: true, consistency: 'eventual' };
   }
 
   /**
@@ -215,19 +235,22 @@ export class OpenFgaService implements OnModuleInit {
     }
   }
 
+  // The object-id helpers are pure functions on `./authorizer` (T111); these
+  // instance forms remain for the callers and fakes that still reach them.
+
   /** Formats an organization object id: `organization:<tenantId>`. */
   orgObject(tenantId: string): string {
-    return `organization:${tenantId}`;
+    return orgObject(tenantId);
   }
 
   /** Formats an incident object id: `incident:<incidentId>`. */
   incidentObject(incidentId: string): string {
-    return `incident:${incidentId}`;
+    return incidentObject(incidentId);
   }
 
   /** Formats a user subject id: `user:<userId>`. */
   userSubject(userId: string): string {
-    return `user:${userId}`;
+    return userSubject(userId);
   }
 
   /**

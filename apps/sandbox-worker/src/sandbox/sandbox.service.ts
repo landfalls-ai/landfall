@@ -22,7 +22,7 @@ import {
   EphemeralKeyProvider,
   InProcessWidgetExecutor,
   ModuleRegistry,
-  type AuditSink,
+  type RenderAuditSink,
   type ExecutionAudit,
   type ExecutionResult,
   type KeyProvider,
@@ -31,7 +31,7 @@ import {
   type WidgetExecutorCapabilities,
 } from '@landfall/dashboard-engine';
 
-class LoggerAudit implements AuditSink {
+class LoggerAudit implements RenderAuditSink {
   private readonly logger = new Logger('sandbox.audit');
   record(entry: ExecutionAudit): void {
     // Structured audit line; feature-001's AuditModule is wired in via core-api

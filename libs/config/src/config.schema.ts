@@ -520,6 +520,20 @@ export const configSchema = z.object({
   /** Phase 2 — the process-level default on-call provider; a tenant's configured
    *  integration overrides it per request. `pagerduty` = today's only provider. */
   ONCALL_PROVIDER: z.enum(['pagerduty', 'memory']).default('pagerduty'),
+
+  /** Phase 3 — fine-grained authorization engine. `openfga` = today's OpenFgaService. */
+  AUTHORIZER: z.enum(['openfga', 'memory']).default('openfga'),
+  /** Phase 3 — the hash-chained audit trail's primary sink, plus optional fan-out sinks
+   *  (comma list; today only `memory` exists as a secondary). */
+  AUDIT_SINK: z.enum(['postgres', 'memory']).default('postgres'),
+  AUDIT_SINK_FANOUT: z.string().default(''),
+  /** Phase 3 — OpenFeature provider. `builtin` = plan entitlements + env booleans, today's
+   *  behaviour; `flagd` requires FLAGD_HOST (evaluation only, not run in CI). */
+  FEATURE_FLAGS_PROVIDER: z.enum(['builtin', 'flagd']).default('builtin'),
+  FLAGD_HOST: z.string().default(''),
+  FLAGD_PORT: z.coerce.number().int().default(8013),
+  /** Phase 3 — workflow runner. `steps` = today's config-driven step runner. */
+  WORKFLOW_RUNNER: z.enum(['steps', 'memory']).default('steps'),
 });
 
 /** Fully parsed + validated configuration shape. */

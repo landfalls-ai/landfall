@@ -51,6 +51,7 @@ import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { MailModule } from './mail/mail.module';
+import { FlagsModule } from './flags/flags.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { BuzzModule } from './buzz/buzz.module';
 
@@ -83,6 +84,9 @@ import { BuzzModule } from './buzz/buzz.module';
     // Pluggable-core: the one MailTransport per process (MAIL_TRANSPORT).
     // Global for the same reason AnalyticsModule is.
     MailModule,
+    // Pluggable-core Phase 3 (research R23): the one OpenFeature provider per
+    // process (FEATURE_FLAGS_PROVIDER). @Global; exports FlagsService.
+    FlagsModule,
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
     OrganizationsModule,
     OnboardingModule,

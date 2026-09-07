@@ -17,7 +17,7 @@
 // the port requires.
 import {
   InProcessWidgetExecutor,
-  type AuditSink,
+  type RenderAuditSink,
   type DataProxy,
   type KeyProvider,
   type ModulePublication,
@@ -30,11 +30,11 @@ export interface InProcessExecutorDeps {
   registry: ModuleRegistry;
   keys: KeyProvider;
   proxy: DataProxy;
-  audit?: AuditSink;
+  audit?: RenderAuditSink;
 }
 
 /** Same as `DashboardsEngine` passed the host before the port existed. */
-const NO_AUDIT: AuditSink = { record() {} };
+const NO_AUDIT: RenderAuditSink = { record() {} };
 
 class CoreInProcessWidgetExecutor extends InProcessWidgetExecutor {
   override async publish(publication: ModulePublication): Promise<{ moduleId: string }> {

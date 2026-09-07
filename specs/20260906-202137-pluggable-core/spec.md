@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260906-202137-pluggable-core`
 **Created**: 2026-09-06
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented on four stacked draft PRs (#2188 Phase 0, #2189 Phase 1, #2191 Phase 2, #2192 Phase 3), not yet merged to `dev`; see `verification-deployed.md`. <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: User description: "Pluggable core: make Landfall's core components swappable behind

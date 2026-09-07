@@ -261,46 +261,46 @@ OpenFeature flags, `WorkflowRunner`. This is the Phase-3 PR.
 fails on any execute member; permission tests pass on the in-memory authorizer; a flag toggles
 per tenant.
 
-- [ ] T104 [US5] Add `AUTHORIZER`, `AUDIT_SINK`, `AUDIT_SINK_FANOUT`, `FEATURE_FLAGS_PROVIDER`, `FLAGD_HOST`, `FLAGD_PORT`, `WORKFLOW_RUNNER` to `libs/config/src/config.schema.ts` and getters; add `@openfeature/server-sdk` `^1.23.0` and `@openfeature/core` `^1.12.0` to `apps/core-api/package.json`; `pnpm install`
+- [x] T104 [US5] Add `AUTHORIZER`, `AUDIT_SINK`, `AUDIT_SINK_FANOUT`, `FEATURE_FLAGS_PROVIDER`, `FLAGD_HOST`, `FLAGD_PORT`, `WORKFLOW_RUNNER` to `libs/config/src/config.schema.ts` and getters; add `@openfeature/server-sdk` `^1.23.0` and `@openfeature/core` `^1.12.0` to `apps/core-api/package.json`; `pnpm install`
 
 ### Widget type plugins (research R19)
 
-- [ ] T105 [P] [US5] Create `libs/widget-catalog/src/plugin.ts` (`WidgetTypePlugin`, `registerWidgetType`, duplicate throws) and convert `WIDGET_CATALOG` (`libs/widget-catalog/src/catalog.ts:30`) into the registry snapshot with one plugin file per type under `libs/widget-catalog/src/types/`
-- [ ] T106 [P] [US5] Create `libs/warroom-ui/src/widgets/registry.ts` (`Record<WidgetType, WidgetRenderer>`) and replace the switches at `libs/warroom-ui/src/widgets/WidgetCard.tsx:109,131` with lookups
-- [ ] T107 [US5] Make `OP_FOR` at `libs/diagnosis-agent/src/codegen.mjs:8` and `FALLBACK_WIDGET_TYPES` at `libs/diagnosis-agent/src/tools.mjs:19` read the shared plugin table; update `libs/widget-catalog/test/drift.spec.ts` to keep the Go-CLI enum check at `:37` and drop only the `tools.mjs` text-scrape
-- [ ] T108 [P] [US5] Write `libs/widget-catalog/test/widget-type-plugin.spec.ts` (register a fixture type; it appears in `catalogForAgents()`, has an `op`, validates) and a render test in `libs/warroom-ui/test/registry.spec.tsx`
+- [x] T105 [P] [US5] Create `libs/widget-catalog/src/plugin.ts` (`WidgetTypePlugin`, `registerWidgetType`, duplicate throws) and convert `WIDGET_CATALOG` (`libs/widget-catalog/src/catalog.ts:30`) into the registry snapshot with one plugin file per type under `libs/widget-catalog/src/types/`
+- [x] T106 [P] [US5] Create `libs/warroom-ui/src/widgets/registry.ts` (`Record<WidgetType, WidgetRenderer>`) and replace the switches at `libs/warroom-ui/src/widgets/WidgetCard.tsx:109,131` with lookups
+- [x] T107 [US5] Make `OP_FOR` at `libs/diagnosis-agent/src/codegen.mjs:8` and `FALLBACK_WIDGET_TYPES` at `libs/diagnosis-agent/src/tools.mjs:19` read the shared plugin table; update `libs/widget-catalog/test/drift.spec.ts` to keep the Go-CLI enum check at `:37` and drop only the `tools.mjs` text-scrape
+- [x] T108 [P] [US5] Write `libs/widget-catalog/test/widget-type-plugin.spec.ts` (register a fixture type; it appears in `catalogForAgents()`, has an `op`, validates) and a render test in `libs/warroom-ui/test/registry.spec.tsx`
 
 ### Remediation adapter (research R20)
 
-- [ ] T109 [P] [US5] Create `libs/remediation/src/adapter.ts` (`RemediationAdapter`: `name`, `capabilities`, `describe`, `dryRun`), `libs/remediation/src/in-memory-adapter.ts`; export; token `REMEDIATION_ADAPTER` and resolver in `apps/core-api/src/remediation/`
-- [ ] T110 [P] [US5] Write `libs/remediation/test/adapter-shape.spec.ts` (`Expect<Equal<keyof RemediationAdapter, ...>>`) and `libs/remediation/test/no-execute-members.spec.ts` (source scan of `libs/remediation/src` and `apps/core-api/src/remediation` for `execute|apply|rollback` members)
+- [x] T109 [P] [US5] Create `libs/remediation/src/adapter.ts` (`RemediationAdapter`: `name`, `capabilities`, `describe`, `dryRun`), `libs/remediation/src/in-memory-adapter.ts`; export; token `REMEDIATION_ADAPTER` and resolver in `apps/core-api/src/remediation/`
+- [x] T110 [P] [US5] Write `libs/remediation/test/adapter-shape.spec.ts` (`Expect<Equal<keyof RemediationAdapter, ...>>`) and `libs/remediation/test/no-execute-members.spec.ts` (source scan of `libs/remediation/src` and `apps/core-api/src/remediation` for `execute|apply|rollback` members)
 
 ### Authorizer (research R21)
 
-- [ ] T111 [US5] Create `libs/auth/src/authorizer.ts` (`Authorizer`: `check`, `writeTuples`, `deleteTuples`; token `AUTHORIZER`), make `OpenFgaService` (`libs/auth/src/openfga.service.ts:111`) implement it, add `libs/auth/src/in-memory-authorizer.ts` (relations of the model at `:45`) and `libs/auth/src/resolve-authorizer.ts`; bind in the auth module; switch the 15 importers to `@Inject(AUTHORIZER)`
-- [ ] T112 [P] [US5] Write `libs/auth/conformance/authorizer-conformance.ts` (default deny, write-then-check, tenant scoping), run against in-memory in `libs/auth/test/in-memory-authorizer.conformance.spec.ts` and against OpenFGA in `apps/core-api/test/integration/openfga-authorizer-conformance.integration-spec.ts`; run the existing permission specs with `AUTHORIZER=memory`
+- [x] T111 [US5] Create `libs/auth/src/authorizer.ts` (`Authorizer`: `check`, `writeTuples`, `deleteTuples`; token `AUTHORIZER`), make `OpenFgaService` (`libs/auth/src/openfga.service.ts:111`) implement it, add `libs/auth/src/in-memory-authorizer.ts` (relations of the model at `:45`) and `libs/auth/src/resolve-authorizer.ts`; bind in the auth module; switch the 15 importers to `@Inject(AUTHORIZER)`
+- [x] T112 [P] [US5] Write `libs/auth/conformance/authorizer-conformance.ts` (default deny, write-then-check, tenant scoping), run against in-memory in `libs/auth/test/in-memory-authorizer.conformance.spec.ts` and against OpenFGA in `apps/core-api/test/integration/openfga-authorizer-conformance.integration-spec.ts`; run the existing permission specs with `AUTHORIZER=memory`
 
 ### Audit sink (research R22)
 
-- [ ] T113 [US5] Rename `AuditSink` at `libs/dashboard-engine/src/ports/ports.ts:83` to `RenderAuditSink` and update `apps/sandbox-worker/src/sandbox/sandbox.service.ts:39`, `libs/dashboard-engine/src/host/host.ts:31`, and the core-api no-op in `apps/core-api/src/dashboards/dashboards.engine.ts`
-- [ ] T114 [US5] Create `libs/observability/src/audit/{audit-sink.ts,postgres-audit-sink.ts,in-memory-audit-sink.ts,fan-out-audit-sink.ts,resolve-audit-sink.ts}` (`record` only; `verifyAuditChain` stays in `audit.verify.ts:24`); make `AuditService` (`audit.service.ts:42`) delegate to `AUDIT_SINK`; bind in `libs/observability/src/audit/audit.module.ts:19-22`
-- [ ] T115 [P] [US5] Write `libs/observability/conformance/audit-sink-conformance.ts` (chain verifies after N, tamper fails, fan-out delivers) with in-memory and Postgres runs
+- [x] T113 [US5] Rename `AuditSink` at `libs/dashboard-engine/src/ports/ports.ts:83` to `RenderAuditSink` and update `apps/sandbox-worker/src/sandbox/sandbox.service.ts:39`, `libs/dashboard-engine/src/host/host.ts:31`, and the core-api no-op in `apps/core-api/src/dashboards/dashboards.engine.ts`
+- [x] T114 [US5] Create `libs/observability/src/audit/{audit-sink.ts,postgres-audit-sink.ts,in-memory-audit-sink.ts,fan-out-audit-sink.ts,resolve-audit-sink.ts}` (`record` only; `verifyAuditChain` stays in `audit.verify.ts:24`); make `AuditService` (`audit.service.ts:42`) delegate to `AUDIT_SINK`; bind in `libs/observability/src/audit/audit.module.ts:19-22`
+- [x] T115 [P] [US5] Write `libs/observability/conformance/audit-sink-conformance.ts` (chain verifies after N, tamper fails, fan-out delivers) with in-memory and Postgres runs
 
 ### Feature flags (research R23)
 
-- [ ] T116 [P] [US5] Create `apps/core-api/src/flags/{flags.module.ts,flags.service.ts,builtin-flag-provider.ts,resolve-flag-provider.ts}` (OpenFeature `Provider`; plan `featureFlags` from `billing.service.ts:55` then env booleans; `flagd` arm wired by selector); leave `validatedFlag()` call sites untouched
-- [ ] T117 [P] [US5] Write `apps/core-api/src/flags/flags.service.spec.ts` (flag on one tenant's plan is false for another; env boolean fallback matches `validatedFlag`)
+- [x] T116 [P] [US5] Create `apps/core-api/src/flags/{flags.module.ts,flags.service.ts,builtin-flag-provider.ts,resolve-flag-provider.ts}` (OpenFeature `Provider`; plan `featureFlags` from `billing.service.ts:55` then env booleans; `flagd` arm wired by selector); leave `validatedFlag()` call sites untouched
+- [x] T117 [P] [US5] Write `apps/core-api/src/flags/flags.service.spec.ts` (flag on one tenant's plan is false for another; env boolean fallback matches `validatedFlag`)
 
 ### Workflow runner (research R24)
 
-- [ ] T118 [P] [US5] Create `apps/core-api/src/workflows/{runner.port.ts,in-memory-workflow-runner.ts,resolve-workflow-runner.ts}` (`WorkflowRunner.runStage`); make `WorkflowStepRunnerService` (`workflow-step-runner.service.ts:45`) implement it with the NATS subscription at `:56` calling the port; bind `WORKFLOW_RUNNER` in the workflows module
-- [ ] T119 [P] [US5] Write `apps/core-api/src/workflows/workflow-runner.spec.ts` (default runner runs a stage as before; in-memory runner records the call)
+- [x] T118 [P] [US5] Create `apps/core-api/src/workflows/{runner.port.ts,in-memory-workflow-runner.ts,resolve-workflow-runner.ts}` (`WorkflowRunner.runStage`); make `WorkflowStepRunnerService` (`workflow-step-runner.service.ts:45`) implement it with the NATS subscription at `:56` calling the port; bind `WORKFLOW_RUNNER` in the workflows module
+- [x] T119 [P] [US5] Write `apps/core-api/src/workflows/workflow-runner.spec.ts` (default runner runs a stage as before; in-memory runner records the call)
 
 ### Guard, defaults, docs, checkpoint
 
-- [ ] T120 [US5] Register Phase-3 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`AUTHORIZER` vs `OpenFgaService`, `AUDIT_SINK` vs `PostgresAuditSink`, `WORKFLOW_RUNNER`, `REMEDIATION_ADAPTER`) and `selectors-default.spec.ts` (`DEFAULTS` and `REJECTS` rows, including `FEATURE_FLAGS_PROVIDER=flagd` without `FLAGD_HOST`)
-- [ ] T121 [P] [US5] Update `docs/architecture/pluggability-map.md` grades for widget types, remediation, authorization, audit, feature flags, workflow; set the spec status line in `specs/20260906-202137-pluggable-core/spec.md` to Implemented with the four PR numbers
-- [ ] T122 [US5] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; integration suites `openfga-authorizer-conformance`, audit; open PR "feat(pluggable-core): long-lived contracts" to `dev` stacked on Phase 2
+- [x] T120 [US5] Register Phase-3 ports in `apps/core-api/src/ports-injected-by-token.spec.ts` (`AUTHORIZER` vs `OpenFgaService`, `AUDIT_SINK` vs `PostgresAuditSink`, `WORKFLOW_RUNNER`, `REMEDIATION_ADAPTER`) and `selectors-default.spec.ts` (`DEFAULTS` and `REJECTS` rows, including `FEATURE_FLAGS_PROVIDER=flagd` without `FLAGD_HOST`)
+- [x] T121 [P] [US5] Update `docs/architecture/pluggability-map.md` grades for widget types, remediation, authorization, audit, feature flags, workflow; set the spec status line in `specs/20260906-202137-pluggable-core/spec.md` to Implemented with the four PR numbers
+- [x] T122 [US5] Checkpoint: `pnpm nx affected -t lint,typecheck,test`; integration suites `openfga-authorizer-conformance`, audit; open PR "feat(pluggable-core): long-lived contracts" to `dev` stacked on Phase 2
 
 **Checkpoint**: all five stories delivered as four stacked PRs.
 
@@ -309,9 +309,9 @@ per tenant.
 ## Phase 8: Polish & Cross-Cutting Concerns
 
 - [ ] T123 [P] Update `CLAUDE.md`'s Active-plan pointer only once the Phase-3 PR merges (operator rule: lean pointer, updated when a feature ships)
-- [ ] T124 [P] Write `specs/20260906-202137-pluggable-core/verification-deployed.md` after each phase's `dev` push: integration run link, selector defaults observed in the deployed `.env`, `GET /health/jobs` output from the API and worker processes, and the operator runbook note for the cross-process "job no process owns" check (research R11)
-- [ ] T125 [P] Record follow-ups in `specs/20260906-202137-pluggable-core/plan.md` under Complexity Tracking: Graphiti-server memory adapter, `flagd` in CI, a second on-call provider (Opsgenie shutdown 2027-04-05), Postgres advisory-lock `DistributedLock`
-- [ ] T126 Close the analysis findings recorded in `specs/20260906-202137-pluggable-core/plan.md` (Complexity Tracking, "Analysis findings") and confirm every FR-001 to FR-037 maps to at least one completed task
+- [x] T124 [P] Write `specs/20260906-202137-pluggable-core/verification-deployed.md` after each phase's `dev` push: integration run link, selector defaults observed in the deployed `.env`, `GET /health/jobs` output from the API and worker processes, and the operator runbook note for the cross-process "job no process owns" check (research R11)
+- [x] T125 [P] Record follow-ups in `specs/20260906-202137-pluggable-core/plan.md` under Complexity Tracking: Graphiti-server memory adapter, `flagd` in CI, a second on-call provider (Opsgenie shutdown 2027-04-05), Postgres advisory-lock `DistributedLock`
+- [x] T126 Close the analysis findings recorded in `specs/20260906-202137-pluggable-core/plan.md` (Complexity Tracking, "Analysis findings") and confirm every FR-001 to FR-037 maps to at least one completed task
 
 ---
 

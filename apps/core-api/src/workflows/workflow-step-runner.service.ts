@@ -14,10 +14,15 @@
 // `landfall.events.*.incident.*` wildcard `ChatReactionService`/org-memory
 // already use) rather than directly injected into `IncidentsService`. This
 // service follows that exact, precedented shape instead: WorkflowsModule
-// imports IncidentsModule (one-directional, no cycle), and this service
+// imports IncidentsModule (one-directional, no cycle), and the module
 // subscribes for itself at startup.
-import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
+//
+// pluggable-core T118 (research R24): this class is the `steps` implementation
+// of the WorkflowRunner port. The NATS subscription that used to live in its
+// `onModuleInit` moved to WorkflowStepSubscriber, which injects WORKFLOW_RUNNER
+// and calls the port — so the same dispatch path exercises whichever runner
+// the selector bound, and this class stays a pure runner with no bus.
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { projectState } from '../incidents/incident-events';
@@ -34,70 +39,22 @@ import {
   type WorkflowConfig,
   type WorkflowFindingPayload,
 } from './workflow-config.types';
-
-const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
-/** Same vocabulary org-memory extraction / org-metrics already use for "is this
- * status resolved-like?" — matched here, not `TERMINAL_INCIDENT_STATUSES`
- * (narrower, disagrees), per this feature's own senior-review correction (M3). */
-const RESOLVED_STATUSES = new Set(['resolved', 'closed', 'mitigated', 'recovered', 'done']);
+import type { WorkflowRunner, WorkflowRunnerCapabilities } from './runner.port';
 
 @Injectable()
-export class WorkflowStepRunnerService implements OnModuleInit {
+export class WorkflowStepRunnerService implements WorkflowRunner {
+  readonly name = 'steps';
   private readonly logger = new Logger(WorkflowStepRunnerService.name);
 
   constructor(
-    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly signals: SignalsService,
     private readonly remediation: RemediationService,
   ) {}
 
-  async onModuleInit(): Promise<void> {
-    try {
-      await this.bus.subscribe(INCIDENT_SUBJECT, (e) => this.onEvent(e));
-      this.logger.log(`workflow step runner listening on ${INCIDENT_SUBJECT}`);
-    } catch (err) {
-      this.logger.warn(`workflow step runner subscribe failed (continuing without it): ${(err as Error).message}`);
-    }
-  }
-
-  private async onEvent(event: DomainEvent): Promise<void> {
-    try {
-      if (!event?.streamKey?.startsWith('incident:')) return;
-      const stage = this.effectiveStage(event);
-      if (!stage) return;
-
-      const incidentId = event.streamKey.slice('incident:'.length);
-      const slug = await this.slugForTenant(event.tenantId);
-      if (!slug) return;
-
-      await this.runStage(slug, incidentId, stage);
-    } catch (err) {
-      this.logger.warn(`workflow step run failed: ${(err as Error).message}`);
-    }
-  }
-
-  /** Which stage (if any) this specific event should trigger steps for.
-   * `stage.changed` names its own stage directly; a `status.changed` landing
-   * on a resolved-like status is the Landfall trigger (research.md's OR
-   * rule — `IncidentState.stage` itself is never rewritten by this, only
-   * `runStage`'s own filtering treats it as reached). */
-  private effectiveStage(event: DomainEvent): LifecycleStage | null {
-    if (event.type === 'stage.changed') {
-      const stage = (event.payload as Record<string, unknown> | null)?.['stage'];
-      return typeof stage === 'string' ? (stage as LifecycleStage) : null;
-    }
-    if (event.type === 'status.changed') {
-      const status = String((event.payload as Record<string, unknown> | null)?.['status'] ?? '').toLowerCase();
-      return RESOLVED_STATUSES.has(status) ? 'landfall' : null;
-    }
-    return null;
-  }
-
-  private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
-    return org?.slug ?? null;
+  capabilities(): WorkflowRunnerCapabilities {
+    return { durable: false };
   }
 
   /** Run every enabled, trigger-source-matching step configured for `stage`,
