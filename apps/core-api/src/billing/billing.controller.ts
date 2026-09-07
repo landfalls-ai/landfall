@@ -21,7 +21,7 @@ import {
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
 import { BillingService, type SubscriptionView } from './billing.service';
-import { StripeService } from './stripe.service';
+import { BillingProvider } from './billing-provider.port';
 
 /**
  * Minimal structural request shape for the webhook: Nest populates `rawBody`
@@ -109,7 +109,7 @@ export class BillingController {
 export class BillingWebhookController {
   constructor(
     private readonly billing: BillingService,
-    private readonly stripe: StripeService,
+    private readonly stripe: BillingProvider,
   ) {}
 
   @Post('webhook')

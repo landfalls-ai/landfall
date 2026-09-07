@@ -1,8 +1,9 @@
 // diagnosis.service.ts — runs the Diagnosis Agent (feature 004) inside core-api
 // and streams its steps onto the incident timeline (feature 001). The agent is
 // the ESM Strands lib, loaded via a native dynamic import; its tool ports are
-// bound here to the trusted incident context. Model = local Ollama/Qwen (dev).
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+// bound here to the trusted incident context. The model comes from the
+// MODEL_PROVIDER port (pluggable-core): local Ollama/Qwen by default in dev.
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall/observability';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
@@ -31,42 +32,18 @@ import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { OrgMemoryRepository } from '../org-memory/org-memory.repository';
 import { withDeadline } from './run-deadline';
 import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
+// pluggable-core T021: the model recorded on `agent.run.started` and the config
+// handed to the ESM engine both come from the MODEL_PROVIDER port. The label is
+// resolved on the CJS side (resolve-model-provider.ts, the single table of
+// per-provider defaults) so it is known BEFORE the ESM engine is loaded and a run
+// stays observable on the timeline even when the engine cannot load at all (see
+// the comment at the `agent.run.started` call site). This used to be a table
+// duplicated from model.mjs; the label format `${modelId} (${provider})` is
+// unchanged, because "which model said this?" is a question the timeline (and
+// the postmortem compiled from it) has to answer honestly.
+import { MODEL_PROVIDER, type ModelProviderPort } from './model-provider.token';
 
 const AGENT_ACTOR = 'diagnosis-agent';
-
-// Defaults MUST match libs/diagnosis-agent/src/model.mjs's `buildModel()`. They are
-// duplicated rather than imported on purpose: `model.mjs` pulls the Strands SDK at
-// module scope, and this label is emitted BEFORE the ESM engine is loaded so that a
-// run stays observable on the timeline even when the engine cannot load at all
-// (see the comment at the `agent.run.started` call site). `agent-model-label.spec.ts`
-// asserts these two literals still agree with that file, so the duplication cannot
-// drift silently.
-const DEFAULT_OLLAMA_MODEL = 'qwen3-coder:30b';
-const DEFAULT_BEDROCK_MODEL = 'amazon.nova-lite-v1:0';
-
-/**
- * The model recorded on `agent.run.started`, derived from the same environment
- * `buildModel()` reads.
- *
- * This was the hardcoded string `'qwen (ollama)'`, which is true only on a laptop.
- * Every deployed environment sets `LANDFALL_AGENT_PROVIDER=bedrock`, so on AWS the
- * findings were produced by Bedrock while the timeline asserted Ollama — a false
- * provenance record on the one artifact this product treats as the truth, and one
- * that flows straight into the generated postmortem. "Which model said this?" is a
- * question the timeline has to answer honestly.
- */
-export function agentModelLabel(): string {
-  const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
-  if (provider === 'bedrock') {
-    return `${process.env.BEDROCK_MODEL_ID ?? DEFAULT_BEDROCK_MODEL} (bedrock)`;
-  }
-  if (provider === 'ollama') {
-    return `${process.env.OLLAMA_MODEL ?? DEFAULT_OLLAMA_MODEL} (ollama)`;
-  }
-  // An unwired provider still fails loudly in buildModel(); the label just reports
-  // what was asked for rather than inventing a model that never ran.
-  return provider;
-}
 
 /** Feature 054, FR-008: a failed/slow org-memory lookup MUST look identical to
  * "nothing on record" — never an investigation-blocking error. */
@@ -136,6 +113,8 @@ export class DiagnosisService {
     private readonly orgMemoryRepo: OrgMemoryRepository,
     // Feature 20260904-130050: the one widget build path shared with the chat turn.
     private readonly widgetBuild: WidgetBuildService,
+    // pluggable-core T021: the resolved model provider (label + config).
+    @Inject(MODEL_PROVIDER) private readonly modelProvider: ModelProviderPort,
   ) {}
 
   /**
@@ -285,7 +264,7 @@ export class DiagnosisService {
       // holding the lock must observe it) before the lock is released, or a
       // second concurrent caller blocked on the same lock could acquire it
       // and re-read the timeline before this write is visible.
-      await this.append(slug, incidentId, 'agent.run.started', { model: agentModelLabel() });
+      await this.append(slug, incidentId, 'agent.run.started', { model: this.modelProvider.modelLabel() });
     });
   }
 
@@ -638,7 +617,7 @@ export class DiagnosisService {
         const runDeadlineController = new AbortController();
         await withDeadline(
           runInvestigation(ctx, ports, {
-            model: buildModel(),
+            model: buildModel(this.modelProvider.config),
             cancelSignal: runDeadlineController.signal,
             orgInstructions,
           }),

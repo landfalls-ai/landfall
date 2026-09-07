@@ -105,12 +105,14 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
-/** Selected per `LANDFALL_AGENT_PROVIDER` — mirrors `model.mjs`'s own branch
- * (research.md R8). An unrecognized/unset provider falls back to Ollama
- * (local dev's own default), matching `model.mjs`'s `?? 'ollama'` default
- * exactly, rather than throwing — an embedding failure must degrade
- * gracefully (FR-007), not crash the DI graph at boot. */
+/** Selected per `AppConfigService.modelProvider` (MODEL_PROVIDER, or its
+ * legacy LANDFALL_AGENT_PROVIDER alias — pluggable-core R3), mirroring the
+ * chat model's own selection (research.md R8). Only Bedrock has its own
+ * embedding endpoint here; every other provider (ollama, anthropic,
+ * openai-compatible, memory) falls back to Ollama, local dev's own default,
+ * rather than throwing — an embedding failure must degrade gracefully
+ * (FR-007), not crash the DI graph at boot. */
 export function embeddingProviderFactory(config: AppConfigService): EmbeddingProvider {
-  const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
+  const provider = config.modelProvider.name;
   return provider === 'bedrock' ? new BedrockEmbeddingProvider(config) : new OllamaEmbeddingProvider();
 }

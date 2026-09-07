@@ -17,6 +17,7 @@ import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { MailModule } from '../mail/mail.module';
 import { AppThrottlerGuard } from '../app-throttler.guard';
 import { GatewayHealthModule } from './gateway-health.module';
 import { IncidentsModule } from '../incidents/incidents.module';
@@ -33,6 +34,8 @@ import { RealtimeVettingFilter } from './realtime-vetting.filter';
     AuthModule.forRoot(),
     EventsModule,
     AnalyticsModule,
+    // Pluggable-core: MailTransport for IncidentsModule's MailerService.
+    MailModule,
     // Parity with core-api's posture on the same WS handlers: the global
     // guard is WS-aware (AppThrottlerGuard) and the storage is the shared
     // Redis so budgets stay consistent across processes.

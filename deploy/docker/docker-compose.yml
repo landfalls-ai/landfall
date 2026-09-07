@@ -118,6 +118,20 @@ services:
       - "12111:12111"
     restart: unless-stopped
 
+  # OpenBao — Vault-compatible secrets manager, dev mode (pluggable-core T032).
+  # Backs INTEGRATION_SECRETS_BACKEND=vault locally: KV v2 mounted at `secret/`,
+  # in-memory storage, auto-unsealed, root token `root`. Not used unless you opt
+  # in with VAULT_ADDR=http://localhost:8200 VAULT_TOKEN=root.
+  openbao:
+    image: openbao/openbao:latest
+    command: server -dev -dev-root-token-id=root -dev-listen-address=0.0.0.0:8200
+    environment:
+      SKIP_SETCAP: "true"
+      BAO_DEV_ROOT_TOKEN_ID: root
+    ports:
+      - "8200:8200"
+    restart: unless-stopped
+
   # LocalStack — emulated AWS for the read-only telemetry adapters + simulation
   # harness (feature 002; US2/US3). No US1 dependency, but part of the default
   # dev set so the CloudFront 5xx scenario can run locally with NO real AWS creds.

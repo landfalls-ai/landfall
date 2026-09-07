@@ -1,0 +1,139 @@
+// ports-injected-by-token.spec.ts — specs/20260906-202137-pluggable-core T004
+// (contracts/plugin-contract.md §8, research R2).
+//
+// The guard that keeps every pluggable port CONSUMED BY ITS TOKEN, never by its
+// concrete class. A port is only swappable if no caller outside its owning
+// module names the implementation: the moment a service writes
+// `new SmtpMailTransport(` or `constructor(private readonly x: PostgresContextDriver)`,
+// the env selector stops meaning anything for that caller and the port silently
+// degrades back to grade D. Same mechanism as diagnosis-launcher-only.spec.ts
+// and no-bare-slug-org-reads.spec.ts: a source scan that fails naming the file.
+//
+// The first row is the precedent the whole feature copies (feature 117's
+// ContextDriver). Each later phase APPENDS rows for the ports it ships; do not
+// widen an existing allow list to make a new consumer pass — inject the token.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const ROOT = __dirname;
+
+interface PortRow {
+  /** The DI token (or abstract-class-as-token) consumers must inject. */
+  port: string;
+  /** Concrete implementations nobody outside `allow` may name. */
+  concrete: string[];
+  /**
+   * Files (relative to apps/core-api/src) that legitimately name a concrete
+   * class: the owning module, the resolver, the implementations themselves,
+   * and any entrypoint that deliberately boots ONE implementation.
+   */
+  allow: string[];
+}
+
+/** One row per port. Later phases append here (research R2). */
+const PORTS: PortRow[] = [
+  {
+    port: 'CONTEXT_DRIVER',
+    concrete: ['PostgresContextDriver', 'GrpcContextDriver'],
+    // Exactly the files that name a concrete class today. edge.module.ts only
+    // REGISTERS both (providers/inject), which the scanner deliberately ignores.
+    allow: [
+      'edge/resolve-context-driver.ts', // the resolver takes the Postgres instance
+      'edge/grpc-context-driver.ts', // its own static connect() constructs it
+      // The CXI gRPC server is by design a thin shell over the Postgres driver.
+      'edge/cxi-grpc-server.controller.ts',
+    ],
+  },
+  // ── Phase 0 (pluggable-core US1) ─────────────────────────────────────────
+  {
+    port: 'MailTransport',
+    concrete: ['SmtpMailTransport', 'InMemoryMailTransport'],
+    allow: ['mail/resolve-mail-transport.ts'],
+  },
+  {
+    port: 'BillingProvider',
+    concrete: ['StripeService', 'InMemoryBillingProvider'],
+    allow: ['billing/resolve-billing-provider.ts'],
+  },
+  {
+    port: 'SecretsBackend',
+    concrete: ['AwsSecretsManagerBackend', 'InMemorySecretsBackend', 'VaultSecretsBackend'],
+    allow: ['secrets/resolve-secrets-backend.ts'],
+  },
+];
+
+function tsFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) return tsFiles(full);
+    if (!name.endsWith('.ts') || name.endsWith('.spec.ts') || name.endsWith('.d.ts')) return [];
+    return [full];
+  });
+}
+
+/** Strip comments — prose about a concrete class is fine, a reference is not. */
+function codeOnly(src: string): string[] {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((l) => l.replace(/\/\/.*$/, ''));
+}
+
+/**
+ * `new <Concrete>(` anywhere, or `: <Concrete>` — a constructor parameter or a
+ * class property typed by the implementation. Bare `Concrete.staticMethod(`,
+ * `providers: [Concrete]` and `inject: [..., Concrete]` are NOT matched: those
+ * are registration, which is the owning module's job and is allow-listed.
+ */
+function references(lines: string[], concrete: string): boolean {
+  const construct = new RegExp(`\\bnew\\s+${concrete}\\s*[(<]`);
+  const typed = new RegExp(`:\\s*${concrete}\\b`);
+  return lines.some((line) => construct.test(line) || typed.test(line));
+}
+
+describe('pluggable ports are consumed by token, never by concrete class', () => {
+  it("no file outside a port's allow list names one of its concrete classes", () => {
+    const offenders: string[] = [];
+    const files = tsFiles(ROOT);
+    for (const row of PORTS) {
+      const allow = new Set(row.allow);
+      for (const file of files) {
+        const rel = relative(ROOT, file);
+        if (allow.has(rel)) continue;
+        const lines = codeOnly(readFileSync(file, 'utf8'));
+        for (const concrete of row.concrete) {
+          if (references(lines, concrete)) offenders.push(`${rel} -> ${concrete} (port ${row.port})`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('every allow-listed file still exists (a stale allow list is a lie about the seam)', () => {
+    const missing = PORTS.flatMap((row) =>
+      row.allow.filter((rel) => !existsSync(join(ROOT, rel))).map((rel) => `${row.port}: ${rel}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it('the scanner itself still detects the forbidden shapes (negative control)', () => {
+    expect(references(['const d = new PostgresContextDriver(a, b);'], 'PostgresContextDriver')).toBe(true);
+    expect(
+      references(['constructor(private readonly driver: PostgresContextDriver) {}'], 'PostgresContextDriver'),
+    ).toBe(true);
+    expect(references(['private driver: GrpcContextDriver;'], 'GrpcContextDriver')).toBe(true);
+    // Registration and static factories are not consumption.
+    expect(references(['providers: [PostgresContextDriver],'], 'PostgresContextDriver')).toBe(false);
+    expect(references(['return GrpcContextDriver.connect(endpoint);'], 'GrpcContextDriver')).toBe(false);
+    // Token injection is the correct shape.
+    expect(
+      references(['@Inject(CONTEXT_DRIVER) private readonly driver: ContextDriver'], 'PostgresContextDriver'),
+    ).toBe(false);
+    // A longer identifier sharing the prefix is a different class.
+    expect(references(['x: PostgresContextDriverOptions'], 'PostgresContextDriver')).toBe(false);
+    // Comments are stripped before scanning.
+    expect(
+      references(codeOnly('// new PostgresContextDriver(\n/* : PostgresContextDriver */'), 'PostgresContextDriver'),
+    ).toBe(false);
+  });
+});

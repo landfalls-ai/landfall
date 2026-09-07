@@ -1,10 +1,16 @@
 // Load the ESM-only Strands agent lib from CommonJS core-api. Using `new Function`
 // keeps a NATIVE dynamic import at runtime — ts-node (module:commonjs) would
 // otherwise rewrite `import()` into `require()` and fail on an ESM package.
+import type { ModelProviderConfig } from './model-provider.token';
+
 const nativeImport = new Function('s', 'return import(s)') as (s: string) => Promise<Record<string, unknown>>;
 
 export interface DiagnosisEngine {
-  buildModel: () => unknown;
+  // pluggable-core T021: takes the resolved ModelProviderConfig (from the
+  // MODEL_PROVIDER token's `config`) and reads no environment of its own. The
+  // type is the CJS re-declaration in model-provider.token.ts of the lib's
+  // src/model-provider.d.mts (see that file for why it is not imported).
+  buildModel: (config: ModelProviderConfig) => unknown;
   // 112-diagnosis-run-scope-fix (R1): cancelSignal is optional so the
   // fixture/eval path (which never passes one) is byte-identical to before.
   // Feature 20260819 (Beacon): orgInstructions is likewise optional and

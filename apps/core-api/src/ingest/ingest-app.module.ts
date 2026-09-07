@@ -16,6 +16,7 @@ import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { MailModule } from '../mail/mail.module';
 import { AppThrottlerGuard } from '../app-throttler.guard';
 import { CoreApiHealthModule } from '../health/core-api-health.module';
 import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
@@ -30,6 +31,9 @@ import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
     AuthModule.forRoot(),
     EventsModule,
     AnalyticsModule,
+    // Pluggable-core: MailTransport for the MailerService TriggersModule
+    // reaches through IncidentsModule.
+    MailModule,
     // Public, unauthenticated-until-guard surface: same global rate-limit
     // posture as core-api (shared Redis-backed storage, health probes exempt).
     ThrottlerModule.forRootAsync({
