@@ -21,15 +21,18 @@
 // ── RULE 2 — THE MINIMUM TIER'S DESCRIPTION IS ANCHORED TO A REAL TOOL LIST,
 //            AND SAYS WHICH MODE IT MEANS ────────────────────────────────────
 //
-// T009 recorded the CLI's actual surface at pin `6d8c3ba`: **direct mode 15
-// tools, bridge mode 8, union 16 distinct names** — and the difference is not
+// T009 recorded the CLI's actual surface, re-derived 2026-09-07
+// (20260907-cli-pin-drift-fix) at pin `4820f9b`: **direct mode 18 tools,
+// bridge mode 11, union 19 distinct names** — and the difference is not
 // cosmetic. Bridge mode has NO direct vetting verb and NO direct publish verb at
 // all (`stage_claim`, `corroborate_claim`, `contest_claim`, `flag_context`,
 // `post_finding`, `note`, `post_widget` are all filtered out; one
-// fire-and-forget `share_with_room` replaces them). So "the Minimum tier can
-// help with vetting" is TRUE in one mode and FALSE in the other, and a picker
-// that said either without naming the mode would be wrong half the time — for
-// the tier most investigators will actually be on.
+// fire-and-forget `share_with_room` replaces them) — but it DOES carry the
+// read-only signal tools (`get_signal_catalog`/`query_signals`, landfall-cli#12)
+// identically to direct mode, since neither is a room-write. So "the Minimum
+// tier can help with vetting" is TRUE in one mode and FALSE in the other, and a
+// picker that said either without naming the mode would be wrong half the time
+// — for the tier most investigators will actually be on.
 //
 // ── RULE 3 — AN UNAVAILABLE TIER IS SHOWN WITH ITS REASON, NEVER HIDDEN ────
 //
@@ -108,9 +111,9 @@ export interface AttachModeView {
  * investigator's agent can do.
  */
 export const MINIMUM_TIER_SURFACE = {
-  directToolCount: 15,
-  bridgeToolCount: 8,
-  unionToolCount: 16,
+  directToolCount: 18,
+  bridgeToolCount: 11,
+  unionToolCount: 19,
 } as const;
 
 const TIER_LABELS: Record<TierId, string> = {
