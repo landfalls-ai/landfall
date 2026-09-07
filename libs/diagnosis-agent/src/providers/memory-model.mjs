@@ -8,15 +8,20 @@ import { Model } from '@strands-agents/sdk';
 
 export const MEMORY_MODEL_ANSWER = 'No further action needed: scripted memory model, nothing was investigated.';
 
+/** @typedef {import('@strands-agents/sdk').BaseModelConfig & { answer?: string }} MemoryModelConfig */
+
+/** @extends {Model<MemoryModelConfig>} */
 export class MemoryModel extends Model {
+  /** @type {MemoryModelConfig} */
   #config;
 
-  /** @param {{ modelId?: string; maxTokens?: number; answer?: string }} [config] */
+  /** @param {MemoryModelConfig} [config] */
   constructor(config = {}) {
     super();
     this.#config = { modelId: 'scripted', maxTokens: 256, ...config };
   }
 
+  /** @param {MemoryModelConfig} modelConfig */
   updateConfig(modelConfig) {
     this.#config = { ...this.#config, ...modelConfig };
   }
@@ -25,6 +30,7 @@ export class MemoryModel extends Model {
     return { ...this.#config };
   }
 
+  /** @returns {AsyncGenerator<import('@strands-agents/sdk').ModelStreamEvent>} */
   // eslint-disable-next-line require-await
   async *stream() {
     const text = this.#config.answer ?? MEMORY_MODEL_ANSWER;

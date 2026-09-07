@@ -9,7 +9,15 @@ const config: Config = {
   displayName: 'sandbox-worker',
   rootDir: __dirname,
   testEnvironment: 'node',
-  testMatch: ['<rootDir>/test/**/*.spec.ts'],
+  // Pluggable-core (T061): unit specs next to their source (`src/**/*.spec.ts`)
+  // run here too, alongside the HTTP-level specs under `test/`.
+  testMatch: ['<rootDir>/test/**/*.spec.ts', '<rootDir>/src/**/*.spec.ts'],
+  moduleNameMapper: {
+    // The engine's in-memory executor imports `@landfall/config`, which this app's
+    // own node_modules links but the engine's does not; resolve it by path here
+    // exactly as libs/dashboard-engine/jest.config.ts does.
+    '^@landfall/config$': '<rootDir>/../../libs/config/src/index.ts',
+  },
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
   },

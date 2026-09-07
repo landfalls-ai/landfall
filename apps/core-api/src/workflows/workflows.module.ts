@@ -1,5 +1,5 @@
 // workflows.module.ts — feature 20260818 (incident-lifecycle-workflows).
-// `PrismaService`/`NatsEventBus` come from the `@Global` PersistenceModule/
+// `PrismaService`/the `EVENT_BUS` port come from the `@Global` PersistenceModule/
 // EventsModule (same convention as OrgMemoryModule's own header comment).
 // One-directional imports only — IncidentsModule/SignalsModule/
 // RemediationModule/IntegrationsModule are all imported here; NONE of them

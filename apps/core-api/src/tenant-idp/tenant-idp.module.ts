@@ -10,7 +10,6 @@
 // whether tenant federation is switched on.
 
 import { DynamicModule, Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { validatedFlag } from '@landfall/config';
 import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
@@ -56,7 +55,7 @@ export class TenantIdpModule {
       // Pluggable-core T029: SecretsBackend comes from the ONE SecretsModule
       // binding (shared with IntegrationsModule) — the module-local factory that
       // used to mirror IntegrationsModule's gave `memory` two disjoint stores.
-      imports: [AuditModule, OnboardingModule, IntegrationsModule, SecretsModule, ScheduleModule.forRoot()],
+      imports: [AuditModule, OnboardingModule, IntegrationsModule, SecretsModule],
       controllers: [
         // ── Feature 045, MOUNTED UNCONDITIONALLY — deliberately outside the
         //    `enabled` ternary below.

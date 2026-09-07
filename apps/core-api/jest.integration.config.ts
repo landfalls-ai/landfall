@@ -31,6 +31,10 @@ const config: Config = {
     // T021 (feature 20260812-010632): incident-lifecycle.integration-spec.ts
     // imports this pure assertion library directly.
     '^@landfall/incident-sim$': '<rootDir>/../../libs/incident-sim/src/index.ts',
+    // pluggable-core T039/T047: redis-kv-conformance.integration-spec.ts imports
+    // the ports and the shared conformance suite from the lib.
+    '^@landfall/kv$': '<rootDir>/../../libs/kv/src/index.ts',
+    '^@landfall/kv/conformance$': '<rootDir>/../../libs/kv/conformance/kv-conformance.ts',
     '^@landfall/observability$': '<rootDir>/../../libs/observability/src/index.ts',
     '^@landfall/org-memory$': '<rootDir>/../../libs/org-memory/src/index.ts',
     '^@landfall/org-metrics$': '<rootDir>/../../libs/org-metrics/src/index.ts',

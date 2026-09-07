@@ -60,6 +60,40 @@ const PORTS: PortRow[] = [
     concrete: ['AwsSecretsManagerBackend', 'InMemorySecretsBackend', 'VaultSecretsBackend'],
     allow: ['secrets/resolve-secrets-backend.ts'],
   },
+  // ── Phase 1 (pluggable-core US2) ─────────────────────────────────────────
+  // ── Phase 1 (pluggable-core US2) ─────────────────────────────────────────
+  {
+    port: 'KV_STORE / DISTRIBUTED_LOCK / PUB_SUB',
+    concrete: [
+      'RedisKeyValueStore',
+      'RedisDistributedLock',
+      'RedisPubSub',
+      'InMemoryKeyValueStore',
+      'InMemoryDistributedLock',
+      'InMemoryPubSub',
+    ],
+    allow: [
+      'kv/resolve-kv.ts',
+      // The short-link store needs a fail-closed KeyValueStore over the shared
+      // client (a Redis outage must stay a 503, never "missing"), which the
+      // module's single fail-open binding cannot express (research R9).
+      'edge/edge-shortlink.store.ts',
+    ],
+  },
+  {
+    port: 'EVENT_BUS',
+    concrete: ['NatsEventBus', 'InMemoryEventBus'],
+    allow: [],
+  },
+  {
+    port: 'WIDGET_EXECUTOR',
+    concrete: ['InProcessWidgetExecutor', 'SandboxWorkerWidgetExecutor', 'InMemoryWidgetExecutor'],
+    allow: [
+      'dashboards/resolve-widget-executor.ts',
+      // The in-process adapter constructs the engine's executor over core-api's own registry.
+      'dashboards/in-process-widget-executor.ts',
+    ],
+  },
 ];
 
 function tsFiles(dir: string): string[] {

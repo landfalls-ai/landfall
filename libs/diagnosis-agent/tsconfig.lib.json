@@ -3,7 +3,9 @@
   "compilerOptions": {
     "outDir": "../../dist/out-tsc",
     "module": "commonjs",
-    "moduleResolution": "node"
+    "moduleResolution": "node",
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["local-harness/**/*.ts", "test/local-harness/**/*.ts"]
+  "include": ["local-harness/**/*.ts", "test/local-harness/**/*.ts", "src/**/*.mjs", "src/**/*.d.mts"]
 }

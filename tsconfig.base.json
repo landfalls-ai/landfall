@@ -32,6 +32,8 @@
       "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
       "@landfall/events": ["libs/events/src/index.ts"],
       "@landfall/incident-sim": ["libs/incident-sim/src/index.ts"],
+      "@landfall/kv": ["libs/kv/src/index.ts"],
+      "@landfall/kv/conformance": ["libs/kv/conformance/kv-conformance.ts"],
       "@landfall/integrations": ["libs/integrations/src/index.ts"],
       "@landfall/mcp-gateway": ["libs/mcp-gateway/src/index.ts"],
       "@landfall/observability": ["libs/observability/src/index.ts"],

@@ -8,18 +8,18 @@
 // rollback is a route revert. Session-authenticated trigger-admin routes also
 // mount here but are never routed to this process — the same recorded
 // controllers deviation as the worker.
-import { Module, type ExecutionContext } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule, AppConfigService } from '@landfall/config';
+import { AppConfigModule } from '@landfall/config';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { KvModule } from '../kv/kv.module';
 import { MailModule } from '../mail/mail.module';
 import { AppThrottlerGuard } from '../app-throttler.guard';
 import { CoreApiHealthModule } from '../health/core-api-health.module';
-import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
+import { sharedThrottlerModule } from '../rate-limit/throttler-options';
 import { SelfMonitoringModule } from '../selfmon/selfmon.module';
 import { TriggersModule } from '../triggers/triggers.module';
 import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
@@ -34,20 +34,13 @@ import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
     // Pluggable-core: MailTransport for the MailerService TriggersModule
     // reaches through IncidentsModule.
     MailModule,
+    // Pluggable-core: the shared Redis client and the KV/lock/pub-sub ports
+    // (KV_STORE); the throttler and trigger-ingest.main.ts's emitter binding
+    // both take the client from here.
+    KvModule,
     // Public, unauthenticated-until-guard surface: same global rate-limit
     // posture as core-api (shared Redis-backed storage, health probes exempt).
-    ThrottlerModule.forRootAsync({
-      inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => ({
-        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
-        storage: new RedisThrottlerStorage(config),
-        skipIf: (context: ExecutionContext) => {
-          if (context.getType() !== 'http') return false;
-          const req = context.switchToHttp().getRequest();
-          return req?.path === '/health/live' || req?.path === '/health/ready';
-        },
-      }),
-    }),
+    sharedThrottlerModule(),
     // Realtime publishing half only (design-review F5): incidents this
     // process opens must reach open war rooms; the emitter is bound in
     // trigger-ingest.main.ts.

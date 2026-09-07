@@ -17,14 +17,15 @@
 // consumed), the same guards protect every route, and stripping controllers
 // would mean dynamic-module rewrites across the graph for zero user-visible
 // gain. US4 adds the sweep-owning modules here (tasks T019).
-import { Module, type ExecutionContext } from '@nestjs/common';
-import { ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule, AppConfigService } from '@landfall/config';
+import { Module } from '@nestjs/common';
+import { AppConfigModule } from '@landfall/config';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
-import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
+import { sharedThrottlerModule } from '../rate-limit/throttler-options';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { KvModule } from '../kv/kv.module';
+import { ScheduledJobsModule } from '../jobs/scheduled-jobs.module';
 import { MailModule } from '../mail/mail.module';
 import { CoreApiHealthModule } from '../health/core-api-health.module';
 import { DiagnosisModule } from '../diagnosis/diagnosis.module';
@@ -49,25 +50,19 @@ import { WorkerRealtimeModule } from './worker-realtime.module';
     // Pluggable-core: MailTransport for the MailerService IncidentsModule
     // and the reactors provide.
     MailModule,
+    // Pluggable-core: the shared Redis client and the KV/lock/pub-sub ports
+    // (KV_STORE); the throttler and the emitter binding in worker.main.ts
+    // both take the client from here.
+    KvModule,
+    // pluggable-core US2: the ONE scheduler owner; mounted here and in the
+    // worker root only (never ingest / realtime-gateway).
+    ScheduledJobsModule,
     // @nestjs/throttler is @Global but must still be REGISTERED once per app:
     // EdgeModule's SessionThrottlerGuard injects THROTTLER:MODULE_OPTIONS.
-    // Same registration as app.module.ts (shared Redis-backed storage); no
-    // APP_GUARD here — nothing public is served, decorated guards still work.
-    ThrottlerModule.forRootAsync({
-      inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => ({
-        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
-        storage: new RedisThrottlerStorage(config),
-        // PR #2008 review (non-blocking): the same probe exemption every other
-        // app carries — a probe source must never share its budget with real
-        // traffic, on this listener as on any.
-        skipIf: (context: ExecutionContext) => {
-          if (context.getType() !== 'http') return false;
-          const req = context.switchToHttp().getRequest();
-          return req?.path === '/health/live' || req?.path === '/health/ready';
-        },
-      }),
-    }),
+    // Same registration as app.module.ts (shared Redis-backed storage, the
+    // PR #2008 probe exemption); no APP_GUARD here — nothing public is served,
+    // decorated guards still work.
+    sharedThrottlerModule(),
     WorkerRealtimeModule,
     // Postgres + Redis + NATS readiness — exactly this process's real
     // dependency set too, so the core-api health module is reused as-is.

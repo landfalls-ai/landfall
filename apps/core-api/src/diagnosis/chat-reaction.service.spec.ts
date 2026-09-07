@@ -15,7 +15,7 @@
 // `appendSystemEvent`'s optimistic-concurrency semantics.
 import type { WidgetBuildService } from '../dashboards/widget-build.service';
 import { ChatReactionService } from './chat-reaction.service';
-import type { NatsEventBus, DomainEvent } from '@landfall/events';
+import type { EventBus, DomainEvent } from '@landfall/events';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { PrismaService } from '@landfall/persistence';
 import type { AppConfigService } from '@landfall/config';
@@ -63,7 +63,7 @@ function makeFakeIncidents() {
 
 function makeDeps() {
   const { incidents, events } = makeFakeIncidents();
-  const bus = { subscribe: jest.fn() } as unknown as NatsEventBus;
+  const bus = { subscribe: jest.fn() } as unknown as EventBus;
   const prisma = {} as unknown as PrismaService;
   const config = {
     chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent' },

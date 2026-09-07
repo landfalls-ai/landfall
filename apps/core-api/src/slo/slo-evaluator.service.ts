@@ -8,7 +8,8 @@
 // recomputes the same answer.
 import { AppConfigService } from '@landfall/config';
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PluginRegistry } from '@landfall/signals';
 import {
   computeBurnRate,
@@ -25,12 +26,27 @@ import {
 import { SloDefinitionsService } from './slo-definitions.service';
 import { SloBurnRateCache } from './slo-burn-rate.cache';
 
+@ScheduledJobProvider()
 @Injectable()
-export class SloEvaluatorService {
+export class SloEvaluatorService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'slo-evaluate';
+  readonly cron = CronExpression.EVERY_5_MINUTES;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.evaluateAll();
+  }
+
   private readonly logger = new Logger(SloEvaluatorService.name);
 
   constructor(
-    private readonly config: AppConfigService,
+    // Kept as a constructor parameter so the injection order (and every spec's
+    // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2).
+    _config: AppConfigService,
     private readonly definitions: SloDefinitionsService,
     private readonly registry: PluginRegistry,
     private readonly cache: SloBurnRateCache,
@@ -45,12 +61,13 @@ export class SloEvaluatorService {
 
   /** Runs every 5 minutes — cheap, idempotent, and short enough to feel "live"
    * on the widget without over-polling the read proxy (spec.md Assumptions). */
-  @Cron(CronExpression.EVERY_5_MINUTES)
   async evaluateAll(): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.config.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     // Cluster-wide single-flight: without this, every replica performs the same
     // external reads on the same schedule for identical results.
     const token = await this.cache.acquireTick();

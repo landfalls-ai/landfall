@@ -12,7 +12,6 @@
 // and redeploy. Do not edit the allow-list under pressure.
 
 import { Module, type DynamicModule } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
 import { fetchCertificate } from '@landfall/self-monitoring';
 import { validatedFlag } from '@landfall/config';
@@ -32,7 +31,7 @@ export class SelfMonitoringModule {
     return {
       module: SelfMonitoringModule,
       imports: enabled
-        ? [ScheduleModule.forRoot(), IncidentsModule, AuditModule]
+        ? [IncidentsModule, AuditModule]
         : [],
       controllers: enabled ? [SelfMonController] : [],
       providers: enabled

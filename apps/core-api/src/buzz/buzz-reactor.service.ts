@@ -16,9 +16,9 @@
 //  • A Buzz-triggered incident's root post replies in the originating thread
 //    (FR-021) — resolved server-side with a signed relay read, never taken from
 //    the trigger body, which Buzz's workflow variables cannot carry (R6).
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { CLAIM_EVENT_TYPES } from '@landfall/vetting';
 import { renderAck, renderClaim, renderRetraction, renderRoot, renderSeverity, renderStatus, threadRootOf } from '@landfall/buzz-bridge';
@@ -58,7 +58,7 @@ export class BuzzReactorService implements OnModuleInit {
   private readonly inFlight = new Set<string>();
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,

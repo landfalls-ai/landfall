@@ -1,7 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant, type DbClient } from '@landfall/persistence';
 import { subjectForEvent, type DomainEvent } from './domain-event';
-import { NatsEventBus } from './nats-event-bus';
+import { EVENT_BUS, type EventBus } from './event-bus';
 
 /** Default number of pending rows drained per {@link OutboxService.relayPendingEvents} pass. */
 const DEFAULT_RELAY_BATCH = 100;
@@ -22,7 +22,8 @@ function isUndefinedFunction(error: unknown): boolean {
  * `enqueue` writes an `OutboxEvent` row inside the *same* transaction as the
  * domain write, so an event is persisted atomically with the state change it
  * describes (no dual-write race). A relay (`relayPendingEvents`) later reads
- * unpublished rows, publishes them to NATS via {@link NatsEventBus}, and marks
+ * unpublished rows, publishes them to the bus behind {@link EVENT_BUS} (NATS
+ * in production; pluggable-core T049), and marks
  * them published — publish-then-mark gives at-least-once delivery, so consumers
  * must be idempotent.
  *
@@ -44,7 +45,7 @@ export class OutboxService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
   ) {}
 
   /**

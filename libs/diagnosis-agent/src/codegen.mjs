@@ -5,6 +5,7 @@
 // plugin (feature 005): metric widgets use getMetricData, log/timeline widgets
 // use filterLogEvents. The core-api mapper (dashboards/widget-request.ts) is the
 // single source of truth that resolves these to catalog indices for the engine.
+/** @type {Record<string, string>} */
 const OP_FOR = { chart: 'getMetricData', stat: 'getMetricData', table: 'getMetricData', logView: 'filterLogEvents', timeline: 'filterLogEvents' };
 
 /**
@@ -16,6 +17,7 @@ const OP_FOR = { chart: 'getMetricData', stat: 'getMetricData', table: 'getMetri
  * raw trend) unless the agent explicitly asked for `rate`. `last-value` is only
  * meaningful for a single-number `stat`. Defends against an unreliable model
  * choosing a series-destroying transform.
+ * @param {string} widgetType @param {string} [requested]
  */
 export function transformFor(widgetType, requested) {
   const t = requested ?? 'passthrough';
@@ -34,6 +36,7 @@ export function transformFor(widgetType, requested) {
  * (`widenResourcesForConfiguredSources`), so the prefix match wins; a canonical
  * non-prefixed key falls back to the FIRST capability, which `buildLiveScope`
  * orders canonical-source-first for exactly this reason.
+ * @param {import('./ports.d.mts').AgentContext} ctx @param {string} resource
  */
 function widgetSource(ctx, resource) {
   const caps = ctx.scope.capabilities ?? [];
@@ -41,7 +44,8 @@ function widgetSource(ctx, resource) {
   return (prefixed ?? caps[0])?.source;
 }
 
-/** A small, stable, dependency-free hash (FNV-1a, 32-bit) for widget ids. */
+/** A small, stable, dependency-free hash (FNV-1a, 32-bit) for widget ids.
+ * @param {string} s */
 function fnv(s) {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -57,6 +61,13 @@ function fnv(s) {
  * feature 112's generic `${source}/query` resources meant every widget on one
  * source shared ONE id — the canvas folded them into a single card (senior design
  * review, finding 3). Same request → same id (a re-run replaces, never duplicates).
+ * @param {string | undefined} title
+ * @param {string} resource
+ * @param {unknown} query
+ * @param {import('./ports.d.mts').AgentTimeWindow | undefined} window
+ * @param {string | undefined} groupBy
+ * @param {string | undefined} incidentId
+ * @param {string | undefined} widgetType
  */
 export function widgetIdFor(title, resource, query, window, groupBy, incidentId, widgetType) {
   const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'widget';
@@ -72,6 +83,7 @@ export function widgetIdFor(title, resource, query, window, groupBy, incidentId,
  * The operation a widget reads with when the agent named none: the type's usual
  * operation if the source advertises it, else the first metric read the source
  * does advertise (the fixture/eval scope only advertises getMetricStatistics).
+ * @param {import('./ports.d.mts').AgentContext} ctx @param {string | undefined} source @param {string} widgetType
  */
 export function defaultOperationFor(ctx, source, widgetType) {
   const cap = (ctx.scope.capabilities ?? []).find((c) => c.source === source);
@@ -82,6 +94,29 @@ export function defaultOperationFor(ctx, source, widgetType) {
   return fallbacks.find((op) => advertised.has(op)) ?? preferred;
 }
 
+/**
+ * add_widget's structured request (its zod input, verbatim).
+ * @typedef {{
+ *   widgetType: string;
+ *   title: string;
+ *   source?: string;
+ *   operation?: string;
+ *   resource: string;
+ *   params?: Record<string, unknown>;
+ *   connection?: string;
+ *   account?: string;
+ *   window?: import('./ports.d.mts').AgentTimeWindow;
+ *   groupBy?: string;
+ *   transform?: string;
+ *   rationale: string;
+ * }} WidgetRequest
+ */
+
+/**
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {WidgetRequest} req
+ * @returns {import('./ports.d.mts').AgentWidgetSpec}
+ */
 export function buildWidgetSpec(ctx, req) {
   // 20260904-130050: the widget carries the SAME read as query_metric — the agent's
   // source/operation/params/connection/account — plus its window and grouping hint.
@@ -89,7 +124,10 @@ export function buildWidgetSpec(ctx, req) {
   const source = req.source ?? widgetSource(ctx, req.resource);
   const operation = req.operation ?? defaultOperationFor(ctx, source, req.widgetType);
   const query = {
-    source,
+    // A scope with no capabilities leaves `source` undefined; add_widget then
+    // rejects the spec on the `inScope` check before it reaches ports.widget,
+    // so a spec that is handed to a port always carries a string here.
+    source: /** @type {string} */ (source),
     operation,
     resource: req.resource,
     ...(req.params && typeof req.params === 'object' ? { params: req.params } : {}),

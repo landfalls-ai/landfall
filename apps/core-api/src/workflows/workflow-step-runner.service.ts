@@ -10,14 +10,14 @@
 // OnboardingModule cycle both exist to catch. `OrgMemoryExtractionService`
 // (feature 054) already solved this identical problem — "something needs to
 // react to an incident event, without the incident module knowing it exists"
-// — by being EVENT-BUS-REACTIVE (`NatsEventBus.subscribe` on the same
+// — by being EVENT-BUS-REACTIVE (`EventBus.subscribe` via the `EVENT_BUS` port on the same
 // `landfall.events.*.incident.*` wildcard `ChatReactionService`/org-memory
 // already use) rather than directly injected into `IncidentsService`. This
 // service follows that exact, precedented shape instead: WorkflowsModule
 // imports IncidentsModule (one-directional, no cycle), and this service
 // subscribes for itself at startup.
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { projectState } from '../incidents/incident-events';
@@ -46,7 +46,7 @@ export class WorkflowStepRunnerService implements OnModuleInit {
   private readonly logger = new Logger(WorkflowStepRunnerService.name);
 
   constructor(
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly signals: SignalsService,

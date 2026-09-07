@@ -2,7 +2,6 @@
 // incident timeline (imports IncidentsModule for IncidentsService); presence +
 // activity-summary projections come from @landfall/edge-consolidation.
 import { forwardRef, Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
@@ -51,7 +50,6 @@ import { ContextPullService } from './context-pull.service';
     IncidentsModule,
     forwardRef(() => TriggersModule),
     AuditModule,
-    ScheduleModule.forRoot(),
     SignalsProxyGrantModule,
   ],
   controllers: [

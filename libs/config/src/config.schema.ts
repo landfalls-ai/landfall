@@ -494,6 +494,22 @@ export const configSchema = z.object({
   VAULT_ADDR: z.string().default(''),
   VAULT_TOKEN: z.string().default(''),
   VAULT_KV_MOUNT: z.string().default('secret'),
+
+  /** Phase 1 — key-value store, distributed lock and pub/sub (libs/kv). `redis` = today's
+   *  ioredis clients over REDIS_URL, now one shared client per process. */
+  KV_STORE: z.enum(['redis', 'memory']).default('redis'),
+  /** Phase 1 — the domain event bus. `nats` = today's JetStream bus over NATS_URL. */
+  EVENT_BUS: z.enum(['nats', 'memory']).default('nats'),
+  /** Phase 1 — where widget code runs. `inprocess` = today's PanelHost inside core-api;
+   *  `sandbox-worker` = the separate sandbox-worker process over HTTP. */
+  WIDGET_EXECUTOR: z.enum(['inprocess', 'sandbox-worker', 'memory']).default('inprocess'),
+  /** Companions for WIDGET_EXECUTOR=sandbox-worker: the worker's base URL and the shared
+   *  bearer token core-api presents on /sandbox/publish and /sandbox/render. */
+  SANDBOX_WORKER_URL: z.string().default(''),
+  SANDBOX_WORKER_TOKEN: z.string().default(''),
+  /** Read by the sandbox-worker process: where its capability-token data proxy fetches
+   *  widget data (previously a raw process.env read in sandbox.service.ts). */
+  WIDGET_DATA_ENDPOINT: z.string().default('http://localhost:3000/widget-data'),
 });
 
 /** Fully parsed + validated configuration shape. */

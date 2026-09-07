@@ -5,7 +5,6 @@
 // dashboard link + agent-onboarding snippet via EdgeModule's EdgeShareService. No
 // new deployable service, no new real-write capability enabled by default.
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { CommsModule } from '../comms/comms.module';
@@ -38,7 +37,7 @@ import { ChatBridgeController } from './chat-bridge.controller';
   // this module and the inbound `SlackBridgeModule` resolve the SAME instance —
   // see that module's own header for why a second one is a second place a stale
   // approval can survive a re-point.
-  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule, ScheduleModule.forRoot()],
+  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule],
   // AckRedeemController is the ONE unguarded route in this module (feature 055):
   // the acknowledgement link in a paging DM, whose signed ticket is its own
   // credential. It is listed separately from the session-guarded controllers so

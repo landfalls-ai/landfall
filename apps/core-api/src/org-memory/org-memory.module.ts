@@ -1,4 +1,4 @@
-// org-memory.module.ts — feature 054. `PrismaService`/`NatsEventBus` come from
+// org-memory.module.ts — feature 054. `PrismaService`/the `EVENT_BUS` port come from
 // the `@Global` PersistenceModule/EventsModule; only IncidentsModule (timeline
 // append/read) and VettingModule (the effective admission gate) are imported.
 // Grandbo epic: deliberately does NOT import OnboardingModule for `MeService`

@@ -11,17 +11,18 @@ import {
   ConflictException,
   GoneException,
   HttpException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
-  type OnModuleDestroy,
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnprocessableEntityException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '@landfall/kv';
 import {
   artifactSharedEvent,
   checkUploadPolicy,
@@ -101,43 +102,35 @@ const pendingUploadKey = (tenantId: string, incidentId: string, grantId: string)
   `pending/${tenantId}/${incidentId}/${grantId}`;
 
 @Injectable()
-export class ArtifactsService implements OnModuleDestroy {
+export class ArtifactsService {
   private readonly logger = new Logger(ArtifactsService.name);
-  private redisClient?: Redis;
 
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly objectStore: ObjectStore,
     private readonly config: AppConfigService,
+    @Inject(REDIS_CLIENT) private readonly redisClient: Redis | null,
   ) {}
 
   /**
-   * Lazy, single shared connection for grant state — the SignInStateStore
-   * pattern exactly (PR #2008 review, blocking finding 2): an ioredis client
-   * with NO 'error' listener turns a transient Redis blip into an unhandled
-   * 'error' event, which Node treats as an uncaught exception and crashes the
-   * whole process — for a dependency this feature alone introduced. The
-   * listener + bounded retries keep a blip a logged warning; per-call
-   * failures surface to the caller as ordinary rejections.
+   * Grant state lives on the process's shared `REDIS_CLIENT` (pluggable-core
+   * T045; the client provider owns the mandatory 'error' listener PR #2008
+   * review finding 2 asked for). The RAW client, not the `KeyValueStore`
+   * port, because `finalizeGrant` consumes a grant with one atomic `GETDEL`
+   * (single-use) and `issueGrant` writes with `NX` — neither is expressible
+   * through the port, and a get-then-del pair would let two finalizes of the
+   * same grant both succeed. Per-call failures surface to the caller as
+   * ordinary rejections, which the two call sites turn into 503s.
+   *
+   * `KV_STORE=memory` provides no client: the grant routes then fail closed
+   * naming the selector rather than recording a grant nowhere.
    */
   private get grantRedis(): Redis {
     if (!this.redisClient) {
-      this.redisClient = new Redis(this.config.redisUrl, {
-        maxRetriesPerRequest: 2,
-        lazyConnect: false,
-      });
-      this.redisClient.on('error', (error) => {
-        this.logger.warn(`artifact grant store: ${error.message}`);
-      });
+      throw new Error('artifact grant store needs the shared Redis client, but KV_STORE=memory provides none');
     }
     return this.redisClient;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    // quit(), not disconnect(): drain in-flight commands on shutdown, the
-    // same courtesy SignInStateStore extends (finding 2's second half).
-    await this.redisClient?.quit().catch(() => this.redisClient?.disconnect());
   }
 
   /**
