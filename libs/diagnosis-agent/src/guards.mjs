@@ -61,6 +61,7 @@ export function canDiscover(ctx, source, operation) {
  * (`kind` is declared by the plugin on each descriptor, research R1). Same posture as
  * `canDiscover`: scope comes from the trusted RunContext, a source the organization has
  * not connected has no capability entry, and absent `capabilities` refuses everything.
+ * @param {import('./ports.d.mts').AgentContext} ctx @param {string} source @param {'metrics' | 'logs' | 'changes' | 'chat'} kind
  */
 export function canDiscoverKind(ctx, source, kind) {
   return (ctx.scope.capabilities ?? []).some(

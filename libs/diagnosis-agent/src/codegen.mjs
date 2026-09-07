@@ -91,9 +91,12 @@ export function widgetIdFor(title, resource, query, window, groupBy, incidentId,
   return `w-${slug}-${fnv(key)}`;
 }
 
-/** The kind a widget type reads (unknown types read metrics). */
+/** The kind a widget type reads (unknown types read metrics).
+ * @param {string} widgetType
+ * @returns {'metrics' | 'logs'}
+ */
 export function kindForWidgetType(widgetType) {
-  return KIND_FOR[widgetType] ?? 'metrics';
+  return /** @type {'metrics' | 'logs'} */ (KIND_FOR[/** @type {keyof typeof KIND_FOR} */ (widgetType)] ?? 'metrics');
 }
 
 /**

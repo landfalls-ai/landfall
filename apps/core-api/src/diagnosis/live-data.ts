@@ -245,6 +245,18 @@ export type LiveDiscoveryInput = Parameters<NonNullable<AgentPorts['discover']>>
 export interface LiveDataPorts {
   query: (ctx: AgentContext | null, i: LiveQueryInput) => Promise<DataQueryResult>;
   discover: (ctx: AgentContext | null, i: LiveDiscoveryInput) => Promise<DataQueryResult>;
+  /**
+   * 20260906-204144-data-source-sdk (T034): the KIND-based discovery ports —
+   * `discover_metrics` / `discover_log_groups` route here, never to a hardcoded
+   * provider operation name. See `buildLiveDataPorts`'s own comment on these two
+   * for the refusal shape.
+   */
+  metrics: {
+    list: (ctx: unknown, i: { source: string; connection?: string; account?: string; namespace?: string; match?: string }) => Promise<unknown>;
+  };
+  logs: {
+    streams: (ctx: unknown, i: { source: string; connection?: string; account?: string; prefix?: string; label?: string }) => Promise<unknown>;
+  };
 }
 
 /**

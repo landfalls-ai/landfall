@@ -27,7 +27,9 @@ export class FakeSourceFactory implements SourcePluginFactory<FakePluginConfig> 
 
   buildFrom(config: Record<string, unknown>, secrets: Record<string, string>, _deps: FactoryDeps): SourcePlugin {
     const merged = { ...config, ...secrets };
-    const seed = typeof merged.seed === 'string' ? merged.seed.trim() : merged.seed;
+    const raw = merged.seed;
+    const seed: string | number | undefined =
+      typeof raw === 'string' ? raw.trim() : typeof raw === 'number' ? raw : undefined;
     return this.create(seed ? { seed } : {});
   }
 }

@@ -44,8 +44,10 @@ describe('agent-ports.ts mirrors libs/diagnosis-agent/src/ports.d.mts', () => {
   });
 
   it('declares the members the engine actually consumes (the R14 list)', () => {
+    // 20260906-204144-data-source-sdk (T034, T036): `metrics`/`logs` — the KIND-based
+    // discovery ports `discover_metrics`/`discover_log_groups` call, added to both sides.
     expect(topLevelMembers(typeBlock(dmts, 'AgentPorts'))).toEqual(
-      ['data', 'discover', 'finding', 'hypothesis', 'narrate', 'orgMemory', 'proposal', 'room', 'widget'].sort(),
+      ['data', 'discover', 'finding', 'hypothesis', 'logs', 'metrics', 'narrate', 'orgMemory', 'proposal', 'room', 'widget'].sort(),
     );
     expect(topLevelMembers(typeBlock(dmts, 'AgentContext'))).toEqual(
       ['entityHint', 'incidentId', 'narrative', 'scope', 'tenantId', 'widgetCatalog'].sort(),
@@ -55,7 +57,7 @@ describe('agent-ports.ts mirrors libs/diagnosis-agent/src/ports.d.mts', () => {
   it('keeps the optional members optional on both sides', () => {
     for (const source of [dmts, ts]) {
       const ports = typeBlock(source, 'AgentPorts');
-      for (const optional of ['discover', 'narrate', 'room', 'orgMemory']) expect(ports).toMatch(new RegExp(`^ {2}${optional}\\?:`, 'm'));
+      for (const optional of ['discover', 'narrate', 'room', 'orgMemory', 'metrics', 'logs']) expect(ports).toMatch(new RegExp(`^ {2}${optional}\\?:`, 'm'));
       for (const required of ['data', 'finding', 'hypothesis', 'widget', 'proposal']) expect(ports).toMatch(new RegExp(`^ {2}${required}:`, 'm'));
     }
   });

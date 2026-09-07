@@ -5,7 +5,8 @@
 // `normalizeAutomated`'s chain. Then the severity arm, and the connection check in
 // `TriggersService.ingestAutomated` (422 + `trigger.rejected`).
 import { UnprocessableEntityException } from '@nestjs/common';
-import { isRemoteSourceTrigger, normalizeAutomated, normalizeRemoteSource, remoteConnectionIdOf } from './normalize';
+import { normalizeAutomated } from './normalize';
+import { isRemoteSourceTrigger, normalizeRemoteSource, remoteConnectionIdOf } from './providers/remote.provider';
 import { resolveTrigger } from './resolve';
 import { TriggersService } from './triggers.service';
 import type { TriggerOrg } from './ingest-token.guard';
@@ -49,9 +50,13 @@ describe('normalizeAutomated ordering contract', () => {
     expect(normalizeAutomated({ ...body(), AlarmName: 'a', NewStateValue: 'ALARM' }).source).toBe('cloudwatch');
   });
 
-  it('still refuses a body no branch recognizes, naming the remote shape in the message', () => {
+  it('still refuses a body no branch recognizes', () => {
+    // pluggable-core US4 (research.md R17), rebased onto the above: `normalizeAutomated`'s
+    // refusal is now the registry's own generic message (every ingest-token provider tried,
+    // none matched), not a per-source one — the remote branch is still tried last (the two
+    // tests above), just not named in the shared refusal text.
     expect(() => normalizeAutomated({ hello: 'world' })).toThrow(UnprocessableEntityException);
-    expect(() => normalizeAutomated({ hello: 'world' })).toThrow(/landfallSource/);
+    expect(() => normalizeAutomated({ hello: 'world' })).toThrow(/Unrecognized trigger payload/);
   });
 });
 

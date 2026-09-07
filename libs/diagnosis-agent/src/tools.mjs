@@ -85,6 +85,7 @@ export function buildTools(ctx, ports) {
   // `(discovery)` resource and the same kinds (`query` / `query-failed` / `denied`); the
   // operation narrated is the native one the plugin actually ran, off the envelope.
   const CANONICAL_DISCOVERY = { metrics: 'metrics.list', logs: 'logs.streams' };
+  /** @param {'metrics' | 'logs'} kind @param {{ source: string; connection?: string; account?: string; namespace?: string; prefix?: string; match?: string; label?: string }} i */
   const discoverKind = async (kind, i) => {
     const canonical = CANONICAL_DISCOVERY[kind];
     if (!canDiscoverKind(ctx, i.source, kind)) {
@@ -97,14 +98,15 @@ export function buildTools(ctx, ports) {
       return JSON.stringify({ error: `discovery-unavailable: this run has no ${canonical} port` });
     }
     const raw = await port(ctx, i);
-    const failed = Boolean(raw && typeof raw === 'object' && raw.error);
-    const operation = raw && typeof raw === 'object' && typeof raw.operation === 'string' ? raw.operation : canonical;
+    const record = raw && typeof raw === 'object' ? /** @type {Record<string, unknown>} */ (raw) : undefined;
+    const failed = Boolean(record?.error);
+    const operation = typeof record?.operation === 'string' ? record.operation : canonical;
     ports.narrate?.({
       kind: failed ? 'query-failed' : 'query',
       source: i.source,
       operation,
       resource: '(discovery)',
-      ...(failed ? { error: String(raw.error) } : {}),
+      ...(failed ? { error: String(record?.error) } : {}),
     });
     return JSON.stringify(raw);
   };
