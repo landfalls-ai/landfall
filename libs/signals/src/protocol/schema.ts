@@ -9,25 +9,23 @@
 //
 // `.openapi()` metadata rides on the schemas so the generated document names its components
 // and explains each field; `extendZodWithOpenApi` installs that method on this library's own
-// Zod instance. The local module augmentation below exists because the package's own
-// augmentation binds to the Zod copy it was resolved against (a different major in this
-// monorepo's pnpm layout), so without it `.openapi()` would not type-check here.
+// Zod instance. 20260908-core-api-missing-runtime-dep: `@asteasolutions/zod-to-openapi` used to
+// be resolved ONLY via the root package.json's devDependencies, pinned there against a
+// DIFFERENT zod major (v4) than this library's own `zod: ^3.25.76` — hence the manual
+// `declare module 'zod'` augmentation this comment used to describe, re-declaring `ZodType`
+// locally so `.openapi()` would type-check against Zod 3's own shape regardless of which major
+// the npm package's own bundled types resolved against. Moving `@asteasolutions/zod-to-openapi`
+// into this library's OWN `dependencies` (matching how `@grpc/grpc-js` was already declared
+// here — see that commit) makes pnpm resolve it paired against the SAME zod@3.25.76 instance
+// this file imports, so the package's own built-in module augmentation now applies directly and
+// the hand-rolled one is redundant (and started failing typecheck as an orphaned, non-merging
+// declaration once the majors lined up — `ZodTypeDef` reported unused because nothing in that
+// dead re-declaration was reachable through the real merge anymore).
 
-import { z, type ZodTypeAny, type ZodTypeDef } from 'zod';
+import { z } from 'zod';
 import { extendZodWithOpenApi } from '@asteasolutions/zod-to-openapi';
 
-declare module 'zod' {
-  // The type parameters must match Zod 3's own declaration exactly for the merge to apply.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  interface ZodType<Output = any, Def extends ZodTypeDef = ZodTypeDef, Input = Output> {
-    openapi<T extends ZodTypeAny>(this: T, metadata: Record<string, unknown>): T;
-    openapi<T extends ZodTypeAny>(this: T, refId: string, metadata?: Record<string, unknown>): T;
-  }
-}
-
-// The library speaks Zod 3 (its peer range) and patches the prototype it is handed; the cast
-// only bridges the typing seam described above.
-extendZodWithOpenApi(z as never);
+extendZodWithOpenApi(z);
 
 /** The protocol version this module describes. v1 is additive-only (contract, Versioning). */
 export const SOURCE_PROTOCOL_VERSION = '1';
