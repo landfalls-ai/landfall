@@ -8,9 +8,6 @@ importers:
 
   .:
     devDependencies:
-      '@asteasolutions/zod-to-openapi':
-        specifier: ^7.3.0
-        version: 7.3.4(zod@4.4.3)
       '@nestjs/cli':
         specifier: ^11.0.0
         version: 11.0.24(@types/node@22.20.1)(postcss@8.5.21)(prettier@3.9.6)
@@ -187,7 +184,7 @@ importers:
         version: link:../../libs/widget-catalog
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
-        version: 1.29.0(zod@4.4.3)
+        version: 1.29.0(zod@3.25.76)
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -272,6 +269,9 @@ importers:
       stripe:
         specifier: ^17.0.0
         version: 17.7.0
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
       '@aws-sdk/client-cloudwatch-logs':
         specifier: ^3.700.0
@@ -810,6 +810,9 @@ importers:
 
   libs/signals:
     dependencies:
+      '@asteasolutions/zod-to-openapi':
+        specifier: ^7.3.0
+        version: 7.3.4(zod@3.25.76)
       '@aws-sdk/client-cloudfront':
         specifier: ^3.700.0
         version: 3.1092.0
@@ -9807,10 +9810,10 @@ snapshots:
     optionalDependencies:
       zod: 4.4.3
 
-  '@asteasolutions/zod-to-openapi@7.3.4(zod@4.4.3)':
+  '@asteasolutions/zod-to-openapi@7.3.4(zod@3.25.76)':
     dependencies:
       openapi3-ts: 4.6.1
-      zod: 4.4.3
+      zod: 3.25.76
 
   '@aws-sdk/checksums@3.1000.19':
     dependencies:
