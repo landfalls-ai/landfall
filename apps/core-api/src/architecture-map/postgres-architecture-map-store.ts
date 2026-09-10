@@ -497,4 +497,10 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
       tx.architectureConflict.update({ where: { id: conflictId }, data: { status: 'resolved', resolvedByUserId: actorUserId, resolvedAt: new Date() } }),
     );
   }
+
+  // -- markNotObserved bookkeeping (M8/data-model.md §9) ---------------------
+
+  async appendAttestationStale(tenantId: string, targetType: 'element' | 'relationship', targetId: string, actor: string, payload: Record<string, unknown>): Promise<void> {
+    await this.appendEventWithRetry(tenantId, targetType, targetId, targetType === 'element' ? 'element.attestation_stale' : 'relationship.attestation_stale', actor, null, payload);
+  }
 }

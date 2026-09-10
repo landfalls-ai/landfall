@@ -75,9 +75,9 @@ M4/S4/S10). New: a small `libs/architecture-map` package (pure port/type definit
 `libs/org-memory`'s split between pure types and NestJS runtime implementation) plus its NestJS
 home under `apps/core-api/src/architecture-map/`, PLUS a root `provider` of `WorkerAppModule`
 (`ArchitectureIngestConsumerService`) for the background-worker process.
-**Storage**: PostgreSQL via Prisma — 5 new tables, migration `0058_architecture_map`
-(`research.md` R7/R19 — expected to collide/renumber against the sibling feature's own `0058`
-claim at merge time, not a defect); document bytes (RAW, retained) in the existing S3-compatible
+**Storage**: PostgreSQL via Prisma — 5 new tables, migration `0059_architecture_map`
+(`research.md` R7/R19 — `0058` went to the sibling feature's `MappingPass`/`Observation` tables,
+which merged first, PR #2200); document bytes (RAW, retained) in the existing S3-compatible
 `ObjectStore` (`ARTIFACTS_BUCKET`, new key prefix, `research.md` R1); redacted extracted text in
 a new `ArchitectureSource.redactedText` column, not the object store (`research.md` R16).
 **Testing**: Jest unit specs for the match/conflict/deletion algorithm (`data-model.md` §7, now
@@ -182,6 +182,33 @@ original file, admin-only download.
 | Nit | Third fused ranked list vs. mixing into `lexicalIds`/`vectorIds` | `data-model.md` §6 — a second, independent `rankEntries` call, merged afterward |
 | Nit | "review: not yet run" | This line |
 
+**M8 resolution, post-merge (2026-09-10)**: while this feature's implementation was in
+progress, the sibling `20260825-architecture-auto-mapping` feature merged to `dev` first (PR
+#2200) — necessarily against the OLD, pre-reconciliation `ArchitectureMapWritePort` shape (flat
+`subjectKey`/`kind`/`attrs: Record<string, unknown>`, `apps/core-api/src/architecture/
+architecture-map-write.port.ts`), bound to a `NoopArchitectureMapWritePort` default (`written:
+false` always) with an explicit comment inviting "the sibling feature's real implementation"
+once it ships. Rather than leave that swap as a dangling future PR, this implementation includes
+it directly: `apps/core-api/src/architecture/real-architecture-map-write-port.ts` is an ADAPTER
+implementing that EXISTING (already-merged, already-tested) interface, translating its
+`subjectKey`/`kind`/`attrs` shape onto this feature's own canonical schema and matching
+algorithm (`libs/architecture-map`) — `attrs.elementType` values `'external-managed'`/
+`'external-saas'` map onto `elementType: 'external_dependency'` + `externalKind`; every
+`attrs.relationshipType` value actually used by the shipped inference services (`'depends-on'`,
+`'routes-to'`) collapses onto this feature's own single v1 edge kind, `'depends_on'` (the spec's
+own "doesn't ask for more than one directed-dependency kind" scoping, applied to an input
+vocabulary neither this feature's design review nor the auto-mapping one anticipated would carry
+two spellings). `libs/architecture-map`'s OWN contract (`contracts/architecture-map-write-port.md`)
+remains the clean, authoritative design for any FUTURE consumer of these tables — it is not
+retrofitted onto the auto-mapping feature's already-shipped, already-tested call sites, which
+would be a needless, riskier rewrite of working code for an aesthetic-only gain. One real,
+disclosed gap: `markNotObserved` receives only a bare `subjectKey` with no element/relationship
+discriminant in the shipped interface; the adapter resolves it by checking known element keys
+first and no-ops (logged, never throws) when the subjectKey belongs to a relationship it cannot
+otherwise identify — a missed staleness-bookkeeping opportunity for that one case, never an
+incorrect deletion or mutation (FR-016 is not violated either way, since markNotObserved never
+deletes regardless of whether it fires).
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -236,7 +263,7 @@ apps/core-api/src/diagnosis/diagnosis.service.ts   # lines 494-524's projection 
 
 libs/persistence/prisma/
 ├── schema.prisma                 # +5 models (data-model.md)
-└── migrations/0058_architecture_map/migration.sql   # number may shift at merge time if the sibling feature's own 0058 lands first (research.md R19)
+└── migrations/0059_architecture_map/migration.sql   # 0058 went to the sibling feature, which merged first (research.md R19)
 
 apps/web/src/features/architecture-map/
 ├── ArchitectureMapPage.tsx        # the map view: elements, relationships, confidence/staleness badges, conflicts
@@ -261,7 +288,7 @@ fan-out), and `libs/diagnosis-agent/src/index.mjs` + `esm-loader.ts` (the new ex
 
 ## Phase ordering (for `/speckit-tasks`)
 
-1. **Foundation**: migration `0058` (5 tables + RLS, `redactedText`/`origin`/`externalKind`/
+1. **Foundation**: migration `0059` (5 tables + RLS, `redactedText`/`origin`/`externalKind`/
    `embedding` columns from the start per the review's fixes), `libs/architecture-map`'s
    types/ports/matching (full M9 algorithm)/policy/storage-key (pure, unit-tested in isolation),
    the Postgres store implementation and its module wiring, `ArchitectureMapWritePort`'s

@@ -11,9 +11,9 @@ of what changed and why. **Operator decision (2026-09-10, M4/S10)**: the map **r
 original file**; downloading it is **admin-only**. This is built directly into §1 and the HTTP
 contract, not the alternative ("never persist raw bytes") the review also offered.
 
-All five tables below are new (migration `0058_architecture_map`, per `research.md` R7 — see
-that section's note on the sibling feature's own claim on `0058`; the actual number is whichever
-is free at implementation time). None extends an existing table.
+All five tables below are new (migration `0059_architecture_map`, per `research.md` R7/R19 —
+`0058` went to the sibling `20260825-architecture-auto-mapping` feature, which merged first).
+None extends an existing table.
 `architecture_events`/`architecture_elements` and `architecture_events`/
 `architecture_relationships` follow the event-then-projection shape `OrgMemoryEvent`/
 `OrgMemoryEntry` already establishes (`schema.prisma:1205-1301`) — Constitution IV

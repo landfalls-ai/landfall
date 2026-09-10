@@ -36,10 +36,14 @@ import { MappingPassSweepJob } from './mapping-pass-sweep.job';
 import { IntegrationConnectedListener } from './integration-connected.listener';
 import { ObservationRetentionService } from './observation-retention.service';
 import { ARCHITECTURE_MAP_WRITE_PORT } from './architecture-map-write.port';
-import { NoopArchitectureMapWritePort } from './noop-architecture-map-write.port';
+// specs/20260825-architecture-map (plan.md's "M8 resolution, post-merge"
+// note): the sibling feature's real implementation, replacing the Noop
+// binding this module shipped with before that feature existed on `dev`.
+import { RealArchitectureMapWritePort } from './real-architecture-map-write-port';
+import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
 
 @Module({
-  imports: [PersistenceModule, EventsModule, AuditModule, SignalsModule],
+  imports: [PersistenceModule, EventsModule, AuditModule, SignalsModule, ArchitectureMapModule],
   controllers: [MappingPassesController],
   providers: [
     MappingPassReadService,
@@ -56,11 +60,12 @@ import { NoopArchitectureMapWritePort } from './noop-architecture-map-write.port
     MappingPassSweepJob,
     IntegrationConnectedListener,
     ObservationRetentionService,
-    // The sibling 20260825-architecture-map feature has not shipped (research R7) — bind the
-    // token to a safe no-op so the app's DI graph still boots and a pass still runs its full
-    // read/score/audit lifecycle. Swap this `useClass` for the sibling's real implementation
-    // once it exists; nothing else in this feature needs to change.
-    { provide: ARCHITECTURE_MAP_WRITE_PORT, useClass: NoopArchitectureMapWritePort },
+    // specs/20260825-architecture-map has shipped — bound to its real
+    // implementation (an adapter over that feature's own canonical schema,
+    // ArchitectureMapModule.exports' PostgresArchitectureMapStore). The
+    // NoopArchitectureMapWritePort this used to bind stays in the codebase as
+    // a documented historical artifact (its own file/tests), no longer wired.
+    { provide: ARCHITECTURE_MAP_WRITE_PORT, useClass: RealArchitectureMapWritePort },
   ],
   // MappingPassService is exported so MappingPassConsumerService (a root provider of
   // WorkerAppModule ONLY, never a provider of this module — senior design review M6) can

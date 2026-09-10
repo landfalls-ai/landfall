@@ -197,13 +197,15 @@ that sibling feature's derivation pass must write into — the shared artifact b
 populate. `20260825-architecture-auto-mapping`'s own plan (when written) should target this
 schema, not `OrgMemoryEntry` and not a second parallel schema.
 
-## R7: Migration and RLS — copy `0057_source_installs`'s block, next number is `0058`
+## R7: Migration and RLS — copy `0057_source_installs`'s block, number is `0059` (revised, R19)
 
 **Decision**: `libs/persistence/prisma/migrations/` currently ends at `0057_source_installs`
 (confirmed: `command ls libs/persistence/prisma/migrations` — sequence tail `0053_governance_
 defaults → 0054_audit_log_tenant_occurred_at_idx → 0055_admin_admit_setting →
 0056_buzz_integration → 0057_source_installs`). This feature's migration is `0058_
-architecture_map`. Every new table gets the identical RLS block `0057`'s own migration.sql
+architecture_map` — `0058` was claimed by the sibling `20260825-architecture-auto-mapping`
+feature's own `MappingPass`/`Observation` tables, which merged to `dev` first (PR #2200,
+2026-09-10) — see R19 for the resolution. Every new table gets the identical RLS block `0057`'s own migration.sql
 uses verbatim (tenant_id column + FK to `organizations(id)`, `ENABLE ROW LEVEL SECURITY` +
 `FORCE ROW LEVEL SECURITY`, a `tenant_isolation` policy on `tenant_id = current_setting
 ('app.tenant_id', true)::uuid`, and `GRANT SELECT, INSERT, UPDATE, DELETE ... TO
@@ -484,17 +486,19 @@ vision-capable; when `imageBytes` is given and the resolved provider is `ollama`
 call degrades to text-only (omit the `ImageBlock`) and the ingestion report states this
 explicitly as a limitation, not a silent quality loss.
 
-## R19: Migration numbering — expected collision with the sibling feature, not a defect to fix
+## R19: Migration numbering — resolved: the sibling merged first, this feature renumbers to `0059`
 
-`libs/persistence/prisma/migrations/` currently ends at `0057_source_installs`, so this feature
-claims `0058_architecture_map`. The sibling `20260825-architecture-auto-mapping` feature's own
-`data-model.md` (as of this same date) ALSO claims `0058` for its `MappingPass`/`Observation`
-tables. Both worktrees branched from the same `dev` tip; this is not a design defect either
-feature needs to resolve now — whichever merges to `dev` first keeps `0058`, and the other
-renumbers at implementation/rebase time via the ordinary `pnpm nx run persistence:db:generate`
-collision check, exactly as that feature's own `data-model.md` already anticipates
-("pending whatever else merges to `dev` first in the ordinary course of parallel development").
-No FK dependency exists between the two migrations either way.
+`libs/persistence/prisma/migrations/` started at `0057_source_installs` when both this feature
+and the sibling `20260825-architecture-auto-mapping` feature planned against the same `dev` tip
+and both initially claimed `0058`. The sibling's `MappingPass`/`Observation` tables merged to
+`dev` first (PR #2200, 2026-09-10, as `0058_architecture_mapping_pass`), so this feature's
+migration renumbers to `0059_architecture_map` at rebase time, exactly as originally anticipated
+here (no FK dependency exists between the two migrations either way — this was always a pure
+numbering question, not a schema dependency). See M8's own resolution note below for the more
+consequential fact PR #2200 also surfaced: it shipped a `NoopArchitectureMapWritePort` bound as
+the default `ARCHITECTURE_MAP_WRITE_PORT` provider (its own token, `apps/core-api/src/
+architecture/architecture-map-write.port.ts`) — this feature's implementation swaps in the real
+one (see the new "M8 resolution, post-merge" note in `plan.md`).
 
 ## R20: Match/conflict/deletion algorithm — see `data-model.md` §7 (M9)
 

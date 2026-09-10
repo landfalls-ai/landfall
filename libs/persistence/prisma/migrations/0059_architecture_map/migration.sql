@@ -1,4 +1,4 @@
--- 0058_architecture_map — specs/20260825-architecture-map.
+-- 0059_architecture_map — specs/20260825-architecture-map.
 --
 -- Five new, additive, tenant-isolated tables giving every organization one
 -- durable, correctable Architecture Map (services, external dependencies, the
@@ -7,11 +7,10 @@
 -- org_memory_events/org_memory_entries exactly (Constitution IV).
 --
 -- Note (research.md R19): the sibling 20260825-architecture-auto-mapping
--- feature's own MappingPass/Observation tables also target migration number
--- 0058 as of this writing (both worktrees branched from the same dev tip).
--- Whichever merges first keeps 0058; the other renumbers at implementation/
--- rebase time via the ordinary `pnpm nx run persistence:db:generate` check.
--- No FK dependency exists between the two migrations either way.
+-- feature's own MappingPass/Observation tables claimed 0058 first (PR #2200,
+-- merged to dev 2026-09-10) — this migration renumbers to 0059 accordingly,
+-- exactly as R19 anticipated. No FK dependency exists between the two
+-- migrations either way.
 --
 -- RLS block per table is IDENTICAL to 0057_source_installs's own (tenant_id
 -- FK to organizations, ENABLE + FORCE ROW LEVEL SECURITY, a tenant_isolation

@@ -6,7 +6,7 @@
 // re-ingestion uses (PostgresArchitectureMapStore) — no parallel matching
 // logic for the derived path.
 import { Injectable } from '@nestjs/common';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import {
   UnknownElementKeyError,
   type ArchitectureMapWritePort,
@@ -92,28 +92,22 @@ export class PostgresArchitectureMapWritePort implements ArchitectureMapWritePor
   async markNotObserved(input: MarkNotObservedInput): Promise<void> {
     // Bookkeeping-only (never deletes, never touches status/sourceIds/
     // lastObservedAt) — data-model.md §9, the sibling feature's own FR-016.
+    // The actual event append is shared with RealArchitectureMapWritePort
+    // via ArchitectureMapStore.appendAttestationStale, so there is exactly
+    // one place this event is ever appended.
     const actor = `system:derivation:${input.origin.connectionId}:${input.asOfPassId}`;
+    const payload = { asOfPassId: input.asOfPassId, origin: { ...input.origin } };
     if (input.subject.kind === 'element') {
       const el = await this.findAnyType(input.tenantId, input.subject.elementKey);
       if (!el) return; // nothing to mark stale — not an error, per the port's contract
-      await this.appendAttestationStale(input.tenantId, 'element', el.id, actor, input);
+      await this.store.appendAttestationStale(input.tenantId, 'element', el.id, actor, payload);
     } else {
       const from = await this.findAnyType(input.tenantId, input.subject.fromElementKey);
       const to = await this.findAnyType(input.tenantId, input.subject.toElementKey);
       if (!from || !to) return;
       const rel = await this.store.findRelationshipByKey(input.tenantId, `${from.id}::${input.subject.relationshipType}::${to.id}`);
       if (!rel) return;
-      await this.appendAttestationStale(input.tenantId, 'relationship', rel.id, actor, input);
+      await this.store.appendAttestationStale(input.tenantId, 'relationship', rel.id, actor, payload);
     }
-  }
-
-  private async appendAttestationStale(tenantId: string, targetType: 'element' | 'relationship', targetId: string, actor: string, input: MarkNotObservedInput): Promise<void> {
-    const last = await withTenant(this.prisma, tenantId, (tx) => tx.architectureEvent.findFirst({ where: { tenantId, targetType, targetId }, orderBy: { seq: 'desc' }, select: { seq: true } }));
-    const seq = (last?.seq ?? 0) + 1;
-    await withTenant(this.prisma, tenantId, (tx) =>
-      tx.architectureEvent.create({
-        data: { tenantId, targetType, targetId, seq, eventType: `${targetType}.attestation_stale`, actor, sourceId: null, payload: { asOfPassId: input.asOfPassId, origin: { ...input.origin } } as Prisma.InputJsonValue },
-      }),
-    );
   }
 }

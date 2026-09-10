@@ -9,6 +9,7 @@ import type {
   ArchitectureExternalKind,
   ArchitectureRelationship,
   ArchitectureSource,
+  ArchitectureTargetType,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -78,6 +79,14 @@ export interface ArchitectureMapStore {
 
   listConflicts(tenantId: string): Promise<ArchitectureConflict[]>;
   resolveConflict(tenantId: string, conflictId: string, resolution: 'keep_existing' | 'accept_incoming', actorUserId: string): Promise<void>;
+
+  /** M8/data-model.md §9: markNotObserved's bookkeeping-only event —
+   * `.attestation_stale` — appended for a target already known by id. Never
+   * touches status/sourceIds/lastObservedAt (the sibling auto-mapping
+   * feature's own FR-016: "never deletes"). Shared by every
+   * ArchitectureMapWritePort implementation so there is exactly one place
+   * this event is appended, not one per adapter. */
+  appendAttestationStale(tenantId: string, targetType: ArchitectureTargetType, targetId: string, actor: string, payload: Record<string, unknown>): Promise<void>;
 }
 
 export const ARCHITECTURE_MAP_STORE = Symbol('ARCHITECTURE_MAP_STORE');

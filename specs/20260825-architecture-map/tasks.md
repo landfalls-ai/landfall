@@ -51,7 +51,7 @@ design review's fixes, so all live here rather than being deferred to later phas
   `ArchitectureRelationship`, `ArchitectureConflict`) to `libs/persistence/prisma/schema.prisma`
   per `data-model.md` §1-5, including `redactedText`/`origin`/`externalKind`/`embedding`
   (`Unsupported("vector(1024)")?`) columns from the start.
-- [x] T005 Generate migration `libs/persistence/prisma/migrations/0058_architecture_map/
+- [x] T005 Generate migration `libs/persistence/prisma/migrations/0059_architecture_map/
   migration.sql` (or next free number — `research.md` R19) with the RLS block copied verbatim
   from `0057_source_installs` for all 5 tables (`research.md` R7).
 - [x] T006 [P] `libs/architecture-map/src/types.ts`: `ArchitectureElement`/`Relationship`/
