@@ -30,6 +30,16 @@ export abstract class SecretsBackend {
  * is never consulted to decide which connection a read should use (FR-023). */
 export const DEFAULT_CONNECTION_ID = 'default';
 
+/**
+ * 604-aws-iam-onboarding (research R1/R1b): the reserved, well-known connection id an
+ * in-progress AWS role-setup draft lives at — exactly one row per (tenant, `'aws'`) at
+ * any time (research.md R2). Never a real, listable connection: `configureForTenant()`
+ * rejects it outright as a `connectionId` for every provider (research.md R1b, senior
+ * design review M3), and `IntegrationsService.listConnections()`/`listProviders()` both
+ * filter on `configured`, which a draft row never is.
+ */
+export const AWS_ROLE_DRAFT_CONNECTION_ID = '__pending_role_setup__';
+
 /** A connection id becomes a path segment in a secret-manager entry name, so it
  * must not be able to escape its segment. Same posture as `assertTenantId`:
  * reject at the boundary rather than sanitize. Mirrored as a CHECK constraint in

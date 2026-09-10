@@ -33,6 +33,10 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+// 604-aws-iam-onboarding (Story 5): a SEPARATE module from IntegrationsModule —
+// see its own header for why (TenantPluginRegistry access without recreating
+// the IntegrationsModule<->SignalsModule cycle).
+import { AwsResourceAccessModule } from './integrations/aws-resource-access.module';
 // 20260906-204144-data-source-sdk (US5): the data source marketplace, per-organization
 // install state over the same provider registry IntegrationsModule holds.
 import { MarketplaceModule } from './marketplace/marketplace.module';
@@ -150,6 +154,7 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,
+    AwsResourceAccessModule,
     MarketplaceModule,
     MetricsModule,
     VoiceModule,

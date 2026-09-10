@@ -120,4 +120,152 @@ describe('integrations framework (feature 018) integration', () => {
     const slack = (res.body as { providers: Array<{ id: string; healthFreshness: string }> }).providers.find((p) => p.id === 'slack');
     expect(slack?.healthFreshness).toBe('never');
   }, 60_000);
+
+  // ── 604-aws-iam-onboarding: the guided AWS IAM-role onboarding wizard ────
+  describe('AWS role-setup wizard (604-aws-iam-onboarding)', () => {
+    const awsSlug = 'integ-aws-org';
+    let awsToken: string;
+
+    beforeAll(async () => {
+      awsToken = await onboardUser(stack.app, 'integ-aws-owner@example.com');
+      await request(server)
+        .post('/onboarding/organizations')
+        .set('Authorization', `Bearer ${awsToken}`)
+        .send({ name: 'Integ AWS Org', slug: awsSlug })
+        .expect(201);
+    }, 60_000);
+
+    const awsAuth = () => ({ Authorization: `Bearer ${awsToken}` });
+
+    it('T011: GET /role-setup 404s ("never started") before POST is ever called', async () => {
+      await request(server).get(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(404);
+    });
+
+    it('T011: POST starts a draft with a high-entropy external id; GET reads the same value back', async () => {
+      const started = (await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201)).body as {
+        connectionId: string;
+        externalId: string;
+      };
+      expect(started.connectionId).toBe('__pending_role_setup__');
+      expect(started.externalId.length).toBeGreaterThan(30);
+
+      const got = (await request(server).get(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(200)).body;
+      expect(got).toEqual(started);
+    });
+
+    it('T011/T006: starting a SECOND draft overwrites the first (a fresh, different external id) — never a second row', async () => {
+      const first = (await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201)).body as { externalId: string };
+      const second = (await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201)).body as { externalId: string };
+      expect(second.externalId).not.toEqual(first.externalId);
+    });
+
+    it('T011: the draft never appears in GET aws/connections (depends on the M2 listConnections filter)', async () => {
+      await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201);
+      const res = (await request(server).get(`/o/${awsSlug}/integrations/aws/connections`).set(awsAuth()).expect(200)).body as {
+        connections: Array<{ connectionId: string }>;
+      };
+      expect(res.connections.find((c) => c.connectionId === '__pending_role_setup__')).toBeUndefined();
+    });
+
+    it('T011/FR-019: DELETE performs the identical overwrite (never a real removal) — "start over" invalidates the shown value without losing the draft row', async () => {
+      const before = (await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201)).body as { externalId: string };
+      await request(server).delete(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(200).expect({ removed: true });
+      const after = (await request(server).get(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(200)).body as { externalId: string };
+      expect(after.externalId).not.toEqual(before.externalId);
+    });
+
+    it('T011/FR-019: abandoning and restarting any number of times keeps the abandoned-attempt count bounded — never accumulates', async () => {
+      for (let i = 0; i < 5; i++) {
+        await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201);
+        await request(server).delete(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(200);
+      }
+      // Still exactly zero real "aws" connections and the draft is not one either.
+      const res = (await request(server).get(`/o/${awsSlug}/integrations/aws/connections`).set(awsAuth()).expect(200)).body as { connections: unknown[] };
+      expect(res.connections).toHaveLength(0);
+    });
+
+    it('T015: GET trust-policy 404s when no draft exists for a fresh organization', async () => {
+      const otherToken = await onboardUser(stack.app, 'integ-aws-owner-2@example.com');
+      const otherSlug = 'integ-aws-org-2';
+      await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${otherToken}`).send({ name: 'Integ AWS Org 2', slug: otherSlug }).expect(201);
+      await request(server).get(`/o/${otherSlug}/integrations/aws/role-setup/trust-policy`).set({ Authorization: `Bearer ${otherToken}` }).expect(404);
+    });
+
+    it('T015: GET trust-policy answers honestly (available:true naming the draft external id, or available:false) — the exact same identity/honesty contract as aws/onboarding-info', async () => {
+      const draft = (await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201)).body as { externalId: string };
+      const res = (await request(server).get(`/o/${awsSlug}/integrations/aws/role-setup/trust-policy`).set(awsAuth()).expect(200)).body as
+        | { available: true; principalArn: string; document: { Statement: Array<{ Condition: { StringEquals: Record<string, string> } }> } }
+        | { available: false; reason: string };
+      if (res.available) {
+        expect(res.principalArn).toMatch(/^arn:aws[a-z-]*:iam::\d{12}:/);
+        expect(res.document.Statement[0].Condition.StringEquals['sts:ExternalId']).toBe(draft.externalId);
+      } else {
+        expect(typeof res.reason).toBe('string');
+      }
+    });
+
+    it('T021: GET permission-policy needs no draft/connection at all — a pure function of query params', async () => {
+      const res = (await request(server).get(`/o/${awsSlug}/integrations/aws/role-setup/permission-policy`).set(awsAuth()).expect(200)).body as {
+        document: { Statement: Array<{ Sid: string }> };
+        notes: string[];
+      };
+      expect(res.document.Statement.map((s) => s.Sid)).toEqual(['LandfallCloudWatchMetrics', 'LandfallCloudWatchLogsDiscovery', 'LandfallCloudWatchLogsRead']);
+      expect(res.notes.length).toBeGreaterThan(0);
+    });
+
+    it('T021: GET permission-policy with both addons requested returns 5 distinct statements', async () => {
+      const res = (
+        await request(server)
+          .get(`/o/${awsSlug}/integrations/aws/role-setup/permission-policy?addons=architecture-map,optional-capabilities`)
+          .set(awsAuth())
+          .expect(200)
+      ).body as { document: { Statement: Array<{ Sid: string }> } };
+      expect(res.document.Statement.map((s) => s.Sid)).toEqual([
+        'LandfallCloudWatchMetrics',
+        'LandfallCloudWatchLogsDiscovery',
+        'LandfallCloudWatchLogsRead',
+        'LandfallArchitectureMap',
+        'LandfallOptionalCapabilities',
+      ]);
+    });
+
+    it('T029 (partial — see report): POST role-setup/complete 409s on an externalId mismatch, without attempting AssumeRole', async () => {
+      await request(server).post(`/o/${awsSlug}/integrations/aws/role-setup`).set(awsAuth()).expect(201);
+      await request(server)
+        .post(`/o/${awsSlug}/integrations/aws/role-setup/complete`)
+        .set(awsAuth())
+        .send({ roleArn: 'arn:aws:iam::111122223333:role/landfall-readonly', externalId: 'not-the-real-one', region: 'us-east-1' })
+        .expect(409);
+    });
+
+    it('T029 (partial — see report): POST role-setup/complete 404s when no draft exists', async () => {
+      const otherToken = await onboardUser(stack.app, 'integ-aws-owner-3@example.com');
+      const otherSlug = 'integ-aws-org-3';
+      await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${otherToken}`).send({ name: 'Integ AWS Org 3', slug: otherSlug }).expect(201);
+      await request(server)
+        .post(`/o/${otherSlug}/integrations/aws/role-setup/complete`)
+        .set({ Authorization: `Bearer ${otherToken}` })
+        .send({ roleArn: 'arn:aws:iam::111122223333:role/landfall-readonly', externalId: 'x', region: 'us-east-1' })
+        .expect(404);
+    });
+
+    // NOTE (T029/T035 scope — recorded rather than silently skipped): the
+    // shared `startLocalStack()` fixture (libs/testing/src/localstack.ts)
+    // does not enable LocalStack's `iam`/`sts` services, and LocalStack
+    // Community does not reliably enforce IAM policy authorization even when
+    // they are enabled. A genuine end-to-end "create a real LocalStack role
+    // via the shown CLI snippet, complete the wizard, then narrow the policy
+    // and see the resource-access diagnostic report a real AWS denial
+    // message" run is therefore not exercised here — it needs a
+    // separately-reviewed extension to that shared fixture (or a real AWS
+    // sandbox account) to be meaningful rather than flaky. What IS covered
+    // above/below is everything reachable without a successful real
+    // AssumeRole: the draft lifecycle end to end (including the M1/FR-019
+    // bounds), the externalId round-trip guard, and the resource-access
+    // route's 404 path.
+
+    it('T035 (partial — see note above): POST resource-access-check 404s for an unconfigured connection id', async () => {
+      await request(server).post(`/o/${awsSlug}/integrations/aws/connections/default/resource-access-check`).set(awsAuth()).expect(404);
+    });
+  });
 });

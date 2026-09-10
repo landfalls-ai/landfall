@@ -11,6 +11,23 @@ export interface ConfigField {
   options?: string[];
 }
 
+/** One configured connection, as the server returns it (never a secret value).
+ * 604-aws-iam-onboarding: mirrors `IntegrationsService`'s own `ConnectionView` —
+ * added here because `AwsRoleWizard`'s "connected" status view and
+ * `AwsResourceAccessStatus` need a specific connection's own `connectionId`
+ * and `nonSecrets` (e.g. `authMode`, `roleArn`, `region`), not just the
+ * provider-level summary `Provider` already carried. */
+export interface ConnectionView {
+  integrationId: string;
+  connectionId: string;
+  label?: string;
+  nonSecrets: Record<string, string>;
+  secretKeys: string[];
+  configuredAt: string;
+  lastHealthCheckAt?: string;
+  lastHealthStatus?: 'connected' | 'failed';
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -24,6 +41,17 @@ export interface Provider {
   nonSecrets?: Record<string, string>;
   lastHealthStatus?: 'connected' | 'failed' | null;
   healthFreshness?: 'never' | 'fresh' | 'stale';
+  /** 604-aws-iam-onboarding: how many configured connections this provider
+   * has today — `AwsRoleWizard`'s final step shows a connection-label field
+   * only when this is > 0 (a first AWS connection needs no label). Already
+   * computed server-side (`IntegrationsService.listProviders()`); just not
+   * previously surfaced to any client. */
+  connectionCount?: number;
+  /** Every configured connection for this provider (feature 046 — a provider
+   * may have several). `nonSecrets`/`secretKeys`/`lastHealthStatus` above
+   * mirror `connections[0]` for backwards compatibility with callers that
+   * only ever knew about one connection per provider. */
+  connections?: ConnectionView[];
 }
 
 export interface Health {
