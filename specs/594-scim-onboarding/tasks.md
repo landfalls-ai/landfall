@@ -217,9 +217,9 @@ tenant and complete both the sign-in and SCIM push connection without consulting
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T032 Reproduce the exact CI commands locally: `pnpm nx affected -t lint typecheck test
+- [X] T032 Reproduce the exact CI commands locally: `pnpm nx affected -t lint typecheck test
   --base=origin/dev --head=HEAD`. Fix until genuinely green (not just "tests I ran passed").
-- [ ] T033 Run the touched Testcontainers integration specs one at a time (per
+- [X] T033 Run the touched Testcontainers integration specs one at a time (per
   `integration-tests-local-caveats`): `scim.integration-spec.ts`,
   `entitlements-gating.integration-spec.ts`, `scim-group-role-mapping.integration-spec.ts` —
   `pnpm nx run core-api:test:integration -- <spec-path>` (heap flag per that memory note).
