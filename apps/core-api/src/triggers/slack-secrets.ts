@@ -26,9 +26,18 @@
 // organization cannot keep serving a stale entry under a name someone else now
 // holds.
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigStore } from '@landfall/integrations';
 import { CONFIG_STORE } from '../integrations/config-store.token';
+// feature 091 (GitHub issue #308, epic #307, senior design review M2): this
+// cache is fed by the identical ConfigStore.save()/.remove() writes the
+// credential-resolver cache is, and shares the same defect (a revoked/rotated
+// signing secret kept authenticating inbound webhooks for up to 60s). Register
+// with the same dependency-free hub, filtered to this integration.
+import {
+  CREDENTIAL_CACHE_INVALIDATOR,
+  type CredentialCacheInvalidator,
+} from '../integrations/credential-cache-invalidator.token';
 
 /** How long a resolved secret set stays usable without re-reading it. */
 export const SLACK_SECRET_CACHE_TTL_MS = 60_000;
@@ -55,7 +64,20 @@ export class SlackWebhookSecrets {
   private readonly logger = new Logger(SlackWebhookSecrets.name);
   private readonly cache = new Map<string, CacheEntry>();
 
-  constructor(@Inject(CONFIG_STORE) private readonly store: ConfigStore) {}
+  constructor(
+    @Inject(CONFIG_STORE) private readonly store: ConfigStore,
+    // feature 091: additive, optional — every existing single-argument
+    // construction (e.g. in specs) is unaffected; `invalidator` is `undefined`
+    // wherever `CredentialInvalidationModule` isn't loaded, and `register()` is
+    // simply never called.
+    @Optional()
+    @Inject(CREDENTIAL_CACHE_INVALIDATOR)
+    invalidator?: CredentialCacheInvalidator,
+  ) {
+    invalidator?.register((tenantId, integrationId) => {
+      if (integrationId === INTEGRATION_ID) this.invalidate(tenantId);
+    });
+  }
 
   /**
    * Every Slack signing secret configured for this tenant, across all of its

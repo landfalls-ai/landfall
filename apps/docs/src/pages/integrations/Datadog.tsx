@@ -391,12 +391,15 @@ export function DatadogDoc(): React.ReactElement {
           writes to, mutes, or deletes anything in Datadog.
         </li>
         <li>
-          <strong>Per organization.</strong> Your keys belong to your Landfall organization alone
-          and are resolved per request; never shared, never a platform-wide credential.
+          <strong>Per organization.</strong> Your keys belong to your Landfall organization alone;
+          never shared, never a platform-wide credential. A resolved credential is cached briefly
+          in-process (up to 60 seconds) purely to avoid re-reading the secret store on every
+          request — removing or rotating the connection clears that cache immediately (spec 091),
+          it is not left to expire.
         </li>
         <li>
-          <strong>Revocable from your side.</strong> Delete either key in Datadog, or re-issue the
-          ingest token in Landfall, and access ends immediately with no coordination needed.
+          <strong>Revocable from your side.</strong> Delete either key in Datadog, or remove the
+          connection in Landfall, and the very next use refuses — not up to a minute later.
         </li>
       </ul>
     </div>

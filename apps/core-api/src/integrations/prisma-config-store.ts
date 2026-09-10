@@ -11,11 +11,20 @@
 // `(tenantId, integrationId, connectionId)` and the secret name gains the same
 // discriminator — `secretRef()` maps the reserved `'default'` connection back to
 // the exact legacy path, so no existing secret is renamed or orphaned (FR-025).
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, Optional, Inject, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import type { ConfigStore, StoredIntegration, StoredIntegrationWithSecrets } from '@landfall/integrations';
 import { AppConfigService } from '@landfall/config';
 import { SecretsBackend, secretRef, DEFAULT_CONNECTION_ID } from './secrets-backend.port';
+// feature 091 (GitHub issue #308, epic #307): the dependency-free invalidation
+// hub. See credential-invalidation-hub.ts's header for why this is bound to a
+// hub with zero constructor deps rather than directly to
+// TenantCredentialResolver (the senior design review's M1 finding — the
+// earlier design deadlocked Nest's bootstrap).
+import {
+  CREDENTIAL_CACHE_INVALIDATOR,
+  type CredentialCacheInvalidator,
+} from './credential-cache-invalidator.token';
 
 /** A value that must be treated as "no secret set" (spec Edge Cases). */
 function isBlank(v: unknown): boolean {
@@ -63,10 +72,20 @@ export function toStoredIntegration(row: ConfigRow): StoredIntegration {
 
 @Injectable()
 export class PrismaConfigStore implements ConfigStore {
+  private readonly logger = new Logger(PrismaConfigStore.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly secrets: SecretsBackend,
     private readonly config: AppConfigService,
+    // feature 091: additive 4th parameter — every existing call site
+    // constructing this class with its original 3 arguments is unaffected,
+    // and `@Optional()` means this resolves to `undefined` (not a throw)
+    // wherever `CredentialInvalidationModule` isn't loaded (e.g. an isolated
+    // unit test).
+    @Optional()
+    @Inject(CREDENTIAL_CACHE_INVALIDATOR)
+    private readonly invalidator?: CredentialCacheInvalidator,
   ) {}
 
   /** The composite key every operation addresses a row by (FR-021). */
@@ -74,70 +93,93 @@ export class PrismaConfigStore implements ConfigStore {
     return { tenantId_integrationId_connectionId: { tenantId, integrationId, connectionId } };
   }
 
+  /** feature 091 (S1): a failing invalidation must never fail or mask the
+   * write that triggered it (FR-006) — caught and logged here, never rethrown. */
+  private invalidateSafely(tenantId: string, integrationId: string): void {
+    try {
+      this.invalidator?.invalidate(tenantId, integrationId);
+    } catch (error) {
+      this.logger.warn(
+        `credential-cache invalidation failed for integration "${integrationId}": ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
   async save(tenantId: string, entry: StoredIntegrationWithSecrets): Promise<void> {
     const connectionId = entry.connectionId || DEFAULT_CONNECTION_ID;
-    const secretsToStore = effectiveSecrets(entry.secrets ?? {});
-    const keys = Object.keys(secretsToStore);
+    // feature 091 (senior design review S1): the secrets backend is mutated
+    // BELOW, before the row write — so a row-write failure can still mean the
+    // underlying credential already changed. Invalidation runs in `finally`,
+    // regardless of whether the body below succeeds or throws, and never
+    // suppresses whatever exception the write itself produced.
+    try {
+      const secretsToStore = effectiveSecrets(entry.secrets ?? {});
+      const keys = Object.keys(secretsToStore);
 
-    // T025 / FR-013 — the secret set is replaced WHOLESALE, never merged. Two
-    // cases, and the second is the one that used to leak:
-    //   * some secrets remain -> `put()` overwrites the entire entry, so a key
-    //     absent from the new payload disappears from the secret manager too.
-    //   * NO secrets remain -> `put()` is never called, so without an explicit
-    //     delete the previous entry would survive in the secret manager while
-    //     the row's `secret_ref` was nulled: an orphaned credential nothing
-    //     points at and nothing ever cleans up.
-    const previousRef = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.integrationConfig.findUnique({
-        where: PrismaConfigStore.where(tenantId, entry.integrationId, connectionId),
-        select: { secretRef: true },
-      }),
-    );
+      // T025 / FR-013 — the secret set is replaced WHOLESALE, never merged. Two
+      // cases, and the second is the one that used to leak:
+      //   * some secrets remain -> `put()` overwrites the entire entry, so a key
+      //     absent from the new payload disappears from the secret manager too.
+      //   * NO secrets remain -> `put()` is never called, so without an explicit
+      //     delete the previous entry would survive in the secret manager while
+      //     the row's `secret_ref` was nulled: an orphaned credential nothing
+      //     points at and nothing ever cleans up.
+      const previousRef = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.integrationConfig.findUnique({
+          where: PrismaConfigStore.where(tenantId, entry.integrationId, connectionId),
+          select: { secretRef: true },
+        }),
+      );
 
-    // Write the secret set FIRST: on failure the whole save() throws and no row
-    // is written, so nothing ever claims to be configured without its
-    // credentials actually being durable (FR-016).
-    const ref =
-      keys.length > 0
-        ? await this.secrets.put(
-            secretRef(tenantId, entry.integrationId, connectionId, this.config.integrationSecrets.namePrefix),
-            secretsToStore,
-          )
-        : null;
+      // Write the secret set FIRST: on failure the whole save() throws and no row
+      // is written, so nothing ever claims to be configured without its
+      // credentials actually being durable (FR-016).
+      const ref =
+        keys.length > 0
+          ? await this.secrets.put(
+              secretRef(tenantId, entry.integrationId, connectionId, this.config.integrationSecrets.namePrefix),
+              secretsToStore,
+            )
+          : null;
 
-    // Drop the stale entry before the row stops pointing at it. Ordered this
-    // way deliberately: if the delete fails the save fails too and the row keeps
-    // its `secret_ref`, so the entry is still reachable (and retryable) rather
-    // than orphaned. `delete()` is idempotent, so a re-run is safe.
-    if (ref === null && previousRef?.secretRef) {
-      await this.secrets.delete(previousRef.secretRef);
+      // Drop the stale entry before the row stops pointing at it. Ordered this
+      // way deliberately: if the delete fails the save fails too and the row keeps
+      // its `secret_ref`, so the entry is still reachable (and retryable) rather
+      // than orphaned. `delete()` is idempotent, so a re-run is safe.
+      if (ref === null && previousRef?.secretRef) {
+        await this.secrets.delete(previousRef.secretRef);
+      }
+
+      const label = entry.label ?? null;
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.integrationConfig.upsert({
+          where: PrismaConfigStore.where(tenantId, entry.integrationId, connectionId),
+          create: {
+            tenantId,
+            integrationId: entry.integrationId,
+            connectionId,
+            label,
+            configured: entry.configured,
+            nonSecrets: entry.nonSecrets as Prisma.InputJsonValue,
+            secretKeys: keys,
+            secretRef: ref,
+            configuredAt: new Date(entry.configuredAt),
+          },
+          update: {
+            label,
+            configured: entry.configured,
+            nonSecrets: entry.nonSecrets as Prisma.InputJsonValue,
+            secretKeys: keys,
+            secretRef: ref,
+            configuredAt: new Date(entry.configuredAt),
+          },
+        }),
+      );
+    } finally {
+      this.invalidateSafely(tenantId, entry.integrationId);
     }
-
-    const label = entry.label ?? null;
-    await withTenant(this.prisma, tenantId, (tx) =>
-      tx.integrationConfig.upsert({
-        where: PrismaConfigStore.where(tenantId, entry.integrationId, connectionId),
-        create: {
-          tenantId,
-          integrationId: entry.integrationId,
-          connectionId,
-          label,
-          configured: entry.configured,
-          nonSecrets: entry.nonSecrets as Prisma.InputJsonValue,
-          secretKeys: keys,
-          secretRef: ref,
-          configuredAt: new Date(entry.configuredAt),
-        },
-        update: {
-          label,
-          configured: entry.configured,
-          nonSecrets: entry.nonSecrets as Prisma.InputJsonValue,
-          secretKeys: keys,
-          secretRef: ref,
-          configuredAt: new Date(entry.configuredAt),
-        },
-      }),
-    );
   }
 
   async get(
@@ -206,13 +248,30 @@ export class PrismaConfigStore implements ConfigStore {
         select: { secretRef: true },
       }),
     );
+    // feature 091 (S1): deliberately OUTSIDE the try/finally below — no write
+    // happens on this path (idempotent double-remove), so there is nothing to
+    // invalidate. Calling the invalidator here would be a wasted broadcast on
+    // every already-no-op repeat removal.
     if (!row) return; // idempotent
-    if (row.secretRef) await this.secrets.delete(row.secretRef);
-    await withTenant(this.prisma, tenantId, (tx) =>
-      tx.integrationConfig.deleteMany({ where: { tenantId, integrationId, connectionId } }),
-    );
+    // feature 091 (S1): the secrets backend is deleted BELOW, before the row
+    // delete — so a row-delete failure can still mean the credential is
+    // already gone. Invalidation runs in `finally`, regardless of outcome.
+    try {
+      if (row.secretRef) await this.secrets.delete(row.secretRef);
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.integrationConfig.deleteMany({ where: { tenantId, integrationId, connectionId } }),
+      );
+    } finally {
+      this.invalidateSafely(tenantId, integrationId);
+    }
   }
 
+  /** feature 091: DELIBERATELY does not invalidate. Health-check
+   * timestamp/status fields never appear in any of the three cached shapes
+   * (`cache`/`sourceCache`/`connectionsCache` on `TenantCredentialResolver`,
+   * nor the Slack/PagerDuty signing-secret caches), so doing so here would be
+   * a pure no-op with no correctness benefit — recorded so a future reviewer
+   * does not "fix" this omission as an oversight. */
   async recordHealth(
     tenantId: string,
     integrationId: string,

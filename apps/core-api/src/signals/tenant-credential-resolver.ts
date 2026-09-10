@@ -290,6 +290,43 @@ export class TenantCredentialResolver {
     this.connectionsCache.clear();
   }
 
+  /**
+   * feature 091 (GitHub issue #308, epic #307): drop every cached entry that
+   * could be stale as a result of a save or removal affecting this
+   * `(tenantId, integrationId)`. Registered with the dependency-free
+   * `CredentialInvalidationHub` by `TenantSignalsModule`'s resolver factory
+   * (never injected into this class itself — see that file and
+   * credential-invalidation-hub.ts's header for why).
+   *
+   * Fans out over every SOURCE the integration serves — via THIS instance's
+   * own `sourceMap()`, never the module-level, default-registry-only
+   * `sourcesForIntegration()` free function, since a resolver may be
+   * constructed with a non-default `SourcePluginFactoryRegistry`
+   * (pluggable-core US4) and that free function would silently miss sources
+   * on one. This is load-bearing for any integration serving more than one
+   * source (e.g. `aws` -> cloudwatch/guardduty/securityhub/wafv2,
+   * 627-aws-security-signals): the cache key is `(tenantId, SOURCE,
+   * connectionId, accountId)`, not `(tenantId, integrationId, ...)`, so
+   * invalidating by integration id alone would match nothing.
+   */
+  invalidate(tenantId: string, integrationId: string): void {
+    const sources = Object.entries(this.sourceMap())
+      .filter(([, integration]) => integration === integrationId)
+      .map(([source]) => source);
+    for (const source of sources) {
+      const prefix = `${tenantId}|${source}|`;
+      for (const key of this.cache.keys()) {
+        if (key.startsWith(prefix)) this.cache.delete(key);
+      }
+    }
+    // Unconditional: any integration change could affect which sources
+    // resolve or which connections are listed, and each tenant has at most
+    // one entry in each of these two maps (keyed by a fixed sentinel, not by
+    // source/connection), so there is nothing to enumerate here.
+    this.sourceCache.delete(TenantCredentialResolver.key(tenantId, '*sources*', ''));
+    this.connectionsCache.delete(TenantCredentialResolver.key(tenantId, '*connections*', ''));
+  }
+
   /** Source id → integration id, over the factories THIS resolver was given. */
   private sourceMap(): Record<string, string> {
     return this.factories.sourceToIntegration();
