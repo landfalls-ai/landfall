@@ -17,6 +17,10 @@ import { DatadogPlugin } from '../src/plugins/datadog/datadog.plugin';
 import { FakeSourcePlugin } from '../src/plugins/fake/fake.plugin';
 import { GithubPlugin } from '../src/plugins/github/github.plugin';
 import { GrafanaPlugin } from '../src/plugins/grafana/grafana.plugin';
+// 627-aws-security-signals (S4): three new plugins, all kind 'changes'.
+import { GuardDutyPlugin } from '../src/plugins/guardduty/guardduty.plugin';
+import { SecurityHubPlugin } from '../src/plugins/securityhub/securityhub.plugin';
+import { WafV2Plugin } from '../src/plugins/wafv2/wafv2.plugin';
 import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
 import { PrometheusPlugin } from '../src/plugins/prometheus/prometheus.plugin';
 import { SentryPlugin } from '../src/plugins/sentry/sentry.plugin';
@@ -28,6 +32,10 @@ function advertised(cls: { prototype: unknown }): OperationDescriptor[] {
 
 const PLUGINS: Record<string, { prototype: unknown }> = {
   cloudwatch: CloudWatchPlugin,
+  // 627-aws-security-signals
+  guardduty: GuardDutyPlugin,
+  securityhub: SecurityHubPlugin,
+  wafv2: WafV2Plugin,
   datadog: DatadogPlugin,
   coralogix: CoralogixPlugin,
   github: GithubPlugin,
@@ -42,6 +50,11 @@ const PLUGINS: Record<string, { prototype: unknown }> = {
 /** The kinds data-model.md §1 assigns per plugin; a new plugin must be added here on purpose. */
 const EXPECTED_KINDS: Record<string, string[]> = {
   cloudwatch: ['metrics', 'logs', 'changes'],
+  // 627-aws-security-signals: discrete finding/record lists, not a series or a log
+  // stream — exactly the shape 'changes' already exists for (research.md R3).
+  guardduty: ['changes'],
+  securityhub: ['changes'],
+  wafv2: ['changes'],
   datadog: ['metrics', 'logs'],
   coralogix: ['logs'],
   github: ['changes'],

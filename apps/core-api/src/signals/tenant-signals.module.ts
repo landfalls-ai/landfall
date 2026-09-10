@@ -30,6 +30,10 @@ import {
   FakeSourceFactory,
   GithubSourceFactory,
   GrafanaSourceFactory,
+  // 627-aws-security-signals
+  GuardDutySourceFactory,
+  SecurityHubSourceFactory,
+  WafV2SourceFactory,
   LokiSourceFactory,
   McpSourceFactory,
   PluginRegistry,
@@ -54,6 +58,11 @@ import { SourceInstallService } from '../marketplace/source-install.service';
 export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
   return new SourcePluginFactoryRegistry()
     .register(new CloudWatchSourceFactory())
+    // 627-aws-security-signals: grouped with CloudWatch — all four share the 'aws' integration
+    // (same position/order as libs/signals/src/registry/default-factories.ts).
+    .register(new GuardDutySourceFactory())
+    .register(new SecurityHubSourceFactory())
+    .register(new WafV2SourceFactory())
     .register(new DatadogSourceFactory())
     .register(new CoralogixSourceFactory())
     .register(new GithubSourceFactory())

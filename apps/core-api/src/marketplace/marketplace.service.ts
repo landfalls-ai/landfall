@@ -29,6 +29,11 @@ import {
   FakeSourcePlugin,
   GithubPlugin,
   GrafanaPlugin,
+  // 627-aws-security-signals: the three other AWS-backed plugins, merged into the 'aws'
+  // integration row's kinds alongside CloudWatch (plan.md's open decision, resolved).
+  GuardDutyPlugin,
+  SecurityHubPlugin,
+  WafV2Plugin,
   kindsOf,
   LokiPlugin,
   PrometheusPlugin,
@@ -43,35 +48,47 @@ import { SourceInstallService } from './source-install.service';
 const SOURCE_CAPABILITY = 'telemetry';
 
 /**
- * Which bundled plugin class serves which integration id, for the `kinds` column. Every
+ * Which bundled plugin class(es) serve which integration id, for the `kinds` column. Every
  * bundled `operations()` is a static literal with no `this` (`kinds.spec.ts` reads them
  * the same way), so a prototype-only instance answers without a credential. `remote-source`
  * is absent on purpose: its kinds are per connection (captured at verify time), so the
  * listing reports what the protocol can carry rather than what one service declared.
+ *
+ * An integration id maps to an ARRAY because 627-aws-security-signals makes 'aws' the first
+ * integration served by more than one bundled plugin class (CloudWatch/GuardDuty/Security
+ * Hub/WAFv2 all share the 'aws' connection) — the marketplace's reported `kinds` for the
+ * 'aws' row must reflect the UNION of everything that connection can now answer, not just
+ * CloudWatch's own kinds (which happens not to change the visible kind set here, since every
+ * new plugin's operations are all `'changes'`, already present via CloudWatch's own
+ * `lookupEvents` — but the operation COUNT this column's consumers may eventually surface
+ * would otherwise silently undercount).
  */
-const PLUGIN_BY_INTEGRATION: Readonly<Record<string, { prototype: unknown }>> = {
-  aws: CloudWatchPlugin,
-  datadog: DatadogPlugin,
-  coralogix: CoralogixPlugin,
-  github: GithubPlugin,
-  sentry: SentryPlugin,
-  prometheus: PrometheusPlugin,
-  loki: LokiPlugin,
-  grafana: GrafanaPlugin,
-  buzz: BuzzPlugin,
-  fake: FakeSourcePlugin,
+const PLUGIN_BY_INTEGRATION: Readonly<Record<string, ReadonlyArray<{ prototype: unknown }>>> = {
+  aws: [CloudWatchPlugin, GuardDutyPlugin, SecurityHubPlugin, WafV2Plugin],
+  datadog: [DatadogPlugin],
+  coralogix: [CoralogixPlugin],
+  github: [GithubPlugin],
+  sentry: [SentryPlugin],
+  prometheus: [PrometheusPlugin],
+  loki: [LokiPlugin],
+  grafana: [GrafanaPlugin],
+  buzz: [BuzzPlugin],
+  fake: [FakeSourcePlugin],
 };
 
 const REMOTE_SOURCE_ID = 'remote-source';
 const REMOTE_SOURCE_KINDS: readonly SourceKind[] = ['metrics', 'logs'];
 
-/** Kinds for one integration id, from its plugin's static listing; `[]` when no plugin is bundled for it. */
+/** Kinds for one integration id, merged (union, first-seen order) across every bundled plugin
+ * class that integration serves; `[]` when no plugin is bundled for it. */
 export function kindsForIntegration(id: string): SourceKind[] {
   if (id === REMOTE_SOURCE_ID) return [...REMOTE_SOURCE_KINDS];
-  const cls = PLUGIN_BY_INTEGRATION[id];
-  if (!cls) return [];
+  const classes = PLUGIN_BY_INTEGRATION[id];
+  if (!classes) return [];
   try {
-    const ops = (Object.create(cls.prototype as object) as { operations(): OperationDescriptor[] }).operations();
+    const ops = classes.flatMap(
+      (cls) => (Object.create(cls.prototype as object) as { operations(): OperationDescriptor[] }).operations(),
+    );
     return kindsOf(ops);
   } catch {
     return [];

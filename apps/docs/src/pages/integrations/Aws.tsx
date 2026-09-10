@@ -220,14 +220,53 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
         </li>
       </ul>
 
+      <h2>Cloud security signals: GuardDuty, Security Hub, WAF</h2>
+      <p className="lead">
+        The same connection also reads three AWS-native security services — <strong>no second
+        connection, no extra step</strong>. The moment your AWS integration above is configured,
+        Landfall and Beacon can also read:
+      </p>
+      <ul>
+        <li>
+          <strong>GuardDuty</strong> — the account's threat-detection findings (discovers the
+          account's detector, then lists and retrieves findings).
+        </li>
+        <li>
+          <strong>Security Hub</strong> — aggregated ASFF findings (GuardDuty's own findings
+          plus every other AWS security service Security Hub aggregates).
+        </li>
+        <li>
+          <strong>WAF (WAFv2)</strong> — Web ACL discovery and sampled/blocked request data, for
+          both regional resources and CloudFront distributions.
+        </li>
+      </ul>
+      <p className="lead">
+        The AWS-managed <span className="mono">ReadOnlyAccess</span> policy your role already
+        uses (above) already includes read access to all three — connecting AWS once is still
+        the only setup step for telemetry, cloud, <em>and</em> security signals. Each service is
+        independently optional in practice: GuardDuty or Security Hub not being enabled in your
+        account is a normal, gracefully-degraded state, not an error.
+      </p>
+      <div className="callout warn">
+        <span className="callout-label">Same region caveat applies here too</span>
+        <p>
+          GuardDuty detectors, Security Hub findings, and regional WAF Web ACLs are all scoped to
+          the connection's region (WAFv2 CloudFront-scope Web ACLs are the one exception —
+          they're global, served from <span className="mono">us-east-1</span> regardless of your
+          connection's region). An empty result can mean "nothing to find" or "wrong region for
+          this account's resources" — the same ambiguity CloudWatch already has.
+        </p>
+      </div>
+
       <h2>What Beacon does with the connection</h2>
       <p className="lead">
         When an incident opens, the agent's working context is built from{' '}
         <em>everything your organization has connected</em>: every source, every connection,
         each with its own operations. With AWS connected it can list and read CloudWatch metrics
-        and log groups from the specific account a read names, cite them as provenance in its
-        findings, and chart them on the incident canvas. It is read-only by construction: there
-        is no write tool, and every suggested remediation is applied by a human outside Landfall.
+        and log groups, GuardDuty and Security Hub findings, and WAF sampled/blocked requests —
+        all from the specific account a read names — cite them as provenance in its findings, and
+        chart them on the incident canvas. It is read-only by construction: there is no write
+        tool, and every suggested remediation is applied by a human outside Landfall.
       </p>
 
       <div className="callout warn">
@@ -266,6 +305,13 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
               <td>
                 Named connections per account, or a management connection with declared member
                 accounts
+              </td>
+            </tr>
+            <tr>
+              <th>Security signals</th>
+              <td>
+                GuardDuty findings, Security Hub findings, WAF sampled/blocked requests — read
+                through this same connection, no extra setup
               </td>
             </tr>
           </tbody>

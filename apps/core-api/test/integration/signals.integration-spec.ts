@@ -530,7 +530,10 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
       });
       const listed = registry.list();
       const sources = listed.map((p) => p.source).sort();
-      expect(sources).toEqual(['cloudwatch', 'datadog']);
+      // 627-aws-security-signals (senior design review M2): `aws:` now constructs FOUR
+      // plugins (cloudwatch/guardduty/securityhub/wafv2 all share proxyKey 'aws'), not one —
+      // this assertion previously assumed exactly one AWS-backed source per `aws:` config.
+      expect(sources).toEqual(['cloudwatch', 'datadog', 'guardduty', 'securityhub', 'wafv2']);
       const cw = listed.find((p) => p.source === 'cloudwatch')!;
       expect(cw.operations.length).toBeGreaterThan(0);
     });

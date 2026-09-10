@@ -63,6 +63,33 @@ describe('POST /widget-data', () => {
     expect(invoked[0]).toEqual({ tenantId: ORG_A, connectionId: 'production' });
   });
 
+  // 627-aws-security-signals, senior design review M1: the regression a naive
+  // `INTEGRATION_TO_SOURCE` reversal would have introduced the moment
+  // guardduty/securityhub/wafv2 also registered under integrationId 'aws' — an
+  // AWS-minted, cloudwatch-scoped token would start getting 403'd if
+  // `INTEGRATION_TO_SOURCE.aws` silently flipped away from 'cloudwatch'. This test
+  // pins that: an 'aws' token whose resources declare `cloudwatch:*` must keep
+  // authorizing a `source: 'cloudwatch'` fetch, unconditionally on registration
+  // order elsewhere in the codebase.
+  it("M1 regression — an AWS-minted token still authorizes a 'cloudwatch' fetch (never silently repointed to a different AWS-backed source)", async () => {
+    const { store, tokens, invoked, controller } = build();
+    await store.save(ORG_A, awsConnection('production'));
+    const token = tokens.mint({
+      tenantId: ORG_A,
+      integrationId: 'aws',
+      connectionId: 'production',
+      moduleId: 'm',
+      viewerActorId: 'v',
+      resources: RESOURCES,
+    });
+
+    const res = await controller.fetch(`Bearer ${token}`, body);
+
+    expect(res).toMatchObject({ raw: { ok: true } });
+    expect(res).not.toMatchObject({ status: 403 });
+    expect(invoked[0]).toEqual({ tenantId: ORG_A, connectionId: 'production' });
+  });
+
   it('SC-022 — a token for organization A cannot obtain data for organization B, because the body cannot name an organization at all', async () => {
     const { store, tokens, invoked, controller } = build();
     await store.save(ORG_A, awsConnection('production'));
