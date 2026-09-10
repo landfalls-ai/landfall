@@ -54,7 +54,7 @@ M1-M4/S1-S3/S6 fix set from the senior design review.
   `TRIGGER_SOURCES`/`INTERNAL_TRIGGER_SOURCES` widening and the `ingest` enum widening.
 - [x] T006 Widen `IngestPath` in `apps/core-api/src/triggers/triggers.service.ts` to add
   `'internal'` (M4), with the doc-comment explaining why (a poller has no credential path).
-- [x] T007 Create migration `libs/persistence/prisma/migrations/0060_vendor_status_watch/migration.sql`:
+- [x] T007 Create migration `libs/persistence/prisma/migrations/0061_vendor_status_watch/migration.sql`:
   four new tables per data-model.md §1-§4 (`vendor_advisories`, `vendor_provider_health` — no RLS;
   `vendor_watch_subscriptions`, `vendor_status_matches` — RLS `tenant_isolation` policy copied from
   `0057_source_installs`/`0059_architecture_map`, `ON DELETE CASCADE` on `tenant_id` and on

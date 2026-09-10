@@ -1,4 +1,6 @@
--- 0060_vendor_status_watch — specs/20260825-vendor-status-watch (epic #2029).
+-- 0061_vendor_status_watch — specs/20260825-vendor-status-watch (epic #2029).
+-- Renumbered from 0060 during the 2026-09-10 rebase onto origin/dev: PR #2203
+-- (epic #639, incident classification) landed 0060_incident_category first.
 --
 -- Four new, additive tables plus one SECURITY DEFINER tenant-discovery function:
 --   * vendor_advisories, vendor_provider_health — GLOBAL, NOT tenant-scoped, no RLS. Every

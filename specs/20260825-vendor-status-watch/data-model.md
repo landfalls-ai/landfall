@@ -1,8 +1,9 @@
 # Data Model: Vendor Status Watch
 
 **Feature**: `specs/20260825-vendor-status-watch/spec.md` | **Date**: 2026-09-10 | Migration:
-`0060_vendor_status_watch` (next after `0059_architecture_map`, verified against
-`libs/persistence/prisma/migrations/` on this worktree's HEAD).
+`0061_vendor_status_watch` (renumbered from `0060` during the 2026-09-10 rebase onto
+`origin/dev` — PR #2203/epic #639 landed `0060_incident_category` first; next-available is
+now `0061`).
 
 ## 0. Code-level registry (not a table)
 

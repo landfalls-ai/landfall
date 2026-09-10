@@ -27,7 +27,7 @@ only, new filtered query method), `@landfall/observability` (`ScheduledJob`), ex
 Statuspage.io reads, matching the codebase's existing convention (research.md R6).
 **Storage**: PostgreSQL via Prisma; two new global (non-tenant, no RLS) tables
 (`vendor_advisories`, `vendor_provider_health`) and two new tenant-scoped (RLS) tables
-(`vendor_watch_subscriptions`, `vendor_status_matches`); migration `0060_vendor_status_watch`.
+(`vendor_watch_subscriptions`, `vendor_status_matches`); migration `0061_vendor_status_watch`.
 **Testing**: Jest unit specs per lib/service; a Testcontainers integration suite in core-api for
 the watch-subscription API, the poll-to-match-to-trigger pipeline, and RLS on the two tenant
 tables; a conformance spec for `VendorStatusSourcePlugin` (mirrors the SDK's existing per-plugin
@@ -245,7 +245,7 @@ apps/core-api/src/architecture-map/
 
 libs/persistence/prisma/
 ├── schema.prisma                    # + VendorAdvisory, VendorProviderHealth, VendorWatchSubscription, VendorStatusMatch
-└── migrations/0060_vendor_status_watch/migration.sql   # + landfall_list_vendor_status_watch_tenant_ids() SECURITY DEFINER fn (M1)
+└── migrations/0061_vendor_status_watch/migration.sql   # + landfall_list_vendor_status_watch_tenant_ids() SECURITY DEFINER fn (M1)
 
 apps/core-api/src/
 ├── vendor-status/                   # NEW module
