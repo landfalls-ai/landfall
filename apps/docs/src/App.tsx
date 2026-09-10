@@ -43,6 +43,10 @@ import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
 import { AdministrationDoc } from './pages/Administration';
+import { OktaDoc } from './pages/identity/Okta';
+import { AzureAdDoc } from './pages/identity/AzureAd';
+import { GoogleWorkspaceDoc } from './pages/identity/GoogleWorkspace';
+import { GenericOidcDoc } from './pages/identity/GenericOidc';
 import { EdgeManagedDeploymentDoc } from './pages/deploy/EdgeManagedDeployment';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
@@ -97,6 +101,10 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
+  '/identity/okta': () => <OktaDoc />,
+  '/identity/azure-ad': () => <AzureAdDoc />,
+  '/identity/google-workspace': () => <GoogleWorkspaceDoc />,
+  '/identity/generic-oidc': () => <GenericOidcDoc />,
   '/reference/widgets': () => <WidgetsDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,

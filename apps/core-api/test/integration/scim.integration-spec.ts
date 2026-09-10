@@ -4,6 +4,13 @@
 // and can read a membership-gated endpoint; a SCIM `active:false` deprovision
 // then denies the SAME endpoint *promptly* (the JWT is still unexpired) and
 // removes the FGA tuple; and a token issued for one org cannot act on another.
+//
+// 594-scim-onboarding (M3/M4): both orgs are moved onto the `team` plan before
+// enabling SCIM — `POST /o/:slug/scim/enable` now enforces the `scim`
+// entitlement (FR-007), which the default `starter` plan does not carry
+// (`plans-seed.service.ts`). Every organization on the live `dev` environment
+// is on `starter` today, so this is not a hypothetical: without this fixture
+// change, this spec's own `enable()` calls would 402 the moment FR-007 ships.
 
 import request from 'supertest';
 import type { Server } from 'node:http';
@@ -44,6 +51,7 @@ describe('SCIM provisioning (US6) integration', () => {
       select: { id: true },
     });
     orgAId = orgA!.id;
+    await setPlan(slugA, 'team');
 
     // Enable SCIM on org A — capture the raw token (returned once).
     const enableA = await request(server)
@@ -61,12 +69,25 @@ describe('SCIM provisioning (US6) integration', () => {
       .set('Authorization', `Bearer ${ownerB}`)
       .send({ name: 'SCIM Org B', slug: slugB })
       .expect(201);
+    await setPlan(slugB, 'team');
     const enableB = await request(server)
       .post(`/o/${slugB}/scim/enable`)
       .set('Authorization', `Bearer ${ownerB}`)
       .expect(201);
     scimTokenB = enableB.body.token as string;
   }, 180_000);
+
+  /** Put the organization named `slug` on a plan carrying (or lacking) `scim`. */
+  async function setPlan(slug: string, key: 'starter' | 'team'): Promise<void> {
+    const [org, plan] = await Promise.all([
+      stack.prisma.organization.findUnique({ where: { slug }, select: { id: true } }),
+      stack.prisma.plan.findUnique({ where: { key } }),
+    ]);
+    await stack.prisma.subscription.update({
+      where: { tenantId: org!.id },
+      data: { planId: plan!.id, state: 'active' },
+    });
+  }
 
   afterAll(async () => {
     await stack?.stop();

@@ -34,17 +34,17 @@ US3 = #598 provider guides), in spec.md's priority order (US1/US2 = P1, US3 = P2
 
 **⚠️ CRITICAL**: Complete before US1/US2 controller work below.
 
-- [ ] T002 [P] Create `libs/contracts/src/dto/scim.ts`: `SetScimGroupRoleMappingSchema` (`{
+- [X] T002 [P] Create `libs/contracts/src/dto/scim.ts`: `SetScimGroupRoleMappingSchema` (`{
   groupName: z.string().trim().min(1).max(255), roleKey: z.string().trim().min(1).max(100) }`) and
   `ScimGroupRoleMappingViewSchema` (`{ groupName, roleKey, updatedAt: z.string().datetime(),
   updatedBy: z.string().nullable() }`), with inferred `SetScimGroupRoleMapping` /
   `ScimGroupRoleMappingView` types. Export the new file from `libs/contracts/src/index.ts`.
-- [ ] T003 [P] Add `scimBaseUrl: z.string().url().optional()` to `OrganizationSchema` in
+- [X] T003 [P] Add `scimBaseUrl: z.string().url().optional()` to `OrganizationSchema` in
   `libs/contracts/src/dto/organizations.ts`, and `scimBaseUrl: string` to the plain `Organization`
   interface in `apps/web/src/api/onboarding.ts` (R12/S3).
-- [ ] T004 [P] Add the `ScimGroupRoleMapping` Prisma model (per `data-model.md`) and the
+- [X] T004 [P] Add the `ScimGroupRoleMapping` Prisma model (per `data-model.md`) and the
   `Organization.scimGroupRoleMappings` inverse relation to `libs/persistence/prisma/schema.prisma`.
-- [ ] T005 Create `libs/persistence/prisma/migrations/0062_scim_group_role_mappings/migration.sql`
+- [X] T005 Create `libs/persistence/prisma/migrations/0062_scim_group_role_mappings/migration.sql`
   (table, unique index on `(tenant_id, group_name)`, tenant index, FK to `organizations` ON DELETE
   RESTRICT, `ENABLE`+`FORCE ROW LEVEL SECURITY`, `tenant_isolation` policy, grants to
   `landfall_app` — mirrors `0057_source_installs` verbatim in shape per `data-model.md`). Depends
@@ -66,20 +66,20 @@ never again on reload; confirm disable/re-enable/rotate all work with visible st
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] In `apps/core-api/src/scim/scim-admin.controller.ts`: add `EntitlementsGuard` to
+- [X] T006 [US1] In `apps/core-api/src/scim/scim-admin.controller.ts`: add `EntitlementsGuard` to
   the controller's `@UseGuards` and `@RequiresEntitlement('scim')` at the class level (mirrors
   `tenant-idp-admin.controller.ts` exactly) — closes FR-007's verified gap.
-- [ ] T007 [US1] In `apps/core-api/src/scim/scim.module.ts`: register `EntitlementsGuard` as a
+- [X] T007 [US1] In `apps/core-api/src/scim/scim.module.ts`: register `EntitlementsGuard` as a
   provider and import `OnboardingModule` (for `MeService`, needed by T019 in US2 — importing it
   now keeps this module's DI graph correct before the new routes land).
-- [ ] T008 [US1] In `apps/core-api/src/organizations/organizations.service.ts`'s `toContract()`:
+- [X] T008 [US1] In `apps/core-api/src/organizations/organizations.service.ts`'s `toContract()`:
   add `scimBaseUrl: `${this.config.publicBaseUrl}/scim/v2/${org.slug}`` (identical formula to
   `ScimService.scimBase()`), always present like `workspaceUrl` (R12/S3).
-- [ ] T009 [P] [US1] Add `getOrganization(slug)` to `apps/web/src/api/onboarding.ts` (`GET
+- [X] T009 [P] [US1] Add `getOrganization(slug)` to `apps/web/src/api/onboarding.ts` (`GET
   /o/:slug/organization`, `fetchJson`).
-- [ ] T010 [P] [US1] Create `apps/web/src/api/scim.ts` with `enableScim(slug)`, `disableScim(slug)`
+- [X] T010 [P] [US1] Create `apps/web/src/api/scim.ts` with `enableScim(slug)`, `disableScim(slug)`
   client functions (mirrors `apps/web/src/api/tenant-idp.ts` conventions: `fetchJson`/`fetchVoid`).
-- [ ] T011 [US1] Create `apps/web/src/features/settings/ScimSettings.tsx`: on mount, load
+- [X] T011 [US1] Create `apps/web/src/features/settings/ScimSettings.tsx`: on mount, load
   `getOrganization(slug)` (for `scimEnabled`/`scimBaseUrl`) and `getSubscription(slug)`
   (`apps/web/src/api/billing.ts`, already exists) to check
   `entitlements.featureFlags.includes('scim')` BEFORE rendering controls (R13/S4 — view-time
@@ -91,14 +91,14 @@ never again on reload; confirm disable/re-enable/rotate all work with visible st
   busy/error/notice helper and `humanizeApiError` (mirrors `IdentityProviderSettings.tsx`'s panel
   chrome). When not entitled: the same actionable "available on a paid plan" copy pattern
   (FR-006), no controls.
-- [ ] T012 [US1] In `apps/web/src/features/settings/SecurityPanel.tsx`: mount `<ScimSettings
+- [X] T012 [US1] In `apps/web/src/features/settings/SecurityPanel.tsx`: mount `<ScimSettings
   slug={slug} />` UNCONDITIONALLY — outside the `federation === true` branch, alongside the
   always-rendered `SsoConfig` (R15/S6: SCIM works regardless of `TENANT_IDP_ENABLED`).
-- [ ] T013 [US1] In `apps/core-api/test/integration/entitlements-gating.integration-spec.ts`: add
+- [X] T013 [US1] In `apps/core-api/test/integration/entitlements-gating.integration-spec.ts`: add
   `POST /o/:slug/scim/enable` and `POST /o/:slug/scim/disable` to `configurationRequests()`,
   asserting `402` only once the plan lapses to `starter` (SC-005, mirrors the existing `sso`
   assertions in the same spec).
-- [ ] T014 [US1] In `apps/core-api/test/integration/scim.integration-spec.ts`: before each
+- [X] T014 [US1] In `apps/core-api/test/integration/scim.integration-spec.ts`: before each
   `enable()` call in `beforeAll`, move the org onto the `team` plan (a `setPlan`-style helper,
   mirroring `entitlements-gating.integration-spec.ts`) — required because `starter` (the default)
   no longer grants `scim` once T006 ships (M3/M4).
@@ -119,7 +119,7 @@ a simulated IdP group-sync push for the same group does NOT change the stored ma
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] In `apps/core-api/src/scim/scim.service.ts`: remove the `groupRoleMap` field and
+- [X] T015 [US2] In `apps/core-api/src/scim/scim.service.ts`: remove the `groupRoleMap` field and
   its `TODO(US6)` comment (FR-016). Rewrite `resolveRoleKey` as `private async resolveRoleKey(tx:
   DbClient, tenantId: string, groups: ScimGroupRef[] | undefined): Promise<string>` — build the
   lowercased/trimmed candidate name list, issue exactly ONE
@@ -128,17 +128,17 @@ a simulated IdP group-sync push for the same group does NOT change the stored ma
   unavailable; retry.')` — R10/S1), build a `Map` from the rows, then apply the EXISTING precedence
   order unchanged (explicit mapping → `roleKeyForGroupName` convention → next group → default;
   R11/S2).
-- [ ] T016 [US2] In the same file: move the `resolveRoleKey` call to INSIDE `provisionUser`'s and
+- [X] T016 [US2] In the same file: move the `resolveRoleKey` call to INSIDE `provisionUser`'s and
   `patchUser`'s existing `withTenant(...)` callbacks — called first, before `resolveRole` — so a
   lookup failure throws before any `membership.upsert`/`update` runs (R10/S1 — fail closed before
   any write). Adjust `patchUser`'s post-transaction "did the role change" check to compare
   `effectiveRoleKey !== record.roleKey` directly (it no longer has a standalone `nextRoleKey`
   variable computed outside the transaction).
-- [ ] T017 [US2] In the same file: rewrite `upsertGroup` as a **pure SCIM-protocol echo** — remove
+- [X] T017 [US2] In the same file: rewrite `upsertGroup` as a **pure SCIM-protocol echo** — remove
   every read/write of `scimGroupRoleMapping`/the old `Map`; keep validating `displayName` and
   returning the identical `{ schemas, id, displayName, meta }` envelope (M1 — the critical fix: an
   IdP's `Groups` push must never be able to create or alter a durable mapping row).
-- [ ] T018 [US2] In the same file: add three new public methods: `listGroupRoleMappings(slug)` (→
+- [X] T018 [US2] In the same file: add three new public methods: `listGroupRoleMappings(slug)` (→
   `ScimGroupRoleMappingView[]`, ordered by `groupName`, resolves `updatedBy` user ids to display
   names via `user.displayName ?? user.email.split('@')[0]`, the exact pattern
   `tenant-idp.service.ts` uses for `testedBy` — N4); `setGroupRoleMapping(actorUserId, slug,
@@ -147,14 +147,14 @@ a simulated IdP group-sync push for the same group does NOT change the stored ma
   `removeGroupRoleMapping(actorUserId, slug, groupName)` (idempotent `deleteMany` inside
   `withTenant`, audits `scim.group_role_mapping.removed`). All three call the existing
   `resolveOrgBySlug` first.
-- [ ] T019 [US2] In `apps/core-api/src/scim/scim-admin.controller.ts`: add `GET groups` (→
+- [X] T019 [US2] In `apps/core-api/src/scim/scim-admin.controller.ts`: add `GET groups` (→
   `listGroupRoleMappings`), `PUT groups` (body `SetScimGroupRoleMappingSchema` via
   `ZodValidationPipe`, → `setGroupRoleMapping`), and `DELETE groups` (`@Query('groupName')`,
   manual `BadRequestException` if the trimmed value is empty, → `removeGroupRoleMapping`, `204`
   always) — **no `:groupName` path segment on either mutating route** (R17/S8). Add a private
   `resolve()` helper resolving `actorUserId` via `MeService.resolveUserId` (mirrors
   `DomainClaimController.resolve()`) for the two mutating routes.
-- [ ] T020 [P] [US2] Create `apps/core-api/src/scim/scim.service.spec.ts`: (a) multi-group
+- [X] T020 [P] [US2] Create `apps/core-api/src/scim/scim.service.spec.ts`: (a) multi-group
   precedence — an explicit mapping wins over a later group's system-role-name convention match and
   vice versa depending on payload order (FR-010/FR-011, M2); (b) **the M1 regression test** — set
   `engineering → admin` via `setGroupRoleMapping`, then call `upsertGroup` twice (once simulating
@@ -162,18 +162,18 @@ a simulated IdP group-sync push for the same group does NOT change the stored ma
   `listGroupRoleMappings` and the next `resolveRoleKey` resolution are BOTH unchanged; (c) the
   fail-closed `503` path when the mocked Prisma client's `findMany` rejects, asserting no
   `membership.upsert` call was made.
-- [ ] T021 [P] [US2] Create
+- [X] T021 [P] [US2] Create
   `apps/core-api/test/integration/scim-group-role-mapping.integration-spec.ts`: create a mapping
   under tenant A's `withTenant` context; assert tenant B's `withTenant` context reads zero rows
   (RLS cross-tenant isolation, AC2); read tenant A's mapping again via a second, independently
   constructed `withTenant` call (simulating a second replica) and assert identical content (AC1/AC3,
   per `research.md` R8).
-- [ ] T022 [US2] Add `GET/PUT/DELETE /o/:slug/scim/groups` to
+- [X] T022 [US2] Add `GET/PUT/DELETE /o/:slug/scim/groups` to
   `entitlements-gating.integration-spec.ts`'s `configurationRequests()` (extends T013 now that the
   routes exist), asserting `402` post-lapse and NOT `402` on the `team` plan.
-- [ ] T023 [P] [US2] Extend `apps/web/src/api/scim.ts` with `listGroupMappings(slug)`,
+- [X] T023 [P] [US2] Extend `apps/web/src/api/scim.ts` with `listGroupMappings(slug)`,
   `setGroupMapping(slug, groupName, roleKey)`, `removeGroupMapping(slug, groupName)`.
-- [ ] T024 [US2] Extend `ScimSettings.tsx` with a group→role mapping table: list rows
+- [X] T024 [US2] Extend `ScimSettings.tsx` with a group→role mapping table: list rows
   (`groupName`/`roleKey`/`updatedAt`/`updatedBy`), an add/edit row (group name + role key inputs +
   save), and a remove action per row — satisfies Story 2 AC5 ("see, in one place, which mapping
   applies").
@@ -192,22 +192,22 @@ tenant and complete both the sign-in and SCIM push connection without consulting
 
 ### Implementation for User Story 3
 
-- [ ] T025 [P] [US3] Create `apps/docs/src/pages/identity/Okta.tsx` (eyebrow, lead, flow diagram,
+- [X] T025 [P] [US3] Create `apps/docs/src/pages/identity/Okta.tsx` (eyebrow, lead, flow diagram,
   numbered steps for both the OIDC app registration — callback URL
   `${origin}/o/${slug}/auth/sso/callback` — and the SCIM push integration — base URL/bearer token
   from Story 1's panel, header format — plus a stated last-verified date; FR-017/018/020).
-- [ ] T026 [P] [US3] Create `apps/docs/src/pages/identity/AzureAd.tsx` (Entra ID's own current
+- [X] T026 [P] [US3] Create `apps/docs/src/pages/identity/AzureAd.tsx` (Entra ID's own current
   console navigation, not a Okta copy with names swapped — FR-018 AC2).
-- [ ] T027 [P] [US3] Create `apps/docs/src/pages/identity/GoogleWorkspace.tsx` (Google Workspace's
+- [X] T027 [P] [US3] Create `apps/docs/src/pages/identity/GoogleWorkspace.tsx` (Google Workspace's
   own console navigation).
-- [ ] T028 [P] [US3] Create `apps/docs/src/pages/identity/GenericOidc.tsx` (standard OIDC
+- [X] T028 [P] [US3] Create `apps/docs/src/pages/identity/GenericOidc.tsx` (standard OIDC
   discovery/claims + generic SCIM push configuration, sufficient for any standards-compliant
   provider — FR-017 AC3).
-- [ ] T029 [US3] Add four `PAGES` entries (`section: 'Get started'`, path/label/title/description)
+- [X] T029 [US3] Add four `PAGES` entries (`section: 'Get started'`, path/label/title/description)
   to `apps/docs/src/nav.ts` for the four pages above.
-- [ ] T030 [US3] Add four routes to `apps/docs/src/App.tsx`'s `ROUTES` map (imports +
+- [X] T030 [US3] Add four routes to `apps/docs/src/App.tsx`'s `ROUTES` map (imports +
   `'/identity/...': () => <...Doc />` entries).
-- [ ] T031 [US3] Add four cards (one per provider, under the `Get started` `dc-cap`, matching the
+- [X] T031 [US3] Add four cards (one per provider, under the `Get started` `dc-cap`, matching the
   existing per-integration-card density in `DocsIndex.tsx` — e.g. how Prometheus/Loki/Grafana each
   get their own card) to `apps/docs/src/pages/DocsIndex.tsx`.
 

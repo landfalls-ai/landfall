@@ -25,6 +25,7 @@ import React from 'react';
 import { SsoConfig } from '../../admin/SsoConfig';
 import { IdentityProviderSettings } from './IdentityProviderSettings';
 import { DomainClaims } from './DomainClaims';
+import { ScimSettings } from './ScimSettings';
 import { href } from '../../app/routes';
 import { useQuery } from '@tanstack/react-query';
 import { getOrgAuthMethods } from '../../api/orgSignin';
@@ -53,6 +54,12 @@ export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
           <DomainClaims slug={slug} />
         </>
       )}
+      {/* 594-scim-onboarding (R15/S6): mounted UNCONDITIONALLY. SCIM works
+          regardless of TENANT_IDP_ENABLED — nesting it inside the `federation
+          === true` branch above would hide it on any deployment that hasn't
+          turned on customer OIDC federation, even though SCIM has nothing to
+          do with that flag. */}
+      <ScimSettings slug={slug} />
       <SsoConfig slug={slug} />
       {/* Feature 20260904-091743: connected assistants and API keys are
           personal credentials, managed under Your settings, not here. */}

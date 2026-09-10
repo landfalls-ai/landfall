@@ -495,6 +495,11 @@ export class OrganizationsService {
       ownerUserId: org.ownerUserId ?? undefined,
       ssoEnabled: org.ssoEnabled,
       scimEnabled: org.scimEnabled,
+      // 594-scim-onboarding (R12/S3): always present, identical formula to
+      // ScimService.scimBase() — one server-side source of truth for both the
+      // ingest path and the admin panel's display, so the panel never has to
+      // guess this from a build-time client env var.
+      scimBaseUrl: `${this.config.publicBaseUrl}/scim/v2/${org.slug}`,
       guestJoinEnabled: org.guestJoinEnabled,
       workspaceUrl: `${this.config.publicBaseUrl}/o/${org.slug}`,
       // Feature 043 FR-049 — the data behind the re-configuration prompt. True
