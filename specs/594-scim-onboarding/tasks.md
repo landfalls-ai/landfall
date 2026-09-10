@@ -223,7 +223,7 @@ tenant and complete both the sign-in and SCIM push connection without consulting
   `integration-tests-local-caveats`): `scim.integration-spec.ts`,
   `entitlements-gating.integration-spec.ts`, `scim-group-role-mapping.integration-spec.ts` —
   `pnpm nx run core-api:test:integration -- <spec-path>` (heap flag per that memory note).
-- [ ] T034 Update `specs/594-scim-onboarding/spec.md`'s Status line (`Draft` → `Implemented (PR
+- [X] T034 Update `specs/594-scim-onboarding/spec.md`'s Status line (`Draft` → `Implemented (PR
   #N)`) once the PR number is known, per `specs/README.md`'s convention.
 
 ---

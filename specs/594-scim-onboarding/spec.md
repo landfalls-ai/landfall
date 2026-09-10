@@ -2,7 +2,7 @@
 
 **Feature Branch**: `594-scim-onboarding`
 **Created**: 2026-09-11
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PR #2209) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: GitHub epic [#594](https://github.com/landfalls-ai/landfall/issues/594) ("[Epic] Self-service
