@@ -22,6 +22,12 @@ describe('Azure adapter (018h)', () => {
     expect(a.configSchema.fields.find((f) => f.key === 'tenantId')?.required).toBe(true);
   });
 
+  // epic #275 (story #278, FR-015/FR-016): telemetry only claimed once genuinely readable —
+  // AzureMonitorPlugin/AzureMonitorSourceFactory land in the same change.
+  it('declares telemetry now that AzureMonitorPlugin backs it (research.md R6/R10)', () => {
+    expect(a.capabilities).toContain('telemetry');
+  });
+
   it('connected when token exchange + ARM probe both succeed', async () => {
     const fetchImpl = seqFetch([{ ok: true, status: 200, json: { access_token: 'tok' } }, { ok: true, status: 200, json: { value: [] } }]);
     expect((await a.verify(cfg, { tenantId: 't', fetchImpl })).status).toBe('connected');

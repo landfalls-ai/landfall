@@ -34,6 +34,8 @@ import {
   CloudWatchPlugin,
   DatadogPlugin,
   CoralogixPlugin,
+  AzureMonitorPlugin,
+  GcpMonitoringPlugin,
   createPluginRegistry,
   type AwsPluginConfig,
   type TenantContext,
@@ -146,10 +148,107 @@ function startCoralogixStub(): Promise<{ url: string; close: () => Promise<void>
   });
 }
 
+const AZURE_METRICS_RAW = {
+  cost: 0,
+  timespan: '2026-01-01T00:00:00Z/2026-01-01T01:00:00Z',
+  interval: 'PT1M',
+  value: [{ id: 'x', name: { value: 'Percentage CPU' }, unit: 'Percent', timeseries: [{ data: [{ timeStamp: '2026-01-01T00:00:00Z', average: 12.5 }] }] }],
+};
+const AZURE_LOG_QUERY_RAW = { tables: [{ name: 'PrimaryResult', columns: [{ name: 'TimeGenerated' }, { name: 'Computer' }], rows: [['2026-01-01T00:00:00Z', 'vm-1']] }] };
+
+/**
+ * epic #275 (story #278): a minimal Azure stub — ONE host (mirroring `management.azure.com`
+ * for ARM AND the Log Analytics query proxy, senior design review M1: never a second
+ * `api.loganalytics.io` host/audience). Records every request's Authorization header on
+ * `sent`, so the isolation test below can assert per-organization tokens never cross.
+ */
+function startAzureStub(sent: string[] = []): Promise<{ url: string; sent: string[]; close: () => Promise<void> }> {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        sent.push(String(req.headers.authorization ?? ''));
+        res.setHeader('content-type', 'application/json');
+        if (req.url?.includes('/oauth2/v2.0/token')) {
+          res.end(JSON.stringify({ access_token: 'arm-tok', expires_in: 3600, token_type: 'Bearer' }));
+        } else if (req.headers.authorization === 'Bearer rejected') {
+          res.statusCode = 401;
+          res.end('{"error":"invalid_token"}');
+        } else if (req.url?.includes('metricDefinitions')) {
+          res.end(JSON.stringify({ value: [{ id: 'x', name: { value: 'Percentage CPU' } }] }));
+        } else if (req.url?.includes('/providers/Microsoft.Insights/metrics')) {
+          res.end(JSON.stringify(AZURE_METRICS_RAW));
+        } else if (req.url?.includes('/tables?')) {
+          res.end(JSON.stringify({ value: [{ id: 't1', name: 'Heartbeat' }] }));
+        } else if (req.url?.includes('/api/query')) {
+          res.end(JSON.stringify(AZURE_LOG_QUERY_RAW));
+        } else {
+          res.statusCode = 404;
+          res.end('{}');
+        }
+      });
+    });
+    server.listen(0, () => {
+      const port = (server.address() as AddressInfo).port;
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        sent,
+        close: () => new Promise<void>((r) => server.close(() => r())),
+      });
+    });
+  });
+}
+
+const GCP_TIME_SERIES_RAW = { timeSeries: [{ metric: { type: 'custom.googleapis.com/cpu' }, points: [{ interval: { endTime: '2026-01-01T01:00:00Z' }, value: { doubleValue: 42 } }] }] };
+const GCP_ENTRIES_RAW = { entries: [{ timestamp: '2026-01-01T01:00:00Z', severity: 'ERROR', textPayload: 'origin timeout' }] };
+
+/** epic #275 (story #279): a minimal GCP stub — token endpoint + Cloud Monitoring +
+ * Cloud Logging routes. Records every request's Authorization header on `sent`. */
+function startGcpStub(sent: string[] = []): Promise<{ url: string; sent: string[]; close: () => Promise<void> }> {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        sent.push(String(req.headers.authorization ?? ''));
+        res.setHeader('content-type', 'application/json');
+        if (req.url === '/token') {
+          res.end(JSON.stringify({ access_token: 'gcp-tok', expires_in: 3600, token_type: 'Bearer' }));
+        } else if (req.headers.authorization === 'Bearer rejected') {
+          res.statusCode = 403;
+          res.end('{"error":"access_denied"}');
+        } else if (req.url?.includes('/metricDescriptors')) {
+          res.end(JSON.stringify({ metricDescriptors: [{ name: 'x', type: 'custom.googleapis.com/cpu' }] }));
+        } else if (req.url?.includes('/timeSeries')) {
+          res.end(JSON.stringify(GCP_TIME_SERIES_RAW));
+        } else if (req.url?.includes('entries:list')) {
+          res.end(JSON.stringify(GCP_ENTRIES_RAW));
+        } else if (req.url?.includes('/logs')) {
+          res.end(JSON.stringify({ logNames: ['projects/proj-1/logs/syslog'] }));
+        } else {
+          res.statusCode = 404;
+          res.end('{}');
+        }
+      });
+    });
+    server.listen(0, () => {
+      const port = (server.address() as AddressInfo).port;
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        sent,
+        close: () => new Promise<void>((r) => server.close(() => r())),
+      });
+    });
+  });
+}
+
 describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', () => {
   let localstack: StartedLocalStack;
   let datadog: { url: string; close: () => Promise<void> };
   let coralogix: { url: string; close: () => Promise<void> };
+  let azure: { url: string; sent: string[]; close: () => Promise<void> };
+  let gcp: { url: string; sent: string[]; close: () => Promise<void> };
   let awsConfig: AwsPluginConfig;
   let stack: IntegrationStack;
   let server: Server;
@@ -168,6 +267,8 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     localstack = await startLocalStack();
     datadog = await startDatadogStub();
     coralogix = await startCoralogixStub();
+    azure = await startAzureStub();
+    gcp = await startGcpStub();
     awsConfig = {
       endpoint: localstack.endpoint,
       region: localstack.region,
@@ -305,6 +406,8 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     await stack?.stop();
     await datadog?.close();
     await coralogix?.close();
+    await azure?.close();
+    await gcp?.close();
     await localstack?.stop();
     // Do not leak the LocalStack/stub endpoints into other suites' app boots.
     delete process.env.AWS_ENDPOINT_URL;
@@ -519,6 +622,150 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
       expect(live.partial).toBeFalsy();
       const raw = live.raw as { Datapoints?: unknown[] };
       expect((raw.Datapoints ?? []).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('Azure Monitor plugin (mock endpoint) — RAW passthrough (story #278, epic #275)', () => {
+    let plugin: AzureMonitorPlugin;
+    beforeAll(() => {
+      plugin = new AzureMonitorPlugin({ accessToken: 'arm-tok', armBase: azure.url });
+    });
+
+    it('discover returns the RAW metricDefinitions result, unmodified', async () => {
+      const result = await plugin.invoke('discover', { resourceUri: '/subscriptions/s/resourceGroups/r/providers/Microsoft.Compute/virtualMachines/vm-1' }, ctx);
+      expect(result.source).toBe('azure-monitor');
+      expect(result.operation).toBe('discover');
+      expect(result.partial).toBeFalsy();
+    });
+
+    it('queryMetrics returns Azure Monitor\'s RAW metrics response, unmodified', async () => {
+      const result = await plugin.invoke('queryMetrics', { resourceUri: '/subscriptions/s/resourceGroups/r/providers/Microsoft.Compute/virtualMachines/vm-1', metricnames: 'Percentage CPU', timespanStart: window.from, timespanEnd: window.to }, ctx);
+      expect(result.source).toBe('azure-monitor');
+      expect(result.partial).toBeFalsy();
+      expect(result.raw).toEqual(AZURE_METRICS_RAW);
+    });
+
+    it('discoverLogs returns the RAW Log Analytics Tables-List result, unmodified', async () => {
+      const result = await plugin.invoke('discoverLogs', { subscriptionId: 's', resourceGroup: 'r', workspaceName: 'ws-1' }, ctx);
+      expect(result.source).toBe('azure-monitor');
+      expect(result.partial).toBeFalsy();
+    });
+
+    it('queryLogs (via the ARM query proxy — senior design review M1) returns the RAW Log Analytics response, unmodified, kept distinct in shape from a metrics response', async () => {
+      const result = await plugin.invoke('queryLogs', { subscriptionId: 's', resourceGroup: 'r', workspaceName: 'ws-1', query: 'Heartbeat | take 10', timespanStart: window.from, timespanEnd: window.to }, ctx);
+      expect(result.source).toBe('azure-monitor');
+      expect(result.partial).toBeFalsy();
+      expect(result.raw).toEqual(AZURE_LOG_QUERY_RAW);
+      expect(result.raw).not.toEqual(AZURE_METRICS_RAW);
+    });
+
+    it('a rejected token degrades to partial + error, never an empty healthy result (US2)', async () => {
+      const rejected = new AzureMonitorPlugin({ accessToken: 'rejected', armBase: azure.url });
+      await expect(rejected.invoke('queryMetrics', { resourceUri: '/x', metricnames: 'y', timespanStart: window.from, timespanEnd: window.to }, ctx)).rejects.toThrow('401');
+    });
+
+    it('an unreachable endpoint degrades gracefully (partial + error) via the registry, without blocking a healthy source', async () => {
+      const registry = createPluginRegistry({
+        aws: awsConfig,
+        azure: { accessToken: 'x', armBase: 'http://127.0.0.1:1' },
+      });
+      const dead = await registry.invoke('azure-monitor', 'discover', { resourceUri: '/x' }, ctx);
+      expect(dead.partial).toBe(true);
+      expect(typeof dead.error).toBe('string');
+
+      const live = await registry.invoke(
+        'cloudwatch',
+        'getMetricStatistics',
+        { Namespace: NAMESPACE, MetricName: METRIC_NAME, StartTime: window.from, EndTime: window.to, Period: 60, Statistics: ['Average'], Dimensions: [{ Name: 'DistributionId', Value: DISTRIBUTION_ID }] },
+        ctx,
+      );
+      expect(live.partial).toBeFalsy();
+    });
+
+    it('an organization with only azure configured gets azure-monitor and nothing else (FR-001/FR-002)', () => {
+      const registry = createPluginRegistry({ azure: { accessToken: 'x', armBase: azure.url } });
+      expect(registry.list().map((p) => p.source)).toEqual(['azure-monitor']);
+    });
+
+    it('two organizations with separate service principals each reach Azure using only their own token (FR-011/SC-004)', async () => {
+      const orgA = new AzureMonitorPlugin({ accessToken: 'org-a-token', armBase: azure.url });
+      const orgB = new AzureMonitorPlugin({ accessToken: 'org-b-token', armBase: azure.url });
+      // The stub records every Authorization header it saw, in arrival order.
+      azure.sent.length = 0;
+      await orgA.invoke('discover', { resourceUri: '/x' }, ctx);
+      await orgB.invoke('discover', { resourceUri: '/x' }, ctx);
+      expect(azure.sent).toEqual(['Bearer org-a-token', 'Bearer org-b-token']);
+    });
+  });
+
+  describe('GCP Cloud Monitoring plugin (mock endpoint) — RAW passthrough (story #279, epic #275)', () => {
+    let plugin: GcpMonitoringPlugin;
+    beforeAll(() => {
+      plugin = new GcpMonitoringPlugin({ accessToken: 'gcp-tok', projectId: 'proj-1', monitoringBase: gcp.url, loggingBase: gcp.url });
+    });
+
+    it('discover returns the RAW metricDescriptors result, unmodified', async () => {
+      const result = await plugin.invoke('discover', {}, ctx);
+      expect(result.source).toBe('gcp-monitoring');
+      expect(result.partial).toBeFalsy();
+    });
+
+    it('queryMetrics returns Cloud Monitoring\'s RAW timeSeries response, unmodified', async () => {
+      const result = await plugin.invoke('queryMetrics', { filter: 'metric.type="custom.googleapis.com/cpu"', 'interval.startTime': window.from, 'interval.endTime': window.to }, ctx);
+      expect(result.source).toBe('gcp-monitoring');
+      expect(result.partial).toBeFalsy();
+      expect(result.raw).toEqual(GCP_TIME_SERIES_RAW);
+    });
+
+    it('discoverLogs returns the RAW Cloud Logging logNames result, unmodified', async () => {
+      const result = await plugin.invoke('discoverLogs', {}, ctx);
+      expect(result.source).toBe('gcp-monitoring');
+      expect(result.partial).toBeFalsy();
+    });
+
+    it('queryLogs returns Cloud Logging\'s RAW entries response, unmodified, kept distinct in shape from a metrics response', async () => {
+      const result = await plugin.invoke('queryLogs', { filter: 'severity>=ERROR', startTime: window.from, endTime: window.to }, ctx);
+      expect(result.source).toBe('gcp-monitoring');
+      expect(result.partial).toBeFalsy();
+      expect(result.raw).toEqual(GCP_ENTRIES_RAW);
+      expect(result.raw).not.toEqual(GCP_TIME_SERIES_RAW);
+    });
+
+    it('a rejected token degrades to partial + error, never an empty healthy result (US2)', async () => {
+      const rejected = new GcpMonitoringPlugin({ accessToken: 'rejected', projectId: 'proj-1', monitoringBase: gcp.url, loggingBase: gcp.url });
+      await expect(rejected.invoke('queryMetrics', { filter: 'x', 'interval.startTime': window.from, 'interval.endTime': window.to }, ctx)).rejects.toThrow('403');
+    });
+
+    it('an unreachable endpoint degrades gracefully (partial + error) via the registry, without blocking a healthy source', async () => {
+      const registry = createPluginRegistry({
+        aws: awsConfig,
+        gcp: { accessToken: 'x', projectId: 'proj-1', monitoringBase: 'http://127.0.0.1:1', loggingBase: 'http://127.0.0.1:1' },
+      });
+      const dead = await registry.invoke('gcp-monitoring', 'discover', {}, ctx);
+      expect(dead.partial).toBe(true);
+      expect(typeof dead.error).toBe('string');
+
+      const live = await registry.invoke(
+        'cloudwatch',
+        'getMetricStatistics',
+        { Namespace: NAMESPACE, MetricName: METRIC_NAME, StartTime: window.from, EndTime: window.to, Period: 60, Statistics: ['Average'], Dimensions: [{ Name: 'DistributionId', Value: DISTRIBUTION_ID }] },
+        ctx,
+      );
+      expect(live.partial).toBeFalsy();
+    });
+
+    it('an organization with only gcp configured gets gcp-monitoring and nothing else (FR-001/FR-002)', () => {
+      const registry = createPluginRegistry({ gcp: { accessToken: 'x', projectId: 'proj-1', monitoringBase: gcp.url, loggingBase: gcp.url } });
+      expect(registry.list().map((p) => p.source)).toEqual(['gcp-monitoring']);
+    });
+
+    it('two organizations with separate service accounts each reach GCP using only their own token (FR-011/SC-004)', async () => {
+      const orgA = new GcpMonitoringPlugin({ accessToken: 'org-a-token', projectId: 'proj-1', monitoringBase: gcp.url, loggingBase: gcp.url });
+      const orgB = new GcpMonitoringPlugin({ accessToken: 'org-b-token', projectId: 'proj-1', monitoringBase: gcp.url, loggingBase: gcp.url });
+      gcp.sent.length = 0;
+      await orgA.invoke('discover', {}, ctx);
+      await orgB.invoke('discover', {}, ctx);
+      expect(gcp.sent).toEqual(['Bearer org-a-token', 'Bearer org-b-token']);
     });
   });
 

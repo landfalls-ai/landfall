@@ -122,6 +122,11 @@ describe('marketplace — GET/POST /o/:slug/marketplace (20260906-204144-data-so
     expect(byId.get('datadog')?.kinds).toEqual(expect.arrayContaining(['metrics', 'logs']));
     expect(byId.get('remote-source')).toMatchObject({ transport: 'hosted', kinds: ['metrics', 'logs'] });
     expect(byId.get('fake')).toMatchObject({ transport: 'bundled', kinds: ['metrics', 'logs'] });
+    // epic #275: Azure/GCP's PLUGIN_BY_INTEGRATION entries are keyed by integration id
+    // ('azure'/'gcp'), distinct from the plugins' own sourceId ('azure-monitor'/
+    // 'gcp-monitoring' — research.md R0/S1) — this is the regression guard for R9 item 9.
+    expect(byId.get('azure')).toMatchObject({ transport: 'bundled', kinds: expect.arrayContaining(['metrics', 'logs']) });
+    expect(byId.get('gcp')).toMatchObject({ transport: 'bundled', kinds: expect.arrayContaining(['metrics', 'logs']) });
     // Only telemetry providers are marketplace sources.
     expect(byId.has('slack')).toBe(false);
     expect(byId.has('pagerduty')).toBe(false);

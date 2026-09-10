@@ -13,6 +13,9 @@ import { SecurityHubSourceFactory } from '../plugins/securityhub/factory';
 import { WafV2SourceFactory } from '../plugins/wafv2/factory';
 import { DatadogSourceFactory } from '../plugins/datadog/factory';
 import { CoralogixSourceFactory } from '../plugins/coralogix/factory';
+// epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+import { AzureMonitorSourceFactory } from '../plugins/azure-monitor/factory';
+import { GcpMonitoringSourceFactory } from '../plugins/gcp-monitoring/factory';
 import { GithubSourceFactory } from '../plugins/github/factory';
 import { SentrySourceFactory } from '../plugins/sentry/factory';
 import { PrometheusSourceFactory } from '../plugins/prometheus/factory';
@@ -39,6 +42,8 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new WafV2SourceFactory(),
     new DatadogSourceFactory(),
     new CoralogixSourceFactory(),
+    new AzureMonitorSourceFactory(),
+    new GcpMonitoringSourceFactory(),
     new GithubSourceFactory(),
     new SentrySourceFactory(),
     new PrometheusSourceFactory(),

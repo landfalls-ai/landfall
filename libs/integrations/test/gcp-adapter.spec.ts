@@ -30,6 +30,12 @@ describe('GCP adapter (018i)', () => {
     expect(a.configSchema.fields[0]).toMatchObject({ key: 'serviceAccountJson', type: 'secret', required: true });
   });
 
+  // epic #275 (story #279, FR-015/FR-016): telemetry only claimed once genuinely readable —
+  // GcpMonitoringPlugin/GcpMonitoringSourceFactory land in the same change.
+  it('declares telemetry now that GcpMonitoringPlugin backs it (research.md R6/R10)', () => {
+    expect(a.capabilities).toContain('telemetry');
+  });
+
   it('connected when the signed assertion is accepted and the CRM probe succeeds', async () => {
     const fetchImpl = seqFetch([{ ok: true, status: 200, json: { access_token: 'ya29' } }, { ok: true, status: 200, json: { projects: [] } }]);
     const r = await a.verify({ serviceAccountJson: saKey() }, { ...ctxBase, fetchImpl });

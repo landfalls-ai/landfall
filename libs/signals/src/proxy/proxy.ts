@@ -37,6 +37,8 @@ import type { FactoryDeps } from '../plugins/factory';
 import type { AwsPluginConfig } from '../plugins/cloudwatch/cloudwatch.plugin';
 import type { DatadogPluginConfig } from '../plugins/datadog/datadog.plugin';
 import type { CoralogixPluginConfig } from '../plugins/coralogix/coralogix.plugin';
+import type { AzureMonitorPluginConfig } from '../plugins/azure-monitor/azure-monitor.plugin';
+import type { GcpMonitoringPluginConfig } from '../plugins/gcp-monitoring/gcp-monitoring.plugin';
 import type { GithubPluginConfig } from '../plugins/github/github.plugin';
 import type { SentryPluginConfig } from '../plugins/sentry/sentry.plugin';
 import type { PrometheusPluginConfig } from '../plugins/prometheus/prometheus.plugin';
@@ -58,6 +60,9 @@ export interface SignalsProxyConfig {
   aws?: AwsPluginConfig;
   datadog?: DatadogPluginConfig;
   coralogix?: CoralogixPluginConfig;
+  // epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+  azure?: AzureMonitorPluginConfig;
+  gcp?: GcpMonitoringPluginConfig;
   // Feature 20260818: GitHub — `getInstallationToken` closes over the
   // platform-level `GithubAppAuth` + the connection's `installationId`
   // (@landfall/integrations); this plugin never receives credential

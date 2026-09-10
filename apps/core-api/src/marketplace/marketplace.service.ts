@@ -22,6 +22,9 @@ import {
   type UninstallRefused,
 } from '@landfall/contracts';
 import {
+  // epic #275
+  AzureMonitorPlugin,
+  GcpMonitoringPlugin,
   BuzzPlugin,
   CloudWatchPlugin,
   CoralogixPlugin,
@@ -66,6 +69,12 @@ const SOURCE_CAPABILITY = 'telemetry';
 const PLUGIN_BY_INTEGRATION: Readonly<Record<string, ReadonlyArray<{ prototype: unknown }>>> = {
   aws: [CloudWatchPlugin, GuardDutyPlugin, SecurityHubPlugin, WafV2Plugin],
   datadog: [DatadogPlugin],
+  // epic #275: AzureMonitorPlugin/GcpMonitoringPlugin's sourceId differs from the
+  // integration id ('azure-monitor'/'gcp-monitoring' vs. 'azure'/'gcp' — research.md R0/S1),
+  // so this map (keyed by integration id, like every other row) needs an explicit entry —
+  // it is NOT derived from sourceId the way SOURCE_TO_INTEGRATION is.
+  azure: [AzureMonitorPlugin],
+  gcp: [GcpMonitoringPlugin],
   coralogix: [CoralogixPlugin],
   github: [GithubPlugin],
   sentry: [SentryPlugin],
