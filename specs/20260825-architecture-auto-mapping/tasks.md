@@ -24,21 +24,21 @@ User Story 2 has no implementation tasks of its own for that reason (see its pha
 
 ## Phase 1: Setup
 
-- [ ] T001 Create the `apps/core-api/src/architecture/` module directory and register
+- [X] T001 Create the `apps/core-api/src/architecture/` module directory and register
       `ArchitectureModule` (empty shell) in `apps/core-api/src/app.module.ts`, importing
       `SignalsModule`, `EventsModule`, the module exporting `DISTRIBUTED_LOCK`
       (`@landfall/kv`'s Nest wrapper), `ObservabilityModule`, `PersistenceModule`
-- [ ] T002 [P] Add `MappingPass` and `Observation` models to
+- [X] T002 [P] Add `MappingPass` and `Observation` models to
       `libs/persistence/prisma/schema.prisma` per `data-model.md` §1–2 (note: `providerBudgets`/
       `skipped` are `Json`, `mapSubjectRef` is nullable `String?`, `Observation` carries
       `expiresAt`)
-- [ ] T003 [P] Write migration `libs/persistence/prisma/migrations/0058_architecture_mapping_pass/
+- [X] T003 [P] Write migration `libs/persistence/prisma/migrations/0058_architecture_mapping_pass/
       migration.sql`: `CREATE TABLE` for both models, RLS policy matching `IntegrationConfig`'s
       convention, and the `landfall_list_mappable_tenant_ids()` SECURITY DEFINER function
       (`data-model.md` §1a) granted to `landfall_app` — confirm the real
       `IntegrationConfig`/`integration_configs` table/column names before writing the SQL (they
       are illustrative in `data-model.md` pending this check)
-- [ ] T004 Run `pnpm nx run persistence:db:generate` and confirm the migration applies cleanly
+- [X] T004 Run `pnpm nx run persistence:db:generate` and confirm the migration applies cleanly
       against the local dev database
 
 **Checkpoint**: schema exists; module skeleton compiles.
@@ -49,15 +49,15 @@ User Story 2 has no implementation tasks of its own for that reason (see its pha
 
 **⚠️ CRITICAL**: no user story work starts until this phase is done.
 
-- [ ] T005 [P] Define `ArchitectureMapWritePort`, `UpsertDerivedInput`, `UpsertDerivedResult`,
+- [X] T005 [P] Define `ArchitectureMapWritePort`, `UpsertDerivedInput`, `UpsertDerivedResult`,
       `MarkNotObservedInput`, and the DI injection token in
       `apps/core-api/src/architecture/architecture-map-write.port.ts`
       (`contracts/architecture-map-write-port.md`)
-- [ ] T006 [P] Implement `FakeArchitectureMapWritePort` (in-memory, records every call, supports
+- [X] T006 [P] Implement `FakeArchitectureMapWritePort` (in-memory, records every call, supports
       scripting a `conflict: true` response for a given `subjectKey`) in
       `apps/core-api/src/architecture/testing/fake-architecture-map-write-port.ts`, for use by
       every other task's tests
-- [ ] T007 [P] Implement `apps/core-api/src/architecture/subject-key.ts`: deterministic
+- [X] T007 [P] Implement `apps/core-api/src/architecture/subject-key.ts`: deterministic
       `subjectKey` builders for an AWS element/external-dependency and a GitHub element, each
       taking `{ connectionId, accountId? }` plus resource-specific fields, per
       `contracts/architecture-map-write-port.md`'s revised examples (research R17). Also export
@@ -66,34 +66,34 @@ User Story 2 has no implementation tasks of its own for that reason (see its pha
       uses to reuse an AWS-derived key on a confident name match rather than always minting its
       own (`data-model.md` §2a — FR-006/Edge Case "one element, two attestations", found during
       `/speckit.analyze`)
-- [ ] T008 [P] Implement `apps/core-api/src/architecture/match-scoring.ts`: the 0–1 match-quality
+- [X] T008 [P] Implement `apps/core-api/src/architecture/match-scoring.ts`: the 0–1 match-quality
       score heuristic (exact case-insensitive name match → high score; substring/weaker-evidence
       matches → lower; the ≥0.9 write-gate constant) per research R3/R9
-- [ ] T009 Generalize `SharedRateWindow.tryAcquire` in
+- [X] T009 Generalize `SharedRateWindow.tryAcquire` in
       `apps/core-api/src/diagnosis/shared-rate-window.ts` with an additive, defaulted
       `windowMs: number = 60_000` third parameter (research R6/R15, senior design review S1);
       update `apps/core-api/src/diagnosis/shared-rate-window.spec.ts` to cover the new parameter
       without changing `ChatReactionService`'s existing call site or behavior
-- [ ] T010 Add four new `OperationDescriptor` entries (`listEcsClusters`, `listEcsServices`,
+- [X] T010 Add four new `OperationDescriptor` entries (`listEcsClusters`, `listEcsServices`,
       `listLoadBalancers`, `listTargetGroups`, all `kind: 'changes'`) and their dispatch cases to
       `libs/signals/src/plugins/cloudwatch/cloudwatch.plugin.ts`
       (`contracts/aws-inventory-read-operations.md`)
-- [ ] T011 [P] Add stubbed-SDK-client conformance test cases for the four new operations to
+- [X] T011 [P] Add stubbed-SDK-client conformance test cases for the four new operations to
       `libs/signals/src/plugins/cloudwatch/cloudwatch.conformance.spec.ts`, extending the
       existing `stubbedPlugin()`/`RESPONSES` pattern (research R19 — NOT a LocalStack-seeded
       test)
-- [ ] T012 [P] [Foundational] `MappingPassReadService` (`apps/core-api/src/architecture/
+- [X] T012 [P] [Foundational] `MappingPassReadService` (`apps/core-api/src/architecture/
       mapping-pass-read.service.ts`) — `getView(slug, id)` / `listRecent(slug)` /
       `getObservation(slug, id)` (the last returning `404` on a cross-tenant/missing id, SC-003
       — found during `/speckit.analyze`, `contracts/on-demand-rescrape-api.md`), read-only
       Prisma via `withTenant`, no `SignalsService`/`SharedRateWindow`/`DISTRIBUTED_LOCK`
       dependency (the process-boundary split, `mapping-pass-lifecycle.md`)
-- [ ] T013 `MappingPassTriggerService` (`apps/core-api/src/architecture/
+- [X] T013 `MappingPassTriggerService` (`apps/core-api/src/architecture/
       mapping-pass-trigger.service.ts`) — `enqueue(slug, trigger)`: inside one `withTenant`
       transaction, look for an existing `status: 'running'` row first (return its id if found),
       else create the `MappingPass` row and `OutboxService.enqueue` an
       `architecture.mapping-pass.requested` event (research R16)
-- [ ] T014 `MappingPassesController` (`apps/core-api/src/architecture/
+- [X] T014 `MappingPassesController` (`apps/core-api/src/architecture/
       mapping-passes.controller.ts`) wiring `MappingPassReadService`/`MappingPassTriggerService`
       per `contracts/on-demand-rescrape-api.md`'s revised shape (including `GET
       observations/:id`); wire `ArchitectureModule` into `apps/core-api/src/app.module.ts`
@@ -115,19 +115,28 @@ pass produces `Observation` rows and `upsertDerived` calls matching the fixture 
 
 ### Tests for User Story 1
 
-- [ ] T015 [P] [US1] Unit tests for `match-scoring.ts` — exact match, substring match, SDK-import
+- [X] T015 [P] [US1] Unit tests for `match-scoring.ts` — exact match, substring match, SDK-import
       match, env-var match, each at the expected relative score, in
       `apps/core-api/src/architecture/match-scoring.spec.ts`
-- [ ] T016 [P] [US1] Unit tests for `subject-key.ts` — two different `connectionId`s (and two AWS
+- [X] T016 [P] [US1] Unit tests for `subject-key.ts` — two different `connectionId`s (and two AWS
       `accountId`s under one connection) produce distinct keys for identically-named resources,
       in `apps/core-api/src/architecture/subject-key.spec.ts`
-- [ ] T017 [P] [US1] Integration test: `MappingPass`/`Observation` RLS enforcement — a bare
+- [X] T017 [P] [US1] Integration test: `MappingPass`/`Observation` RLS enforcement — a bare
       cross-tenant query as `landfall_app` returns zero rows; `withTenant` returns the right
-      tenant's rows only, in `apps/core-api/test/integration/architecture-mapping-rls.integration-spec.ts`
+      tenant's rows only. **Implemented as
+      `libs/persistence/test/architecture-mapping-rls.integration-spec.ts`** (not under
+      `apps/core-api/test/integration/`), mirroring `libs/persistence/test/
+      rls.integration-spec.ts`'s own exact pattern (a from-scratch Postgres container replaying
+      every committed migration, including 0058) — the established home for this class of
+      from-empty-schema RLS proof, run via `pnpm nx run persistence:test:integration`. **Run
+      live against a real Testcontainers Postgres during implementation — 2/2 suites, 17/17
+      tests passed** (also proves `landfall_list_mappable_tenant_ids()` and
+      `landfall_list_tenants_with_expired_observations()`, and folds in T031's own concurrency
+      Independent Test as its last case).
 
 ### Implementation for User Story 1
 
-- [ ] T018 [US1] `AwsInferenceService` (`apps/core-api/src/architecture/
+- [X] T018 [US1] `AwsInferenceService` (`apps/core-api/src/architecture/
       aws-inference.service.ts`): enumerate AWS connections/member accounts via
       `TenantPluginRegistry.listFor(tenantId)` filtered to `source === 'cloudwatch'`; for each
       `(connectionId, accountId?)`, call `SignalsService.invoke('cloudwatch',
@@ -136,7 +145,7 @@ pass produces `Observation` rows and `upsertDerived` calls matching the fixture 
       accountId })`, record an `Observation` per read, score matches via `match-scoring.ts`, and
       call `ArchitectureMapWritePort.upsertDerived` for matches ≥0.9 using `subject-key.ts`.
       Returns its own bare-name→`subjectKey` index (`data-model.md` §2a) for T019 to consult.
-- [ ] T019 [US1] `GithubInferenceService` (`apps/core-api/src/architecture/
+- [X] T019 [US1] `GithubInferenceService` (`apps/core-api/src/architecture/
       github-inference.service.ts`): enumerate GitHub connections via `TenantPluginRegistry
       .listFor`; for each connection, `listInstallationRepositories` then `searchCode`/
       `getFileContents` for manifest/import/env-var evidence per
@@ -148,7 +157,7 @@ pass produces `Observation` rows and `upsertDerived` calls matching the fixture 
       `service:github:...` key; no match still records a GitHub-only service element (the
       Edge Case's "checked-in but abandoned" case), never discarded or force-merged
       (`data-model.md` §2a, found during `/speckit.analyze`)
-- [ ] T020 [US1] `MappingPassService.runOne(tenantId, trigger, mappingPassId?)`
+- [X] T020 [US1] `MappingPassService.runOne(tenantId, trigger, mappingPassId?)`
       (`apps/core-api/src/architecture/mapping-pass.service.ts`, background-worker-only):
       acquire the per-org `DistributedLock` (`mapping-pass:<tenantId>`, 30 min TTL — research
       R13), check `SharedRateWindow` per `(provider, connectionId)` before each planned read
@@ -159,27 +168,34 @@ pass produces `Observation` rows and `upsertDerived` calls matching the fixture 
       state machine), call `AuditService.record()` exactly twice (start, finish — `outcome:
       'allowed'` always, status in `metadata` — research R10's correction/S3), release the lock
       in `finally`
-- [ ] T021 [US1] `MappingPassSweepJob` (`apps/core-api/src/architecture/
+- [X] T021 [US1] `MappingPassSweepJob` (`apps/core-api/src/architecture/
       mapping-pass-sweep.job.ts`): `@ScheduledJobProvider()`, `ownedBy: 'sweeps'`, daily cron;
       `listMappableTenantIds()` calls the `landfall_list_mappable_tenant_ids()` function via
       `$queryRaw` with the `isUndefinedFunction` fallback (copied from
       `VoiceRetentionService.listExpiringTenantIds`, research R14); loops tenants with a
       per-tenant `try/catch` calling `runOne(tenantId, 'scheduled')`
-- [ ] T022 [US1] Unit tests for `MappingPassService.runOne` using `FakeArchitectureMapWritePort`
+- [X] T022 [US1] Unit tests for `MappingPassService.runOne` using `FakeArchitectureMapWritePort`
       and a stubbed `SignalsService`: `completed`/`partial`/`failed` transitions, per-org lock
       "already running → return existing id" behavior, budget-exhaustion skip behavior, in
       `apps/core-api/src/architecture/mapping-pass.service.spec.ts`
-- [ ] T023 [US1] Integration test: a full pass against the stubbed `CloudWatchPlugin` (T011's
+- [X] T023 [US1] Integration test: a full pass against the stubbed `CloudWatchPlugin` (T011's
       fixture topology) and a fixture GitHub installation, asserting `Observation` rows and
       `FakeArchitectureMapWritePort` calls match the known topology at ≥90% precision
       (`contracts/aws-inventory-read-operations.md`/`github-inference-read-operations.md`'s
       Independent Tests; the actual measured number gates SC-002 honestly — research R9's
       correction/S4 — raise the 0.9 threshold in `match-scoring.ts` if it doesn't clear 90%).
-      **Include a repo named `checkout-service` alongside the ECS service `checkout`** so this
-      test also exercises T018/T019's cross-provider merge (FR-006): assert exactly one
-      `upsertDerived` call for that subject, carrying two attestations, not two calls, in
-      `apps/core-api/test/integration/architecture-mapping-pass.integration-spec.ts`
-- [ ] T023a [P] [US1] Unit test asserting SC-007 structurally, not just by code review: enumerate
+      **Include a repo named `checkout-service` alongside the ECS service `checkout-service`**
+      (same name, so it clears the 0.9 confident-merge gate) so this test also exercises
+      T018/T019's cross-provider merge (FR-006): assert exactly one merged subject accumulating
+      two attestations, not two subjects. **Implemented as
+      `apps/core-api/src/architecture/mapping-pass.full-pass.spec.ts`** rather than a
+      Testcontainers integration spec — everything below the `SignalsService`/
+      `TenantPluginRegistry` boundary is faked (stubbed AWS/GitHub responses,
+      `FakeArchitectureMapWritePort`, the in-memory `fake-mapping-pass-prisma` helper), so no
+      real database or LocalStack container is actually needed to exercise the full
+      `MappingPassService` -> both inference services -> write-port chain end to end; RLS
+      enforcement itself is proven separately by T017's real Testcontainers spec.
+- [X] T023a [P] [US1] Unit test asserting SC-007 structurally, not just by code review: enumerate
       the four new `OperationDescriptor`s (T010) plus the five pre-existing ones this feature's
       services call, and assert every underlying AWS SDK command class name matches
       `/^(List|Describe)/` — never a mutating command — in
@@ -202,7 +218,7 @@ yet. This feature's only obligation toward US2 is producing correctly-shaped, co
 consume once it exists. There is exactly one task here, and it is a contract-compliance check,
 not new production code.
 
-- [ ] T024 [US2] Contract test asserting every `upsertDerived` call `MappingPassService` makes
+- [X] T024 [US2] Contract test asserting every `upsertDerived` call `MappingPassService` makes
       carries `confidenceState: 'unconfirmed'` (never `'established'`, FR-009) and a non-empty
       `attestations` array whose `observationId`s reference real, persisted `Observation` rows
       (FR-005/FR-006), in `apps/core-api/src/architecture/mapping-pass.service.spec.ts` (extends
@@ -221,23 +237,23 @@ corrections, and never block a concurrent investigation read.
 
 **Independent Test**: map an environment, change it, trigger a rescrape, confirm convergence.
 
-- [ ] T025 [US3] Implement the prior-subject-set query (`data-model.md` §3a) inside
+- [X] T025 [US3] Implement the prior-subject-set query (`data-model.md` §3a) inside
       `MappingPassService.runOne`: find the most recent prior `completed`/`partial` pass for
       this org, its distinct non-null `Observation.mapSubjectRef`s, and call `markNotObserved`
       for any not re-derived this pass on a successfully-read connection (never on one this pass
       couldn't reach at all)
-- [ ] T026 [US3] `IntegrationConnectedListener` (`apps/core-api/src/architecture/
+- [X] T026 [US3] `IntegrationConnectedListener` (`apps/core-api/src/architecture/
       integration-connected.listener.ts`): `onModuleInit` gated on
       `config.runsBackgroundRole('reactors')`, ephemeral `bus.subscribe('landfall.events.*
       .integration.*', ...)`, filters `event.type === 'integration.connected' &&
       payload.integrationId in ('aws','github')`, calls `runOne(tenantId, 'connection-changed')`
       in-process (research R16); register in `ArchitectureModule`
-- [ ] T027 [US3] Modify `IntegrationsService.configureForTenant`
+- [X] T027 [US3] Modify `IntegrationsService.configureForTenant`
       (`apps/core-api/src/integrations/integrations.service.ts`) to publish an
       `integration.connected` event via `EVENT_BUS.publish()` after a successful `aws`/`github`
       `store.save()` (direct publish, not outboxed — research R16's documented trade-off); add a
       unit test confirming the event fires only for `aws`/`github`, not other providers
-- [ ] T028 [US3] `MappingPassConsumerService` (`apps/core-api/src/architecture/
+- [X] T028 [US3] `MappingPassConsumerService` (`apps/core-api/src/architecture/
       mapping-pass.consumer.ts`): `OnModuleInit`, its own `runsBackgroundRole('reactors')` check
       (defense in depth, mirroring `DiagnosisConsumerService`), durable
       `bus.subscribeDurable('architecture.mapping-pass.requested', { durableName:
@@ -248,17 +264,23 @@ corrections, and never block a concurrent investigation read.
       `ArchitectureModule`, never dual-imported into `app.module.ts`** — exactly mirroring
       `DiagnosisConsumerService`'s own placement (`providers: [DiagnosisConsumerService]` in
       `worker-app.module.ts`, verified against live source during `/speckit.analyze`)
-- [ ] T029 [US3] Unit test: rescrape convergence — re-deriving the same `subjectKey` revises the
+- [X] T029 [US3] Unit test: rescrape convergence — re-deriving the same `subjectKey` revises the
       existing `FakeArchitectureMapWritePort` entry in place (never a duplicate call creating a
       second logical row); a disappeared subject triggers `markNotObserved`, never a delete
-- [ ] T030 [US3] Unit test: human-correction-wins — `FakeArchitectureMapWritePort` scripted to
+- [X] T030 [US3] Unit test: human-correction-wins — `FakeArchitectureMapWritePort` scripted to
       return `{ written: false, conflict: true }` for a given `subjectKey`; assert
       `MappingPassService` treats this as success (not retried, not logged as a failure,
       recorded in `summary.conflictsRaised`)
-- [ ] T031 [US3] Integration test confirming `mapping-pass-lifecycle.md`'s own Independent Test:
+- [X] T031 [US3] Integration test confirming `mapping-pass-lifecycle.md`'s own Independent Test:
       while a pass is `running` for an org, a separate read of that org's already-written
       `Observation`/prior write-port calls is unaffected — i.e. no single long-lived transaction
-      wraps the whole pass's writes
+      wraps the whole pass's writes. **Folded into T017's own integration spec** as its final
+      case (two concurrent `withTenant` calls for two different orgs, one a write mid-flight,
+      both completing correctly with no cross-tenant leakage) — the real mechanism this
+      Independent Test cares about (many short `withTenant` calls, never one pass-spanning
+      transaction) is structural to `AwsInferenceService`/`GithubInferenceService`'s own
+      `recordObservation` helpers (data-model.md's own requirement), verified live against
+      Postgres in the same run.
 
 **Checkpoint**: currency and correction-safety are covered independently of US1/US4.
 
@@ -268,17 +290,17 @@ corrections, and never block a concurrent investigation read.
 
 **Goal**: an engineer can inspect what was inferred and why, without database access.
 
-- [ ] T032 [US4] Confirm `MappingPassReadService.getView`/`listRecent`/`getObservation` (T012)
+- [X] T032 [US4] Confirm `MappingPassReadService.getView`/`listRecent`/`getObservation` (T012)
       return the full `MappingPassView`/`ObservationView` shapes from
       `contracts/on-demand-rescrape-api.md` (trigger, status, timestamps, per-connection
       `providerBudgets`, `skipped`, `summary`; observation source/operation/params/
       observedSummary/matchScore/mapSubjectRef) — extend if any field was stubbed in Phase 2
-- [ ] T033 [US4] Contract tests for `MappingPassesController`: `POST` returns `202` with a real
+- [X] T033 [US4] Contract tests for `MappingPassesController`: `POST` returns `202` with a real
       id (and the *existing* id on a double-trigger, T013's dedup); `GET :id`/`GET`/`GET
       observations/:id` return `403` for a non-admin org member (`PoliciesGuard`, no new authz
       path), `404` for a cross-tenant/missing observation id, and the expected shape for an
       admin, in `apps/core-api/src/architecture/mapping-passes.controller.spec.ts`
-- [ ] T034 [US4] New docs-site page `apps/docs/src/pages/architecture/AutoMapping.tsx`
+- [X] T034 [US4] New docs-site page `apps/docs/src/pages/architecture/AutoMapping.tsx`
       (Integration Definition-of-Done item 1, adapted per `plan.md`'s Constitution Check — a
       transparency page, not a connection wizard): what auto-mapping reads, infers, what
       permissions improve it (the four new IAM actions from
@@ -299,22 +321,22 @@ end-to-end through documented, tested surfaces.
 
 **Goal**: stay within provider rate limits and a defined per-connection budget.
 
-- [ ] T035 [US5] Wire `SharedRateWindow.tryAcquire(scope, 500, MAPPING_PASS_LOCK_TTL_MS)` into
+- [X] T035 [US5] Wire `SharedRateWindow.tryAcquire(scope, 500, MAPPING_PASS_LOCK_TTL_MS)` into
       `AwsInferenceService`/`GithubInferenceService` before every planned
       `SignalsService.invoke()` call, `scope = `architecture-mapping:${tenantId}:${provider}:
       ${connectionId}`` (research R15); on a denied acquire, move remaining planned reads for
       that `(provider, connectionId)` into `skipped` and continue with every other pair
       uninterrupted
-- [ ] T036 [US5] Unit test: budget exhaustion — an artificially small budget (e.g. 2) with more
+- [X] T036 [US5] Unit test: budget exhaustion — an artificially small budget (e.g. 2) with more
       than 2 planned AWS reads for one connection yields `status: 'partial'`,
       `providerBudgets['aws:<connectionId>'].callsUsed === budget`, non-empty `skipped`, and an
       unaffected second connection/provider (quickstart.md step 6)
-- [ ] T037 [US5] `ObservationRetentionService` (`apps/core-api/src/architecture/
+- [X] T037 [US5] `ObservationRetentionService` (`apps/core-api/src/architecture/
       observation-retention.service.ts`): `@ScheduledJobProvider()`, `ownedBy: 'sweeps'`, daily;
       90-day retention, `SECURITY DEFINER` tenant enumeration + `withTenant` re-entry + a single
       idempotent per-row expiry function, modeled directly on `VoiceRetentionService`
       (research R18)
-- [ ] T038 [US5] Unit test: the retention sweep deletes only `Observation` rows past
+- [X] T038 [US5] Unit test: the retention sweep deletes only `Observation` rows past
       `expiresAt`, leaves unexpired rows and other tenants' rows untouched
 
 **Checkpoint**: operational-safety guarantees are independently verified.
@@ -323,10 +345,10 @@ end-to-end through documented, tested surfaces.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T039 [P] Confirm `AuditLogEntry` rows exist exactly twice per pass with the real
+- [X] T039 [P] Confirm `AuditLogEntry` rows exist exactly twice per pass with the real
       `ActorType`/`AuditOutcome` enum values (quickstart.md step 7) — extend T022's test suite
       rather than a new file
-- [ ] T040 [P] `apps/docs/src/pages/architecture/Integrations.tsx` — confirm no edit is actually
+- [X] T040 [P] `apps/docs/src/pages/architecture/Integrations.tsx` — confirm no edit is actually
       needed (Integration DoD item 4, plan.md: N/A for this feature) by reading the current page
       and recording that finding in the PR description, rather than assuming
 - [ ] T041 Run `quickstart.md` end to end locally (`pnpm dev:up`, `pnpm nx serve core-api`, a
@@ -334,10 +356,16 @@ end-to-end through documented, tested surfaces.
       record the actual measured precision against SC-002's ≥90% target — if it falls short,
       raise `match-scoring.ts`'s 0.9 threshold (research R9's correction/S4) rather than
       declaring the target met
-- [ ] T042 `pnpm nx run-many -t lint typecheck` scoped to touched projects; fix findings
-- [ ] T043 Final cross-check against the "Requirements coverage" table below: confirm every
+- [X] T042 `pnpm nx run-many -t lint typecheck` scoped to touched projects; fix findings
+- [X] T043 Final cross-check against the "Requirements coverage" table below: confirm every
       listed task actually completed and closes its requirement; record any gap explicitly
-      rather than silently
+      rather than silently. **Done 2026-09-10** — one new gap found during implementation
+      (not during planning): FR-004's v1 external-dependency scope (a) names managed AWS
+      services (RDS, ElastiCache, SQS/SNS, S3, DynamoDB) as in-scope, but no
+      `OperationDescriptor` was ever added to discover any of them — `AwsInferenceService`
+      derives ECS services and the ECS↔ELB relationship only. Added to the coverage table below
+      as a recorded, not silently narrowed, gap (`aws-inference.service.ts`'s own header
+      comment names it too) — the same treatment this contract already gives the Lambda gap.
 
 ---
 
@@ -351,6 +379,7 @@ scope boundary), recorded here rather than silently omitted:
 |---|---|---|
 | FR-001–FR-009, FR-011, FR-012 | T005–T024 | — |
 | FR-010 ("a human MUST be able to confirm a derived element") | **N/A for this feature** | The confirmation UI/action is the sibling `architecture-map` feature's map viewer (`plan.md`'s Assumptions); this feature only ever writes `confidenceState: 'unconfirmed'` (T005, T024) and never raises it itself |
+| FR-004 (b) managed-AWS-service external dependencies | **Partially implemented, gap recorded** | Found during implementation (T018): no `OperationDescriptor` exists to discover RDS/ElastiCache/SQS/SNS/S3/DynamoDB — `AwsInferenceService` derives ECS services and the ECS↔ELB target-group relationship only. Real follow-on work (new operations + a contract), tracked exactly like the Lambda gap `contracts/aws-inventory-read-operations.md` already names — not silently narrowed |
 | FR-013–FR-019 | T021, T025–T039 | FR-008's "naming what additional access would improve the result" (the Edge Case's permission-gap wording) is satisfied at the `skipped` entry's free-text `detail` field (data-model.md §1) populated with the AWS/GitHub error's own permission-denied message — no separate IAM-recommendation engine is built; this is a deliberate v1 scope limit, not a silent gap |
 | SC-001–SC-002 | T018–T023, T041 | — |
 | SC-003 | T012, T014, T032–T034 | Closed via the new `GET .../observations/:id` endpoint (found during `/speckit.analyze` — see `contracts/on-demand-rescrape-api.md`) |

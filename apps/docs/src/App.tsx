@@ -37,6 +37,7 @@ import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
 import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
+import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
 import { AdministrationDoc } from './pages/Administration';
@@ -85,6 +86,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/remote-source': () => <RemoteSourceDoc />,
   '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
   '/architecture/data-sources': () => <DataSourcesArchitectureDoc />,
+  '/architecture/auto-mapping': () => <AutoMappingArchitectureDoc />,
   '/reference/source-sdk': () => <SourceSdkDoc />,
   '/integrations/mcp-server': () => <McpServerDoc />,
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,

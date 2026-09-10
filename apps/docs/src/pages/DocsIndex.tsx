@@ -373,6 +373,14 @@ export function DocsIndex(): React.ReactElement {
             fused with Reciprocal Rank Fusion.
           </div>
         </a>
+        <a className="doc-card" href="/architecture/auto-mapping">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">Automatic architecture mapping</div>
+          <div className="dc-desc">
+            What a mapping pass reads from a connected AWS account and GitHub installation, what
+            it infers, and how to review or correct the result.
+          </div>
+        </a>
         <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">
           <div className="dc-cap">Open source</div>
           <div className="dc-title">GitHub ↗</div>

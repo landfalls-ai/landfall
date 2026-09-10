@@ -368,6 +368,17 @@ export const PAGES: DocPage[] = [
       'How Grandbo, Landfall’s institutional memory, decides which past incidents are relevant to a new one: hybrid lexical + vector retrieval fused with Reciprocal Rank Fusion.',
   },
   {
+    // 20260825-architecture-auto-mapping: Integration DoD item 1, adapted — a transparency
+    // page (what auto-mapping reads/infers/how to correct it), not a connection wizard; AWS/
+    // GitHub connection setup itself stays on their own /integrations/{aws,github} pages.
+    path: '/architecture/auto-mapping',
+    label: 'Automatic architecture mapping',
+    section: 'Architecture',
+    title: 'Automatic architecture mapping · Landfall Docs',
+    description:
+      'What Landfall reads from a connected AWS account and GitHub installation to derive services, dependencies, and external dependencies with no uploaded document, what permissions improve it, and how a human reviews or corrects the result.',
+  },
+  {
     // 20260906-204144-data-source-sdk (R10): the developer architecture of telemetry sources.
     path: '/architecture/data-sources',
     label: 'Data sources architecture',

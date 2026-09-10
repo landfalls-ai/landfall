@@ -1,13 +1,29 @@
-> # 🚧 PLANNED, IMPLEMENTATION IN PROGRESS (epic #2028)
+> # ✅ THIS FEATURE'S OWN SCOPE IS IMPLEMENTED (epic #2028) — WAITING ON A SIBLING FOR EFFECT
 >
-> **Updated 2026-09-10.** This directory now also holds `plan.md`, `research.md`,
-> `data-model.md`, `contracts/`, and `quickstart.md` (Phase 0/1 output) and, once
-> `/speckit.tasks` runs, `tasks.md` — carried forward from the "specified only"
-> state recorded below, which is no longer current. A mandatory senior design
-> review found 6 must-fix and 7 should-fix issues in the first draft of those
-> artifacts; all are resolved in the current revision (see the "Revision
-> 2026-09-10" notes throughout `research.md`/`plan.md`/`data-model.md`/
-> `contracts/*.md`).
+> **Updated 2026-09-10.** Full SDD cycle complete: `plan.md`, `research.md`,
+> `data-model.md`, `contracts/`, `quickstart.md`, and `tasks.md` all exist and are
+> current — carried forward from the "specified only" state recorded below, which
+> is no longer current. A mandatory senior design review found 6 must-fix and 7
+> should-fix issues in the first draft of those artifacts; all are resolved (see
+> the "Revision 2026-09-10" notes throughout `research.md`/`plan.md`/
+> `data-model.md`/`contracts/*.md`). Implementation followed: 43 tasks, real code
+> under `apps/core-api/src/architecture/`, a new migration (`0058`), unit tests
+> (all green) plus a live Testcontainers RLS-enforcement run (also green). See
+> `tasks.md`'s own "Requirements coverage" table for the two honestly-recorded
+> scope gaps (FR-004(b)'s managed-AWS-service discovery, and T041's quickstart
+> validation, which needs a live background-worker + NATS + DB all running
+> together and is left to the operator, the same pattern this repo already uses
+> for other features' live-only checks).
+>
+> **What this feature can do TODAY, standalone**: run a mapping pass, read AWS/
+> GitHub, score and attribute candidates, and write through
+> `ArchitectureMapWritePort` — tested end to end against an in-memory fake of
+> that port. **What it cannot yet do in production**: persist anything a human
+> can actually see, because the sibling below hasn't shipped a real
+> implementation of that port yet — this feature's own `ArchitectureModule`
+> binds a `NoopArchitectureMapWritePort` in the meantime so the app still boots;
+> swapping in the sibling's real implementation is the only remaining step to
+> make this feature's output visible.
 >
 > **Still true**: this is one of a **trio of related specs written on 2026-08-25**:
 > `20260825-architecture-map` (an organization's correctable architecture model —
@@ -15,11 +31,7 @@
 > against rather than waits on, since that sibling has not itself been planned
 > yet), `20260825-architecture-auto-mapping` (this feature), and
 > `20260825-vendor-status-watch` (watching external dependencies against that
-> model, still specify-only). Implementation tasks that require the sibling's
-> real `ArchitectureMapWritePort` implementation are blocked on that feature
-> shipping; this feature's own tasks (its two owned tables, its inference
-> services, its trigger mechanisms, tested against an in-memory fake
-> implementing that port) are not.
+> model, still specify-only).
 
 ---
 

@@ -233,6 +233,10 @@ model Organization {
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
   sourceInstalls     SourceInstall[]
+  /// 20260825-architecture-auto-mapping: one row per execution of derivation.
+  mappingPasses      MappingPass[]
+  /// 20260825-architecture-auto-mapping: the evidence behind every derived claim.
+  observations       Observation[]
   /// Derived per-incident metrics rollup (feature 047). Droppable/rebuildable.
   incidentMetrics IncidentMetrics[]
   /// The role granted by JIT provisioning (feature 043). Named relation so it
@@ -1119,6 +1123,83 @@ model SourceInstall {
   @@unique([tenantId, sourceId])
   @@index([tenantId])
   @@map("source_installs")
+}
+
+/// One execution of derivation for one organization (20260825-architecture-auto-mapping,
+/// data-model.md §1). Immutable once `finishedAt` is set. See
+/// specs/20260825-architecture-auto-mapping/data-model.md for the full field-level record —
+/// this schema mirrors it exactly, revised 2026-09-10 per the mandatory senior design review.
+model MappingPass {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  /// 'scheduled' | 'connection-changed' | 'on-demand'
+  trigger String
+
+  /// 'running' | 'completed' | 'partial' | 'failed'
+  status String @default("running")
+
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  /// Keyed per (provider, connectionId) — e.g. {"aws:conn-a": {"callsUsed": 214, "budget": 500}}
+  /// — revised 2026-09-10 (senior design review M5) from per-provider to per-connection.
+  providerBudgets Json @map("provider_budgets")
+
+  /// What this pass could not cover and why (permission gaps, read failures, unmappable types).
+  skipped Json @default("[]") @map("skipped")
+
+  /// Human-readable outcome summary (element/relationship counts, conflicts raised).
+  summary Json? @map("summary")
+
+  organization Organization  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  observations Observation[]
+
+  @@index([tenantId, startedAt])
+  @@map("mapping_passes")
+}
+
+/// One provider read that contributed to a derived element or relationship
+/// (20260825-architecture-auto-mapping, data-model.md §2). The unit of evidence a human
+/// inspects when judging one inference.
+model Observation {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  mappingPassId String   @map("mapping_pass_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  /// The signals-catalog source id ('cloudwatch' | 'github').
+  source    String
+  operation String
+
+  /// The exact params the read used. Never includes secret values.
+  params Json
+
+  /// A bounded summary of what the read returned — not the full raw provider payload.
+  observedSummary Json @map("observed_summary")
+
+  /// The 0-1 match/inference quality score (data-model.md §4) — distinct from the map's own
+  /// 'unconfirmed'/'established' confidence state, which lives on the sibling feature's element.
+  matchScore Float @map("match_score")
+
+  /// Loose reference into the Architecture Map's element/relationship id space (owned by the
+  /// sibling 20260825-architecture-map feature). A plain string, not a Prisma relation/FK.
+  /// NULLABLE (revised 2026-09-10, senior design review S6): a below-threshold observation has
+  /// no real subject to reference.
+  mapSubjectRef String? @map("map_subject_ref")
+
+  /// Retention (added 2026-09-10, senior design review S6): a 90-day default window, computed
+  /// at write time. Swept by ObservationRetentionService (ScheduledJob, 'sweeps', daily).
+  expiresAt DateTime @map("expires_at")
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  mappingPass  MappingPass  @relation(fields: [mappingPassId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, mappingPassId])
+  @@index([tenantId, mapSubjectRef])
+  @@index([expiresAt])
+  @@map("observations")
 }
 
 /// The audio recording ledger (feature 051, GitHub issue #124): one row per
