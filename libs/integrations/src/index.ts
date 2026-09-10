@@ -20,6 +20,11 @@ export * from './gcp-adapter';
 // Feature 046: AWS/CloudWatch, the 11th provider — and the first telemetry source
 // an organization can express as its own rather than as process-wide env config.
 export * from './aws-adapter';
+// 604-aws-iam-onboarding (Stories 1-3): the server-generated external id and the
+// trust-policy/least-privilege permission-policy JSON generators the guided
+// wizard is built from.
+export * from './aws-external-id';
+export * from './aws-policy-generator';
 // Feature 20260818: GitHub — the first provider whose credential is a single
 // platform-level App registration rather than an independent per-tenant
 // secret (research D2). `GithubAppAuth` mints/caches installation tokens;

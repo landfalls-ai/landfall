@@ -497,7 +497,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
           <tbody>
             <tr>
               <td>AWS</td>
-              <td>Per-tenant IAM role (no keys)</td>
+              <td>
+                Per-tenant IAM role (recommended — a guided wizard generates a high-entropy
+                external id, the trust policy, and a least-privilege permission policy scoped to
+                Landfall's actual CloudWatch usage, so no broad AWS-managed policy is required) or
+                static keys
+              </td>
               <td>Yes: CloudWatch, GuardDuty, Security Hub, WAF</td>
               <td>
                 Yes for CloudWatch (alarm → SNS → webhook); GuardDuty/Security Hub/WAF have no

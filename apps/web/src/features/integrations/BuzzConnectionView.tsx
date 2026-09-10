@@ -8,6 +8,7 @@
 // under react-dom/server in the unit test; `BuzzConnection.tsx` wires the data.
 import React, { useState } from 'react';
 import type { BuzzStatus } from '../../api/buzz';
+import { CopyField } from './CopyField';
 
 export interface BuzzConnectionViewProps {
   status: BuzzStatus | null;
@@ -29,28 +30,6 @@ const STATE_LABEL: Record<BuzzStatus['state'], string> = {
   active: 'Connected',
   paused: 'Paused: message templates changed, re-approve to resume',
 };
-
-function CopyField({ label, value }: { label: string; value: string }): React.ReactElement {
-  return (
-    <div className="integ-field">
-      <label>{label}</label>
-      <div className="integ-copy-row">
-        <code className="integ-copy-value" data-testid={`copy-${label.toLowerCase().replace(/\s+/g, '-')}`}>
-          {value}
-        </code>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => {
-            void navigator.clipboard?.writeText(value);
-          }}
-        >
-          Copy
-        </button>
-      </div>
-    </div>
-  );
-}
 
 export function BuzzConnectionView(p: BuzzConnectionViewProps): React.ReactElement {
   const [relayUrl, setRelayUrl] = useState(p.status?.relayUrl ?? '');

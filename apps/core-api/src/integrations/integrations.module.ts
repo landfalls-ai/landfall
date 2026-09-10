@@ -18,6 +18,10 @@ import { CONFIG_STORE } from './config-store.token';
 import { PrismaConfigStore } from './prisma-config-store';
 import { SecretsModule } from '../secrets/secrets.module';
 import { AwsOnboardingInfoService } from './aws-onboarding-info.service';
+// 604-aws-iam-onboarding (Story 1): the AWS role-setup draft lifecycle — needs
+// only CONFIG_STORE (already provided below) and, optionally, the marketplace
+// install gate this module already imports for IntegrationsService itself.
+import { AwsRoleDraftService } from './aws-role-draft.service';
 // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
 // module (PrismaService only) so this import cannot close a cycle.
 import { SourceInstallModule } from '../marketplace/source-install.module';
@@ -67,6 +71,8 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
     // Feature 081: the platform-principal answer for `landfall connect aws` —
     // derived from this deployment's own identity, cached, secretless.
     AwsOnboardingInfoService,
+    // 604-aws-iam-onboarding (Story 1): the AWS role-setup draft lifecycle.
+    AwsRoleDraftService,
     // Feature 20260818: GitHub. GithubAppAuth is the ONE platform-level App
     // credential (research D2) — both the adapter and the signals path
     // (`TenantCredentialResolver`) need the SAME instance, same reasoning as

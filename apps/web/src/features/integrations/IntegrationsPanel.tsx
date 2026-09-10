@@ -16,6 +16,7 @@ import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
 import { GitHubConnection } from './GitHubConnection';
 import { BuzzConnection } from './BuzzConnection';
+import { AwsProviderDetail } from './AwsProviderDetail';
 import { groupIntegrations } from './integrationGroups';
 import { ProviderLogo } from './ProviderLogo';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
@@ -123,6 +124,17 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
           // typed in — the bot identity is generated server-side — so the pane shows
           // the public key, the Buzz-side admission commands and the standing approval.
           <BuzzConnection slug={slug} />
+        ) : selected && selected.id === 'aws' ? (
+          // AWS (604-aws-iam-onboarding): owns its own keys/role auth-mode
+          // picker and the guided IAM-role wizard — ProviderDetail itself
+          // stays untouched (FR-020) and still renders AWS's keys-mode path.
+          <AwsProviderDetail
+            slug={slug}
+            provider={selected}
+            onTest={(config) => test(selected.id, config)}
+            onSave={(config) => save(selected.id, config)}
+            saving={saving}
+          />
         ) : (
           selected && (
             <ProviderDetail

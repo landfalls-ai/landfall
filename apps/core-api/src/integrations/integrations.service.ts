@@ -74,7 +74,7 @@ import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
-import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
 // 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
 // marketplace. A leaf module (no cycle back through this one); see its header.
 import { SourceInstallService } from '../marketplace/source-install.service';
@@ -329,11 +329,21 @@ export class IntegrationsService {
     return this.registry.describe(capability as never);
   }
 
-  /** The organization's configured connections for one provider. Never a secret value. */
+  /**
+   * The organization's configured connections for one provider. Never a secret value.
+   *
+   * 604-aws-iam-onboarding (senior design review M2): filters on `configured`, matching
+   * `listProviders()`'s existing filter — this method previously did not, so an
+   * unconfigured row (an in-progress AWS role-setup draft, `configured:false`) would have
+   * appeared here as if it were a real connection. No caller of this method (checked
+   * across `apps/core-api/src` and `apps/web/src`) wants an unconfigured row back.
+   */
   async listConnections(slug: string, id: string): Promise<{ connections: ConnectionView[] }> {
     const tenantId = await this.tenantId(slug);
     const stored = await this.store.list(tenantId);
-    return { connections: stored.filter((c) => c.integrationId === id).map(toConnectionView) };
+    return {
+      connections: stored.filter((c) => c.integrationId === id && c.configured).map(toConnectionView),
+    };
   }
 
   /**
@@ -404,6 +414,18 @@ export class IntegrationsService {
       assertConnectionId(connectionId);
     } catch (e) {
       throw new BadRequestException((e as Error).message);
+    }
+
+    // 604-aws-iam-onboarding (senior design review M3): the reserved AWS role-setup draft
+    // id is never a valid target for a real connection write, for ANY provider (no
+    // legitimate use of this literal exists) — a direct API call naming it would
+    // otherwise silently overwrite the in-progress draft's secrets and flip `configured`
+    // back to false out from under it. `assertConnectionId`'s regex alone does not catch
+    // this (it accepts underscores), so it is checked explicitly here.
+    if (connectionId === AWS_ROLE_DRAFT_CONNECTION_ID) {
+      throw new BadRequestException(
+        `connection id "${AWS_ROLE_DRAFT_CONNECTION_ID}" is reserved for in-progress AWS role setup and cannot be used directly`,
+      );
     }
 
     // FR-009: the Datadog cap. A scoping choice, so the refusal says so — an
