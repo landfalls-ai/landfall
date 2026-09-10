@@ -20,6 +20,7 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from '@landfall/config';
 import { AuthModule } from '@landfall/auth';
+import { AuditModule } from '@landfall/observability';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { sharedThrottlerModule } from '../rate-limit/throttler-options';
@@ -39,6 +40,8 @@ import { TenantIdpModule } from '../tenant-idp/tenant-idp.module';
 import { VoiceModule } from '../voice/voice.module';
 import { DiagnosisConsumerService } from './diagnosis-consumer.service';
 import { WorkerRealtimeModule } from './worker-realtime.module';
+import { ArchitectureModule } from '../architecture/architecture.module';
+import { MappingPassConsumerService } from './mapping-pass.consumer';
 
 @Module({
   imports: [
@@ -50,6 +53,10 @@ import { WorkerRealtimeModule } from './worker-realtime.module';
     // Pluggable-core: MailTransport for the MailerService IncidentsModule
     // and the reactors provide.
     MailModule,
+    // 20260825-architecture-auto-mapping: MappingPassService/ObservationRetentionService need
+    // AuditService here (research R10/S3) — not previously imported into this root module
+    // since nothing else registered here injected it directly.
+    AuditModule,
     // Pluggable-core: the shared Redis client and the KV/lock/pub-sub ports
     // (KV_STORE); the throttler and the emitter binding in worker.main.ts
     // both take the client from here.
@@ -85,7 +92,20 @@ import { WorkerRealtimeModule } from './worker-realtime.module';
     TenantIdpModule.register(),
     SelfMonitoringModule.register(),
     McpGatewayModule.register(),
+    // 20260825-architecture-auto-mapping: dual-imported here AND in app.module.ts
+    // (VoiceModule/OrgMemoryModule's own precedent, mapping-pass-lifecycle.md's "Process
+    // boundary") — the scheduled sweep job and the connection-changed reactor listener only
+    // ever ACT here (runsBackgroundRole gates), even though the module is loaded in both.
+    ArchitectureModule,
   ],
-  providers: [DiagnosisConsumerService],
+  providers: [
+    DiagnosisConsumerService,
+    // 20260825-architecture-auto-mapping (senior design review M6, research R16):
+    // MappingPassConsumerService is a genuine durable-queue consumer, not a ScheduledJob or an
+    // ephemeral reactor — registered as a root provider HERE ONLY, mirroring
+    // DiagnosisConsumerService's own placement exactly, never dual-imported via
+    // ArchitectureModule.
+    MappingPassConsumerService,
+  ],
 })
 export class WorkerAppModule {}

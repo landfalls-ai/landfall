@@ -60,6 +60,8 @@ import {
   type RelayPort,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+import { randomUUID } from 'node:crypto';
+import { EVENT_BUS, subjectForEvent, type DomainEvent, type EventBus } from '@landfall/events';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
 import type { BuzzResolvedConfig } from '@landfall/comms';
 import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
@@ -217,6 +219,15 @@ export class IntegrationsService {
     // every source counts as installed, which is also what an organization that never
     // chose resolves to (`resolveInstalled`).
     @Optional() private readonly installs?: SourceInstallService,
+    // 20260825-architecture-auto-mapping (senior design review M4, research R16): publishes
+    // 'integration.connected' after a successful aws/github save, so ArchitectureModule's own
+    // reactor listener can trigger a mapping pass WITHOUT this service depending on
+    // ArchitectureModule at all — the coupling is entirely through the event bus. Optional for
+    // the same reason `installs` is: spec files that construct this class positionally stay
+    // untouched, and a missing bus degrades to "no connection-changed trigger this time" (the
+    // daily scheduled pass is an unconditional backstop, research R16) rather than a hard
+    // failure of the connection flow itself.
+    @Optional() @Inject(EVENT_BUS) private readonly bus?: EventBus,
   ) {
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
     // because the adapter reads the runtime mode (an http relay is only acceptable outside
@@ -449,6 +460,36 @@ export class IntegrationsService {
         provider: id,
         auth_mode: config?.['authMode'] === 'role' ? 'role' : 'keys',
       });
+    }
+
+    // 20260825-architecture-auto-mapping (senior design review M4, research R16): a real
+    // domain event, published directly on the bus rather than through the transactional
+    // outbox — this method has no open Prisma transaction to hook an outbox write into
+    // (`store.save` above isn't itself transactional), and this event's own consumer
+    // (`IntegrationConnectedListener`) already treats a missed delivery as an accepted,
+    // documented trade-off (the daily scheduled architecture-mapping pass is an unconditional
+    // backstop within 24 hours regardless). Fired for EVERY connection change (not gated on
+    // `seededByPlatform`, unlike the analytics capture above) so a platform-seeded connection
+    // still gets mapped. `IntegrationsModule` does not import `ArchitectureModule` or anything
+    // in it — this publish is the entire coupling.
+    if (this.bus && (id === 'aws' || id === 'github')) {
+      const occurredAt = new Date().toISOString();
+      const event: DomainEvent = {
+        id: randomUUID(),
+        tenantId,
+        type: 'integration.connected',
+        streamKey: `integration:${id}:${connectionId}`,
+        seq: 0,
+        actorType: options.actorUserId ? 'human' : 'system',
+        actorId: options.actorUserId ?? 'system:integrations',
+        payload: { tenantId, integrationId: id, connectionId },
+        occurredAt,
+      };
+      try {
+        await this.bus.publish(subjectForEvent(event), event);
+      } catch (e) {
+        this.logger.warn(`integration.connected publish failed for ${id}/${connectionId} (continuing): ${(e as Error).message}`);
+      }
     }
 
     return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };

@@ -38,6 +38,7 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { MarketplaceModule } from './marketplace/marketplace.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { VoiceModule } from './voice/voice.module';
+import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
 import { OnCallModule } from './oncall/oncall.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
@@ -151,6 +152,11 @@ import { BuzzModule } from './buzz/buzz.module';
     MarketplaceModule,
     MetricsModule,
     VoiceModule,
+    // 20260825-architecture-auto-mapping: dual-imported here AND in worker-app.module.ts
+    // (VoiceModule/OrgMemoryModule's own precedent) — the controller/read/trigger surface
+    // needs this process's HTTP routing; the scheduled job and connection-changed reactor
+    // exist here too but only ever ACT in background-worker, via runsBackgroundRole.
+    ArchitectureModule,
     // Feature 054 — Org Memory: per-organization institutional memory that
     // closes the loop between incidents (extraction on close, downgrade
     // detection, admin view/correct/delete, Edge Bridge history + summary).

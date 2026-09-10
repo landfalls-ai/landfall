@@ -35,12 +35,20 @@ import {
 import {
   ElasticLoadBalancingV2Client,
   DescribeTargetHealthCommand,
+  DescribeLoadBalancersCommand,
+  DescribeTargetGroupsCommand,
   type DescribeTargetHealthCommandInput,
+  type DescribeLoadBalancersCommandInput,
+  type DescribeTargetGroupsCommandInput,
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import {
   ECSClient,
   DescribeServicesCommand,
+  ListClustersCommand,
+  ListServicesCommand,
   type DescribeServicesCommandInput,
+  type ListClustersCommandInput,
+  type ListServicesCommandInput,
 } from '@aws-sdk/client-ecs';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
@@ -263,6 +271,37 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
         description: 'ECS DescribeServices — service task counts/deployments (Pro-gated on LocalStack).',
         params: { services: '[serviceName|ARN]', cluster: 'optional cluster' },
       },
+      // ---- 20260825-architecture-auto-mapping: read-only inventory/discovery operations.
+      // `kind: 'changes'` reuses SourceKind's existing closed-vocabulary bucket for an
+      // infra-state read (the same one CloudTrail's lookupEvents above uses) rather than
+      // inventing a new value — see contracts/aws-inventory-read-operations.md (senior design
+      // review M1). All four are Pro-gated on LocalStack Community exactly like
+      // describeTargetHealth/describeServices above (research R19) — tested against a stubbed
+      // SDK client, never a real LocalStack container.
+      {
+        operation: 'listEcsClusters',
+        kind: 'changes',
+        description: 'ECS ListClusters — enumerate clusters as a starting point for listEcsServices (Pro-gated on LocalStack).',
+        params: {},
+      },
+      {
+        operation: 'listEcsServices',
+        kind: 'changes',
+        description: 'ECS ListServices — enumerate running services in a cluster, one Architecture Element candidate per service (Pro-gated on LocalStack).',
+        params: { cluster: 'the cluster to enumerate services in' },
+      },
+      {
+        operation: 'listLoadBalancers',
+        kind: 'changes',
+        description: 'ELBv2 DescribeLoadBalancers — discover load balancers, feeding listTargetGroups (Pro-gated on LocalStack).',
+        params: {},
+      },
+      {
+        operation: 'listTargetGroups',
+        kind: 'changes',
+        description: 'ELBv2 DescribeTargetGroups — discover target groups, feeding describeTargetHealth and the target-group routing-relationship inference (Pro-gated on LocalStack).',
+        params: { loadBalancerArn: 'optional, scopes to one load balancer' },
+      },
       {
         operation: 'lookupEvents',
         kind: 'changes',
@@ -419,6 +458,22 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           new DescribeServicesCommand(
             params as unknown as DescribeServicesCommandInput,
           ),
+        );
+      case 'listEcsClusters':
+        return this.ecs.send(
+          new ListClustersCommand({ ...params } as unknown as ListClustersCommandInput),
+        );
+      case 'listEcsServices':
+        return this.ecs.send(
+          new ListServicesCommand({ ...params } as unknown as ListServicesCommandInput),
+        );
+      case 'listLoadBalancers':
+        return this.elbv2.send(
+          new DescribeLoadBalancersCommand({ ...params } as unknown as DescribeLoadBalancersCommandInput),
+        );
+      case 'listTargetGroups':
+        return this.elbv2.send(
+          new DescribeTargetGroupsCommand({ ...params } as unknown as DescribeTargetGroupsCommandInput),
         );
       case 'lookupEvents':
         return this.cloudTrail.send(

@@ -29,6 +29,14 @@ const RESPONSES: Record<string, unknown> = {
   DescribeTargetHealthCommand: { TargetHealthDescriptions: [] },
   DescribeServicesCommand: { services: [], failures: [] },
   LookupEventsCommand: { Events: [] },
+  // 20260825-architecture-auto-mapping (T011): the four new read-only inventory/discovery
+  // operations, tested against this same stubbed-SDK-client pattern (research R19 — Pro-gated
+  // on LocalStack Community exactly like DescribeTargetHealth/DescribeServices above, so never
+  // exercised against a real LocalStack container).
+  ListClustersCommand: { clusterArns: ['arn:aws:ecs:us-east-1:111122223333:cluster/prod'] },
+  ListServicesCommand: { serviceArns: ['arn:aws:ecs:us-east-1:111122223333:service/prod/checkout'] },
+  DescribeLoadBalancersCommand: { LoadBalancers: [{ LoadBalancerArn: 'arn:aws:elasticloadbalancing:lb', LoadBalancerName: 'prod-alb' }] },
+  DescribeTargetGroupsCommand: { TargetGroups: [{ TargetGroupArn: 'arn:aws:elasticloadbalancing:tg', TargetGroupName: 'checkout-tg' }] },
   ListMetricsCommand: {
     Metrics: [{ Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate', Dimensions: [{ Name: 'DistributionId', Value: 'E123ABC' }] }],
   },
@@ -71,6 +79,10 @@ sourceConformance('cloudwatch', () => stubbedPlugin(), {
     describeTargetHealth: { params: { TargetGroupArn: 'arn:aws:elasticloadbalancing:tg' }, raw: RESPONSES['DescribeTargetHealthCommand'] },
     describeServices: { params: { services: ['web-edge'] }, raw: RESPONSES['DescribeServicesCommand'] },
     lookupEvents: { params: { StartTime: START, EndTime: END }, raw: RESPONSES['LookupEventsCommand'] },
+    listEcsClusters: { params: {}, raw: RESPONSES['ListClustersCommand'] },
+    listEcsServices: { params: { cluster: 'prod' }, raw: RESPONSES['ListServicesCommand'] },
+    listLoadBalancers: { params: {}, raw: RESPONSES['DescribeLoadBalancersCommand'] },
+    listTargetGroups: { params: { loadBalancerArn: 'arn:aws:elasticloadbalancing:lb' }, raw: RESPONSES['DescribeTargetGroupsCommand'] },
     listMetrics: { params: { Namespace: 'AWS/CloudFront' }, raw: RESPONSES['ListMetricsCommand'] },
     describeLogGroups: { params: { logGroupNamePrefix: '/landfall' }, raw: RESPONSES['DescribeLogGroupsCommand'] },
     describeLogStreams: { params: { logGroupName: '/landfall/cloudfront/E123ABC' }, raw: RESPONSES['DescribeLogStreamsCommand'] },
