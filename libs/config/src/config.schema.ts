@@ -195,6 +195,21 @@ export const configSchema = z.object({
   // existing lexical timeout was never budgeted for.
   ORG_MEMORY_EMBED_TIMEOUT_MS: z.coerce.number().int().default(800),
 
+  // specs/20260825-architecture-map (senior design review M1/M2, data-model.md
+  // §6): the architecture sub-query's OWN inner timeout inside
+  // OrgMemoryReadService.findRelevant() — mirrors ORG_MEMORY_EMBED_TIMEOUT_MS's
+  // nested-timeout precedent so a slow/failing architecture lookup degrades to
+  // today's org-memory-only result, never blocking or delaying investigation
+  // start (FR-018).
+  ARCHITECTURE_QUERY_TIMEOUT_MS: z.coerce.number().int().default(800),
+  // specs/20260825-architecture-map (research.md R21/S2): how long a
+  // status:'processing' ArchitectureSource is trusted before the recovery
+  // sweep marks it 'failed' (a worker crash/restart mid-extraction leaves no
+  // natural "next event" to retry on, unlike OrgMemoryExtractionService's own
+  // abandoned-marker idiom) — deliberately generous (documents can be large,
+  // vision extraction slower than text), not a tuned SLA.
+  ARCHITECTURE_INGEST_ABANDON_AFTER_MS: z.coerce.number().int().default(10 * 60_000),
+
   // #1035: without a bound, a diagnosis run that never converges (the engine
   // keeps repeating the same handful of queries without ever calling
   // hypothesis()) left the incident stuck in "investigating" indefinitely —

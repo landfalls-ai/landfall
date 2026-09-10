@@ -38,6 +38,8 @@ import { SelfMonitoringModule } from '../selfmon/selfmon.module';
 import { SloModule } from '../slo/slo.module';
 import { TenantIdpModule } from '../tenant-idp/tenant-idp.module';
 import { VoiceModule } from '../voice/voice.module';
+import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
+import { ArchitectureIngestConsumerService } from '../architecture-map/architecture-ingest-consumer.service';
 import { DiagnosisConsumerService } from './diagnosis-consumer.service';
 import { WorkerRealtimeModule } from './worker-realtime.module';
 import { ArchitectureModule } from '../architecture/architecture.module';
@@ -97,6 +99,11 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // boundary") — the scheduled sweep job and the connection-changed reactor listener only
     // ever ACT here (runsBackgroundRole gates), even though the module is loaded in both.
     ArchitectureModule,
+    // specs/20260825-architecture-map (research.md R21/S2): ArchitectureIngestConsumerService
+    // (a ROOT provider here, mirroring DiagnosisConsumerService's own placement) injects
+    // PostgresArchitectureMapStore/ObjectStore — module visibility is not transitive, so the
+    // export must be imported at THIS scope too, exactly like IncidentsModule above.
+    ArchitectureMapModule,
   ],
   providers: [
     DiagnosisConsumerService,
@@ -106,6 +113,9 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // DiagnosisConsumerService's own placement exactly, never dual-imported via
     // ArchitectureModule.
     MappingPassConsumerService,
+    // specs/20260825-architecture-map: same placement rationale, for ingestion instead of
+    // mapping passes.
+    ArchitectureIngestConsumerService,
   ],
 })
 export class WorkerAppModule {}

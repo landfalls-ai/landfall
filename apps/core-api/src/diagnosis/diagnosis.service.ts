@@ -31,6 +31,7 @@ import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-repo
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { MEMORY_STORE, type MemoryStore } from '@landfall/org-memory';
+import { isArchitectureEntryId } from '@landfall/architecture-map';
 import { withDeadline } from './run-deadline';
 import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 // pluggable-core T021: the model recorded on `agent.run.started` and the config
@@ -505,8 +506,17 @@ export class DiagnosisService {
                   // requires of the read itself: never awaited before the
                   // tool's own response, and a write failure here must never
                   // surface to the agent or degrade the investigation.
+                  //
+                  // specs/20260825-architecture-map (senior design review M6):
+                  // an architecture-derived entry is a synthetic MemoryEntry,
+                  // not a real OrgMemoryEntry row — its id is never a valid
+                  // FK for org_memory_citations, so it is excluded from this
+                  // fan-out entirely (isArchitectureEntryId checks the
+                  // `arch:` prefix the read-time adapter always applies).
                   void Promise.allSettled(
-                    entries.map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
+                    entries
+                      .filter((e) => !isArchitectureEntryId(e.id))
+                      .map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
                   );
                   return {
                     entries: entries.map((e) => ({
@@ -515,11 +525,20 @@ export class DiagnosisService {
                       summary: e.summary,
                       confidence: e.confidence,
                       sourceIncidentIds: e.sourceIncidentIds,
+                      // specs/20260825-architecture-map (senior design review
+                      // M5): additive fields, present only when the source
+                      // MemoryEntry carries them (architecture-derived
+                      // entries always do) — satisfies FR-019/FR-020
+                      // (attribution/age reach the agent) without a second,
+                      // parallel response shape. Corrects this feature's own
+                      // earlier "zero call sites changed" over-claim.
+                      ...(e.ageDays !== undefined ? { ageDays: e.ageDays } : {}),
+                      ...(e.sourceDocumentTitles !== undefined ? { sourceDocumentTitles: e.sourceDocumentTitles } : {}),
                     })),
                   };
                 }),
                 this.config.orgMemoryQueryTimeoutMs,
-                { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[] }> },
+                { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[]; ageDays?: number; sourceDocumentTitles?: string[] }> },
               ),
           },
           narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {

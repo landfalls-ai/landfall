@@ -108,6 +108,19 @@ export interface MemoryEntry {
   createdByName?: string;
   createdAt: string;
   updatedAt: string;
+  /** 20260825-architecture-map (senior design review M5): how many days old the
+   * content this entry rests on is. Optional/additive — never set for a real
+   * `OrgMemoryEntry` row (its own age isn't currently surfaced); set by the
+   * Architecture Map's read-time adapter (data-model.md §6) so FR-020
+   * ("age travels with the content") reaches the agent without a second,
+   * parallel response shape. */
+  ageDays?: number;
+  /** 20260825-architecture-map (senior design review M5): the source
+   * document/connection title(s) this entry's content rests on. Optional/
+   * additive, same rationale as `ageDays` — satisfies FR-019 (attribution)
+   * for architecture-derived entries without touching every existing
+   * consumer's contract. */
+  sourceDocumentTitles?: string[];
 }
 
 /** A minimal, already-existing entry as `buildMemoryWrites` needs to see it —
