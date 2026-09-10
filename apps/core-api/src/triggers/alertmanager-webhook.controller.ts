@@ -66,7 +66,7 @@ export const ALERTMANAGER_SCHEMA_VERSION = PROVIDER_SCHEMA_VERSION;
  * the outcomes that name a room — safe to return, since the caller already proved it holds this
  * organization's own webhook secret. */
 export interface AlertmanagerIngestResponse {
-  outcome: 'opened' | 'attached' | 'ignored';
+  outcome: 'opened' | 'attached' | 'ignored' | 'suppressed';
   incidentId?: string;
   workspaceUrl?: string;
 }

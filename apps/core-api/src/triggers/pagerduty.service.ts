@@ -67,7 +67,10 @@ export type PagerDutyOutcome =
   | { status: 'linked'; incidentId: string; httpStatus: 200 }
   | { status: 'appended'; incidentId: string; httpStatus: 200 }
   | { status: 'duplicate'; httpStatus: 200 }
-  | { status: 'ignored'; httpStatus: 200 };
+  | { status: 'ignored'; httpStatus: 200 }
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, M2): an active
+  // maintenance window matched this delivery's scope — no incident opened.
+  | { status: 'suppressed'; httpStatus: 200 };
 
 interface DecisionInput {
   replay: boolean;
@@ -203,6 +206,15 @@ export class PagerDutyWebhookService {
   private async open(org: TriggerOrg, event: PdWebhookEvent): Promise<PagerDutyOutcome> {
     const normalized = normalizePagerDutyTrigger(event);
     const result = await this.triggers.ingestPagerDuty(normalized, org, pdExternalRef(event));
+
+    // M2 (senior design review): an earlier draft wrote `pagerduty.incident.created` and returned
+    // `status: 'created'` unconditionally, regardless of `result.outcome` — a suppressed delivery
+    // would have reported `status: 'created', incidentId: ''`. Branch first. `TriggersService.
+    // ingest()`'s own suppression gate already wrote the `trigger.suppressed` audit row.
+    if (result.outcome === 'suppressed') {
+      this.logger.debug(`PagerDuty incident ${event.data.id} suppressed by an active maintenance window`);
+      return { status: 'suppressed', httpStatus: 200 };
+    }
 
     await this.record(org, 'pagerduty.incident.created', 'allowed', {
       incidentId: result.incidentId,

@@ -36,6 +36,11 @@ import { BuzzWebhookGuard } from './buzz-webhook.guard';
 import { TriggerProviderRegistry, defaultTriggerProviderRegistry } from './registry';
 import { TriggerWebhookGuard } from './trigger-webhook.guard';
 import { TriggerProviderController } from './triggers-provider.controller';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201): the suppression check
+// TriggersService.ingest() calls at its guarded entry point (research.md R4) — a sibling module,
+// imported here for MaintenanceWindowsService injection alone, the same shape IntegrationsModule
+// is imported for CONFIG_STORE.
+import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-windows.module';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -61,6 +66,7 @@ import { TriggerProviderController } from './triggers-provider.controller';
     AuditModule,
     IntegrationsModule,
     SourceInstallModule,
+    MaintenanceWindowsModule,
     forwardRef(() => DiagnosisModule),
   ],
   controllers: [

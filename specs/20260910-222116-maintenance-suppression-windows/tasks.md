@@ -276,6 +276,12 @@ active windows are all represented.
   UI banner and admin page, confirm edit/delete preserves suppression history.
 - [ ] T046 [P] Re-read `spec.md`'s Success Criteria (SC-001..SC-005) against the finished
   implementation and confirm each is genuinely met, not just plausible.
+- [ ] T047 [Tests] FR-012 tenant isolation: extend the Testcontainers integration test (T037) or
+  add a sibling covering two organizations — tenant A's window must never suppress tenant B's
+  matching trigger, and tenant B must get a 404/empty result reading tenant A's windows or
+  suppression history by id. RLS alone (T003) is necessary but not sufficient evidence; this task
+  is the actual cross-tenant assertion `/speckit-analyze`'s coverage pass flagged as otherwise
+  untested.
 
 ---
 

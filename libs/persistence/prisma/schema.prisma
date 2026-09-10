@@ -258,6 +258,9 @@ model Organization {
   /// specs/20260825-vendor-status-watch (epic #2029).
   vendorWatchSubscriptions VendorWatchSubscription[]
   vendorStatusMatches      VendorStatusMatch[]
+  /// specs/20260910-222116-maintenance-suppression-windows (epic #201).
+  maintenanceWindows  MaintenanceWindow[]
+  suppressedTriggers  SuppressedTrigger[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -2056,4 +2059,80 @@ model VendorStatusMatch {
   @@index([tenantId])
   @@index([tenantId, outcome])
   @@map("vendor_status_matches")
+}
+
+/// specs/20260910-222116-maintenance-suppression-windows (epic #201, story #230). Tenant-scoped,
+/// RLS. A per-organization, admin-authored suppression rule: a recurrence (one-off span or
+/// repeating day-of-week/time-of-day schedule) and a scope filter (trigger source and/or
+/// service/entity match). Independent of any single trigger — data-model.md.
+model MaintenanceWindow {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  name    String
+  /// Lets an admin pause a window without deleting its history/audit trail.
+  enabled Boolean @default(true)
+
+  /// 'one_off' | 'recurring'.
+  recurrenceKind String @map("recurrence_kind")
+  /// Set iff recurrenceKind = 'one_off'. Must be > oneOffStartAt (FR-011).
+  oneOffStartAt  DateTime? @map("one_off_start_at") @db.Timestamptz(6)
+  oneOffEndAt    DateTime? @map("one_off_end_at") @db.Timestamptz(6)
+  /// Set iff recurrenceKind = 'recurring'. 0 (Sun) - 6 (Sat), UTC.
+  recurringDaysOfWeekUtc  Int[]    @default([]) @map("recurring_days_of_week_utc")
+  /// Minutes since UTC midnight (0-1439).
+  recurringStartMinuteUtc Int?     @map("recurring_start_minute_utc")
+  /// 1-1440. A window may cross UTC midnight — the evaluator handles this (window-schedule.ts).
+  recurringDurationMinutes Int?    @map("recurring_duration_minutes")
+
+  /// Matches NormalizedTrigger.source verbatim when set (e.g. 'datadog', 'pagerduty').
+  scopeSource    String? @map("scope_source")
+  /// Matches the resolved entity.id verbatim when set, independent of entity.kind.
+  scopeServiceId String? @map("scope_service_id")
+
+  createdBy String   @map("created_by") @db.Uuid
+  updatedBy String   @map("updated_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization       Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  suppressedTriggers SuppressedTrigger[]
+
+  @@index([tenantId])
+  @@index([tenantId, enabled])
+  @@map("maintenance_windows")
+}
+
+/// specs/20260910-222116-maintenance-suppression-windows. Tenant-scoped, RLS, append-only. A
+/// durable record of one automated trigger delivery that matched at least one active window at
+/// the moment it arrived. Never itself an incident; never referenced by the event-sourced
+/// timeline (data-model.md R3).
+model SuppressedTrigger {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  /// ON DELETE SET NULL (data-model.md R7) — a deleted window must not delete its own suppression
+  /// history.
+  windowId String? @map("window_id") @db.Uuid
+
+  /// Every window id that matched at the moment of evaluation, snapshotted independently of
+  /// `windowId` surviving a later deletion. Intentionally NOT foreign-key-enforced and will hold
+  /// dangling ids once a referenced window is deleted — that is the point, not an oversight.
+  matchedWindowIds String[] @default([]) @map("matched_window_ids")
+
+  source     String
+  entityKind String @map("entity_kind")
+  entityId   String @map("entity_id")
+  /// What the delivery said, for later human review.
+  rawSummary String @default("") @map("raw_summary")
+  /// When the provider says this happened.
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
+  /// When Landfall recorded the suppression (may differ slightly from occurredAt).
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  window       MaintenanceWindow? @relation(fields: [windowId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, occurredAt(sort: Desc)])
+  @@map("suppressed_triggers")
 }

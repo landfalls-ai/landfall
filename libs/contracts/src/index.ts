@@ -36,6 +36,8 @@ export * from './buzz-events';
 // 639-incident-classification: the classification vocabulary + the one
 // checked-in source → category mapping (FR-014).
 export * from './incident-category';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201).
+export * from './maintenance-windows';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';

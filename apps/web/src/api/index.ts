@@ -30,6 +30,7 @@ export * from './sso';
 export * from './tenant-idp';
 export * from './guestJoin';
 export * from './governanceSettings';
+export * from './maintenance-windows';
 export * from './warroom';
 export * from './comms';
 export * from './voice';

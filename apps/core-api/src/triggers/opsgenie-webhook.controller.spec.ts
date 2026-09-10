@@ -442,6 +442,13 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
     );
   });
 
+  it('M2 REGRESSION (senior design review): an active maintenance window suppresses it — reports "suppressed", never "opened" with an empty incidentId', async () => {
+    const { controller, triggers } = build({ link: null });
+    triggers.ingestOpsgenie = jest.fn(async () => ({ outcome: 'suppressed', incidentId: '' })) as never;
+
+    await expect(controller.ingest(authed(), payload())).resolves.toEqual({ outcome: 'suppressed' });
+  });
+
   it('attaches to the open room a repeat Create already has, writing nothing', async () => {
     const { controller, triggers } = build({
       link: { incidentId: 'incident-existing' },

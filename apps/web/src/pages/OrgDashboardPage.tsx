@@ -40,6 +40,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   getOrgMetrics,
   getSelfMonitoringCoverage,
+  getActiveMaintenanceWindows,
   listIncidents,
   getDemoStatus,
   startDemo,
@@ -68,6 +69,7 @@ import { GrandboPage } from '../features/grandbo/GrandboPage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
+import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
 import { Billing } from '../billing/Billing';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
@@ -113,12 +115,16 @@ function readTabFromUrl(): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'governance' | 'audit';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'governance' | 'audit' | 'maintenance-windows';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
   { id: 'security', label: 'Security & SSO' },
   { id: 'billing', label: 'Billing' },
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, S2): a section of this
+  // existing settings tab, not a page of its own — the same mechanism every other admin config
+  // surface on this page uses.
+  { id: 'maintenance-windows', label: 'Maintenance windows' },
   // Feature 20260903-101046 (Main-Context Governance): the admission gate's
   // mode and the retraction delivery mode are one governance decision, so they
   // live together here rather than under General.
@@ -301,6 +307,53 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
       )}{' '}
       This is not a health check — Landfall cannot confirm the separate email fallback is
       working.
+    </div>
+  );
+}
+
+/**
+ * specs/20260910-222116-maintenance-suppression-windows (epic #201, story #230, US3). The
+ * "suppression active" indicator, FR-009/FR-010 — silence must never read as health. Follows
+ * `CoverageBanner`'s own precedent exactly (S4/S5, senior design review): a `useQuery` mounted
+ * only on the `incidents` tab, rendering `null` when there is nothing to show. Unlike
+ * `CoverageBanner`, this one polls (`refetchInterval`) — FR-010 requires the indicator to appear
+ * and disappear "with no manual step required," which a load-once query cannot satisfy.
+ */
+function MaintenanceWindowBanner({ slug, isAdmin }: { slug: string; isAdmin: boolean }): React.ReactElement | null {
+  const activeQuery = useQuery({
+    queryKey: ['maintenance-windows-active', slug],
+    queryFn: () => getActiveMaintenanceWindows(slug),
+    refetchInterval: 30_000,
+  });
+  const windows = activeQuery.data?.windows ?? [];
+  if (windows.length === 0) return null;
+  return (
+    <div className="od-coverage-banner" role="status">
+      <span aria-hidden="true">⏸</span>{' '}
+      {windows.length === 1 ? (
+        <>
+          Maintenance window active — <strong>{windows[0].name}</strong>
+          {windows[0].scopeSource || windows[0].scopeServiceId ? (
+            <> ({[windows[0].scopeSource, windows[0].scopeServiceId].filter(Boolean).join(', ')})</>
+          ) : null}
+          . Matching alerts are being silenced, not ignored.
+        </>
+      ) : (
+        <>
+          {windows.length} maintenance windows active — {windows.map((w) => w.name).join(', ')}. Matching alerts
+          are being silenced, not ignored.
+        </>
+      )}{' '}
+      {/* S7: a real entry point, only for the audience that can actually open it — a member's
+          own click on this link would 403. */}
+      {isAdmin && (
+        <a
+          href={`${href.org(slug)}&tab=settings&section=maintenance-windows`}
+          onClick={(e) => handleLinkClick(e, `${href.org(slug)}&tab=settings&section=maintenance-windows`)}
+        >
+          View suppression history
+        </a>
+      )}
     </div>
   );
 }
@@ -500,6 +553,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
             {tab === 'incidents' && (
               <>
                 <CoverageBanner slug={slug} />
+                <MaintenanceWindowBanner slug={slug} isAdmin={role.isAdmin} />
                 {incidentsQuery.isLoading && <SkeletonLines count={3} />}
                 {incidentsQuery.isError && (
                   <ApiErrorNotice
@@ -598,6 +652,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                 {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
                 {settingsSection === 'beacon' && <BeaconSettings slug={slug} />}
                 {settingsSection === 'audit' && <AuditLogPanel slug={slug} />}
+                {settingsSection === 'maintenance-windows' && <MaintenanceWindowsConfig slug={slug} />}
               </>
             )}
           </div>

@@ -12,7 +12,7 @@
 // incident is an ORDINARY incident; the only thing distinguishing it is a
 // `selfmon.marked` event on its timeline (data-model.md §1).
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import {
   Prisma,
@@ -42,6 +42,11 @@ import {
 } from '@landfall/self-monitoring';
 import { IncidentsService } from '../incidents/incidents.service';
 import { SELF_MONITORING_ALARMS } from './alarm-allowlist';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201, M3, senior design review):
+// SelfMonService creates incidents DIRECTLY via IncidentsService.create() — it never goes through
+// TriggersService.ingest() at all, so it needs its own MaintenanceWindowsService injection to get
+// the same suppression coverage every other automated source gets (research.md R2b).
+import { MaintenanceWindowsService } from '../maintenance-windows/maintenance-windows.service';
 
 /** The status values that mean "this episode is over" (data-model.md §4.2). */
 const CLOSED_STATUSES = ['resolved', 'closed', 'archived'];
@@ -54,7 +59,10 @@ export type IngestOutcome =
   | { status: 'duplicate'; httpStatus: 200 }
   | { status: 'ignored'; httpStatus: 200 }
   | { status: 'throttled'; incidentId: string; httpStatus: 200 }
-  | { status: 'confirmed'; httpStatus: 200 };
+  | { status: 'confirmed'; httpStatus: 200 }
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, M3): an active maintenance
+  // window matched this alarm's scope — no incident opened.
+  | { status: 'suppressed'; httpStatus: 200 };
 
 interface OrgRef {
   id: string;
@@ -99,6 +107,11 @@ export class SelfMonService {
     private readonly incidents: IncidentsService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
+    // specs/20260910-222116-maintenance-suppression-windows (epic #201, M3). Optional for the
+    // same reason `TriggersService`'s own `maintenanceWindows` dependency is — a spec file
+    // constructing this class positionally keeps compiling, and an unwired instance simply never
+    // suppresses (fail-open on the FEATURE, not on a security check).
+    @Optional() private readonly maintenanceWindows?: MaintenanceWindowsService,
   ) {}
 
   /** Routes a verified envelope by type. */
@@ -321,7 +334,15 @@ export class SelfMonService {
     }
   }
 
-  /** FR-001/FR-002/FR-015 — feature 002's pipeline, plus the two 040 markers. */
+  /** FR-001/FR-002/FR-015 — feature 002's pipeline, plus the two 040 markers.
+   *
+   * M3 (senior design review, specs/20260910-222116-maintenance-suppression-windows): this method
+   * — and ONLY this method, not `appendRaise`/`appendRecover`/`circuit_breaker`'s callers above,
+   * which all append to an incident that is ALREADY open (FR-008's last sentence exempts an
+   * already-open incident's own follow-ups) — is the one place `SelfMonService` opens a brand-new
+   * incident. It does so by calling `IncidentsService.create()` DIRECTLY, never through
+   * `TriggersService.ingest()`, so it needs the identical suppression check wired in separately.
+   */
   private async createIncident(
     org: OrgRef,
     envelope: Extract<SnsEnvelope, { Type: 'Notification' }>,
@@ -329,6 +350,26 @@ export class SelfMonService {
     entry: AllowedAlarm,
   ): Promise<IngestOutcome> {
     const actorId = 'selfmon';
+    const source = 'cloudwatch';
+    const entityId = `landfall-${entry.environment}`;
+
+    if (this.maintenanceWindows) {
+      const matched = await this.maintenanceWindows.isSuppressed(org.id, { source, entityId });
+      if (matched.length > 0) {
+        // `MaintenanceWindowsService.recordSuppressed` already writes the `trigger.suppressed`
+        // audit row — nothing further to audit here.
+        await this.maintenanceWindows.recordSuppressed(org.id, matched, {
+          source,
+          entityKind: 'service',
+          entityId,
+          rawSummary: normalized.reason ?? normalized.alarmName,
+          occurredAt: new Date().toISOString(),
+        });
+        this.logger.debug(`selfmon alarm ${normalized.alarmKey} suppressed by an active maintenance window`);
+        return { status: 'suppressed', httpStatus: 200 };
+      }
+    }
+
     const incident = await this.incidents.create(org.slug, actorId, undefined, 'trigger');
 
     // seq 0 — `incident.triggered`, byte-identical in shape to feature 002's,

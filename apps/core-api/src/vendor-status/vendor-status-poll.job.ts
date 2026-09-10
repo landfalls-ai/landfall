@@ -230,7 +230,10 @@ export class VendorStatusPollJob implements ScheduledJob {
       }
 
       const normalized = buildNormalizedTrigger(advisory, match.element.id, match.element.title, 'trigger');
-      const result = await this.triggers.ingestVendorStatus(normalized, triggerOrg);
+      // M1 (senior design review): the automated poller — pass `humanInitiated: false` so a
+      // scope-matching active maintenance window suppresses this exactly like any other automated
+      // source. A suppressed result falls through to the `notified` branch below, unchanged.
+      const result = await this.triggers.ingestVendorStatus(normalized, triggerOrg, false);
       const outcome = result.outcome === 'opened' ? 'incident-opened' : result.outcome === 'attached' ? 'incident-attached' : (existing?.outcome ?? 'notified');
       await this.upsertMatch(tenantId, advisory.id, match.element.id, {
         elementConfidence: match.element.confidence,
@@ -256,7 +259,12 @@ export class VendorStatusPollJob implements ScheduledJob {
       const normalized = buildNormalizedTrigger(match.advisory, match.architectureElementId, match.architectureElement.title, 'recovery');
       // decideForExternalRef's own replay check makes a second cycle's identical call a true
       // no-op (M2/M3) — safe to call every cycle while the advisory stays resolved.
-      await this.triggers.ingestVendorStatus(normalized, triggerOrg);
+      // M1 (senior design review, maintenance windows): the automated poller — `humanInitiated:
+      // false`. A recovery never opens a NEW incident (it only appends a follow-up to an
+      // already-open one via `ingestIdentityBearing`'s attach branch), so `suppressible` is never
+      // actually consulted on this path — passed for consistency with the call above, not because
+      // it changes behavior here.
+      await this.triggers.ingestVendorStatus(normalized, triggerOrg, false);
     }
   }
 
