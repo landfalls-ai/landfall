@@ -53,10 +53,40 @@ identical for all of them (Watched Provider + Vendor Advisory key entities).
 - Index `(provider, provider_updated_at)` — detecting whether a re-poll changed anything before
   doing any per-tenant matching work.
 - **No RLS**: this table carries no tenant data — every column is the vendor's own public
-  advisory content, identical regardless of who reads it (same class of non-tenant reference data
-  as the `organizations` table's own root status, or the `VENDOR_STATUS_PROVIDERS` code registry,
-  just persisted because it needs polling history and re-poll diffing). `landfall_app` gets a
-  plain `GRANT SELECT, INSERT, UPDATE` with no policy.
+  advisory content, identical regardless of who reads it (the same class of non-tenant reference
+  data as the `VENDOR_STATUS_PROVIDERS` code registry, just persisted because it needs polling
+  history and re-poll diffing). `landfall_app` gets a plain `GRANT SELECT, INSERT, UPDATE` with no
+  policy.
+
+## 1a. `landfall_list_vendor_status_watch_tenant_ids()` (SECURITY DEFINER function, not a table)
+
+**M1 (senior design review, 2026-09-10)**: `background-worker` connects as `landfall_app` with RLS
+FORCED and no `app.tenant_id` set — a bare `SELECT DISTINCT tenant_id FROM
+vendor_watch_subscriptions` from `VendorStatusPollJob` would return zero rows for every tenant,
+always, exactly the failure mode `landfall_list_stalled_architecture_source_tenant_ids`
+(`0059_architecture_map/migration.sql:251`) exists to prevent for the architecture-ingest recovery
+sweep. This feature adds the identical shape:
+
+```sql
+CREATE OR REPLACE FUNCTION "landfall_list_vendor_status_watch_tenant_ids"()
+  RETURNS TABLE(tenant_id uuid)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public
+AS $$
+  SELECT DISTINCT tenant_id FROM vendor_watch_subscriptions WHERE enabled = true;
+$$;
+
+GRANT EXECUTE ON FUNCTION "landfall_list_vendor_status_watch_tenant_ids"() TO "landfall_app";
+```
+
+Runs as owner (bypasses FORCE RLS) so `background-worker` can enumerate which tenants have an
+enabled watch before re-entering RLS via `withTenant` per tenant for the actual match/ingest work.
+Exposes only `tenant_id`, never row data. Integration tests apply schema via `prisma db push`,
+which never runs migration SQL — `VendorStatusPollJob` mirrors
+`ArchitectureIngestRecoverySweep.sweep()`'s own tolerance: the raw query is wrapped in try/catch,
+logged at debug on failure, and the cycle no-ops rather than throwing.
 
 ## 2. `vendor_provider_health` (new table — global, NOT tenant-scoped, no RLS)
 
@@ -83,7 +113,7 @@ its configured response (FR-010).
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid pk | |
-| `tenant_id` | uuid, FK `organizations(id) ON DELETE RESTRICT` | RLS key |
+| `tenant_id` | uuid, FK `organizations(id) ON DELETE CASCADE` | RLS key (S6: matches `0059_architecture_map`'s convention for a tenant table with no independent reason to block an org's deletion) |
 | `provider` | text | one of `VENDOR_STATUS_PROVIDERS` |
 | `response_level` | text | `'notify'` \| `'auto-incident'` (FR-011 default is `'notify'` — enforced at the API layer, not a DB default, so a row is never silently written without an explicit choice) |
 | `severity_threshold` | text? | one of the advisory `impact` values; meaningful only when `response_level = 'auto-incident'` (FR-010) |
@@ -101,11 +131,18 @@ its configured response (FR-010).
   `marketplace.source.installed`.
 - **Side effect on first row for a tenant** (research.md R3): creating a tenant's first
   `vendor_watch_subscriptions` row also creates (idempotently) one `integration_configs` row for
-  `(tenant_id, 'vendor-status')` with empty `non_secrets`/no secret, so the `vendor-status` source
-  plugin becomes resolvable for that tenant and appears in `get_signal_catalog`. Deleting a
-  tenant's last subscription does NOT retract that connection (mirrors `source_installs`'
-  "uninstall refused while a configured connection exists" caution in reverse — leaving read
-  access to already-cached advisory data available is harmless and avoids a churny
+  `(tenant_id, 'vendor-status')` with `configured: true` and empty `non_secrets: {}`/no secret keys
+  (S2 — `configured: true` is the field `tenant-credential-resolver.ts:275-289`'s whole catalog
+  path keys on; a `configured: false` row would make the source resolve `not-configured` despite
+  the subscription existing), so the `vendor-status` source plugin becomes resolvable for that
+  tenant and appears in `get_signal_catalog`. This requires `VendorStatusIntegrationAdapter`
+  (S2, plan.md) to be registered in `IntegrationsService`'s adapter registry — otherwise
+  `SourceInstallService`'s marketplace catalog has no entry for `vendor-status` at all and
+  `assertSource` would 404 an install/uninstall call against it (the source stays
+  default-installed per research.md R3, so this only matters for the catalog listing, not for
+  gating). Deleting a tenant's last subscription does NOT retract that connection (mirrors
+  `source_installs`' "uninstall refused while a configured connection exists" caution in reverse —
+  leaving read access to already-cached advisory data available is harmless and avoids a churny
   reconnect/disconnect cycle for an org toggling one provider at a time).
 
 ## 4. `vendor_status_matches` (new table — tenant-scoped, RLS)
@@ -116,13 +153,13 @@ including the reasoning (FR-009), and what happened as a result.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid pk | |
-| `tenant_id` | uuid, FK `organizations(id) ON DELETE RESTRICT` | RLS key |
-| `advisory_id` | uuid, FK `vendor_advisories(id) ON DELETE RESTRICT` | |
-| `architecture_element_id` | uuid, FK `architecture_elements(id) ON DELETE RESTRICT` | the matched `external_dependency` element |
+| `tenant_id` | uuid, FK `organizations(id) ON DELETE CASCADE` | RLS key (S6) |
+| `advisory_id` | uuid, FK `vendor_advisories(id) ON DELETE RESTRICT` | global table, no cascade convention to match — RESTRICT is the conservative default |
+| `architecture_element_id` | uuid, FK `architecture_elements(id) ON DELETE CASCADE` | the matched `external_dependency` element (S6: matches `0059_architecture_map`'s own `ON DELETE CASCADE` for every FK onto `architecture_elements`) |
 | `element_confidence` | text | `MemoryConfidence` value copied from the element at match time (FR-006 — a later human correction to the element shouldn't rewrite history here) |
 | `match_reasoning` | text | e.g. `"advisory component 'CDN/Cache' matched alias 'cdn' against element.title 'Cloudflare CDN'"` (FR-009) |
 | `response_level` | text | copied from the subscription at match time |
-| `outcome` | text | `'notified'` \| `'incident-opened'` \| `'incident-attached'` \| `'incident-enriched'` \| `'ignored-recovery-no-open-match'` |
+| `outcome` | text | `'notified'` \| `'incident-opened'` \| `'incident-attached'` \| `'incident-enriched'` \| `'ignored-recovery-no-open-match'` (S4: `'incident-enriched'` is v2, deferred with FR-008 — v1's `'incident-attached'` only ever means the ordinary `externalRef` open-or-attach decision, R2/M2, never an entity-overlap heuristic) |
 | `incident_id` | uuid? | set when outcome opens/attaches/enriches an incident |
 | `notified_declared_by_user_id` | uuid? | set once a `'notified'` match's "Declare incident" action is taken |
 | `created_at` / `updated_at` | timestamptz | |
@@ -141,18 +178,34 @@ including the reasoning (FR-009), and what happened as a result.
 - `INTERNAL_TRIGGER_SOURCES` widened to `['manual', 'edge-investigation', 'vendor-status']`
   (`libs/contracts/src/trigger-sources.ts`); `TRIGGER_SOURCES` and the derived `TriggerSource`
   type follow automatically. The registry/closed-vocabulary test's expected list grows by one.
-- `ExternalTriggerRef` (existing shape, `libs/contracts/src/trigger-events.ts`) gains a new
-  `system` value: `'vendor-status'`, `id: '<provider>:<providerAdvisoryId>'` (parallels the
-  `datadog:alert:<id>` / `cloudwatch:<AlarmArn>` shapes already documented for the alert-dedup
-  feature, research.md R2).
-- A new timeline event type, `TRIGGER_EVENT_TYPES.VENDOR_STATUS_ENRICHED =
-  'vendor_status.enriched'` (research.md R2's FR-008 heuristic), payload
-  `{ advisoryId, provider, externalRef, matchedElementId, occurredAt, message }`. Actor: the
-  system. Never changes status or severity — same constraints as `trigger.repeated`.
+- `IncidentTriggeredPayloadSchema.ingest` (M4, `libs/contracts/src/trigger-events.ts`) widened to
+  add **`'internal'`**, not `'vendor-status'` — see plan.md's M4 resolution for why: `ingest`
+  documents which CREDENTIAL PATH admitted the trigger, and a background poller has none (unlike
+  `manual`/`edge-investigation`, which both stamp `'session'`). `'internal'` is reusable by any
+  future poller-originated internal source; `source: 'vendor-status'` still carries WHERE the
+  trigger came from. `IngestPath` (`triggers.service.ts`) gains the same member.
+- `ExternalTriggerRef` (existing shape, `libs/contracts/src/trigger-events.ts`, ALL of `system`,
+  `id`, `deliveryId` required — M3, only `url` is optional): `system: 'vendor-status'`, `id:
+  '<provider>:<providerAdvisoryId>'` (the ATTACH identity — parallels the `datadog:alert:<id>` /
+  `cloudwatch:<AlarmArn>` shapes already documented for the alert-dedup feature, research.md R2),
+  `deliveryId: '<provider>:<providerAdvisoryId>:<providerUpdatedAtIso>'` (the REPLAY identity — M3:
+  folds in the vendor's own `updated_at`, so an unchanged re-poll is a true no-op and a genuine
+  vendor update is a new delivery, correctly recorded as a repeat/recovery rather than silently
+  swallowed). `NormalizedTrigger.deliveryIdSource = 'provider'` (M3) — this IS a provider-supplied
+  identity (folded from `provider_updated_at`, not derived from arbitrary payload content), so the
+  replay check actually runs.
+- `vendor_status.enriched` (research.md R2's FR-008 heuristic) is **deferred to v2** (S4) — FR-008
+  itself is marked `(v2, deferred)` in `spec.md`. v1 never attempts cross-entity enrichment; every
+  match either attaches by identical `externalRef` (the ordinary M2/R2 mechanism) or opens fresh —
+  the conservative default SC-002 already prefers. No new timeline event type ships with v1.
 - `IncidentTriggeredPayload` (existing shape) carries the same fields every other source already
   supplies (`externalRef`, `source: 'vendor-status'`, `rawSummary`); no new payload fields needed
   beyond what R2's `NormalizedTrigger` construction fills in from the matched advisory + element
-  (title names the dependency and states "external", per FR-013).
+  (title names the dependency and states "external", per FR-013; `entityHints` encodes the matched
+  `architecture_element_id` for `resolve.ts`'s vendor-status branch to read directly — N1: entity
+  resolution for this source does NOT go through the generic ARN/distribution-id
+  `resolveEntityFromHints` helper, since the entity is already known from the match, not inferred
+  from hints).
 
 ## 6. Signal plugin shape (`libs/signals`, no schema change)
 
@@ -168,6 +221,39 @@ including the reasoning (FR-009), and what happened as a result.
 All three return the `vendor_advisories`/`vendor_watch_subscriptions` rows verbatim inside the
 standard `RawResult` provenance envelope (constitution v2.2.0) — no normalized cross-provider
 shape, consistent with every other plugin.
+
+**S1**: this is the first `SourcePlugin` reading Postgres directly instead of calling a vendor API,
+so it needs a new port rather than an invented `FactoryDeps` field: `VendorStatusStorePort`
+(`libs/signals/src/plugins/vendor-status/store-port.ts`, lib-side, no Prisma import —
+`listWatchedProviders(tenantId)`, `listOpenAdvisories(tenantId, provider?)`), plumbed through a new
+optional `FactoryDeps.vendorStatusStore` field. Core-api's `VendorStatusReadStoreService`
+(`apps/core-api/src/vendor-status/`, depends only on `PrismaService`/`withTenant`) implements it and
+is wired into `TenantCredentialResolver.deps()`.
+
+**S3**: the `vendor-status-watch` `FlagsService` gate (research.md R5) is checked inside
+`TenantCredentialResolver.resolve()`, alongside the existing `not-installed` check (same ordering:
+checked before the credential build even starts, same as the `not-installed` check that already
+sits there) — NOT in `listFor`/`configuredSources` (catalog-listing
+only, does not gate `invoke()`/tool dispatch) and NOT in `buildFrom` (no tenant id in its
+signature, so it cannot gate). An agent naming `vendor-status` directly is refused the same way an
+uninstalled source is refused, not merely omitted from the catalog.
+
+## 7. Matcher scope (research.md R8, S6)
+
+The matcher's candidate set is `listExternalDependencies(tenantId)` (a new
+`ArchitectureMapService` method, plan.md, filtering `listActiveElements(tenantId)` to
+`elementType = 'external_dependency' AND status = 'active'`) — a soft-deleted (`status='deleted'`)
+or conflicted (`status='conflicted'`) element is never matched. `listActiveElements` already
+excludes `'deleted'`/`'conflicted'` at the write-port level for its OWN callers, but this feature's
+filter states the requirement explicitly rather than relying on that as an unstated side effect.
+
+## 8. Health surfaced to the customer (S5)
+
+`GET /o/:slug/vendor-status/providers` (contracts/http-api.md) includes, per provider, `health:
+{lastSuccessAt, blindSince, consecutiveFailures}` sourced verbatim from `vendor_provider_health` —
+FR-003's "MUST NOT appear healthy" is satisfied by SHOWING the dead-watch state in the response and
+the web panel, not by omitting the field. The internal self-mon alerting path (research.md R6) for
+the failure itself is unchanged and additional.
 
 ## Entity relationship summary
 

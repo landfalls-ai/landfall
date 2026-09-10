@@ -7,18 +7,24 @@
 import React, { useState } from 'react';
 import { IntegrationsPanel } from './IntegrationsPanel';
 import { MarketplacePanel } from '../marketplace/MarketplacePanel';
+// specs/20260825-vendor-status-watch (epic #2029): a third section, same tab pattern.
+import { ProviderWatchPanel } from '../vendor-status/ProviderWatchPanel';
+import { NotifiedMatchesInbox } from '../vendor-status/NotifiedMatchesInbox';
 import '../org/org.css';
 
-export type IntegrationsSection = 'catalog' | 'marketplace';
+export type IntegrationsSection = 'catalog' | 'marketplace' | 'vendor-status';
 
 const SECTIONS: Array<{ id: IntegrationsSection; label: string }> = [
   { id: 'catalog', label: 'Integrations' },
   { id: 'marketplace', label: 'Marketplace' },
+  { id: 'vendor-status', label: 'Vendor Status Watch' },
 ];
 
 export function readIntegrationsSection(search: string): IntegrationsSection {
   const requested = new URLSearchParams(search).get('section');
-  return requested === 'marketplace' ? 'marketplace' : 'catalog';
+  if (requested === 'marketplace') return 'marketplace';
+  if (requested === 'vendor-status') return 'vendor-status';
+  return 'catalog';
 }
 
 function writeSectionToUrl(section: IntegrationsSection): void {
@@ -53,7 +59,16 @@ export function IntegrationsTabs({ slug }: { slug: string }): React.ReactElement
           </button>
         ))}
       </nav>
-      {section === 'catalog' ? <IntegrationsPanel slug={slug} /> : <MarketplacePanel slug={slug} />}
+      {section === 'catalog' ? (
+        <IntegrationsPanel slug={slug} />
+      ) : section === 'marketplace' ? (
+        <MarketplacePanel slug={slug} />
+      ) : (
+        <>
+          <NotifiedMatchesInbox slug={slug} />
+          <ProviderWatchPanel slug={slug} />
+        </>
+      )}
     </>
   );
 }

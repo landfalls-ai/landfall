@@ -58,6 +58,7 @@ import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { ArchitectureMapModule } from './architecture-map/architecture-map.module';
+import { VendorStatusModule } from './vendor-status/vendor-status.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { MailModule } from './mail/mail.module';
 import { FlagsModule } from './flags/flags.module';
@@ -171,6 +172,11 @@ import { BuzzModule } from './buzz/buzz.module';
     // transitively via OrgMemoryModule) matching this codebase's own
     // "list every module explicitly" convention (see OrgMemoryModule itself).
     ArchitectureMapModule,
+    // specs/20260825-vendor-status-watch (epic #2029): dual-imported here AND in
+    // worker-app.module.ts, mirroring ArchitectureMapModule's own precedent immediately above —
+    // the controller only ever ACTS here; the poll job only ever acts in background-worker
+    // (runsBackgroundRole gates).
+    VendorStatusModule,
     WorkflowsModule,
     // 20260905-104436-buzz-acp-integration: the Buzz connection routes, reactor, retry
     // sweep and canvas mirror. Default-off and simulated until an admin connects.

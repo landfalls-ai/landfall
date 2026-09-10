@@ -41,6 +41,15 @@ plus, for a caller with the entitlement, this org's current subscription state:
       severityThreshold: string | null;
       enabled: boolean;
     };
+    // S5 (senior design review): a blind watch MUST NOT appear healthy — surfaced, never hidden.
+    // Sourced verbatim from vendor_provider_health (data-model.md §2/§8), present regardless of
+    // whether this org is entitled or subscribed (it is a fact about Landfall's own watch, not a
+    // customer resource).
+    health: {
+      lastSuccessAt: string | null;
+      blindSince: string | null;       // set once consecutiveFailures crosses 3 (~15 min, SC-007)
+      consecutiveFailures: number;
+    };
   }>;
 }
 ```

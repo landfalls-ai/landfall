@@ -40,6 +40,9 @@ import {
   // LANDFALL_FAKE_SOURCE=1 (research R9).
   FakeSourceIntegrationAdapter,
   RemoteSourceIntegrationAdapter,
+  // specs/20260825-vendor-status-watch (senior design review S2): no credential (status feeds
+  // are public) — registered unconditionally, unlike the dev-gated fake source above.
+  VendorStatusIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -187,7 +190,10 @@ export class IntegrationsService {
     .register(new GrafanaIntegrationAdapter())
     // pluggable-core US4 (T084): the generic MCP-server telemetry source. One
     // registration line is the whole integration-side cost of a new source.
-    .register(new McpServerIntegrationAdapter());
+    .register(new McpServerIntegrationAdapter())
+    // specs/20260825-vendor-status-watch (S2): no DI dependency needed — vendor-status has no
+    // platform-level credential to share with another call site, same as Prometheus/Loki above.
+    .register(new VendorStatusIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,

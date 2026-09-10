@@ -28,8 +28,9 @@ hand-guessed shape.
    "Cloudflare CDN" element) into `vendor_advisories` via `VENDOR_STATUS_FIXTURE_MODE`'s next poll
    cycle (or trigger `VendorStatusPollJob.run()` directly in a test).
 4. Confirm an incident opens: its `incident.triggered` event's `source = 'vendor-status'`,
-   `externalRef = { system: 'vendor-status', id: 'cloudflare:<providerAdvisoryId>' }`, and its
-   title/summary name the specific dependency and state the cause is external (FR-013).
+   `externalRef = { system: 'vendor-status', id: 'cloudflare:<providerAdvisoryId>', deliveryId:
+   'cloudflare:<providerAdvisoryId>:<providerUpdatedAtIso>' }` (M3 — `deliveryId` is required), and
+   its title/summary name the specific dependency and state the cause is external (FR-013).
 5. Confirm the incident's timeline (or an incident detail field) states `elementConfidence` —
    `'unconfirmed'` if the dependency was auto-mapped, `'established'` if a human confirmed it
    (User Story 1 scenario 3) — and links the advisory's own `url` (scenario 2).
@@ -76,7 +77,15 @@ outcome=notified` lists it with the match reasoning and the matched element's co
    framed, not a request to diagnose the vendor's own systems (FR-017) — this is a prompt-shaping
    check, verified by reading the room's proposals, not a new tool call.
 3. Confirm the org's own downstream services (via the Architecture Map's `depends_on` edges into
-   the matched element) are named in the room (FR-016).
+   the matched element) are named in the room (FR-016). **Known gap, recorded 2026-09-10 (T040)**:
+   verified there is currently NO MCP-exposed read tool for the Architecture Map at all (checked
+   `libs/mcp-gateway`/`apps/core-api/src/mcp-gateway` — nothing architecture-map-shaped is
+   registered there), so FR-016's traversal is not yet reachable by the investigating agent through
+   `query_signals` the way FR-018 requires for vendor status itself. This is a pre-existing gap in
+   the Architecture Map feature (specs/20260825-architecture-map), not something introduced by this
+   feature, and building a new MCP tool for it is out of this feature's own scope (P2, and a
+   genuinely separate capability from watching vendor status) — tracked on issue #2029 as
+   needs-human/follow-up rather than silently left unrecorded.
 
 ## 6. User Story 5 — premium gating
 

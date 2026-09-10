@@ -32,6 +32,8 @@ import { BuzzDoc } from './pages/integrations/Buzz';
 import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
 import { RemoteSourceDoc } from './pages/integrations/RemoteSource';
 import { RemoteSourceTriggeringDoc } from './pages/triggering/RemoteSource';
+import { VendorStatusWatchDoc } from './pages/integrations/VendorStatusWatch';
+import { VendorStatusWatchTriggeringDoc } from './pages/triggering/VendorStatusWatch';
 import { DataSourcesArchitectureDoc } from './pages/architecture/DataSources';
 import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
@@ -85,6 +87,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
   '/integrations/remote-source': () => <RemoteSourceDoc />,
   '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/integrations/vendor-status-watch': () => <VendorStatusWatchDoc />,
+  '/triggering/vendor-status-watch': () => <VendorStatusWatchTriggeringDoc />,
   '/architecture/data-sources': () => <DataSourcesArchitectureDoc />,
   '/architecture/auto-mapping': () => <AutoMappingArchitectureDoc />,
   '/reference/source-sdk': () => <SourceSdkDoc />,

@@ -287,8 +287,15 @@ the entitlement.
   resulting alert MUST carry that confidence (User Story 1, scenario 3).
 - **FR-007**: The system MUST NOT raise a second incident for a disruption already raised, and
   MUST attach a provider's subsequent updates to the existing incident.
-- **FR-008**: Where an organization already has an open incident attributable to the same
-  underlying failure, the system MUST enrich it rather than opening a competing one.
+- **FR-008 (v2, deferred — senior design review 2026-09-10, S4)**: Where an organization already
+  has an open incident attributable to the same underlying failure, the system MUST enrich it
+  rather than opening a competing one. Deferred out of v1: the review found the "matches" predicate
+  underspecified in ways that block implementation (no `Incident.entity` column, no defined
+  match algorithm between an `EventEntityRef.id` and an element's `title`/`elementKey`, no
+  tie-break, no stated anchor timestamp) and no way to pin it with the same rigor FR-009 demands
+  without inventing an unreviewed heuristic. v1 always opens/attaches by `externalRef` only
+  (FR-007's mechanism) — the conservative default SC-002 already prefers (two incidents over one
+  wrongly-merged one). Tracked for v2 on issue #2029.
 - **FR-009**: Every match decision MUST be explainable after the fact — which mapped dependency
   matched which part of which advisory. A match nobody can explain cannot be tuned, and this
   mechanism will need tuning.

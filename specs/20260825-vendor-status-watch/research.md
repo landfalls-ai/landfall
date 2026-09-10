@@ -42,7 +42,28 @@ or a sibling `plan.md` is cited, the underlying source file was also opened.
 `ArchitectureMapStore`'s consuming service layer (not the write port — this feature is read-only
 against the map, per spec's own scope boundary). No schema change to architecture-map tables.
 
+## R1a. Matcher candidate scope excludes soft-deleted/conflicted elements (S6, senior design review)
+
+`listActiveElements` returns elements the write port already excludes `'deleted'`/`'conflicted'`
+for at write time, but this feature states the filter explicitly rather than relying on that as an
+unstated side effect: the new `ArchitectureMapService.listExternalDependencies(tenantId)` filters
+to `elementType === 'external_dependency' && status === 'active'`. A conflicted element (content
+frozen pending human resolution, per `ArchitectureConflict`'s own model) is excluded for the same
+reason a deleted one is — neither is a dependency the org has currently confirmed exists in the
+shape stored.
+
 ## R2. Trigger pipeline: reuse the open-or-attach core via a new internal ingest method, not a new webhook provider
+
+**CORRECTED 2026-09-10 (senior design review M2/M3/M4)** — see plan.md's resolutions section and
+`contracts/signals-and-triggers.md` for the corrected mechanism. Summary of what changed from the
+original draft below: `ingestVendorStatus` must call the private `ingestIdentityBearing` (which
+runs the real `decideForExternalRef` open/attach/repeat/recovery decision), not `ingest()` directly
+(`ingest()` unconditionally opens, with no dedup lookup at all — reachable only through
+`ingestIdentityBearing` or a caller, like `ingestPagerDuty`/`ingestGithub`/`ingestOpsgenie`, that
+has already made its own dedup decision before calling it, which the poller has not). `IngestPath`
+and `IncidentTriggeredPayloadSchema.ingest` gain `'internal'`, not `'vendor-status'` (M4).
+`ExternalTriggerRef.deliveryId` (required, previously omitted) is
+`<provider>:<providerAdvisoryId>:<providerUpdatedAtIso>` with `deliveryIdSource: 'provider'` (M3).
 
 - The vocabulary (`libs/contracts/src/trigger-sources.ts`) is closed and code-generated-consistent
   by a registry test: `TRIGGER_PROVIDER_IDS = ['cloudwatch','datadog','coralogix','sentry',
@@ -57,18 +78,27 @@ against the map, per spec's own scope boundary). No schema change to architectur
   (`TriggersService.ingestEdgeInvestigation(normalized, slug, actorUserId)` at
   `apps/core-api/src/triggers/triggers.service.ts:658`), an internal source whose caller already
   holds a `NormalizedTrigger` and calls straight into the shared `ingest()` core.
-- **Decision**: add `'vendor-status'` as a third member of `INTERNAL_TRIGGER_SOURCES`, and a new
-  `TriggersService.ingestVendorStatus(normalized: NormalizedTrigger, org: TriggerOrg, externalRef:
-  ExternalTriggerRef): Promise<TriggerResult>` modeled exactly on `ingestPagerDuty`/`ingestGithub`
-  (`triggers.service.ts:678-696`) — same `ingest()` core, same seed-event pair, same audit entry,
-  called directly by the poller's per-org match/response step (not through HTTP). The registry
-  test asserting `TriggerSourceSchema.options` equals registered providers + internal sources
-  needs its list widened by one; nothing else in the closed-vocabulary machinery changes.
-- **FR-007 (no double-open, attach updates) is fully covered by the existing mechanism as-is**: an
-  `ExternalTriggerRef { system: 'vendor-status', id: '<provider>:<providerAdvisoryId>' }` stamped
-  on `incident.triggered` and looked up by `decideForExternalRef()`
-  (`triggers.service.ts:500-548`) is the *same* open-or-attach lookup PagerDuty/GitHub/Buzz/Grafana
-  already use — no new logic needed, just a new `externalRef.system` value.
+- **Decision (CORRECTED 2026-09-10, M2/M3)**: add `'vendor-status'` as a third member of
+  `INTERNAL_TRIGGER_SOURCES`, and a new `TriggersService.ingestVendorStatus(normalized:
+  NormalizedTrigger, org: TriggerOrg): Promise<TriggerResult>` — **NOT** modeled on
+  `ingestPagerDuty`/`ingestGithub` (those two call `ingest()` directly because their OWN webhook
+  service already made the dedup decision before calling in). The poller has made no such decision,
+  so `ingestVendorStatus` must instead be a one-line wrapper over the private
+  `ingestIdentityBearing(normalized, org, 'internal')` — the SAME method `ingestAutomated`/
+  `ingestBuzz`/`ingestGrafana` funnel through, which is what actually RUNS
+  `decideForExternalRef`. Calling `ingest()` directly, as the original draft specified, opens a new
+  incident on every single poll of a still-open advisory forever — this was a feature-blocking
+  defect the senior design review caught (M2), not a documentation gap. The registry test asserting
+  `TriggerSourceSchema.options` equals registered providers + internal sources needs its list
+  widened by one; nothing else in the closed-vocabulary machinery changes.
+- **FR-007 (no double-open, attach updates) is fully covered by the existing mechanism, PROVIDED
+  `ingestVendorStatus` routes through `ingestIdentityBearing`** (M2): an `ExternalTriggerRef {
+  system: 'vendor-status', id: '<provider>:<providerAdvisoryId>', deliveryId:
+  '<provider>:<providerAdvisoryId>:<providerUpdatedAtIso>' }` (M3 — `deliveryId` is REQUIRED by
+  `ExternalTriggerRefSchema` and was missing from the original draft entirely) stamped on
+  `incident.triggered` and looked up by `decideForExternalRef()` (`triggers.service.ts:500-548`) is
+  the *same* open-or-attach lookup PagerDuty/GitHub/Buzz/Grafana already use — no new logic needed,
+  just a new `externalRef.system` value and a real path to the method that reads it.
 - **FR-015 (vendor resolution recorded, never auto-resolves)**: reuses the `trigger.recovered`
   system event exactly as built for the 2026-09-04 alert-dedup-recovery feature
   (`TRIGGER_EVENT_TYPES.TRIGGER_RECOVERED`, `TriggerRecoveredPayload`,
@@ -80,19 +110,31 @@ against the map, per spec's own scope boundary). No schema change to architectur
   `libs/triggers/src/similarity.ts`, which backs a manual-trigger *preview* endpoint only, never
   auto-attach. Building full root-cause correlation is out of scope for this feature (the spec's
   own Edge Cases section already frames this as a "should enrich" aspiration, not a solved
-  problem elsewhere). **Decision (Clarifications 2026-09-10)**: a conservative v1 heuristic —
-  before opening, look for an OPEN incident in the same tenant whose resolved `entity` matches one
-  of the affected dependency's downstream services (per R1's traversal) AND that opened within a
-  60-minute lookback of the advisory's detection; if found, append an enrichment timeline entry to
-  it (a new event type, `vendor_status.enriched`, payload mirrors `TriggerRepeatedPayload`'s shape
-  but keyed by entity overlap rather than identical `externalRef`) instead of opening. This
-  deliberately favors two incidents over a wrongly-merged one (SC-002 priority).
-- **Severity resolution**: `resolve.ts` special-cases `manual`/`edge-investigation` by source name
-  directly (`apps/core-api/src/triggers/resolve.ts:25,39`) rather than through the provider
-  registry (that registry is for the *webhook* providers only). **Decision**: add a third
-  `if (trigger.source === 'vendor-status')` branch mapping the vendor's own stated impact
+  problem elsewhere). **DEFERRED TO V2 (senior design review 2026-09-10, S4)**: the Clarifications
+  session's conservative heuristic (a 60-minute entity-overlap lookback, a new
+  `vendor_status.enriched` event) turned out to be underspecified in ways that block a v1
+  implementation — no `Incident.entity` column (it lives inside `incident.triggered.payload.entity`,
+  needing a JSONB timeline query, same shape as `decideForExternalRef`'s own query), no defined
+  matching algorithm between an `EventEntityRef.id` and an element's `title`/`elementKey`
+  (exact/normalized/token/substring is undecided), no tie-break for multiple qualifying incidents,
+  no stated anchor timestamp for the window. Rather than ship an unreviewed heuristic, **v1 always
+  opens/attaches by `externalRef` only** (FR-007's mechanism above) — exactly the conservative
+  default SC-002 already prefers (two incidents over one wrongly-merged one). FR-008 moves to v2,
+  tracked on issue #2029.
+- **Severity + entity resolution**: `resolve.ts` special-cases `manual`/`edge-investigation` by
+  source name directly (`apps/core-api/src/triggers/resolve.ts:25,39`) rather than through the
+  provider registry (that registry is for the *webhook* providers only, since a `TriggerProvider`
+  requires an `auth` mode a background poller has none of). **Decision (N1 fix)**: add a third
+  `if (trigger.source === 'vendor-status')` branch reading `trigger.severityHints.priority` —
+  **never** a nonexistent `trigger.payload.impact` (`NormalizedTrigger` has no `payload` field, only
+  `rawPayload`/`severityHints`; the poller sets `severityHints.priority` to the advisory's own
+  stated impact) — mapping the vendor's own stated impact
   (`critical`/`major`/`minor`/`none` in the Statuspage.io vocabulary, R4) to `sev1..sev4`, in the
-  same file, same shape.
+  same file, same shape. The same branch resolves the entity directly as `{ kind:
+  'external_dependency', id: trigger.entityHints[0] }` — the matched `architecture_element_id`,
+  which the poller already knows from the matcher's own decision — rather than through
+  `resolveEntityFromHints` (that helper infers an entity from ARN/distribution-id-shaped hints,
+  which does not apply here: the entity is already resolved, not inferred).
 
 ## R3. Signal catalog: register as a source plugin (no per-provider agent tooling), not a bespoke MCP tool
 
@@ -120,26 +162,44 @@ against the map, per spec's own scope boundary). No schema change to architectur
   unconditionally in the default factory list (harmless, per the fake source's own comment: "the
   only gate that matters is whether a connection exists"), with an essentially-empty
   `credentialSchema`.
+- **S1 (senior design review 2026-09-10)**: unlike every other factory, `buildFrom` here has no
+  vendor API to call — it needs to read `vendor_advisories`/`vendor_watch_subscriptions` directly,
+  and `FactoryDeps` (`libs/signals/src/plugins/factory.ts`) has no field for that (it deliberately
+  carries no Prisma-shaped dependency — the lib never imports core-api). **Decision**: add a narrow
+  port, `VendorStatusStorePort` (`libs/signals/src/plugins/vendor-status/store-port.ts` —
+  `listWatchedProviders(tenantId)`, `listOpenAdvisories(tenantId, provider?)`), as a new optional
+  `FactoryDeps.vendorStatusStore` field, the same shape as `aws`/`githubAppAuth`. Core-api's
+  `VendorStatusReadStoreService` (`apps/core-api/src/vendor-status/`, depends only on
+  `PrismaService`/`withTenant`, no dependency on the full `VendorStatusModule` or `TriggersModule`
+  — avoiding a module cycle) implements it and is wired into `TenantCredentialResolver.deps()`.
 - The per-tenant gate that actually matters is whether a **connection row
   (`integration_configs`)** exists for `(tenantId, 'vendor-status')` — `buildFrom`/`resolve()`
   refuses with `not-configured` otherwise, exactly like every other source
   (`tenant-credential-resolver.ts`'s own doc comment: "an unconfigured source ... each produce a
   REFUSAL"). **Decision**: creating an org's first `vendor_watch_subscriptions` row (see
   data-model.md) also provisions a single `integration_configs` row for
-  `(tenantId, 'vendor-status')` with empty `non_secrets`/`secrets` — this is what makes the source
-  appear in `get_signal_catalog` for that org at all (FR-018's "reachable... not only one this
-  feature opened" is satisfied precisely because the plugin, once the connection exists, answers
-  `getProviderStatus`/`listOpenAdvisories` for ANY investigation, not just a vendor-triggered one).
-  Watch preferences (which providers, what response level) live in their own dedicated table
-  (`vendor_watch_subscriptions`) rather than being packed into `integration_configs.non_secrets`,
-  because they are genuinely user-facing settings with their own lifecycle (FR-002/FR-010), not
-  connection credentials — reusing the connection-existence gate does not require reusing the
-  connection-config storage shape.
+  `(tenantId, 'vendor-status')` with `configured: true` and empty `non_secrets: {}`/no secrets —
+  this is what makes the source appear in `get_signal_catalog` for that org at all (FR-018's
+  "reachable... not only one this feature opened" is satisfied precisely because the plugin, once
+  the connection exists, answers `getProviderStatus`/`listOpenAdvisories` for ANY investigation,
+  not just a vendor-triggered one). **S2**: this requires a registered `IntegrationAdapter`
+  (`VendorStatusIntegrationAdapter`, `apps/core-api/src/integrations/vendor-status-adapter.ts`,
+  capability `'telemetry'`) — without one, `SourceInstallService.assertSource('vendor-status')`
+  404s and the marketplace catalog has no entry for it at all. Watch preferences (which providers,
+  what response level) live in their own dedicated table (`vendor_watch_subscriptions`) rather than
+  being packed into `integration_configs.non_secrets`, because they are genuinely user-facing
+  settings with their own lifecycle (FR-002/FR-010), not connection credentials — reusing the
+  connection-existence gate does not require reusing the connection-config storage shape.
 - Marketplace install state (`source_installs`, migration `0057`, "no row = installed") is an
   orthogonal, coarser gate ("is this integration in the catalog at all for this org's plan") —
   **decision: leave it alone** (default-installed) and let the FR-019 entitlement flag (R5) be the
   actual premium gate, since `source_installs` has no entitlement awareness today and widening it
   to have one is a bigger, unrelated change than this feature needs.
+- **S3 (senior design review)**: the `vendor-status-watch` entitlement check (R5) is placed inside
+  `TenantCredentialResolver.resolve()`, alongside the existing `not-installed` check — NOT in
+  `listFor`/`configuredSources` (catalog-listing only; does not gate `invoke()`/tool dispatch, so an
+  agent naming `vendor-status` directly would bypass a listing-only gate) and NOT in `buildFrom` (no
+  tenant id in its signature — it structurally cannot gate on a per-tenant flag).
 - `get_signal_catalog`/`query_signals` dispatch (`libs/mcp-gateway/src/tools.ts`,
   `apps/core-api/src/mcp-gateway/incident-reader.ts`) require zero changes — a registered plugin
   is automatically enumerable and callable, which is exactly FR-018's "no provider-specific agent
@@ -180,12 +240,21 @@ vendor list and any AWS fast-follow are flagged needs-human (issue #2029 comment
   1. The Watch Subscription config API (create/update a subscription) — 402-equivalent refusal
      when disabled, mirroring `EntitlementsGuard`'s `plan_upgrade_required` shape without reusing
      its route-`:slug` mechanics.
-  2. `TenantPluginRegistry.listFor` (or the vendor-status factory's own `buildFrom`) — the source
-     simply does not appear in the catalog when the flag is off, satisfying US5 scenario 2 (no
-     alert, no catalog entry) without a separate code path.
+  2. **CORRECTED (S3, senior design review 2026-09-10)**: `TenantCredentialResolver.resolve()`,
+     not `TenantPluginRegistry.listFor`/`buildFrom` — `listFor` only controls catalog
+     ENUMERATION, not whether `invoke()`/tool dispatch itself succeeds, so an agent calling
+     `vendor-status` by name would bypass a listing-only gate; `buildFrom` has no tenant id in its
+     signature at all and structurally cannot check a per-tenant flag. `resolve()` is where every
+     other per-tenant refusal (`not-installed`, `not-configured`) already lives, so this is
+     consistent placement, not a new pattern.
   3. The poller's per-org processing loop — checked immediately before dispatching a match's
      response, so a lapsed entitlement (US5 scenario 3) stops new alerts within one poll cycle
-     without touching incidents already open.
+     without touching incidents already open. **N3 (nit fix)**: the poller has no per-request
+     context, so `plan.featureFlags` is not free — each cycle's per-tenant loop reads the org
+     (`prisma.organization.findUnique` for `{ plan: { select: { featureFlags: true } } }` or
+     equivalent) it already needs for the tenant's slug/name for the incident title, and reuses
+     that same read for the flag check; no separate per-tenant plan fetch is added solely for this
+     check.
 - **Needs-human** (issue #2029): which commercial plan tier(s) actually carry this flag by default
   is a pricing decision outside this session's authority.
 
@@ -207,8 +276,23 @@ vendor list and any AWS fast-follow are flagged needs-human (issue #2029 comment
   sweep uses — this feature's poll is the same shape of work: fetch external state, reconcile a
   cache), `cron: '*/5 * * * *'` per the 2026-09-10 clarification (5-minute cadence). No generic
   outbound HTTP wrapper exists elsewhere in the codebase (other integrations call `fetch()`
-  directly) — this feature does the same, with a short timeout and per-provider isolation so one
-  vendor's malformed/slow feed cannot delay another's poll (FR-021).
+  directly) — this feature does the same, with a **20-second** per-provider `fetch()` timeout (N5
+  nit fix — well under the 5-minute cadence, so a slow/hanging provider cannot make cycles pile up
+  behind the job's `DistributedLock`) and per-provider isolation (each provider's fetch wrapped in
+  its own try/catch) so one vendor's malformed/slow feed cannot delay another's poll (FR-021).
+- **M1 (senior design review 2026-09-10, feature-blocking)**: `background-worker` connects as
+  `landfall_app` with RLS FORCED and no `app.tenant_id` set for the poller's own connection — a
+  bare `SELECT DISTINCT tenant_id FROM vendor_watch_subscriptions` returns **zero rows for every
+  tenant, always**, the exact failure mode `ArchitectureIngestRecoverySweep` already solved
+  (`landfall_list_stalled_architecture_source_tenant_ids`,
+  `0059_architecture_map/migration.sql:237-251`, consumed at
+  `architecture-ingest-recovery-sweep.ts:44-48`). **Fix**: migration `0060` adds the identical
+  shape, `landfall_list_vendor_status_watch_tenant_ids()` (SECURITY DEFINER, `GRANT EXECUTE` to
+  `landfall_app`, returns only `tenant_id`, never row data — data-model.md §1a), the job calls it
+  via `$queryRaw` then re-enters RLS via `withTenant` per tenant, and mirrors the same sweep's own
+  tolerance for the function being absent under the integration-test harness's `prisma db push`
+  schema application (which never runs migration SQL): the raw query is wrapped in try/catch,
+  logged at debug on failure, and the cycle no-ops rather than throwing.
 - **FR-003/SC-007 (dead-watch detection)**: the job records `lastSuccessAt`/`consecutiveFailures`
   per provider (on the same global cache row, R7); after 3 consecutive failures (~15 minutes) it
   raises a platform-level operational signal — an audit-log entry plus the existing self-mon
@@ -244,9 +328,12 @@ vendor list and any AWS fast-follow are flagged needs-human (issue #2029 comment
 `['cloudflare', 'cdn', 'cloudflare cdn']`; component names from the advisory's own
 `components[].name`, e.g. `'CDN/Cache'` → additional aliases) matched case-insensitively as a
 substring/token match against each candidate element's `elementKey`/`title`/`summary`, scoped to
-`elementType='external_dependency'`; (b) the confidence carried through verbatim from the element
-(R1); (c) a recorded `MatchReasoning` string naming exactly which alias matched which element
-field, satisfying FR-009. This is deliberately NOT semantic/embedding search — although
+`elementType='external_dependency' AND status='active'` (S6, senior design review — architecture
+elements are soft-deleted via `status`; `'conflicted'`/`'deleted'` are excluded, the new
+`ArchitectureMapService.listExternalDependencies` states this explicitly rather than relying on it
+as an unstated side effect of some other filter); (b) the confidence carried through verbatim from
+the element (R1); (c) a recorded `MatchReasoning` string naming exactly which alias matched which
+element field, satisfying FR-009. This is deliberately NOT semantic/embedding search — although
 `ArchitectureElement.embedding` (pgvector) exists and is used elsewhere (`OrgMemoryReadService`),
 using it here would make FR-009's explainability requirement and SC-001/SC-002's deterministic
 replay evaluation unachievable (a similarity score is not "which mapped dependency matched which
@@ -262,10 +349,10 @@ human-reviewed suggestion, never an auto-match) is plausible future work, out of
   global advisory cache and per-tenant match/subscription tables are the only state, all in
   Postgres, so any `background-worker` replica can run the poll and any `core-api` replica can
   serve a read.
-- Principle IV (event-sourced truth): `incident.triggered`/`trigger.recovered`/the new enrichment
-  event are the only timeline writes (R2); `vendor_advisories` and `vendor_status_matches` are
-  rebuildable caches/decision logs, not the incident's own source of truth — the incident's own
-  timeline stays authoritative once opened.
+- Principle IV (event-sourced truth): `incident.triggered`/`trigger.recovered` are the only
+  timeline writes v1 makes (R2; the FR-008 enrichment event is deferred to v2, S4);
+  `vendor_advisories` and `vendor_status_matches` are rebuildable caches/decision logs, not the
+  incident's own source of truth — the incident's own timeline stays authoritative once opened.
 - Principle V (suggest only): the poller never opens anything without either (a) the org's
   pre-configured `auto-incident` response level (an explicit standing instruction the org gave in
   advance, the same shape as any other trigger source's auto-open) or (b) a human clicking
@@ -278,3 +365,21 @@ human-reviewed suggestion, never an auto-match) is plausible future work, out of
   e.g. Cloudflare's or GitHub's actual `summary.json`/`incidents.json` satisfies "seeded from a
   real capture" without needing any customer credential at all — the easiest case this
   Definition-of-Done item has, since there is no auth wall to begin with.
+
+## R10. Buy vs. build for feed acquisition (S7, senior design review 2026-09-10)
+
+The original research evaluated buy-vs-build for the wrong question ("do we need an HTTP client
+library" — no). The real question: should v1 poll each vendor's Statuspage.io feed directly, or go
+through a third-party status-aggregator API (e.g. StatusGator, IsDown, or Statuspage's own
+cross-vendor listing)? An aggregator's selling point is exactly the case this feature's own plan
+concedes exists for a *future* fast-follow — AWS/Azure/GCP each need a bespoke, non-Statuspage
+parser, and an aggregator normalizes that fleet for you. **Decision: direct polling stays correct
+for v1.** All four v1 vendors (Cloudflare, Datadog, GitHub, Stripe) share the identical, public,
+unauthenticated Statuspage.io schema (R4) — one `StatuspageIoAdapter` already covers all four, so
+an aggregator would trade a zero-cost shared parser for a new paid dependency, a new credential to
+manage, and a third party sitting between Landfall and the vendor's own advisory data (weakening
+FR-009's explainability chain, which currently traces to the vendor's own JSON verbatim,
+`raw_payload`). This reasoning is recorded so the ALREADY-DEFERRED AWS decision (R4) inherits it
+rather than re-opening cold: when AWS (or another non-Statuspage vendor) is taken up, buy-vs-build
+should be re-evaluated AT THAT POINT against the aggregator options above, since a bespoke-parser
+fleet is precisely what tips the calculus toward buying.

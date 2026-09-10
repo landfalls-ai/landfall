@@ -39,6 +39,11 @@ import { SloModule } from '../slo/slo.module';
 import { TenantIdpModule } from '../tenant-idp/tenant-idp.module';
 import { VoiceModule } from '../voice/voice.module';
 import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
+import { VendorStatusModule } from '../vendor-status/vendor-status.module';
+// specs/20260825-vendor-status-watch: @Global, but a global module still needs to be loaded
+// SOMEWHERE in this process's own module graph to be visible here — app.module.ts's own
+// inclusion does not reach background-worker's separate root module.
+import { FlagsModule } from '../flags/flags.module';
 import { ArchitectureIngestConsumerService } from '../architecture-map/architecture-ingest-consumer.service';
 import { DiagnosisConsumerService } from './diagnosis-consumer.service';
 import { WorkerRealtimeModule } from './worker-realtime.module';
@@ -104,6 +109,12 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // PostgresArchitectureMapStore/ObjectStore — module visibility is not transitive, so the
     // export must be imported at THIS scope too, exactly like IncidentsModule above.
     ArchitectureMapModule,
+    // specs/20260825-vendor-status-watch (epic #2029): `VendorStatusPollJob` (`ownedBy: 'sweeps'`)
+    // needs to exist here for the `sweeps` role to run it — same dual-import pattern as
+    // ArchitectureMapModule immediately above, TriggersModule imported by VendorStatusModule
+    // itself (module visibility is not transitive) rather than relied on transitively.
+    VendorStatusModule,
+    FlagsModule,
   ],
   providers: [
     DiagnosisConsumerService,

@@ -140,7 +140,14 @@ export const IncidentTriggeredPayloadSchema = z.object({
   // radius, which is the same reason `opsgenie` is its own member rather than reusing `token`.
   // 20260905-104436-buzz-acp-integration (US4): 'buzz' added the same way — a distinct credential
   // (a per-organization shared secret on `POST /triggers/buzz/:slug`) with a distinct blast radius.
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana']),
+  // specs/20260825-vendor-status-watch (senior design review, M4): 'internal' — NOT
+  // 'vendor-status'. This field documents which CREDENTIAL PATH admitted the trigger; a
+  // background poller inside Landfall (the vendor-status watch) has none at all, unlike
+  // `manual`/`edge-investigation` which both stamp 'session' because a human's own session
+  // admitted them. 'internal' is reusable by any future poller-originated internal source without
+  // inventing a new member each time — `source` (already carrying 'vendor-status' via
+  // `INTERNAL_TRIGGER_SOURCES`) still answers WHERE the trigger came from.
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana', 'internal']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *

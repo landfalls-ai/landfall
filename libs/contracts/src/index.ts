@@ -31,6 +31,7 @@ export * from './dto/marketplace';
 export * from './events';
 export * from './trigger-sources';
 export * from './trigger-events';
+export * from './vendor-status-providers';
 export * from './buzz-events';
 // 639-incident-classification: the classification vocabulary + the one
 // checked-in source → category mapping (FR-014).

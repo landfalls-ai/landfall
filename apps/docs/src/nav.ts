@@ -240,6 +240,16 @@ export const PAGES: DocPage[] = [
       'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
   },
   {
+    // specs/20260825-vendor-status-watch (epic #2029): watch third-party status feeds and match
+    // them against the Architecture Map. Triggering has its own page below.
+    path: '/integrations/vendor-status-watch',
+    label: 'Vendor Status Watch',
+    section: 'Integrations',
+    title: 'Vendor Status Watch · Landfall Docs',
+    description:
+      "Watch Cloudflare, Datadog, GitHub and Stripe's own published status feeds and match a disruption against your Architecture Map — naming the affected dependency, never just the vendor's name.",
+  },
+  {
     // pluggable-core US4 (research R16, constitution integration DoD item 1): the generic MCP
     // source. Not one vendor: any MCP server over Streamable HTTP, read-only tools only.
     path: '/integrations/mcp-server',
@@ -332,6 +342,16 @@ export const PAGES: DocPage[] = [
     title: 'A remote source opens a war room · Landfall Docs',
     description:
       'Open a Landfall incident automatically from a service you host: post the Source Protocol trigger payload to the shared trigger endpoint with the organization ingest token, attributed to the remote connection and deduplicated by your own key.',
+  },
+  {
+    // specs/20260825-vendor-status-watch (epic #2029): poller-originated, not webhook-originated
+    // — a first for this section, documented explicitly.
+    path: '/triggering/vendor-status-watch',
+    label: 'Vendor Status Watch',
+    section: 'Triggering integrations',
+    title: 'Vendor Status Watch opens a war room · Landfall Docs',
+    description:
+      "Open a Landfall incident automatically once a watch is set to auto-incident: Landfall's own poll detects the match against your Architecture Map — there is no webhook payload to configure.",
   },
   {
     // pluggable-core US4 (constitution integration DoD item 3): recorded as NOT APPLICABLE with
