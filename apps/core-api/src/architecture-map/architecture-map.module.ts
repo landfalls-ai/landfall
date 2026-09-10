@@ -53,6 +53,10 @@ import { PostgresArchitectureRelevance } from './postgres-architecture-relevance
     ARCHITECTURE_MAP_STORE,
     ARCHITECTURE_RELEVANCE_PORT,
     ARCHITECTURE_MAP_WRITE_PORT,
+    // specs/20260825-vendor-status-watch: VendorStatusPollJob needs
+    // `ArchitectureMapService.listExternalDependencies` — exported so a module importing
+    // ArchitectureMapModule for that one read doesn't need the store token directly too.
+    ArchitectureMapService,
   ],
 })
 export class ArchitectureMapModule {}

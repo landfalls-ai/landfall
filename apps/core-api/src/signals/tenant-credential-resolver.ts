@@ -56,6 +56,8 @@ import {
   type FactoryDeps,
 } from '@landfall/signals';
 import { SourceInstallService } from '../marketplace/source-install.service';
+import { VendorStatusEntitlementService } from '../vendor-status/vendor-status-entitlement.service';
+import type { VendorStatusStorePort } from '@landfall/signals';
 
 // The api-base helpers moved into the source factories with the arms that used them;
 // re-exported so their existing importers (`datadog-migration.spec.ts`, …) are unchanged.
@@ -169,7 +171,9 @@ export interface ResolvedSource {
  * declare is an ERROR, never a fallback (the connection-level refuse-to-guess
  * posture, one level down). 20260906-204144-data-source-sdk adds
  * `not-installed` — the connection and credential are fine, the organization
- * has switched this source off in the marketplace. */
+ * has switched this source off in the marketplace. specs/20260825-vendor-status-watch
+ * (senior design review S3) adds `not-entitled` — the source is installed and
+ * configured; this organization's plan simply does not carry the feature flag. */
 export interface RefusedSource {
   status:
     | 'not-configured'
@@ -178,7 +182,8 @@ export interface RefusedSource {
     | 'unknown-source'
     | 'invalid-config'
     | 'unknown-account'
-    | 'not-installed';
+    | 'not-installed'
+    | 'not-entitled';
   source: string;
   reason: string;
 }
@@ -240,6 +245,17 @@ export class TenantCredentialResolver {
     // without it gets the pre-marketplace behaviour (every configured source usable),
     // never a spurious refusal for a check it never asked for.
     private readonly installs?: SourceInstallService,
+    // specs/20260825-vendor-status-watch (senior design review S3): the ONE place the
+    // `vendor-status-watch` flag is evaluated, shared with the config API and the poll job so
+    // the three surfaces research.md R5 names cannot disagree. Optional for the same reason
+    // `installs` is — a spec constructing this class without it never refuses a check it never
+    // asked for.
+    private readonly vendorStatusEntitlement?: VendorStatusEntitlementService,
+    // specs/20260825-vendor-status-watch (senior design review S1): the first factory
+    // dependency that is a Postgres read port rather than a vendor credential. Optional for the
+    // same reason every other dependency here is — `VendorStatusSourceFactory.buildFrom` refuses
+    // `SourceConfigError('invalid-config', …)` cleanly when absent, never throws unchecked.
+    private readonly vendorStatusStore?: VendorStatusStorePort,
   ) {}
 
   private static key(
@@ -292,6 +308,7 @@ export class TenantCredentialResolver {
       ...(this.githubAppAuth ? { githubAppAuth: this.githubAppAuth } : {}),
       relayUrl: (configured) => effectiveRelayUrl(configured, { nodeEnv: this.nodeEnv }),
       remoteInsecureAllowed: this.nodeEnv !== 'production',
+      ...(this.vendorStatusStore ? { vendorStatusStore: this.vendorStatusStore } : {}),
     };
   }
 
@@ -406,6 +423,24 @@ export class TenantCredentialResolver {
         status: 'not-installed',
         source,
         reason: `not-installed: "${source}" has been uninstalled from the marketplace for this organization`,
+      };
+    }
+
+    // specs/20260825-vendor-status-watch (senior design review S3): checked HERE — before the
+    // credential build, same position as the `not-installed` check above — never in
+    // `listFor`/`configuredSources` (catalog-listing only, does not gate `invoke()`/tool
+    // dispatch) and never in `buildFrom` (no tenant id in its signature, cannot gate). An agent
+    // naming a flag-gated source directly is refused the same way an uninstalled source is.
+    //
+    // GENERIC on purpose: `factory.entitlementFlag`, never `source === '<id>'` — this resolver is
+    // a pure registry lookup and stays one (`source-factories.spec.ts` asserts it names no
+    // source). `vendor-status` is the only factory declaring this today; a future flag-gated
+    // source needs only to declare the same field, not a new branch here.
+    if (factory.entitlementFlag && this.vendorStatusEntitlement && !(await this.vendorStatusEntitlement.isEntitled(tenantId, factory.entitlementFlag))) {
+      return {
+        status: 'not-entitled',
+        source,
+        reason: `not-entitled: "${source}" is not included in this organization's plan`,
       };
     }
 

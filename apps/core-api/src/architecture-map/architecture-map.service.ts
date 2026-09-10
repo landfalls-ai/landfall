@@ -148,6 +148,21 @@ export class ArchitectureMapService {
     return { elements, relationships, conflicts };
   }
 
+  /**
+   * specs/20260825-vendor-status-watch (research.md R1/R1a; senior design review S6). The
+   * vendor-status matcher's candidate set: this org's mapped external dependencies, excluding a
+   * soft-deleted (`status: 'deleted'`) or conflicted (`status: 'conflicted'`) element — neither is
+   * a dependency the org has currently confirmed exists in the shape stored.
+   *
+   * Takes `tenantId` directly, breaking from this service's own slug-based convention: this
+   * method's only caller (`VendorStatusPollJob`) works from `tenantId` — the value the M1
+   * SECURITY DEFINER tenant-discovery function returns — and has no slug to resolve from.
+   */
+  async listExternalDependencies(tenantId: string): Promise<ArchitectureElement[]> {
+    const elements = await this.store.listActiveElements(tenantId);
+    return elements.filter((e) => e.elementType === 'external_dependency' && e.status === 'active');
+  }
+
   async correctElement(slug: string, elementId: string, patch: Record<string, unknown>, userId: string): Promise<ArchitectureElement> {
     const tenantId = await requireTenantId(this.prisma, slug);
     return this.store.correctElement(tenantId, elementId, patch, userId);

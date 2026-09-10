@@ -40,6 +40,8 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
       MCP_SOURCE,
       'remote',
       'fake',
+      // specs/20260825-vendor-status-watch: registered last, no credential (research.md R3).
+      'vendor-status',
     ]);
   });
 

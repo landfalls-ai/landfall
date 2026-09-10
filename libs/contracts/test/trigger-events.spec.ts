@@ -37,9 +37,11 @@ describe('TriggerSourceSchema', () => {
     }
   });
 
-  it('is the provider ids followed by the two person-originated sources', () => {
+  it('is the provider ids followed by the internal sources (person- or poller-originated)', () => {
     expect([...TRIGGER_SOURCES]).toEqual([...TRIGGER_PROVIDER_IDS, ...INTERNAL_TRIGGER_SOURCES]);
-    expect([...INTERNAL_TRIGGER_SOURCES]).toEqual(['manual', 'edge-investigation']);
+    // specs/20260825-vendor-status-watch: 'vendor-status' joins as a third internal source — a
+    // background poller, not a person, but with the same "no webhook auth mode" shape.
+    expect([...INTERNAL_TRIGGER_SOURCES]).toEqual(['manual', 'edge-investigation', 'vendor-status']);
     // Every member that predates this feature is still here, by name — a
     // union member silently disappearing would fail at some unrelated call
     // site rather than here.
@@ -95,6 +97,16 @@ describe('IncidentTriggeredPayloadSchema.ingest', () => {
     expect(
       IncidentTriggeredPayloadSchema.parse({ ...base, ingest: 'opsgenie' }),
     ).toEqual({ ...base, ingest: 'opsgenie' });
+  });
+
+  it('accepts the vendor-status poller\'s "internal" credential path (specs/20260825-vendor-status-watch, M4)', () => {
+    expect(
+      IncidentTriggeredPayloadSchema.parse({
+        ...base,
+        source: 'vendor-status',
+        ingest: 'internal',
+      }).ingest,
+    ).toBe('internal');
   });
 
   it('still accepts every credential path that predates story #207', () => {

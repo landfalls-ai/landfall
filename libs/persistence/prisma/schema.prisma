@@ -255,6 +255,9 @@ model Organization {
   architectureElements      ArchitectureElement[]
   architectureRelationships ArchitectureRelationship[]
   architectureConflicts     ArchitectureConflict[]
+  /// specs/20260825-vendor-status-watch (epic #2029).
+  vendorWatchSubscriptions VendorWatchSubscription[]
+  vendorStatusMatches      VendorStatusMatch[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -1837,6 +1840,9 @@ model ArchitectureElement {
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   outgoingRelationships ArchitectureRelationship[] @relation("ArchitectureRelationshipFrom")
   incomingRelationships ArchitectureRelationship[] @relation("ArchitectureRelationshipTo")
+  /// specs/20260825-vendor-status-watch: matches recorded against this element (when
+  /// elementType = 'external_dependency').
+  vendorStatusMatches VendorStatusMatch[]
 
   @@index([tenantId])
   @@index([tenantId, elementType, elementKey])
@@ -1923,4 +1929,131 @@ model ArchitectureConflict {
   @@index([tenantId])
   @@index([tenantId, status])
   @@map("architecture_conflicts")
+}
+
+/// specs/20260825-vendor-status-watch (epic #2029), data-model.md §1. GLOBAL — NOT tenant-scoped,
+/// no RLS (migration 0061's own header explains why): every column is a vendor's own public
+/// status-feed content, identical for every reader regardless of tenant. One row per (provider,
+/// providerAdvisoryId), shared across every tenant watching that provider.
+model VendorAdvisory {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  /// One of VENDOR_STATUS_PROVIDERS (@landfall/contracts) — code-level vocabulary, no FK.
+  provider           String
+  /// The vendor's own incident id (Statuspage.io `incidents[].id`).
+  providerAdvisoryId String   @map("provider_advisory_id")
+  title              String
+  /// Vendor's own scale verbatim: 'critical' | 'major' | 'minor' | 'none'.
+  impact             String
+  /// Vendor's own status verbatim: 'investigating' | 'identified' | 'monitoring' | 'resolved'.
+  providerStatus     String   @map("provider_status")
+  /// [{id, name, status}], verbatim from the advisory's own components[].
+  affectedComponents Json     @default("[]") @map("affected_components")
+  /// The advisory's own shortlink.
+  url                String   @default("")
+  /// Provider's `created_at`.
+  publishedAt        DateTime @map("published_at") @db.Timestamptz(6)
+  /// Provider's own `updated_at` — used to detect a new update on re-poll (M3's deliveryId).
+  providerUpdatedAt  DateTime @map("provider_updated_at") @db.Timestamptz(6)
+  /// Provider's `resolved_at`, null while open.
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+  /// The full incident object, verbatim (constitution v2.2.0: raw on the wire).
+  rawPayload         Json     @map("raw_payload")
+  /// When Landfall's own poll read this.
+  fetchedAt          DateTime @map("fetched_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  matches VendorStatusMatch[]
+
+  @@unique([provider, providerAdvisoryId])
+  @@index([provider, resolvedAt])
+  @@index([provider, providerUpdatedAt])
+  @@map("vendor_advisories")
+}
+
+/// specs/20260825-vendor-status-watch, data-model.md §2. GLOBAL, no RLS — FR-003/SC-007's "gone
+/// blind" tracking. One row per provider, upserted every poll cycle for every provider attempted
+/// (whether or not any tenant currently watches it).
+model VendorProviderHealth {
+  provider             String    @id
+  lastSuccessAt        DateTime? @map("last_success_at") @db.Timestamptz(6)
+  lastAttemptAt        DateTime  @map("last_attempt_at") @db.Timestamptz(6)
+  consecutiveFailures  Int       @default(0) @map("consecutive_failures")
+  lastError            String?   @map("last_error")
+  /// Set when consecutiveFailures first crosses 3 (~15 min); cleared on recovery.
+  blindSince           DateTime? @map("blind_since") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("vendor_provider_health")
+}
+
+/// specs/20260825-vendor-status-watch, data-model.md §3. Tenant-scoped, RLS. One organization's
+/// decision to watch a provider (FR-002) and its configured response (FR-010).
+model VendorWatchSubscription {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// One of VENDOR_STATUS_PROVIDERS.
+  provider String
+  /// 'notify' | 'auto-incident'. FR-011's "notify" default is enforced at the API layer, never a
+  /// DB default — a row is never silently written without an explicit choice.
+  responseLevel String  @map("response_level")
+  /// One of the advisory `impact` values; meaningful only when responseLevel = 'auto-incident'.
+  severityThreshold String? @map("severity_threshold")
+  /// Disable without deleting (audit trail parity with SourceInstall).
+  enabled  Boolean @default(true)
+  /// User sub of the admin who last changed this.
+  changedBy String   @map("changed_by")
+  changedAt DateTime @map("changed_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, provider])
+  @@index([tenantId])
+  @@map("vendor_watch_subscriptions")
+}
+
+/// specs/20260825-vendor-status-watch, data-model.md §4. Tenant-scoped, RLS. The recorded
+/// decision that an advisory intersects an organization's mapped dependency (FR-009).
+model VendorStatusMatch {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  advisoryId             String @map("advisory_id") @db.Uuid
+  architectureElementId  String @map("architecture_element_id") @db.Uuid
+  /// MemoryConfidence value copied from the element at match time (FR-006) — a later human
+  /// correction to the element shouldn't rewrite history here.
+  elementConfidence String @map("element_confidence")
+  /// e.g. "advisory component 'CDN/Cache' matched alias 'cdn' against element.title 'Cloudflare
+  /// CDN'" (FR-009).
+  matchReasoning String @map("match_reasoning")
+  /// Copied from the subscription at match time.
+  responseLevel  String @map("response_level")
+  /// 'notified' | 'incident-opened' | 'incident-attached' | 'incident-enriched' (v2, deferred,
+  /// S4) | 'ignored-recovery-no-open-match'.
+  outcome String
+
+  /// Set when outcome opens/attaches/enriches an incident. No FK — incidents already tolerate a
+  /// soft reference via externalRef the way every other trigger source does.
+  incidentId String? @map("incident_id") @db.Uuid
+  /// Set once a 'notified' match's "Declare incident" action is taken.
+  notifiedDeclaredByUserId String? @map("notified_declared_by_user_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization        Organization       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  advisory             VendorAdvisory     @relation(fields: [advisoryId], references: [id], onDelete: Restrict)
+  architectureElement  ArchitectureElement @relation(fields: [architectureElementId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, advisoryId, architectureElementId])
+  @@index([tenantId])
+  @@index([tenantId, outcome])
+  @@map("vendor_status_matches")
 }

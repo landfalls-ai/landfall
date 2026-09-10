@@ -24,6 +24,9 @@ import { McpSourceFactory } from '../plugins/mcp/factory';
 // dev-only fake source (see each factory's own header for why registration is unconditional).
 import { RemoteSourceFactory } from '../plugins/remote/factory';
 import { FakeSourceFactory } from '../plugins/fake/factory';
+// specs/20260825-vendor-status-watch: registered unconditionally, same as Remote/Fake above —
+// harmless when no tenant has a connection (research.md R3).
+import { VendorStatusSourceFactory } from '../plugins/vendor-status/factory';
 import { SourcePluginFactoryRegistry } from './factory-registry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,6 +48,7 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new McpSourceFactory(),
     new RemoteSourceFactory(),
     new FakeSourceFactory(),
+    new VendorStatusSourceFactory(),
   ];
 }
 

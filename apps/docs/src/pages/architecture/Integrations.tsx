@@ -329,6 +329,20 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         source. See <a href="/triggering/remote-source">Triggering Integrations: Remote source</a>.
       </p>
       <p>
+        {/* specs/20260825-vendor-status-watch (epic #2029): a THIRD kind of internal source,
+            alongside manual and edge-investigation — not a person, but a background poller, so
+            it has no webhook route and no auth mode at all, unlike every family above. */}
+        <a href="/integrations/vendor-status-watch">Vendor Status Watch</a> is neither webhook
+        family above — it is an internal source, joining <span className="mono">manual</span> and{' '}
+        <span className="mono">edge-investigation</span> as a trigger origin with no inbound HTTP
+        door at all, because there is no external caller to authenticate: Landfall's own poll
+        reads a third party's public status feed, matches it against the organization's
+        Architecture Map, and calls straight into the same open / attach / record / ignore core
+        above with the matched advisory's own id as the attach identity and its last-updated
+        timestamp folded into the replay identity. See{' '}
+        <a href="/triggering/vendor-status-watch">Triggering Integrations: Vendor Status Watch</a>.
+      </p>
+      <p>
         {/* 20260821-160438-loki: no new code-level family here at all, Loki's own bundled ruler
             is a second CALLER into the already-existing Alertmanager route above, not a new
             route. Recorded here rather than adding a third family, per this page's own "update,

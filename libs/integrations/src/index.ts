@@ -55,6 +55,7 @@ export * from './health-freshness';
 // 20260906-204144-data-source-sdk: the deterministic fake source's wizard door (research R9).
 // Registered by core-api only under LANDFALL_FAKE_SOURCE=1; never listed in production.
 export * from './fake-source-adapter';
+export * from './vendor-status-adapter';
 // 20260906-204144-data-source-sdk (research R6): the generic remote source, any service that
 // implements the Landfall Source Protocol over HTTP or gRPC, connected by URL.
 export * from './remote-source-adapter';

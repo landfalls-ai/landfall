@@ -43,6 +43,11 @@ describe('suggestCategoryForSource', () => {
     remote: null,
     manual: null,
     'edge-investigation': null,
+    // specs/20260825-vendor-status-watch: a background poller inside Landfall
+    // detecting a third party's published disruption — no reliable signal about
+    // the incident's own security/infra/app nature, same posture as
+    // manual/edge-investigation (research.md Decision 3's rule applies here too).
+    'vendor-status': null,
   };
 
   it('covers every currently-registered TriggerSource exactly once', () => {

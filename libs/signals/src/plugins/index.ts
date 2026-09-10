@@ -113,6 +113,18 @@ export { McpSourceFactory, mcpCredentialSchema } from './mcp/factory';
 // 20260906-204144-data-source-sdk: factories for the remote and fake sources above.
 export { RemoteSourceFactory, remoteCredentialSchema } from './remote/factory';
 export { FakeSourceFactory, fakeCredentialSchema } from './fake/factory';
+// specs/20260825-vendor-status-watch: the vendor-status watch source (research.md R3) — the
+// first plugin reading Postgres directly rather than a vendor API (S1's `VendorStatusStorePort`).
+export {
+  VendorStatusSourcePlugin,
+  type VendorStatusPluginConfig,
+} from './vendor-status/vendor-status.plugin';
+export { VendorStatusSourceFactory, vendorStatusCredentialSchema } from './vendor-status/factory';
+export type {
+  VendorStatusStorePort,
+  VendorStatusWatchedProviderRow,
+  VendorAdvisoryRow,
+} from './vendor-status/store-port';
 // 20260906-204144-data-source-sdk: the credential-free shape registry the dashboard
 // engine's WidgetExecutor wires in (see the file header for why it is separate from
 // `shape-adapters.ts`'s per-tenant, credentialed lookup).

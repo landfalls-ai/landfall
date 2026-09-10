@@ -17,6 +17,7 @@
 
 import type { ZodType } from 'zod';
 import type { SourcePlugin } from './plugin';
+import type { VendorStatusStorePort } from './vendor-status/store-port';
 
 /** Short-lived AWS credentials the CloudWatch plugin is handed (never stored). */
 export interface AwsStaticCredentialsLike {
@@ -64,6 +65,12 @@ export interface FactoryDeps {
    * endpoint is accepted. Derived from `AppConfigService.nodeEnv !== 'production'`, the
    * same "outside production only" gate the wizard's own health check applied. */
   remoteInsecureAllowed?: boolean;
+  /** vendor-status (specs/20260825-vendor-status-watch, senior design review S1): the first
+   * plugin reading Postgres directly rather than a vendor API. Core-api wires this to
+   * `VendorStatusReadStoreService` (Prisma + `withTenant`, no dependency on `TriggersModule`).
+   * Absent means the factory refuses `SourceConfigError('invalid-config', …)`, the same posture
+   * every other factory takes for a missing dependency. */
+  vendorStatusStore?: VendorStatusStorePort;
 }
 
 /** Per-build addressing that is not part of the stored configuration. */
@@ -120,6 +127,14 @@ export interface SourcePluginFactory<C = unknown> {
   create(pluginConfig: C, deps?: FactoryDeps): SourcePlugin;
   /** A trusted plain-text hint about the connection for the agent's opening narrative. */
   contextHint?(config: Record<string, unknown>): string | undefined;
+  /**
+   * specs/20260825-vendor-status-watch (senior design review S3): the `FlagsService` key that
+   * gates this source's resolution, when it has one. The resolver checks this GENERICALLY (never
+   * `if (source === '<id>')` — a hard architectural invariant this codebase tests for,
+   * `source-factories.spec.ts`'s "the resolver names no source" check), so a future flag-gated
+   * source needs only to declare this field, not a new branch in `TenantCredentialResolver`.
+   */
+  readonly entitlementFlag?: string;
   /** The member accounts a (management) connection declares, for the capability fan-out. */
   memberAccounts?(config: Record<string, unknown>, deps: FactoryDeps): Array<{ accountId: string; label?: string }> | undefined;
 }

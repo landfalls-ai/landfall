@@ -52,8 +52,18 @@ export const TRIGGER_PROVIDER_IDS = [
  * production from their own machine, opening a provisional room. Neither has
  * an auth mode, a body cap or a detector, so neither is a `TriggerProvider`,
  * but both stamp `incident.triggered` and therefore belong to the vocabulary.
+ *
+ * `vendor-status` (specs/20260825-vendor-status-watch) joins them for a THIRD
+ * reason to be internal rather than a `TriggerProvider`: it is not a person
+ * either, but a background poller inside Landfall detecting a third party's
+ * published disruption — there is no external caller to authenticate, so it
+ * has no auth mode/body cap/detector any more than `manual`/`edge-investigation`
+ * do. See `IncidentTriggeredPayloadSchema.ingest`'s `'internal'` member
+ * (trigger-events.ts) for the credential-path distinction this does NOT
+ * collapse into: `source` says WHERE the trigger came from, `ingest` says
+ * WHICH CREDENTIAL PATH admitted it, and a poller has none.
  */
-export const INTERNAL_TRIGGER_SOURCES = ['manual', 'edge-investigation'] as const;
+export const INTERNAL_TRIGGER_SOURCES = ['manual', 'edge-investigation', 'vendor-status'] as const;
 
 /** Every source an `incident.triggered` event may carry. */
 export const TRIGGER_SOURCES = [...TRIGGER_PROVIDER_IDS, ...INTERNAL_TRIGGER_SOURCES] as const;

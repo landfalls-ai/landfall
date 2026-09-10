@@ -317,6 +317,22 @@ export function DocsIndex(): React.ReactElement {
             attributed to that connection, deduplicated by your own key.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/vendor-status-watch">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Vendor Status Watch</div>
+          <div className="dc-desc">
+            Watch Cloudflare, Datadog, GitHub and Stripe's own published status and match a
+            disruption against your Architecture Map.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/vendor-status-watch">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Vendor Status Watch opens a war room</div>
+          <div className="dc-desc">
+            Set a watch to auto-incident and Landfall's own poll opens the incident — no webhook
+            payload to configure.
+          </div>
+        </a>
         <a className="doc-card" href="/reference/source-sdk">
           <div className="dc-cap">Reference · Source SDK</div>
           <div className="dc-title">Source SDK</div>
