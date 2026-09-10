@@ -206,7 +206,7 @@ export class GcpMonitoringPlugin implements MetricsSource, LogsSource {
           ...(clauses.length ? { filter: clauses.join(' AND ') } : {}),
           ...(typeof params['pageSize'] === 'number' ? { pageSize: params['pageSize'] } : {}),
         };
-        return this.post(`${this.loggingBase}/v2/entries:list`, body);
+        return this.sendJson(`${this.loggingBase}/v2/entries:list`, body);
       }
       default:
         throw new Error(`Unknown gcp-monitoring operation: ${operation}`);
@@ -219,7 +219,7 @@ export class GcpMonitoringPlugin implements MetricsSource, LogsSource {
     return res.json();
   }
 
-  private async post(url: string, body: unknown): Promise<unknown> {
+  private async sendJson(url: string, body: unknown): Promise<unknown> {
     const res = await this.fetchImpl(url, {
       method: 'POST',
       headers: { ...this.authHeaders(), 'Content-Type': 'application/json' },

@@ -230,7 +230,7 @@ export class AzureMonitorPlugin implements MetricsSource, LogsSource {
         const body: Record<string, unknown> = { query: String(params['query'] ?? '') };
         const timespan = this.timespanOf(params);
         if (timespan) body['timespan'] = timespan;
-        return this.post(`${this.armBase}${workspaceResourceId(params)}/api/query?api-version=2017-10-01`, body);
+        return this.sendJson(`${this.armBase}${workspaceResourceId(params)}/api/query?api-version=2017-10-01`, body);
       }
       default:
         throw new Error(`Unknown azure-monitor operation: ${operation}`);
@@ -248,7 +248,7 @@ export class AzureMonitorPlugin implements MetricsSource, LogsSource {
     return res.json();
   }
 
-  private async post(url: string, body: unknown): Promise<unknown> {
+  private async sendJson(url: string, body: unknown): Promise<unknown> {
     const res = await this.fetchImpl(url, {
       method: 'POST',
       headers: { ...this.authHeaders(), 'Content-Type': 'application/json' },

@@ -107,14 +107,14 @@ including `shape-registry.spec.ts`, `window.spec.ts`, `source-factories.spec.ts`
 
 ## Phase 4: Integration Definition-of-Done (constitution v1.2.0/v1.3.0, research.md R11/M6)
 
-- [ ] T020 [P] Update `apps/docs/src/pages/integrations/Azure.tsx`'s "Grant a read-only role" step
+- [x] T020 [P] Update `apps/docs/src/pages/integrations/Azure.tsx`'s "Grant a read-only role" step
       to name `Monitoring Reader` + `Log Analytics Reader` (least privilege) alongside the existing
       `Reader` guidance (FR-017).
-- [ ] T021 [P] File a follow-up GitHub issue for Azure Monitor incident-triggering (Action Groups
+- [x] T021 [P] File a follow-up GitHub issue for Azure Monitor incident-triggering (Action Groups
       webhook → `libs/triggers`), referenced in the PR (FR-019).
-- [ ] T022 [P] Update `apps/docs/src/pages/architecture/Integrations.tsx`'s Azure row to describe
+- [x] T022 [P] Update `apps/docs/src/pages/architecture/Integrations.tsx`'s Azure row to describe
       the new telemetry-read capability (FR-020).
-- [ ] T023 [P] (nit) Add an `'azure-monitor'` entry to `libs/warroom-ui/src/lib/sourceMeta.ts`'s
+- [x] T023 [P] (nit) Add an `'azure-monitor'` entry to `libs/warroom-ui/src/lib/sourceMeta.ts`'s
       `KNOWN_SOURCES`.
 
 ## Dependencies

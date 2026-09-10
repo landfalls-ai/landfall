@@ -526,14 +526,20 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             <tr>
               <td>Azure</td>
               <td>Per-tenant app registration (tenant/client id + secret)</td>
-              <td>No</td>
-              <td>No</td>
+              <td>Yes: Azure Monitor metrics + Log Analytics logs (epic #275)</td>
+              <td>
+                No — Azure Monitor Action Groups could feed a webhook trigger, but that's
+                separate, not-yet-built provider-integration work (tracked as a follow-up)
+              </td>
             </tr>
             <tr>
               <td>Google Cloud</td>
               <td>Per-tenant service-account key</td>
-              <td>No</td>
-              <td>No</td>
+              <td>Yes: Cloud Monitoring metrics + Cloud Logging entries (epic #275)</td>
+              <td>
+                No — Cloud Monitoring notification channels could feed a webhook trigger, but
+                that's separate, not-yet-built provider-integration work (tracked as a follow-up)
+              </td>
             </tr>
             <tr>
               <td>Datadog</td>

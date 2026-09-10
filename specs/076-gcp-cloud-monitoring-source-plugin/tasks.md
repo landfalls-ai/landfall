@@ -110,13 +110,13 @@ including `shape-registry.spec.ts`, `window.spec.ts`, `source-factories.spec.ts`
 
 ## Phase 4: Integration Definition-of-Done (constitution v1.2.0/v1.3.0, research.md R11/M6)
 
-- [ ] T020 [P] Update `apps/docs/src/pages/integrations/Gcp.tsx`'s connection guide to name
+- [x] T020 [P] Update `apps/docs/src/pages/integrations/Gcp.tsx`'s connection guide to name
       `roles/monitoring.viewer` + `roles/logging.viewer` (FR-017).
-- [ ] T021 [P] File a follow-up GitHub issue for GCP incident-triggering (Cloud Monitoring
+- [x] T021 [P] File a follow-up GitHub issue for GCP incident-triggering (Cloud Monitoring
       notification-channel webhook → `libs/triggers`), referenced in the PR (FR-019).
-- [ ] T022 [P] Update `apps/docs/src/pages/architecture/Integrations.tsx`'s GCP row to describe the
+- [x] T022 [P] Update `apps/docs/src/pages/architecture/Integrations.tsx`'s GCP row to describe the
       new telemetry-read capability (FR-020).
-- [ ] T023 [P] (nit) Add a `'gcp-monitoring'` entry to `libs/warroom-ui/src/lib/sourceMeta.ts`'s
+- [x] T023 [P] (nit) Add a `'gcp-monitoring'` entry to `libs/warroom-ui/src/lib/sourceMeta.ts`'s
       `KNOWN_SOURCES`.
 
 ## Dependencies
