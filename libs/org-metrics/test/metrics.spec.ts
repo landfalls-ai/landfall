@@ -96,6 +96,53 @@ describe('computeIncidentMetrics (019b)', () => {
     );
     expect(m.timeToResolveMs).toBeNull();
   });
+
+  // 20260826-org-metrics-clarity FR-002/FR-003/FR-004 (Story 2): the trigger
+  // gateway path never appends `incident.opened` — a trigger-originated
+  // incident's `status` must default to 'open' from `incident.triggered`
+  // itself, not stay `null` until a `status.changed` arrives.
+  it('a trigger-originated incident with no status.changed yet reads status "open", not null (FR-002)', () => {
+    const m = computeIncidentMetrics(
+      incident('i-trig', [
+        ['incident.triggered', T(5), { source: 'pagerduty', title: 'CPU high' }],
+        ['severity.proposed', T(5, 1), { severity: 'sev2' }],
+      ]),
+    );
+    expect(m.status).toBe('open');
+    expect(m.open).toBe(true);
+    // Severity stays out of scope for this fix (Why now item 2 / R2): a
+    // proposal is not a decision.
+    expect(m.severity).toBeNull();
+  });
+
+  it('an already-resolved trigger-originated incident is unaffected (FR-003, Story 2 AC3)', () => {
+    const m = computeIncidentMetrics(
+      incident('i-trig-resolved', [
+        ['incident.triggered', T(5), { source: 'datadog', title: 'Errors spiking' }],
+        ['severity.proposed', T(5, 1), { severity: 'sev1' }],
+        ['status.changed', T(5, 30), { status: 'resolved' }],
+      ]),
+    );
+    expect(m.status).toBe('resolved');
+    expect(m.open).toBe(false);
+    expect(m.resolvedAt).toBe(T(5, 30));
+    expect(m.timeToResolveMs).toBe(30 * 60_000);
+  });
+
+  it('incident.triggered never fills status once something else already set it (defensive guard)', () => {
+    // Should not happen per the trigger gateway's own ordering (spec.md Edge
+    // Cases), but the fold must not assume it: status ??= 'open' only fills
+    // when nothing has already set status, mirroring incident-events.ts's
+    // `state.status ?? 'open'` guard rather than incident.opened's own
+    // unconditional assignment.
+    const m = computeIncidentMetrics(
+      incident('i-both', [
+        ['status.changed', T(4), { status: 'investigating' }],
+        ['incident.triggered', T(4, 1), { source: 'opsgenie', title: 'weird ordering' }],
+      ]),
+    );
+    expect(m.status).toBe('investigating');
+  });
 });
 
 describe('computeOrgMetrics (019b)', () => {

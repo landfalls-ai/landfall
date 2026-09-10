@@ -812,6 +812,26 @@ export class IncidentsService {
    * happened; a self-monitoring incident happened to Landfall's own
    * infrastructure, not the customer's). Both stay in the incident LISTING;
    * only the metrics exclude them.
+   *
+   * `20260826-org-metrics-clarity` FR-006/M1: this same lazy-backfill path
+   * also self-heals a row that WAS already folded, but under the pre-fix
+   * `computeIncidentMetrics` (no `incident.triggered` status branch) — such
+   * a row has a real `lastSeq` yet `status: null` for an incident that is
+   * genuinely `open`. Rejected alternatives (senior design review M1):
+   * (a) an `OnModuleInit` sweep — an unconditional full-tenant scan on every
+   * process boot is disproportionate to a fix this narrow, and no existing
+   * `BACKGROUND_ROLES` role is metrics-shaped; (b) a standalone
+   * `ts-node`/nx script — means standing up a second core-api process on the
+   * single t4g.small prod box, a real operational cost given that box's
+   * documented fragility (`dev-deploy-outage-2026-09-05`) for a fix this
+   * cheap. Re-folding an UNCHANGED timeline is idempotent (identical
+   * `lastSeq`, so {@link writeRollup}'s monotonic guard still accepts the
+   * write) and self-limiting: once healed, `status` is non-null and this
+   * branch never revisits that row again. The one case that re-folds on
+   * every read forever is an incident with neither `incident.opened` nor
+   * `incident.triggered` — `status` staying `null` there is documented,
+   * correct behavior (spec.md Edge Cases: "should not exist"), expected to
+   * be an empty set in practice, so the wasted re-fold is a non-issue.
    */
   async getOrgMetrics(slug: string): Promise<OrgMetrics> {
     const tenantId = await this.resolveTenantId(slug);
@@ -832,13 +852,18 @@ export class IncidentsService {
 
       // One-time lazy backfill (FR-013): incidents created before this
       // projection existed have no row yet. This is the ONLY path on which a
-      // metrics read touches timeline_events, and only for an incident that
-      // has never been folded — once per incident, ever.
-      const missing = incidents.map((i) => i.id).filter((id) => !byId.has(id));
-      if (missing.length > 0) {
-        let backfilled = 0;
-        for (let i = 0; i < missing.length; i += METRICS_BACKFILL_BATCH_SIZE) {
-          const batch = missing.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+      // metrics read touches timeline_events for a never-folded incident.
+      //
+      // Also re-folds any row already flagged stale-null-status above (M1) —
+      // see the method doc for why re-fold-on-read was chosen over a
+      // separate rebuild mechanism.
+      const staleNullStatus = rows.filter((row) => row.status === null).map((row) => row.incidentId);
+      const neverFolded = incidents.map((i) => i.id).filter((id) => !byId.has(id));
+      const toRefold = [...neverFolded, ...staleNullStatus];
+      if (toRefold.length > 0) {
+        let refolded = 0;
+        for (let i = 0; i < toRefold.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+          const batch = toRefold.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
           for (const incidentId of batch) {
             const timelineRows = await this.loadTimeline(tx, incidentId);
             const input = this.computeRollup(incidentId, tenantId, timelineRows);
@@ -847,11 +872,12 @@ export class IncidentsService {
               metrics: input.metrics,
               excludedFromMetrics: input.excludedFromMetrics,
             });
-            backfilled += 1;
+            refolded += 1;
           }
         }
         this.logger.debug(
-          `incident-metrics: lazily backfilled ${backfilled} row(s) for tenant ${tenantId}`,
+          `incident-metrics: lazily (re)folded ${refolded} row(s) for tenant ${tenantId} ` +
+            `(${neverFolded.length} never-folded, ${staleNullStatus.length} stale-null-status)`,
         );
       }
 
@@ -859,7 +885,8 @@ export class IncidentsService {
     });
 
     const included = entries.filter((e) => !e.excludedFromMetrics).map((e) => e.metrics);
-    return rollupOrgMetrics(included);
+    const excludedIncidentCount = entries.filter((e) => e.excludedFromMetrics).length;
+    return rollupOrgMetrics(included, excludedIncidentCount);
   }
 
   /**

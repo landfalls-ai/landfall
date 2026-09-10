@@ -56,6 +56,30 @@ export function computeIncidentMetrics(
       if (openedAt === null) openedAt = ev.occurredAt;
       status = str(ev.payload, 'status') ?? 'open';
       severity = str(ev.payload, 'severity') ?? severity;
+    } else if (ev.type === 'incident.triggered') {
+      // 20260826-org-metrics-clarity FR-002: the trigger gateway path never
+      // appends `incident.opened` (it appends `incident.triggered` at seq 0,
+      // `severity.proposed` at seq 1 — see triggers.service.ts), so without
+      // this branch a trigger-originated incident's `status` stayed `null`
+      // (absent from `byStatus`) until its first `status.changed`. Guarded
+      // (`status ?? ...`, not an unconditional assignment like
+      // `incident.opened`'s own line above) to mirror the sibling
+      // `incident-events.ts` `applyEvent` fold's `state.status ?? 'open'`
+      // (feature 040) — defensive for the case where both events somehow
+      // coexist on one timeline, which should not happen per the gateway's
+      // own ordering. `incident.triggered`'s payload never actually carries
+      // a `status` field (confirmed against `IncidentTriggeredPayloadSchema`
+      // — no `status`/`severity`), so this always resolves to `'open'`; the
+      // `str(...)` read is kept only for symmetry with `incident.opened`'s
+      // line. Severity is deliberately NOT touched here — severity only
+      // ever arrives via a later `severity.proposed`, which this fold (like
+      // its sibling) does not promote into the authoritative `severity`
+      // field ("a proposal is not a decision"). `openedAt` is deliberately
+      // NOT set here either — this fix is scoped to `status` only (spec.md
+      // "Why now" item 2); the existing `earliest(events)` fallback below
+      // already gives the correct `openedAt` for a timeline with no
+      // `incident.opened`, since `incident.triggered` is always seq 0.
+      status = status ?? str(ev.payload, 'status') ?? 'open';
     } else if (ev.type === 'status.changed') {
       const next = str(ev.payload, 'status');
       if (next !== null) {
@@ -116,8 +140,22 @@ function mean(values: number[]): number | null {
  * GitHub issue #122). Extracted out of {@link computeOrgMetrics} so the
  * projection path and the fold path share exactly one implementation of the
  * arithmetic and cannot disagree (FR-005).
+ *
+ * `excludedIncidentCount` (20260826-org-metrics-clarity FR-007) is REQUIRED,
+ * not defaulted: `metrics` here is always the caller's already-excluded-
+ * filtered subset (the demo/self-monitoring incidents are never in it), so
+ * this function has no way to independently verify or derive the excluded
+ * count — a silent `= 0` default would make a caller that forgets to pass
+ * the real count fail quietly (SC-001 renders "0 excluded" as if the org
+ * genuinely has none, which for most real orgs is false) rather than fail to
+ * compile. The two callers in this repo are internal
+ * (`computeOrgMetrics` below, and `IncidentsService.getOrgMetrics`), so there
+ * is no external/backward-compat surface a required param could break.
  */
-export function rollupOrgMetrics(metrics: IncidentMetrics[]): OrgMetrics {
+export function rollupOrgMetrics(
+  metrics: IncidentMetrics[],
+  excludedIncidentCount: number,
+): OrgMetrics {
   const ttas = metrics.map((p) => p.timeToAcknowledgeMs).filter((n): n is number => n !== null);
   const ttrs = metrics.map((p) => p.timeToResolveMs).filter((n): n is number => n !== null);
 
@@ -136,13 +174,34 @@ export function rollupOrgMetrics(metrics: IncidentMetrics[]): OrgMetrics {
     mttrMs: mean(ttrs),
     bySeverity,
     byStatus,
+    excludedIncidentCount,
   };
 }
 
-/** Roll a set of incident timelines up into org-level MTTR/MTTA + counts. */
+/**
+ * Roll a set of incident timelines up into org-level MTTR/MTTA + counts.
+ *
+ * `excludedIncidentCount` defaults to `0` HERE ONLY — unlike
+ * {@link rollupOrgMetrics}'s required parameter (see its doc). This function's
+ * own contract is "fold these timelines"; it has never taken, and its
+ * existing callers (both test suites — `metrics.spec.ts`'s
+ * `computeOrgMetrics` suite, and the integration test's `expected` value —
+ * confirmed via repo-wide grep) never pass, any notion of exclusion: the
+ * `timelines` array IS the already-filtered set, with no side channel here
+ * for how many were left out. A default of `0` is genuinely correct for
+ * every current caller (none tracks exclusions through this function), not a
+ * guess standing in for a value nobody bothered to pass — that is the
+ * distinction the senior design review (S3) asked to make explicit rather
+ * than assert a backward-compat need that doesn't exist for an internal-only
+ * function.
+ */
 export function computeOrgMetrics(
   timelines: IncidentTimeline[],
   classification: StatusClassification = { resolvedStatuses: DEFAULT_RESOLVED_STATUSES },
+  excludedIncidentCount = 0,
 ): OrgMetrics {
-  return rollupOrgMetrics(timelines.map((t) => computeIncidentMetrics(t, classification)));
+  return rollupOrgMetrics(
+    timelines.map((t) => computeIncidentMetrics(t, classification)),
+    excludedIncidentCount,
+  );
 }
