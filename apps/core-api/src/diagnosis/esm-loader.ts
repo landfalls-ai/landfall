@@ -46,6 +46,18 @@ export interface DiagnosisEngine {
     ctx: AgentContext;
     data: Record<string, unknown>;
   };
+  // specs/20260825-architecture-map (senior design review M7): a bounded,
+  // single-turn, no-tools, structured-output extraction call — text and/or an
+  // image content block in, candidate elements/relationships out. Confirmed
+  // against the installed @strands-agents/sdk@1.10.0 that `structuredOutputSchema`
+  // + `ImageBlock` are real, already-present capabilities (research.md R18).
+  extractArchitecture: (
+    model: unknown,
+    opts: { text: string; imageBytes?: Uint8Array; imageFormat?: string },
+  ) => Promise<{
+    elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>;
+    relationships: Array<{ fromElementKey: string; toElementKey: string }>;
+  }>;
 }
 
 let cached: Promise<DiagnosisEngine> | null = null;

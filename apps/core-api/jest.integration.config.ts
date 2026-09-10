@@ -20,6 +20,7 @@ const config: Config = {
   // Resolve the `@landfall/*` workspace aliases to their TypeScript sources so
   // ts-jest compiles them inline (mirrors tsconfig.base.json `paths`).
   moduleNameMapper: {
+    '^@landfall/architecture-map$': '<rootDir>/../../libs/architecture-map/src/index.ts',
     '^@landfall/auth$': '<rootDir>/../../libs/auth/src/index.ts',
     // pluggable-core T112: the Authorizer conformance suite is not on the lib
     // barrel (Jest globals); openfga-authorizer-conformance.integration-spec.ts imports it here.

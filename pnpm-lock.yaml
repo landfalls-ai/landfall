@@ -501,6 +501,12 @@ importers:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@24.13.3)(less@4.1.3)(sass-embedded@1.100.0)(sass@1.102.0)(stylus@0.64.0)(terser@5.49.0)
 
+  libs/architecture-map:
+    dependencies:
+      '@landfall/org-memory':
+        specifier: workspace:*
+        version: link:../org-memory
+
   libs/artifacts: {}
 
   libs/auth:

@@ -22,6 +22,13 @@ import { Module } from '@nestjs/common';
 import { ZepClient } from '@getzep/zep-cloud';
 import { AppConfigService } from '@landfall/config';
 import type { EmbeddingProvider } from '@landfall/org-memory';
+// specs/20260825-architecture-map (senior design review M1/M2): imported
+// HERE, never the reverse — OrgMemoryReadService's @Optional() injection of
+// ARCHITECTURE_RELEVANCE_PORT needs it in THIS module's own scope (module
+// visibility is not transitive for injection). ArchitectureMapModule does
+// NOT import this module back (it has its own private EMBEDDING_PROVIDER
+// binding), so this stays one-directional — no cycle.
+import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -42,7 +49,7 @@ import { ZepMemoryRetriever } from './zep/zep-memory-retriever';
 import { ZepMemoryStore } from './zep/zep-memory-store';
 
 @Module({
-  imports: [IncidentsModule, VettingModule],
+  imports: [IncidentsModule, VettingModule, ArchitectureMapModule],
   controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController],
   providers: [
     // The production default (today's behaviour) — always constructed: the

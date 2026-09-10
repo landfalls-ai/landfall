@@ -249,6 +249,12 @@ model Organization {
   mcpGrants        McpGrant[]
   /// feature 20260823-105523: Edge Bridge investigators' proxied-signals grants.
   signalsProxyGrants SignalsProxyGrant[]
+  /// specs/20260825-architecture-map.
+  architectureSources       ArchitectureSource[]
+  architectureEvents        ArchitectureEvent[]
+  architectureElements      ArchitectureElement[]
+  architectureRelationships ArchitectureRelationship[]
+  architectureConflicts     ArchitectureConflict[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -1663,4 +1669,250 @@ model SignalsProxyGrant {
   /// Drives the incident-resolve revocation sweep.
   @@index([tenantId, incidentId])
   @@map("signals_proxy_grants")
+}
+
+/// specs/20260825-architecture-map — one piece of ingested architecture material:
+/// either an admin-uploaded document (`origin: 'upload'`) or, for the sibling
+/// 20260825-architecture-auto-mapping feature (#2028), one connected integration's
+/// connection (`origin: 'derived'`) — data-model.md §1. NOT event-sourced (a file
+/// or a connection plus processing status, not a fact with history worth
+/// replaying) — the same shape choice as `VoiceRecording`.
+///
+/// Retention (operator decision, senior design review M4/S10, 2026-09-10): the RAW
+/// original upload is retained at `objectKey` and is downloadable by an org admin
+/// only; every other reader is served `redactedText` (never the raw bytes).
+model ArchitectureSource {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'upload' | 'derived' (M8). Exactly one of the two field groups below is
+  /// populated, enforced at the service layer (data-model.md §1's validation note).
+  origin String
+
+  /// 'code' | 'infrastructure' | 'security' (FR-002).
+  domain String
+
+  // --- origin: 'upload' only ---
+  /// Display only — sanitized, never used to derive the storage key or as a
+  /// matching identity (`supersedesSourceId` is the identity mechanism, M9).
+  filename    String?
+  contentType String? @map("content_type")
+  /// tenants/{tenantId}/architecture/{id}/{sha256}{ext} — the RAW original bytes.
+  objectKey   String? @map("object_key")
+  sha256      String?
+  sizeBytes   Int?    @map("size_bytes")
+  /// Self-FK: set when the uploader explicitly states this upload replaces an
+  /// earlier one (data-model.md §7b — never inferred from filename/timing).
+  supersedesSourceId String? @map("supersedes_source_id") @db.Uuid
+  uploadedByUserId   String? @map("uploaded_by_user_id") @db.Uuid
+  uploadedByName     String? @map("uploaded_by_name")
+
+  // --- origin: 'derived' only (M8) ---
+  connectionId  String? @map("connection_id")
+  integrationId String? @map("integration_id")
+  /// Human-readable label for a derived connection, playing redactedText's
+  /// "what a reader sees" role for this origin (data-model.md §1).
+  redactedSummary String? @map("redacted_summary")
+
+  /// The extracted, redacted text used for extraction/matching/display — never
+  /// the raw bytes (M4/R16). NULL only when nothing could be extracted, or for
+  /// origin: 'derived'.
+  redactedText String? @map("redacted_text")
+
+  /// 'pending' | 'processing' | 'processed' | 'processed_empty' | 'duplicate' | 'failed'.
+  status               String  @default("pending")
+  failureReason        String? @map("failure_reason")
+  secretsRedactedCount Int     @default(0) @map("secrets_redacted_count")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, sha256])
+  @@map("architecture_sources")
+}
+
+/// specs/20260825-architecture-map — append-only source of truth (data-model.md §2),
+/// mirroring OrgMemoryEvent exactly (Constitution IV).
+model ArchitectureEvent {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'element' | 'relationship'.
+  targetType String @map("target_type")
+  /// Generated client-side, reused across created -> revised -> ... (mirrors
+  /// OrgMemoryEvent.entryId's own established pattern).
+  targetId   String @map("target_id") @db.Uuid
+  /// Monotonic per (targetType, targetId), starting at 1.
+  seq        Int
+
+  /// element.{created,revised,corrected,conflict_flagged,deleted,attestation_stale}
+  /// and the relationship.* equivalents (M8's markNotObserved bookkeeping event).
+  eventType String @map("event_type")
+
+  /// 'system:extraction:<sourceId>' | 'system:derivation:<connectionId>:<mappingPassId>' | 'user:<userId>'.
+  actor String
+
+  /// NULL only for a manual admin correction with no document basis.
+  sourceId String? @map("source_id") @db.Uuid
+
+  /// Event-specific payload — new content, both versions for a conflict, the
+  /// correction diff, or { attestation: { observationId, mappingPassId } } for
+  /// .attestation_stale (M8).
+  payload Json
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([targetType, targetId, seq])
+  @@index([tenantId])
+  @@index([tenantId, sourceId])
+  @@map("architecture_events")
+}
+
+/// specs/20260825-architecture-map — current-state projection over
+/// ArchitectureEvent where targetType = 'element' (data-model.md §3).
+model ArchitectureElement {
+  /// Same value as its ArchitectureEvent.targetId rows.
+  id       String @id @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'service' | 'component' | 'data_store' | 'external_dependency' — the
+  /// CANONICAL, closed vocabulary (M8 — the sibling auto-mapping feature's own
+  /// richer categorization maps onto this + externalKind, never a wider enum).
+  elementType String @map("element_type")
+  /// 'managed' | 'saas', meaningful only when elementType = 'external_dependency' (M8).
+  externalKind String? @map("external_kind")
+  /// Normalized matching identity (FR-015) — a normalized name for an uploaded
+  /// document's candidates, or the sibling feature's own collision-safe
+  /// subjectKey verbatim for a derived one (M8).
+  elementKey  String @map("element_key")
+
+  title   String
+  summary String @default("")
+
+  /// MemoryConfidence — 'established' | 'unconfirmed' (S1 — NOT
+  /// @landfall/mcp-gateway's differently-valued Confidence type).
+  confidence String
+  /// 'active' | 'conflicted' | 'deleted'. 'conflicted' changes ONLY this field
+  /// (S5) — content fields stay unchanged until the conflict is resolved.
+  status   String @default("active")
+  revision Int    @default(1)
+
+  /// Denormalized "which sources attest to this" (FR-008) — a SET, deduplicated
+  /// on append; authoritative list is the event log.
+  sourceIds String[] @map("source_ids")
+  /// The createdAt of the most recent event that touched this row (FR-016).
+  /// markNotObserved (M8) never bumps this.
+  lastObservedAt DateTime @map("last_observed_at") @db.Timestamptz(6)
+  /// True once any element.corrected event has applied — read by the
+  /// ingestion-conflict check (FR-014) without re-walking the event log.
+  humanCorrected Boolean  @default(false) @map("human_corrected")
+
+  createdByUserId String? @map("created_by_user_id") @db.Uuid
+  createdByName   String? @map("created_by_name")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// M1 (senior design review): the semantic-similarity half of retrieval,
+  /// written AFTER this row's own create/revise transaction commits, mirroring
+  /// OrgMemoryEntry.embedding/indexEntry's exact idiom. NO persisted `tags`
+  /// column — tags are computed at READ TIME (research.md R9/R14) since
+  /// org_memory_entries.tags is itself never queried via SQL either.
+  embedding Unsupported("vector(1024)")?
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  outgoingRelationships ArchitectureRelationship[] @relation("ArchitectureRelationshipFrom")
+  incomingRelationships ArchitectureRelationship[] @relation("ArchitectureRelationshipTo")
+
+  @@index([tenantId])
+  @@index([tenantId, elementType, elementKey])
+  @@index([tenantId, status])
+  @@map("architecture_elements")
+}
+
+/// specs/20260825-architecture-map — current-state projection over
+/// ArchitectureEvent where targetType = 'relationship' (data-model.md §4). The
+/// graph edge OrgMemoryEntry cannot express (research.md R6) — the reason this
+/// is a dedicated table.
+model ArchitectureRelationship {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  fromElementId String @map("from_element_id") @db.Uuid
+  toElementId   String @map("to_element_id") @db.Uuid
+
+  /// 'depends_on' (underscore) — the ONE canonical v1 value (M8: the sibling
+  /// auto-mapping feature's own draft used 'depends-on', hyphenated; corrected).
+  relationshipType String @map("relationship_type") @default("depends_on")
+  /// {fromElementId}::{relationshipType}::{toElementId} — computed from
+  /// RESOLVED element ids, never client input.
+  relationshipKey  String @map("relationship_key")
+
+  confidence String
+  status     String @default("active")
+  revision   Int    @default(1)
+
+  sourceIds      String[] @map("source_ids")
+  lastObservedAt DateTime @map("last_observed_at") @db.Timestamptz(6)
+  humanCorrected Boolean  @default(false) @map("human_corrected")
+
+  createdByUserId String? @map("created_by_user_id") @db.Uuid
+  createdByName   String? @map("created_by_name")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// M1 — see ArchitectureElement.embedding's doc comment; identical rationale.
+  embedding Unsupported("vector(1024)")?
+
+  organization Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fromElement  ArchitectureElement  @relation("ArchitectureRelationshipFrom", fields: [fromElementId], references: [id], onDelete: Cascade)
+  toElement    ArchitectureElement  @relation("ArchitectureRelationshipTo", fields: [toElementId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, relationshipKey])
+  @@index([tenantId])
+  @@index([tenantId, fromElementId])
+  @@index([tenantId, toElementId])
+  @@index([tenantId, status])
+  @@map("architecture_relationships")
+}
+
+/// specs/20260825-architecture-map — current-state table (data-model.md §5), NOT
+/// event-sourced (a conflict is state a human resolves, not a fact to replay;
+/// resolution IS recorded as a normal .corrected/.deleted event once settled).
+model ArchitectureConflict {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'element' | 'relationship'.
+  targetType String @map("target_type")
+  targetId   String @map("target_id") @db.Uuid
+
+  /// Content fields only (title/summary/confidence/elementType/externalKind) —
+  /// never `status` (S5).
+  existingSnapshot Json @map("existing_snapshot")
+  /// { absent: true } for the "disappeared from a superseding revision" case
+  /// (data-model.md §7d, M9), otherwise the candidate's content.
+  incomingSnapshot Json @map("incoming_snapshot")
+  incomingSourceId String @map("incoming_source_id") @db.Uuid
+
+  /// 'open' | 'resolved' | 'dismissed'.
+  status String @default("open")
+
+  resolvedByUserId String?   @map("resolved_by_user_id") @db.Uuid
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("architecture_conflicts")
 }
