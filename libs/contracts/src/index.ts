@@ -32,6 +32,9 @@ export * from './events';
 export * from './trigger-sources';
 export * from './trigger-events';
 export * from './buzz-events';
+// 639-incident-classification: the classification vocabulary + the one
+// checked-in source → category mapping (FR-014).
+export * from './incident-category';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';

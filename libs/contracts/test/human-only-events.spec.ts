@@ -8,6 +8,7 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
   it('names resolution, pin/unpin, applied-externally, and stage advance', () => {
     expect([...HUMAN_ONLY_EVENT_TYPES].sort()).toEqual(
       [
+        'category.changed',
         'remediation.applied-externally',
         'stage.changed',
         'status.changed',

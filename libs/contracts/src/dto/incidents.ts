@@ -35,6 +35,11 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   // an edge/guest-scoped principal does not get to decide the room has
   // converged or reached mitigation on its own.
   'stage.changed',
+  // 639-incident-classification (research.md Decision 6): confirming or
+  // overriding an incident's classification is a human decision, same class
+  // as the others above — an edge/guest-scoped principal does not get to
+  // decide the incident's "color" on its own.
+  'category.changed',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
@@ -74,3 +79,32 @@ export const ListIncidentsQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 });
 export type ListIncidentsQuery = z.infer<typeof ListIncidentsQuerySchema>;
+
+/**
+ * `category.changed` payload — a human's confirm-or-override decision
+ * (639-incident-classification, FR-006/FR-007).
+ *
+ * Like `AppendEventSchema.payload` itself (line 16 above), this is
+ * documentation of the intended shape, not a schema actually invoked at the
+ * append boundary today — `POST .../:id/events` validates only the envelope
+ * (`type`/`expectedSeq`/`payload: unknown`), the same as every other
+ * human-only event type (`status.changed`'s `status` isn't payload-validated
+ * either). `category`/`previousCategory` are therefore `z.string()`, not
+ * `IncidentCategorySchema` — an unrecognized value must reach the fold and
+ * be handled defensively there (`applyEvent`'s `category.changed` case),
+ * exactly the same posture `severity.changed` already has. See the published
+ * read contract's §4 for what this means for a caller: nothing stops a
+ * member session from appending a category value outside
+ * `INCIDENT_CATEGORIES` today, and the fold's own guard (never confirm on an
+ * empty/missing value) is what keeps `categoryConfirmed` accurate regardless.
+ */
+export const CategoryChangedPayloadSchema = z.object({
+  category: z.string(),
+  /** The value immediately before this change (may equal `category` if the
+   *  human confirmed the suggestion as-is — confirming and overriding are
+   *  the SAME event, see spec.md Clarifications). `null` if there was no
+   *  prior suggestion (an unclassified incident being classified for the
+   *  first time). */
+  previousCategory: z.string().nullable(),
+});
+export type CategoryChangedPayload = z.infer<typeof CategoryChangedPayloadSchema>;
