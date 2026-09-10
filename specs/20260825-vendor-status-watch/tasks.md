@@ -312,10 +312,17 @@ lapsing stops new alerts without touching open incidents.
 - [ ] T048 **NOT DONE — owed, needs a deployed environment.** Deployed walkthrough capture
   (screenshots for T045) — `verification-deployed-<date>.md` in this feature's directory, per the
   pattern `20260904-095747-main-context-integrity` set.
-- [ ] T049 Run `pnpm nx affected -t lint typecheck test --base=origin/dev --head=HEAD` and fix
-  every finding; this is the CI gate — not the Testcontainers integration suite.
+- [x] T049 Ran `pnpm nx affected -t lint typecheck test --base=origin/dev --head=HEAD` after a
+  fresh `git fetch origin dev`: 16 affected projects, 47/47 tasks green (core-api: 229 suites /
+  2213 unit tests; web: 27/157; contracts: 12/173; signals: 27/271; edge: 65/773 — edge's
+  `test/setup/global-setup.ts` submodule-presence guard needed `git submodule update --init
+  external/landfall-cli external/landfall-buzz-pack` first, a pre-existing throwaway-worktree
+  condition CLAUDE.md's own "Go and mean it" section documents, unrelated to this feature). Also
+  ran the Testcontainers integration suite for this feature specifically (not part of the CI gate,
+  but the review's own instruction): `vendor-status-poll.integration-spec.ts`, 6/6 green against a
+  real Postgres + OpenFGA + HTTP stack.
 - [ ] T050 Update CLAUDE.md's Active-plan block once this feature ships (per the standing "only
-  once shipped" rule).
+  once shipped" rule) — deferred to the merge step, not this PR.
 
 ---
 
