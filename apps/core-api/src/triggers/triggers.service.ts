@@ -12,6 +12,8 @@ import {
   type TriggerRepeatedPayload,
   type SeverityProposedPayload,
   type TriggerResult,
+  type CategorySuggestedPayload,
+  suggestCategoryForSource,
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -932,6 +934,45 @@ export class TriggersService {
       },
       actorId,
     );
+
+    // `category.suggested` (seq 2) — 639-incident-classification (FR-002/
+    // FR-005). Omitted entirely when the source has no mapped category
+    // (FR-004: absence of an event, not a null-payload event) — the literal
+    // `2` is illustrative of "the next seq after severity.proposed", not a
+    // global invariant; `expectedSeq` is enforced per-append against the
+    // incident's actual tail, so a future event lands wherever the tail
+    // actually is regardless of whether this one fired.
+    //
+    // S3 (senior design review): wrapped non-fatally. This classification
+    // carries no information the incident actually needs to exist — a 409/
+    // failure here must never abort ingest of a REAL alert (whose row and
+    // `incident.triggered`/`severity.proposed` already committed above) or
+    // 500 the provider's webhook over a badge. A logged skip is enough;
+    // the incident simply stays unclassified, exactly as if the source had
+    // no mapping at all.
+    const suggestedCategory = suggestCategoryForSource(normalized.source);
+    if (suggestedCategory) {
+      const categoryPayload: CategorySuggestedPayload = {
+        category: suggestedCategory,
+        source: normalized.source,
+      };
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incident.id,
+          {
+            type: TRIGGER_EVENT_TYPES.CATEGORY_SUGGESTED,
+            expectedSeq: 2,
+            payload: { ...categoryPayload },
+          },
+          actorId,
+        );
+      } catch (e) {
+        this.logger.warn(
+          `category.suggested append failed for incident ${incident.id} (non-fatal, incident stays unclassified): ${(e as Error).message}`,
+        );
+      }
+    }
 
     await this.audit.record({
       tenantId: org.id,

@@ -103,6 +103,19 @@ export interface IncidentView {
   status: string | null;
   severity: string | null;
   /**
+   * 639-incident-classification (FR-013, S5): the incident's classification,
+   * present EVERYWHERE this view is — including `create()` — unlike the
+   * `IncidentTileFields` group below. These two ride the same denormalized-
+   * column path as `title`/`status`/`severity` above (Decision 5: they join
+   * `refreshProjections`'/`listIncidents`'s existing `select`, not the
+   * separate marker-event fold `IncidentTileFields` uses), so they behave
+   * exactly like those three fields, not like `selfMonitoring`/`alertSource`
+   * below. A freshly-created incident simply reads `category: null,
+   * categoryConfirmed: false`, same as `title: null` does today.
+   */
+  category: string | null;
+  categoryConfirmed: boolean;
+  /**
    * The incident-tile fields ({@link IncidentTileFields}), present on LIST
    * responses only: `listIncidents` folds them from the page's creation-time
    * marker events so the org dashboard renders its per-row badges without a
@@ -752,6 +765,10 @@ export class IncidentsService {
           title: true,
           status: true,
           severity: true,
+          // 639-incident-classification (M1): without this, `toIncidentView`
+          // below has nothing to read — see its param type's comment.
+          category: true,
+          categoryConfirmed: true,
         },
         orderBy: { number: 'desc' },
         take: opts.limit + 1,
@@ -982,6 +999,13 @@ export class IncidentsService {
         title: state.title,
         status: state.status,
         severity: state.severity,
+        // 639-incident-classification (M1): the denormalized read-model
+        // columns this method exists to keep in sync — without this write,
+        // `category`/`categoryConfirmed` would fold correctly in `getState`
+        // (which reads the timeline directly) but never reach the `incidents`
+        // row `listIncidents`/`create` read from.
+        category: state.category,
+        categoryConfirmed: state.categoryConfirmed,
       },
     });
     await writeRollup(tx, this.computeRollup(incidentId, tenantId, rows));
@@ -1117,6 +1141,15 @@ export class IncidentsService {
       title: string | null;
       status: string | null;
       severity: string | null;
+      // 639-incident-classification (M1): both call sites (`create()`'s raw
+      // Prisma-created row and `listIncidents()`'s explicit `select`, below)
+      // must actually carry these two columns, or this mapping silently
+      // drops them before the response — the exact bug the senior design
+      // review's M1 caught (the plan added `category` to the Prisma schema
+      // and to `listIncidents`'s select but never here, so nothing would
+      // ever have reached a consumer).
+      category: string | null;
+      categoryConfirmed: boolean;
     },
     orgName: string,
   ): IncidentView {
@@ -1128,6 +1161,8 @@ export class IncidentsService {
       title: incident.title,
       status: incident.status,
       severity: incident.severity,
+      category: incident.category,
+      categoryConfirmed: incident.categoryConfirmed,
     };
   }
 

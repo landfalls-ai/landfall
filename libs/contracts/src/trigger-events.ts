@@ -37,6 +37,14 @@ export const TRIGGER_EVENT_TYPES = {
   /** The provider reports the alert recovered. Recorded on the open room;
    * resolving the incident stays a human decision (PagerDuty precedent). */
   TRIGGER_RECOVERED: 'trigger.recovered',
+  /**
+   * 639-incident-classification: the system's auto-classification of an
+   * incident's "color" (security/infra/app), derived from the trigger's
+   * source via `TRIGGER_SOURCE_CATEGORY_MAP` (`./incident-category.ts`).
+   * Never authoritative on its own — see `category.changed` in
+   * `dto/incidents.ts` for the human decision that confirms/overrides it.
+   */
+  CATEGORY_SUGGESTED: 'category.suggested',
 } as const;
 
 /** Union of the feature-002 timeline event type strings. */
@@ -258,3 +266,22 @@ export const OpsgenieAlertActionPayloadSchema = z.object({
 export type OpsgenieAlertActionPayload = z.infer<
   typeof OpsgenieAlertActionPayloadSchema
 >;
+
+/**
+ * `category.suggested` payload — the system's auto-classification at open
+ * time (639-incident-classification, FR-002/FR-005).
+ *
+ * `category` is `z.string()`, NOT `IncidentCategorySchema` — deliberately
+ * mirroring `SeverityProposedPayloadSchema.severity` above: the payload
+ * carries whatever `suggestCategoryForSource` produced (always a real
+ * `IncidentCategory` member in practice, since that function only returns
+ * members of the vocabulary or `null` — and `null` means no event is
+ * appended at all, see `incident-category.ts`), but the WIRE shape stays
+ * open so a future wider vocabulary never needs a schema migration here.
+ */
+export const CategorySuggestedPayloadSchema = z.object({
+  category: z.string(),
+  /** The trigger source the suggestion was derived from (provenance). */
+  source: TriggerSourceSchema,
+});
+export type CategorySuggestedPayload = z.infer<typeof CategorySuggestedPayloadSchema>;

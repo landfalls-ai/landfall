@@ -59,6 +59,7 @@ export * from './lib/findings';
 export * from './lib/format';
 export * from './lib/incidentEnd';
 export * from './lib/sourceMeta';
+export * from './lib/incidentCategoryLabel';
 export * from './lib/useElapsed';
 
 // ---- the API surface the war room reads ----------------------------------
@@ -96,6 +97,8 @@ export { OnCallPanel } from './warroom/OnCallPanel';
 export { VoicePanel } from './warroom/VoicePanel';
 export { StageControl } from './warroom/StageControl';
 export { ResolveControl } from './warroom/ResolveControl';
+export { CategoryBadge, categoryTone } from './warroom/CategoryBadge';
+export { CategoryOverrideControl } from './warroom/CategoryOverrideControl';
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
@@ -138,6 +141,7 @@ export { CanvasToolbar, type CanvasToolbarProps } from './warroom/CanvasToolbar'
 export * from './warroom/hooks/useOnCallSchedule';
 export * from './warroom/hooks/usePresence';
 export * from './warroom/hooks/useResolveIncident';
+export * from './warroom/hooks/useCategoryOverride';
 export * from './warroom/hooks/useVetting';
 export * from './warroom/hooks/useVoice';
 export * from './governance/useGovernance';

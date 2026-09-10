@@ -753,6 +753,14 @@ model Incident {
   status   String?
   severity String?
   title    String?
+  // 639-incident-classification: security | infra | app | (unset). An open,
+  // additive String? — deliberately NOT a Prisma enum, matching status/
+  // severity/title above, so a new category value never needs a migration
+  // (see research.md Decision 1). `categoryConfirmed` is false while
+  // `category` reflects only an unreviewed auto-suggestion (`category.suggested`);
+  // true once a human has confirmed or overridden it (`category.changed`).
+  category          String?
+  categoryConfirmed Boolean @default(false) @map("category_confirmed")
 
   organization   Organization      @relation(fields: [tenantId], references: [id])
   timelineEvents TimelineEvent[]

@@ -215,6 +215,12 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       // fields above: a stream with no `stage.changed` event projects `null`,
       // so nothing that previously had a value has changed.
       stage: null,
+      // 639-incident-classification. Same reasoning as every field above: a
+      // stream with no `category.suggested`/`category.changed` event
+      // projects `null`/`false`, so nothing that previously had a value has
+      // changed.
+      category: null,
+      categoryConfirmed: false,
     });
   });
 
@@ -371,6 +377,142 @@ describe('incident projection — stage.changed (incident-lifecycle-workflows)',
       { type: 'stage.changed', payload: {} },
     ]);
     expect(state.stage).toBe('converging');
+  });
+});
+
+// --- 639-incident-classification (epic #639, stories #642/#643) ------------
+
+describe('incident projection — category (639-incident-classification)', () => {
+  it('projects category=null, categoryConfirmed=false before any category event', () => {
+    const state = projectState([{ type: 'incident.triggered', payload: { source: 'pagerduty' } }]);
+    expect(state.category).toBeNull();
+    expect(state.categoryConfirmed).toBe(false);
+  });
+
+  it('a category.suggested event sets category but leaves categoryConfirmed false', () => {
+    const state = projectState([
+      { type: 'incident.triggered', payload: { source: 'sentry' } },
+      { type: 'category.suggested', payload: { category: 'app', source: 'sentry' } },
+    ]);
+    expect(state.category).toBe('app');
+    expect(state.categoryConfirmed).toBe(false);
+  });
+
+  it('a category.changed event sets category AND flips categoryConfirmed true', () => {
+    const state = projectState([
+      { type: 'category.suggested', payload: { category: 'infra', source: 'cloudwatch' } },
+      { type: 'category.changed', payload: { category: 'security', previousCategory: 'infra' } },
+    ]);
+    expect(state.category).toBe('security');
+    expect(state.categoryConfirmed).toBe(true);
+  });
+
+  it('confirming a suggestion as-is is the same event as overriding it (spec.md Clarifications)', () => {
+    const state = projectState([
+      { type: 'category.suggested', payload: { category: 'app', source: 'sentry' } },
+      { type: 'category.changed', payload: { category: 'app', previousCategory: 'app' } },
+    ]);
+    expect(state.category).toBe('app');
+    expect(state.categoryConfirmed).toBe(true);
+  });
+
+  it('a human can classify an unclassified incident directly (no prior suggestion)', () => {
+    const state = projectState([
+      { type: 'category.changed', payload: { category: 'security', previousCategory: null } },
+    ]);
+    expect(state.category).toBe('security');
+    expect(state.categoryConfirmed).toBe(true);
+  });
+
+  // research.md Decision 2 — the asymmetric fold this feature's whole "never
+  // silently authoritative" guarantee rests on.
+  it('a later category.suggested NEVER overwrites a prior human confirmation (asymmetric fold)', () => {
+    const state = projectState([
+      { type: 'category.suggested', payload: { category: 'infra', source: 'cloudwatch' } },
+      { type: 'category.changed', payload: { category: 'security', previousCategory: 'infra' } },
+      // A repeat/retriggered signal firing a second suggestion after the
+      // human already decided — must be a no-op for `category`.
+      { type: 'category.suggested', payload: { category: 'infra', source: 'cloudwatch' } },
+    ]);
+    expect(state.category).toBe('security');
+    expect(state.categoryConfirmed).toBe(true);
+  });
+
+  it('a later category.changed always wins, any number of times, over a prior human decision', () => {
+    const state = projectState([
+      { type: 'category.changed', payload: { category: 'infra', previousCategory: null } },
+      { type: 'category.changed', payload: { category: 'app', previousCategory: 'infra' } },
+      { type: 'category.changed', payload: { category: 'security', previousCategory: 'app' } },
+    ]);
+    expect(state.category).toBe('security');
+    expect(state.categoryConfirmed).toBe(true);
+  });
+
+  it('a later severity/status event does not disturb category (cross-field independence)', () => {
+    const state = projectState([
+      { type: 'category.changed', payload: { category: 'security', previousCategory: null } },
+      { type: 'severity.changed', payload: { severity: 'sev1' } },
+      { type: 'status.changed', payload: { status: 'resolved' } },
+    ]);
+    expect(state.category).toBe('security');
+    expect(state.categoryConfirmed).toBe(true);
+    expect(state.severity).toBe('sev1');
+    expect(state.status).toBe('resolved');
+  });
+
+  // M4 — the fold-level guard the published read contract's invariant
+  // ("categoryConfirmed is always false when category is null") depends on.
+  // The append boundary does not payload-validate category.changed (see
+  // CategoryChangedPayloadSchema's doc comment), so a malformed/missing/empty
+  // payload IS reachable from a real member session — the fold must never
+  // let one flip categoryConfirmed without a usable category value.
+  describe('malformed category.changed payloads never confirm on nothing (M4)', () => {
+    it('a missing category field is a no-op, not a confirmed-null state', () => {
+      const state = applyEvent(emptyState(), { type: 'category.changed', payload: { previousCategory: null } });
+      expect(state.category).toBeNull();
+      expect(state.categoryConfirmed).toBe(false);
+    });
+
+    it('an empty-string category is a no-op, not a confirmed-empty-string state', () => {
+      const state = applyEvent(emptyState(), {
+        type: 'category.changed',
+        payload: { category: '', previousCategory: null },
+      });
+      expect(state.category).toBeNull();
+      expect(state.categoryConfirmed).toBe(false);
+    });
+
+    it('a non-string category is a no-op', () => {
+      const state = applyEvent(emptyState(), {
+        type: 'category.changed',
+        payload: { category: 42, previousCategory: null },
+      });
+      expect(state.category).toBeNull();
+      expect(state.categoryConfirmed).toBe(false);
+    });
+
+    it('a malformed category.changed never disturbs a PRIOR valid classification either', () => {
+      const state = projectState([
+        { type: 'category.changed', payload: { category: 'infra', previousCategory: null } },
+        { type: 'category.changed', payload: { previousCategory: 'infra' } }, // malformed: no category
+      ]);
+      expect(state.category).toBe('infra');
+      expect(state.categoryConfirmed).toBe(true);
+    });
+  });
+
+  it('a malformed category.suggested payload is ignored, matching every other case in this switch', () => {
+    const state = applyEvent(emptyState(), { type: 'category.suggested', payload: { source: 'sentry' } });
+    expect(state.category).toBeNull();
+    expect(state.categoryConfirmed).toBe(false);
+  });
+
+  it('an unrecognized future category value still folds through (forward-compatible, no closed-enum check in the fold)', () => {
+    const state = projectState([
+      { type: 'category.suggested', payload: { category: 'compliance', source: 'okta' } },
+    ]);
+    expect(state.category).toBe('compliance');
+    expect(state.categoryConfirmed).toBe(false);
   });
 });
 

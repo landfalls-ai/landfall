@@ -46,7 +46,7 @@ import {
   finishDemo,
   type Incident,
 } from '../api';
-import { Badge, Button, LinkButton, severityTone } from '@landfall/warroom-ui';
+import { Badge, Button, LinkButton, severityTone, CategoryBadge } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { fmtDuration } from '@landfall/warroom-ui';
 import { alertSourceLabel } from '../lib/alertSourceLabel';
@@ -223,6 +223,11 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
             {incident.severity.toUpperCase()}
           </Badge>
         )}
+        {/* 639-incident-classification (FR-009, Acceptance Scenario 2.3): unlike
+            the self-monitoring/severity badges above, this one ALWAYS renders,
+            including the unclassified state — it must never be conditionally
+            hidden the way the optional alertSource badge below is. */}
+        <CategoryBadge small category={incident.category ?? null} confirmed={incident.categoryConfirmed === true} />
         <span
           style={{
             fontSize: 12,

@@ -84,6 +84,35 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
   });
 });
 
+// 639-incident-classification (M1/FR-009/FR-010/FR-011): the classification
+// badge always renders — unlike selfMonitoring/alertSource, it is never
+// conditionally hidden (spec.md Acceptance Scenario 2.3).
+describe('WarRoomHeader — classification badge (639-incident-classification)', () => {
+  it('renders "Unclassified" by default (no category prop at all)', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
+    expect(html).toContain('Unclassified');
+  });
+
+  it('renders the "Suggested: " prefix for an unconfirmed category', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="app" categoryConfirmed={false} />);
+    expect(html).toContain('Suggested: Application');
+  });
+
+  it('renders the confirmed label with no prefix once categoryConfirmed is true', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="security" categoryConfirmed />);
+    expect(html).toContain('Security');
+    expect(html).not.toContain('Suggested');
+  });
+
+  it('places the classification badge beside status, and categorySlot right after it', () => {
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} status="open" category="app" categoryConfirmed categorySlot={<i>CATEGORYCTL</i>} />,
+    );
+    expect(html.indexOf('open')).toBeLessThan(html.indexOf('Application'));
+    expect(html.indexOf('Application')).toBeLessThan(html.indexOf('CATEGORYCTL'));
+  });
+});
+
 // #1050 — the mic button's persistent "still in the voice room" indicator,
 // the only trace of that state once the modal (which no longer owns it) is closed.
 describe('WarRoomHeader — voice presence badge', () => {

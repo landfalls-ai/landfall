@@ -22,6 +22,10 @@ export const INCIDENT_EVENT_TYPES = [
   // fold below deliberately ignores them (they never change incident state).
   'buzz.post.recorded',
   'buzz.post.failed',
+  // 639-incident-classification: the system's auto-suggestion (never
+  // authoritative alone) and a human's confirm/override decision.
+  'category.suggested',
+  'category.changed',
 ] as const;
 
 /**
@@ -135,6 +139,26 @@ export interface IncidentState {
    * "not yet advanced past Triggered" (mirrors how `status: null` already reads as `'open'`).
    */
   stage: LifecycleStage | null;
+  /**
+   * 639-incident-classification (FR-001/FR-008): the incident's "color" —
+   * `security`/`infra`/`app` today, or `null` if never suggested/set. Plain
+   * `string | null`, NOT the closed `IncidentCategory` union — same open
+   * shape as {@link status}/{@link severity}/{@link alertSource}, forward-
+   * compatible with a category value a future release adds before this
+   * projection is redeployed to recognize it (the `default` case below never
+   * rejects an unrecognized event, and neither case here validates `category`
+   * against a fixed vocabulary).
+   */
+  category: string | null;
+  /**
+   * `false` while {@link category} reflects only an unreviewed
+   * `category.suggested` auto-suggestion; `true` once a human has confirmed
+   * or overridden it via `category.changed`. ALWAYS `false` when `category`
+   * is `null` — enforced by the `category.changed` case below refusing to
+   * flip this to `true` on a malformed/missing/empty payload (never confirm
+   * on nothing), not merely by convention.
+   */
+  categoryConfirmed: boolean;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -159,6 +183,8 @@ export function emptyState(): IncidentState {
     alertContext: null,
     alertEntity: null,
     stage: null,
+    category: null,
+    categoryConfirmed: false,
   };
 }
 
@@ -209,6 +235,25 @@ function readEntity(
     return { kind: (value as { kind: string }).kind, id: (value as { id: string }).id };
   }
   return null;
+}
+
+/**
+ * Reads `category` from a payload as a non-empty string, or `null` when
+ * absent/malformed/empty (639-incident-classification, the M4 fold guard).
+ *
+ * Deliberately stricter than {@link readString}: an empty string is a real,
+ * distinct failure mode here specifically (a member session appending
+ * `{category: ''}`, which the append boundary does not reject — see
+ * `dto/incidents.ts`'s `CategoryChangedPayloadSchema` doc comment), and
+ * folding it in would set `category = ''` while still being "truthy enough"
+ * to look set — worse than `null`, since every consumer already checks for
+ * `null` but not for an empty string. Treating it the same as "absent" keeps
+ * the published invariant ("`categoryConfirmed` is always `false` when
+ * `category` is `null`") true by construction rather than by convention.
+ */
+function readCategory(payload: Record<string, unknown>, key: string): string | null {
+  const value = readString(payload, key);
+  return value && value.length > 0 ? value : null;
 }
 
 /**
@@ -307,6 +352,33 @@ export function applyEvent(
         ...state,
         stage: (readString(event.payload, 'stage') as LifecycleStage | null) ?? state.stage,
       };
+    // 639-incident-classification (research.md Decision 2): an ASYMMETRIC
+    // fold, deliberately not a simple last-write-wins override like
+    // `severity.changed`/`stage.changed` above. A suggestion must never
+    // silently overwrite a human's prior decision — once `categoryConfirmed`
+    // is true, further `category.suggested` events are no-ops for `category`
+    // (e.g. a repeat/retriggered signal after a human already corrected the
+    // classification). A malformed/empty payload also leaves `category`
+    // unchanged, same as every other case in this switch.
+    case 'category.suggested':
+      return state.categoryConfirmed
+        ? state
+        : { ...state, category: readCategory(event.payload, 'category') ?? state.category };
+    // A human decision always wins, unconditionally — but ONLY when the
+    // payload actually carries a usable value (M4: a member session can
+    // append `{category: ''}` or omit the field entirely, since the append
+    // boundary does not payload-validate this type — see
+    // `CategoryChangedPayloadSchema`'s doc comment). Without this guard a
+    // malformed `category.changed` would flip `categoryConfirmed` to `true`
+    // while `category` stayed `null`, breaking the published read contract's
+    // "`categoryConfirmed` is always `false` when `category` is `null`"
+    // invariant. A malformed decision is therefore a no-op, exactly like a
+    // malformed suggestion — it never partially applies.
+    case 'category.changed': {
+      const next = readCategory(event.payload, 'category');
+      if (next === null) return state;
+      return { ...state, category: next, categoryConfirmed: true };
+    }
     default:
       return state;
   }
