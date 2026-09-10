@@ -211,6 +211,42 @@ describe('MaintenanceWindowsService — isSuppressed / recordSuppressed', () => 
     expect(matched).toEqual([]);
   });
 
+  it('T038/US3 AC3: listActive returns EVERY currently-active window, not just one', async () => {
+    const { service } = makeService();
+    const now = new Date('2026-09-11T00:00:00Z');
+    const a = await service.create(SLUG, ACTOR, {
+      name: 'window A',
+      scopeSource: 'datadog',
+      recurrenceKind: 'one_off',
+      oneOffStartAt: '2026-09-10T00:00:00.000Z',
+      oneOffEndAt: '2026-09-12T00:00:00.000Z',
+    } as never);
+    const b = await service.create(SLUG, ACTOR, {
+      name: 'window B',
+      scopeServiceId: 'checkout',
+      recurrenceKind: 'recurring',
+      recurringDaysOfWeekUtc: [0, 1, 2, 3, 4, 5, 6],
+      recurringStartMinuteUtc: 0,
+      recurringDurationMinutes: 1440,
+    } as never);
+    // A third window, NOT active right now — must be excluded.
+    await service.create(SLUG, ACTOR, {
+      name: 'window C (inactive)',
+      scopeSource: 'pagerduty',
+      recurrenceKind: 'one_off',
+      oneOffStartAt: '2026-01-01T00:00:00.000Z',
+      oneOffEndAt: '2026-01-02T00:00:00.000Z',
+    } as never);
+
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      const active = await service.listActive(SLUG);
+      expect(active.map((w) => w.id).sort()).toEqual([a.id, b.id].sort());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('recordSuppressed writes a SuppressedTrigger row and a trigger.suppressed audit entry', async () => {
     const { service, audit } = makeService();
     await service.recordSuppressed(TENANT, ['win-1'], {

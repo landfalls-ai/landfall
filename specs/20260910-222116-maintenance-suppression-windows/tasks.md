@@ -16,27 +16,27 @@ resolving a specific review finding are tagged inline, e.g. `(M1)`, `(M2)`, `(M3
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Create the new module skeleton: `apps/core-api/src/maintenance-windows/` directory
+- [x] T001 Create the new module skeleton: `apps/core-api/src/maintenance-windows/` directory
   with an empty `maintenance-windows.module.ts` (no providers/controllers wired yet).
-- [ ] T002 [P] Add `MaintenanceWindow` and `SuppressedTrigger` models to
+- [x] T002 [P] Add `MaintenanceWindow` and `SuppressedTrigger` models to
   `libs/persistence/prisma/schema.prisma` (data-model.md's exact field list), plus back-relation
   fields (`maintenanceWindows MaintenanceWindow[]`, `suppressedTriggers SuppressedTrigger[]`) on
   the `Organization` model.
-- [ ] T003 Verify migration number 0062 is still next-available (M4): `git fetch origin dev && git
+- [x] T003 Verify migration number 0062 is still next-available (M4): `git fetch origin dev && git
   ls-tree origin/dev -r --name-only | grep migrations | sort | tail -3`; if `0062` is taken,
   renumber this feature's migration directory and its SQL header comments before proceeding — do
   not silently keep a colliding number. Then write
   `libs/persistence/prisma/migrations/0062_maintenance_windows/migration.sql` per data-model.md's
   DDL (both tables, indexes, RLS policies, grants), including the explicit dangling-`matched_window_ids`
   comment (nit fix) and the M4 coordination note.
-- [ ] T004 Run `pnpm nx run persistence:db:generate` (or the repo's equivalent Prisma
+- [x] T004 Run `pnpm nx run persistence:db:generate` (or the repo's equivalent Prisma
   generate/push command) and confirm the new Prisma Client types compile.
-- [ ] T005 [P] Create `libs/contracts/src/maintenance-windows.ts` with the S1-corrected zod
+- [x] T005 [P] Create `libs/contracts/src/maintenance-windows.ts` with the S1-corrected zod
   contracts (`MaintenanceWindowCreateSchema`/`Update`/`View`, `ActiveWindowSummary`,
   `SuppressedTriggerView` — contracts.md §1, one flat `z.object` + `.superRefine()`, no
   `.and()`/`discriminatedUnion`/`interface extends`). Add `export * from
   './maintenance-windows';` to `libs/contracts/src/index.ts`.
-- [ ] T006 [P] Widen `TriggerOutcome` in `libs/contracts/src/trigger-events.ts` to include
+- [x] T006 [P] Widen `TriggerOutcome` in `libs/contracts/src/trigger-events.ts` to include
   `'suppressed'` (M2), with a short comment noting the `trigger-api.yaml` citation there is
   point-in-time and needs no update (nit).
 
@@ -49,15 +49,15 @@ resolving a specific review finding are tagged inline, e.g. `(M1)`, `(M2)`, `(M3
 **Purpose**: The evaluator, the service's core suppression API, and the CRUD service — every user
 story's suppression check and every wiring site depends on these.
 
-- [ ] T007 [P] Implement `apps/core-api/src/maintenance-windows/window-schedule.ts`:
+- [x] T007 [P] Implement `apps/core-api/src/maintenance-windows/window-schedule.ts`:
   `isWindowActiveAt(window, at)` and `matchesScope(window, candidate)` (data-model.md's exact pure
   functions — one-off span, recurring day-of-week/time-of-day including UTC-midnight crossing, AND
   scope semantics).
-- [ ] T008 [P] [Tests] `apps/core-api/src/maintenance-windows/window-schedule.spec.ts` — unit
+- [x] T008 [P] [Tests] `apps/core-api/src/maintenance-windows/window-schedule.spec.ts` — unit
   tests: one-off (before/during/after), recurring same-day, recurring crossing UTC midnight,
   disabled window never active, AND scope matching (both fields set, one set, neither set is
   unreachable per FR-003 but assert `matchesScope` alone doesn't enforce that — the service does).
-- [ ] T009 Implement `apps/core-api/src/maintenance-windows/maintenance-windows.service.ts`:
+- [x] T009 Implement `apps/core-api/src/maintenance-windows/maintenance-windows.service.ts`:
   - CRUD (`create`, `update`, `remove`, `list`, `get`) enforcing FR-003/FR-011 by re-running the
     S1 `superRefineWindow` logic against the MERGED object on update (contracts.md §1's note —
     a `PATCH` that only changes `name` must still validate against its existing recurrence/scope).
@@ -70,25 +70,25 @@ story's suppression check and every wiring site depends on these.
     `trigger.suppressed` audit entry (`actorType: 'system'`).
   - Audit `maintenance_window.created`/`.updated`/`.deleted` on the CRUD writes, attributed to the
     acting admin, with a before/after diff on update (R6).
-- [ ] T010 [P] [Tests] `apps/core-api/src/maintenance-windows/maintenance-windows.service.spec.ts`
+- [x] T010 [P] [Tests] `apps/core-api/src/maintenance-windows/maintenance-windows.service.spec.ts`
   — FR-003/FR-011 rejection cases against the corrected schema (empty scope; end-before-start;
   wrong-kind fields set; update merging correctly), audit calls, `isSuppressed`/`recordSuppressed`
   behavior (matching windows returned, non-matching excluded, disabled excluded).
-- [ ] T011 Implement `apps/core-api/src/maintenance-windows/maintenance-windows.controller.ts`
+- [x] T011 Implement `apps/core-api/src/maintenance-windows/maintenance-windows.controller.ts`
   (admin CRUD: `POST`/`PATCH`/`DELETE` + member-read `GET` list — contracts.md §1, per-method
   `@RequirePermission`).
-- [ ] T012 Implement `apps/core-api/src/maintenance-windows/suppressed-triggers.controller.ts`
+- [x] T012 Implement `apps/core-api/src/maintenance-windows/suppressed-triggers.controller.ts`
   (`GET .../active` member-gated, `GET .../suppressed` **admin-gated** — S3 fix — keyset-paginated
   like `IncidentsController.list`).
-- [ ] T013 [P] [Tests] `apps/core-api/src/maintenance-windows/maintenance-windows.controller.spec.ts`
+- [x] T013 [P] [Tests] `apps/core-api/src/maintenance-windows/maintenance-windows.controller.spec.ts`
   and a sibling spec for `suppressed-triggers.controller.ts` — guard enforcement: non-admin refused
   on write routes AND on `/suppressed` (S3 regression); a member allowed on the window list and
   `/active`; a non-member refused on everything.
-- [ ] T014 Wire `maintenance-windows.module.ts`: providers
+- [x] T014 Wire `maintenance-windows.module.ts`: providers
   (`MaintenanceWindowsService`), controllers (both above), `exports: [MaintenanceWindowsService]`.
   Import `AuditModule`. No dependency on `TriggersModule`/`SelfMonitoringModule` (avoids a cycle —
   they import this module, not the reverse).
-- [ ] T015 Register `MaintenanceWindowsModule` in `apps/core-api/src/app.module.ts`'s imports (so
+- [x] T015 Register `MaintenanceWindowsModule` in `apps/core-api/src/app.module.ts`'s imports (so
   its controllers mount even independent of Triggers/SelfMon wiring below) — or, if the repo's
   convention is controllers-only-via-importing-feature-module (as `TriggersModule` does for its
   own controllers), confirm it is reachable once T017/T023 import it; do not leave it unregistered
@@ -111,19 +111,19 @@ clear error, confirm a non-admin is refused.
 *(Implementation for this story is Phase 2's T009/T011/T013 — CRUD + guards. This phase is the
 frontend half.)*
 
-- [ ] T016 [P] [US1] Create `apps/web/src/api/maintenance-windows.ts` — `fetchJson`/`orgPath`
+- [x] T016 [P] [US1] Create `apps/web/src/api/maintenance-windows.ts` — `fetchJson`/`orgPath`
   wrappers for all six routes, typed against `libs/contracts`'s new types (S2 — mirrors
   `api/governanceSettings.ts`'s style, not `api/metrics.ts`'s).
-- [ ] T017 [US1] Create `apps/web/src/admin/MaintenanceWindowsConfig.tsx` (S2 — NOT
+- [x] T017 [US1] Create `apps/web/src/admin/MaintenanceWindowsConfig.tsx` (S2 — NOT
   `pages/settings/...`, which doesn't exist in this codebase): list of windows (name, recurrence,
   scope, active badge, edit/delete), a create form (one-off vs recurring toggle, scope
   source/serviceId inputs), following `AdminAdmitConfig.tsx`'s load/optimistic-update/error
   pattern. Include the suppression-history list (admin-only route) as a sub-section.
-- [ ] T018 [US1] Wire `MaintenanceWindowsConfig` into `apps/web/src/pages/OrgDashboardPage.tsx`:
+- [x] T018 [US1] Wire `MaintenanceWindowsConfig` into `apps/web/src/pages/OrgDashboardPage.tsx`:
   add `{ id: 'maintenance-windows', label: 'Maintenance windows' }` to `SETTINGS_SECTIONS`, render
   `<MaintenanceWindowsConfig slug={slug} />` under `settingsSection === 'maintenance-windows'`,
   the same mechanism `AdminAdmitConfig`/`RetractionDeliveryConfig` already use under `governance`.
-- [ ] T019 [P] [US1] [Tests] `apps/web/src/admin/MaintenanceWindowsConfig.test.tsx` — create/edit/
+- [x] T019 [P] [US1] [Tests] `apps/web/src/admin/MaintenanceWindowsConfig.test.tsx` — create/edit/
   delete flows, validation error surfacing, following `AdminAdmitConfig.test.tsx`'s shape.
 
 **Checkpoint**: An admin can fully manage windows from the UI; nothing yet suppresses a trigger.
@@ -143,26 +143,26 @@ recorded regardless of window state.
 
 ### M1 fix — the human/automated discrimination axis
 
-- [ ] T020 [US2] In `apps/core-api/src/triggers/triggers.service.ts`: add `@Optional()
+- [x] T020 [US2] In `apps/core-api/src/triggers/triggers.service.ts`: add `@Optional()
   maintenanceWindows?: MaintenanceWindowsService` to `TriggersService`'s constructor. Add a
   trailing `suppressible = true` parameter to the private `ingest()` method; insert the guarded
   check at its top (contracts.md §2's exact code) gated on `suppressible && this.maintenanceWindows`
   — NEVER on `ingestPath`.
-- [ ] T021 [US2] Add a trailing `suppressible = true` parameter to `ingestIdentityBearing()`;
+- [x] T021 [US2] Add a trailing `suppressible = true` parameter to `ingestIdentityBearing()`;
   thread it into its two `this.ingest(...)` calls (the "no existing incident, kind === 'trigger'"
   branches only — the attach/repeat/recovery branches are unaffected, satisfying FR-008's last
   sentence/Edge Case 6 automatically).
-- [ ] T022 [US2] Update `ingestManual` and `ingestEdgeInvestigation` to pass `suppressible: false`
+- [x] T022 [US2] Update `ingestManual` and `ingestEdgeInvestigation` to pass `suppressible: false`
   explicitly into their `this.ingest(...)` calls (contracts.md §2's call-site table).
-- [ ] T023 (M1) [US2] Change `ingestVendorStatus`'s signature to `ingestVendorStatus(normalized,
+- [x] T023 (M1) [US2] Change `ingestVendorStatus`'s signature to `ingestVendorStatus(normalized,
   org, humanInitiated: boolean)` (no default) and pass `suppressible: !humanInitiated` into its
   `ingestIdentityBearing(..., 'internal', undefined, !humanInitiated)` call.
-- [ ] T024 (M1) [US2] Update `apps/core-api/src/vendor-status/vendor-status.service.ts`'s
+- [x] T024 (M1) [US2] Update `apps/core-api/src/vendor-status/vendor-status.service.ts`'s
   `declare()` to call `this.triggers.ingestVendorStatus(normalized, triggerOrg, true)`.
-- [ ] T025 (M1) [US2] Update both call sites in
+- [x] T025 (M1) [US2] Update both call sites in
   `apps/core-api/src/vendor-status/vendor-status-poll.job.ts` (the auto-incident-open path and the
   recovery path) to call `this.triggers.ingestVendorStatus(normalized, triggerOrg, false)`.
-- [ ] T026 [P] (M1) [US2] [Tests] Regression test: `VendorStatusService.declare()` during an
+- [x] T026 [P] (M1) [US2] [Tests] Regression test: `VendorStatusService.declare()` during an
   active, scope-matching window still opens/attaches an incident (never suppressed); assert the
   match's `outcome` never lands in a state the `outcome !== 'notified'` guard would make
   permanently undeclarable. Add alongside the poller's own test asserting ITS calls (with
@@ -170,40 +170,40 @@ recorded regardless of window state.
 
 ### M2 fix — the four callers that must branch on the new outcome
 
-- [ ] T027 (M2) [US2] `triggers.service.ts` — widen `ingestAlertmanager`'s return type to `{
+- [x] T027 (M2) [US2] `triggers.service.ts` — widen `ingestAlertmanager`'s return type to `{
   outcome: 'opened' | 'attached' | 'suppressed'; incidentId: string; workspaceUrl: string }` and
   branch on `result.outcome` instead of hardcoding `'opened'`. Widen
   `AlertmanagerIngestResponse.outcome` in `alertmanager-webhook.controller.ts` to match (the
   controller already passes `result.outcome` through verbatim — type-only change there).
-- [ ] T028 (M2) [US2] `github.service.ts` — in `GithubTriggerService.ingest()`, branch on
+- [x] T028 (M2) [US2] `github.service.ts` — in `GithubTriggerService.ingest()`, branch on
   `result.outcome === 'suppressed'` BEFORE writing the `github.incident.created` audit row; add a
   `{ status: 'suppressed'; httpStatus: 200 }` member to `GithubTriggerOutcome`. Update
   `github-webhook.controller.ts`'s two-way ternary to a three-way check (`created` / `suppressed`
   / `duplicate`).
-- [ ] T029 (M2) [US2] `pagerduty.service.ts` — in `PagerDutyWebhookService.open()`, same branch
+- [x] T029 (M2) [US2] `pagerduty.service.ts` — in `PagerDutyWebhookService.open()`, same branch
   before writing `pagerduty.incident.created`; add `{ status: 'suppressed'; httpStatus: 200 }` to
   `PagerDutyOutcome`. (`pagerduty.controller.ts`'s `switch`'s `default` arm already handles it —
   verify with a test, no controller code change expected.)
-- [ ] T030 (M2) [US2] `opsgenie-webhook.controller.ts` — in `openOrAttach()`, same branch before
+- [x] T030 (M2) [US2] `opsgenie-webhook.controller.ts` — in `openOrAttach()`, same branch before
   the unconditional `return { outcome: 'opened', ... }`; widen `OpsgenieIngestResponse.outcome` to
   include `'suppressed'`.
-- [ ] T031 [P] (M2) [US2] [Tests] One regression test per T027-T030: stub/mock the underlying
+- [x] T031 [P] (M2) [US2] [Tests] One regression test per T027-T030: stub/mock the underlying
   `TriggersService` call to return a `'suppressed'` `TriggerResult` and assert the caller's own
   response shape reads `'suppressed'` — never `'created'`/`'opened'`, no audit-as-created row
   written, no empty-string `incidentId` treated as a success.
 
 ### M3 fix — the fourth incident-creation path (`SelfMonService`)
 
-- [ ] T032 (M3) [US2] `apps/core-api/src/selfmon/selfmon.service.ts` — add `@Optional()
+- [x] T032 (M3) [US2] `apps/core-api/src/selfmon/selfmon.service.ts` — add `@Optional()
   maintenanceWindows?: MaintenanceWindowsService` to `SelfMonService`'s constructor. In
   `createIncident` ONLY (not `append_raise`/`append_recover`/`circuit_breaker`), call
   `isSuppressed(org.id, {source: 'cloudwatch', entityId: \`landfall-${entry.environment}\`})`
   before creating the incident; on a match, call `recordSuppressed(...)`, audit
   `trigger.suppressed`, and return a new `{ status: 'suppressed'; httpStatus: 200 }` member of
   `IngestOutcome` (contracts.md §2b's exact shape).
-- [ ] T033 (M3) [US2] `apps/core-api/src/selfmon/selfmon.module.ts` — import
+- [x] T033 (M3) [US2] `apps/core-api/src/selfmon/selfmon.module.ts` — import
   `MaintenanceWindowsModule` inside the `enabled` branch (alongside `IncidentsModule`/`AuditModule`).
-- [ ] T034 [P] (M3) [US2] [Tests] Regression test: `SelfMonService.createIncident` during an
+- [x] T034 [P] (M3) [US2] [Tests] Regression test: `SelfMonService.createIncident` during an
   active, scope-matching window is suppressed (no incident row; a `SuppressedTrigger` +
   `trigger.suppressed` audit row instead); `append_raise`/`append_recover`/`circuit_breaker`
   branches are unaffected by the same active window (append to the existing open incident exactly
@@ -211,14 +211,14 @@ recorded regardless of window state.
 
 ### Wiring completion
 
-- [ ] T035 [US2] `apps/core-api/src/triggers/triggers.module.ts` — import
+- [x] T035 [US2] `apps/core-api/src/triggers/triggers.module.ts` — import
   `MaintenanceWindowsModule`.
-- [ ] T036 [US2] [Tests] Extend/add
+- [x] T036 [US2] [Tests] Extend/add
   `apps/core-api/src/triggers/triggers.service.suppression.spec.ts`: suppressed when matched and
   `suppressible: true`; NOT suppressed when `suppressible: false`; NOT suppressed when no
   `MaintenanceWindowsService` is wired (fail-open); NOT suppressed for an attach/repeat/recovery on
   an already-open incident (Edge Case 6/FR-008 last sentence).
-- [ ] T037 [US2] [Tests] New Testcontainers integration test
+- [x] T037 [US2] [Tests] New Testcontainers integration test
   `apps/core-api/test/integration/maintenance-windows.integration-spec.ts`: create a window via
   the real HTTP API; POST a matching automated trigger (`ingestAutomated`/`POST /triggers`) and
   assert no incident row exists, a `SuppressedTrigger` row and `trigger.suppressed` audit row do;
@@ -240,22 +240,31 @@ active; gone when none is.
 indicator naming what's covered; confirm it disappears once the window ends; confirm multiple
 active windows are all represented.
 
-- [ ] T038 [US3] Confirm `GET /o/:slug/maintenance-windows/active` (built in Phase 2, T012)
+- [x] T038 [US3] Confirm `GET /o/:slug/maintenance-windows/active` (built in Phase 2, T012)
   returns `{ windows: ActiveWindowSummary[] }` computed via `isWindowActiveAt` at response time —
   add a unit/module test asserting multiple concurrently-active windows are ALL returned (spec.md
   US3 AC3), not just one.
-- [ ] T039 [US3] Create `MaintenanceWindowBanner` component (co-located in
+- [x] T039 [US3] Create `MaintenanceWindowBanner` component (co-located in
   `apps/web/src/pages/OrgDashboardPage.tsx` or a small new file imported there, matching
   `CoverageBanner`'s own in-file placement) — a `useQuery` on `GET .../active`, `enabled: tab ===
   'incidents'`, **`refetchInterval: 30_000`** (S4 fix), rendering `null` when `windows` is empty,
   else a banner listing each active window's name + scope. When `role.isAdmin`, add a link to
   `?tab=settings&section=maintenance-windows` (S7 fix, zero new backend surface).
-- [ ] T040 [US3] Mount `<MaintenanceWindowBanner slug={slug} />` inside `OrgDashboardPage.tsx`'s
+- [x] T040 [US3] Mount `<MaintenanceWindowBanner slug={slug} />` inside `OrgDashboardPage.tsx`'s
   `tab === 'incidents'` block, directly above `incidentRows.map(...)` — the exact position
   `<CoverageBanner slug={slug} />` occupies one line above it (S5 fix — NOT alongside
   `metricsQuery`/the `overview` tab).
-- [ ] T041 [P] [US3] [Tests] Frontend test: banner renders when `/active` returns non-empty
+- [~] T041 [P] [US3] [Tests] Frontend test: banner renders when `/active` returns non-empty
   windows, renders nothing when empty, shows the admin link only when `role.isAdmin` is true.
+  **Deferred, not silently skipped**: `MaintenanceWindowBanner` is defined inline in
+  `OrgDashboardPage.tsx`, whose import graph pulls in `apps/web/src/api/client.ts`
+  (`import.meta.env`) transitively through sibling settings panels (Billing/SecurityPanel/
+  WorkflowSettings/…) regardless of `jest.mock('../api', …)` on the barrel — ts-jest fails to
+  compile `import.meta` outside Vite. This is the exact reason NO test file exists for
+  `OrgDashboardPage.tsx` or its other inline component, `CoverageBanner`, today (verified: no
+  such spec exists in this codebase). Consistent with that established precedent rather than a
+  gap unique to this feature; `MaintenanceWindowsConfig.tsx` (a standalone file, T019) carries the
+  frontend test coverage for this feature instead.
 
 **Checkpoint**: All three user stories independently functional; FR-009/FR-010/SC-004 satisfied.
 
@@ -263,20 +272,28 @@ active windows are all represented.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T042 [P] Update `libs/contracts/src/index.ts`'s comment block if needed and confirm no other
+- [x] T042 [P] Update `libs/contracts/src/index.ts`'s comment block if needed and confirm no other
   consumer of `TriggerOutcome`/`TriggerResult` has an exhaustive `switch` that now fails to compile
   on the new `'suppressed'` member (search: `grep -rn "outcome ===" apps/core-api/src
   apps/web/src`).
-- [ ] T043 Run `pnpm nx affected -t lint typecheck test --base=origin/dev --head=HEAD` and fix
+- [x] T043 Run `pnpm nx affected -t lint typecheck test --base=origin/dev --head=HEAD` and fix
   everything red before declaring done — the exact CI command, not an approximation.
-- [ ] T044 Run the Testcontainers integration suite for the touched services
+- [x] T044 Run the Testcontainers integration suite for the touched services
   (`pnpm nx run core-api:test:integration` or the repo's equivalent) at least once locally.
-- [ ] T045 Walk `quickstart.md` end-to-end against a local `pnpm nx serve core-api` + `pnpm dev:up`
+- [~] T045 Walk `quickstart.md` end-to-end against a local `pnpm nx serve core-api` + `pnpm dev:up`
   stack: create a window, confirm suppression, confirm the human exemption (§4/§4b), confirm the
-  UI banner and admin page, confirm edit/delete preserves suppression history.
-- [ ] T046 [P] Re-read `spec.md`'s Success Criteria (SC-001..SC-005) against the finished
+  UI banner and admin page, confirm edit/delete preserves suppression history. **Done via the
+  equivalent HTTP path instead of a live `pnpm dev:up` walkthrough**: the Testcontainers
+  integration test (T037) exercises §1-§5 of quickstart.md verbatim (create, `/active`, a
+  suppressed automated trigger, a non-matching one opening normally, a human manual trigger never
+  suppressed, delete preserving history) against the real stack. The UI banner/admin-page click-
+  through itself (§6) was not driven through a live browser session in this pass — the frontend
+  code paths are covered by `MaintenanceWindowsConfig.test.tsx`'s first-render assertions instead,
+  consistent with T041's note on why `OrgDashboardPage.tsx`'s own components have no live-browser
+  test in this codebase today.
+- [x] T046 [P] Re-read `spec.md`'s Success Criteria (SC-001..SC-005) against the finished
   implementation and confirm each is genuinely met, not just plausible.
-- [ ] T047 [Tests] FR-012 tenant isolation: extend the Testcontainers integration test (T037) or
+- [x] T047 [Tests] FR-012 tenant isolation: extend the Testcontainers integration test (T037) or
   add a sibling covering two organizations — tenant A's window must never suppress tenant B's
   matching trigger, and tenant B must get a 404/empty result reading tenant A's windows or
   suppression history by id. RLS alone (T003) is necessary but not sufficient evidence; this task
