@@ -23,6 +23,17 @@
 // and post the consent decision.
 process.env.MCP_GATEWAY_ENABLED = 'true';
 process.env.MCP_TOKEN_SECRET = 'integration-test-MCP-secret-distinct-from-session';
+// Story #205 / spec 071 (epic #187): the product-level admission-gate kill
+// switch, on for the whole file. Safe for every pre-existing test here — an
+// org with no `admissionPolicy` row still resolves to gate mode 'off'
+// (`resolveGateMode`), so `effectiveGate()` returns byte-identically to
+// today regardless of this flag, until this file's own new describe block
+// (below) sets an org's PER-TENANT mode explicitly. Must be set here, before
+// `startStack()` (further down) boots the one Nest app this whole file
+// shares — `AppConfigModule` snapshots the environment at import time, so
+// setting it inside a later `beforeAll` would be too late (same reasoning
+// as `PUBLIC_BASE_URL` below).
+process.env.ADMISSION_GATE_ENABLED = 'true';
 // Point the first-run demo sandbox at a dead address (feature 081). The demo
 // seed is best-effort at org creation: in CI it aborts (no LocalStack) and on
 // a dev machine running `pnpm dev:up` it SUCCEEDS against the local LocalStack
@@ -1297,6 +1308,198 @@ describe('hosted manager connector (feature 042) — end to end', () => {
         expect(res.body).toEqual({ error: 'unauthorized' });
         void label;
       }
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // Story #205 / spec 071 (epic #187) — the manager brief across all three
+  // admission-gate states (T003-T007; `specs/071-admission-gate-rollout/`).
+  // Everything here uses its OWN fresh incidents, never 'Acme 1' — this
+  // block runs last in file-declaration order (Jest executes describe/it in
+  // source order) and resets slugA's gate mode back to 'off' in its own
+  // afterAll, so nothing here can perturb any assertion elsewhere in this
+  // file regardless of where a future edit inserts a new describe block.
+  // ---------------------------------------------------------------------
+  describe('admission gate — the brief across all three gate states (story #205 / spec 071)', () => {
+    let client: Client;
+
+    /**
+     * T002: set slugA's admission-gate mode directly via the SAME
+     * `withTenant` Prisma-update `AdmissionPolicyController.patch()` itself
+     * performs (`admission-policy.controller.ts`) — not driven through that
+     * HTTP endpoint, which has its own dedicated coverage in
+     * `admission.integration-spec.ts` and is out of this spec's scope
+     * (FR-008): these tests are about `get_manager_brief`'s READ behavior.
+     *
+     * Deviation from research.md Decision 2, recorded per T001's own
+     * instruction to verify the assumption before relying on it: research.md
+     * pointed at `admission.integration-spec.ts` as prior art for this exact
+     * "direct `withTenant` update" pattern. Reading that file found it
+     * actually drives gate state through the HTTP endpoint end to end
+     * (`request(server).patch('/o/:slug/admission-policy')...`), not a
+     * direct Prisma update — so the real precedent this helper follows is
+     * `AdmissionPolicyController.patch()`'s own implementation, plus
+     * `diagnosis-queue-mode.integration-spec.ts`'s identical test-side
+     * `withTenant`/`resolveTenantIdBySlug` pattern for a different table.
+     */
+    async function setGateMode(mode: 'off' | 'shadow' | 'on'): Promise<void> {
+      const { PrismaService, withTenant, resolveTenantIdBySlug } = await import('@landfall/persistence');
+      const prisma = stack.app.get(PrismaService);
+      const tenantId = (await resolveTenantIdBySlug(prisma, slugA))!;
+      await withTenant(prisma, tenantId, (tx) =>
+        tx.organization.update({
+          where: { id: tenantId },
+          data: { admissionPolicy: { mode, enabled: mode === 'on', enabledAt: new Date().toISOString() } as never },
+        }),
+      );
+    }
+
+    async function openIncident(title: string): Promise<{ id: string; displayId: string }> {
+      const inc = (await request(server).post(`/o/${slugA}/incidents`).set(authA).expect(201)).body as {
+        id: string;
+        displayId: string;
+      };
+      // Feature 20260904-095747 (D7): the create already declared this incident
+      // at seq 0, so the title-setting declaration lands at the head.
+      const head = (
+        await request(server).get(`/o/${slugA}/incidents/${inc.id}/events`).set(authA).expect(200)
+      ).body as Array<{ seq: number }>;
+      await request(server)
+        .post(`/o/${slugA}/incidents/${inc.id}/events`)
+        .set(authA)
+        .send({
+          type: 'incident.opened',
+          expectedSeq: head.length ? Math.max(...head.map((e) => e.seq)) + 1 : 0,
+          payload: { title, status: 'open', severity: 'sev-2' },
+        })
+        .expect(201);
+      return inc;
+    }
+
+    /** An agent-authored, staged claim — never corroborated by this call alone.
+     * Returns the seq it landed on: since feature 20260904-095747 (D7) the
+     * incident is declared at seq 0 by its own create, so the claim's seq is
+     * read from the head rather than counted from the title event. */
+    async function stageAgentClaim(id: string, claimClass: string, statement: string): Promise<number> {
+      const head = (
+        await request(server).get(`/o/${slugA}/incidents/${id}/events`).set(authA).expect(200)
+      ).body as Array<{ seq: number }>;
+      const seq = head.length ? Math.max(...head.map((e) => e.seq)) + 1 : 0;
+      await request(server)
+        .post(`/o/${slugA}/incidents/${id}/events`)
+        .set(authA)
+        .send({
+          type: 'claim.staged',
+          expectedSeq: seq,
+          payload: {
+            claimClass,
+            statement,
+            provenance: [],
+            contradicts: [],
+            humanActorId: '',
+            agentInstanceId: 'diagnosis-agent',
+            displayName: 'Diagnosis Agent',
+            kind: 'agent',
+            at: new Date().toISOString(),
+          },
+        })
+        .expect(201);
+      return seq;
+    }
+
+    beforeAll(async () => {
+      await drainThrottle(stack.app);
+      client = (await connectClient(baseUrl, slugA, sessionA)).client;
+    });
+
+    afterAll(async () => {
+      // Leave slugA exactly as every other describe block in this file found
+      // it — the shipped default — regardless of where Jest happens to run
+      // this block relative to the others.
+      await setGateMode('off');
+    });
+
+    it('T003 — FR-001: shadow does not change the brief at all vs. off, for the same unadmitted claim', async () => {
+      const inc = await openIncident('Shadow-mode parity check');
+      // `correlation` on the `incident` kind (kinds.ts) needs one corroborator
+      // plus a human in the chain — staged and left uncorroborated here, so
+      // it can never cross regardless of gate mode.
+      await stageAgentClaim(inc.id, 'correlation', 'the 5xx spike tracks the origin rollback');
+
+      await setGateMode('off');
+      const offBrief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+
+      await setGateMode('shadow');
+      const shadowBrief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+
+      // `elapsed` advances with wall-clock time; everything the brief
+      // ASSERTS must not — the same `stable()` normalization this file's own
+      // SC-006 ('byte-identical across repeated calls') test already uses.
+      const stable = (b: Record<string, unknown>) => {
+        const { elapsed: _e, ...rest } = b;
+        return JSON.stringify(rest);
+      };
+      expect(stable(shadowBrief)).toBe(stable(offBrief));
+      expect(String(shadowBrief.confidenceNote)).toContain('has not enabled corroboration');
+      expect(shadowBrief.impact).toEqual({ unknown: true });
+    });
+
+    it('T004 — FR-002: gate on reflects a claim that has crossed its admission bar', async () => {
+      const inc = await openIncident('Admitted-claim brief check');
+      // The gate must already be 'on' BEFORE the claim is staged: FR-038's
+      // grandfathering auto-admits anything that PREDATES the moment a gate
+      // was switched on for this tenant (`admission-gate.service.ts`), which
+      // would otherwise admit this claim for free and prove nothing about
+      // real corroboration-based admission.
+      await setGateMode('on');
+      const seq = await stageAgentClaim(inc.id, 'correlation', 'the 5xx spike tracks the origin rollback');
+
+      // The owner corroborates through the real HTTP surface — the same
+      // admission path `admission.integration-spec.ts`'s US1 test uses.
+      await request(server)
+        .post(`/o/${slugA}/incidents/${inc.id}/claims/${seq}/position`)
+        .set(authA)
+        .send({ position: 'corroborate', reason: 'matches the deploy log' })
+        .expect(202);
+
+      const brief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+      expect(brief.impact).toMatchObject({ confidence: 'established', basis: 'admitted-claim' });
+      expect(String((brief.impact as { value?: string }).value)).toContain('5xx spike tracks the origin rollback');
+      expect(JSON.stringify(brief.workingTheories)).not.toContain('5xx spike tracks the origin rollback');
+    });
+
+    it('T005 — FR-002: gate on treats a staged, not-yet-admitted claim exactly like the off state (never partial, never guessed)', async () => {
+      const inc = await openIncident('Not-yet-admitted brief check');
+      // Same ordering note as T004: the gate must be 'on' before staging, or
+      // FR-038 grandfathering auto-admits the claim regardless of corroboration
+      // and this test would prove nothing (caught live: an earlier version of
+      // this test staged first and got `trigger: 'grandfathered'`, not the
+      // real not-yet-admitted outcome this scenario is meant to exercise).
+      await setGateMode('on');
+      // `causal` on the `incident` kind needs TWO corroborators plus both a
+      // human and a member in the chain (kinds.ts) — left at zero, it can
+      // never cross.
+      await stageAgentClaim(inc.id, 'causal', 'the CDN origin rollback caused the 5xx spike');
+
+      const brief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+
+      // Treated exactly as a never-staged assertion (spec.md US1 scenario
+      // 3): absent from impact, absent from established anything, present
+      // only as a working theory — never a partial or guessed value.
+      expect(brief.impact).toEqual({ unknown: true });
+      expect(JSON.stringify(brief)).not.toContain('"basis":"admitted-claim"');
+      const theories = brief.workingTheories as Array<{ statement: string; basis: string }>;
+      expect(
+        theories.some((t) => t.statement.includes('CDN origin rollback') && t.basis === 'agent-hypothesis'),
+      ).toBe(true);
     });
   });
 
