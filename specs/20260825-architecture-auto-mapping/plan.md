@@ -173,13 +173,13 @@ specs/20260825-architecture-auto-mapping/
 
 ```text
 apps/core-api/src/architecture/                      # NEW module — this feature's own home
-├── architecture.module.ts                            # Imports SignalsModule, EventsModule (EVENT_BUS/OutboxService), KvModule (DISTRIBUTED_LOCK), ObservabilityModule (ScheduledJob/Audit), PersistenceModule
+├── architecture.module.ts                            # Imports SignalsModule, EventsModule (EVENT_BUS/OutboxService), KvModule (DISTRIBUTED_LOCK), ObservabilityModule (ScheduledJob/Audit), PersistenceModule. Dual-imported into apps/core-api/src/app.module.ts AND apps/core-api/src/worker/worker-app.module.ts (VoiceModule/OrgMemoryModule's own precedent, verified during /speckit.analyze) — holds everything EXCEPT mapping-pass.consumer.ts
 ├── mapping-pass-read.service.ts                       # core-api-SAFE: getView()/listRecent() — read-only Prisma via withTenant, no provider calls
 ├── mapping-pass-trigger.service.ts                    # core-api-SAFE: trigger() — creates the MappingPass row + outbox-enqueues 'architecture.mapping-pass.requested' in one withTenant tx (research R16); never calls runOne()
 ├── mapping-pass.service.ts                            # BACKGROUND-WORKER-ONLY: MappingPassService.runOne(tenantId, trigger, mappingPassId?) — the actual pass: per-connection DistributedLock (R13), SECURITY DEFINER tenant enumeration for the sweep (R14), SharedRateWindow budget checks (R15), per-connection/account fan-out (R17), markNotObserved prior-subject-set query (R18) — contracts/mapping-pass-lifecycle.md
 ├── mapping-pass-sweep.job.ts                          # @ScheduledJobProvider(), ownedBy: 'sweeps', cron daily — enumerates tenants, calls runOne() per tenant in-process
 ├── integration-connected.listener.ts                  # ownedBy 'reactors' gate in onModuleInit, ephemeral bus.subscribe('landfall.events.*.integration.*'), calls runOne() in-process (research R16) — NEW file, replaces the direct-call design M4 rejected
-├── mapping-pass.consumer.ts                            # ownedBy 'reactors', durable bus.subscribeDurable on the 'architecture.mapping-pass.requested' subject, idempotent dequeue → runOne() (research R16, modeled on DiagnosisConsumerService) — NEW file
+├── mapping-pass.consumer.ts                            # durable bus.subscribeDurable on the 'architecture.mapping-pass.requested' subject, idempotent dequeue → runOne() (research R16, modeled on DiagnosisConsumerService) — NEW file. Registered as a root `provider` of worker-app.module.ts ONLY (never dual-imported, never part of architecture.module.ts) — mirrors DiagnosisConsumerService's own placement exactly (verified during /speckit.analyze)
 ├── mapping-passes.controller.ts                       # contracts/on-demand-rescrape-api.md — delegates to mapping-pass-read.service.ts / mapping-pass-trigger.service.ts ONLY, never mapping-pass.service.ts directly
 ├── observation-retention.service.ts                    # @ScheduledJobProvider(), ownedBy: 'sweeps', 90-day retention sweep on Observation (research R18) — NEW file, modeled on VoiceRetentionService
 ├── aws-inference.service.ts                            # Calls SignalsService.invoke('cloudwatch', 'listEcsClusters'|...) with explicit connectionId/accountId per research R17 — contracts/aws-inventory-read-operations.md
@@ -285,6 +285,33 @@ specific mechanism change, not a prose patch:
 revision (only the must-fix and should-fix substance was); none of the corrections above turned
 out to depend on nit-level detail, so nothing was silently skipped as a matter of design
 substance — see the implementing PR's description for how this is reported to the reviewer.
+
+## Additional findings from this implementer's own `/speckit.analyze` pass (2026-09-10)
+
+Running `/speckit.analyze` against the revised `spec.md`/`plan.md`/`tasks.md` surfaced three more
+real gaps, none from the original review but caught the same way (checking a mechanism claim
+against live source rather than trusting the prose):
+
+1. **FR-006/Edge Case cross-provider attestation merging was structurally impossible** under the
+   M5-corrected, provider-namespaced `subjectKey` scheme — two calls for the same real service
+   (one AWS-derived, one GitHub-derived) would never produce equal keys, silently defeating "one
+   element, two attestations." Fixed with an in-pass, in-memory correlation index
+   (`data-model.md` §2a): AWS inference runs first and hands GitHub inference a bare-name→
+   subjectKey map to consult for its own name-correlation step.
+2. **SC-003's "without contacting Landfall"** had no way for a human (or the sibling's future
+   viewer) to actually resolve an `attestations[].observationId` back to that observation's
+   content — `Observation` is this feature's own table, and nothing exposed it. Fixed with a new
+   `GET /o/:slug/architecture/mapping-passes/observations/:id` endpoint
+   (`contracts/on-demand-rescrape-api.md`).
+3. **The "process boundary" claim ("nothing in core-api's module graph imports it") was
+   overstated** when checked against `apps/core-api/src/app.module.ts`/`worker/
+   worker-app.module.ts`: most background services in this codebase (including the closest
+   precedents, `VoiceRetentionService`/`OrgMemoryExtractionService`) are dual-imported into both
+   root modules and rely on the runtime `runsBackgroundRole()` gate — an established, adequate
+   pattern, not a weaker one. Only a genuine durable-queue consumer
+   (`DiagnosisConsumerService`, this feature's `MappingPassConsumerService`) gets the stronger
+   module-exclusion treatment. `mapping-pass-lifecycle.md`'s "Process boundary" section and this
+   plan's Project Structure are corrected to state this precisely.
 
 ## Complexity Tracking
 

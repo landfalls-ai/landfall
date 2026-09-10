@@ -60,7 +60,12 @@ User Story 2 has no implementation tasks of its own for that reason (see its pha
 - [ ] T007 [P] Implement `apps/core-api/src/architecture/subject-key.ts`: deterministic
       `subjectKey` builders for an AWS element/external-dependency and a GitHub element, each
       taking `{ connectionId, accountId? }` plus resource-specific fields, per
-      `contracts/architecture-map-write-port.md`'s revised examples (research R17)
+      `contracts/architecture-map-write-port.md`'s revised examples (research R17). Also export
+      the in-pass cross-provider correlation index type (`Map<bareName, subjectKey>`) and a
+      `resolveOrMintServiceKey(index, bareName, awsKeyFactory)`-style helper GitHub inference
+      uses to reuse an AWS-derived key on a confident name match rather than always minting its
+      own (`data-model.md` §2a — FR-006/Edge Case "one element, two attestations", found during
+      `/speckit.analyze`)
 - [ ] T008 [P] Implement `apps/core-api/src/architecture/match-scoring.ts`: the 0–1 match-quality
       score heuristic (exact case-insensitive name match → high score; substring/weaker-evidence
       matches → lower; the ≥0.9 write-gate constant) per research R3/R9
@@ -78,7 +83,9 @@ User Story 2 has no implementation tasks of its own for that reason (see its pha
       existing `stubbedPlugin()`/`RESPONSES` pattern (research R19 — NOT a LocalStack-seeded
       test)
 - [ ] T012 [P] [Foundational] `MappingPassReadService` (`apps/core-api/src/architecture/
-      mapping-pass-read.service.ts`) — `getView(slug, id)` / `listRecent(slug)`, read-only
+      mapping-pass-read.service.ts`) — `getView(slug, id)` / `listRecent(slug)` /
+      `getObservation(slug, id)` (the last returning `404` on a cross-tenant/missing id, SC-003
+      — found during `/speckit.analyze`, `contracts/on-demand-rescrape-api.md`), read-only
       Prisma via `withTenant`, no `SignalsService`/`SharedRateWindow`/`DISTRIBUTED_LOCK`
       dependency (the process-boundary split, `mapping-pass-lifecycle.md`)
 - [ ] T013 `MappingPassTriggerService` (`apps/core-api/src/architecture/
@@ -88,7 +95,11 @@ User Story 2 has no implementation tasks of its own for that reason (see its pha
       `architecture.mapping-pass.requested` event (research R16)
 - [ ] T014 `MappingPassesController` (`apps/core-api/src/architecture/
       mapping-passes.controller.ts`) wiring `MappingPassReadService`/`MappingPassTriggerService`
-      per `contracts/on-demand-rescrape-api.md`'s revised shape; wire into `ArchitectureModule`
+      per `contracts/on-demand-rescrape-api.md`'s revised shape (including `GET
+      observations/:id`); wire `ArchitectureModule` into `apps/core-api/src/app.module.ts`
+      **and** `apps/core-api/src/worker/worker-app.module.ts` (dual-import, matching
+      `VoiceModule`/`OrgMemoryModule`'s precedent — verified against live source during
+      `/speckit.analyze`, `mapping-pass-lifecycle.md`'s "Process boundary" section)
 
 **Checkpoint**: the core-api-safe half of this feature (schema, write-port contract, fake,
 read/trigger surface) is in place and independently testable; nothing here calls a provider.
@@ -123,13 +134,20 @@ pass produces `Observation` rows and `upsertDerived` calls matching the fixture 
       'listEcsClusters'|'listEcsServices'|'listLoadBalancers'|'listTargetGroups'|
       'describeTargetHealth', ..., { tenantId, actorId: 'architecture-mapper', connectionId,
       accountId })`, record an `Observation` per read, score matches via `match-scoring.ts`, and
-      call `ArchitectureMapWritePort.upsertDerived` for matches ≥0.9 using `subject-key.ts`
+      call `ArchitectureMapWritePort.upsertDerived` for matches ≥0.9 using `subject-key.ts`.
+      Returns its own bare-name→`subjectKey` index (`data-model.md` §2a) for T019 to consult.
 - [ ] T019 [US1] `GithubInferenceService` (`apps/core-api/src/architecture/
       github-inference.service.ts`): enumerate GitHub connections via `TenantPluginRegistry
       .listFor`; for each connection, `listInstallationRepositories` then `searchCode`/
       `getFileContents` for manifest/import/env-var evidence per
       `contracts/github-inference-read-operations.md`'s v1 rules (including the monorepo
-      nearest-service-root attribution rule); record `Observation`s and call `upsertDerived`
+      nearest-service-root attribution rule); record `Observation`s and call `upsertDerived`.
+      Takes T018's cross-provider index as a parameter: for its own repo↔service name
+      correlation, a ≥0.9 match against an entry in the index reuses that entry's `subjectKey`
+      (a second attestation on the same element, FR-006) instead of minting a new
+      `service:github:...` key; no match still records a GitHub-only service element (the
+      Edge Case's "checked-in but abandoned" case), never discarded or force-merged
+      (`data-model.md` §2a, found during `/speckit.analyze`)
 - [ ] T020 [US1] `MappingPassService.runOne(tenantId, trigger, mappingPassId?)`
       (`apps/core-api/src/architecture/mapping-pass.service.ts`, background-worker-only):
       acquire the per-org `DistributedLock` (`mapping-pass:<tenantId>`, 30 min TTL — research
@@ -156,8 +174,18 @@ pass produces `Observation` rows and `upsertDerived` calls matching the fixture 
       `FakeArchitectureMapWritePort` calls match the known topology at ≥90% precision
       (`contracts/aws-inventory-read-operations.md`/`github-inference-read-operations.md`'s
       Independent Tests; the actual measured number gates SC-002 honestly — research R9's
-      correction/S4 — raise the 0.9 threshold in `match-scoring.ts` if it doesn't clear 90%), in
+      correction/S4 — raise the 0.9 threshold in `match-scoring.ts` if it doesn't clear 90%).
+      **Include a repo named `checkout-service` alongside the ECS service `checkout`** so this
+      test also exercises T018/T019's cross-provider merge (FR-006): assert exactly one
+      `upsertDerived` call for that subject, carrying two attestations, not two calls, in
       `apps/core-api/test/integration/architecture-mapping-pass.integration-spec.ts`
+- [ ] T023a [P] [US1] Unit test asserting SC-007 structurally, not just by code review: enumerate
+      the four new `OperationDescriptor`s (T010) plus the five pre-existing ones this feature's
+      services call, and assert every underlying AWS SDK command class name matches
+      `/^(List|Describe)/` — never a mutating command — in
+      `libs/signals/src/plugins/cloudwatch/cloudwatch-read-only.spec.ts` (found during
+      `/speckit.analyze`: SC-007 says "verified by audit of the operations the pass is capable
+      of invoking, not only by observed behavior," which a runtime test alone doesn't satisfy)
 
 **Checkpoint**: User Story 1 is fully functional and independently testable (against the fake
 write port) — a pass can run, read, score, and write derived content.
@@ -210,11 +238,16 @@ corrections, and never block a concurrent investigation read.
       `store.save()` (direct publish, not outboxed — research R16's documented trade-off); add a
       unit test confirming the event fires only for `aws`/`github`, not other providers
 - [ ] T028 [US3] `MappingPassConsumerService` (`apps/core-api/src/architecture/
-      mapping-pass.consumer.ts`): `ownedBy: 'reactors'`, durable
+      mapping-pass.consumer.ts`): `OnModuleInit`, its own `runsBackgroundRole('reactors')` check
+      (defense in depth, mirroring `DiagnosisConsumerService`), durable
       `bus.subscribeDurable('architecture.mapping-pass.requested', { durableName:
       'background-worker-architecture-mapping', ... })`, checks the referenced `MappingPass`
       row's status first (idempotent redelivery, mirrors `DiagnosisConsumerService`), calls
-      `runOne(tenantId, 'on-demand', mappingPassId)`; register in `ArchitectureModule`
+      `runOne(tenantId, 'on-demand', mappingPassId)`. **Register as a root `provider` of
+      `apps/core-api/src/worker/worker-app.module.ts` only — never part of the shared
+      `ArchitectureModule`, never dual-imported into `app.module.ts`** — exactly mirroring
+      `DiagnosisConsumerService`'s own placement (`providers: [DiagnosisConsumerService]` in
+      `worker-app.module.ts`, verified against live source during `/speckit.analyze`)
 - [ ] T029 [US3] Unit test: rescrape convergence — re-deriving the same `subjectKey` revises the
       existing `FakeArchitectureMapWritePort` entry in place (never a duplicate call creating a
       second logical row); a disappeared subject triggers `markNotObserved`, never a delete
@@ -235,14 +268,16 @@ corrections, and never block a concurrent investigation read.
 
 **Goal**: an engineer can inspect what was inferred and why, without database access.
 
-- [ ] T032 [US4] Confirm `MappingPassReadService.getView`/`listRecent` (T012) return the full
-      `MappingPassView` shape from `contracts/on-demand-rescrape-api.md` (trigger, status,
-      timestamps, per-connection `providerBudgets`, `skipped`, `summary`) — extend if any field
-      was stubbed in Phase 2
+- [ ] T032 [US4] Confirm `MappingPassReadService.getView`/`listRecent`/`getObservation` (T012)
+      return the full `MappingPassView`/`ObservationView` shapes from
+      `contracts/on-demand-rescrape-api.md` (trigger, status, timestamps, per-connection
+      `providerBudgets`, `skipped`, `summary`; observation source/operation/params/
+      observedSummary/matchScore/mapSubjectRef) — extend if any field was stubbed in Phase 2
 - [ ] T033 [US4] Contract tests for `MappingPassesController`: `POST` returns `202` with a real
-      id (and the *existing* id on a double-trigger, T013's dedup); `GET :id`/`GET` return
-      `403` for a non-admin org member (`PoliciesGuard`, no new authz path) and the expected
-      shape for an admin, in `apps/core-api/src/architecture/mapping-passes.controller.spec.ts`
+      id (and the *existing* id on a double-trigger, T013's dedup); `GET :id`/`GET`/`GET
+      observations/:id` return `403` for a non-admin org member (`PoliciesGuard`, no new authz
+      path), `404` for a cross-tenant/missing observation id, and the expected shape for an
+      admin, in `apps/core-api/src/architecture/mapping-passes.controller.spec.ts`
 - [ ] T034 [US4] New docs-site page `apps/docs/src/pages/architecture/AutoMapping.tsx`
       (Integration Definition-of-Done item 1, adapted per `plan.md`'s Constitution Check — a
       transparency page, not a connection wizard): what auto-mapping reads, infers, what
@@ -300,10 +335,27 @@ end-to-end through documented, tested surfaces.
       raise `match-scoring.ts`'s 0.9 threshold (research R9's correction/S4) rather than
       declaring the target met
 - [ ] T042 `pnpm nx run-many -t lint typecheck` scoped to touched projects; fix findings
-- [ ] T043 Final cross-check: every FR-001–FR-019 and SC-001–SC-007 in `spec.md` maps to at
-      least one completed task above; record any gap explicitly rather than silently
+- [ ] T043 Final cross-check against the "Requirements coverage" table below: confirm every
+      listed task actually completed and closes its requirement; record any gap explicitly
+      rather than silently
 
 ---
+
+## Requirements coverage (produced by `/speckit.analyze`, 2026-09-10)
+
+Every FR/SC in `spec.md` maps to at least one task above. Two are intentionally N/A for this
+feature (owned entirely by the sibling `20260825-architecture-map` feature, per `spec.md`'s
+scope boundary), recorded here rather than silently omitted:
+
+| Requirement | Task(s) | Note |
+|---|---|---|
+| FR-001–FR-009, FR-011, FR-012 | T005–T024 | — |
+| FR-010 ("a human MUST be able to confirm a derived element") | **N/A for this feature** | The confirmation UI/action is the sibling `architecture-map` feature's map viewer (`plan.md`'s Assumptions); this feature only ever writes `confidenceState: 'unconfirmed'` (T005, T024) and never raises it itself |
+| FR-013–FR-019 | T021, T025–T039 | FR-008's "naming what additional access would improve the result" (the Edge Case's permission-gap wording) is satisfied at the `skipped` entry's free-text `detail` field (data-model.md §1) populated with the AWS/GitHub error's own permission-denied message — no separate IAM-recommendation engine is built; this is a deliberate v1 scope limit, not a silent gap |
+| SC-001–SC-002 | T018–T023, T041 | — |
+| SC-003 | T012, T014, T032–T034 | Closed via the new `GET .../observations/:id` endpoint (found during `/speckit.analyze` — see `contracts/on-demand-rescrape-api.md`) |
+| SC-004–SC-006 | T025–T031, T041 | — |
+| SC-007 | T010, T023a | T023a added during `/speckit.analyze` for structural (not just behavioral) verification |
 
 ## Dependencies & Execution Order
 

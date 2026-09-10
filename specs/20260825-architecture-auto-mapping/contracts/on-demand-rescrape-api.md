@@ -58,6 +58,36 @@ export class MappingPassesController {
   list(@Param('slug') slug: string): Promise<MappingPassView[]> {
     return this.reader.listRecent(slug);
   }
+
+  /** Added during `/speckit.analyze` self-review (2026-09-10) to close an SC-003 gap: "an
+   * engineer reviewing a derived map can determine, for every element, what it was inferred
+   * from, WITHOUT CONTACTING LANDFALL." The write port's `attestations` only carry an
+   * `observationId` (contracts/architecture-map-write-port.md) — something has to let a human
+   * actually resolve that id to the observation's content (source, operation, params,
+   * observedSummary, matchScore), and `Observation` is this feature's own table, so this
+   * feature owns exposing it, not the sibling. The sibling's eventual map viewer calls this
+   * endpoint per attestation to render "what this was inferred from" (FR-005/SC-003); a support
+   * engineer can also call it directly without any UI. 'admin' permission, same as the rest of
+   * this controller — an Observation can itself contain sensitive resource names (FR-018). */
+  @Get('observations/:id')
+  getObservation(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+  ): Promise<ObservationView> {
+    return this.reader.getObservation(slug, id);
+  }
+}
+
+interface ObservationView {
+  id: string;
+  mappingPassId: string;
+  source: string; // 'cloudwatch' | 'github'
+  operation: string;
+  params: Record<string, unknown>;
+  observedSummary: Record<string, unknown>;
+  matchScore: number;
+  mapSubjectRef: string | null;
+  createdAt: string;
 }
 
 interface MappingPassView {
@@ -96,3 +126,6 @@ interface MappingPassView {
 `status: 'completed'` (or `'partial'`/`'failed'` per the reference environment's actual
 connection state) with a non-empty `summary`. The same call from a non-admin member returns
 `403` (per `PoliciesGuard`'s existing enforcement — no new authz code path to test).
+`GET /o/acme/architecture/mapping-passes/observations/:id` for an `Observation` id referenced by
+one of that pass's `Observation` rows returns its full detail (SC-003); a non-existent or
+cross-tenant id returns `404` (never another org's row — RLS via `withTenant`).

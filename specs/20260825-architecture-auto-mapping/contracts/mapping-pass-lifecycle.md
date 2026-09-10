@@ -11,18 +11,43 @@ Governs FR-001, FR-007, FR-013 through FR-017, FR-019.
 
 ## Process boundary (read this first — M6)
 
-`MappingPassService.runOne(tenantId, trigger, mappingPassId?)` — the method that actually calls
-`SignalsService.invoke()`, acquires the per-org lock, and writes via `ArchitectureMapWritePort`
-— **only ever executes in the background-worker process** (`BACKGROUND_ROLES` including
-`'sweeps'`/`'reactors'`). Nothing in core-api's own module graph imports it. Each of the three
-triggers reaches it differently, chosen so that guarantee holds structurally rather than by
-convention:
+**Corrected 2026-09-10 (self-review during `/speckit.analyze`)**: an earlier revision of this
+section overstated the guarantee as "nothing in core-api's own module graph imports it." Verified
+against live source (`apps/core-api/src/app.module.ts`, `apps/core-api/src/worker/
+worker-app.module.ts`): core-api and background-worker are **two separate NestJS root modules**
+(`AppModule` / `WorkerAppModule`, distinct entry files `main.ts` / `worker.main.ts` in the same
+image, selected by `APP_ENTRY`), and the real precedent splits differently depending on the kind
+of background code:
 
-| Trigger | Where it originates | How it reaches `runOne()` | Precedent |
+- **`ScheduledJob` and ephemeral-reactor services are commonly dual-imported into both root
+  modules** and rely on the runtime `runsBackgroundRole()` check inside their own
+  `onModuleInit`/the `ScheduledJobRegistry` — confirmed for `VoiceModule` (`VoiceRetentionService`)
+  and `OrgMemoryModule` (`OrgMemoryExtractionService`), both imported into `app.module.ts` *and*
+  `worker-app.module.ts`. This is an established, adequate pattern in this codebase, not a
+  weaker fallback — core-api's `BACKGROUND_ROLES=none` means the check is always false there, so
+  the code is instantiated but never fires.
+- **A genuine durable-queue consumer (not a `ScheduledJob`) is registered as a root `provider`
+  only inside `WorkerAppModule` itself, never dual-imported** — confirmed for
+  `DiagnosisConsumerService` (`worker-app.module.ts`: `providers: [DiagnosisConsumerService]`,
+  not part of the shared `DiagnosisModule` both root modules import), which additionally keeps
+  its own `runsBackgroundRole('diagnosis')` check as a second layer.
+
+This feature follows both halves of that precedent exactly:
+
+| Trigger | Where it originates | How it reaches `runOne()` | Placement |
 |---|---|---|---|
-| `scheduled` | A cron tick, already inside background-worker | `MappingPassSweepJob` (`@ScheduledJobProvider()`, `ownedBy: 'sweeps'`, daily) calls `runOne()` **in-process**, per tenant, after enumerating tenants (see below) | `VoiceRetentionService` (research R5) |
-| `connection-changed` | An HTTP request to core-api (`IntegrationsService.configureForTenant`) | `configureForTenant` publishes a real `integration.connected` domain event on `EVENT_BUS` (not an outbox write — see research R16 for why direct `publish()` is the deliberate, documented choice here); `ArchitectureModule`'s own `IntegrationConnectedListener` (`onModuleInit` gated on `runsBackgroundRole('reactors')`, ephemeral `bus.subscribe`) calls `runOne()` **in-process** — safe because the listener's code, by construction, only runs inside background-worker | `OrgMemoryExtractionService`/`IncidentResolveRevocationListener`'s reactor shape (research R16) — **not** `GithubRepoMappingService`'s direct call, which has no AWS equivalent and would recreate a DI cycle `IntegrationsModule` doesn't otherwise have (M4) |
-| `on-demand` | An HTTP request to core-api (`POST /o/:slug/architecture/mapping-passes`) | The controller creates the `MappingPass` row and outbox-enqueues an `architecture.mapping-pass.requested` event in one `withTenant` transaction (never calls `runOne()` itself); a new `MappingPassConsumerService` (background-worker, `ownedBy: 'reactors'`, durable `bus.subscribeDurable`) dequeues it and calls `runOne()` | `DiagnosisLauncher` → `DiagnosisConsumerService` (research R16) — the one existing precedent for "core-api HTTP request hands off real work to a background-role process" |
+| `scheduled` | A cron tick | `MappingPassSweepJob` (`@ScheduledJobProvider()`, `ownedBy: 'sweeps'`, daily) calls `runOne()` **in-process**, per tenant, after enumerating tenants (see below) | Part of the shared `ArchitectureModule`, dual-imported into `AppModule`/`WorkerAppModule`, gated by `ScheduledJobRegistry`'s existing role check — same as `VoiceRetentionService` (research R5) |
+| `connection-changed` | An HTTP request to core-api (`IntegrationsService.configureForTenant`) | `configureForTenant` publishes a real `integration.connected` domain event on `EVENT_BUS` (not an outbox write — see research R16 for why direct `publish()` is the deliberate, documented choice here); `IntegrationConnectedListener` (`onModuleInit` gated on `runsBackgroundRole('reactors')`, ephemeral `bus.subscribe`) calls `runOne()` **in-process** | Part of the shared `ArchitectureModule`, dual-imported, gated the same way as `OrgMemoryExtractionService`/`IncidentResolveRevocationListener` (research R16) — **not** `GithubRepoMappingService`'s direct call, which has no AWS equivalent and would recreate a DI cycle `IntegrationsModule` doesn't otherwise have (M4) |
+| `on-demand` | An HTTP request to core-api (`POST /o/:slug/architecture/mapping-passes`) | The controller (in `ArchitectureModule`, imported by `AppModule` for its HTTP routes) creates the `MappingPass` row and outbox-enqueues an `architecture.mapping-pass.requested` event in one `withTenant` transaction (never calls `runOne()` itself); `MappingPassConsumerService` dequeues it durably and calls `runOne()` | Registered as a root **`provider` of `WorkerAppModule` only** — never dual-imported — exactly mirroring `DiagnosisConsumerService`'s placement (research R16) |
+
+`MappingPassService.runOne()`, `AwsInferenceService`, and `GithubInferenceService` themselves are
+providers of the shared `ArchitectureModule` (needed by the dual-imported sweep job and reactor
+listener) — they *are* instantiated in core-api's process too, exactly like every dependency of
+`VoiceRetentionService` is, but the only code paths that ever call them there are the
+`scheduled`/`connection-changed` triggers' own gated entry points, which never fire when
+`BACKGROUND_ROLES=none`. `MappingPassConsumerService` alone gets the stronger,
+module-exclusion guarantee, because it is the one trigger (`on-demand`) with no `runsBackgroundRole`
+backstop of its own reason to exist inside core-api at all.
 
 `connection-changed` uses an ephemeral (at-most-once) subscription rather than the durable queue
 `on-demand` needs, because a dropped `integration.connected` event only costs the org the

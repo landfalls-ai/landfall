@@ -248,6 +248,42 @@ interface ArchitectureMapWritePort {
 }
 ```
 
+### 2a. Cross-provider attestation merging — the FR-006/Edge Case "one element, two attestations" case (found during `/speckit.analyze` self-review, 2026-09-10)
+
+FR-006 and the spec's own Edge Case ("The same real dependency is observable from two different
+integrations. It is one element with two attestations, not two elements.") require the SAME
+logical service, independently observed via AWS (a running ECS service) and via GitHub (a repo
+that looks like that service), to land on one `upsertDerived` call, not two. The corrected
+per-connection `subjectKey` shapes (§3, R17) are deliberately provider-namespaced
+(`service:aws:...` vs `service:github:...`) specifically so two *different* real resources never
+collide — but that same namespacing means two calls for the *same* real service would never
+naturally produce equal `subjectKey`s either, silently defeating FR-006 for exactly the case it
+names. `ArchitectureMapWritePort` is write-only (R7) and cannot be consulted mid-pass to ask "is
+there already an element named `checkout`?", so this has to be resolved inside one pass, in
+memory, before either inference service finishes:
+
+1. `AwsInferenceService` runs first within `MappingPassService.runOne()` and returns, alongside
+   its own `Observation`s and `upsertDerived` calls, an in-memory index
+   `Map<string /* bare resource name, lowercased */, string /* the subjectKey already used for
+   it */>` of every service element it derived this pass.
+2. `GithubInferenceService` receives that index. For its own repo↔service name correlation (the
+   exact/substring matching rules `GithubRepoMappingService` already ships, research R3) — when
+   a repository's (or its nearest-service-root directory's) name matches a bare name in the
+   index at ≥0.9, `GithubInferenceService` calls `upsertDerived` using the **same, already-used
+   `subjectKey`** from the index (attaching a second `attestations` entry, per the write port's
+   append-not-replace contract) instead of minting a new `service:github:...` key. This is the
+   one case in this feature where a GitHub-side inference deliberately reuses an AWS-side key.
+3. When no AWS-derived match exists for a repo that still looks like a service (the Edge Case's
+   own "checked-in but abandoned" scenario — infrastructure defined in a repo the org no longer
+   actually runs), `GithubInferenceService` still records it as its own, GitHub-only element
+   under a `service:github:...` key — never discarded, never silently merged into something it
+   didn't actually match, consistent with the Edge Case's "observed-from-code and
+   observed-from-running are different strengths of evidence."
+4. External-SaaS-dependency elements (Stripe, Datadog, …) never go through this merge step in
+   v1 — they are inherently GitHub-only observations (no independent AWS-side signal exists for
+   a third-party SaaS dependency, per FR-004's v1 scope), so their `ext:github:...`-style keys
+   are used directly.
+
 ### 3a. Where `markNotObserved`'s "prior subject set" comes from (revised 2026-09-10, senior design review S5, research R18)
 
 Neither the write port nor the sibling's schema is queried for this — that would require a read
