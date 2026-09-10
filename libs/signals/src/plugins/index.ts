@@ -8,6 +8,11 @@ export {
   CloudWatchPlugin,
   type AwsPluginConfig,
 } from './cloudwatch/cloudwatch.plugin';
+// 627-aws-security-signals: GuardDuty/Security Hub/WAFv2 — three new AWS-backed sources
+// sharing the same 'aws' stored connection as CloudWatch (research.md R2/R4).
+export { GuardDutyPlugin } from './guardduty/guardduty.plugin';
+export { SecurityHubPlugin } from './securityhub/securityhub.plugin';
+export { WafV2Plugin } from './wafv2/wafv2.plugin';
 export {
   DatadogPlugin,
   type DatadogPluginConfig,
@@ -82,6 +87,10 @@ export { GrpcSourceClient, parseGrpcEndpoint } from './remote/grpc-client';
 // pluggable-core US4 (research R16): the source-factory port and one factory per plugin.
 export * from './factory';
 export { CloudWatchSourceFactory, cloudwatchCredentialSchema } from './cloudwatch/factory';
+// 627-aws-security-signals
+export { GuardDutySourceFactory, guarddutyCredentialSchema } from './guardduty/factory';
+export { SecurityHubSourceFactory, securityhubCredentialSchema } from './securityhub/factory';
+export { WafV2SourceFactory, wafv2CredentialSchema } from './wafv2/factory';
 export { DatadogSourceFactory, datadogCredentialSchema, datadogApiBase } from './datadog/factory';
 export { CoralogixSourceFactory, coralogixCredentialSchema, coralogixApiBase } from './coralogix/factory';
 export { GithubSourceFactory, githubCredentialSchema } from './github/factory';

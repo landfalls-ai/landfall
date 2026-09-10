@@ -20,6 +20,12 @@
 // widget therefore renders from raw in the dashboard host today; its catalog reads
 // (`libs/diagnosis-agent`) and its own conformance suite already exercise the real
 // shape adapter through the credentialed instance.
+//
+// `guardduty`/`securityhub`/`wafv2` (627-aws-security-signals) are ALSO deliberately
+// absent, for a simpler reason: every operation on all three is `kind: 'changes'` —
+// discrete finding/record lists, not a metrics series or a log stream — so neither
+// `toSeries` nor `toEntries` applies. This is not an oversight; there is nothing for
+// these three sources to adapt.
 import type { LogEntry, RawSeries } from '../model/shapes';
 import { CloudWatchPlugin } from './cloudwatch/cloudwatch.plugin';
 import { DatadogPlugin } from './datadog/datadog.plugin';

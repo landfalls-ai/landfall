@@ -5,7 +5,10 @@
 // verify(); the framework itself holds none. This module is pure — no real API
 // calls; provider adapters implement `verify` against their real API in later waves.
 
-export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'source-control';
+// 627-aws-security-signals: 'security' is the AWS connection's new shared read-scope
+// tag for GuardDuty/Security Hub/WAFv2 findings — one tag for all three, per that
+// feature's #632 design constraint, not a tag per plugin (research.md R4).
+export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'source-control' | 'security';
 
 /** A single wizard field. `secret` values are stored via the vault path, never echoed. */
 export interface ConfigField {

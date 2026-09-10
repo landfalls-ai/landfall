@@ -12,6 +12,10 @@ const CAP_LABEL: Record<string, string> = {
   chat: 'Chat',
   telemetry: 'Telemetry',
   cloud: 'Cloud',
+  // 627-aws-security-signals: AWS's new shared capability tag for GuardDuty/Security
+  // Hub/WAFv2 read scope. Without this entry the label falls back to the raw string
+  // (capabilityLabel's own defensive default), rendering "Telemetry · Cloud · security".
+  security: 'Security',
 };
 
 export function capabilityLabel(c: string): string {

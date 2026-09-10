@@ -14,7 +14,7 @@ import { Body, Controller, Headers, HttpCode, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuditService } from '@landfall/observability';
 import type { RawResult } from '@landfall/signals';
-import { INTEGRATION_TO_SOURCE, TenantCredentialResolver } from '../signals/tenant-credential-resolver';
+import { sourcesForIntegration, TenantCredentialResolver } from '../signals/tenant-credential-resolver';
 import { TenantPluginRegistry } from '../signals/tenant-plugin-registry';
 import { WidgetTokenService, withinScope } from './widget-token.service';
 
@@ -66,10 +66,20 @@ export class WidgetDataController {
       return { status: 403, error: 'out-of-scope' };
     }
 
-    // The source must be the one the token's integration serves. Without this a
-    // token minted for the organization's Datadog connection would authorize a
+    // The source must be one the token's integration actually serves. Without this
+    // a token minted for the organization's Datadog connection would authorize a
     // CloudWatch read, which is a different account entirely.
-    if (INTEGRATION_TO_SOURCE[claims.integrationId] !== source) {
+    //
+    // Uses `sourcesForIntegration` (a one-to-many check), not an equality check
+    // against a single "the" source: since 627-aws-security-signals an AWS-minted
+    // token's `integrationId` ('aws') legitimately covers FOUR sources
+    // (cloudwatch/guardduty/securityhub/wafv2), all backed by the same stored
+    // connection/credential. The security property this line enforces is "this
+    // token's integration may reach this source at all" — the actual per-operation
+    // fine-grained gate is `withinScope` above, which checks the token's signed
+    // `resources` allow-list. Narrowing this check to one arbitrary source would be
+    // a live regression (senior design review M1), not a stricter boundary.
+    if (!sourcesForIntegration(claims.integrationId).includes(source)) {
       return { status: 403, error: 'out-of-scope' };
     }
 
