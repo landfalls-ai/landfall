@@ -1932,7 +1932,7 @@ model ArchitectureConflict {
 }
 
 /// specs/20260825-vendor-status-watch (epic #2029), data-model.md §1. GLOBAL — NOT tenant-scoped,
-/// no RLS (migration 0060's own header explains why): every column is a vendor's own public
+/// no RLS (migration 0061's own header explains why): every column is a vendor's own public
 /// status-feed content, identical for every reader regardless of tenant. One row per (provider,
 /// providerAdvisoryId), shared across every tenant watching that provider.
 model VendorAdvisory {
