@@ -52,6 +52,7 @@ import { fmtDuration } from '@landfall/warroom-ui';
 import { alertSourceLabel } from '../lib/alertSourceLabel';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
+import { ExclusionNote } from '../features/org/ExclusionNote';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
 import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 // Integrations catalog + the data source Marketplace as two tabs
@@ -479,6 +480,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                       <Stat label="Resolved" value={String(metrics.resolvedIncidents)} tone="good" />
                       <Stat label="Total" value={String(metrics.totalIncidents)} />
                     </div>
+                    <ExclusionNote excludedIncidentCount={metrics.excludedIncidentCount} />
                     <div className="od-cards" style={{ marginTop: 16 }}>
                       <Breakdown title="By severity" entries={metrics.bySeverity} />
                       <Breakdown title="By status" entries={metrics.byStatus} />

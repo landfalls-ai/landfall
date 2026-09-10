@@ -48,6 +48,14 @@ export interface OrgMetrics {
   bySeverity: Record<string, number>;
   /** Count of incidents per current status value. */
   byStatus: Record<string, number>;
+  /**
+   * Count of incidents excluded from every field above (demo + self-
+   * monitoring, feature 036 FR-013 / feature 040 FR-015 — see
+   * `isExcludedFromMetrics`). 20260826-org-metrics-clarity FR-007: additive
+   * field so the UI can disclose that a filter is in effect instead of
+   * silently applying one.
+   */
+  excludedIncidentCount: number;
 }
 
 /** How to classify a `status.changed` value. Defaults are sensible but overridable. */
