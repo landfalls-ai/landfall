@@ -48,30 +48,34 @@ need re-deriving context the plan already settled.
       `apps/edge/src/daemon/main.ts`. Source `webBase` from a new `LANDFALL_WEB_BASE` env var,
       mirroring the existing `LANDFALL_API_BASE` convention. (research.md R1's "previously unlisted
       wiring" finding.)
-- [ ] T005 [P] Implement `KeychainCredentialStore` in `apps/edge/src/daemon/mirror/credential-store.ts`
+- [x] T005 [P] Implement `KeychainCredentialStore` in `apps/edge/src/daemon/mirror/credential-store.ts`
       (fills T003's skeleton) — same `KEYCHAIN_SERVICE = 'ai.landfalls.edge'` and `execFileSync`-only
-      pattern as `KeychainMirrorKeyStore` (`mirror/crypto.ts`), but with public `read()` / `write(value:
-      string)` / `delete()` for a variable-length secret, account key
-      `'org-session-refresh-token'`. This is a **new class**, not a literal extension of
-      `KeychainMirrorKeyStore` — that class is hardwired to a fixed 32-byte key with no delete method
-      (research.md R3's corrected decision).
-- [ ] T006 [P] Add unit tests for `KeychainCredentialStore` in `apps/edge/test/credential-store.spec.ts`
-      — cover read/write/delete and Keychain-unavailable fail-closed behavior, mirroring
-      `KeychainMirrorKeyStore`'s existing test conventions. (depends on T005)
+      pattern as `KeychainMirrorKeyStore` (`mirror/crypto.ts`), with public `read()`/`write(value:
+      string)`/`delete()` for a variable-length secret, account key `'org-session-refresh-token'`. A new
+      class, not a literal extension (research.md R3's corrected decision).
+- [x] T006 [P] **Corrected during implementation**: `KeychainMirrorKeyStore` itself has no existing
+      direct unit test to mirror (only exercised via `InMemoryMirrorKeyStore` elsewhere) — added
+      `apps/edge/test/credential-store.spec.ts` mocking `node:child_process`'s `execFileSync` directly,
+      the standard safe approach. 9/9 tests pass (read/write/delete, read-back mismatch, Keychain
+      refusal, no shell usage). (depends on T005)
 - [ ] T007 Add a new `private orgAccessToken?: string` field to `EdgeAgentDaemon`
       (`apps/edge/src/daemon/main.ts`), deliberately distinct from the existing `accessToken` field
       (the 8-hour incident session), plus a second, independently-constructed `ControlPlaneClient`
       instance whose token closure reads `this.orgAccessToken` — built once at daemon startup, not
       inside `join`/`joinRoom`. (research.md R4's corrected decision; data-model.md §1.)
-- [ ] T008 Implement `POST /auth/edge-refresh` and `POST /auth/edge-logout` in a new
+- [x] T008 Implement `POST /auth/edge-refresh` and `POST /auth/edge-logout` in a new
       `apps/core-api/src/tenant-idp/edge-refresh.controller.ts`, delegating entirely to the existing
       `CliRefreshService` — mirrors `session-refresh.controller.ts`'s "thin, honestly-named sibling"
       pattern exactly (no `SessionAuthGuard`, since it must work with an already-expired access token).
-      Register on the existing `TenantIdpModule`. (research.md R2; contracts/core-api-endpoints.md §1-2.)
-- [ ] T009 [P] Add unit tests for `edge-refresh.controller.ts` in
-      `apps/core-api/src/tenant-idp/edge-refresh.controller.spec.ts`, matching
-      `session-refresh.controller.spec.ts`'s existing test shape (rotation, reuse-detection,
-      idempotent logout). (depends on T008)
+      Registered on `TenantIdpModule` (unconditional block, alongside its two siblings).
+      (research.md R2; contracts/core-api-endpoints.md §1-2.)
+- [x] T009 [P] **Corrected during implementation**: no `*.controller.spec.ts` file exists for either
+      sibling controller (`cli-refresh.controller.ts`/`session-refresh.controller.ts`) — this
+      codebase's actual convention is a structural mounting test in `tenant-idp.module.spec.ts` (refresh
+      *logic* is already fully covered once, at the service layer, by `cli-refresh.service.spec.ts`,
+      shared by all three controllers). Extended `tenant-idp.module.spec.ts` with the same
+      unconditional-mounting regression-lock pattern already applied to `CliHandoffController`, for
+      `EdgeRefreshController`. 14/14 tests pass. (depends on T008)
 - [ ] T010 [P] Add the `AgedOrg<T>` type and the `ORG_VERBS`/`settings.*` verb-name declarations to
       `apps/edge/src/daemon/ipc/protocol.ts`, with a one-line comment on `FORBIDDEN_VERBS` (`:298`)
       explaining why `org.session` is safe despite the bare `'session'` prohibition (it never returns a
