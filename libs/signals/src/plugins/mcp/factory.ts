@@ -5,6 +5,14 @@
 // refusal (`invalid-config`), which the catalog reports as the source being unusable
 // rather than listing tools that would fail.
 import { z } from 'zod';
+import {
+  classifyAddress,
+  classifyHostname,
+  devExemptAddressPolicy,
+  devExemptHostnamePolicy,
+  resolveAndValidate,
+  SafeFetchError,
+} from '@landfall/net-policy';
 import type { SourcePlugin } from '../plugin';
 import { parseStoredConfig, SourceConfigError, trimmedString, type FactoryDeps, type SourcePluginFactory } from '../factory';
 import { MCP_SOURCE, McpSourcePlugin, type McpPluginConfig } from './mcp-source-plugin';
@@ -33,6 +41,35 @@ export class McpSourceFactory implements SourcePluginFactory<McpPluginConfig> {
 
   async buildFrom(config: Record<string, unknown>, secrets: Record<string, string>, deps: FactoryDeps): Promise<SourcePlugin> {
     const parsed = parseStoredConfig(mcpCredentialSchema, config, secrets);
+
+    // specs/107-url-read-time-revalidation (senior design review M4): MCP's
+    // `StreamableHTTPClientTransport` needs a REAL streaming fetch (SSE
+    // response bodies, plus DELETE for session teardown) — the buffering
+    // `guardedFetch` seam every other HTTP plugin shares would either break
+    // streaming or need to fully buffer an SSE stream before returning,
+    // defeating the point of streaming at all. So MCP-server is EXCLUDED from
+    // `deps.fetchImpl` (core-api's `tenant-credential-resolver.ts` never sets
+    // it for this source) and is instead guarded the OTHER way the review
+    // offered: the address is validated ONCE here, before the transport is
+    // ever constructed, rather than re-validated on every request. This still
+    // closes the DNS-rebinding-between-config-and-read window #333 exists
+    // for (a plugin is rebuilt, and therefore re-validated, on every cache
+    // expiry — `CREDENTIAL_CACHE_TTL_MS` in `tenant-credential-resolver.ts`),
+    // just not on every individual tool call the way a buffering guard would.
+    const allowInsecureHttp = deps.remoteInsecureAllowed ?? false;
+    try {
+      await resolveAndValidate(parsed.url, {
+        allowInsecureHttp,
+        classifyAddressOverride: allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined,
+        classifyHostnameOverride: allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined,
+      });
+    } catch (e) {
+      if (e instanceof SafeFetchError) {
+        throw new SourceConfigError('invalid-config', `mcp-server url refused: ${e.addressReason ?? e.reason}`);
+      }
+      throw e;
+    }
+
     const bearerToken = trimmedString(parsed.bearerToken);
     const label = trimmedString(parsed.label);
     const plugin = this.create(

@@ -43,6 +43,7 @@ import {
   // specs/20260825-vendor-status-watch (senior design review S2): no credential (status feeds
   // are public) — registered unconditionally, unlike the dev-gated fake source above.
   VendorStatusIntegrationAdapter,
+  findUrlFields,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -63,6 +64,16 @@ import {
   type RelayPort,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+// specs/106-url-ssrf-boundary (epic #331): the address/scheme SSRF boundary check.
+import {
+  classifyAddress,
+  classifyHostname,
+  devExemptAddressPolicy,
+  devExemptHostnamePolicy,
+  resolveAndValidate,
+  SafeFetchError,
+  type AddressPolicy,
+} from '@landfall/net-policy';
 import { randomUUID } from 'node:crypto';
 import { EVENT_BUS, subjectForEvent, type DomainEvent, type EventBus } from '@landfall/events';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
@@ -133,6 +144,52 @@ const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'az
  */
 const SINGLE_CONNECTION_PROVIDERS = new Set(['datadog']);
 
+/**
+ * specs/106-url-ssrf-boundary (epic #331 senior design review finding E1,
+ * operator-resolved): the per-provider-class `AddressPolicy` tier.
+ *
+ * Providers where an organization self-hosts telemetry infrastructure on its
+ * OWN private network get the laxer `'allow-private'` tier — the SSRF risk is
+ * bounded (an admin configuring infrastructure they already control), and the
+ * documented, shipped setup for each of these is exactly a private/internal
+ * address or hostname (`http://prometheus:9090`, `http://loki.internal:3100`,
+ * a Grafana/remote-source instance on the org's own VPC). Every other
+ * provider — Buzz's `relayUrl` (an attacker-reachable relay a customer types
+ * in), the mock adapter's arbitrary admin-typed `baseUrl`, AWS's `endpoint`,
+ * Datadog/Sentry's self-hosted-override `apiBase`, Teams' `webhookUrl`, the
+ * MCP-server's `url` — keeps the strict `'public-only'` default. Cloud
+ * metadata (`link-local`) and loopback-in-production are refused under
+ * EITHER tier regardless of this map — see `@landfall/net-policy`'s
+ * `ip-policy.ts` header comment.
+ *
+ * A NEW provider defaults to the strict tier unless explicitly added here —
+ * the safe default is "arbitrary destination", not "my own network".
+ */
+const ALLOW_PRIVATE_ADDRESS_PROVIDERS = new Set(['prometheus', 'loki', 'grafana', 'remote-source']);
+
+function addressPolicyForProvider(id: string): AddressPolicy {
+  return ALLOW_PRIVATE_ADDRESS_PROVIDERS.has(id) ? 'allow-private' : 'public-only';
+}
+
+/** specs/106-url-ssrf-boundary, contracts/url-policy-refusal.md. Never a plain
+ * string — distinguishable from every other `configure`/`health-check`
+ * failure by `error === 'url_refused'` alone. */
+export interface UrlPolicyRefusal {
+  error: 'url_refused';
+  field: string;
+  reason: string;
+}
+
+/** contracts/url-policy-refusal.md's reason-mapping rows 3/5/7/8/9: a
+ * `SafeFetchError`'s address/hostname-level `IpRefusalReason` when one is
+ * present (a forbidden destination), else the fetch-level `FetchRefusalReason`
+ * itself, with `invalid_url` renamed to the more caller-meaningful
+ * `'unparseable'`. */
+function urlPolicyReason(e: SafeFetchError): string {
+  if (e.addressReason) return e.addressReason;
+  return e.reason === 'invalid_url' ? 'unparseable' : e.reason;
+}
+
 /** One configured connection, as returned to an administrator. Never a secret value. */
 export interface ConnectionView {
   integrationId: string;
@@ -170,7 +227,6 @@ export class IntegrationsService {
   private readonly pagerDutyAdapter = new PagerDutyIntegrationAdapter();
 
   private readonly registry = new IntegrationRegistry()
-    .register(new MockIntegrationAdapter())
     .register(this.slackAdapter)
     .register(this.pagerDutyAdapter)
     .register(new OpsgenieIntegrationAdapter())
@@ -241,6 +297,19 @@ export class IntegrationsService {
     this.registry.register(new BuzzIntegrationAdapter(undefined, this.config.nodeEnv !== 'production'));
     this.registry.register(this.awsAdapter);
     this.registry.register(this.githubAdapter);
+    // specs/335-mock-adapter-registry-decision (epic #331 issue #335): `mock` is
+    // "a template/test IntegrationAdapter" (its own file header) that fetches an
+    // admin-supplied `baseUrl` with the organization's own API key as a bearer
+    // token, with no evidence any real customer/demo/CTF flow ever used it
+    // (research.md R1 — three test files, zero product surfaces). Gated behind
+    // the SAME explicit opt-in shape `LANDFALL_FAKE_SOURCE` already established
+    // for this exact class of decision, four days earlier, in this same
+    // constructor — NOT `nodeEnv`/`DEPLOY_ENV` (see research.md R2: those solve
+    // the INVERTED problem of staying reachable on AWS `dev`, which is the one
+    // environment this decision most needs to close it in).
+    if (process.env.LANDFALL_MOCK_PROVIDER === '1') {
+      this.registry.register(new MockIntegrationAdapter());
+    }
     // 20260906-204144-data-source-sdk (research R9): the fake source is a development aid, never
     // a provider a customer should see. Gated on an explicit opt-in flag rather than on
     // nodeEnv, so even a local run has to ask for it and a production process cannot list it.
@@ -283,6 +352,63 @@ export class IntegrationsService {
    */
   async resolveTenantId(slug: string): Promise<string> {
     return this.tenantId(slug);
+  }
+
+  /**
+   * specs/106-url-ssrf-boundary (FR-005/FR-006/FR-009, contracts/url-policy-
+   * refusal.md): the address/scheme SSRF check for every discovered url-typed
+   * (or `urlPolicy: true`) field on `id`'s schema. Called from `configure`,
+   * `patchConfig` (M1 fix — this route used to bypass every check entirely),
+   * and `healthCheck` (both the wizard-supplied-config path and the
+   * empty-config-merged-from-stored path), and from `BuzzConnectionService`
+   * (M2 fix — Buzz's own admin route never went through `IntegrationsService`
+   * at all, so `relayUrl` was completely unvalidated for address).
+   *
+   * Public (not private) so `BuzzConnectionService` — which has no adapter
+   * registry of its own — can call it directly against the `buzz` adapter's
+   * schema. Returns the FIRST refusal found in schema field order, or
+   * `undefined` when every guarded field passes or is absent-and-optional. A
+   * field absent from `config` is skipped: a required-but-absent field is
+   * already refused by `validateConfig` before this ever runs, and an absent
+   * optional field cannot name a forbidden address.
+   */
+  async checkUrlFields(id: string, config: IntegrationConfigValues): Promise<UrlPolicyRefusal | undefined> {
+    const adapter = this.registry.get(id);
+    if (!adapter) return undefined; // an unknown id is refused elsewhere, with its own message
+    const fields = findUrlFields(adapter.configSchema);
+    if (fields.length === 0) return undefined;
+
+    // Optional chaining: several existing unit specs construct this service
+    // with a bare `{}` stand-in for `AppConfigService` (they predate this
+    // getter and exercise paths that never touched config before). Fails
+    // closed to the strict default (no insecure http) rather than throwing.
+    const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
+    const addressPolicy = addressPolicyForProvider(id);
+    // R6: widen loopback/private/CGNAT/unique-local ONLY in the local-dev/CI
+    // escape hatch — composed with, never a replacement for, the per-provider
+    // AddressPolicy tier above (link-local/cloud-metadata is refused by
+    // BOTH regardless, per net-policy's own dev-exemption contract).
+    const classifyAddressOverride = allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined;
+    const classifyHostnameOverride = allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined;
+
+    for (const field of fields) {
+      const raw = config?.[field.key];
+      if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) continue;
+      try {
+        await resolveAndValidate(String(raw), {
+          allowInsecureHttp,
+          addressPolicy,
+          classifyAddressOverride,
+          classifyHostnameOverride,
+        });
+      } catch (e) {
+        if (e instanceof SafeFetchError) {
+          return { error: 'url_refused', field: field.key, reason: urlPolicyReason(e) };
+        }
+        throw e;
+      }
+    }
+    return undefined;
   }
 
   /** Provider listing merged with per-tenant configured status + health freshness (NO secret values).
@@ -414,6 +540,12 @@ export class IntegrationsService {
     }
     const v = validateConfig(adapter.configSchema, config ?? {});
     if (!v.ok) throw new BadRequestException(`missing required: ${v.missing.join(', ')}`);
+
+    // specs/106-url-ssrf-boundary (FR-005): refused BEFORE anything else —
+    // the collision check below and VERIFY_BEFORE_SAVE's real network call
+    // must never be reached with a forbidden address.
+    const urlRefusal = await this.checkUrlFields(id, config ?? {});
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
 
     const connectionId = options.connectionId ?? DEFAULT_CONNECTION_ID;
     try {
@@ -586,6 +718,18 @@ export class IntegrationsService {
       throw new NotFoundException(`no configured "${id}" connection "${connectionId}" for this organization`);
     }
     const merged = { ...existing.nonSecrets, ...partial };
+    // specs/106-url-ssrf-boundary (senior design review M1): this route used to
+    // BYPASS the entire URL check — every url-typed field is non-secret, so it
+    // lands exactly in the map this route rewrites, and an admin could save a
+    // forbidden address here even after #332 shipped `configure`'s own check.
+    // Checked against the MERGED config (existing + partial), the same shape
+    // `checkUrlFields` is written against, so a caller cannot smuggle a
+    // forbidden address in by omitting it from `partial` and relying on the
+    // merge to combine it with an already-stored, previously-valid value —
+    // the full merged result is what is actually persisted, and that is what
+    // is checked.
+    const urlRefusal = await this.checkUrlFields(id, merged);
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
     await this.store.save(tenantId, {
       ...existing,
       nonSecrets: merged,
@@ -622,6 +766,12 @@ export class IntegrationsService {
     let effective = config ?? {};
     let stored = Object.keys(effective).length === 0 ? await this.store.get(tenantId, id, connectionId) : undefined;
     if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
+    // specs/106-url-ssrf-boundary (US2, FR-005): the identical check `configure`
+    // applies, run against whichever config is EFFECTIVE for this probe — wizard-
+    // supplied, or (the "test what's stored" path) the merged stored row — so a
+    // probe cannot be used to reach a forbidden address `configure` would refuse.
+    const urlRefusal = await this.checkUrlFields(id, effective);
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
     const result = await this.registry.runHealthCheck(id, effective, { tenantId });
     const failed = result.status !== 'connected';
     // Read the row BEFORE recording the outcome: it says both whether this

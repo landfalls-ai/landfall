@@ -41,3 +41,24 @@ describe('AppConfigService.githubApp — real bug, 2026-08-21', () => {
     expect(config.githubApp.enabled).toBe(true);
   });
 });
+
+// specs/106-url-ssrf-boundary (epic #331): the integrations-boundary escape
+// hatch, mirroring `tenantIdp.allowInsecureHttp`'s own clamp-in-production
+// test exactly — there is exactly one place this can be got wrong (the
+// config service, not any call site), so it is the one place tested.
+describe('AppConfigService.integrations.allowInsecureUrls — clamped in production', () => {
+  it('is true in a non-production env when the env var requests it', () => {
+    const config = makeConfig({ NODE_ENV: 'development', INTEGRATIONS_ALLOW_INSECURE_URL: 'true' });
+    expect(config.integrations.allowInsecureUrls).toBe(true);
+  });
+
+  it('defaults to false in a non-production env when the env var is unset', () => {
+    const config = makeConfig({ NODE_ENV: 'development' });
+    expect(config.integrations.allowInsecureUrls).toBe(false);
+  });
+
+  it('is FORCED false in production even when the env var requests it', () => {
+    const config = makeConfig({ NODE_ENV: 'production', INTEGRATIONS_ALLOW_INSECURE_URL: 'true' });
+    expect(config.integrations.allowInsecureUrls).toBe(false);
+  });
+});

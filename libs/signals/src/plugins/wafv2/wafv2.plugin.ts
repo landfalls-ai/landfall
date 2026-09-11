@@ -24,6 +24,7 @@ import {
   type GetSampledRequestsCommandInput,
 } from '@aws-sdk/client-wafv2';
 
+import { awsEndpointGuard } from '@landfall/net-policy';
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
 import { registerWindows, type WindowSpec } from '../../model/window';
 import { rawResult } from '../plugin';
@@ -66,6 +67,8 @@ export class WafV2Plugin {
         secretAccessKey: config.secretAccessKey,
         ...(config.sessionToken ? { sessionToken: config.sessionToken } : {}),
       },
+      // specs/334-aws-endpoint-guard: see cloudwatch.plugin.ts's identical field for why.
+      requestHandler: awsEndpointGuard(config.allowInsecureEndpoint ?? false),
     };
     this.regional = new WAFV2Client({ ...baseConfig, region: config.region });
     // Overriding ONLY region: same credentials, same (LocalStack) endpoint override when

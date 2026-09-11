@@ -175,3 +175,86 @@ describe('classifyHostname', () => {
     expect(classifyHostname('ACME.OKTA.COM').allowed).toBe(true);
   });
 });
+
+// specs/106-url-ssrf-boundary, epic #331 senior design review finding E1
+// (operator-resolved): a per-provider-class AddressPolicy tier, not a single
+// hardcoded ruleset. 'public-only' (the default, exercised by every test
+// above with no explicit policy argument) must stay byte-identical to the
+// pre-E1 behavior; 'allow-private' widens EXACTLY the ranges/names a
+// self-hosted org's own private network legitimately uses.
+describe('AddressPolicy — allow-private widens exactly private/CGNAT/unique-local + private DNS naming', () => {
+  it.each([
+    ['10.0.0.1'],
+    ['10.255.255.255'],
+    ['172.16.0.1'],
+    ['172.31.255.254'],
+    ['192.168.1.1'],
+    ['100.64.0.1'],
+    ['100.127.255.255'],
+    ['fd00::1'],
+    ['fdff:ffff::1'],
+  ])('allows the private-range address %s under allow-private (refused under public-only)', (address) => {
+    expect(classifyAddress(address, 'public-only').allowed).toBe(false);
+    expect(classifyAddress(address, 'allow-private').allowed).toBe(true);
+  });
+
+  it.each([
+    ['127.0.0.1', 'loopback'],
+    ['169.254.1.1', 'link-local'],
+    ['169.254.169.254', 'link-local'], // the metadata service — NEVER widened
+    ['::1', 'loopback'],
+    ['fe80::1', 'link-local'],
+    ['0.0.0.0', 'unspecified'],
+    ['224.0.0.1', 'multicast'],
+    ['240.0.0.1', 'reserved'],
+    ['192.0.2.1', 'reserved'],
+    ['2002::1', 'reserved'],
+  ])('still refuses %s (%s) even under allow-private', (address, reason) => {
+    const verdict = classifyAddress(address, 'allow-private');
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.allowed === false && verdict.reason).toBe(reason);
+  });
+
+  it('widens the IPv4-mapped-IPv6 form of a private address the same way as the bare v4 form', () => {
+    expect(classifyAddress('::ffff:10.0.0.1', 'public-only').allowed).toBe(false);
+    expect(classifyAddress('::ffff:10.0.0.1', 'allow-private').allowed).toBe(true);
+    // But the mapped metadata address is still refused under either tier.
+    expect(classifyAddress('::ffff:169.254.169.254', 'allow-private').allowed).toBe(false);
+  });
+
+  it.each(['prometheus', 'loki', 'grafana', 'metadata'])(
+    'allows the bare single-label hostname %s under allow-private (Prometheus/Loki/Grafana shape)',
+    (host) => {
+      expect(classifyHostname(host, 'public-only').allowed).toBe(false);
+      expect(classifyHostname(host, 'allow-private').allowed).toBe(true);
+    },
+  );
+
+  it.each(['loki.internal', 'db.internal', 'printer.local', 'api.localhost', 'host.intranet', 'host.home.arpa'])(
+    'allows the private-naming-convention hostname %s under allow-private',
+    (host) => {
+      expect(classifyHostname(host, 'public-only').allowed).toBe(false);
+      expect(classifyHostname(host, 'allow-private').allowed).toBe(true);
+    },
+  );
+
+  it('still refuses the bare literal "localhost" (loopback, not a naming convention) under allow-private', () => {
+    expect(classifyHostname('localhost', 'allow-private').allowed).toBe(false);
+  });
+
+  it('still refuses a link-local literal in the hostname position under allow-private', () => {
+    expect(classifyHostname('169.254.169.254', 'allow-private').allowed).toBe(false);
+  });
+
+  it('leaves an ordinary public hostname/address allowed under either tier, identically', () => {
+    expect(classifyHostname('login.microsoftonline.com', 'allow-private')).toEqual(
+      classifyHostname('login.microsoftonline.com', 'public-only'),
+    );
+    expect(classifyAddress('8.8.8.8', 'allow-private')).toEqual(classifyAddress('8.8.8.8', 'public-only'));
+  });
+
+  it('defaults to public-only when no policy argument is given at all (zero call-site drift)', () => {
+    expect(classifyAddress('10.0.0.1')).toEqual(classifyAddress('10.0.0.1', 'public-only'));
+    expect(classifyHostname('prometheus')).toEqual(classifyHostname('prometheus', 'public-only'));
+  });
+});

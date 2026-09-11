@@ -12,15 +12,25 @@ describe('integrations framework (feature 018) integration', () => {
   let server: Server;
   const slug = 'integ-org';
   let token: string;
+  // specs/335-mock-adapter-registry-decision: `mock` is registered only under
+  // an explicit opt-in flag now (FR-006) — this suite exercises it through
+  // the real controller, so it opts in exactly the way
+  // `marketplace.integration-spec.ts` already does for `LANDFALL_FAKE_SOURCE`.
+  const previousMockFlag = process.env.LANDFALL_MOCK_PROVIDER;
 
   beforeAll(async () => {
+    process.env.LANDFALL_MOCK_PROVIDER = '1';
     stack = await startStack();
     server = stack.app.getHttpServer();
     token = await onboardUser(stack.app, 'integ-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Integ Org', slug }).expect(201);
   }, 180_000);
 
-  afterAll(async () => { await stack?.app?.close(); });
+  afterAll(async () => {
+    if (previousMockFlag === undefined) delete process.env.LANDFALL_MOCK_PROVIDER;
+    else process.env.LANDFALL_MOCK_PROVIDER = previousMockFlag;
+    await stack?.app?.close();
+  });
 
   const auth = () => ({ Authorization: `Bearer ${token}` });
 
@@ -43,12 +53,20 @@ describe('integrations framework (feature 018) integration', () => {
   }, 60_000);
 
   it('configure persists status; the listing shows configured + secret keys but NO secret value', async () => {
-    await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: { apiKey: 'sk-SECRET', baseUrl: 'https://x' } }).expect(201);
+    // specs/106-url-ssrf-boundary: `baseUrl` is now checked at configure-time
+    // (`checkUrlFields`) — a bare single-label hostname like `x` is refused
+    // (it would resolve via the host's own DNS search domains, not a name a
+    // tenant-supplied URL may rely on). `mock` is never in
+    // `VERIFY_BEFORE_SAVE`, so this URL is never actually fetched — only its
+    // address needs to be real/resolvable, hence `example.com` (a real,
+    // IANA-operated domain), not a `.example`-TLD placeholder (reserved,
+    // never resolves) or a bare label.
+    await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: { apiKey: 'sk-SECRET', baseUrl: 'https://example.com/mock' } }).expect(201);
     const res = await request(server).get(`/o/${slug}/integrations`).set(auth()).expect(200);
     const mock = (res.body as { providers: Array<{ id: string; configured: boolean; secretKeys: string[]; nonSecrets: Record<string, unknown> }> }).providers.find((p) => p.id === 'mock');
     expect(mock?.configured).toBe(true);
     expect(mock?.secretKeys).toContain('apiKey');
-    expect(mock?.nonSecrets).toMatchObject({ baseUrl: 'https://x' });
+    expect(mock?.nonSecrets).toMatchObject({ baseUrl: 'https://example.com/mock' });
     expect(JSON.stringify(res.body)).not.toContain('sk-SECRET'); // secret VALUE never returned
     // configure with missing required is rejected
     await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: {} }).expect(400);

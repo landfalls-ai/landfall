@@ -39,7 +39,17 @@ export class TeamsIntegrationAdapter implements IntegrationAdapter, ChatIntegrat
   readonly docsPath = 'integrations/teams';
   readonly configSchema = {
     fields: [
-      { key: 'webhookUrl', label: 'Incoming webhook URL', type: 'secret' as const, required: true, help: 'Teams channel incoming-webhook URL (a health check posts a test message; incident updates post through it too)' },
+      {
+        key: 'webhookUrl',
+        label: 'Incoming webhook URL',
+        type: 'secret' as const,
+        required: true,
+        help: 'Teams channel incoming-webhook URL (a health check posts a test message; incident updates post through it too)',
+        // specs/106-url-ssrf-boundary (senior design review S1): a credential-shaped
+        // network destination, still subject to the address/scheme SSRF check even
+        // though it renders as `type: 'secret'` (so it is never echoed to the client).
+        urlPolicy: true,
+      },
     ],
   };
 

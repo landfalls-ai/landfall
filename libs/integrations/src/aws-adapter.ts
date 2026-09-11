@@ -22,6 +22,12 @@
 // them via the SecretsBackend, never a database column (FR-032).
 
 import { STSClient, GetCallerIdentityCommand, AssumeRoleCommand } from '@aws-sdk/client-sts';
+// specs/334-aws-endpoint-guard: the DNS-pinned SSRF guard, shared with every
+// other AWS SDK v3 client construction in this monorepo (libs/signals's
+// cloudwatch/wafv2/guardduty/securityhub plugins) — see
+// `@landfall/net-policy`'s `guarded-node-http-handler.ts` header for the M9/M10
+// fixes this closes.
+import { awsEndpointGuard } from '@landfall/net-policy';
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
 
 /** How an AWS connection authenticates. */
@@ -75,16 +81,33 @@ export type StsClientFactory = (init: {
   credentials?: AwsStaticCredentials;
 }) => Pick<STSClient, 'send'>;
 
-const defaultStsFactory: StsClientFactory = (init) =>
-  new STSClient({
-    region: init.region,
-    ...(init.endpoint ? { endpoint: init.endpoint } : {}),
-    // No credentials -> the SDK's own default chain. Reachable ONLY when the
-    // platform's own identity is assuming a customer role; a tenant-facing read
-    // never lands here, because `readAwsConnection` requires explicit keys for
-    // authMode 'keys' and FR-028 forbids env-sourced tenant credentials.
-    ...(init.credentials ? { credentials: init.credentials } : {}),
-  });
+/**
+ * specs/334-aws-endpoint-guard: builds the default STS factory with the
+ * DNS-pinned SSRF guard wired into its `requestHandler`. `allowInsecureEndpoint`
+ * is `AppConfigService.nodeEnv !== 'production'` — the SAME flag threaded to
+ * every other AWS SDK client construction (`libs/signals`'s
+ * cloudwatch/wafv2/guardduty/securityhub plugins) and to the read-time
+ * telemetry guards (`FactoryDeps.remoteInsecureAllowed`), so LocalStack in
+ * dev/CI keeps working while a real deployment stays strict. Exported so
+ * `IntegrationsModule` can wire it with the real config (a bare `new
+ * AwsIntegrationAdapter()` — every existing test's own default — keeps the
+ * fail-closed `false`, below).
+ */
+export function makeDefaultStsFactory(allowInsecureEndpoint: boolean): StsClientFactory {
+  return (init) =>
+    new STSClient({
+      region: init.region,
+      ...(init.endpoint ? { endpoint: init.endpoint } : {}),
+      // No credentials -> the SDK's own default chain. Reachable ONLY when the
+      // platform's own identity is assuming a customer role; a tenant-facing read
+      // never lands here, because `readAwsConnection` requires explicit keys for
+      // authMode 'keys' and FR-028 forbids env-sourced tenant credentials.
+      ...(init.credentials ? { credentials: init.credentials } : {}),
+      requestHandler: awsEndpointGuard(allowInsecureEndpoint),
+    });
+}
+
+const defaultStsFactory: StsClientFactory = makeDefaultStsFactory(false);
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
