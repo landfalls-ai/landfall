@@ -257,9 +257,10 @@ require US2.
       `comms.service.paging-real-write.spec.ts`, (c) `comms.service.approve-standing.spec.ts`, (d)
       `opsgenie-link.service.self-authored-echo.spec.ts` — all four pass in the same full-suite run
       as every other core-api test (T048's result).
-- [ ] T050 Update `specs/195-paging-sync/spec.md`'s `**Status**` line to `Implemented (PR #<N>)`
+- [x] T050 Update `specs/195-paging-sync/spec.md`'s `**Status**` line to `Implemented (PR #<N>)`
       once the PR is open (per `specs/README.md`'s convention) — done as the final step before
       opening the PR, with the real PR number filled in after `gh pr create` returns it.
+      **PR #2220**, opened against `dev`, not self-merged.
 - [x] T051 **Documented scope trim (SC-005)**: `contracts/integrations-write-enable.md`'s admin-
       panel "needs reconnection for writes" computed indicator (a *separate* read, distinct from
       the failed-send timeline event itself) is deferred — SC-005's "the responsible admin sees an

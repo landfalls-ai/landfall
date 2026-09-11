@@ -4,7 +4,7 @@
 **Created**: 2026-09-11
 **Revised**: 2026-09-11 (post senior design review — 7 must-fix, 10 should-fix; see
 "Senior Design Review Resolution" below)
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PR #2220) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: GitHub epic [landfalls-ai/landfall#195](https://github.com/landfalls-ai/landfall/issues/195)
