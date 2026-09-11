@@ -4,7 +4,7 @@
 
 ```bash
 pnpm install
-pnpm nx run persistence:db:generate      # after the 0062 schema change
+pnpm nx run persistence:db:generate      # after the 0063 schema change
 pnpm nx run-many -t typecheck
 pnpm nx run-many -t test
 ```
@@ -16,7 +16,7 @@ pnpm dev:up
 pnpm nx run persistence:db:migrate
 ```
 
-**Do not run this against the live `dev` database.** `0062_scim_group_role_mappings` is purely
+**Do not run this against the live `dev` database.** `0063_scim_group_role_mappings` is purely
 additive (one new table) but is still an unreleased migration — follow the CLAUDE.md rule of a
 PR merged to `dev`, never a manual apply against the AWS `dev` environment.
 

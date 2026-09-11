@@ -27,6 +27,11 @@ US3 = #598 provider guides), in spec.md's priority order (US1/US2 = P1, US3 = P2
   migrations | sort | tail`. Result: HEAD is `0061_vendor_status_watch`; no open PR or branch
   claims `0062` (checked `gh pr list` and issue #201, which has no open PR). **Migration number
   confirmed: `0062_scim_group_role_mappings`.**
+  **Renumbered post-merge (2026-09-11):** rebasing PR #2209 onto `origin/dev` after review found
+  epic #201's PR #2213 had merged first as `0062_maintenance_windows`, claiming the number this
+  task originally verified as free. Renumbered to **`0063_scim_group_role_mappings`** — the
+  migration directory, its internal header comment, and every doc reference below were updated
+  accordingly.
 
 ---
 
@@ -44,7 +49,7 @@ US3 = #598 provider guides), in spec.md's priority order (US1/US2 = P1, US3 = P2
   interface in `apps/web/src/api/onboarding.ts` (R12/S3).
 - [X] T004 [P] Add the `ScimGroupRoleMapping` Prisma model (per `data-model.md`) and the
   `Organization.scimGroupRoleMappings` inverse relation to `libs/persistence/prisma/schema.prisma`.
-- [X] T005 Create `libs/persistence/prisma/migrations/0062_scim_group_role_mappings/migration.sql`
+- [X] T005 Create `libs/persistence/prisma/migrations/0063_scim_group_role_mappings/migration.sql`
   (table, unique index on `(tenant_id, group_name)`, tenant index, FK to `organizations` ON DELETE
   RESTRICT, `ENABLE`+`FORCE ROW LEVEL SECURITY`, `tenant_isolation` policy, grants to
   `landfall_app` — mirrors `0057_source_installs` verbatim in shape per `data-model.md`). Depends

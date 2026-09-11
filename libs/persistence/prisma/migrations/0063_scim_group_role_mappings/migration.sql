@@ -1,4 +1,7 @@
--- 0062_scim_group_role_mappings — 594-scim-onboarding (US2/#597).
+-- 0063_scim_group_role_mappings — 594-scim-onboarding (US2/#597).
+--
+-- Renumbered from 0062 to 0063 after rebasing onto origin/dev: epic #201's PR #2213
+-- (0062_maintenance_windows) merged first and claimed 0062.
 --
 -- One additive table, `scim_group_role_mappings`: a durable, tenant-scoped rule stating
 -- that provisioned users belonging to a named directory group should receive a specific

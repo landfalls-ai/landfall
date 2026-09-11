@@ -19,7 +19,8 @@ category this mapping falls into. `SourceInstall`'s migration
 because it is a small, single-purpose lookup table (not `IntegrationConfig`'s wider
 secrets/health-check shape): `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` +
 `CREATE POLICY "tenant_isolation" ... USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
-WITH CHECK (...)` + `GRANT ... TO "landfall_app"`. This feature's migration (`0062_scim_group_role_mappings`)
+WITH CHECK (...)` + `GRANT ... TO "landfall_app"`. This feature's migration (`0063_scim_group_role_mappings`,
+renumbered from `0062` post-rebase — see R18 below)
 copies that block verbatim with the table name substituted.
 
 **Alternatives considered**:
@@ -360,3 +361,11 @@ immediately before implementation to check for a collision with epic #201 (a con
 feature also in a position to claim `0062`). The result and the migration number actually used are
 recorded in `plan.md`'s Storage line and in `tasks.md`, not hardcoded here, precisely because this
 check has to happen at implement time, not at plan time, to be meaningful.
+
+**Update (2026-09-11, post-merge rebase)**: the at-implement-time check above was correct when it
+ran, but epic #201's PR #2213 (`0062_maintenance_windows`) merged to `dev` before this branch's PR
+#2209 did, so `0062` was no longer free by the time #2209 was rebased for merge. Re-running the
+same `git ls-tree` check at rebase time found `0062_maintenance_windows` at HEAD, so this feature's
+migration was renumbered to **`0063_scim_group_role_mappings`** — directory name, internal header
+comment, and every doc cross-reference. This is exactly the scenario N1 exists to catch; it just
+recurred one PR-merge-order later than the first check could see.

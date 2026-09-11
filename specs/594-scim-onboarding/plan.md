@@ -39,7 +39,8 @@ mechanics.
 (`apps/core-api/src/billing`) — all already in use by the sibling `tenant-idp` module this plan
 mirrors. No new dependency added.
 **Storage**: PostgreSQL via Prisma — one new table, `scim_group_role_mappings` (see
-`data-model.md`), migration `0062_scim_group_role_mappings`.
+`data-model.md`), migration `0063_scim_group_role_mappings` (renumbered from `0062` post-rebase —
+epic #201's PR #2213 claimed `0062_maintenance_windows` first; see `research.md` R18).
 **Testing**: Jest unit tests (`ScimService` role resolution, `EntitlementsGuard` wiring) +
 Testcontainers integration spec for RLS/cross-replica behavior (`pnpm nx run-many -t
 test:integration`), matching this codebase's existing split.
@@ -149,8 +150,9 @@ libs/contracts/src/dto/organizations.ts  # MODIFIED: + scimBaseUrl on Organizati
 
 libs/persistence/prisma/
 ├── schema.prisma                 # MODIFIED: + ScimGroupRoleMapping model, + Organization relation
-└── migrations/0062_scim_group_role_mappings/migration.sql   # NEW (renumber at implement time if
-                                   #   origin/dev has moved past 0061 — see research.md R18/N1)
+└── migrations/0063_scim_group_role_mappings/migration.sql   # NEW — renumbered from 0062 at
+                                   #   rebase time; origin/dev had moved past 0061 to
+                                   #   0062_maintenance_windows — see research.md R18/N1
 
 apps/web/src/
 ├── features/settings/

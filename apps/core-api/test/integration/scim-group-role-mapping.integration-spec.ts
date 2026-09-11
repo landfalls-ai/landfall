@@ -65,7 +65,7 @@ async function buildSecondAppContext(): Promise<INestApplication> {
 
 /**
  * Materialise this feature's `tenant_isolation` policy (migration
- * `0062_scim_group_role_mappings`'s text, verbatim) and probe it as a role
+ * `0063_scim_group_role_mappings`'s text, verbatim) and probe it as a role
  * that cannot bypass RLS. See `integration-config-durability.integration-spec.ts`'s
  * identical `readAsUnprivilegedTenant` for why both steps are necessary
  * against this harness specifically.
