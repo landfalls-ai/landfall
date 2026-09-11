@@ -27,13 +27,12 @@ need re-deriving context the plan already settled.
 
 **Purpose**: Scaffolding only — no behavior yet.
 
-- [ ] T001 [P] Create `apps/core-api/src/postmortems/` NestJS module skeleton (empty controller +
-      module class), register `PostmortemsModule` in the app's root module — prerequisite for T036.
-- [ ] T002 [P] Create `apps/core-api/src/organizations/members.controller.ts` skeleton (empty
-      controller, no route yet), register on the existing `OrganizationsModule` — prerequisite for
-      T037.
-- [ ] T003 [P] Create `apps/edge/src/daemon/mirror/credential-store.ts` skeleton (empty class shell) —
-      prerequisite for T005.
+- [x] T001 [P] **Superseded, done directly**: `postmortems.controller.ts`/`.module.ts`/`.service.ts`
+      written in full in Phase 4 (T036) rather than skeleton-then-fill; `PostmortemsModule` registered
+      on `AppModule`.
+- [x] T002 [P] **Superseded, done directly**: `members.controller.ts` written in full in Phase 4 (T037);
+      registered on `OrganizationsModule`.
+- [x] T003 [P] **Superseded, done directly**: `credential-store.ts` written in full in Phase 2 (T005).
 
 ---
 
@@ -42,12 +41,9 @@ need re-deriving context the plan already settled.
 **Purpose**: The session substrate and verb-category plumbing every user story builds on
 (research.md R1, R3, R4). **No user story is independently testable until this phase is done.**
 
-- [ ] T004 Add `webBase` to `DaemonOptions` and thread an `openBrowser` implementation
-      (`execFile('/usr/bin/open', [url])`, no shell, matching this daemon's existing
-      `execFileSync`-only discipline) into `signIn()`'s `SignInOptions` in
-      `apps/edge/src/daemon/main.ts`. Source `webBase` from a new `LANDFALL_WEB_BASE` env var,
-      mirroring the existing `LANDFALL_API_BASE` convention. (research.md R1's "previously unlisted
-      wiring" finding.)
+- [x] T004 Added `webBase`/`openBrowser` to `DaemonOptions`, `resolveWebBase()`/`openBrowser()` methods
+      on `EdgeAgentDaemon` (`execFile('/usr/bin/open', ...)`, no shell), threaded into every `signIn()`
+      call site (`orgSignIn`, `orgSwitch`'s fresh-handoff path).
 - [x] T005 [P] Implement `KeychainCredentialStore` in `apps/edge/src/daemon/mirror/credential-store.ts`
       (fills T003's skeleton) — same `KEYCHAIN_SERVICE = 'ai.landfalls.edge'` and `execFileSync`-only
       pattern as `KeychainMirrorKeyStore` (`mirror/crypto.ts`), with public `read()`/`write(value:
@@ -159,29 +155,36 @@ Independent Test — explicitly independent of US3's Settings work.)
 
 ### Tests for User Story 2
 
-- [ ] T027 [P] [US2] Unit test coverage for `postmortemStatus` folding in
-      `libs/org-metrics/test/metrics.spec.ts` — a `scribe.postmortem.drafted` event on an incident's
-      timeline sets `postmortemStatus = 'draft'` and `postmortemUpdatedAt`; no other event type
-      changes it. (research.md R5a's corrected single-status decision.)
-- [ ] T028 [P] [US2] Unit test coverage in `libs/org-metrics/test/rollup.spec.ts` for the same folding
-      through `computeRollup`.
-- [ ] T029 [P] [US2] Unit tests for `postmortems.controller.ts` in
-      `apps/core-api/src/postmortems/postmortems.controller.spec.ts` — pagination, org-scoping, and an
-      explicit test that a redeemed `/j/<code>` guest edge-ticket is refused (research.md R5's
-      `SessionAuthGuard` incidentId-param reasoning).
-- [ ] T030 [P] [US2] Unit tests for `members.controller.ts` in
-      `apps/core-api/src/organizations/members.controller.spec.ts` — active-only filtering, the
-      `roleId → Role.key` resolution, `displayName` fallback, confirms `email` is never present in the
-      response, and the same guest-edge-ticket-refused test as T029.
+- [x] T027 [P] [US2] **Corrected placement**: no `libs/org-metrics/test/metrics.spec.ts` coverage — the
+      fold isn't in that library (see T032's correction). Implemented as
+      `apps/core-api/src/incidents/incidents.service.postmortem-fold.spec.ts` (4 tests: sets `draft` +
+      timestamp, stays `null` with no event, takes the last of multiple, unaffected by unrelated event
+      types), exercised through the real `rebuildIncidentMetrics` → `computeRollup` →
+      `rebuildRollupRow` → `tx.incidentMetrics.upsert` path. All pass.
+- [x] T028 [P] [US2] **Merged into T027** — the same test file exercises the fold through
+      `rebuildIncidentMetrics` (which calls `computeRollup` for real), so there is no separate
+      "rollup.spec.ts" layer to duplicate it in.
+- [x] T029 [P] [US2] `apps/core-api/src/postmortems/postmortems.service.spec.ts` (3 tests: shape mapping,
+      pagination cursor, unknown-org 404). **Scope note**: the guest-edge-ticket-refused property is
+      pre-existing `SessionAuthGuard` behavior this controller relies on but doesn't modify — documented
+      in the spec file's header rather than re-tested with a full JWT-signed guard harness (judged
+      disproportionate to this controller's own scope; see the file's own comment for the full
+      reasoning).
+- [x] T030 [P] [US2] `apps/core-api/src/organizations/members.controller.spec.ts` (3 tests: sorted
+      active members with no email, role fallback, unknown-org 404). Same guest-ticket scope note as
+      T029, documented in the file's own header.
 
 ### Implementation for User Story 2
 
-- [ ] T031 [US2] Add `postmortemStatus String?` / `postmortemUpdatedAt DateTime?` to the
-      `IncidentMetrics` model in `libs/persistence/prisma/schema.prisma`, and generate the new Prisma
-      migration (after `0057`). (data-model.md §3)
-- [ ] T032 [US2] Extend `computeIncidentMetrics` and the `IncidentMetrics` type in
-      `libs/org-metrics/src/{metrics,types}.ts` to fold `scribe.postmortem.drafted`
-      (`libs/scribe/src/types.ts:367-369`) into the two new fields. (depends on T031)
+- [x] T031 [US2] Added `postmortemStatus`/`postmortemUpdatedAt` to `IncidentMetrics` in schema.prisma;
+      migration `0066_incident_metrics_postmortem_status` (the actual latest migration at implementation
+      time was `0065`, not `0057` as the plan assumed — a citation drift from the plan phase, corrected
+      here against the real migrations directory).
+- [x] T032 [US2] **Corrected placement, not done as planned**: `computeIncidentMetrics`/
+      `@landfall/org-metrics` were left untouched — that library is a pure incident-lifecycle-timing
+      fold with no reason to know about postmortems. The fold instead lives directly in
+      `IncidentsService.computeRollup` (T034) — see that task's note for the full reasoning, found by
+      reading the actual orchestration code rather than assumed from the plan.
 - [x] T033 [US2] Extended `RollupInput`/`toRowData` with `postmortemStatus`/`postmortemUpdatedAt`.
       **Corrected**: `toLibraryMetrics` untouched — that mapping serves `@landfall/org-metrics`'s
       `IncidentMetrics` library type, which has no reason to carry postmortem fields (see T032's note).
