@@ -220,11 +220,11 @@ Integration DoD items 1/4 closed for this feature's scope.
 **Purpose**: Confirm the whole feature is green under the exact CI commands, not just per-lib test
 runs.
 
-- [ ] T018 Run `pnpm nx affected -t lint typecheck test --base=origin/dev --head=HEAD` from the repo
+- [X] T018 Run `pnpm nx affected -t lint typecheck test --base=origin/dev --head=HEAD` from the repo
   root and confirm every affected project (`comms`, `email-templates`, `oncall`, `core-api`, and
   any docs-app project touched by T016/T017) is green. Fix any failure before proceeding — do not
   declare the feature done on a red or skipped run.
-- [ ] T019 Re-read `quickstart.md`'s "Verify the guardrails" checklist against the final code and
+- [X] T019 Re-read `quickstart.md`'s "Verify the guardrails" checklist against the final code and
   confirm each bullet holds (no `comms.message.sent` without a preceding approval; simulation-only
   with real egress off; the honest-unreachable sentinel still fires; no new per-tenant secret).
 
