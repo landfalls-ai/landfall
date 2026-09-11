@@ -68,6 +68,38 @@ export const PAGES: DocPage[] = [
       'Who can reach organization settings (owners and admins), what every member manages under Your settings, and how admins review and export the audit log.',
   },
   {
+    path: '/identity/okta',
+    label: 'Connect Okta',
+    section: 'Get started',
+    title: 'Connecting Okta to Landfall · Landfall Docs',
+    description:
+      'Register Landfall as an Okta OIDC app for sign-in, and configure Okta’s SCIM provisioning to automatically create, update and deactivate your team.',
+  },
+  {
+    path: '/identity/azure-ad',
+    label: 'Connect Azure AD / Entra ID',
+    section: 'Get started',
+    title: 'Connecting Azure AD / Entra ID to Landfall · Landfall Docs',
+    description:
+      'Register Landfall as an app registration for sign-in, and configure a Microsoft Entra ID enterprise application’s automatic SCIM provisioning.',
+  },
+  {
+    path: '/identity/google-workspace',
+    label: 'Connect Google Workspace',
+    section: 'Get started',
+    title: 'Connecting Google Workspace to Landfall · Landfall Docs',
+    description:
+      'Register an OAuth client for sign-in, and reach Landfall’s SCIM endpoint through a Google Workspace Marketplace SCIM bridge app.',
+  },
+  {
+    path: '/identity/generic-oidc',
+    label: 'Connect another provider (OIDC + SCIM)',
+    section: 'Get started',
+    title: 'Connect any OIDC + SCIM 2.0 identity provider · Landfall Docs',
+    description:
+      'Standard OpenID Connect discovery for sign-in and SCIM 2.0 (RFC 7643/7644) bearer-token provisioning, for any provider not named elsewhere.',
+  },
+  {
     path: '/claude-code',
     label: 'Using Claude Code',
     section: 'Get started',

@@ -14,6 +14,7 @@ export * from './dto/audit';
 export * from './dto/agent';
 export * from './dto/slo';
 export * from './dto/tenant-idp';
+export * from './dto/scim';
 export * from './dto/edge-intent';
 // Landfall Edge (20260831-105509-landfall-edge, T011-T014). One declaration
 // validated by the Edge daemon, the panel and core-api alike — plan.md's

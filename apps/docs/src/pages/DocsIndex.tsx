@@ -373,6 +373,38 @@ export function DocsIndex(): React.ReactElement {
             assistants and API keys; admins review and export the audit log.
           </div>
         </a>
+        <a className="doc-card" href="/identity/okta">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect Okta</div>
+          <div className="dc-desc">
+            Register an OIDC app for sign-in and configure Okta's SCIM provisioning to
+            automatically create, update and deactivate your team.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/azure-ad">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect Azure AD / Entra ID</div>
+          <div className="dc-desc">
+            Register an app registration for sign-in, and configure an enterprise
+            application's automatic SCIM provisioning.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/google-workspace">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect Google Workspace</div>
+          <div className="dc-desc">
+            Register an OAuth client for sign-in, and reach Landfall's SCIM endpoint through a
+            Workspace Marketplace SCIM bridge app.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/generic-oidc">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect another provider</div>
+          <div className="dc-desc">
+            Standard OpenID Connect discovery for sign-in and SCIM 2.0 bearer-token provisioning,
+            for any provider not named elsewhere.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/main-context">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">The main context</div>

@@ -233,6 +233,9 @@ model Organization {
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
   sourceInstalls     SourceInstall[]
+  /// 594-scim-onboarding: durable SCIM group→role mapping (replaces the old
+  /// in-memory ScimService.groupRoleMap).
+  scimGroupRoleMappings ScimGroupRoleMapping[]
   /// 20260825-architecture-auto-mapping: one row per execution of derivation.
   mappingPasses      MappingPass[]
   /// 20260825-architecture-auto-mapping: the evidence behind every derived claim.
@@ -1143,6 +1146,42 @@ model SourceInstall {
   @@unique([tenantId, sourceId])
   @@index([tenantId])
   @@map("source_installs")
+}
+
+/// Durable, tenant-scoped SCIM group→role mapping (594-scim-onboarding), replacing the
+/// in-memory `ScimService.groupRoleMap`. One row per (tenant, group name); `groupName`
+/// is the matching key, stored lowercased+trimmed — see
+/// specs/594-scim-onboarding/research.md R2 for why the SCIM Group resource `id` cannot
+/// be the key (`upsertGroup` mints a fresh `randomUUID()` per call, so it is not stable
+/// across an IdP's repeated pushes of "the same" group). Tenant-owned admin
+/// configuration, not an incident fact — same precedent and RLS shape as
+/// `IntegrationConfig`/`SourceInstall`. Every write is audited
+/// (`scim.group_role_mapping.set` / `.removed`).
+///
+/// SECURITY (senior design review M1, 2026-09-11): this table has exactly ONE writer
+/// path — the admin-facing `PUT`/`DELETE /o/:slug/scim/groups` routes, always with a
+/// human `createdBy`/`updatedBy`. The IdP-facing `upsertGroup` (`ScimController`'s
+/// `POST`/`PATCH /Groups`) never writes here — it is a pure protocol echo. An earlier
+/// design had it write a naming-convention-derived role on every IdP group-sync push,
+/// which would have silently overwritten an admin's explicit mapping on the next
+/// routine sync — a real privilege-demotion bug, fixed before this table's first
+/// migration ever shipped.
+model ScimGroupRoleMapping {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  groupName String   @map("group_name")
+  roleKey   String   @map("role_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// The acting admin's user id. Always set in practice — see the model header.
+  createdBy String?  @map("created_by")
+  updatedBy String?  @map("updated_by")
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, groupName])
+  @@index([tenantId])
+  @@map("scim_group_role_mappings")
 }
 
 /// One execution of derivation for one organization (20260825-architecture-auto-mapping,
