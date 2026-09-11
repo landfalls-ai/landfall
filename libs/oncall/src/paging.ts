@@ -39,14 +39,29 @@ export function pagingIdempotencyKey(incidentId: string, responderId: string, re
  * The `:L` marker keeps an escalation key structurally distinct from a plain
  * paging key, so a level-1 escalation page can never collide with the original
  * unescalated page to the same responder in the same round.
+ *
+ * `chainId` (added epic #640, senior design review M1 — research.md R0):
+ * optional, appended as a `:C{chainId}` suffix when supplied. Without it, a
+ * responder who happens to sit at level 1 of BOTH the org's default chain and
+ * a category-mapped chain would compute the IDENTICAL key for both chains'
+ * level-1 pages — the second `sendEscalationPage` call would see the first
+ * chain's page already drafted and return `drafted-only` without ever
+ * recording an `oncall.escalation.paged` event for the NEW chain, which would
+ * then look "never attempted" forever (a silent, no-progress retry loop on
+ * every sweep tick). Deliberately omitted (byte-identical key) for an
+ * `org-fallback` page — the only chain source any incident has ever actually
+ * used before this feature (research.md R2) — so this fix cannot change the
+ * key format of any already-in-flight incident's escalation at deploy time.
  */
 export function escalationIdempotencyKey(
   incidentId: string,
   responderId: string,
   resolutionSeq: number,
   level: number,
+  chainId?: string,
 ): string {
-  return `${pagingIdempotencyKey(incidentId, responderId, resolutionSeq)}:L${level}`;
+  const base = `${pagingIdempotencyKey(incidentId, responderId, resolutionSeq)}:L${level}`;
+  return chainId === undefined ? base : `${base}:C${chainId}`;
 }
 
 /**
@@ -80,7 +95,7 @@ function renderNotice(n: PagingInput['notice']): string {
  * responder and this round (feature 055, FR-002).
  */
 export function buildPagingNotification(input: PagingInput): OutboundDraftInput {
-  const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet, ackUrl } = input;
+  const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet, ackUrl, routedPolicy } = input;
   const idempotencyKey = pagingIdempotencyKey(incidentId, responder.responderId, resolutionSeq);
   // Slack DM target = resolved handle when reachable; otherwise a slack: sentinel
   // carrying the display name so an unmatched responder is surfaced, not dropped.
@@ -98,9 +113,18 @@ export function buildPagingNotification(input: PagingInput): OutboundDraftInput 
   // a minted token), the same class as `dashboardUrl` has always been here, and
   // the only untrusted text in this function is the incident notice. Escaping a
   // URL would corrupt it (`&` → `&amp;`) rather than protect anything.
+  // Epic #640, FR-009/research.md R6: gated on `routedPolicy.category` being
+  // PRESENT, not on `chainSource === 'provider-policy'` alone (senior design
+  // review nit) — a future, category-agnostic default-policy branch is also
+  // `'provider-policy'`-sourced but has no classification reason to report.
+  const routedLine = routedPolicy?.category
+    ? [`Routed to the "${escapeUntrusted(routedPolicy.category, 60)}" escalation policy (${routedPolicy.policyRef}) based on this incident's classification.`]
+    : [];
+
   const body = [
     `You are on-call (${responder.role}) and have been paged.`,
     renderNotice(notice),
+    ...routedLine,
     ...(ackUrl ? [`Acknowledge you are on it: ${ackUrl}`] : []),
     `Dashboard: ${dashboardUrl}`,
     '',

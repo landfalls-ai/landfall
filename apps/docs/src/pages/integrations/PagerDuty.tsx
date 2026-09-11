@@ -145,6 +145,33 @@ export function PagerDutyDoc(): React.ReactElement {
             the same as before this setting existed.
           </p>
         </li>
+        <li>
+          <h3 id="category-routing">Optional: route a classified incident to a different escalation policy</h3>
+          <p>
+            If your incidents get classified (<span className="mono">security</span>,{' '}
+            <span className="mono">infra</span>, <span className="mono">app</span>, or a category
+            your organization has added), you can send one category's escalation to a{' '}
+            <strong>different</strong> PagerDuty escalation policy than the default above — for
+            example, routing a security-classified incident to the security team's own on-call
+            chain once its first page has gone unanswered. In the same{' '}
+            <span className="mono">Settings → Integrations → PagerDuty</span> form, add entries to{' '}
+            <strong>Category-specific escalation policies</strong> as{' '}
+            <span className="mono">category=policyId</span> pairs, comma-separated for more than
+            one — e.g. <span className="mono">security=PABC123,billing=PXYZ789</span>. Landfall
+            checks every id you enter against PagerDuty before saving; one that doesn't resolve to
+            a real, currently-accessible policy is rejected rather than stored silently.
+          </p>
+          <p>
+            A category with no entry here — including every incident at an organization that never
+            sets this field at all — keeps using the default escalation policy above, unchanged.
+            This only affects escalation levels reached after the incident's <em>first</em> page
+            has already gone unanswered; the on-call roster Landfall pages when an incident first
+            opens is not affected by category. The category has to be confirmed by a human (an
+            unreviewed, auto-suggested-only classification does not route) before it is used —
+            confirming or changing it mid-incident takes effect on the very next unanswered
+            escalation, without needing to wait for the incident to reopen.
+          </p>
+        </li>
       </ol>
 
       <div className="callout warn">

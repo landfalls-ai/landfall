@@ -30,6 +30,9 @@ export interface OnCallReadPort {
   readSchedules(q: ScheduleQuery): Promise<PdScheduleResult[]>;
   readEscalationPolicy(q: EscalationPolicyQuery): Promise<PdEscalationPolicyResult[]>;
   defaultEscalationPolicyIds(): Promise<string[] | undefined>;
+  /** Epic #640, senior design review M2 (research.md R0) — see `OnCallProvider.
+   * categoryEscalationPolicyId`'s doc for the full contract. */
+  categoryEscalationPolicyId(category: string): Promise<string | undefined>;
 }
 
 /** Bind a provider to ONE tenant: the read port callers in core-api use. */
@@ -40,6 +43,7 @@ export function bindOnCallReadPort(provider: OnCallProvider, ctx: OnCallProvider
     readSchedules: (q) => provider.readSchedules(q, ctx),
     readEscalationPolicy: (q) => provider.readEscalationPolicy(q, ctx),
     defaultEscalationPolicyIds: () => provider.defaultEscalationPolicyIds(ctx),
+    categoryEscalationPolicyId: (category) => provider.categoryEscalationPolicyId(category, ctx),
   };
 }
 

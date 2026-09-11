@@ -134,6 +134,54 @@ describe('buildPagingNotification — acknowledgement link (feature 055, FR-002)
   });
 });
 
+// --- routedPolicy rendering (epic #640, FR-009/research.md R6) ---------------
+describe('buildPagingNotification — routedPolicy (epic #640, classification-aware routing)', () => {
+  it('renders the routing line only when routedPolicy.category is present', () => {
+    const d = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'PSEC001', category: 'security' } }),
+    );
+    expect(d.body).toContain('Routed to the "security" escalation policy (PSEC001) based on this incident\'s classification.');
+  });
+
+  it('omits the line entirely when routedPolicy is absent — byte-identical to today (FR-002/SC-006)', () => {
+    const withRouting = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'PSEC001', category: 'security' } }),
+    );
+    const without = buildPagingNotification(input());
+    expect(without.body).not.toContain('Routed to');
+    expect(without.body.split('\n').length).toBe(withRouting.body.split('\n').length - 1);
+  });
+
+  it('the gate is routedPolicy.category, not chainSource alone (senior design review nit)', () => {
+    // A routedPolicy with no category (e.g. a future, category-agnostic
+    // default-policy branch) must render nothing, even though chainSource is
+    // still 'provider-policy'.
+    const d = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'PDEFAULT', category: '' } }),
+    );
+    expect(d.body).not.toContain('Routed to');
+  });
+
+  it('escapes an untrusted category value the same way the incident notice is', () => {
+    const d = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'P1', category: '<script>alert(1)</script>' } }),
+    );
+    expect(d.body).not.toContain('<script>');
+    expect(d.body).toContain('&lt;script&gt;');
+  });
+
+  it('places the routing line after the incident notice, before the ack/dashboard links', () => {
+    const ACK_URL = 'https://api.example/o/acme/incidents/inc123/oncall/ack/tok';
+    const d = buildPagingNotification(
+      input({ ackUrl: ACK_URL, routedPolicy: { chainSource: 'provider-policy', policyRef: 'PSEC001', category: 'security' } }),
+    );
+    const routedIdx = d.body.indexOf('Routed to');
+    expect(routedIdx).toBeGreaterThan(-1);
+    expect(routedIdx).toBeLessThan(d.body.indexOf(ACK_URL));
+    expect(routedIdx).toBeLessThan(d.body.indexOf('Dashboard:'));
+  });
+});
+
 // --- escalationIdempotencyKey (task #470, story #210) ------------------------
 // The at-most-once key for an escalation page. Appended here rather than in a
 // new file because it extends `pagingIdempotencyKey` directly and the two must
@@ -192,6 +240,30 @@ describe('escalationIdempotencyKey', () => {
     expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe(
       escalationIdempotencyKey('inc123', 'PUSER1', 12, 2),
     );
+  });
+
+  // Senior design review M1 (epic #640, research.md R0): without a chain id in
+  // the key, a responder sitting at level 1 of BOTH the default chain and a
+  // category-mapped chain would collide on the identical key, and the second
+  // chain's own page would silently never record as sent.
+  describe('chainId scoping (senior design review M1, research.md R0)', () => {
+    it('omitted chainId reproduces the exact pre-fix key (byte-identical for org-fallback pages)', () => {
+      expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe('inc123:PUSER1:12:L2');
+    });
+
+    it('two different chainIds for the same (incident, responder, round, level) produce different keys', () => {
+      const a = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, 'provider-policy|pagerduty|PDEFAULT');
+      const b = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, 'provider-policy|pagerduty|PSEC001');
+      const noChain = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1);
+      expect(new Set([a, b, noChain]).size).toBe(3);
+    });
+
+    it('the same chainId is deterministic', () => {
+      const chainId = 'provider-policy|pagerduty|PSEC001';
+      expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, chainId)).toBe(
+        escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, chainId),
+      );
+    });
   });
 
   it('keeps a multi-digit level distinct from its leading digit', () => {

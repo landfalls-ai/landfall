@@ -10,6 +10,7 @@ import {
   ONCALL_EVENT_TYPES,
   attemptedEscalationLevels,
   buildEscalationChain,
+  chainIdentity,
   escalationPagedEvent,
   isOnCallEvent,
   resolveNextEscalation,
@@ -36,6 +37,27 @@ function paged(n: number, resolutionSeq?: number): OnCallEvent {
   return {
     type: ONCALL_EVENT_TYPES.escalationPaged,
     payload: resolutionSeq === undefined ? { level: n } : { level: n, resolutionSeq },
+  };
+}
+
+/** Like `paged`, but also carries chain provenance — what a REAL
+ * `oncall.escalation.paged` event always carries (`escalationPagedEvent`'s
+ * `chainSource`/`policyRef` are required params), used for the chain-identity
+ * (senior design review M1, research.md R0) tests below. */
+function pagedOnChain(
+  n: number,
+  resolutionSeq: number,
+  chain: { source: string; policyRef?: string; providerId?: string },
+): OnCallEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.escalationPaged,
+    payload: {
+      level: n,
+      resolutionSeq,
+      chainSource: chain.source,
+      ...(chain.policyRef ? { policyRef: chain.policyRef } : {}),
+      ...(chain.providerId ? { providerId: chain.providerId } : {}),
+    },
   };
 }
 
@@ -172,6 +194,34 @@ describe('attemptedEscalationLevels — folded from the timeline, never memory',
       expect(attemptedEscalationLevels([legacyEvent], 1)).toEqual([]);
     });
   });
+
+  // Senior design review M1 (epic #640, research.md R0): buildEscalationChain
+  // renumbers ANY chain's levels 1..N, so two DIFFERENT chains can both report
+  // "level 1" without being the same person. Without chain-scoping, a mid-round
+  // chain switch silently skips or wrongly exhausts the newly-selected chain.
+  describe('chainId scoping (senior design review M1, research.md R0)', () => {
+    const CHAIN_A = { source: 'provider-policy' as const, policyRef: 'PDEFAULT', providerId: 'pagerduty' };
+    const CHAIN_B = { source: 'provider-policy' as const, policyRef: 'PSEC001', providerId: 'pagerduty' };
+
+    it('does NOT fold a DIFFERENT chain\'s attempted levels into this chain\'s view, even at the same resolutionSeq', () => {
+      const events = [pagedOnChain(1, 1, CHAIN_A)]; // chain A's level 1 paged
+      expect(attemptedEscalationLevels(events, 1, chainIdentity(CHAIN_B))).toEqual([]); // chain B: nothing attempted yet
+      expect(attemptedEscalationLevels(events, 1, chainIdentity(CHAIN_A))).toEqual([1]); // chain A: its own view, unaffected
+    });
+
+    it('folds across every chain when chainId is omitted (back-compat default)', () => {
+      const events = [pagedOnChain(1, 1, CHAIN_A), pagedOnChain(2, 1, CHAIN_B)];
+      expect(attemptedEscalationLevels(events, 1)).toEqual([1, 2]);
+    });
+
+    it('two different policyRefs under the same source are different chain identities', () => {
+      expect(chainIdentity(CHAIN_A)).not.toBe(chainIdentity(CHAIN_B));
+    });
+
+    it('an org-fallback chain and a provider-policy chain are never the same identity', () => {
+      expect(chainIdentity({ source: 'org-fallback' })).not.toBe(chainIdentity(CHAIN_A));
+    });
+  });
 });
 
 describe('resolveNextEscalation — a result on every path, never silence', () => {
@@ -268,5 +318,74 @@ describe('resolveNextEscalation — a result on every path, never silence', () =
     expect(scoped.outcome).toBe('next-level');
     expect(scoped.level).toBe(1);
     expect(scoped.attemptedLevels).toEqual([]);
+  });
+
+  // THE M1 REGRESSION TEST (epic #640, senior design review, research.md R0).
+  // Reproduces the review's exact critical finding end-to-end at the pure-lib
+  // level: an incident escalates once on the org's DEFAULT chain (level 1
+  // paged), a human then confirms a category whose mapped policy is a
+  // DIFFERENT chain (same round — resolutionSeq unchanged, since a category
+  // confirmation does not open a new paging round). Without the M1 fix, the
+  // default chain's level 1 being "attempted" would make the NEW chain's own
+  // level 1 look already-attempted too (same integer, chain-blind fold) —
+  // silently skipping straight to level 2, or reporting `chain-exhausted` if
+  // the new chain has fewer levels than the default chain's attempted count.
+  // The fix: pass `chainIdentity(newChain)` so the fold only sees THIS chain's
+  // own attempts.
+  it('a category confirmed mid-round, switching to a DIFFERENT policy chain, resolves that chain\'s OWN level 1 — never skips to level 2, never reports chain-exhausted (senior design review M1)', () => {
+    const ROUND_SEQ = 7;
+    const defaultChain = buildEscalationChain({
+      policyRef: 'PDEFAULT',
+      providerId: 'pagerduty',
+      policyLevels: [level(1, 'generic-oncall-a'), level(2, 'generic-oncall-b')],
+    });
+    // The default chain already escalated once: level 1 was paged.
+    const roundEvents: OnCallEvent[] = [
+      pagedOnChain(1, ROUND_SEQ, { source: defaultChain.source, policyRef: defaultChain.policyRef, providerId: defaultChain.providerId }),
+    ];
+
+    // A human now confirms 'security', which maps to a DIFFERENT, smaller policy.
+    const securityChain = buildEscalationChain({
+      policyRef: 'PSEC001',
+      providerId: 'pagerduty',
+      policyLevels: [level(1, 'security-oncall')],
+    });
+
+    // WITHOUT the M1 fix (no chainId passed — the pre-fix call shape), the
+    // default chain's level-1 attempt is misread as the security chain's own
+    // level 1 too, and — because the security chain has only ONE level — this
+    // demonstrates the WORSE half of the bug: it reads as chain-exhausted,
+    // never paging the security team at all.
+    const unfixed = resolveNextEscalation(securityChain, roundEvents, ROUND_SEQ);
+    expect(unfixed.outcome).toBe('chain-exhausted'); // demonstrates the bug WOULD fire without the fix
+
+    // WITH the M1 fix: chainIdentity(securityChain) scopes the fold to events
+    // actually recorded against the security chain (there are none yet), so
+    // resolution correctly restarts at the security chain's OWN level 1.
+    const fixed = resolveNextEscalation(securityChain, roundEvents, ROUND_SEQ, chainIdentity(securityChain));
+    expect(fixed.outcome).toBe('next-level');
+    expect(fixed.level).toBe(1);
+    expect(fixed.responders.map((r) => r.responderId)).toEqual(['security-oncall']);
+    expect(fixed.attemptedLevels).toEqual([]); // the security chain's own view: nothing attempted on IT yet
+  });
+
+  it('the OTHER M1 failure mode — a security chain with MORE levels than the default chain\'s attempted count would silently SKIP to level 2 without the fix', () => {
+    const ROUND_SEQ = 9;
+    const defaultChain = buildEscalationChain({ policyRef: 'PDEFAULT', providerId: 'pagerduty', policyLevels: [level(1, 'generic-a')] });
+    const roundEvents: OnCallEvent[] = [
+      pagedOnChain(1, ROUND_SEQ, { source: defaultChain.source, policyRef: defaultChain.policyRef, providerId: defaultChain.providerId }),
+    ];
+    const securityChain = buildEscalationChain({
+      policyRef: 'PSEC002',
+      providerId: 'pagerduty',
+      policyLevels: [level(1, 'security-primary'), level(2, 'security-secondary')],
+    });
+
+    const unfixed = resolveNextEscalation(securityChain, roundEvents, ROUND_SEQ);
+    expect(unfixed.level).toBe(2); // demonstrates the SKIP bug: security-primary (level 1) never paged
+
+    const fixed = resolveNextEscalation(securityChain, roundEvents, ROUND_SEQ, chainIdentity(securityChain));
+    expect(fixed.level).toBe(1);
+    expect(fixed.responders.map((r) => r.responderId)).toEqual(['security-primary']);
   });
 });
