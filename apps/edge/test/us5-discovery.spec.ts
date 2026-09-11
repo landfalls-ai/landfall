@@ -42,6 +42,23 @@ describe('the probes re-read the environment per call (the ported seam)', () => 
     expect(isOnPath('claude')).toBe(true);
   });
 
+  it('honours a launchd-style PATH — this is exactly what discovery used to get wrong', () => {
+    // The bug `resolveLoginShellPath` exists to fix, reproduced directly:
+    // `isOnPath` is not wrong to read `process.env.PATH` — it is wrong ONLY
+    // when that PATH is launchd's bare one instead of the user's real one.
+    const original = process.env.PATH;
+    process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+    try {
+      expect(isOnPath('claude')).toBe(false);
+      sandbox.installBinary('claude');
+      // Still false: the binary is on the SANDBOX's PATH addition, not on
+      // launchd's bare one — the exact shape of the real bug.
+      expect(isOnPath('claude')).toBe(false);
+    } finally {
+      process.env.PATH = original;
+    }
+  });
+
   it('honours LANDFALL_TEST_APP_ROOT in place of /Applications', () => {
     // `/Applications` is a fixed OS location with no per-user variable of its
     // own. Without this seam the SC-010 harness could not run against a

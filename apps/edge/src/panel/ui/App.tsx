@@ -38,6 +38,7 @@ import { projectProposals, requiredForMajority } from '@landfall/vetting';
 
 import type { Aged } from '../../daemon/ipc/protocol';
 import type { TimelineRow } from '../../daemon/ipc/read-verbs';
+import type { TierId } from '../../daemon/harness/discover';
 import {
   BRIEF_SECTION_LABELS,
   BRIEF_SECTION_ORDER,
@@ -46,6 +47,7 @@ import {
 import { ConnectionState, StaleBadge } from './ConnectionState';
 import { DecisionsPanel } from './DecisionsPanel';
 import { buildDecisionsView } from './decisions-view';
+import { FirstRun } from './FirstRun';
 import { GuardrailStatus } from './GuardrailStatus';
 import { JoinFlow } from './JoinFlow';
 import { AttachModePicker } from './AttachModePicker';
@@ -76,6 +78,36 @@ import {
  */
 const POLL_MS = 1_000;
 
+/**
+ * Per-machine, per-viewer only — never a fact this or any other investigator's
+ * VIEW of the incident depends on, which is the line the rest of this file's
+ * header draws around what may live outside the daemon's mirror. Losing it
+ * (a cleared profile, a private window) just means the wizard shows once
+ * more; nothing about attach state itself is stored here — that stays exactly
+ * where `FirstRun.tsx`'s header says it does, in the daemon.
+ */
+const FIRST_RUN_STORAGE_KEY = 'landfall-edge:first-run-complete';
+
+function readFirstRunDone(): boolean {
+  try {
+    return localStorage.getItem(FIRST_RUN_STORAGE_KEY) === '1';
+  } catch {
+    // Storage blocked or unavailable: fail open to the wizard rather than
+    // throw. Seeing it again is a minor annoyance; a blank panel is not.
+    return false;
+  }
+}
+
+function writeFirstRunDone(): void {
+  try {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, '1');
+  } catch {
+    // Same fallback direction as the read above: if it can't be remembered,
+    // the wizard just reappears next launch rather than the write throwing
+    // past the click handler that made it.
+  }
+}
+
 export interface AppProps {
   /** Redeem a join link. Supplied by the host so a test can render this surface
    * without a daemon behind it. */
@@ -88,6 +120,8 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [timeline, setTimeline] = useState<Aged<TimelineRow[]> | undefined>();
   const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);
   const [hostViews, setHostViews] = useState<AttachHostView[]>([]);
+  const [discoveryReady, setDiscoveryReady] = useState(false);
+  const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
 
   const refresh = useCallback(async (): Promise<void> => {
     const [nextState, nextFrame, nextTimeline, harnesses, hosts] = await Promise.all([
@@ -104,6 +138,11 @@ export function App({ onJoin }: AppProps): JSX.Element {
     setTimeline(nextTimeline);
     setAttachViews(buildAttachModeViews(harnesses));
     setHostViews(buildAttachHostViews(hosts));
+    // Set once and never back to false — "looked, found nothing" and "never
+    // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
+    // `ready` prop), and a later poll finding zero harnesses must not revert a
+    // screen that already told the truth once.
+    setDiscoveryReady(true);
   }, []);
 
   useEffect(() => {
@@ -152,17 +191,40 @@ export function App({ onJoin }: AppProps): JSX.Element {
     ? Object.fromEntries(state.status.attach.map((a) => [a.harnessId, a.tier]))
     : undefined;
 
+  const onAttachHarness = useCallback(
+    async (harnessId: string, tier: TierId): Promise<void> => {
+      await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  if (!firstRunDone) {
+    // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
+    // this is safe to gate on rather than incident state: it reads and writes
+    // nothing the daemon's mirror depends on, only a per-machine "have I shown
+    // this" flag. Nothing else in `.edge-panel` mounts underneath it — a
+    // first-time investigator sees exactly one screen, one decision at a time,
+    // the same SC-015 principle `sc015-first-run.spec.ts` already holds the
+    // rest of the walk to.
+    return (
+      <div className="edge-panel">
+        <FirstRun
+          views={attachViews}
+          ready={discoveryReady}
+          attached={attached}
+          onAttach={onAttachHarness}
+          onDone={() => {
+            writeFirstRunDone();
+            setFirstRunDone(true);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="edge-panel">
-      {/* ⚠️ THE ONE ALWAYS-PRESENT CLOSE CONTROL. `frame: false` (T004's
-          non-activating-panel spike) means the OS gives this window no
-          traffic lights, and until this was found live (2026-09-11) nothing
-          in the renderer called the main process's `hidePanel()` either — it
-          existed, exported, and was never invoked from anywhere. Rendered
-          unconditionally, before the join gate, for the same reason
-          `GuardrailStatus` below is: the one thing this surface must never do
-          is have a state where an investigator is stuck looking at it. */}
-      <PanelTitlebar />
       <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
 
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
@@ -216,10 +278,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
           views={attachViews}
           hosts={hostViews}
           attached={attached}
-          onAttach={async (harnessId, tier) => {
-            await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
-            await refresh();
-          }}
+          onAttach={onAttachHarness}
           onAttachHost={async (hostId, channelId) => {
             await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
             await refresh();
@@ -244,27 +303,6 @@ function toEdgeEvent(row: TimelineRow): {
   payload: Record<string, unknown>;
 } {
   return { seq: row.seq, type: row.type, occurredAt: row.createdAt, payload: row.payload };
-}
-
-/** Hide, not close or quit: mirrors `main.ts`'s `hidePanel()`, which only
- * calls `BrowserWindow#hide()`. The daemon and the tray icon are unaffected —
- * the tray's "Show/Hide" and "Quit Landfall Edge" entries are what bring the
- * panel back or actually stop the process (`main.ts`'s `createTray`). */
-function PanelTitlebar(): JSX.Element {
-  return (
-    <div className="edge-panel__titlebar">
-      <span className="edge-panel__titlebar-label">Landfall Edge</span>
-      <button
-        type="button"
-        className="edge-panel__hide"
-        aria-label="Hide Landfall Edge"
-        title="Hide. The tray icon brings it back."
-        onClick={() => window.landfallEdgePanel?.hide()}
-      >
-        {'×'}
-      </button>
-    </div>
-  );
 }
 
 function IncidentHeader({

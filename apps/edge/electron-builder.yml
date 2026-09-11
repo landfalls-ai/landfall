@@ -1,15 +1,28 @@
 # electron-builder configuration for Landfall Edge (T122).
 #
-# ⚠️ THIS BUILDS THE .app AND NOTHING ELSE. The mac targets are `dir` (the
-# bundle) and `zip` (Sparkle's update payload for unmanaged machines). THERE IS
-# DELIBERATELY NO `pkg` TARGET: the MDM installer is rolled by hand in
-# `build/make-pkg.sh`, because fleet distribution needs precise control of two
+# ⚠️ THREE ARTIFACTS, TWO DISTRIBUTION STORIES. `dir` is the bundle everything
+# else is built from; `zip` is Sparkle's update payload for unmanaged machines;
+# `dmg` (added 2026-09-11, operator directive — "installation... should follow
+# best practices", after Buzz's own drag-to-Applications DMG) is the individual,
+# self-serve install: double-click, drag the icon onto Applications, done. THERE
+# IS DELIBERATELY STILL NO `pkg` TARGET HERE: the MDM installer stays hand-rolled
+# in `build/make-pkg.sh`, because fleet distribution needs precise control of two
 # things electron-builder's pkg target does not expose — the postinstall script
 # and, more importantly, the component plist's `BundleIsRelocatable=false`.
 # Without that key the installer silently installs over a stray copy of the app
 # somewhere else on disk. It is a classic MDM failure and it is silent: the
 # install succeeds, the LaunchAgent points at /Applications, and the binary that
 # was actually updated is in a developer's ~/Downloads.
+#
+# ⚠️ THE DMG HAS NO POSTINSTALL SCRIPT — THAT IS AN OS LIMITATION, NOT A
+# CONFIG CHOICE. A drag-to-Applications install never runs
+# `build/postinstall.sh`, so nothing registers the daemon's LaunchAgent or the
+# `landfall-edge` CLI shim the way the `.pkg` does. `src/panel/self-register.ts`
+# is the other half of this: on first launch, packaged builds register a
+# PER-USER LaunchAgent themselves (no root, unlike the MDM path) if — and only
+# if — nothing already covers the machine. A DMG without that file would be a
+# nicer-looking installer for an app that silently never actually ran its
+# daemon after the first quit.
 #
 # ⚠️ SIGNING IS GATED ON CREDENTIALS THAT DO NOT EXIST IN THIS REPO YET (T001 —
 # Apple Developer Program ORGANIZATION enrollment, multi-week D-U-N-S lead time).
@@ -61,6 +74,7 @@ mac:
   target:
     - target: dir
     - target: zip
+    - target: dmg
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
@@ -82,3 +96,27 @@ mac:
 # `get-task-allow` MUST NOT appear in the entitlements. It is what a debug build
 # carries, and its presence makes notarization fail — late, after the upload, with
 # a message that does not name it.
+
+# The self-serve DMG (2026-09-11): app icon on the left, an alias to
+# /Applications on the right — drag one onto the other, the same pattern
+# Buzz's own installer uses. No custom background: electron-builder's
+# dmg-builder draws a sensible default (a light background with an arrow
+# between the two icons) when `background` is left unset, which is
+# deliberate here rather than an omission — a bespoke background is real
+# design work with its own asset pipeline to keep in sync with the brand
+# mark, and the window/icon layout below is the part that actually makes it
+# "drag to install" rather than decoration on top of that.
+dmg:
+  title: 'Landfall Edge'
+  icon: build/icon.icns
+  window:
+    width: 540
+    height: 380
+  contents:
+    - x: 130
+      y: 190
+      type: file
+    - x: 410
+      y: 190
+      type: link
+      path: /Applications

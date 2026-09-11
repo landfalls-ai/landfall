@@ -56,6 +56,7 @@ import type { ToolCallShape } from './guardrails/classify';
 import { proposeFinding, type ProposeFindingInput, type ProposeFindingResult } from './capture/finding';
 import { normalizeGateEvent, normalizeHookEvent } from './capture/hooks';
 import { discoverHarnesses, discoverHosts, type DiscoveredHarness } from './harness/discover';
+import { resolveLoginShellPath } from './harness/shell-path';
 import {
   BUZZ_DISPLAY_NAME,
   BUZZ_HOST_ID,
@@ -1550,6 +1551,21 @@ export class EdgeDaemon {
  * module import starting a second one.
  */
 export async function main(options: DaemonOptions = {}): Promise<EdgeDaemon> {
+  // ⚠️ FIRST, BEFORE ANYTHING ELSE STARTS. `discoverHarnesses()` (below, via
+  // `EdgeDaemon`) reads `process.env.PATH` to find every harness — and
+  // launchd hands this process a bare `/usr/bin:/bin:/usr/sbin:/sbin`, not a
+  // real shell's PATH. Found live (2026-09-11): a machine with `claude`
+  // genuinely on PATH in every interactive shell had Edge report it not
+  // installed, because discovery ran against launchd's PATH, not the user's.
+  // See `harness/shell-path.ts`'s `resolveLoginShellPath` for the full
+  // account, including why it lives in its own file rather than in
+  // `discover.ts` alongside the harness probes it fixes. Guarded
+  // against tests (`NODE_ENV === 'test'`, Jest's own default) so the suite
+  // never spawns a real shell — `resolveLoginShellPath` is unit-tested
+  // directly, with a fake shell, instead.
+  if (process.env.NODE_ENV !== 'test') {
+    process.env.PATH = resolveLoginShellPath();
+  }
   const log = options.log ?? ((message: string, error?: unknown) => {
     // stderr, not stdout: launchd captures both, and stdout is where a future
     // structured channel would go.

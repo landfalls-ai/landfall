@@ -79,24 +79,4 @@ const bridge: EdgeBridge = {
 
 contextBridge.exposeInMainWorld('landfallEdge', bridge);
 
-/**
- * A second, deliberately separate global for PANEL WINDOW CONTROL — hiding
- * this window. It is not a daemon verb (it never reaches `landfall-edge:rpc`
- * or the Unix socket at all): there is no incident state, no credential and
- * no daemon-internal operation involved, just this OS window's visibility.
- * Kept off the `landfallEdge` bridge above on purpose, so the daemon-verb
- * allow-list stays exactly what its own documentation says it is — the
- * complete set of things untrusted incident content could ever trigger by
- * driving this renderer — and a window-control action is visibly not one of
- * them by living somewhere else entirely.
- *
- * `send`, not `invoke`: fire-and-forget, no response needed, nothing to await.
- */
-const PANEL_HIDE_CHANNEL = 'landfall-edge:hide-panel';
-contextBridge.exposeInMainWorld('landfallEdgePanel', {
-  hide(): void {
-    ipcRenderer.send(PANEL_HIDE_CHANNEL);
-  },
-});
-
-export { CHANNEL as EDGE_RPC_CHANNEL, ALLOWED as EDGE_ALLOWED_VERBS, PANEL_HIDE_CHANNEL };
+export { CHANNEL as EDGE_RPC_CHANNEL, ALLOWED as EDGE_ALLOWED_VERBS };

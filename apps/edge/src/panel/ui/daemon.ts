@@ -38,9 +38,6 @@ export interface EdgeBridgeApi {
 declare global {
   interface Window {
     landfallEdge?: EdgeBridgeApi;
-    /** Panel window control — see `preload.ts`'s own note on why this is a
-     * separate global from `landfallEdge` rather than another verb on it. */
-    landfallEdgePanel?: { hide(): void };
   }
 }
 

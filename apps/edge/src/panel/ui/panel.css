@@ -24,7 +24,6 @@ body,
 }
 
 body {
-  /* The window is frameless (`frame: false`), so the document IS the chrome. */
   background: var(--bg, #0d0f13);
   color: var(--fg, #e8eaed);
   font: 13px/1.5 var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
@@ -38,48 +37,6 @@ body {
   height: 100%;
   padding: 12px;
   overflow-y: auto;
-  /* The drag region for a frameless window. Without it the panel cannot be
-   * moved at all, which on a display where it overlaps something important is
-   * the difference between useful and in the way. */
-  -webkit-app-region: no-drag;
-}
-
-.edge-panel__titlebar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /* The frameless window's drag region (see `.edge-panel`'s own note) — this
-   * row is where a user would expect to grab a normal window's title bar. */
-  -webkit-app-region: drag;
-}
-
-.edge-panel__titlebar-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-muted, #9aa1ac);
-  flex: 1 1 auto;
-}
-
-.edge-panel__hide {
-  /* Buttons inside a drag region must opt back out, or the click never
-   * reaches them — it starts a window drag instead. */
-  -webkit-app-region: no-drag;
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--fg-muted, #9aa1ac);
-  font: inherit;
-  font-size: 16px;
-  line-height: 1;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.edge-panel__hide:hover {
-  background: var(--bg-raised, #171a20);
-  color: var(--fg, #e8eaed);
 }
 
 .edge-panel__header {
@@ -87,6 +44,10 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  /* The window has a real title bar now (main.ts's header note, 2026-09-11),
+   * so this is no longer the ONLY way to move it — kept anyway as a bonus drag
+   * region over the incident title row, which costs nothing with a native
+   * frame present. */
   -webkit-app-region: drag;
 }
 
@@ -283,4 +244,107 @@ body {
 .edge-decision__nudge {
   color: var(--accent, #7aa2f7);
   font-size: 12px;
+}
+
+/* ── First-run harness setup (App.tsx's `firstRunDone` gate) ───────────── */
+
+.edge-firstrun {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.edge-firstrun__title {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.edge-firstrun__lede {
+  margin: 0;
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
+.edge-firstrun__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.edge-firstrun__tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #2a2f38);
+}
+
+/* Not found on this machine: the tile stays in place (Rule 3's "show every
+ * option, never hide it" — same principle `AttachModePicker` already applies
+ * to an unavailable tier, one level up, applied here to a harness that is not
+ * on this machine at all), just visually quieter than one that is. */
+.edge-firstrun__tile[data-found='false'] {
+  opacity: 0.55;
+}
+
+.edge-firstrun__monogram {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.edge-firstrun__name {
+  flex: 1 1 auto;
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-firstrun__status {
+  flex: 0 0 auto;
+  text-align: right;
+  max-width: 40%;
+}
+
+.edge-firstrun__install {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--accent, #7aa2f7);
+  background: transparent;
+  color: var(--accent, #7aa2f7);
+  cursor: pointer;
+}
+
+.edge-firstrun__install:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.edge-firstrun__next {
+  flex: 0 0 auto;
+  font: inherit;
+  font-weight: 600;
+  padding: 10px;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent, #7aa2f7);
+  color: #0d0f13;
+  cursor: pointer;
 }

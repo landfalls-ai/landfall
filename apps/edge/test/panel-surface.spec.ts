@@ -3,14 +3,17 @@
 // Two things are asserted here, and both are the kind that a code review notices
 // once and a test notices forever:
 //
-//   1. THE WINDOW IS STILL A NON-ACTIVATING PANEL. T004's spike measured that
-//      `BrowserWindow({ type: 'panel', frame: false })` does not steal focus on
-//      macOS 26.6.2 / Electron 44 (`test/spikes/panel-nonactivating/RESULT.md`,
-//      PASS 4/4, and the load-bearing case is that `show()` — where a plain
-//      window ACTIVATES its app — left the frontmost process unchanged). A later
-//      edit that drops `type: 'panel'` would turn Edge into an application that
-//      yanks focus away from a terminal mid-incident, and nothing else in the
-//      build would complain.
+//   1. THE WINDOW IS A NORMAL, NATIVELY-FRAMED, ACTIVATING WINDOW (CORRECTION,
+//      2026-09-11, operator directive). T004's spike (`test/spikes/
+//      panel-nonactivating/RESULT.md`, PASS 4/4 on macOS 26.6.2 / Electron 44)
+//      measured that `type: 'panel', frame: false` does NOT steal focus from a
+//      terminal on `show()`; that property is genuinely gone now, on purpose —
+//      the operator was told exactly that tradeoff and chose real traffic
+//      lights (draggable title bar, minimize, a close that hides rather than
+//      destroys — see `main.ts`'s own header note) over it anyway. This test
+//      used to fail on a `type: 'panel'` regression; it now fails on a
+//      regression back TO one, which is the same protection pointed the other
+//      way — what changed is which value is the deliberate one.
 //
 //   2. THE PRELOAD BRIDGE EXPOSES NARROW, NAMED VERBS AND NOTHING ELSE. The
 //      renderer displays teammate text, agent output and artifact names — all
@@ -29,23 +32,36 @@ import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS, TOOL_VERBS } from '../src/dae
 
 const WORK_AREA = { x: 0, y: 25, width: 1512, height: 950 };
 
-describe('the panel window (T004 result, kept)', () => {
+describe('the panel window (T004 reversed 2026-09-11, operator directive)', () => {
   const options = panelWindowOptions(WORK_AREA);
 
-  it('is a non-activating panel — the single most important option in the file', () => {
-    // macOS's NSWindowStyleMaskNonactivatingPanel. Without it the app takes
-    // focus on show(), which is the behaviour T004 was run to rule out.
-    expect(options.type).toBe('panel');
-    expect(options.frame).toBe(false);
+  it('is a normal, natively-framed window — real traffic lights, chosen over T004\'s no-focus-steal guarantee', () => {
+    // `type: 'panel'` is gone (that was NSWindowStyleMaskNonactivatingPanel);
+    // `frame: true` is what gives the window its close/minimize/zoom buttons
+    // and a real, draggable title bar.
+    expect(options.type).toBeUndefined();
+    expect(options.frame).toBe(true);
   });
 
-  it('does not appear in the Dock or the app switcher path', () => {
-    // An accessory app is what a non-activating panel is FOR. T004's spike
-    // called `app.dock.hide()` for the same reason, and leaving Edge a regular
-    // app would make the focus behaviour pass for the wrong reason.
+  it('still does not appear in the Dock or the app switcher path', () => {
+    // Orthogonal to the frame/activation change above — an accessory app can
+    // have a normal, focusable window and still never get a permanent Dock
+    // tile (`main.ts`'s header note).
     expect(options.skipTaskbar).toBe(true);
     const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
     expect(source).toContain('app.dock?.hide()');
+  });
+
+  it('hides rather than destroys on the native close button, so closing stays a UI gesture', () => {
+    // FR-040/SC-012 still hold: closing the panel must not read as "stop
+    // guarding my agent." `createPanel`'s `close` handler `preventDefault`s
+    // and hides instead — asserted on the source since it's an imperative
+    // listener, not a constructor option.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    const createPanelBody = source.slice(source.indexOf('function createPanel'));
+    expect(createPanelBody).toContain("win.on('close'");
+    expect(createPanelBody).toContain('event.preventDefault()');
+    expect(createPanelBody).toContain('win.hide()');
   });
 
   it('starts hidden, so nothing is drawn before there is something to show', () => {
