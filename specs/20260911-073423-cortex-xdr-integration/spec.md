@@ -2,9 +2,10 @@
 
 **Feature Branch**: `641-cortex-xdr`
 **Created**: 2026-09-11
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
-line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
-because it reads as unbuilt work. See specs/README.md. -->
+**Status**: Planned — PR [#2218](https://github.com/landfalls-ai/landfall/pull/2218) open against
+`dev`, not yet merged. <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update
+this line to "Implemented (PR #2218)" once it merges; a spec left at Draft/Planned after shipping
+is worse than no status at all, because it reads as unbuilt work. See specs/README.md. -->
 **Input**: GitHub epic #641 "[Epic] Palo Alto Cortex XDR integration — connection, inbound
 trigger, alerts read plugin", sub-issues #646 (connection adapter), #647 (inbound trigger),
 #648 (alerts read plugin).

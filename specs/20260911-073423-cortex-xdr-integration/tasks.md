@@ -296,9 +296,11 @@ check into `verifyCortexXdrSignature` (called AFTER org resolution), which meant
 `{}` — fixed by adding a `isWellFormedCortexXdrSignature()` pre-check at the guard's step 1,
 before any Postgres read, exported from `libs/triggers/src/cortex-xdr.ts` and shared with the
 pure `verifyCortexXdrSignature()` function so the two can't drift.
-- [ ] T043 Update this feature's `spec.md` Status line from `Draft` to `Planned` → `Implemented
-      (PR #N)` once the PR number is known (per `specs/README.md`'s convention) — do this as the
-      last step before opening the PR, filling in the real PR number.
+- [X] T043 Update this feature's `spec.md` Status line — set to `Planned — PR #2218 open against
+      dev, not yet merged` once the PR (https://github.com/landfalls-ai/landfall/pull/2218) was
+      opened. Flipping it to `Implemented (PR #2218)` is owed once the PR actually merges (per
+      `specs/README.md`'s convention) — not done by this task, since this PR is deliberately not
+      self-merged.
 
 ## Deferred (owed, not part of this PR — recorded per plan.md's Deferred Work, not silently dropped)
 
