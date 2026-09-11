@@ -146,6 +146,9 @@ importers:
       '@landfall/events':
         specifier: workspace:*
         version: link:../../libs/events
+      '@landfall/heartbeat-sweep':
+        specifier: workspace:*
+        version: link:../../libs/heartbeat-sweep
       '@landfall/integrations':
         specifier: workspace:*
         version: link:../../libs/integrations
@@ -666,6 +669,12 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.1
+
+  libs/heartbeat-sweep:
+    dependencies:
+      '@landfall/triggers':
+        specifier: workspace:*
+        version: link:../triggers
 
   libs/incident-sim: {}
 

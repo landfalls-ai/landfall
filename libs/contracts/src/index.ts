@@ -39,6 +39,7 @@ export * from './buzz-events';
 export * from './incident-category';
 // specs/20260910-222116-maintenance-suppression-windows (epic #201).
 export * from './maintenance-windows';
+export * from './heartbeats';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';

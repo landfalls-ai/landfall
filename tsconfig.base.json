@@ -33,6 +33,7 @@
       "@landfall/email-templates": ["libs/email-templates/src/index.ts"],
       "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
       "@landfall/events": ["libs/events/src/index.ts"],
+      "@landfall/heartbeat-sweep": ["libs/heartbeat-sweep/src/index.ts"],
       "@landfall/incident-sim": ["libs/incident-sim/src/index.ts"],
       "@landfall/kv": ["libs/kv/src/index.ts"],
       "@landfall/kv/conformance": ["libs/kv/conformance/kv-conformance.ts"],

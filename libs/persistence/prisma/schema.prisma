@@ -264,6 +264,8 @@ model Organization {
   /// specs/20260910-222116-maintenance-suppression-windows (epic #201).
   maintenanceWindows  MaintenanceWindow[]
   suppressedTriggers  SuppressedTrigger[]
+  /// specs/066-tenant-heartbeats (epic #199).
+  heartbeats          Heartbeat[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -2140,6 +2142,35 @@ model MaintenanceWindow {
   @@index([tenantId])
   @@index([tenantId, enabled])
   @@map("maintenance_windows")
+}
+
+/// specs/066-tenant-heartbeats (epic #199). Tenant-scoped, RLS. A dead-man's-switch registration:
+/// an admin registers a name/interval/grace, an external scheduled job pings it, and (sibling
+/// story #226) a silence sweep opens an incident when it goes quiet. Ordinary mutable tenant
+/// state, NOT event-sourced (research.md R1) — FR-010 forbids per-ping history accumulation.
+model Heartbeat {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// Unique per tenant (FR-002). Immutable after creation — renaming is delete+recreate.
+  name String
+
+  /// MUST be > 0 (FR-012).
+  expectedIntervalSeconds Int @map("expected_interval_seconds")
+  /// MUST be >= 0 (FR-012). Additional tolerance before the sweep considers this silent.
+  graceSeconds Int @map("grace_seconds")
+
+  /// NULL until the first successful ping.
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("heartbeats")
 }
 
 /// specs/20260910-222116-maintenance-suppression-windows. Tenant-scoped, RLS, append-only. A

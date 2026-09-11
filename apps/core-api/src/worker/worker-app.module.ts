@@ -40,6 +40,7 @@ import { TenantIdpModule } from '../tenant-idp/tenant-idp.module';
 import { VoiceModule } from '../voice/voice.module';
 import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
 import { VendorStatusModule } from '../vendor-status/vendor-status.module';
+import { HeartbeatSweepModule } from '../heartbeat-sweep/heartbeat-sweep.module';
 // specs/20260825-vendor-status-watch: @Global, but a global module still needs to be loaded
 // SOMEWHERE in this process's own module graph to be visible here — app.module.ts's own
 // inclusion does not reach background-worker's separate root module.
@@ -114,6 +115,10 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // ArchitectureMapModule immediately above, TriggersModule imported by VendorStatusModule
     // itself (module visibility is not transitive) rather than relied on transitively.
     VendorStatusModule,
+    // specs/067-heartbeat-sweep (epic #199, story #226): `HeartbeatSweepJob` (`ownedBy: 'sweeps'`)
+    // needs to exist here for the `sweeps` role to run it — same dual-import pattern as
+    // VendorStatusModule immediately above.
+    HeartbeatSweepModule,
     FlagsModule,
   ],
   providers: [

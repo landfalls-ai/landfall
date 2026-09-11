@@ -333,6 +333,22 @@ export function DocsIndex(): React.ReactElement {
             payload to configure.
           </div>
         </a>
+        <a className="doc-card" href="/reference/heartbeats">
+          <div className="dc-cap">Reference · Dead-man's switch</div>
+          <div className="dc-title">Heartbeats</div>
+          <div className="dc-desc">
+            Register a heartbeat for any scheduled job and ping it from the end of your job — the
+            URL shape, the auth header, and what a silent heartbeat does.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/heartbeats">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Heartbeats open a war room</div>
+          <div className="dc-desc">
+            A registered heartbeat that goes silent past its interval + grace deadline opens an
+            incident on Landfall's own 5-minute sweep — no webhook payload to configure.
+          </div>
+        </a>
         <a className="doc-card" href="/reference/source-sdk">
           <div className="dc-cap">Reference · Source SDK</div>
           <div className="dc-title">Source SDK</div>
