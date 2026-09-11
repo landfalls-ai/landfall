@@ -44,6 +44,44 @@ body {
   -webkit-app-region: no-drag;
 }
 
+.edge-panel__titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* The frameless window's drag region (see `.edge-panel`'s own note) — this
+   * row is where a user would expect to grab a normal window's title bar. */
+  -webkit-app-region: drag;
+}
+
+.edge-panel__titlebar-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted, #9aa1ac);
+  flex: 1 1 auto;
+}
+
+.edge-panel__hide {
+  /* Buttons inside a drag region must opt back out, or the click never
+   * reaches them — it starts a window drag instead. */
+  -webkit-app-region: no-drag;
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted, #9aa1ac);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.edge-panel__hide:hover {
+  background: var(--bg-raised, #171a20);
+  color: var(--fg, #e8eaed);
+}
+
 .edge-panel__header {
   display: flex;
   align-items: center;

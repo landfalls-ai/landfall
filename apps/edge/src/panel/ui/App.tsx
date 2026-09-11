@@ -154,6 +154,15 @@ export function App({ onJoin }: AppProps): JSX.Element {
 
   return (
     <div className="edge-panel">
+      {/* ⚠️ THE ONE ALWAYS-PRESENT CLOSE CONTROL. `frame: false` (T004's
+          non-activating-panel spike) means the OS gives this window no
+          traffic lights, and until this was found live (2026-09-11) nothing
+          in the renderer called the main process's `hidePanel()` either — it
+          existed, exported, and was never invoked from anywhere. Rendered
+          unconditionally, before the join gate, for the same reason
+          `GuardrailStatus` below is: the one thing this surface must never do
+          is have a state where an investigator is stuck looking at it. */}
+      <PanelTitlebar />
       <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
 
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
@@ -235,6 +244,27 @@ function toEdgeEvent(row: TimelineRow): {
   payload: Record<string, unknown>;
 } {
   return { seq: row.seq, type: row.type, occurredAt: row.createdAt, payload: row.payload };
+}
+
+/** Hide, not close or quit: mirrors `main.ts`'s `hidePanel()`, which only
+ * calls `BrowserWindow#hide()`. The daemon and the tray icon are unaffected —
+ * the tray's "Show/Hide" and "Quit Landfall Edge" entries are what bring the
+ * panel back or actually stop the process (`main.ts`'s `createTray`). */
+function PanelTitlebar(): JSX.Element {
+  return (
+    <div className="edge-panel__titlebar">
+      <span className="edge-panel__titlebar-label">Landfall Edge</span>
+      <button
+        type="button"
+        className="edge-panel__hide"
+        aria-label="Hide Landfall Edge"
+        title="Hide. The tray icon brings it back."
+        onClick={() => window.landfallEdgePanel?.hide()}
+      >
+        {'×'}
+      </button>
+    </div>
+  );
 }
 
 function IncidentHeader({

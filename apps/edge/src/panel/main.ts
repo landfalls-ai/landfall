@@ -22,11 +22,19 @@
 // regular app would make the focus behaviour pass for the wrong reason.
 import { join } from 'node:path';
 
-import { app, BrowserWindow, ipcMain, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
 
 import { LIFECYCLE_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
 import { socketPathFor } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from './rpc-client';
+
+// Mirrors `preload.ts`'s own `PANEL_HIDE_CHANNEL` constant as a literal,
+// deliberately not imported — `preload.ts` calls `contextBridge`/`ipcRenderer`
+// at module scope, which only exist in a preload/renderer context; importing
+// it here would execute that against the MAIN process's `electron` export,
+// where both are undefined. `registerRpcBridge` below does the same thing for
+// `'landfall-edge:rpc'`, its own channel name.
+const PANEL_HIDE_CHANNEL = 'landfall-edge:hide-panel';
 
 /** Panel geometry. A narrow column pinned to the top-right work area — the
  * shape `libs/warroom-ui`'s narrow-layout pass (T015c) is written against. */
@@ -113,6 +121,66 @@ export function hidePanel(): void {
   panel?.hide();
 }
 
+function toggleReveal(): void {
+  if (panel && !panel.isDestroyed() && panel.isVisible()) {
+    hidePanel();
+  } else {
+    revealPanel();
+  }
+}
+
+/**
+ * A single 44×44 black-on-transparent ring, embedded rather than shipped as a
+ * packaged asset. `apps/edge/build/tray/trayTemplate@2x.png` is the same
+ * bytes, kept in the repo so the glyph can be regenerated or replaced by
+ * real artwork later — but this build does not read that file at runtime.
+ * After today's `edge:package:mac` fixes were the fourth previously-untested
+ * packaging path to break on first real use, a fifth new one (wiring a tray
+ * icon through `extraResources`) was not worth the risk for one placeholder
+ * glyph; `nativeImage.createFromBuffer` needs nothing from the package layout
+ * at all. `scaleFactor: 2` tells Electron this is the @2x representation of a
+ * 22×22-point menu-bar icon, and `setTemplateImage` is what makes AppKit
+ * invert it automatically for a dark vs. light menu bar.
+ */
+const TRAY_ICON_2X_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAACwAAAAsCAQAAAC0jZKKAAAAe0lEQVR4nO3WQQ6AIBBDUe5/adwbjf1lqpJM3U5fQlBhjM73mTdPBF3Cn1ATV1lEExTgDivRSsmA9QKi6fLkeb7bUsN7iYRWCPZYofkKTNNww3+E9/jy9vu7ebTYmJAG8+fRosP0ulBy/AcvLLErFsdhQqyGLyWCdipyACDWTc+nq7bVAAAAAElFTkSuQmCC';
+
+/**
+ * The tray icon: T054, previously left as an unwired placeholder (`tray ??=
+ * undefined`, see `bootstrapPanel`'s history). It is what the header comment
+ * above calls "the only always-present affordance an accessory app has" — an
+ * `LSUIElement` app has no Dock icon and no window-menu entry, so before this
+ * there was no way to bring the panel back once hidden, and — the bug this
+ * was found from — no way to dismiss it at all: `hidePanel()` existed and was
+ * never called from anywhere.
+ *
+ * Left-click toggles the panel (the common single-click menu-bar convention);
+ * right-click (`Tray`'s `setContextMenu`, shown on either click on macOS)
+ * offers the same toggle plus Quit, spelled out rather than assumed.
+ */
+function createTray(): Tray {
+  const image = nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_2X_PNG_BASE64, 'base64'), {
+    scaleFactor: 2,
+  });
+  image.setTemplateImage(true);
+  const t = new Tray(image);
+  t.setToolTip('Landfall Edge');
+  t.on('click', toggleReveal);
+  t.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Show/Hide Landfall Edge', click: toggleReveal },
+      { type: 'separator' },
+      // Quits only THIS process — the panel. `window-all-closed` below already
+      // establishes that closing the window must not touch the daemon; a Quit
+      // menu item that somehow stopped capture, the mirror or a live ACP pipe
+      // would violate the same FR-040/SC-012 guarantee for a different gesture.
+      // The daemon is a separate OS process launchd supervises independently.
+      { label: 'Quit Landfall Edge', click: () => app.quit() },
+    ]),
+  );
+  return t;
+}
+
 /**
  * Forward the renderer's one channel onto the daemon's Unix socket.
  *
@@ -172,12 +240,28 @@ export function bootstrapPanel(): void {
     app.dock?.hide();
     registerRpcBridge();
     panel = createPanel();
+    // ⚠️ SHOW IT. `createPanel`'s options set `show: false` (avoids a blank
+    // flash while the renderer loads), and the ONLY other place anything
+    // called `revealPanel()` was `app.on('activate', ...)` below — which
+    // fires when an ALREADY-RUNNING app is reactivated (a Dock click), not
+    // reliably on a first cold launch of a Dock-hidden accessory app. Found
+    // live (2026-09-11): a fresh `open`-launched install created the window,
+    // loaded it, spun up its renderer/GPU processes — and never showed it.
+    // `ps` said the app was running; Accessibility said it had zero windows.
+    // `ready-to-show` is the renderer's first-paint signal, so this shows the
+    // real content rather than a blank frame.
+    panel.once('ready-to-show', () => revealPanel());
     void panel.loadFile(join(__dirname, '..', 'renderer', 'index.html'));
 
-    // A tray icon is the only always-present affordance an accessory app has.
-    // Built in T054; the placeholder here keeps the reference so the lifecycle
-    // is complete rather than half-wired.
-    tray ??= undefined;
+    // A tray icon is the only always-present affordance an accessory app has
+    // (T054) — see `createTray`'s own note on why it matters that this is
+    // wired at all, not just what it does.
+    tray ??= createTray();
+
+    // The renderer's one window-control action: hide this window. See
+    // `preload.ts`'s note on why it is a separate channel from the daemon RPC
+    // bridge rather than a verb on it.
+    ipcMain.on(PANEL_HIDE_CHANNEL, () => hidePanel());
   });
 
   // ⚠️ DO NOT QUIT WHEN THE WINDOW CLOSES, and do not quit the DAEMON when this
