@@ -121,6 +121,35 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         for the setup and the <a href="/reference/source-sdk">Source SDK</a> for the protocol.
       </p>
 
+      <h2 id="comms-channels">The comms-channel tier: Slack, Microsoft Teams, Telegram, and Email</h2>
+      <p>
+        {/* Epic #197, notification channel breadth (2026-09-11): this whole tier previously went
+            undescribed on this page — Slack/Teams/Telegram existed only as rows in the summary
+            table below, with no explanation of the real-egress gate or how they relate to (and
+            differ from) the IntegrationAdapter connector model above. */}
+        A comms channel sits one layer below the connector framework above: it is a{' '}
+        <span className="mono">CommsAdapter</span>, not an <span className="mono">IntegrationAdapter</span> —
+        an outbound notification target for a stakeholder update, a milestone message, or an
+        on-call page, never a read/query source the diagnosis agent pulls signal from. Slack,
+        Microsoft Teams, and Telegram are all real, send-capable channels today, each backed by a
+        genuine provider call (a Slack API post, a Teams incoming-webhook Adaptive Card, a
+        Telegram Bot API message) gated by the same per-tenant switch: <strong>real egress</strong>{' '}
+        (On-call → Real egress in the app), off by default for every tenant. With real egress off,
+        every send simulates — nothing reaches a real workspace or inbox. <strong>Email</strong> is
+        the fourth channel in this tier, and unlike the other three it needs no per-tenant
+        credential or connection at all: it rides Landfall's own always-on outbound mail transport
+        (the same one that sends invite and password-reset email), targeting a responder's already-
+        known address directly. This has one consequence worth stating plainly: for a tenant that
+        already has real egress turned on, enabling it was previously never sufficient by itself to
+        send anything real (every other channel still needed its own configured credential) — email
+        changes that. The moment a responder has a known email address, real egress alone is enough
+        to send them a real page, with no separate opt-in beyond the existing switch. Every comms
+        send, on every channel including email, still goes through the same single approval gate:
+        a human approves a drafted message before anything is delivered — see{' '}
+        <a href="/integrations/pagerduty">PagerDuty</a> for how that plays out specifically for
+        on-call paging.
+      </p>
+
       <h2 id="one-platform-app">GitHub's shape: one platform App, not a per-tenant secret</h2>
       <p>
         Most providers ask each tenant for their own API key or role, an independent secret per
@@ -616,6 +645,15 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             <tr>
               <td>Telegram</td>
               <td>Per-tenant bot token</td>
+              <td>No: outbound notification channel only</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <td>Email</td>
+              <td>
+                None — no per-tenant credential or connection; rides Landfall's own always-on
+                outbound mail transport, gated only by the tenant's existing real-egress switch
+              </td>
               <td>No: outbound notification channel only</td>
               <td>No</td>
             </tr>

@@ -21,3 +21,6 @@ export * from './telegram-comms-adapter';
 export * from './paging-target';
 export * from './pagerduty-comms-adapter';
 export * from './opsgenie-comms-adapter';
+// epic #197 (notification channel breadth): Email — no per-tenant credential,
+// bound once, process-wide, to MailTransport (see email-comms-adapter.ts).
+export * from './email-comms-adapter';

@@ -180,8 +180,31 @@ export function PagerDutyDoc(): React.ReactElement {
           Connecting the token lets Landfall <em>resolve</em> the current roster and{' '}
           <em>draft</em> a page. It does not send anything. Real outbound paging is off by
           default: the shipped adapter is a dry run that records what it would have sent, and
-          turning it on is a separate, admin-only, per-organization decision. Every page is also
-          approval-gated: an agent drafts, a human approves, and only then does it send.
+          turning it on is a separate, admin-only, per-organization decision (<strong>On-call →
+          Real egress</strong>). Every page is also approval-gated: an agent drafts, a human
+          approves, and only then does it send.
+        </p>
+      </div>
+
+      <div className="callout">
+        <span className="callout-label">How a page is actually delivered</span>
+        <p style={{ margin: 0 }}>
+          {/* Epic #197, notification channel breadth (2026-09-11) — FR-011/SC-006: this doc gains
+              two statements the feature's senior design review specifically required: that a
+              Slack-unreachable responder with a known email is now paged by real email instead of
+              being left unreachable, and the blast-radius consequence of that for a tenant that
+              already has real egress on. */}
+          A page is delivered by Slack when the responder has a resolved Slack handle. When they
+          don't — no Slack workspace connected for this organization at all, or this particular
+          responder isn't in it — but a known email address is on file (from PagerDuty, or from
+          the organization's own fallback-responder list), Landfall pages them by{' '}
+          <strong>real email</strong> instead, through the platform's own outbound mail transport.
+          A responder with neither is never silently skipped: the page is still recorded, with an
+          honest "no reachable channel" outcome. This has one consequence worth knowing before you
+          turn real egress on: because email needs no separate connection or credential, enabling
+          real egress for your organization <strong>also enables real outbound paging email</strong>{' '}
+          to any responder with a known address — there is no separate opt-in for email beyond the
+          one Real egress switch you already control.
         </p>
       </div>
 

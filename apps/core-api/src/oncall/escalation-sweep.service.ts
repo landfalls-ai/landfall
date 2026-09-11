@@ -315,18 +315,39 @@ export class EscalationSweepService implements ScheduledJob {
   }
 }
 
-/** Admin-entered fallback responder -> full `OnCallResponder`, the same
+/**
+ * Admin-entered fallback responder -> full `OnCallResponder`, the same
  * widening `OnCallService.mapResponders()` does for PagerDuty-sourced
- * responders (research.md R2/R4). Simulation-shaped: no real Slack lookup for
- * a fallback-list entry — an email, when present, is a clearly-simulated DM
- * target, matching `mapResponders`' own simulation branch. */
-function widenFallbackResponder(r: FallbackResponder): OnCallResponder {
+ * responders (research.md R2/R4).
+ *
+ * Honest, not fabricated (senior design review Finding 1/S1, 2026-09-11): a
+ * fallback-list entry has NEVER been verified against Slack — unlike a
+ * PagerDuty-sourced responder, which, under real egress, genuinely goes
+ * through `chat.lookupUser` in `OnCallService.mapResponders()`. This used to
+ * unconditionally fabricate `slackHandle: r.email, slackReachable: 'reachable'`
+ * from an email address, with no real-egress check at all, which — after
+ * epic #197's `buildPagingNotification()` fix routes an unmatched-but-emailed
+ * responder to a real `email:<address>` channel — would otherwise have kept
+ * this exact case wrongly marked "reachable," silently starving it of the new
+ * email fallback and (per the sharper edge case a fallback responder's email
+ * local part matching Slack's channel-ref shape, e.g. "U2ops@acme.com", would
+ * risk) leaving it claimable by SlackCommsAdapter as a live channel ref
+ * instead. The correct, honest state is `slackReachable: 'unmatched'`,
+ * `slackHandle: undefined`, unconditionally — `email` is preserved so
+ * `buildPagingNotification`'s fallback can route it to a real email page
+ * instead, under BOTH simulation and real egress.
+ *
+ * Exported (was module-private) so this behavior has direct unit coverage in
+ * escalation-sweep.service.spec.ts — libs/oncall/test/ cannot reach a
+ * function defined here.
+ */
+export function widenFallbackResponder(r: FallbackResponder): OnCallResponder {
   return {
     responderId: r.responderId,
     displayName: r.displayName,
     email: r.email,
-    slackHandle: r.email,
-    slackReachable: r.email ? 'reachable' : 'unmatched',
+    slackHandle: undefined,
+    slackReachable: 'unmatched',
     role: 'other',
     escalationPolicyRef: '',
     provenance: { lookupSeq: -1, query: 'org-fallback' },
