@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "Landfall Edge — the macOS desktop app (headless daemon + non-activating panel).",
+  "author": "Landfall",
+  "main": "dist/main/index.js",
   "engines": {
     "node": ">=22.5"
   },

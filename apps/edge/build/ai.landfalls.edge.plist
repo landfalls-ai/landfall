@@ -40,9 +40,23 @@
           a responder's machine needs no Node runtime installed. The GUI panel is
           started BY the daemon when there is something to show; launchd starts
           the headless half only.
+
+          ⚠️ NOT a `--daemon` FLAG. Electron does not let a CLI switch swap which
+          JS file a packaged app boots — the entry point is fixed at
+          package.json's `main` (`dist/main/index.js`, the PANEL — see
+          src/panel/index.ts, which unconditionally calls bootstrapPanel() and
+          reads no argv at all). The daemon is a wholly separate compiled bundle,
+          dist/main/daemon.js, built as its own electron-vite entry. Under
+          ELECTRON_RUN_AS_NODE=1 the Electron binary behaves as plain Node, so
+          the correct way to select it is the same as `electron <script>`:
+          pass the daemon script's path — inside the asar, which Electron's
+          patched fs reads transparently — as the argument. A first real launchd
+          run of this plist (2026-09-11) crash-looped every ThrottleInterval on
+          "bad option: --daemon" until this was fixed; see
+          /tmp/ai.landfalls.edge.err.log's history if that recurs.
         -->
         <string>/Applications/Landfall Edge.app/Contents/MacOS/Landfall Edge</string>
-        <string>--daemon</string>
+        <string>/Applications/Landfall Edge.app/Contents/Resources/app.asar/dist/main/daemon.js</string>
     </array>
 
     <key>EnvironmentVariables</key>

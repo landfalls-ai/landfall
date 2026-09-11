@@ -166,6 +166,31 @@ export default defineConfig({
           find: /^@landfall\/edge-consolidation$/,
           replacement: r('../../libs/edge-consolidation/src/index.ts'),
         },
+        // Reached transitively, not imported directly by the panel:
+        // libs/warroom-ui/src/api/governance.ts (shared-context-governance)
+        // imports @landfall/vetting, whose governance.ts imports
+        // @landfall/contracts, whose dto/agent.ts + dto/dashboards.ts import
+        // @landfall/widget-catalog. Everywhere else in the repo these resolve
+        // via tsconfig.base.json's `paths` map; electron-vite's renderer is
+        // plain Vite/Rollup with no tsconfig-paths plugin, so — same as
+        // edge-consolidation above — each hop needs its own explicit alias or
+        // Rollup fails to resolve it at build time (pnpm never symlinks these
+        // into libs/vetting/node_modules since libs/vetting's package.json
+        // doesn't list them as dependencies; only apps/edge's does).
+        // widget-catalog is a leaf (no further @landfall/* imports), so this
+        // closes the whole chain.
+        {
+          find: /^@landfall\/vetting$/,
+          replacement: r('../../libs/vetting/src/index.ts'),
+        },
+        {
+          find: /^@landfall\/contracts$/,
+          replacement: r('../../libs/contracts/src/index.ts'),
+        },
+        {
+          find: /^@landfall\/widget-catalog$/,
+          replacement: r('../../libs/widget-catalog/src/index.ts'),
+        },
       ],
       dedupe: ['react', 'react-dom', '@tanstack/react-query'],
     },
