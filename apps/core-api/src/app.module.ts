@@ -33,6 +33,9 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+// feature 091 (GitHub issue #308, epic #307) — @Global(), no imports of its own;
+// see credential-invalidation.module.ts's header for why (senior design review M1).
+import { CredentialInvalidationModule } from './integrations/credential-invalidation.module';
 // 604-aws-iam-onboarding (Story 5): a SEPARATE module from IntegrationsModule —
 // see its own header for why (TenantPluginRegistry access without recreating
 // the IntegrationsModule<->SignalsModule cycle).
@@ -155,6 +158,10 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,
+    // feature 091: @Global(), so this could be imported anywhere — placed here,
+    // next to IntegrationsModule, since that's where its one consumer
+    // (PrismaConfigStore) lives.
+    CredentialInvalidationModule,
     AwsResourceAccessModule,
     MarketplaceModule,
     MetricsModule,

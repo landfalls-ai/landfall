@@ -350,6 +350,154 @@ describe('the 60-second credential cache (FR-010/FR-011/FR-012)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// feature 091 (GitHub issue #308, epic #307) — TenantCredentialResolver.invalidate().
+// User Stories 1/2/3.
+// ---------------------------------------------------------------------------
+
+describe('invalidate(tenantId, integrationId) — feature 091', () => {
+  it('US1 (FR-001, Acceptance Scenario 1): a resolved-then-invalidated connection refuses on the very next resolve, no clock advance', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const before = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(before.status).toBe('ok');
+
+    // Simulate the store-side removal a real PrismaConfigStore.remove() would
+    // have already performed by the time it calls invalidate().
+    await store.remove(ORG_A, 'aws', 'default');
+    resolver.invalidate(ORG_A, 'aws');
+
+    const after = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(after.status).not.toBe('ok');
+  });
+
+  it('US1 (FR-004, Acceptance Scenario 2): both a named and an unnamed cache entry for the same connection are cleared', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const unnamedBefore = await resolver.resolve(ORG_A, 'cloudwatch');
+    const namedBefore = await resolver.resolve(ORG_A, 'cloudwatch', 'default');
+    expect(unnamedBefore.status).toBe('ok');
+    expect(namedBefore.status).toBe('ok');
+
+    await store.remove(ORG_A, 'aws', 'default');
+    resolver.invalidate(ORG_A, 'aws');
+
+    expect((await resolver.resolve(ORG_A, 'cloudwatch')).status).not.toBe('ok');
+    expect((await resolver.resolve(ORG_A, 'cloudwatch', 'default')).status).not.toBe('ok');
+  });
+
+  // 627-aws-security-signals / senior design review R2: the original draft of
+  // this feature would have prefix-matched `${tenantId}|aws|`, which matches
+  // NOTHING (real keys are `${tenantId}|cloudwatch|`, `${tenantId}|guardduty|`,
+  // …). This is the one test that would have caught it.
+  it('a single invalidate(tenantId, "aws") call clears every AWS-backed source, not just one', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const cloudwatch = await resolver.resolve(ORG_A, 'cloudwatch');
+    const guardduty = await resolver.resolve(ORG_A, 'guardduty');
+    const securityhub = await resolver.resolve(ORG_A, 'securityhub');
+    const wafv2 = await resolver.resolve(ORG_A, 'wafv2');
+    expect([cloudwatch, guardduty, securityhub, wafv2].map((r) => r.status)).toEqual([
+      'ok',
+      'ok',
+      'ok',
+      'ok',
+    ]);
+
+    await store.remove(ORG_A, 'aws', 'default');
+    resolver.invalidate(ORG_A, 'aws');
+
+    for (const source of ['cloudwatch', 'guardduty', 'securityhub', 'wafv2']) {
+      expect((await resolver.resolve(ORG_A, source)).status).not.toBe('ok');
+    }
+  });
+
+  it('US2 (FR-002, Acceptance Scenario 1): a cached refusal is replaced by success on the next resolve after configuring', async () => {
+    let now = 1_000_000;
+    const { store, resolver } = build(() => now);
+
+    const before = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(before.status).toBe('not-configured');
+
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    resolver.invalidate(ORG_A, 'aws');
+
+    // No clock advance — the pre-existing 60s TTL would not have expired yet.
+    expect((await resolver.resolve(ORG_A, 'cloudwatch')).status).toBe('ok');
+  });
+
+  it('US2 (FR-002, Acceptance Scenario 2): a rotated credential is picked up on the very next resolve, no clock advance', async () => {
+    let now = 1_000_000;
+    const { store, resolver } = build(() => now);
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    const before = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(before.status).toBe('ok');
+
+    await store.save(ORG_A, {
+      ...awsEntryWithKeyId('default'),
+      nonSecrets: { authMode: 'keys', region: '' },
+      secrets: {},
+      secretKeys: [],
+    });
+    resolver.invalidate(ORG_A, 'aws');
+
+    expect((await resolver.resolve(ORG_A, 'cloudwatch')).status).toBe('invalid-config');
+  });
+
+  it('US3 (FR-003/SC-003): invalidating one tenant never disturbs another tenant\'s cached resolution', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    await store.save(ORG_B, awsEntryWithKeyId('default'));
+
+    await resolver.resolve(ORG_A, 'cloudwatch');
+    await resolver.resolve(ORG_B, 'cloudwatch');
+
+    const getSpy = jest.spyOn(store, 'get');
+    resolver.invalidate(ORG_A, 'aws');
+
+    await resolver.resolve(ORG_A, 'cloudwatch');
+    // Tenant A's cache entry is gone — the underlying store IS re-read.
+    expect(getSpy).toHaveBeenCalled();
+
+    getSpy.mockClear();
+    await resolver.resolve(ORG_B, 'cloudwatch');
+    // Tenant B's cache entry survived — no re-read, proving it wasn't merely
+    // "still the right answer" but genuinely untouched (SC-003's own framing).
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it('US3: a tenant-id string-prefix collision cannot cross-invalidate (data-model.md trailing-| invariant)', async () => {
+    const { store, resolver } = build();
+    const TENANT_ACME = '33333333-3333-4333-8333-333333333333';
+    const TENANT_ACME_2 = '44444444-4444-4444-8444-444444444444';
+    await store.save(TENANT_ACME, awsEntryWithKeyId('default'));
+    await store.save(TENANT_ACME_2, awsEntryWithKeyId('default'));
+
+    await resolver.resolve(TENANT_ACME, 'cloudwatch');
+    await resolver.resolve(TENANT_ACME_2, 'cloudwatch');
+
+    const getSpy = jest.spyOn(store, 'get');
+    resolver.invalidate(TENANT_ACME, 'aws');
+
+    getSpy.mockClear();
+    await resolver.resolve(TENANT_ACME_2, 'cloudwatch');
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it('invalidating a connection that was never resolved is a harmless no-op (Edge Case)', () => {
+    const { resolver } = build();
+    expect(() => resolver.invalidate(ORG_A, 'aws')).not.toThrow();
+  });
+
+  it('invalidating an integration id with zero serving sources (e.g. a reserved marker) is a no-op', () => {
+    const { resolver } = build();
+    expect(() => resolver.invalidate(ORG_A, 'oncall-egress')).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 079 (FR-013) — member-account resolution: the account dimension on the cache
 // key, and the `unknown-account` refusal family.
 // ---------------------------------------------------------------------------
