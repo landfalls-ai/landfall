@@ -23,6 +23,9 @@
 
 import { Module } from '@nestjs/common';
 import {
+  // epic #275
+  AzureMonitorSourceFactory,
+  GcpMonitoringSourceFactory,
   BuzzSourceFactory,
   CloudWatchSourceFactory,
   CoralogixSourceFactory,
@@ -80,6 +83,9 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new WafV2SourceFactory())
     .register(new DatadogSourceFactory())
     .register(new CoralogixSourceFactory())
+    // epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+    .register(new AzureMonitorSourceFactory())
+    .register(new GcpMonitoringSourceFactory())
     .register(new GithubSourceFactory())
     .register(new SentrySourceFactory())
     .register(new PrometheusSourceFactory())

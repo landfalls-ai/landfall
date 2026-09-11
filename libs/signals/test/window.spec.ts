@@ -12,6 +12,9 @@ import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
 import { CoralogixPlugin } from '../src/plugins/coralogix/coralogix.plugin';
 import { GrafanaPlugin } from '../src/plugins/grafana/grafana.plugin';
 import { FakeSourcePlugin } from '../src/plugins/fake/fake.plugin';
+// epic #275
+import { AzureMonitorPlugin } from '../src/plugins/azure-monitor/azure-monitor.plugin';
+import { GcpMonitoringPlugin } from '../src/plugins/gcp-monitoring/gcp-monitoring.plugin';
 
 const FROM = Date.parse('2026-09-04T14:00:00Z');
 const TO = Date.parse('2026-09-04T15:00:00Z');
@@ -31,6 +34,9 @@ const WINDOWED: Record<string, WindowedPluginClass> = {
   coralogix: CoralogixPlugin,
   grafana: GrafanaPlugin,
   fake: FakeSourcePlugin,
+  // epic #275
+  'azure-monitor': AzureMonitorPlugin,
+  'gcp-monitoring': GcpMonitoringPlugin,
 };
 
 function advertised(cls: WindowedPluginClass): OperationDescriptor[] {

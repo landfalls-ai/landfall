@@ -24,6 +24,9 @@ import { WafV2Plugin } from '../src/plugins/wafv2/wafv2.plugin';
 import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
 import { PrometheusPlugin } from '../src/plugins/prometheus/prometheus.plugin';
 import { SentryPlugin } from '../src/plugins/sentry/sentry.plugin';
+// epic #275
+import { AzureMonitorPlugin } from '../src/plugins/azure-monitor/azure-monitor.plugin';
+import { GcpMonitoringPlugin } from '../src/plugins/gcp-monitoring/gcp-monitoring.plugin';
 
 /** `operations()` is a literal array with no `this`, so a prototype-only instance reads it. */
 function advertised(cls: { prototype: unknown }): OperationDescriptor[] {
@@ -45,6 +48,9 @@ const PLUGINS: Record<string, { prototype: unknown }> = {
   grafana: GrafanaPlugin,
   buzz: BuzzPlugin,
   fake: FakeSourcePlugin,
+  // epic #275
+  'azure-monitor': AzureMonitorPlugin,
+  'gcp-monitoring': GcpMonitoringPlugin,
 };
 
 /** The kinds data-model.md §1 assigns per plugin; a new plugin must be added here on purpose. */
@@ -64,6 +70,9 @@ const EXPECTED_KINDS: Record<string, string[]> = {
   grafana: ['metrics'],
   buzz: ['chat'],
   fake: ['metrics', 'logs'],
+  // epic #275
+  'azure-monitor': ['metrics', 'logs'],
+  'gcp-monitoring': ['metrics', 'logs'],
 };
 
 describe('descriptor kinds (20260906-204144-data-source-sdk)', () => {

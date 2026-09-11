@@ -65,6 +65,24 @@ export function GcpDoc(): React.ReactElement {
           <h3>Keys → Add key → Create new key → JSON</h3>
           <p>GCP downloads the key file once: you'll paste its full contents into Landfall next.</p>
         </li>
+        <li>
+          <h3>Grant Cloud Monitoring/Logging telemetry access (epic #275)</h3>
+          <p>
+            Landfall's diagnosis agent reads live Cloud Monitoring metrics and Cloud Logging
+            entries through this same service account, not just the connection health check
+            above. Add these two IAM roles alongside (or instead of, if narrower is preferred)
+            the general <span className="mono">roles/viewer</span> role:
+          </p>
+          <ul>
+            <li><span className="mono">roles/monitoring.viewer</span> — read Cloud Monitoring time series and metric descriptors.</li>
+            <li><span className="mono">roles/logging.viewer</span> — read Cloud Logging entries and log names.</li>
+          </ul>
+          <p>
+            A service account that already passes <span className="mono">Test connection</span>{' '}
+            above is not guaranteed to have these two roles — without them, the agent's reads
+            will fail with a 403 the same way any other under-permissioned GCP call would.
+          </p>
+        </li>
       </ol>
 
       <h2>2. Add it to Landfall</h2>
@@ -95,8 +113,10 @@ export function GcpDoc(): React.ReactElement {
         This connection is read-only: the agent queries resource state, it never writes. See{' '}
         <a href="/architecture/integrations">Integrations architecture</a> for how every Landfall
         integration shares this same connector shape, and today's actual agent-access and
-        incident-triggering status per integration (GCP is configuration/read-only on both fronts
-        today).
+        incident-triggering status per integration (GCP is a genuine telemetry source today — the
+        diagnosis agent reads Cloud Monitoring metrics and Cloud Logging entries during an
+        investigation; incident-triggering from GCP's own alerts is tracked as a follow-up, not
+        yet built).
       </p>
     </div>
   );

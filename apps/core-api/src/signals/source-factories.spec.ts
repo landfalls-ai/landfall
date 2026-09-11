@@ -31,6 +31,9 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
       'wafv2',
       'datadog',
       'coralogix',
+      // epic #275
+      'azure-monitor',
+      'gcp-monitoring',
       'github',
       'sentry',
       'prometheus',

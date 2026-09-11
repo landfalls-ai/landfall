@@ -21,6 +21,15 @@ export {
   CoralogixPlugin,
   type CoralogixPluginConfig,
 } from './coralogix/coralogix.plugin';
+// epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+export {
+  AzureMonitorPlugin,
+  type AzureMonitorPluginConfig,
+} from './azure-monitor/azure-monitor.plugin';
+export {
+  GcpMonitoringPlugin,
+  type GcpMonitoringPluginConfig,
+} from './gcp-monitoring/gcp-monitoring.plugin';
 // Feature 20260818: GitHub — the first source-control plugin (US2/US3).
 export {
   GithubPlugin,
@@ -93,6 +102,8 @@ export { SecurityHubSourceFactory, securityhubCredentialSchema } from './securit
 export { WafV2SourceFactory, wafv2CredentialSchema } from './wafv2/factory';
 export { DatadogSourceFactory, datadogCredentialSchema, datadogApiBase } from './datadog/factory';
 export { CoralogixSourceFactory, coralogixCredentialSchema, coralogixApiBase } from './coralogix/factory';
+export { AzureMonitorSourceFactory, azureMonitorCredentialSchema } from './azure-monitor/factory';
+export { GcpMonitoringSourceFactory, gcpMonitoringCredentialSchema } from './gcp-monitoring/factory';
 export { GithubSourceFactory, githubCredentialSchema } from './github/factory';
 export { SentrySourceFactory, sentryCredentialSchema, sentryApiBase } from './sentry/factory';
 export { PrometheusSourceFactory, prometheusCredentialSchema } from './prometheus/factory';

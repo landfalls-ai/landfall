@@ -49,6 +49,13 @@ export function classifyRaw(raw: unknown): RawShape {
   if (arr(r.events).some((e) => isObj(e) && ('message' in e || 'timestamp' in e))) return 'log-events';
   if (arr(r.Events).some((e) => isObj(e) && ('EventName' in e || 'CloudTrailEvent' in e))) return 'trail-events';
   if (arr(r.Metrics).length || arr(r.logGroups).length) return 'metric-list';
+  // epic #275 (research.md R4): fallback only — AzureMonitorPlugin/GcpMonitoringPlugin's own
+  // toSeries/toEntries adapters are the primary shape-detection mechanism (kinds.ts); these
+  // two pairs of branches only matter for a caller that bypasses the capability object.
+  if (arr(r.value).some((v) => isObj(v) && Array.isArray(v.timeseries))) return 'metric-series'; // Azure Monitor
+  if (arr(r.tables).some((t) => isObj(t) && Array.isArray(t.columns) && Array.isArray(t.rows))) return 'log-events'; // Log Analytics
+  if (arr(r.timeSeries).length) return 'metric-series'; // GCP Cloud Monitoring
+  if (arr(r.entries).some((e) => isObj(e) && ('textPayload' in e || 'jsonPayload' in e || 'severity' in e))) return 'log-events'; // GCP Cloud Logging
   return 'unknown';
 }
 

@@ -15,6 +15,12 @@ import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyC
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const CRM_PROBE = 'https://cloudresourcemanager.googleapis.com/v1/projects?pageSize=1';
 // Read-only scope — least privilege for a health probe.
+// epic #275 (senior design review S6): `libs/signals/src/plugins/gcp-monitoring/factory.ts`'s
+// GcpMonitoringSourceFactory mints its OWN token for its OWN, narrower scope pair
+// (`monitoring.read logging.read`), independent of this constant — `cloud-platform.read-only`
+// does NOT authorize Cloud Monitoring reads (`projects.timeSeries.list` requires
+// `cloud-platform`, `monitoring`, or `monitoring.read`). The two scopes are deliberately
+// different; a green verify() here does not guarantee the factory's reads will authenticate.
 const SCOPE = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 
@@ -38,7 +44,10 @@ function signAssertion(sa: ServiceAccountKey, aud: string, nowSec: number): stri
 export class GcpIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'gcp';
   readonly name = 'Google Cloud';
-  readonly capabilities = ['cloud'] as const;
+  // epic #275 (story #279): flipped to include 'telemetry' alongside the read-only
+  // GcpMonitoringPlugin/GcpMonitoringSourceFactory landing in the same change
+  // (libs/signals/src/plugins/gcp-monitoring/) — research.md R6.
+  readonly capabilities = ['telemetry', 'cloud'] as const;
   // Feature 20260818 (US4): apps/docs/src/pages/integrations/Gcp.tsx.
   readonly docsPath = 'integrations/gcp';
   readonly configSchema = {
