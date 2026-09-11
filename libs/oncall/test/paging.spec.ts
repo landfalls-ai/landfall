@@ -71,14 +71,47 @@ describe('buildPagingNotification (SC-003 / FR-007 / FR-014)', () => {
     expect(d.onboardingSnippet).toBe(SNIPPET);
   });
 
-  it('an unmatched responder is surfaced (not dropped) via a sentinel channel', () => {
-    const unmatched: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined };
+  it('an unmatched responder with NEITHER Slack nor email is surfaced (not dropped) via a sentinel channel (FR-007)', () => {
+    const unmatched: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined, email: undefined };
     const d = buildPagingNotification(input({ responder: unmatched }));
     expect(d.channel).toBe('slack:unmatched:PUSER1');
   });
 
   it('escapeUntrusted strips control chars', () => {
     expect(escapeUntrusted('line1\nline2\tend')).toBe('line1 line2 end');
+  });
+});
+
+// --- email fallback channel (epic #197, research.md R5/FR-006/FR-007/FR-010) ---
+describe('buildPagingNotification — email fallback channel', () => {
+  it('targets email:<address> for a Slack-unreachable responder with a known email', () => {
+    const unreachable: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined };
+    const d = buildPagingNotification(input({ responder: unreachable }));
+    expect(d.channel).toBe('email:dana@acme.example');
+  });
+
+  it('targets email:<address> even for a responder with slackReachable "reachable" but no actual handle', () => {
+    // Defensive: the "reachable" branch also requires a truthy slackHandle.
+    const noHandle: OnCallResponder = { ...responder, slackReachable: 'reachable', slackHandle: undefined };
+    const d = buildPagingNotification(input({ responder: noHandle }));
+    expect(d.channel).toBe('email:dana@acme.example');
+  });
+
+  it('still produces the honest slack:unmatched: sentinel when neither Slack nor email is available (FR-007)', () => {
+    const neither: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined, email: undefined };
+    const d = buildPagingNotification(input({ responder: neither }));
+    expect(d.channel).toBe('slack:unmatched:PUSER1');
+  });
+
+  it('prefers Slack when the responder is genuinely reachable there, even with an email also present (Edge Cases — Slack wins)', () => {
+    // The base `responder` fixture already carries both a reachable Slack handle
+    // and an email; the existing 'contains all three elements' test above already
+    // asserts channel === 'U0SLACK1' for it — this test names the non-regression
+    // explicitly, so a future change to fallback ordering cannot silently prefer
+    // email over an already-reachable Slack handle (FR-010: additive, never a
+    // degradation of the existing Slack-only path).
+    const d = buildPagingNotification(input());
+    expect(d.channel).toBe('U0SLACK1');
   });
 });
 

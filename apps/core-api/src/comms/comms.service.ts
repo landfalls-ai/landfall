@@ -11,6 +11,7 @@ import {
   buildStatusUpdate,
   canSend,
   draftedEvent,
+  EmailCommsAdapter,
   failedEvent,
   inboundEvent,
   isPagingChannel,
@@ -29,10 +30,12 @@ import {
   OpsgenieCommsAdapter,
   type CommsAdapter,
   type CommsEvent,
+  type EmailSendPort,
   type IncidentStateInput,
   type OutboundAction,
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
+import { MailTransport } from '../mail/mail-transport.port';
 import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
@@ -71,6 +74,12 @@ export class CommsService {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
     private readonly integrations: IntegrationsService,
+    // MailTransport, NOT MailerService (senior design review Finding M2):
+    // MailerService.send() never throws, which would make comms.message.failed
+    // unreachable for a real mail failure. MailTransport is already
+    // @Global()-exported by MailModule, so this needs no CommsModule change
+    // at all (research.md R8, revised).
+    private readonly mailTransport: MailTransport,
   ) {
     const url = this.config.commsWebhookUrl;
     this.baseAdapters = url ? [new MockHttpCommsAdapter(url), new SimulationCommsAdapter()] : [new SimulationCommsAdapter()];
@@ -104,7 +113,23 @@ export class CommsService {
         // real-egress rule as Slack; `selectAdapter` matches them by channel kind.
         const teams = new TeamsCommsAdapter(chat('teams'));
         const telegram = new TelegramCommsAdapter(chat('telegram'));
-        chatAdapters.push(slack, buzz, teams, telegram);
+        // Email (`email:<address>` targets, epic #197): no per-tenant credential
+        // to resolve -- one process-wide port bound directly to MailTransport
+        // (NOT MailerService, which never throws -- Finding M2). MailTransport
+        // DOES throw on a genuine delivery failure (MailTransportRejectedError
+        // for a malformed/refused recipient, or any other transport error);
+        // caught here so it is recorded as comms.message.failed rather than an
+        // unhandled rejection.
+        const emailPort: EmailSendPort = async (to, email) => {
+          try {
+            await this.mailTransport.send(to, email);
+            return { ok: true };
+          } catch (e) {
+            return { ok: false, error: (e as Error).message };
+          }
+        };
+        const email = new EmailCommsAdapter(emailPort);
+        chatAdapters.push(slack, buzz, teams, telegram, email);
       }
     } catch {
       // config lookup failed → stay on the safe default (simulation only) for chat.

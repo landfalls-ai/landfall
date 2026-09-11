@@ -33,7 +33,7 @@ function harness(opts: { isRealEgress: boolean; pagerDutyOk: boolean }) {
   };
   const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'tenant-1' }]) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const service = new CommsService(incidents as any, prisma as any, { commsWebhookUrl: undefined } as any, integrations as any);
+  const service = new CommsService(incidents as any, prisma as any, { commsWebhookUrl: undefined } as any, integrations as any, {} as any);
   return { service, acknowledge, integrations };
 }
 

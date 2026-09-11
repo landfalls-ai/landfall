@@ -21,6 +21,13 @@ export {
   type OrganizationInvitationInput,
 } from './templates/organization-invitation';
 export { incidentInviteEmail, type IncidentInviteInput } from './templates/incident-invite';
+/**
+ * The on-call paging notification (epic #197, notification channel breadth).
+ * Body-driven (research.md M1 in that feature's spec) — see incident-page.ts's
+ * own doc comment for why this template takes a single `body` string rather
+ * than structured incident fields.
+ */
+export { incidentPageEmail, type IncidentPageInput } from './templates/incident-page';
 export { passwordResetEmail, type PasswordResetInput } from './templates/password-reset';
 
 /**

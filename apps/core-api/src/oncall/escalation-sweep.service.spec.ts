@@ -12,17 +12,35 @@
 // must page that chain's OWN level 1 — never skip to level 2, never report
 // chain-exhausted. This is the exact critical finding the senior design
 // review caught in the original plan.
+//
+// Also: direct unit coverage for the exported widenFallbackResponder() (epic
+// #197, senior design review Finding 1/S1, 2026-09-11). No spec file existed
+// for this service before that feature; libs/oncall/test/ cannot reach a
+// function defined here, so this direct coverage lives alongside the service
+// itself.
+//
+// The bug that fixed: widenFallbackResponder() used to fabricate
+// slackHandle: r.email, slackReachable: 'reachable' from an email address
+// UNCONDITIONALLY -- with no real-egress check at all, unlike
+// OnCallService.mapResponders()'s equivalent (correctly gated) simulation-only
+// fabrication for the PagerDuty-sourced path. The corrected, honest behavior:
+// a fallback-list entry has never been verified against Slack, so it always
+// widens to slackReachable: 'unmatched', slackHandle: undefined -- letting
+// paging.ts's buildPagingNotification() route it to a real email:<address>
+// channel instead (when an email is present), under BOTH simulation and real
+// egress.
 import {
   ONCALL_EVENT_TYPES,
   escalationPagedEvent,
   type EscalationConfig,
+  type FallbackResponder,
   type OnCallEvent,
   type StandingApprovalStatus,
 } from '@landfall/oncall';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { EscalationConfigService } from './escalation-config.service';
 import type { EscalationApprovalService } from './escalation-approval.service';
-import { EscalationSweepService } from './escalation-sweep.service';
+import { EscalationSweepService, widenFallbackResponder } from './escalation-sweep.service';
 import { OnCallService } from './oncall.service';
 
 const SLUG = 'acme';
@@ -234,5 +252,60 @@ describe('EscalationSweepService.sweepIncident — category routing (epic #640, 
     expect(sendEscalationPage).toHaveBeenCalledTimes(1);
     expect(sendEscalationPage.mock.calls[0][2]).toMatchObject({ level: 1, policyRef: 'PSEC002' });
     expect((incidents.appendSystemEvent as jest.Mock).mock.calls.some((c) => (c[2] as { type?: string })?.type === ONCALL_EVENT_TYPES.escalationExhausted)).toBe(false);
+  });
+});
+
+describe('widenFallbackResponder (Design Review Finding 1 / S1)', () => {
+  it('reports unmatched/no-handle for a fallback responder with an email, never a fabricated Slack-reachable state', () => {
+    const r: FallbackResponder = { responderId: 'F1', displayName: 'Fallback One', email: 'f1@acme.example' };
+
+    const widened = widenFallbackResponder(r);
+
+    expect(widened.slackReachable).toBe('unmatched');
+    expect(widened.slackHandle).toBeUndefined();
+    // email IS preserved -- this is what lets buildPagingNotification() route
+    // it to a real email:<address> channel instead of the sentinel.
+    expect(widened.email).toBe('f1@acme.example');
+    expect(widened.responderId).toBe('F1');
+    expect(widened.displayName).toBe('Fallback One');
+  });
+
+  it('reports unmatched for a fallback responder with no email either -- the honest "no reachable channel" case', () => {
+    const r: FallbackResponder = { responderId: 'F2', displayName: 'Fallback Two' };
+
+    const widened = widenFallbackResponder(r);
+
+    expect(widened.slackReachable).toBe('unmatched');
+    expect(widened.slackHandle).toBeUndefined();
+    expect(widened.email).toBeUndefined();
+  });
+
+  it('never fabricates a Slack handle even for an email whose local part looks like a Slack channel/user ref (S1 sharper edge case)', () => {
+    // The self-check that first found this bug claimed the consequence was
+    // SlackCommsAdapter.send() attempting a live call with an email as the
+    // channel ref -- that's wrong for an ORDINARY email (Slack's supports()
+    // regex requires a leading U/C/G + uppercase-alnum, or a leading '#',
+    // which a normal address never matches). The one case that really WOULD
+    // be claimed by SlackCommsAdapter today is an email whose local part
+    // happens to match that shape -- e.g. "U2ops@acme.com". This test proves
+    // the fix closes that regardless of what the local part looks like: the
+    // widened responder is never left with a slackHandle at all.
+    const r: FallbackResponder = { responderId: 'F3', displayName: 'Fallback Three', email: 'U2ops@acme.com' };
+
+    const widened = widenFallbackResponder(r);
+
+    expect(widened.slackReachable).toBe('unmatched');
+    expect(widened.slackHandle).toBeUndefined();
+    expect(widened.email).toBe('U2ops@acme.com');
+  });
+
+  it('always sets role "other" and an empty escalationPolicyRef, matching the pre-existing widening contract', () => {
+    const r: FallbackResponder = { responderId: 'F4', displayName: 'Fallback Four', email: 'f4@acme.example' };
+
+    const widened = widenFallbackResponder(r);
+
+    expect(widened.role).toBe('other');
+    expect(widened.escalationPolicyRef).toBe('');
+    expect(widened.provenance).toEqual({ lookupSeq: -1, query: 'org-fallback' });
   });
 });

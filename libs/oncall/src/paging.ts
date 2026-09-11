@@ -97,12 +97,18 @@ function renderNotice(n: PagingInput['notice']): string {
 export function buildPagingNotification(input: PagingInput): OutboundDraftInput {
   const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet, ackUrl, routedPolicy } = input;
   const idempotencyKey = pagingIdempotencyKey(incidentId, responder.responderId, resolutionSeq);
-  // Slack DM target = resolved handle when reachable; otherwise a slack: sentinel
-  // carrying the display name so an unmatched responder is surfaced, not dropped.
+  // Slack DM target = resolved handle when reachable; a Slack-unreachable
+  // responder with a known email pages by real email instead (epic #197,
+  // research.md R5) — the "paging fallback for tenants without Slack" this
+  // feature closes; a responder with NEITHER still gets the slack: sentinel
+  // carrying the display name, so an unreachable responder is surfaced, never
+  // silently dropped (FR-007).
   const channel =
     responder.slackReachable === 'reachable' && responder.slackHandle
       ? responder.slackHandle
-      : `slack:unmatched:${responder.responderId}`;
+      : responder.email
+        ? `email:${responder.email}`
+        : `slack:unmatched:${responder.responderId}`;
 
   // The acknowledgement link comes FIRST among the actions when present: this
   // message exists to stop a page going unanswered, and answering it is one tap
