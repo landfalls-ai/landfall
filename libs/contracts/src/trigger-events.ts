@@ -201,12 +201,20 @@ export const ManualTriggerSchema = z.object({
 });
 export type ManualTrigger = z.infer<typeof ManualTriggerSchema>;
 
-/** Response of every trigger ingest path, per trigger-api.yaml `TriggerResult`. */
+/** Response of every trigger ingest path, per trigger-api.yaml `TriggerResult`. That citation is
+ * a point-in-time reference to `specs/002-trigger-telemetry-sim/contracts/trigger-api.yaml` and
+ * needs no update for the `'suppressed'` member below (senior design review nit). */
 /**
  * 20260904-090804: what the ingest decided. `opened` answers 201, the rest 200.
  * `ignored` carries a `reason` and empty `incidentId`/`workspaceUrl`.
+ *
+ * `'suppressed'` (specs/20260910-222116-maintenance-suppression-windows, epic #201): an active
+ * maintenance window matched this trigger's scope and time — no incident opened, empty
+ * `incidentId`/`workspaceUrl` like `'ignored'`. Every caller of a trigger-ingest method MUST
+ * branch on this explicitly rather than assume "the call returned" means "opened" (senior design
+ * review M2 — four callers originally did not).
  */
-export type TriggerOutcome = 'opened' | 'attached' | 'recorded' | 'ignored';
+export type TriggerOutcome = 'opened' | 'attached' | 'recorded' | 'ignored' | 'suppressed';
 export type TriggerIgnoredReason = 'no-open-incident' | 'replay';
 
 export interface TriggerResult {

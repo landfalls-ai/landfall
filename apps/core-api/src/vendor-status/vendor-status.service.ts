@@ -212,7 +212,11 @@ export class VendorStatusService {
 
     const triggerOrg: TriggerOrg = { id: tenantId, slug: org.slug };
     const normalized = buildNormalizedTrigger(match.advisory, match.architectureElementId, match.architectureElement.title, 'trigger');
-    const result = await this.triggers.ingestVendorStatus(normalized, triggerOrg);
+    // M1 (senior design review, specs/20260910-222116-maintenance-suppression-windows): this is a
+    // genuinely HUMAN action (session-authenticated, audited actorType: 'human' below) — pass
+    // `humanInitiated: true` so it is NEVER suppressed by a maintenance window, regardless of
+    // `ingestPath` (which this call shares with the automated poller's own call).
+    const result = await this.triggers.ingestVendorStatus(normalized, triggerOrg, true);
 
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.vendorStatusMatch.update({

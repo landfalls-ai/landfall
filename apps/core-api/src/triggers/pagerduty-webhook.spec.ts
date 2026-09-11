@@ -589,6 +589,27 @@ describe('PagerDutyWebhookService — open, attach, or neither (task #238)', () 
     });
   });
 
+  it('M2 REGRESSION (senior design review): a suppressed underlying ingestPagerDuty call reports "suppressed" — never "created" with an empty incidentId, and writes no pagerduty.incident.created audit row', async () => {
+    const ingestPagerDuty = jest.fn().mockResolvedValue({ outcome: 'suppressed', incidentId: '', workspaceUrl: '' });
+    const appendSystemEvent = jest.fn().mockResolvedValue({});
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const tx = { timelineEvent: { aggregate: jest.fn().mockResolvedValue({ _max: { seq: 4n } }) }, $executeRaw: jest.fn() };
+    const prisma = { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+    const service = new PagerDutyWebhookService(
+      prisma as never,
+      { appendSystemEvent } as never,
+      { ingestPagerDuty } as never,
+      audit as never,
+      { webBaseUrl: 'https://app.test' } as never,
+    );
+    jest.spyOn(service as unknown as { decide: () => Promise<unknown> }, 'decide').mockResolvedValue({ replay: false, linkedIncidentId: null });
+
+    const result = await service.ingest(ORG, event());
+
+    expect(result).toEqual({ status: 'suppressed', httpStatus: 200 });
+    expect(audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'pagerduty.incident.created' }));
+  });
+
   it('NEVER opens a second incident for a PagerDuty incident already linked', async () => {
     const { service, ingestPagerDuty, appendSystemEvent } = build({
       replay: false,

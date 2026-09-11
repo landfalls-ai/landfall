@@ -202,7 +202,9 @@ const OPSGENIE_ACTION_EVENTS: ReadonlyMap<string, OpsgenieActionEventType> =
  * secret, so it learns nothing it could not ask Opsgenie for.
  */
 export interface OpsgenieIngestResponse {
-  outcome: 'opened' | 'attached' | 'recorded' | 'ignored';
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, M2): an active maintenance
+  // window matched this delivery's scope — no incident opened.
+  outcome: 'opened' | 'attached' | 'recorded' | 'ignored' | 'suppressed';
   incidentId?: string;
 }
 
@@ -618,6 +620,12 @@ export class OpsgenieWebhookController {
         org,
         link?.incidentId ?? null,
       );
+      // M2 (senior design review): an earlier draft returned `outcome: 'opened'`
+      // unconditionally, regardless of `result.outcome` — a suppressed call would have reported
+      // `outcome: 'opened'` with an empty `incidentId`. Branch on the real outcome instead.
+      if (result.outcome === 'suppressed') {
+        return { outcome: 'suppressed' };
+      }
       return { outcome: 'opened', incidentId: result.incidentId };
     } catch (error) {
       // The alert id is the caller's own and the slug names the organization

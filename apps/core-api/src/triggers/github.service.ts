@@ -20,7 +20,10 @@ import type { GithubTriggerEventType, GithubTriggerOrg } from './github-webhook.
 /** What the controller turns into an HTTP response. */
 export type GithubTriggerOutcome =
   | { status: 'created'; incidentId: string; workspaceUrl: string; httpStatus: 201 }
-  | { status: 'duplicate'; httpStatus: 200 };
+  | { status: 'duplicate'; httpStatus: 200 }
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, M2): an active
+  // maintenance window matched this delivery's scope — no incident opened.
+  | { status: 'suppressed'; httpStatus: 200 };
 
 @Injectable()
 export class GithubTriggerService {
@@ -61,6 +64,16 @@ export class GithubTriggerService {
     const normalized = normalizeGithubTrigger(eventType, body, entityService);
     const externalRef = githubExternalRef({ id, deliveryId, ...(url ? { url } : {}) });
     const result = await this.triggers.ingestGithub(normalized, org, externalRef);
+
+    // M2 (senior design review): an earlier draft wrote the `github.incident.created` audit row
+    // and returned `status: 'created'` unconditionally, regardless of `result.outcome` — a
+    // suppressed delivery would have reported `status: 'created', incidentId: ''`. Branch first.
+    // `TriggersService.ingest()`'s own suppression gate already wrote the `trigger.suppressed`
+    // audit row (MaintenanceWindowsService.recordSuppressed) — nothing further to audit here.
+    if (result.outcome === 'suppressed') {
+      this.logger.debug(`GitHub ${eventType} ${id} suppressed by an active maintenance window`);
+      return { status: 'suppressed', httpStatus: 200 };
+    }
 
     await this.record(org, 'github.incident.created', 'allowed', {
       eventType,

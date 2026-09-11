@@ -56,7 +56,7 @@ function build(decision: { existingIncidentId: string | null; replay: boolean })
 describe('TriggersService.ingestVendorStatus — M2 dedup/recovery regression', () => {
   it('a fresh advisory with no existing room opens, passing the vendor-status identity through', async () => {
     const t = build({ existingIncidentId: null, replay: false });
-    const r = await t.service.ingestVendorStatus(normalized(), ORG);
+    const r = await t.service.ingestVendorStatus(normalized(), ORG, false);
     expect(r.outcome).toBe('opened');
     expect(t.ingest).toHaveBeenCalledWith(
       expect.anything(),
@@ -70,7 +70,7 @@ describe('TriggersService.ingestVendorStatus — M2 dedup/recovery regression', 
 
   it('M1/M2 REGRESSION: a still-open advisory\'s re-poll ATTACHES — never opens a second incident', async () => {
     const t = build({ existingIncidentId: 'inc-1', replay: false });
-    const r = await t.service.ingestVendorStatus(normalized(), ORG);
+    const r = await t.service.ingestVendorStatus(normalized(), ORG, false);
     expect(r).toMatchObject({ outcome: 'attached', incidentId: 'inc-1' });
     expect(t.ingest).not.toHaveBeenCalled();
     expect(t.appended).toEqual([
@@ -80,7 +80,7 @@ describe('TriggersService.ingestVendorStatus — M2 dedup/recovery regression', 
 
   it('M1/M2 REGRESSION: an unchanged re-poll (replayed delivery id) is a true no-op — attaches without a new appended event', async () => {
     const t = build({ existingIncidentId: 'inc-1', replay: true });
-    const r = await t.service.ingestVendorStatus(normalized(), ORG);
+    const r = await t.service.ingestVendorStatus(normalized(), ORG, false);
     expect(r).toMatchObject({ outcome: 'attached', incidentId: 'inc-1' });
     expect(t.ingest).not.toHaveBeenCalled();
     expect(t.appended).toHaveLength(0);
@@ -88,7 +88,7 @@ describe('TriggersService.ingestVendorStatus — M2 dedup/recovery regression', 
 
   it('M2 REGRESSION: a vendor "resolved" update on an open room appends exactly one trigger.recovered, status untouched', async () => {
     const t = build({ existingIncidentId: 'inc-1', replay: false });
-    const r = await t.service.ingestVendorStatus(normalized({ kind: 'recovery' }), ORG);
+    const r = await t.service.ingestVendorStatus(normalized({ kind: 'recovery' }), ORG, false);
     expect(r).toMatchObject({ outcome: 'recorded', incidentId: 'inc-1' });
     expect(t.appended.map((e) => e.type)).toEqual(['trigger.recovered']);
     expect(t.appended[0].payload).toMatchObject({ source: 'vendor-status' });
@@ -97,7 +97,7 @@ describe('TriggersService.ingestVendorStatus — M2 dedup/recovery regression', 
 
   it('a resolved update with no open room is ignored and writes nothing (FR-015)', async () => {
     const t = build({ existingIncidentId: null, replay: false });
-    const r = await t.service.ingestVendorStatus(normalized({ kind: 'recovery' }), ORG);
+    const r = await t.service.ingestVendorStatus(normalized({ kind: 'recovery' }), ORG, false);
     expect(r).toMatchObject({ outcome: 'ignored', reason: 'no-open-incident', incidentId: '', workspaceUrl: '' });
     expect(t.ingest).not.toHaveBeenCalled();
     expect(t.appended).toHaveLength(0);
@@ -105,7 +105,7 @@ describe('TriggersService.ingestVendorStatus — M2 dedup/recovery regression', 
 
   it('a replayed recovery delivery is ignored without appending (dedup applies to recoveries too)', async () => {
     const t = build({ existingIncidentId: 'inc-1', replay: true });
-    const r = await t.service.ingestVendorStatus(normalized({ kind: 'recovery' }), ORG);
+    const r = await t.service.ingestVendorStatus(normalized({ kind: 'recovery' }), ORG, false);
     expect(r).toMatchObject({ outcome: 'ignored', reason: 'replay' });
     expect(t.appended).toHaveLength(0);
   });
