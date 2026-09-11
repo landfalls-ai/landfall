@@ -985,12 +985,24 @@ model IncidentMetrics {
   /// these incidents stay in the incident listing and in postmortems.
   excludedFromMetrics Boolean @default(false) @map("excluded_from_metrics")
 
+  /// specs/20260911-153730-org-signin-dashboard (data-model.md §3): folded
+  /// from a `scribe.postmortem.drafted` event on the incident's own timeline,
+  /// same as every other column on this row — DERIVED, rebuildable, never
+  /// authoritative (Principle IV). NULL means no postmortem has been drafted.
+  /// The only non-null value today is `"draft"` — this codebase has no
+  /// finalize/publish event yet, so there is no `"finalized"` state to fold.
+  postmortemStatus    String?   @map("postmortem_status")
+  postmortemUpdatedAt DateTime? @map("postmortem_updated_at") @db.Timestamptz(6)
+
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   incident     Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId, excludedFromMetrics])
+  /// specs/20260911-153730-org-signin-dashboard: `GET /o/:slug/postmortems`'s
+  /// own filter predicate.
+  @@index([tenantId, postmortemStatus])
   @@map("incident_metrics")
 }
 

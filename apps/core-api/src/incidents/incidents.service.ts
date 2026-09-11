@@ -23,6 +23,7 @@ import {
   type TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { SCRIBE_EVENT_TYPES } from '@landfall/scribe';
 import {
   computeIncidentMetrics,
   DEFAULT_RESOLVED_STATUSES,
@@ -1059,12 +1060,30 @@ export class IncidentsService {
     }));
     const metrics = computeIncidentMetrics({ incidentId, events });
     const lastSeq = rows.length === 0 ? -1n : rows[rows.length - 1].seq;
+    // specs/20260911-153730-org-signin-dashboard (data-model.md §3): folded
+    // HERE, not inside computeIncidentMetrics (@landfall/org-metrics) — that
+    // library is a pure incident-lifecycle-timing fold with no reason to know
+    // about postmortems. `events` is already loaded for the metrics fold
+    // above, so this costs no extra query (same "pure given the rows"
+    // discipline this method's own doc comment describes). Last-wins on
+    // occurredAt, defensively, in case a future re-draft event ever exists —
+    // today there is exactly one `scribe.postmortem.drafted` per incident.
+    let postmortemStatus: string | null = null;
+    let postmortemUpdatedAt: Date | null = null;
+    for (const ev of events) {
+      if (ev.type === SCRIBE_EVENT_TYPES.drafted) {
+        postmortemStatus = 'draft';
+        postmortemUpdatedAt = new Date(ev.occurredAt);
+      }
+    }
     return {
       incidentId,
       tenantId,
       metrics,
       excludedFromMetrics: isExcludedFromMetrics(events),
       lastSeq,
+      postmortemStatus,
+      postmortemUpdatedAt,
     };
   }
 
