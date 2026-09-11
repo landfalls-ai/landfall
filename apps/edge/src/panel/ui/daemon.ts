@@ -266,3 +266,61 @@ export async function orgSwitch(slug: string, idempotencyKey: string): Promise<W
   const envelope = await call<WriteAck>('org.switch', { slug, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
 }
+
+// ---------------------------------------------------------------------------
+// Dashboard (specs/20260911-153730-org-signin-dashboard, T040/T041)
+// ---------------------------------------------------------------------------
+
+export interface IncidentSummary {
+  incidentId: string;
+  number: number;
+  title: string | null;
+  status: string | null;
+  severity: string | null;
+}
+
+export interface PostmortemSummary {
+  incidentId: string;
+  number: number;
+  title: string | null;
+  postmortemStatus: string;
+  postmortemUpdatedAt: string;
+}
+
+export interface MemberSummary {
+  userId: string;
+  displayName: string;
+  role: string;
+}
+
+export interface AgedOrgList<T> {
+  value: T[];
+  stale: boolean;
+}
+
+export interface DashboardSnapshot {
+  incidents: AgedOrgList<IncidentSummary>;
+  postmortems: AgedOrgList<PostmortemSummary>;
+  members: AgedOrgList<MemberSummary>;
+}
+
+const EMPTY_ORG_LIST: AgedOrgList<never> = { value: [], stale: false };
+
+/** `org.dashboard` — composes incidents/postmortems/members, each
+ * independently stale-marked (FR-010). Falls back to an honest empty
+ * (never stale-but-hidden) shape on a bridge failure, matching every other
+ * read helper's fail-open convention in this file. */
+export async function readOrgDashboard(): Promise<DashboardSnapshot> {
+  const envelope = await call<DashboardSnapshot>('org.dashboard');
+  return envelope.ok
+    ? envelope.result
+    : { incidents: EMPTY_ORG_LIST, postmortems: EMPTY_ORG_LIST, members: EMPTY_ORG_LIST };
+}
+
+/** Opens an incident from the dashboard as a live war room, using the
+ * already-authenticated org session — never a `/j/<code>` ticket (FR-005;
+ * `ORG_VERBS`'s own doc comment in `protocol.ts`). */
+export async function orgOpenIncident(incidentId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.openIncident', { incidentId, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}

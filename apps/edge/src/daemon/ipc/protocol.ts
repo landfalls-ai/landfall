@@ -295,6 +295,23 @@ export const ORG_VERBS = [
   'org.signIn',
   'org.switch',
   'org.signOut',
+  /**
+   * "Open an incident from the dashboard as a live war room" (FR-005),
+   * discovered during implementation to need real wiring rather than
+   * literally reusing `LIFECYCLE_VERBS`' `join` (which redeems a `/j/<code>`
+   * SHORT-LINK TICKET — the dashboard has no ticket for an incident it
+   * already knows about). Source-verified instead: `EdgeController`
+   * (`edge.controller.ts`) and its `join`/`context/frame`/etc. routes carry
+   * the exact same `SessionAuthGuard` + `PoliciesGuard` +
+   * `@RequirePermission('member', ...)` stack as `IncidentsController` — a
+   * plain org session that is a member of the org is sufficient; nothing
+   * about those routes requires the incident-scoped `aud: landfall-edge`
+   * ticket family specifically. So this verb calls the SAME `joinRoom()`
+   * `LIFECYCLE_VERBS`' `join` uses, with `accessToken: orgAccessToken`
+   * instead of a redeemed ticket — no new core-api surface, no new
+   * credential, just a second way to reach an already-guarded route.
+   */
+  'org.openIncident',
 ] as const;
 export type OrgVerb = (typeof ORG_VERBS)[number];
 

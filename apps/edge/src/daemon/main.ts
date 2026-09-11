@@ -94,7 +94,14 @@ import { MirrorStore } from './mirror/store';
 import { KeychainMirrorKeyStore, type MirrorKeyStore } from './mirror/crypto';
 import { KeychainCredentialStore, type CredentialStore } from './mirror/credential-store';
 import { MirrorReconciler } from './mirror/reconcile';
-import { ControlPlaneClient, ControlPlaneHttpError, ControlPlaneUnreachableError } from './control-plane/client';
+import {
+  ControlPlaneClient,
+  ControlPlaneHttpError,
+  ControlPlaneUnreachableError,
+  type IncidentSummary,
+  type PostmortemSummary,
+  type MemberSummary,
+} from './control-plane/client';
 import { signIn, SignInAbortedError, SignInTimeoutError, type EdgeSession } from './control-plane/auth';
 import { LiveRoom, type ConnectionState, type RoomSocketFactory } from './control-plane/live-room';
 import {
@@ -332,6 +339,15 @@ export class EdgeDaemon {
    * startup rather than inside any room-join path (research.md R4). */
   private orgClient?: ControlPlaneClient;
   private readonly credentialStore: CredentialStore;
+  /** FR-010: the last successfully fetched value for each dashboard
+   * sub-view, so a failed sub-fetch can answer with "last known, marked
+   * stale" instead of an empty list wearing a `stale: true` badge — an empty
+   * array and "unreachable" must never be indistinguishable on screen. */
+  private orgDashboardCache: {
+    incidents: IncidentSummary[];
+    postmortems: PostmortemSummary[];
+    members: MemberSummary[];
+  } = { incidents: [], postmortems: [], members: [] };
   private connection: StatusResult['controlPlane'] = {
     connected: false,
     reason: 'not joined',
@@ -998,6 +1014,57 @@ export class EdgeDaemon {
       ...(this.orgExpiresAt ? { expiresAt: this.orgExpiresAt } : {}),
       ...(this.orgRefreshFailing ? { expiresSoon: true } : {}),
     };
+  }
+
+  /**
+   * `org.dashboard` (T038, US2, FR-004/FR-010). Composes three independent
+   * sub-fetches — one slow/unreachable one must never block the others.
+   * Each is wrapped in its OWN `AgedOrg<T>` so "empty but fresh" (FR-004's
+   * honest empty state) stays structurally distinct from "stale" — a caller
+   * cannot tell the two apart from a bare array either way, which is exactly
+   * why the envelope exists at all.
+   *
+   * No active org (FR-006a's "explicit switch" case) is a fresh, empty
+   * dashboard for all three — never a network call that would only fail with
+   * "no org" dressed up as unreachability.
+   */
+  private async orgDashboard(): Promise<{
+    incidents: { value: IncidentSummary[]; fetchedAt: string; freshnessMs: number; stale: boolean };
+    postmortems: { value: PostmortemSummary[]; fetchedAt: string; freshnessMs: number; stale: boolean };
+    members: { value: MemberSummary[]; fetchedAt: string; freshnessMs: number; stale: boolean };
+  }> {
+    const empty = <T>(): { value: T[]; fetchedAt: string; freshnessMs: number; stale: boolean } => ({
+      value: [],
+      fetchedAt: new Date().toISOString(),
+      freshnessMs: 0,
+      stale: false,
+    });
+    if (!this.orgSlug) {
+      return { incidents: empty(), postmortems: empty(), members: empty() };
+    }
+    const slug = this.orgSlug;
+    const fetchSub = async <T>(
+      fn: () => Promise<T[]>,
+      cacheKey: keyof typeof this.orgDashboardCache,
+    ): Promise<{ value: T[]; fetchedAt: string; freshnessMs: number; stale: boolean }> => {
+      const fetchedAt = new Date().toISOString();
+      try {
+        const value = await fn();
+        (this.orgDashboardCache[cacheKey] as T[]) = value;
+        return { value, fetchedAt, freshnessMs: 0, stale: false };
+      } catch (error) {
+        this.options.log?.('org.dashboard: a sub-fetch failed', error);
+        // FR-010: the last successfully fetched value, not an empty array —
+        // see `orgDashboardCache`'s own doc comment.
+        return { value: this.orgDashboardCache[cacheKey] as T[], fetchedAt, freshnessMs: 0, stale: true };
+      }
+    };
+    const [incidents, postmortems, members] = await Promise.all([
+      fetchSub(() => this.getOrgClient().listOrgIncidents(slug), 'incidents'),
+      fetchSub(() => this.getOrgClient().listOrgPostmortems(slug), 'postmortems'),
+      fetchSub(() => this.getOrgClient().listOrgMembers(slug), 'members'),
+    ]);
+    return { incidents, postmortems, members };
   }
 
   /**
@@ -1692,6 +1759,44 @@ export class EdgeDaemon {
         const idempotencyKey = typeof params.idempotencyKey === 'string' ? params.idempotencyKey : '';
         await this.orgSignOut();
         return { outcome: 'accepted', idempotencyKey };
+      },
+
+      /**
+       * `org.dashboard` (T038, US2): composes the incidents/postmortems/
+       * members sub-views, each independently `AgedOrg`-wrapped so one
+       * slow/unreachable sub-fetch never blocks the others (FR-010).
+       * Room-independent, like every other `ORG_VERBS` handler.
+       */
+      'org.dashboard': async () => this.orgDashboard(),
+
+      /** `org.openIncident` (FR-005) — see `ORG_VERBS`'s own doc comment in
+       * `protocol.ts` for why this exists rather than reusing `join`. */
+      'org.openIncident': async (params: Record<string, unknown>) => {
+        const incidentId = typeof params.incidentId === 'string' ? params.incidentId : '';
+        if (!incidentId) return { outcome: 'rejected-locally', reason: 'an incident is required' };
+        if (!this.orgSlug || !this.orgAccessToken) {
+          return { outcome: 'rejected-locally', reason: 'sign in and choose an organization first' };
+        }
+        try {
+          await this.joinRoom({
+            apiBase: this.resolveApiBase(),
+            slug: this.orgSlug,
+            incidentId,
+            accessToken: this.orgAccessToken,
+            ...(this.options.realtimeUrl ? { realtimeUrl: this.options.realtimeUrl } : {}),
+          });
+          return { outcome: 'accepted' };
+        } catch (error) {
+          const reason =
+            error instanceof ControlPlaneHttpError
+              ? `the control plane refused (${error.status})`
+              : error instanceof ControlPlaneUnreachableError
+                ? 'the control plane could not be reached'
+                : error instanceof Error
+                  ? error.message
+                  : 'the incident could not be opened';
+          return { outcome: 'rejected-locally', reason };
+        }
       },
 
       contribute: (params: Record<string, unknown>): ContributeAck => {

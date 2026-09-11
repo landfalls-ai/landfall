@@ -63,21 +63,31 @@ import {
   attachHost,
   castVote,
   detachHost,
+  orgOpenIncident,
   orgSignIn,
   orgSignOut,
   readFrame,
   readHarnesses,
   readHarnessIcons,
   readHosts,
+  readOrgDashboard,
   readOrgSession,
   readStatus,
   readTimeline,
   type BriefItem,
+  type DashboardSnapshot,
   type OrgSessionSummary,
   type PanelDaemonState,
   type PanelFrame,
 } from './daemon';
 import { OrgSessionBar } from './OrgSessionBar';
+import { Dashboard } from './Dashboard';
+
+const EMPTY_DASHBOARD: DashboardSnapshot = {
+  incidents: { value: [], stale: false },
+  postmortems: { value: [], stale: false },
+  members: { value: [], stale: false },
+};
 
 /**
  * How often the panel re-reads the daemon.
@@ -136,24 +146,27 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
+  const [dashboard, setDashboard] = useState<DashboardSnapshot>(EMPTY_DASHBOARD);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons, nextOrgSession] = await Promise.all([
-      readStatus(),
-      readFrame(),
-      // The last 200 entries. A war room this narrow shows a tail, and the
-      // daemon holds the whole incident for anything that needs more.
-      readTimeline(-1, 200),
-      readHarnesses(),
-      readHosts(),
-      // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
-      // comment) — every poll after the first just returns the same object.
-      readHarnessIcons(),
-      // specs/20260911-153730-org-signin-dashboard: room-independent, polled
-      // on the same local-socket cadence as everything else here — never a
-      // second network client (research.md R4).
-      readOrgSession(),
-    ]);
+    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons, nextOrgSession, nextDashboard] =
+      await Promise.all([
+        readStatus(),
+        readFrame(),
+        // The last 200 entries. A war room this narrow shows a tail, and the
+        // daemon holds the whole incident for anything that needs more.
+        readTimeline(-1, 200),
+        readHarnesses(),
+        readHosts(),
+        // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
+        // comment) — every poll after the first just returns the same object.
+        readHarnessIcons(),
+        // specs/20260911-153730-org-signin-dashboard: room-independent, polled
+        // on the same local-socket cadence as everything else here — never a
+        // second network client (research.md R4).
+        readOrgSession(),
+        readOrgDashboard(),
+      ]);
     setState(nextState);
     setFrame(nextFrame);
     setTimeline(nextTimeline);
@@ -161,6 +174,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
     setHostViews(buildAttachHostViews(hosts));
     setHarnessIcons(icons);
     setOrgSession(nextOrgSession.value);
+    setDashboard(nextDashboard);
     // Set once and never back to false — "looked, found nothing" and "never
     // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
     // `ready` prop), and a later poll finding zero harnesses must not revert a
@@ -244,6 +258,20 @@ export function App({ onJoin }: AppProps): JSX.Element {
     await refresh();
   }, [refresh]);
 
+  const onOpenIncident = useCallback(
+    async (incidentId: string): Promise<void> => {
+      const ack = await orgOpenIncident(incidentId, `panel-open-incident-${incidentId}-${Date.now()}`);
+      if (!ack || ack.outcome === 'rejected-locally') {
+        throw new Error(ack?.reason ?? 'That incident could not be opened.');
+      }
+      // Re-reads `frame` — once populated, `joined` flips true and the war
+      // room view (below) takes over, the same transition a `/j/<code>`
+      // join already produces.
+      await refresh();
+    },
+    [refresh],
+  );
+
   if (!firstRunDone) {
     // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
     // this is safe to gate on rather than incident state: it reads and writes
@@ -307,7 +335,17 @@ export function App({ onJoin }: AppProps): JSX.Element {
       />
 
       {!joined ? (
-        <JoinFlow onJoin={onJoin} />
+        <>
+          {/* specs/20260911-153730-org-signin-dashboard, T040/T041: the
+              org-wide home surface, shown alongside — never instead of —
+              the existing join-by-link flow below (FR-008). A user who has
+              never signed in, or belongs to more than one org and hasn't
+              chosen one yet, sees only JoinFlow, exactly as today. */}
+          {orgSession.signedIn && orgSession.orgSlug ? (
+            <Dashboard dashboard={dashboard} onOpenIncident={onOpenIncident} />
+          ) : null}
+          <JoinFlow onJoin={onJoin} />
+        </>
       ) : (
         <>
           <IncidentHeader frame={frame.value} aged={frame} />

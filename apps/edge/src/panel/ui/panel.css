@@ -137,6 +137,28 @@ body {
   flex-basis: 100%;
 }
 
+/* specs/20260911-153730-org-signin-dashboard, T040 — Dashboard.tsx. */
+.edge-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.edge-dashboard__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.edge-dashboard__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .edge-banner {
   border-radius: 8px;
   padding: 10px 12px;

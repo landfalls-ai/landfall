@@ -79,6 +79,7 @@ describe('org session — sign in, session persistence, sign out (US1)', () => {
       'org.signIn',
       'org.switch',
       'org.signOut',
+      'org.openIncident',
     ]);
     for (const verb of ORG_VERBS) {
       expect(IPC_VERBS as readonly string[]).toContain(verb);

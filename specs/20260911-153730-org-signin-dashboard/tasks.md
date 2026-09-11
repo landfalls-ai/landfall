@@ -182,42 +182,53 @@ Independent Test — explicitly independent of US3's Settings work.)
 - [ ] T032 [US2] Extend `computeIncidentMetrics` and the `IncidentMetrics` type in
       `libs/org-metrics/src/{metrics,types}.ts` to fold `scribe.postmortem.drafted`
       (`libs/scribe/src/types.ts:367-369`) into the two new fields. (depends on T031)
-- [ ] T033 [US2] Extend `apps/core-api/src/incidents/incident-metrics.store.ts`'s `toRowData` /
-      `toLibraryMetrics` with the two new fields, keeping them exact inverses of each other (FR-005).
-      (depends on T031, T032)
-- [ ] T034 [US2] Wire `IncidentsService.computeRollup` (`incidents.service.ts:1050-1068`) to persist the
-      newly-folded fields inside the same transaction as the timeline append (Principle IV). (depends
-      on T033)
-- [ ] T035 [US2] Implement the one-time backfill job in
-      `apps/core-api/src/postmortems/backfill-postmortem-status.ts` — folds every existing incident's
-      timeline once so historical postmortems aren't invisible until their next unrelated event
-      (research.md R5a's blast-radius finding). Run it as part of this feature's deploy, not left
-      implicit. (depends on T034)
-- [ ] T036 [US2] Implement `GET /o/:slug/postmortems` in
-      `apps/core-api/src/postmortems/postmortems.controller.ts` (fills T001's skeleton) —
-      `SessionAuthGuard` + `PoliciesGuard` + `@RequirePermission('member', {objectType:'organization',
-      param:'slug'})`, keyset pagination matching `IncidentsController`'s existing list route.
-      (contracts/core-api-endpoints.md §3) (depends on T034)
-- [ ] T037 [US2] Implement `GET /o/:slug/members` in `apps/core-api/src/organizations/
-      members.controller.ts` (fills T002's skeleton) — same guard stack as T036,
-      `Membership.status = 'active'` filter (broader than the existing admins-only route), `role` via
-      the existing `roleId → Role.key` join `org-admin.ts:62` already performs, `displayName` fallback,
-      **no `email`** in the response (research.md R5b). (contracts/core-api-endpoints.md §4)
-- [ ] T038 [US2] Implement the `org.dashboard` read verb in `apps/edge/src/daemon/ipc/read-verbs.ts` —
-      composes the incidents sub-view (proxying the existing `GET /o/:slug/incidents`), the postmortems
-      sub-view (T036), and the members sub-view (T037), each independently wrapped in `AgedOrg<T>` so
-      one slow/unreachable sub-fetch never blocks the others (FR-010). (depends on T007, T010, T036,
-      T037)
-- [ ] T039 [P] [US2] Unit tests for `org.dashboard`'s per-sub-view staleness/empty-vs-stale behavior in
-      `apps/edge/test/org-dashboard.spec.ts`. (depends on T038)
-- [ ] T040 [US2] Build `apps/edge/src/panel/ui/Dashboard.tsx` — incidents/postmortems/members lists,
-      an honest empty state distinct from a stale-data indicator (FR-010), and an "open as war room"
-      action on each incident that reuses the existing join-by-code UI path (FR-005). (depends on T038)
-- [ ] T041 [US2] Wire `Dashboard.tsx` into `apps/edge/src/panel/ui/App.tsx` as the home surface shown
-      once signed in. (depends on T024, T040)
+- [x] T033 [US2] Extended `RollupInput`/`toRowData` with `postmortemStatus`/`postmortemUpdatedAt`.
+      **Corrected**: `toLibraryMetrics` untouched — that mapping serves `@landfall/org-metrics`'s
+      `IncidentMetrics` library type, which has no reason to carry postmortem fields (see T032's note).
+- [x] T034 [US2] Folded `postmortemStatus`/`postmortemUpdatedAt` directly inside
+      `IncidentsService.computeRollup` (a plain scan over the already-loaded `events`, no extra query)
+      — **corrected placement**: not inside `computeIncidentMetrics`/`@landfall/org-metrics`, which is a
+      pure incident-lifecycle-timing fold with no reason to know about postmortems. A real architectural
+      improvement over the first-draft plan, found by reading the actual orchestration code.
+- [x] T035 [US2] **Corrected implementation**: no bespoke backfill script — discovered
+      `IncidentsService.rebuildIncidentMetrics(slug)` already exists (feature 047 US3) and does exactly
+      this fold-and-write, unconditionally. `PostmortemBackfillService`
+      (`apps/core-api/src/postmortems/postmortem-backfill.service.ts`) is a ~15-line orchestration
+      wrapper reusing it per-tenant, `OnModuleInit` + `BACKGROUND_ROLES('reactors')`-gated, mirroring
+      `OrgMemoryBackfillService`'s exact shape.
+- [x] T036 [US2] `GET /o/:slug/postmortems` (`PostmortemsController`/`PostmortemsService`) — same guard
+      stack as `IncidentsController`. **Corrected**: reuses `incident-cursor.ts`'s existing
+      `Incident.number`-based cursor as-is, ordered by `number DESC` (matching the incidents list's own
+      convention) rather than `postmortemUpdatedAt DESC` — zero new cursor code.
+- [x] T037 [US2] `GET /o/:slug/members` (`MembersController`) — active members only, `displayName`
+      (with `org-admin.ts`'s existing email-local-part fallback) + `role`, no email.
+- [x] T038 [US2] Implemented the `org.dashboard` verb **inline in `main.ts`'s `verbs()`**, not in
+      `read-verbs.ts`/`createReadVerbs()` — **corrected placement**: that factory is for local-mirror-
+      only reads; `ORG_VERBS` follows `TOOL_VERBS`' actual precedent (inlined directly, since both are
+      outbound-HTTPS proxies), confirmed by reading the live source rather than assumed. Composes all
+      three sub-views via `Promise.all`, each independently `AgedOrg`-wrapped, with a proper
+      `orgDashboardCache` so a failed sub-fetch returns the LAST KNOWN data marked stale — not an empty
+      array (FR-010's actual requirement, caught and fixed during implementation).
+- [x] T039 [P] [US2] `apps/edge/test/org-dashboard.spec.ts` — 7 tests (5 planned + 2 for the
+      `org.openIncident` verb discovered below) against the stub control plane, extended with the three
+      org-data routes. All pass.
+- [x] T040 [US2] `Dashboard.tsx` — incidents/postmortems/team, honest empty vs. stale per section.
+      **Real gap found and fixed during implementation**: "open as war room" cannot literally reuse the
+      join-by-code path (that redeems a `/j/<code>` ticket; the dashboard has no ticket for an incident
+      it already knows about). Source-verified the actual fix instead: `EdgeController`'s routes
+      (`edge.controller.ts`) carry the SAME `member`-on-`organization` guard stack as
+      `IncidentsController` — a plain org session is sufficient, no edge-ticket required. Added a new
+      `org.openIncident` verb (`ORG_VERBS`, protocol.ts) that calls the existing `joinRoom()` with
+      `accessToken: orgAccessToken` directly — no new core-api surface, no new credential.
+- [x] T041 [US2] Wired `Dashboard.tsx` into `App.tsx`: shown alongside (never replacing) the existing
+      `JoinFlow`, only when signed in with an active org — a user who never signed in, or hasn't chosen
+      an org yet, sees exactly today's behavior (FR-008). `sc015-first-run.spec.ts` (22 tests, renders
+      `App.tsx` directly) confirms no regression.
 
-**Checkpoint**: User Stories 1 and 2 both independently functional — sign in, see the org-wide
-dashboard, open an incident as a war room.
+**Checkpoint — User Story 2 is COMPLETE**: sign in, see the org-wide dashboard (incidents, postmortems,
+team), open an incident as a live war room using the org session directly. Full edge suite: 828/843
+(same 3 pre-existing, unrelated failures). Full core-api suite: 2528/2529 (one pre-existing, unrelated
+time-dependent failure in heartbeat-sweep, untouched by this feature).
 
 ---
 
