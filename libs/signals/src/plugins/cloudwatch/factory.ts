@@ -65,6 +65,9 @@ export class CloudWatchSourceFactory implements SourcePluginFactory<AwsPluginCon
       accessKeyId: credentials.accessKeyId,
       secretAccessKey: credentials.secretAccessKey,
       sessionToken: credentials.sessionToken,
+      // specs/334-aws-endpoint-guard: the SAME "outside production only" gate
+      // remote-source's own plaintext-endpoint carve-out uses.
+      allowInsecureEndpoint: deps.remoteInsecureAllowed ?? false,
     });
   }
 

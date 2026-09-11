@@ -18,6 +18,7 @@
     "@datadog/datadog-api-client": "^1.28.0",
     "@landfall/buzz-bridge": "workspace:*",
     "@landfall/config": "workspace:*",
+    "@landfall/net-policy": "workspace:*",
     "@grpc/grpc-js": "1.14.4",
     "@grpc/proto-loader": "0.8.1",
     "@modelcontextprotocol/sdk": "1.29.0",

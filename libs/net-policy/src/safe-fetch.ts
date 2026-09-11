@@ -26,7 +26,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { promises as dnsPromises } from 'node:dns';
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
-import { classifyAddress, classifyHostname, type IpRefusalReason } from './ip-policy';
+import { classifyAddress, classifyHostname, type AddressPolicy, type IpRefusalReason } from './ip-policy';
 
 /** Why a fetch was refused. Audited; never returned to an unauthenticated caller. */
 export type FetchRefusalReason =
@@ -58,6 +58,18 @@ export class SafeFetchError extends Error {
 export interface SafeFetchOptions {
   /** Permits `http://`. Only ever true in local development (FR-031). */
   allowInsecureHttp?: boolean;
+  /**
+   * specs/106-url-ssrf-boundary (epic #331 review finding E1, operator-
+   * resolved): which {@link AddressPolicy} tier governs this call.
+   * `'public-only'` (default) — every private/internal/reserved address is
+   * refused. `'allow-private'` — a self-hosted-infrastructure provider
+   * (Prometheus/Loki/Grafana/remote-source) may name a private-network
+   * address or hostname. Cloud metadata (`link-local`) and loopback-in-
+   * production stay refused under EITHER tier — see `ip-policy.ts`'s header
+   * comment. Callers choose the tier per adapter/provider, never per request
+   * body field.
+   */
+  addressPolicy?: AddressPolicy;
   /** Hard cap on the response body, in bytes. The read is ABORTED at the cap. */
   maxBytes?: number;
   /** Per-request budget, in milliseconds. */
@@ -91,9 +103,9 @@ export interface SafeFetchOptions {
    * A grep for this option across the `apps` and `libs` source trees should
    * find it only in tests.
    */
-  classifyAddressOverride?: (address: string) => ReturnType<typeof classifyAddress>;
+  classifyAddressOverride?: (address: string, policy?: AddressPolicy) => ReturnType<typeof classifyAddress>;
   /** TEST SEAM, as above, for the pre-resolution hostname rules. */
-  classifyHostnameOverride?: (hostname: string) => ReturnType<typeof classifyHostname>;
+  classifyHostnameOverride?: (hostname: string, policy?: AddressPolicy) => ReturnType<typeof classifyHostname>;
 }
 
 /** Defaults from contracts/auth-flows.md §6. */
@@ -132,11 +144,12 @@ export async function resolveAndValidate(
   rawUrl: string,
   opts: Pick<
     SafeFetchOptions,
-    'allowInsecureHttp' | 'classifyAddressOverride' | 'classifyHostnameOverride'
+    'allowInsecureHttp' | 'addressPolicy' | 'classifyAddressOverride' | 'classifyHostnameOverride'
   > = {},
 ): Promise<{ url: URL; address: string; family: number }> {
-  const addressPolicy = opts.classifyAddressOverride ?? classifyAddress;
-  const hostnamePolicy = opts.classifyHostnameOverride ?? classifyHostname;
+  const tier: AddressPolicy = opts.addressPolicy ?? 'public-only';
+  const classifyAddressFn = opts.classifyAddressOverride ?? classifyAddress;
+  const classifyHostnameFn = opts.classifyHostnameOverride ?? classifyHostname;
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -153,7 +166,7 @@ export async function resolveAndValidate(
     }
   }
 
-  const hostVerdict = hostnamePolicy(url.hostname);
+  const hostVerdict = classifyHostnameFn(url.hostname, tier);
   if (!hostVerdict.allowed) {
     throw new SafeFetchError(
       'hostname_refused',
@@ -164,7 +177,7 @@ export async function resolveAndValidate(
 
   // An address literal needs no resolution — it has already been classified.
   const literalHost = url.hostname.replace(/^\[|\]$/g, '');
-  const literalVerdict = addressPolicy(literalHost);
+  const literalVerdict = classifyAddressFn(literalHost, tier);
   if (literalVerdict.allowed) {
     return { url, address: literalHost, family: literalHost.includes(':') ? 6 : 4 };
   }
@@ -184,7 +197,7 @@ export async function resolveAndValidate(
 
   // EVERY address must pass. A partial pass is a refusal.
   for (const entry of addresses) {
-    const verdict = addressPolicy(entry.address);
+    const verdict = classifyAddressFn(entry.address, tier);
     if (!verdict.allowed) {
       throw new SafeFetchError(
         'address_refused',

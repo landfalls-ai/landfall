@@ -314,7 +314,10 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
   describe('CloudWatch plugin (LocalStack) — RAW passthrough', () => {
     let plugin: CloudWatchPlugin;
     beforeAll(() => {
-      plugin = new CloudWatchPlugin(awsConfig);
+      // specs/334-aws-endpoint-guard: constructed directly (not through the
+      // factory/`TenantCredentialResolver`), so the dev/CI carve-out for
+      // LocalStack's plain-http endpoint must be set explicitly here.
+      plugin = new CloudWatchPlugin({ ...awsConfig, allowInsecureEndpoint: true });
     });
 
     it('advertises only read operations', () => {
@@ -495,10 +498,18 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     });
 
     it('a dead coralogix source does not block a healthy source in the same registry', async () => {
-      const registry = createPluginRegistry({
-        aws: awsConfig,
-        coralogix: { apiBase: 'http://127.0.0.1:1', apiKey: 'dev-key' },
-      });
+      // specs/334-aws-endpoint-guard: `createPluginRegistry` called directly
+      // (not through `TenantCredentialResolver`, which wires this itself from
+      // `AppConfigService.nodeEnv`) needs the SAME dev/CI carve-out passed
+      // explicitly — `awsConfig.endpoint` is LocalStack's plain-http endpoint.
+      const registry = createPluginRegistry(
+        {
+          aws: awsConfig,
+          coralogix: { apiBase: 'http://127.0.0.1:1', apiKey: 'dev-key' },
+        },
+        undefined,
+        { remoteInsecureAllowed: true },
+      );
       const dead = await registry.invoke('coralogix', 'query', { query: 'source logs' }, ctx);
       expect(dead.partial).toBe(true);
 
@@ -524,10 +535,11 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
 
   describe('registry list + graceful degradation (FR-010)', () => {
     it('lists both connected plugins with their operations', () => {
-      const registry = createPluginRegistry({
-        aws: awsConfig,
-        datadog: { apiBase: datadog.url, apiKey: 'k', appKey: 'a' },
-      });
+      const registry = createPluginRegistry(
+        { aws: awsConfig, datadog: { apiBase: datadog.url, apiKey: 'k', appKey: 'a' } },
+        undefined,
+        { remoteInsecureAllowed: true },
+      );
       const listed = registry.list();
       const sources = listed.map((p) => p.source).sort();
       // 627-aws-security-signals (senior design review M2): `aws:` now constructs FOUR
@@ -547,11 +559,15 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     });
 
     it('a dead source degrades (partial + error) while another still returns', async () => {
-      const registry = createPluginRegistry({
-        aws: awsConfig,
-        // Datadog pointed at a dead endpoint (connection refused).
-        datadog: { apiBase: 'http://127.0.0.1:1', apiKey: 'k', appKey: 'a' },
-      });
+      const registry = createPluginRegistry(
+        {
+          aws: awsConfig,
+          // Datadog pointed at a dead endpoint (connection refused).
+          datadog: { apiBase: 'http://127.0.0.1:1', apiKey: 'k', appKey: 'a' },
+        },
+        undefined,
+        { remoteInsecureAllowed: true },
+      );
 
       const dead = await registry.invoke(
         'datadog',
@@ -584,20 +600,22 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     });
 
     it('an unknown source degrades gracefully (partial + error), no throw', async () => {
-      const registry = createPluginRegistry({
-        aws: awsConfig,
-        datadog: { apiBase: datadog.url, apiKey: 'k', appKey: 'a' },
-      });
+      const registry = createPluginRegistry(
+        { aws: awsConfig, datadog: { apiBase: datadog.url, apiKey: 'k', appKey: 'a' } },
+        undefined,
+        { remoteInsecureAllowed: true },
+      );
       const result = await registry.invoke('pagerduty', 'anything', {}, ctx);
       expect(result.partial).toBe(true);
       expect(result.error).toContain('No plugin connected');
     });
 
     it('an unknown operation degrades gracefully (partial + error), no throw', async () => {
-      const registry = createPluginRegistry({
-        aws: awsConfig,
-        datadog: { apiBase: datadog.url, apiKey: 'k', appKey: 'a' },
-      });
+      const registry = createPluginRegistry(
+        { aws: awsConfig, datadog: { apiBase: datadog.url, apiKey: 'k', appKey: 'a' } },
+        undefined,
+        { remoteInsecureAllowed: true },
+      );
       const result = await registry.invoke('cloudwatch', 'deleteEverything', {}, ctx);
       expect(result.partial).toBe(true);
       expect(result.error).toContain('Unknown cloudwatch operation');

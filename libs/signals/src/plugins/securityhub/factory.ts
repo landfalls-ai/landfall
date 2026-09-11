@@ -57,6 +57,8 @@ export class SecurityHubSourceFactory implements SourcePluginFactory<AwsPluginCo
       accessKeyId: credentials.accessKeyId,
       secretAccessKey: credentials.secretAccessKey,
       sessionToken: credentials.sessionToken,
+      // specs/334-aws-endpoint-guard: see cloudwatch/factory.ts's identical field for why.
+      allowInsecureEndpoint: deps.remoteInsecureAllowed ?? false,
     });
   }
 

@@ -13,6 +13,7 @@ import {
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
 import { rawResult } from '../plugin';
+import { awsEndpointGuard } from '@landfall/net-policy';
 import type { AwsPluginConfig } from '../cloudwatch/cloudwatch.plugin';
 
 export type { AwsPluginConfig };
@@ -33,6 +34,8 @@ export class SecurityHubPlugin {
         secretAccessKey: config.secretAccessKey,
         ...(config.sessionToken ? { sessionToken: config.sessionToken } : {}),
       },
+      // specs/334-aws-endpoint-guard: see cloudwatch.plugin.ts's identical field for why.
+      requestHandler: awsEndpointGuard(config.allowInsecureEndpoint ?? false),
     });
   }
 

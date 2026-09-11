@@ -27,6 +27,22 @@ export const remoteCredentialSchema = z
   })
   .passthrough();
 
+/**
+ * specs/107-url-read-time-revalidation (M7 scoping note): `deps.fetchImpl`
+ * (core-api's `guardedFetch`) only guards the `http` transport — `createSourceClient`
+ * hands it to `HttpSourceClient`, which is the only client that is fetch-shaped.
+ * The `grpc` transport (`GrpcSourceClient`, `@grpc/grpc-js`) has NO fetch call
+ * anywhere: it is a native gRPC channel (its own TLS/credentials handling), so a
+ * fetch-based guard cannot apply to it directly and passing `fetchImpl` through
+ * is a harmless no-op for it. Guarding gRPC's address needs a DIFFERENT
+ * mechanism (validating the target address before opening the channel, the
+ * same shape #334's AWS guard uses via a custom `channelCredentials`/resolver)
+ * — deliberately OUT OF SCOPE for this story, tracked as a follow-up rather
+ * than left silently unguarded without a record: a gRPC remote-source
+ * connection today gets the write-time `checkUrlFields` guard (#332, since its
+ * schema's `baseUrl` field is `type: 'url'` regardless of transport) but NOT
+ * this story's read-time re-validation.
+ */
 export class RemoteSourceFactory implements SourcePluginFactory<RemotePluginConfig> {
   readonly sourceId = 'remote';
   readonly integrationId = 'remote-source';
@@ -69,6 +85,19 @@ export class RemoteSourceFactory implements SourcePluginFactory<RemotePluginConf
       // A plaintext endpoint is only acceptable outside production, the same gate the
       // integrations wizard applied when this connection was last verified.
       insecure: deps.remoteInsecureAllowed ?? false,
+      // specs/107-url-read-time-revalidation (senior design review M7,
+      // SECURITY-CRITICAL): this was previously dropped on the floor here —
+      // `RemoteSourcePlugin`'s constructor and `HttpSourceClient` both already
+      // accept `fetchImpl` (used correctly by this factory's own `create()`
+      // callers in tests), but the PRODUCTION path through `buildFrom` never
+      // forwarded it, so every real read against an admin-supplied,
+      // marketplace-installed `baseUrl` fell back to raw, unguarded global
+      // `fetch` — the highest-risk unguarded path in this story. `deps.fetchImpl`
+      // is core-api's `guardedFetch`, tuned for this source (`'allow-private'`
+      // tier — the same E1 policy #332 applies at configure-time — plus a
+      // generous byte cap so it never becomes stricter than
+      // `HttpSourceClient`'s own `REMOTE_SOURCE_MAX_RESPONSE_BYTES` cap).
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     });
   }
 }

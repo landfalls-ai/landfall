@@ -193,6 +193,15 @@ export class BuzzConnectionService {
     if (!isAcceptableRelayUrl(relayUrl, this.allowInsecureRelay())) {
       throw new BadRequestException('relayUrl must be an https URL');
     }
+    // specs/106-url-ssrf-boundary (senior design review M2): this route is
+    // Buzz's OWN admin route and never goes through `IntegrationsService
+    // .configure`/`configureForTenant` — `isAcceptableRelayUrl` above checks
+    // only the SCHEME, so `relayUrl`'s address was completely unvalidated
+    // before this. Buzz keeps the strict `'public-only'` AddressPolicy tier
+    // (E1) — a relay URL is an attacker-reachable, admin-typed destination,
+    // not infrastructure the org self-hosts privately.
+    const urlRefusal = await this.integrations.checkUrlFields(BUZZ_INTEGRATION_ID, { relayUrl });
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
     if (!UUID.test(channelId)) throw new BadRequestException('channelId must be a UUID');
 
     const existing = await this.entry(tenantId);

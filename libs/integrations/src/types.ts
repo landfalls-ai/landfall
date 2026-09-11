@@ -18,6 +18,16 @@ export interface ConfigField {
   required?: boolean;
   help?: string;
   options?: string[]; // for type 'select'
+  /**
+   * specs/106-url-ssrf-boundary (senior design review S1): marks a field as
+   * subject to the address/scheme SSRF check even when its render `type` is
+   * NOT `'url'` — e.g. a credential-shaped incoming-webhook URL that is
+   * `type: 'secret'` for good reason (never echoed to the client) but is
+   * still an admin-supplied network destination Landfall's own server
+   * connects to. `findUrlFields` treats `type === 'url' || urlPolicy` as the
+   * complete set of fields needing the check, independent of render type.
+   */
+  urlPolicy?: boolean;
 }
 
 export interface IntegrationConfigSchema {

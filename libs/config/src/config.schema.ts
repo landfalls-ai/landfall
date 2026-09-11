@@ -411,6 +411,15 @@ export const configSchema = z.object({
    *  exactly one place it can be got wrong. */
   TENANT_IDP_ALLOW_INSECURE: z.string().default('false'),
 
+  // ── specs/106-url-ssrf-boundary (epic #331): the integrations-boundary address
+  // policy ────────────────────────────────────────────────────────────────────
+  /** Allows `http://` (and, composed with the `AddressPolicy` tier, loopback/
+   *  private/CGNAT/unique-local addresses) for admin-supplied provider URLs in
+   *  LOCAL development/CI. Default-off, and forced to `false` whenever
+   *  NODE_ENV === 'production' — see `AppConfigService.integrations`, the exact
+   *  same clamp-in-the-config-service shape `tenantIdp.allowInsecureHttp` uses. */
+  INTEGRATIONS_ALLOW_INSECURE_URL: z.string().default('false'),
+
   // Feature 118 (CXI-2): runtime selection of the ContextDriver implementation
   // (research.md R10). Default 'postgres' is byte-identical to CXI-1's own
   // compile-time-only wiring — this variable existing at all is the one

@@ -537,6 +537,27 @@ export class AppConfigService {
   }
 
   /**
+   * specs/106-url-ssrf-boundary (epic #331) — the integrations boundary's own
+   * insecure-URL escape hatch, mirroring {@link tenantIdp}'s
+   * `allowInsecureHttp` getter EXACTLY, including the clamp-in-the-config-
+   * service placement: `INTEGRATIONS_ALLOW_INSECURE_URL` is never set in any
+   * deployed environment, and this clamp means that even if it were, it would
+   * have no effect. Consumed by `IntegrationsService.checkUrlFields` (and the
+   * Buzz connection service's own call into it) as the `allowInsecureHttp`
+   * flag on `@landfall/net-policy`'s `resolveAndValidate`, composed with
+   * `devExemptAddressPolicy`/`devExemptHostnamePolicy` when true — see that
+   * service for how it composes with the per-provider `AddressPolicy` tier
+   * (E1), which is an orthogonal, always-on classification and NOT gated by
+   * this flag.
+   */
+  get integrations(): { allowInsecureUrls: boolean } {
+    const requested = this.get('INTEGRATIONS_ALLOW_INSECURE_URL') === 'true';
+    return {
+      allowInsecureUrls: this.nodeEnv === 'production' ? false : requested,
+    };
+  }
+
+  /**
    * Feature 043 (FR-050, T004) — Keycloak is OPTIONAL. `dev` is deployed with
    * no Keycloak at all (feature 035, `deploy_keycloak = false`), and after this
    * feature Keycloak is only ever reachable by `isInternal` organizations. An

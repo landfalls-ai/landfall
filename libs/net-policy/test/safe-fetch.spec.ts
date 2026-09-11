@@ -247,6 +247,89 @@ describe('safeFetch — redirects (FR-033)', () => {
   });
 });
 
+describe("safeFetch/resolveAndValidate — addressPolicy tiers (specs/106-url-ssrf-boundary, epic #331 review finding E1)", () => {
+  // The exact scenario E1 exists to fix: a self-hosted Prometheus/Loki/Grafana
+  // reachable ONLY on the org's private network must be connectable under
+  // 'allow-private', while an attacker-reachable provider (modelled here as a
+  // Buzz-relay-shaped URL) stays refused under the default 'public-only' tier
+  // — proving the per-provider-class policy end to end, not just that the
+  // classifier answers differently in isolation.
+  let privateServer: Server;
+  let privatePort: number;
+
+  beforeAll(async () => {
+    privateServer = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    // 127.0.0.1 is loopback, not "private" — the classifier requires a real
+    // RFC1918 address for the 'private' reason this suite is proving, so this
+    // one server is reached at BOTH its real loopback address (refused even
+    // under allow-private, since loopback and addressPolicy are orthogonal)
+    // and via the classifier override below, which stands in for a real
+    // 10.0.0.0/8 host reachable only inside the org's network.
+    privatePort = await listen(privateServer);
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => privateServer.close(() => resolve()));
+  });
+
+  // Stands in for "the DNS name resolves to a real private-network address" —
+  // the override delegates every OTHER decision to the real classifier
+  // (identical honesty contract to `allowOwnListener` above), just at a
+  // 10.0.0.0/8 address rather than loopback, since safe-fetch's own listener
+  // can only ever bind loopback in this test process.
+  const asPrivateNetworkHost = {
+    classifyAddressOverride: (address: string, policy?: 'public-only' | 'allow-private') =>
+      address === '127.0.0.1' ? classifyAddress('10.0.0.1', policy) : classifyAddress(address, policy),
+    classifyHostnameOverride: (hostname: string, policy?: 'public-only' | 'allow-private') =>
+      hostname === '127.0.0.1' ? classifyHostname('10.0.0.1', policy) : classifyHostname(hostname, policy),
+  };
+
+  it('refuses a private-network address under the default public-only tier (Buzz relay shape)', async () => {
+    await expect(
+      safeFetch(`http://127.0.0.1:${privatePort}/`, {
+        allowInsecureHttp: true,
+        ...asPrivateNetworkHost,
+      }),
+    ).rejects.toMatchObject({ reason: 'hostname_refused', addressReason: 'private' });
+  });
+
+  it('accepts the SAME private-network address under allow-private (Prometheus/Loki/Grafana shape)', async () => {
+    const result = await safeFetch(`http://127.0.0.1:${privatePort}/`, {
+      allowInsecureHttp: true,
+      addressPolicy: 'allow-private',
+      ...asPrivateNetworkHost,
+    });
+    expect(result.status).toBe(200);
+  });
+
+  it('still refuses cloud metadata under allow-private — the tier never widens link-local', async () => {
+    await expect(
+      safeFetch('https://169.254.169.254/latest/meta-data/', { addressPolicy: 'allow-private' }),
+    ).rejects.toMatchObject({ reason: 'hostname_refused', addressReason: 'link-local' });
+  });
+
+  it("accepts a self-hosted-naming-convention hostname (http://prometheus:9090 shape) only under allow-private", async () => {
+    const bareHostname = {
+      classifyAddressOverride: () => ({ allowed: true as const }),
+      classifyHostnameOverride: (hostname: string, policy?: 'public-only' | 'allow-private') =>
+        hostname === '127.0.0.1' ? classifyHostname('prometheus', policy) : classifyHostname(hostname, policy),
+    };
+    await expect(
+      safeFetch(`http://127.0.0.1:${privatePort}/`, { allowInsecureHttp: true, ...bareHostname }),
+    ).rejects.toMatchObject({ reason: 'hostname_refused', addressReason: 'reserved' });
+
+    const result = await safeFetch(`http://127.0.0.1:${privatePort}/`, {
+      allowInsecureHttp: true,
+      addressPolicy: 'allow-private',
+      ...bareHostname,
+    });
+    expect(result.status).toBe(200);
+  });
+});
+
 describe('resolveAndValidate — DNS rebinding (FR-034)', () => {
   it('refuses a name resolving to a MIX of permitted and forbidden addresses', async () => {
     const dns = require('node:dns') as typeof import('node:dns');
