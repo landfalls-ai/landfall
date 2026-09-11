@@ -28,7 +28,7 @@ function harness(events: Ev[]) {
     opsgenieWriteAccessFor: jest.fn().mockResolvedValue({ ok: false, reason: 'not-configured' }),
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const service = new CommsService(incidents as any, {} as any, { commsWebhookUrl: undefined } as any, integrations as any);
+  const service = new CommsService(incidents as any, {} as any, { commsWebhookUrl: undefined } as any, integrations as any, {} as any);
   return { service, incidents, appendEvent, timeline };
 }
 
