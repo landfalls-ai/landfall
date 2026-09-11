@@ -15,6 +15,7 @@
 // engine: `connect-src 'none'`.
 import type {
   Aged,
+  AgedOrg,
   AttachHostStatus,
   EdgeRpcEnvelope,
   IpcVerb,
@@ -203,5 +204,65 @@ export async function attachHost(hostId: string, channelId: string, idempotencyK
 
 export async function detachHost(hostId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
   const envelope = await call<WriteAck>('detach', { harnessId: 'claude-code', host: hostId, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Org session (specs/20260911-153730-org-signin-dashboard, T026)
+// ---------------------------------------------------------------------------
+
+export interface OrgSessionSummary {
+  signedIn: boolean;
+  email?: string;
+  orgName?: string;
+  orgSlug?: string;
+  expiresAt?: string;
+  expiresSoon?: boolean;
+}
+
+export interface OrgListItem {
+  slug: string;
+  name: string;
+  role: string;
+}
+
+/** `org.session` — the ONLY shape the panel ever sees for sign-in state,
+ * never a token (`ORG_VERBS`'s own hard invariant). Falls back to
+ * signed-out on any bridge failure, matching `readHarnesses()`'s fail-open
+ * shape: a panel that cannot reach the daemon shows "not signed in", never
+ * an error state that blocks the rest of the UI. */
+export async function readOrgSession(): Promise<AgedOrg<OrgSessionSummary>> {
+  const envelope = await call<AgedOrg<OrgSessionSummary>>('org.session');
+  return envelope.ok
+    ? envelope.result
+    : { value: { signedIn: false }, fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: true };
+}
+
+/** `org.list` — every organization this user belongs to (FR-006a). */
+export async function readOrgList(): Promise<OrgListItem[]> {
+  const envelope = await call<AgedOrg<OrgListItem[]>>('org.list');
+  return envelope.ok ? envelope.result.value : [];
+}
+
+/** Triggers the browser-handoff sign-in (research.md R1). Acceptance, never
+ * a verdict — the caller learns the outcome by polling `readOrgSession()`,
+ * exactly like every other long-running daemon action (`castVote`'s own
+ * doc comment explains why this shape is deliberate). */
+export async function orgSignIn(idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.signIn', { idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+export async function orgSignOut(idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.signOut', { idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+/** Switches the active organization (FR-006a). See research.md R6 for the
+ * three outcomes this can resolve to server-side — the panel only ever sees
+ * `accepted`/`rejected-locally` here, and re-reads `org.session` for the
+ * result, same pattern as `orgSignIn`. */
+export async function orgSwitch(slug: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.switch', { slug, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
 }

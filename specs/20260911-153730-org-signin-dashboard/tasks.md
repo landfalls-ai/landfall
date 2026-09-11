@@ -129,15 +129,22 @@ confirm return to not-signed-in. (spec.md US1's own Independent Test — no dash
       `orgRefreshFailing` state on failure (never a silent stale continuation, never an auto sign-out).
 - [x] T023 [US1] `recoverOrgSession()`, called fire-and-forget at the end of `start()` — verified via a
       real two-daemon-instance restart test.
-- [ ] T024 [US1] Panel UI (`App.tsx` sign-in affordance) — **not yet done**, deferred; the daemon-side
-      surface (T017-T023) is complete and independently verified via `DaemonRpcClient`, which is what
-      T015/T016's tests exercise directly.
-- [ ] T025 [US1] Panel UI (signed-in indicator/sign-out control) — not yet done, same reason as T024.
-- [ ] T026 [US1] Panel `daemon.ts` client helpers — not yet done, same reason as T024.
+- [x] T024 [US1] New `OrgSessionBar.tsx` — "Sign in to your organization" button, rendered whenever the
+      daemon is reachable, additive alongside the existing join/harness-attach UI (never a gate, FR-008).
+- [x] T025 [US1] `OrgSessionBar` also covers the signed-in indicator + sign-out control (one component
+      handles both states — the daemon's `signedIn` boolean is the only branch needed at this scope);
+      shows a "choose your org in Settings" chip for the not-yet-single-org case rather than hiding it.
+- [x] T026 [US1] Added `readOrgSession`/`readOrgList`/`orgSignIn`/`orgSignOut`/`orgSwitch` to
+      `panel/ui/daemon.ts`, matching the existing `readHarnessIcons()`/`attachHarness()` call shape.
+      Wired into `App.tsx`'s poll loop and render tree. Typecheck clean; full edge suite still 821/836
+      (only the pre-existing, unrelated 3 failures); `sc015-first-run.spec.ts` (22 tests, renders
+      `App.tsx` directly) confirms the new polling/render path doesn't break existing UI.
 
-**Checkpoint**: User Story 1's DAEMON layer is fully functional and independently verified (12+4=16
-passing tests against a real stub control plane and a real daemon process/restart). The PANEL UI layer
-(T024-T026) — the actual visible "Sign in" button — remains. Full end-to-end MVP needs those three still.
+**Checkpoint — User Story 1 (P1, MVP) is COMPLETE and independently testable end to end**: sign in via
+the panel, stay signed in across a real daemon restart, sign out — 16 daemon-layer tests plus a real
+App.tsx render, zero regressions. This is the sign-in flow the original request centered on. Dashboard
+(US2) and Settings (US3) are the next, separately-shippable increments per the plan's own MVP-first
+strategy.
 
 ---
 

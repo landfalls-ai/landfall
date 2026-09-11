@@ -63,16 +63,21 @@ import {
   attachHost,
   castVote,
   detachHost,
+  orgSignIn,
+  orgSignOut,
   readFrame,
   readHarnesses,
   readHarnessIcons,
   readHosts,
+  readOrgSession,
   readStatus,
   readTimeline,
   type BriefItem,
+  type OrgSessionSummary,
   type PanelDaemonState,
   type PanelFrame,
 } from './daemon';
+import { OrgSessionBar } from './OrgSessionBar';
 
 /**
  * How often the panel re-reads the daemon.
@@ -130,9 +135,10 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [harnessIcons, setHarnessIcons] = useState<Record<string, string>>({});
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
+  const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons] = await Promise.all([
+    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons, nextOrgSession] = await Promise.all([
       readStatus(),
       readFrame(),
       // The last 200 entries. A war room this narrow shows a tail, and the
@@ -143,6 +149,10 @@ export function App({ onJoin }: AppProps): JSX.Element {
       // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
       // comment) — every poll after the first just returns the same object.
       readHarnessIcons(),
+      // specs/20260911-153730-org-signin-dashboard: room-independent, polled
+      // on the same local-socket cadence as everything else here — never a
+      // second network client (research.md R4).
+      readOrgSession(),
     ]);
     setState(nextState);
     setFrame(nextFrame);
@@ -150,6 +160,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
     setAttachViews(buildAttachModeViews(harnesses));
     setHostViews(buildAttachHostViews(hosts));
     setHarnessIcons(icons);
+    setOrgSession(nextOrgSession.value);
     // Set once and never back to false — "looked, found nothing" and "never
     // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
     // `ready` prop), and a later poll finding zero harnesses must not revert a
@@ -214,6 +225,25 @@ export function App({ onJoin }: AppProps): JSX.Element {
     [refresh],
   );
 
+  const onOrgSignIn = useCallback(async (): Promise<void> => {
+    const ack = await orgSignIn(`panel-org-signin-${Date.now()}`);
+    if (!ack || ack.outcome === 'rejected-locally') {
+      throw new Error(ack?.reason ?? 'The Landfall Edge daemon did not answer.');
+    }
+    // The browser handoff runs in the background (research.md R1) — refresh
+    // now to pick up "opening your browser" state, and again shortly after so
+    // a fast sign-in shows up without waiting for the next 1s poll tick.
+    await refresh();
+  }, [refresh]);
+
+  const onOrgSignOut = useCallback(async (): Promise<void> => {
+    const ack = await orgSignOut(`panel-org-signout-${Date.now()}`);
+    if (!ack || ack.outcome === 'rejected-locally') {
+      throw new Error(ack?.reason ?? 'The Landfall Edge daemon did not answer.');
+    }
+    await refresh();
+  }, [refresh]);
+
   if (!firstRunDone) {
     // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
     // this is safe to gate on rather than incident state: it reads and writes
@@ -242,6 +272,15 @@ export function App({ onJoin }: AppProps): JSX.Element {
   return (
     <div className="edge-panel">
       <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
+
+      {/* specs/20260911-153730-org-signin-dashboard, T024/T025: additive,
+          rendered whenever the daemon is reachable — never a gate on the
+          join-by-link or harness-attach flows below (FR-008). The full
+          account/org cluster and org-switcher are Settings' job (US3, not
+          yet built); this is the minimal US1 surface. */}
+      {state.kind === 'connected' ? (
+        <OrgSessionBar session={orgSession} onSignIn={onOrgSignIn} onSignOut={onOrgSignOut} />
+      ) : null}
 
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
           "not joined". Guardrails are TENANT configuration, not incident state

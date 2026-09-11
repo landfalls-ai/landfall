@@ -92,6 +92,51 @@ body {
   gap: 6px;
 }
 
+/* specs/20260911-153730-org-signin-dashboard, T024/T025 — deliberately a
+ * thin bar, matching `.edge-connection`'s own density: this is a status
+ * strip, not a hero surface. The full account/org cluster is Settings'
+ * job (US3). */
+.edge-org-session {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 0;
+}
+
+.edge-org-session__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.edge-org-session button {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2a2f38);
+  background: var(--bg-raised, #171a20);
+  color: inherit;
+  cursor: pointer;
+}
+
+.edge-org-session button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Same tone/shape as `.edge-attach__error`/`.edge-join__error` — the
+ * established "the daemon said no, here's why" convention. */
+.edge-org-session__error {
+  color: var(--danger, #e06c75);
+  font-size: 12px;
+  margin: 0;
+  flex-basis: 100%;
+}
+
 .edge-banner {
   border-radius: 8px;
   padding: 10px 12px;
