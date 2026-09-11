@@ -5,6 +5,8 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } f
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { CommsService } from './comms.service';
+import { PagingLinkService } from './paging-link.service';
+import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
 
 interface DraftBody { channel: string; body?: string; kind?: string; milestone?: string; detail?: string; nextUpdateMins?: number; impact?: string }
 interface ApproveBody { version: string }
@@ -14,7 +16,24 @@ interface InboundBody { author: string; text: string; channel: string }
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class CommsController {
-  constructor(private readonly comms: CommsService) {}
+  constructor(
+    private readonly comms: CommsService,
+    private readonly pagingLinks: PagingLinkService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /** 195-paging-sync (T019): what this room is linked to, for the paging action
+   * buttons to know what to draft against. Member-readable (this controller's
+   * existing guard). Nulls when unlinked — no create-flow exception (M2/M3). */
+  @Get('paging-links')
+  async pagingLinks_(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    const [pagerDutyIncidentId, opsgenieAlertId] = await Promise.all([
+      this.pagingLinks.resolvePagerDutyIncidentId(slug, incidentId),
+      tenantId ? this.pagingLinks.resolveOpsgenieAlertId(tenantId, incidentId) : Promise.resolve(null),
+    ]);
+    return { pagerDutyIncidentId, opsgenieAlertId };
+  }
 
   @Get('status-update')
   statusUpdate(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Query('impact') impact?: string, @Query('nextUpdateMins') nextUpdateMins?: string) {

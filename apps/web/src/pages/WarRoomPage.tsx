@@ -46,7 +46,7 @@ import { ContextView } from '@landfall/warroom-ui';
 import { IncidentSubTabs, type IncidentTab } from '@landfall/warroom-ui';
 import { VettingPanel } from '@landfall/warroom-ui';
 
-import { OnCallPanel } from '@landfall/warroom-ui';
+import { OnCallPanel, PagingActionsPanel } from '@landfall/warroom-ui';
 import { useAdmission } from '@landfall/warroom-ui';
 import { VoicePanel } from '@landfall/warroom-ui';
 import { AgentShareDialog } from '@landfall/warroom-ui';
@@ -504,6 +504,11 @@ export function WarRoomPage({
                       floating overlay, never mounted on org-level pages. */}
                   <DemoWizard slug={slug} incidentId={incident} />
                   <OnCallPanel slug={slug} incident={incident} />
+                  {/* 195-paging-sync (S3): its OWN panel, not bolted onto
+                      OnCallPanel — that component is schedule/escalation-
+                      policy-scoped and returns null under conditions
+                      orthogonal to whether paging write-back is available. */}
+                  <PagingActionsPanel slug={slug} incident={incident} />
                   {/* Feature 20260903-101046: the staging panel is retired; its
                       affordances live in the protected governance widget the
                       canvas mounts first (`governance` prop below). */}

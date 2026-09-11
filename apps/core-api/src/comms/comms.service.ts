@@ -2,9 +2,9 @@
 // incident state, and gates every outbound message (draft → HUMAN approval →
 // send-at-most-once) through a CommsAdapter — the only registered one is dry-run
 // simulation (no real external send). Inbound replies are read-only context.
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import {
   approvedEvent,
   buildMilestoneMessage,
@@ -13,6 +13,8 @@ import {
   draftedEvent,
   failedEvent,
   inboundEvent,
+  isPagingChannel,
+  parsePagingTarget,
   reduceAll,
   reduceMessage,
   selectAdapter,
@@ -23,6 +25,8 @@ import {
   TeamsCommsAdapter,
   TelegramCommsAdapter,
   MockHttpCommsAdapter,
+  PagerDutyCommsAdapter,
+  OpsgenieCommsAdapter,
   type CommsAdapter,
   type CommsEvent,
   type IncidentStateInput,
@@ -81,6 +85,7 @@ export class CommsService {
    * (and the unmatched sentinel) still falls through to simulation.
    */
   private async adaptersFor(slug: string): Promise<CommsAdapter[]> {
+    const chatAdapters: CommsAdapter[] = [];
     try {
       if (await this.integrations.isRealEgress(slug)) {
         // pluggable-core US4 (research.md R18): every chat adapter takes a
@@ -99,12 +104,23 @@ export class CommsService {
         // real-egress rule as Slack; `selectAdapter` matches them by channel kind.
         const teams = new TeamsCommsAdapter(chat('teams'));
         const telegram = new TelegramCommsAdapter(chat('telegram'));
-        return [slack, buzz, teams, telegram, ...this.baseAdapters];
+        chatAdapters.push(slack, buzz, teams, telegram);
       }
     } catch {
-      // config lookup failed → stay on the safe default (simulation only).
+      // config lookup failed → stay on the safe default (simulation only) for chat.
     }
-    return this.baseAdapters;
+    // 195-paging-sync (senior design review finding M5): PagerDuty/Opsgenie are
+    // registered UNCONDITIONALLY — NOT behind `isRealEgress` above. An org with
+    // a paging provider configured and no chat provider configured must still
+    // reach a real write once it enables that provider's OWN write flag; each
+    // adapter resolves that flag itself at `send()` time (research.md R4) and
+    // returns an explicit `failed` result, never `simulated: true`, when
+    // disabled or unconfigured (S7) — so registering them always is what makes
+    // that explicit rejection reachable at all (a channel they don't claim would
+    // otherwise fall through to `SimulationCommsAdapter`'s silent "simulated").
+    const pagerduty = new PagerDutyCommsAdapter((tenantId) => this.integrations.pagerDutyWriteAccessFor(tenantId));
+    const opsgenie = new OpsgenieCommsAdapter((tenantId) => this.integrations.opsgenieWriteAccessFor(tenantId));
+    return [...chatAdapters, pagerduty, opsgenie, ...this.baseAdapters];
   }
 
   /** Projected stakeholder status-update draft (sends nothing). */
@@ -122,6 +138,9 @@ export class CommsService {
   }
 
   async draft(slug: string, incidentId: string, author: string, b: DraftBody, extra?: Record<string, unknown>) {
+    if (isPagingChannel(b.channel)) {
+      await this.assertPagingDraftAllowed(slug, incidentId, b);
+    }
     const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.statusUpdate(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
     const messageId = `msg-${randomUUID()}`;
     const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString(), b.actions ?? []);
@@ -133,9 +152,85 @@ export class CommsService {
     return { messageId, version: String(ev.payload.version), status: 'drafted' as const, body };
   }
 
-  async approve(slug: string, incidentId: string, author: string, messageId: string, version: string) {
+  /**
+   * Draft-time rejection for a paging channel (195-paging-sync, R11/S7): refuse
+   * BEFORE any event is appended, so nothing that could never be approved sits
+   * on the timeline. Checked here, not just hidden in the UI, because the UI
+   * hiding the button is not a security boundary.
+   *
+   * Three checks, all explicit `ForbiddenException`s (never a silent no-op):
+   *   1. The provider's write-enable flag must be on for this tenant (M5) — an
+   *      org that has not opted in must never see a response shaped like a
+   *      success (S7).
+   *   2. Only `pd-action`/`og-action` kinds, or a `status-update`/`milestone`
+   *      addressing the provider's `note` verb specifically (FR-007's
+   *      human-explicit mirror), may target a paging channel — any other kind
+   *      is refused, reusing the CONCEPT of feature-028's channel-mirror
+   *      allow-list discipline (which mirror-eligible kinds exist), not its
+   *      mechanism (research.md R9).
+   *   3. The channel's external id must match the room's own linked PD
+   *      incident / OG alert — there is no "create" flow in v1 (M2/M3), so
+   *      every paging draft addresses an EXISTING, already-linked external id.
+   */
+  private async assertPagingDraftAllowed(slug: string, incidentId: string, b: DraftBody): Promise<void> {
+    const target = parsePagingTarget(b.channel);
+    const status = await this.integrations.getPagingWriteStatus(slug);
+    const writeEnabled = target.provider === 'pagerduty' ? status.pagerDuty.writeEnabled : status.opsgenie.writeEnabled;
+    if (!writeEnabled) {
+      throw new ForbiddenException({ error: 'paging-writes-not-enabled', provider: target.provider });
+    }
+    const kind = b.kind ?? '';
+    const pagingKind = target.provider === 'pagerduty' ? 'pd-action' : 'og-action';
+    const mirrorEligible = (kind === 'status-update' || kind === 'milestone') && target.action === 'note';
+    if (kind !== pagingKind && !mirrorEligible) {
+      throw new ForbiddenException({ error: 'kind-not-eligible-for-paging-channel', kind, provider: target.provider });
+    }
+    const linkedId = await this.resolveLinkedExternalId(slug, incidentId, target.provider);
+    if (!linkedId || linkedId !== target.externalId) {
+      throw new ForbiddenException({ error: 'no-linked-incident', provider: target.provider });
+    }
+  }
+
+  /** The room's own linked PD incident id / OG alert id, or `null`. Duplicated
+   * (rather than shared with `PagingLinkService`, deliberately: `PagingLinkService`
+   * itself calls `CommsService.draft()`, and this method is called FROM
+   * `draft()` — importing `PagingLinkService` here would be a circular DI
+   * between two providers in the same module) — the query is a few lines and
+   * this keeps both services free of a cycle. */
+  private async resolveLinkedExternalId(slug: string, incidentId: string, provider: 'pagerduty' | 'opsgenie'): Promise<string | null> {
+    if (provider === 'pagerduty') {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      for (const e of tl) {
+        if (e.type !== 'incident.triggered') continue;
+        const ref = (e.payload as Record<string, unknown> | undefined)?.externalRef as Record<string, unknown> | undefined;
+        if (ref?.system === 'pagerduty' && typeof ref.id === 'string' && ref.id) return ref.id;
+      }
+      return null;
+    }
+    const tenantId = await this.resolveTenantId(slug);
+    const row = await withTenant(this.prisma, tenantId, (tx) => tx.opsgenieAlertLink.findFirst({ where: { tenantId, incidentId }, select: { opsgenieAlertId: true } }));
+    return row?.opsgenieAlertId ?? null;
+  }
+
+  /**
+   * `opts.viaStandingApproval` (195-paging-sync, senior design review finding
+   * M4): set ONLY by a programmatic, standing-approval-authorized caller —
+   * currently the ONE such caller in the codebase, `ChannelMirrorService.
+   * bridgeEntry`'s auto-send branch (feature 056). The real HTTP route
+   * (`CommsController.approve`) NEVER sets it, so a genuine per-message human
+   * click is completely unaffected by this guard, on every channel, always.
+   * When set AND the message addresses a paging channel, this throws BEFORE
+   * recording an `approved` event — the one mechanism that could otherwise
+   * silently authorize a PD/OG write with no per-message human decision behind
+   * it, which is exactly the autonomous-write posture Principle V forbids for
+   * this feature (see spec.md's Constitution Check, point 3).
+   */
+  async approve(slug: string, incidentId: string, author: string, messageId: string, version: string, opts?: { viaStandingApproval?: boolean }) {
     const m = reduceMessage(messageId, await this.events(slug, incidentId));
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
+    if (opts?.viaStandingApproval && isPagingChannel(m.channel)) {
+      throw new ForbiddenException('a standing/auto approval cannot authorize a PagerDuty/Opsgenie write; a human must approve this message directly');
+    }
     const ev = approvedEvent(messageId, version || m.version, author, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, author);
     return { messageId, status: 'approved' as const };

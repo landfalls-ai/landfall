@@ -99,6 +99,14 @@ export interface PdWebhookEvent {
   occurredAt: string;
   /** `event.data` — the incident resource. */
   data: PdIncidentData;
+  /**
+   * `event.agent` — PagerDuty's own `user_reference` naming who/what performed
+   * this action (195-paging-sync, senior design review finding M7). `undefined`
+   * when PD sends none. Used ONLY for the inbound self-authored-echo comparison
+   * against a tenant's stored `writeAsUserId` — an id comparison, never an
+   * email one (PD's real `agent` carries no email at all).
+   */
+  agent?: { id: string; type: string };
 }
 
 /** The slice of `event.data` this feature reads (all fields optional but `id`). */
@@ -284,6 +292,10 @@ export function parsePdWebhookEnvelope(
   const priority = asRecord(data.priority ?? null);
   const escalationPolicy = asRecord(data.escalation_policy ?? null);
   const num = data.number;
+  // 195-paging-sync (M7): `event.agent` is a sibling of `event.data`, not part
+  // of the incident resource — read off `event`, not `data`.
+  const agent = asRecord(event.agent ?? null);
+  const agentId = str(agent, 'id');
 
   return {
     id,
@@ -301,6 +313,7 @@ export function parsePdWebhookEnvelope(
       serviceSummary: str(service, 'summary'),
       escalationPolicySummary: str(escalationPolicy, 'summary'),
     },
+    ...(agentId ? { agent: { id: agentId, type: str(agent, 'type') ?? '' } } : {}),
   };
 }
 

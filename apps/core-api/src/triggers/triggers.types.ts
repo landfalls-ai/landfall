@@ -90,6 +90,19 @@ export interface NormalizedOpsgenieAction {
    * and choose; a caller that just wants a timestamp can ignore it.
    */
   actionAtSource: 'opsgenie' | 'receipt';
+  /**
+   * `payload.username`, else `payload.alert.username` (195-paging-sync, senior
+   * design review finding M6) — Opsgenie's free-text requester-attribution
+   * field, echoed back verbatim on the action webhook from whatever `user`
+   * value the acting call's request body set. Used to recognize a
+   * self-authored echo of Landfall's own write
+   * (`@landfall/integrations`'s `OPSGENIE_WRITEBACK_ACTOR`) — never note-marker-
+   * based (Opsgenie's inbound dispatch never handles `AddNote` in the first
+   * place, so a note-marker suppresses nothing real) and never a real-account
+   * requirement (Opsgenie does not validate this field against one).
+   * `undefined` when the payload carries neither.
+   */
+  actor?: string;
   /** The untrusted payload, byte-for-byte as received (constitution IV). */
   raw: Record<string, unknown>;
 }

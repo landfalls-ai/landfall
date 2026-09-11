@@ -1,14 +1,29 @@
-// pagerduty-adapter.ts — the PagerDuty integration (feature 018c + 028). The
-// feature-028 READ-ONLY `readOnCall` operation (`GET /oncalls`, new `oncall-read`
-// capability) now uses the OFFICIAL `@pagerduty/pdjs` client (research D3). Both it
-// and the health check use the user's REST API token supplied in the wizard at
-// runtime — never held by the framework/autopilot. This adapter NEVER writes to
-// PagerDuty.
+// pagerduty-adapter.ts — the PagerDuty integration (feature 018c + 028 + 195).
+// The feature-028 READ-ONLY `readOnCall` operation (`GET /oncalls`, new
+// `oncall-read` capability) uses the OFFICIAL `@pagerduty/pdjs` client (research
+// D3). Both it and the health check use the user's REST API token supplied in
+// the wizard at runtime — never held by the framework/autopilot.
+//
+// 195-paging-sync: this adapter is NO LONGER strictly read-only. Its write
+// methods (`acknowledge`/`resolveIncident`/`addNote`/`resolveUserId`) are used
+// EXCLUSIVELY through the comms `draft → approve → send` gate
+// (`PagerDutyCommsAdapter` in `@landfall/comms`) — never called autonomously,
+// never called without the tenant's `pagerduty-write` flag being on (checked one
+// layer up, by `IntegrationsService.pagerDutyWriteAccessFor`), and never called
+// with credentials outside the tenant's own stored token. Every read method
+// above this comment is UNCHANGED and remains read-only.
 //
 // INJECTABLE SEAM: the pdjs client is created by a factory (constructor arg) so
 // every unit/contract/integration test injects a FAKE client — no real
 // pagerduty.com call is ever made in a test. `verify()` keeps its injected-`fetch`
-// path (feature 018) so its existing contract test is undisturbed.
+// path (feature 018) so its existing contract test is undisturbed. The write
+// methods below extend the SAME `PdClientLike` seam with `.put`/`.post`, so they
+// are unit-testable the identical way every read method already is.
+//
+// NOT VALIDATED AGAINST A LIVE PAGERDUTY SANDBOX CALL (recorded, open gap —
+// spec.md Assumptions): the exact `@pagerduty/pdjs` `.put`/`.post` call
+// signature below is inferred from PagerDuty's documented REST API v2 shape and
+// is exercised only against the injected-fake-client seam in tests.
 import { api } from '@pagerduty/pdjs';
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
 import type {
@@ -40,10 +55,23 @@ export type {
   ScheduleQuery,
 } from './oncall-types';
 
-/** The minimal slice of the pdjs client this adapter uses (read-only GET). The real
- * `api({token})` client satisfies it structurally; tests inject a fake. */
+/** The minimal slice of the pdjs client this adapter uses. The real
+ * `api({token})` client satisfies it structurally; tests inject a fake.
+ * `.put`/`.post` (195-paging-sync) are the write half — every write method
+ * below passes a `From` header identifying the acting PagerDuty user, per
+ * PagerDuty's own REST API v2 requirement for any write endpoint. */
 export interface PdClientLike {
   get(resource: string, params?: { data?: Record<string, unknown> }): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+  put(resource: string, params?: { data?: Record<string, unknown> }, headers?: Record<string, string>): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+  post(resource: string, params?: { data?: Record<string, unknown> }, headers?: Record<string, string>): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+}
+
+/** Outcome of a write call — mirrors `libs/comms`'s `PagerDutyWriteResult` shape
+ * so the comms adapter's port can pass this straight through with no translation. */
+export interface PdWriteOutcome {
+  ok: boolean;
+  output?: string;
+  error?: string;
 }
 
 /** Build a read-only pdjs client for a REST token. Injected in tests; the default
@@ -220,6 +248,10 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
         required: false,
         help: 'Route a specific incident category to its own escalation policy, e.g. "security=PABC123,billing=PXYZ789". Categories with no entry here use the default escalation policy above.',
       },
+      // 195-paging-sync (data-model.md §3): collected on the write-enable toggle
+      // route, not required for the read-only connection everyone already has.
+      // Sent as the `From` header on every write PagerDuty requires one for.
+      { key: 'writeAsEmail', label: 'Write-back requester email', type: 'text' as const, required: false, help: 'A real PagerDuty user email, sent as the From header on every acknowledge/resolve/note write this feature performs. Only required once PagerDuty writes are enabled.' },
     ],
   };
 
@@ -438,5 +470,86 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
 
     if (notFound.length === 0) return undefined;
     return `categoryEscalationPolicies: no usable PagerDuty escalation policy found for id(s) ${notFound.join(', ')}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 195-paging-sync: WRITE methods. Called exclusively through
+  // `PagerDutyCommsAdapter` (@landfall/comms), itself reachable only via
+  // `CommsService`'s `draft → approve → send` gate — never autonomously, and
+  // never without the tenant's `pagerduty-write` flag on (checked one layer up
+  // by `IntegrationsService`). Every method requires `config.writeAsEmail` (the
+  // `From` header PagerDuty's write endpoints require) and throws if absent,
+  // exactly like every read method throws on a missing `apiToken` — a thrown
+  // error here becomes the comms adapter's `failed` outcome, never a silent
+  // fabricated success.
+  // ---------------------------------------------------------------------------
+
+  /** `PUT /incidents/{id}` — set status to `acknowledged` or `resolved`. Both are
+   * idempotent state-SET operations on PagerDuty's side (spec.md US1 AC5): a
+   * repeat call against an already-acknowledged/resolved incident succeeds
+   * harmlessly rather than erroring. */
+  private async setIncidentStatus(config: IntegrationConfigValues, pdIncidentId: string, status: 'acknowledged' | 'resolved'): Promise<PdWriteOutcome> {
+    const { token, from } = this.writeCreds(config);
+    if (!token) return { ok: false, error: 'apiToken required' };
+    if (!from) return { ok: false, error: 'writeAsEmail required' };
+    try {
+      const res = await this.clientFactory(token).put(
+        `/incidents/${pdIncidentId}`,
+        { data: { incident: { type: 'incident_reference', status } } },
+        { From: from },
+      );
+      if (res?.ok === false) return { ok: false, error: `PagerDuty PUT /incidents HTTP ${res.status ?? 'error'}` };
+      return { ok: true, output: `${pdIncidentId} ${status}` };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  }
+
+  async acknowledge(config: IntegrationConfigValues, pdIncidentId: string): Promise<PdWriteOutcome> {
+    return this.setIncidentStatus(config, pdIncidentId, 'acknowledged');
+  }
+
+  async resolveIncident(config: IntegrationConfigValues, pdIncidentId: string): Promise<PdWriteOutcome> {
+    return this.setIncidentStatus(config, pdIncidentId, 'resolved');
+  }
+
+  /** `POST /incidents/{id}/notes` — the room-link note and any mirrored status update. */
+  async addNote(config: IntegrationConfigValues, pdIncidentId: string, body: string): Promise<PdWriteOutcome> {
+    const { token, from } = this.writeCreds(config);
+    if (!token) return { ok: false, error: 'apiToken required' };
+    if (!from) return { ok: false, error: 'writeAsEmail required' };
+    try {
+      const res = await this.clientFactory(token).post(`/incidents/${pdIncidentId}/notes`, { data: { note: { content: body } } }, { From: from });
+      if (res?.ok === false) return { ok: false, error: `PagerDuty POST /incidents/notes HTTP ${res.status ?? 'error'}` };
+      const noteId = ((res?.data as { note?: { id?: unknown } } | undefined)?.note?.id as string | undefined) ?? '';
+      return { ok: true, output: noteId };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  }
+
+  /**
+   * `GET /users?query=<email>` — resolves a `writeAsEmail` to a real PagerDuty
+   * user id (senior design review finding M7), used ONLY for the inbound
+   * self-authored-echo comparison (`event.agent.id`) — never for the write call
+   * itself, which uses `writeAsEmail` verbatim in the `From` header per
+   * PagerDuty's own API contract. Read-only: the existing REST token already has
+   * scope for this. Returns `undefined` when no user matches (the write-enable
+   * flow then fails closed rather than storing an unresolvable id).
+   */
+  async resolveUserId(config: IntegrationConfigValues, email: string): Promise<{ id: string } | undefined> {
+    const token = String(config.apiToken ?? '');
+    if (!token || !email) return undefined;
+    const res = await this.clientFactory(token).get('/users', { data: { query: email } });
+    if (res?.ok === false) throw new Error(`PagerDuty GET /users HTTP ${res.status ?? 'error'}`);
+    const body = (res?.data ?? {}) as { users?: Array<Record<string, unknown>> };
+    const users = Array.isArray(body.users) ? body.users : [];
+    const match = users.find((u) => typeof u.email === 'string' && u.email.toLowerCase() === email.toLowerCase()) ?? users[0];
+    const id = match ? String(match.id ?? '') : '';
+    return id ? { id } : undefined;
+  }
+
+  private writeCreds(config: IntegrationConfigValues): { token: string; from: string } {
+    return { token: String(config.apiToken ?? ''), from: String(config.writeAsEmail ?? '') };
   }
 }

@@ -460,6 +460,23 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         alone to keep it that way.
       </p>
 
+      <p>
+        {/* 195-paging-sync: PagerDuty and Opsgenie are the one deliberate exception to the
+            paragraph above, and it is scoped narrowly and explicitly rather than left implicit. */}
+        <strong>PagerDuty and Opsgenie are the one deliberate exception</strong> — and only for a
+        human, never for the investigator agent (which still only reads either, unchanged, per{' '}
+        <a href="#agent-access">dynamic agent access</a> above). An org admin can separately opt a
+        connection into <em>writes</em>: a room member can acknowledge or resolve/close the linked
+        incident/alert, and Landfall posts a room-link note back into it. Every such write rides
+        the same <span className="mono">draft → approve → send</span> gate a Slack/Teams/Buzz
+        message already goes through — a human approves the specific action before it leaves
+        Landfall, there is no standing/automatic-approval path available for it at all, and the
+        write is limited to the paging tool's own bookkeeping (never the customer's monitored
+        infrastructure — Landfall's suggest-only remediation posture is unchanged). See the{' '}
+        <a href="/integrations/pagerduty#enabling-writes">PagerDuty</a> and{' '}
+        <a href="/integrations/opsgenie#enabling-writes">Opsgenie</a> setup guides for the toggle.
+      </p>
+
       <h2 id="investigator-access">Who can actually reach a connection during an incident</h2>
       <p>
         {/* 20260823-105523: FR-013. Everything above this section describes how an org connects a

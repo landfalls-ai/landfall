@@ -346,6 +346,36 @@ export function PagerDutyDoc(): React.ReactElement {
         </p>
       </div>
 
+      <h2 id="enabling-writes">3. Enabling writes: acknowledge/resolve from the room</h2>
+      <p>
+        By default this connection is <strong>read-only</strong> — on-call reads, schedules, and
+        inbound trigger ingestion, exactly as above. An org admin can separately opt in to letting
+        a room member acknowledge or resolve the linked PagerDuty incident without leaving Landfall,
+        under Integrations → PagerDuty → <strong>Enable PagerDuty writes</strong>.
+      </p>
+      <ol>
+        <li>Enter the PagerDuty account email Landfall should write as (sent as the requester on
+          every write). This must be a real user in your PagerDuty account — Landfall resolves it
+          to a PagerDuty user id at this step and refuses to enable if no match is found.</li>
+        <li>Turn the toggle on. No credential re-entry is required — the same REST API token
+          already configured above is reused; it must have <strong>Read &amp; Write</strong>{' '}
+          access for a write to actually succeed (Landfall does not re-validate this token's scope
+          up front — the first write attempt fails closed with an actionable reconnect message if
+          the token is read-only).</li>
+      </ol>
+      <div className="callout">
+        <span className="callout-label">Every write is a human decision, in the room</span>
+        <p style={{ margin: 0 }}>
+          Turning this on does not automate anything. A responder clicks &ldquo;Acknowledge in
+          PagerDuty&rdquo; (or &ldquo;Resolve&rdquo;), Landfall drafts the write, and a human
+          approves and sends it from the Comms panel before it reaches PagerDuty — the identical
+          draft → approve → send gate every other outbound message already goes through. Landfall
+          also posts one note linking back to the room, once per linked incident, and recognizes
+          its own writes on PagerDuty's webhook so nothing loops back as a duplicate. Creating a
+          brand-new PagerDuty incident from the room is not offered yet.
+        </p>
+      </div>
+
       <h2 id="troubleshooting">Troubleshooting</h2>
       <div className="table-wrap">
         <table>

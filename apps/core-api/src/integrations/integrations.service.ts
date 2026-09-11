@@ -80,7 +80,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { EVENT_BUS, subjectForEvent, type DomainEvent, type EventBus } from '@landfall/events';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
-import type { BuzzResolvedConfig } from '@landfall/comms';
+import type { BuzzResolvedConfig, PagerDutyWriteAccess, OpsgenieWriteAccess } from '@landfall/comms';
 import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
 import { PagerDutyOnCallProvider } from '../oncall/pagerduty-oncall-provider';
 import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve-oncall-provider';
@@ -117,6 +117,15 @@ export interface EgressStatus {
 /** Internal marker entry id that records the per-tenant real-egress enablement.
  * Not a registered provider, so it never appears in any listing/read API. */
 const EGRESS_FLAG_ID = 'oncall-egress';
+
+// 195-paging-sync: the paging write-enable flag (senior design review finding
+// M5) — see `getPagingWriteStatus`/`setPagingWriteEnabled` below.
+export type PagingProviderId = 'pagerduty' | 'opsgenie';
+
+export interface PagingWriteStatus {
+  pagerDuty: { configured: boolean; writeEnabled: boolean; writeAsEmail?: string };
+  opsgenie: { configured: boolean; writeEnabled: boolean };
+}
 
 /**
  * Feature 046 (FR-027): providers whose credentials are VERIFIED AGAINST THE
@@ -1015,6 +1024,165 @@ export class IntegrationsService {
       configuredAt: new Date().toISOString(),
     });
     return this.getEgressStatus(slug);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 195-paging-sync: the paging write-enable flag. DELIBERATELY NOT folded into
+  // `getEgressStatus`/`isRealEgress` above (senior design review finding M5) —
+  // see this feature's research.md R4 for the full reasoning. An org with
+  // PagerDuty/Opsgenie configured and NO chat provider configured must still be
+  // able to reach a real write once it opts in here; computing this alongside
+  // the chat-egress disjunction is exactly the bug that would prevent that.
+  // ---------------------------------------------------------------------------
+
+  private pagingFlagId(provider: PagingProviderId): string {
+    return `${provider}-write`;
+  }
+
+  /** Marker-row read, independent of `getEgressStatus` (M5). Non-secret, so it
+   * stays readable during a secrets-backend outage, same posture as
+   * `getEgressStatus` itself. */
+  async getPagingWriteStatus(slug: string): Promise<PagingWriteStatus> {
+    const tenantId = await this.tenantId(slug);
+    const list = await this.store.list(tenantId);
+    const byId = new Map(list.map((c) => [c.integrationId, c]));
+    const pagerDutyConfigured = Boolean(byId.get('pagerduty')?.configured);
+    const opsgenieConfigured = Boolean(byId.get('opsgenie')?.configured);
+    const pdFlag = byId.get(this.pagingFlagId('pagerduty'));
+    const ogFlag = byId.get(this.pagingFlagId('opsgenie'));
+    return {
+      pagerDuty: {
+        configured: pagerDutyConfigured,
+        writeEnabled: Boolean(pdFlag?.nonSecrets?.['writeEnabled']),
+        writeAsEmail: typeof pdFlag?.nonSecrets?.['writeAsEmail'] === 'string' ? (pdFlag.nonSecrets['writeAsEmail'] as string) : undefined,
+      },
+      opsgenie: {
+        configured: opsgenieConfigured,
+        writeEnabled: Boolean(ogFlag?.nonSecrets?.['writeEnabled']),
+      },
+    };
+  }
+
+  /**
+   * Admin-only, audited (global `AuditInterceptor`, the `oncall-egress`
+   * precedent) enable/disable of paging writes for one provider (FR-004,
+   * FR-016, S1). On enable:
+   *   1. refuses (`400`) when the tenant has more than one connection for this
+   *      provider (S1/R12 — single-connection-only in v1);
+   *   2. for PagerDuty, requires `writeAsEmail` and resolves it to a real PD
+   *      user id via the read-only `GET /users` endpoint, storing
+   *      `writeAsUserId` (M7) — refuses (`400`) when no PD user matches.
+   * Never re-entering or re-validating the underlying stored credential's
+   * general write scope (R4 — no side-effect-free way to check that).
+   */
+  async setPagingWriteEnabled(slug: string, provider: PagingProviderId, enabled: boolean, writeAsEmail?: string): Promise<PagingWriteStatus> {
+    const tenantId = await this.tenantId(slug);
+    if (enabled) {
+      const connections = (await this.store.list(tenantId)).filter((c) => c.integrationId === provider);
+      if (connections.length > 1) {
+        throw new BadRequestException({ error: 'multiple-connections', provider });
+      }
+      const nonSecrets: Record<string, unknown> = { writeEnabled: true };
+      if (provider === 'pagerduty') {
+        const email = (writeAsEmail ?? '').trim();
+        if (!email) throw new BadRequestException({ error: 'writeAsEmail-required' });
+        const config = await this.configWithSecrets(tenantId, 'pagerduty');
+        if (!config) throw new BadRequestException({ error: 'pagerduty-not-configured' });
+        let resolved: { id: string } | undefined;
+        try {
+          resolved = await this.pagerDutyAdapter.resolveUserId({ ...config, writeAsEmail: email }, email);
+        } catch (e) {
+          this.logger.warn(`pagerduty resolveUserId failed for ${slug}: ${(e as Error).message}`);
+          resolved = undefined;
+        }
+        if (!resolved) throw new BadRequestException({ error: 'writeAsEmail-not-found', provider });
+        nonSecrets['writeAsEmail'] = email;
+        nonSecrets['writeAsUserId'] = resolved.id;
+      }
+      await this.store.save(tenantId, {
+        integrationId: this.pagingFlagId(provider),
+        connectionId: DEFAULT_CONNECTION_ID,
+        configured: true,
+        nonSecrets,
+        secretKeys: [],
+        secrets: {},
+        configuredAt: new Date().toISOString(),
+      });
+    } else {
+      // S8: disabling never touches anything but this flag — no cascading
+      // side effect on in-flight drafts (those fail closed at send time
+      // instead, per R11) and no automatic re-enable path.
+      await this.store.save(tenantId, {
+        integrationId: this.pagingFlagId(provider),
+        connectionId: DEFAULT_CONNECTION_ID,
+        configured: true,
+        nonSecrets: { writeEnabled: false },
+        secretKeys: [],
+        secrets: {},
+        configuredAt: new Date().toISOString(),
+      });
+    }
+    return this.getPagingWriteStatus(slug);
+  }
+
+  /** The tenant's PagerDuty write access, or an honest reason it's unavailable —
+   * bound into `PagerDutyCommsAdapter` by `CommsService.adaptersFor`. */
+  async pagerDutyWriteAccessFor(tenantId: string): Promise<PagerDutyWriteAccess> {
+    const status = await this.getPagingWriteStatusByTenantId(tenantId, 'pagerduty');
+    if (!status.writeEnabled) return { ok: false, reason: 'writes-disabled' };
+    const config = await this.configWithSecrets(tenantId, 'pagerduty');
+    if (!config) return { ok: false, reason: 'not-configured' };
+    const withEmail = { ...config, writeAsEmail: status.writeAsEmail ?? '' };
+    const adapter = this.pagerDutyAdapter;
+    return {
+      ok: true,
+      client: {
+        acknowledge: (id) => adapter.acknowledge(withEmail, id),
+        resolve: (id) => adapter.resolveIncident(withEmail, id),
+        addNote: (id, body) => adapter.addNote(withEmail, id, body),
+      },
+    };
+  }
+
+  /** The tenant's Opsgenie write access — mirrors `pagerDutyWriteAccessFor`. */
+  async opsgenieWriteAccessFor(tenantId: string): Promise<OpsgenieWriteAccess> {
+    const status = await this.getPagingWriteStatusByTenantId(tenantId, 'opsgenie');
+    if (!status.writeEnabled) return { ok: false, reason: 'writes-disabled' };
+    const config = await this.configWithSecrets(tenantId, 'opsgenie');
+    if (!config) return { ok: false, reason: 'not-configured' };
+    const adapter = this.registry.get('opsgenie') as OpsgenieIntegrationAdapter | undefined;
+    if (!adapter) return { ok: false, reason: 'not-configured' };
+    return {
+      ok: true,
+      client: {
+        acknowledge: (id) => adapter.acknowledge(config, id),
+        close: (id) => adapter.close(config, id),
+        addNote: (id, body) => adapter.addNote(config, id, body),
+      },
+    };
+  }
+
+  private async getPagingWriteStatusByTenantId(tenantId: string, provider: PagingProviderId): Promise<{ writeEnabled: boolean; writeAsEmail?: string }> {
+    const flag = await this.store.get(tenantId, this.pagingFlagId(provider), DEFAULT_CONNECTION_ID);
+    return {
+      writeEnabled: Boolean(flag?.nonSecrets?.['writeEnabled']),
+      writeAsEmail: typeof flag?.nonSecrets?.['writeAsEmail'] === 'string' ? (flag.nonSecrets['writeAsEmail'] as string) : undefined,
+    };
+  }
+
+  /**
+   * M7's self-authored-echo comparison value — deliberately NOT part of
+   * `PagingWriteStatus`/`getPagingWriteStatus`'s return shape, which IS what
+   * `GET /o/:slug/integrations/paging-writes` returns verbatim to a war-room
+   * member (`contracts/integrations-write-enable.md`: "writeAsUserId is never
+   * returned to the client"). This is the one internal caller
+   * (`PagerDutyWebhookService.isSelfAuthoredResolve`) that legitimately needs it.
+   */
+  async getPagerDutyWriteAsUserId(slug: string): Promise<string | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const flag = await this.store.get(tenantId, this.pagingFlagId('pagerduty'), DEFAULT_CONNECTION_ID);
+    const id = flag?.nonSecrets?.['writeAsUserId'];
+    return typeof id === 'string' && id ? id : undefined;
   }
 
   // ---- pluggable-core US4 (research.md R18): capability ports, resolved per
