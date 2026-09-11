@@ -181,6 +181,22 @@ export class ArchitectureMapService {
     return this.store.correctElement(tenantId, element.id, { createdByUserId: userId, createdByName: userName }, userId);
   }
 
+  /** contracts/http-api.md `POST .../relationships` — the manual-creation
+   * counterpart `createElement` above already had (tasks.md T038's own note:
+   * "element creation shipped, relationship creation did not" — this closes
+   * that gap using the same store primitives `createElement` already uses). */
+  async createRelationship(slug: string, input: { fromElementId: string; toElementId: string }, userId: string, userName: string): Promise<ArchitectureRelationship> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const { relationship, conflict } = await this.store.upsertRelationship(
+      tenantId,
+      { fromElementId: input.fromElementId, toElementId: input.toElementId, relationshipType: 'depends_on', confidence: 'established' },
+      `user:${userId}`,
+      null,
+    );
+    if (conflict) throw new ForbiddenException('a conflicting relationship already exists');
+    return this.store.correctRelationship(tenantId, relationship.id, { createdByUserId: userId, createdByName: userName }, userId);
+  }
+
   async resolveConflict(slug: string, conflictId: string, resolution: 'keep_existing' | 'accept_incoming', userId: string): Promise<void> {
     const tenantId = await requireTenantId(this.prisma, slug);
     await this.store.resolveConflict(tenantId, conflictId, resolution, userId);

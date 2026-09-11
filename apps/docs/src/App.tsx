@@ -42,6 +42,7 @@ import { DataSourcesArchitectureDoc } from './pages/architecture/DataSources';
 import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
 import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
+import { ArchitectureMapDoc } from './pages/integrations/ArchitectureMap';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
@@ -97,6 +98,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
   '/integrations/remote-source': () => <RemoteSourceDoc />,
   '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/integrations/architecture-map': () => <ArchitectureMapDoc />,
   '/integrations/vendor-status-watch': () => <VendorStatusWatchDoc />,
   '/triggering/vendor-status-watch': () => <VendorStatusWatchTriggeringDoc />,
   '/reference/heartbeats': () => <HeartbeatsDoc />,

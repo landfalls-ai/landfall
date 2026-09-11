@@ -281,6 +281,20 @@ export const PAGES: DocPage[] = [
       'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
   },
   {
+    // specs/20260825-architecture-map (epic #2027, constitution Integration DoD item 1): upload
+    // your own docs/diagrams; a background worker redacts and reads them into the map. The
+    // automatic counterpart (AWS/GitHub-derived, no upload) has its own page under Architecture.
+    // No triggering page — an uploaded document is not a live signal (see the page's own
+    // "Opening an incident automatically" section for why, matching the MCP-servers precedent of
+    // recording non-applicability rather than silently omitting it).
+    path: '/integrations/architecture-map',
+    label: 'Architecture map',
+    section: 'Integrations',
+    title: 'Architecture map · Landfall Docs',
+    description:
+      'Upload your own diagrams and docs — Landfall redacts and reads them into a structured map of services, dependencies, and external systems every investigation starts with, correctable by any admin.',
+  },
+  {
     // specs/20260825-vendor-status-watch (epic #2029): watch third-party status feeds and match
     // them against the Architecture Map. Triggering has its own page below.
     path: '/integrations/vendor-status-watch',

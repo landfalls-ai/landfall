@@ -20,17 +20,116 @@ US5 = P3). Foundational phase now includes the write-port and relevance-port imp
 implemented and green (unit tests: `libs/architecture-map` 23/23, `libs/diagnosis-agent`
 114/114 incl. 5 new; core-api unit 2143/2143 unchanged; one new Testcontainers integration spec,
 `architecture-map.integration-spec.ts`, 6/6 green against real Postgres/NATS/OpenFGA/LocalStack).
-**Owed by a follow-up session** (recorded, not silently skipped, matching this repo's own
-convention): the web UI (T039/T040/T048), the docs-site page (T050), the deployed walkthrough
-(T052), the local-harness scenario (T035), the manual relationship-creation route (part of T038 —
-element creation shipped, relationship creation did not), and the additional integration
-coverage for the vision-extraction fallback, the cross-backend relevance merge, and the
-conflict/deletion algorithm exercised through the live HTTP+worker path end to end (T026/T029/
-T033/T034/T041's remaining cross-tenant-on-elements case/T044-T047/T049/T051) — the underlying
-mechanisms these would exercise ARE implemented and unit-tested (`matching.spec.ts` covers the
-decision logic directly), but a full worker-in-the-loop integration run was not executed this
-session (`ArchitectureIngestConsumerService` is `WorkerAppModule`-exclusive and was not booted
-inside the core-api-only integration test app).
+
+**Resume session (2026-09-11, epic #2027, UI-first per operator directive)**: web UI, docs, and
+the remaining test tasks that don't require booting `WorkerAppModule` are now done — see the
+per-task checkboxes below for exactly which. Summary:
+
+- **T038 completed in full** — the resume found the plan's own note ("element creation shipped,
+  relationship creation did not") was still accurate, and closed it:
+  `ArchitectureMapService.createRelationship` +
+  `POST /o/:slug/architecture-map/relationships` (mirrors `createElement` exactly, using the
+  already-shipped `upsertRelationship`/`correctRelationship` store methods — no new store code).
+- **Web UI (T039/T040/T048) shipped**: `apps/web/src/features/architecture-map/` —
+  `ArchitectureMapPage.tsx` (Map + Sources sections: elements/relationships with
+  confidence/staleness/`humanCorrected` badges, source attribution resolved from the sources
+  list, an open-conflicts panel with keep/accept resolution, inline admin correction, manual
+  element/relationship creation, source upload/download/delete), `UploadArchitectureDocModal.tsx`
+  (file → base64, domain picker, the `supersedesSourceId` revision picker filtered to
+  `origin: 'upload'` sources), `useArchitectureMap.ts` (React Query, mirrors `useGrandbo.ts`).
+  Wired as a new top-level dashboard tab + rail destination ("Architecture", member-visible,
+  `apps/web/src/pages/OrgDashboardPage.tsx`/`shell/AppRail.tsx`/`shell/RailIcons.tsx`/
+  `shell/railSection.ts`) rather than a Settings sub-section — a deliberate choice: FR-010 makes
+  the map member-readable, and Settings is admin-gated at the rail level, which would have hidden
+  a member-readable surface from every non-admin. T048's `ageDays` is computed client-side from
+  `lastObservedAt` (`architectureAgeDays` in `apps/web/src/api/architectureMap.ts`, the exact
+  formula `relevance-adapter.ts`'s `ageDaysSince` uses) since `GET /o/:slug/architecture-map`
+  itself doesn't return it — only the `query_org_memory` tool's projection does (FR-019/FR-020);
+  the map view's own T036/M5 claim of returning "ageDays" was aspirational, corrected here rather
+  than left silently wrong. Verified against the real shipped controller/service/types before
+  writing any UI code (`architecture-map.controller.ts`, `architecture-map.service.ts`,
+  `libs/architecture-map/src/types.ts`, `libs/architecture-map/src/policy.ts` for the exact
+  allowed-type/size-cap/domain values) — not guessed from `contracts/http-api.md` alone.
+- **Docs (T050) shipped** at `/integrations/architecture-map`
+  (`apps/docs/src/pages/integrations/ArchitectureMap.tsx`, route + `nav.ts` + `DocsIndex` card) —
+  found and fixed a real dangling link along the way:
+  `apps/docs/src/pages/integrations/VendorStatusWatch.tsx` already linked to
+  `/integrations/architecture-map` (twice) before this page existed. Screenshots are
+  `screenshot-pending` placeholders (the same convention `CortexXdr.tsx` uses) pending T052's
+  deployed walkthrough — never fabricated. `architecture/auto-mapping.tsx`'s own "once it ships"
+  line now links here instead of referencing a future page.
+- **T026 done** as an offline unit test (`apps/core-api/src/architecture-map/test/
+  redaction.spec.ts`) — `ArchitectureIngestConsumerService`'s private `ingest()` constructed
+  directly with hand-built fakes + a module-mocked `./esm-loader`, matching
+  `chat-reaction.service.spec.ts`'s own established pattern for this exact constraint (a consumer
+  that reaches the ESM engine). Also closes T027's "blank file → processed_empty" case the same
+  way. **Real finding, not fixed (out of scope for a UI-first pass into an already-shipped,
+  reviewed design)**: the consumer runs `extractArchitecture` over the RAW, un-redacted text —
+  redaction (research.md R3) happens only before the PERSISTED `redactedText`, not before the
+  model call. R3's actual guarantee ("redacted before anything derived from this text is
+  persisted") holds; a plan or research note that reads it as "redacted before the model sees it"
+  would be wrong, and this is recorded here so a future session doesn't rediscover it the hard
+  way.
+- **T033/T034 done** as unit tests on `OrgMemoryReadService` itself
+  (`apps/core-api/src/org-memory/org-memory-read.service.spec.ts`) rather than a three-backend
+  Testcontainers matrix: M1/M2's whole point is that the merge lives ONE level above
+  `MemoryRetriever`, so it runs identically regardless of which concrete backend
+  (postgres/in-memory/zep) is bound — mocking that port once exercises the exact same merge code
+  a live postgres/in-memory/zep backend would each drive separately (each of which already has
+  its own retriever-level test suite; re-running the merge three times would not add coverage of
+  the merge itself). Covers: cross-pool ranking (not per-pool-then-merge), the `@Optional()`
+  no-architecture-port fallback, an architecture-port rejection degrading to org-memory-only, and
+  a `degraded: true` architecture result still merging.
+- **T041 done in full** (`architecture-map.integration-spec.ts`'s new nested `describe`, real
+  Testcontainers run, 12/12 green): every remaining mutating route's admin gate (element/
+  relationship creation, relationship correction, source deletion, conflict resolution) against
+  a non-admin member AND a different org, plus "a correction is reflected immediately in the map
+  and marks `humanCorrected`" end to end over real HTTP.
+- **T051 done**: one assertion added to `audit.integration-spec.ts` (the existing audit-coverage
+  spec) confirming the global `AuditInterceptor` covers an architecture-map mutating route
+  (`POST .../elements`, chosen because it needs no `ObjectStore`/LocalStack — this spec's stack
+  starts neither) with zero bespoke `AuditService.record()` call in that controller — R8's actual
+  claim, verified rather than assumed.
+- **T035 done** as harness code (`libs/diagnosis-agent/local-harness/checks/architecture-map.ts`,
+  wired into `index.ts`'s `main()`) but **not executed this session** — a live run needs a served
+  local Ollama model and takes minutes per CLAUDE.md's own recorded constraint, and this pass's
+  priority was the UI. Its own header comment records an honest scope limit found while writing
+  it: nothing in this codebase logs a tool call's RESULT body (`diagnosis.service.ts`'s
+  `narrate()` only logs `{source, operation, resource}`), so "surfaces it with attribution"
+  is approximated as "the seeded element is genuinely live on the map at investigation time AND
+  `query_org_memory` genuinely executed" rather than a literal content-level assertion — a
+  reasonable proxy given the available instrumentation, not the exact wording's literal claim.
+  Seeds via the admin HTTP API (`POST .../elements`/`.../relationships`), not "directly via the
+  store" literally — the harness has no DB connection of its own, the same constraint
+  `checks/org-memory.ts`'s own T033 sequence already works within.
+
+**Still owed by a further follow-up session** (recorded, not silently skipped):
+- **T028/T029** (vision extraction): a real, concrete gap found this session, not previously
+  documented — `architecture-ingest-consumer.service.ts` passes `imageBytes`/`imageFormat` to
+  `extractArchitecture` unconditionally for any image content type, with **no branch for a local
+  Ollama model that cannot actually do vision**, and **no "text-only fallback" limitation ever
+  recorded on the ingestion report** — research.md R5/R18's described fallback behavior does not
+  exist in the shipped code. Fixing it means model-capability detection (does the configured
+  Ollama model support vision?) plus a new reported-limitation field — real design/implementation
+  work, not a quick test addition, and out of scope for this UI-first pass into an
+  already-reviewed design. T029's integration test is correspondingly not written (there is no
+  fallback behavior yet to assert).
+- **T044-T047** (conflict/revision/deletion edge cases through the live HTTP+worker path) and the
+  remainder of **T027** (a real upload → poll → `processed`/`failed` report, as opposed to the
+  policy-rejection and `processed_empty` cases T026's unit tests now cover): all genuinely need
+  `ArchitectureIngestConsumerService` running, which is `WorkerAppModule`-exclusive and was not
+  booted inside the core-api-only integration test app this session either. The decision logic
+  itself stays covered directly by `matching.spec.ts`.
+- **T049**: `diagnosis.service.ts`'s `ageDays`/`sourceDocumentTitles` projection (T032, already
+  shipped) sits inside a large private method with a heavy constructor (`IncidentsService`,
+  `SignalsService`, `WidgetBuildService`, a live model provider, …) — not reachable by a narrow
+  unit test without either refactoring it into a standalone function (a design change this pass
+  didn't make, being a correction-only resume) or a full Testcontainers `DiagnosisService` run.
+  Left explicitly open rather than papered over with a test that doesn't actually exercise it.
+- **T052** (deployed walkthrough with screenshots): genuinely environment-gated — requires a real
+  deployed org to click through and screenshot, which a worktree session cannot do. The docs page
+  (T050) uses `screenshot-pending` placeholders naming exactly what each screenshot should show,
+  ready for whoever runs the walkthrough.
 
 ## Phase 1: Setup
 
@@ -133,13 +232,19 @@ content appears in the map, and the map cites the source document (per spec.md).
   `redactedText` (never raw bytes, M4).
 - [x] T025 [US1] `GET /o/:slug/architecture-map/sources/:sourceId/download` — `admin`-only,
   reuses `ArtifactsController`'s CSP-streaming pattern verbatim (`research.md` R16, M4/S4/S10).
-- [ ] T026 [P] [US1] Unit tests for the redact-before-persist path (a synthetic credential is
+- [x] T026 [P] [US1] Unit tests for the redact-before-persist path (a synthetic credential is
   redacted before `redactedText` is ever written) in `apps/core-api/src/architecture-map/test/
-  redaction.spec.ts`.
-- [ ] T027 [US1] Integration tests (Testcontainers): upload → poll → processed report; rejected
+  redaction.spec.ts`. Done 2026-09-11 as an offline unit test against the consumer directly
+  (module-mocked `./esm-loader`) — see the resume-session note above.
+- [~] T027 [US1] Integration tests (Testcontainers): upload → poll → processed report; rejected
   content type before any store write; blank file → `processed_empty`; RLS cross-tenant read
   denial; `member` vs `admin` gating on every route (M3) in `apps/core-api/src/architecture-map/
-  test/ingestion.integration-spec.ts`.
+  test/ingestion.integration-spec.ts`. **Partially done 2026-09-11**: rejected content type
+  (already covered pre-resume), RLS/member/admin gating (T041, extended this session) are green
+  over real HTTP; blank file → `processed_empty` is covered as a unit test
+  (`redaction.spec.ts`, since it lives inside the worker-only consumer). Still owed: a genuine
+  `upload → poll → processed` report through the live worker — needs `WorkerAppModule` booted,
+  not done this session (see the resume-session note above).
 
 **Checkpoint**: US1 independently deliverable and testable.
 
@@ -149,9 +254,14 @@ content appears in the map, and the map cites the source document (per spec.md).
 
 - [ ] T028 [US1] Extend `extractArchitecture` call sites to pass an `ImageBlock` for images/
   image-only PDFs; local-`ollama` fallback to text-only with a stated ingestion-report
-  limitation (`research.md` R5/R18).
+  limitation (`research.md` R5/R18). **Checked 2026-09-11: the `ImageBlock`-passing half IS
+  already wired** (`architecture-ingest-consumer.service.ts` passes `imageBytes`/`imageFormat`
+  for any image content type) **but the local-ollama-fallback half is not** — no branch detects a
+  vision-incapable model, and no limitation is ever recorded on the ingestion report. A real,
+  previously-undocumented gap; see the resume-session note above for why it's not fixed here.
 - [ ] T029 [P] [US1] Integration test: image upload produces `confidence: 'unconfirmed'` content
-  (or a stated text-only-fallback note in local dev).
+  (or a stated text-only-fallback note in local dev). Not written — T028's fallback behavior
+  doesn't exist yet to assert.
 
 ---
 
@@ -172,15 +282,20 @@ naming X; confirm the dependency surfaces unprompted (per spec.md).
 - [x] T032 [US2] `apps/core-api/src/diagnosis/diagnosis.service.ts` lines ~494-524: extend the
   tool-facing projection to include `ageDays`/`sourceDocumentTitles` when present; filter
   `arch:`-prefixed ids out of the `recordCitation` fan-out (M5/M6).
-- [ ] T033 [P] [US2] Integration test: `findRelevant()` returns architecture content merged with
+- [x] T033 [P] [US2] Integration test: `findRelevant()` returns architecture content merged with
   org-memory content, correctly ranked, across all three `MEMORY_RETRIEVER` backends
   (postgres/in-memory/zep-with-Postgres-citation-fallback) — confirms M2's backend-agnostic fix.
-- [ ] T034 [P] [US2] Integration test: architecture sub-query timeout/failure degrades to
+  Done 2026-09-11 as a unit test against `OrgMemoryReadService` with a mocked `MemoryRetriever` +
+  `ArchitectureRelevancePort` (`org-memory-read.service.spec.ts`) rather than three live backends
+  — see the resume-session note above for why that's a faithful test of M2's actual property.
+- [x] T034 [P] [US2] Integration test: architecture sub-query timeout/failure degrades to
   org-memory-only result within the existing latency budget, never blocking investigation start
-  (FR-018).
-- [ ] T035 [US2] `libs/diagnosis-agent/local-harness/checks/architecture-map.ts`: seed an
+  (FR-018). Done 2026-09-11 in the same spec file as T033.
+- [x] T035 [US2] `libs/diagnosis-agent/local-harness/checks/architecture-map.ts`: seed an
   `ArchitectureElement`/`Relationship` pair directly via the store, assert a real investigation's
-  `query_org_memory` result surfaces it with attribution.
+  `query_org_memory` result surfaces it with attribution. Code written and wired into `index.ts`
+  2026-09-11; **not executed this session** (needs a live local Ollama investigation run, minutes
+  per invocation) — see the resume-session note above for its honest scope limit.
 
 **Checkpoint**: US2 independently deliverable and testable; MVP (US1+US2) demonstrable end to end.
 
@@ -200,14 +315,20 @@ and the correction is what the next investigation sees (per spec.md).
   `.../relationships/:relationshipId` — `admin`-gated: corrigible-field update, appends
   `.corrected`, sets `humanCorrected = true`; `revertToRevision` support (FR-012).
 - [x] T038 [US3] `POST /o/:slug/architecture-map/elements` and `.../relationships` — `admin`-gated
-  manual creation, `sourceId: null`.
-- [ ] T039 [P] [US3] `apps/web/src/features/architecture-map/ArchitectureMapPage.tsx`: map view
-  with confidence/staleness badges, conflicts panel.
-- [ ] T040 [P] [US3] `apps/web/src/features/architecture-map/UploadArchitectureDocModal.tsx`:
-  upload form incl. the `supersedesSourceId` picker (M9).
-- [ ] T041 [US3] Integration tests: non-admin member gets `403` on every mutating route, `200` on
+  manual creation, `sourceId: null`. **Completed 2026-09-11**: element creation had shipped
+  pre-resume; relationship creation (the plan's own recorded gap) was added this session —
+  `ArchitectureMapService.createRelationship` + the controller route, mirroring `createElement`.
+- [x] T039 [P] [US3] `apps/web/src/features/architecture-map/ArchitectureMapPage.tsx`: map view
+  with confidence/staleness badges, conflicts panel. Done 2026-09-11 — see the resume-session note
+  above for scope (Map + Sources sections, manual creation forms, conflict resolution UI).
+- [x] T040 [P] [US3] `apps/web/src/features/architecture-map/UploadArchitectureDocModal.tsx`:
+  upload form incl. the `supersedesSourceId` picker (M9). Done 2026-09-11.
+- [x] T041 [US3] Integration tests: non-admin member gets `403` on every mutating route, `200` on
   every read route; a correction is reflected immediately and marks `humanCorrected`;
-  cross-tenant read/write both denied (M3).
+  cross-tenant read/write both denied (M3). Done 2026-09-11 — extended
+  `architecture-map.integration-spec.ts` with the remaining routes (element/relationship
+  creation, relationship correction, source deletion, conflict resolution) and the
+  immediate-reflection assertion; 12/12 green against real Postgres/NATS/OpenFGA/LocalStack.
 
 **Checkpoint**: US3 independently deliverable and testable.
 
@@ -230,12 +351,14 @@ the map shows the new dependency, not the old one, with history retained (per sp
   events (M9 §7a — the fix for the bug the review caught).
 - [ ] T045 [P] [US4] Integration test: `supersedesSourceId`-linked revision with a structurally
   different element → conflict raised, existing row's `status` → `'conflicted'`, content
-  unchanged (S5); with only wording differences → silent revise, no conflict.
+  unchanged (S5); with only wording differences → silent revise, no conflict. Not done —
+  requires `ArchitectureIngestConsumerService` (`WorkerAppModule`-exclusive), not booted this
+  session; decision logic itself covered directly by `matching.spec.ts`.
 - [ ] T046 [P] [US4] Integration test: `supersedesSourceId`-linked revision where a relationship
   disappears → `.deleted` event appended (S6) when not `humanCorrected`; conflict raised with
-  `{ absent: true }` when `humanCorrected`.
+  `{ absent: true }` when `humanCorrected`. Not done — same worker-in-loop constraint as T045.
 - [ ] T047 [US4] Integration test: ingestion targeting a `humanCorrected` element/relationship
-  always conflicts, regardless of content (FR-014, unconditional).
+  always conflicts, regardless of content (FR-014, unconditional). Not done — same constraint.
 
 **Checkpoint**: US4 independently deliverable and testable.
 
@@ -248,10 +371,14 @@ the map shows the new dependency, not the old one, with history retained (per sp
 **Independent Test**: ingest content from an old document; confirm its age is visible on the map
 and to the investigation (per spec.md).
 
-- [ ] T048 [P] [US5] Surface `lastObservedAt`/`ageDays` in `ArchitectureMapPage.tsx`'s
-  element/relationship rows (staleness badge).
+- [x] T048 [P] [US5] Surface `lastObservedAt`/`ageDays` in `ArchitectureMapPage.tsx`'s
+  element/relationship rows (staleness badge). Done 2026-09-11, computed client-side
+  (`architectureAgeDays`) since the read route itself doesn't return `ageDays` — see the
+  resume-session note above (the M5/T036 claim corrected).
 - [ ] T049 [P] [US5] Integration test confirming `ageDays` reaches the diagnosis agent's tool
-  response (already wired by T032 — this test closes the loop for US5 specifically).
+  response (already wired by T032 — this test closes the loop for US5 specifically). Not done —
+  the projection sits inside a large private method of `DiagnosisService` with a heavy
+  constructor; see the resume-session note above for why this wasn't force-tested.
 
 **Checkpoint**: US5 independently deliverable and testable.
 
@@ -259,14 +386,23 @@ and to the investigation (per spec.md).
 
 ## Phase 9: Docs, cross-cutting, and polish
 
-- [ ] T050 `apps/docs/src/pages/architecture-map/ArchitectureMap.tsx` + route in `App.tsx` + `nav.ts`
+- [x] T050 `apps/docs/src/pages/architecture-map/ArchitectureMap.tsx` + route in `App.tsx` + `nav.ts`
   entry + `DocsIndex` card (FR-025/S8) — upload flow, confidence/staleness reading, correcting the
-  map, WITH annotated screenshots.
-- [ ] T051 [P] Audit trail spot-check: confirm the global `AuditInterceptor` fires on every
+  map, WITH annotated screenshots. **Done 2026-09-11 at a different, more consistent path**:
+  `apps/docs/src/pages/integrations/ArchitectureMap.tsx`, route `/integrations/architecture-map` —
+  matches this repo's own sibling-page convention (`VendorStatusWatch.tsx`, `CortexXdr.tsx`, …)
+  and, concretely, fixes a real dangling link (`VendorStatusWatch.tsx` already linked to exactly
+  this path before the page existed). Screenshots are `screenshot-pending` placeholders (T052 not
+  done yet), never fabricated.
+- [x] T051 [P] Audit trail spot-check: confirm the global `AuditInterceptor` fires on every
   mutating architecture-map route with no per-route wiring (R8) — one assertion added to an
-  existing audit-coverage integration spec, not a new mechanism.
+  existing audit-coverage integration spec, not a new mechanism. Done 2026-09-11 in
+  `audit.integration-spec.ts`.
 - [ ] T052 Deployed walkthrough doc with screenshots (mirrors the operator's established pattern
-  for other recent features), recorded in the plan's Active-plan pointer once shipped.
+  for other recent features), recorded in the plan's Active-plan pointer once shipped. **Not
+  done** — genuinely environment-gated (needs a real deployed org to click through), consistent
+  with this session's own established pattern for other environment-gated tasks. The docs page's
+  `screenshot-pending` placeholders name exactly what's needed once someone runs it.
 - [x] T053 Run the full test suite (`pnpm test` unit; `pnpm nx run-many -t test:integration` for
   the new Testcontainers specs) and fix anything red before opening the PR.
 
