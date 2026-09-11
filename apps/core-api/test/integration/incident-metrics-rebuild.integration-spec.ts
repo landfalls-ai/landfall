@@ -185,6 +185,12 @@ async function append(slug: string, id: string, type: string, expectedSeq: numbe
         },
         excludedFromMetrics: false,
         lastSeq: 0n,
+        // specs/20260911-153730-org-signin-dashboard: the two new RollupInput
+        // fields — irrelevant to this test's actual assertion (this write is
+        // expected to be rejected by the monotonic guard regardless), but
+        // required to satisfy the type.
+        postmortemStatus: null,
+        postmortemUpdatedAt: null,
       }),
     );
 

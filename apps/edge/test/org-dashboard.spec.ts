@@ -15,7 +15,6 @@ import { fakeSocketFactory } from './support/fake-socket';
 import {
   startStubControlPlane,
   STUB_INCIDENT_ID,
-  STUB_SLUG,
   type StubControlPlane,
 } from './support/stub-control-plane';
 

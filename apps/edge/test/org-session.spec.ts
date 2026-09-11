@@ -133,7 +133,9 @@ describe('org session — sign in, session persistence, sign out (US1)', () => {
       apiBase: stub.url,
       webBase: 'https://app.example.test',
       credentialStore, // the SAME store — simulating the real Keychain surviving a restart
-      openBrowser: (url) => openedUrls.push(url),
+      openBrowser: (url) => {
+        openedUrls.push(url);
+      },
       socketFactory: fakeSocketFactory().factory,
     });
     await daemon.start();
