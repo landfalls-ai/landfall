@@ -63,16 +63,33 @@ import {
   attachHost,
   castVote,
   detachHost,
+  orgOpenIncident,
+  orgSignIn,
+  orgSignOut,
   readFrame,
   readHarnesses,
   readHarnessIcons,
   readHosts,
+  readOrgDashboard,
+  readOrgSession,
   readStatus,
   readTimeline,
   type BriefItem,
+  type DashboardSnapshot,
+  type OrgSessionSummary,
   type PanelDaemonState,
   type PanelFrame,
 } from './daemon';
+import { OrgSessionBar } from './OrgSessionBar';
+import { Dashboard } from './Dashboard';
+import { Settings } from './Settings';
+import { OrgSwitcher } from './OrgSwitcher';
+
+const EMPTY_DASHBOARD: DashboardSnapshot = {
+  incidents: { value: [], stale: false },
+  postmortems: { value: [], stale: false },
+  members: { value: [], stale: false },
+};
 
 /**
  * How often the panel re-reads the daemon.
@@ -130,26 +147,42 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [harnessIcons, setHarnessIcons] = useState<Record<string, string>>({});
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
+  const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
+  const [dashboard, setDashboard] = useState<DashboardSnapshot>(EMPTY_DASHBOARD);
+  // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3):
+  // per-machine, per-viewer navigation only — never a fact the daemon's
+  // mirror depends on, same reasoning `firstRunDone` above already
+  // documents for exactly this class of state.
+  const [showSettings, setShowSettings] = useState(false);
+  const [showOrgSwitcher, setShowOrgSwitcher] = useState(false);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons] = await Promise.all([
-      readStatus(),
-      readFrame(),
-      // The last 200 entries. A war room this narrow shows a tail, and the
-      // daemon holds the whole incident for anything that needs more.
-      readTimeline(-1, 200),
-      readHarnesses(),
-      readHosts(),
-      // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
-      // comment) — every poll after the first just returns the same object.
-      readHarnessIcons(),
-    ]);
+    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons, nextOrgSession, nextDashboard] =
+      await Promise.all([
+        readStatus(),
+        readFrame(),
+        // The last 200 entries. A war room this narrow shows a tail, and the
+        // daemon holds the whole incident for anything that needs more.
+        readTimeline(-1, 200),
+        readHarnesses(),
+        readHosts(),
+        // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
+        // comment) — every poll after the first just returns the same object.
+        readHarnessIcons(),
+        // specs/20260911-153730-org-signin-dashboard: room-independent, polled
+        // on the same local-socket cadence as everything else here — never a
+        // second network client (research.md R4).
+        readOrgSession(),
+        readOrgDashboard(),
+      ]);
     setState(nextState);
     setFrame(nextFrame);
     setTimeline(nextTimeline);
     setAttachViews(buildAttachModeViews(harnesses));
     setHostViews(buildAttachHostViews(hosts));
     setHarnessIcons(icons);
+    setOrgSession(nextOrgSession.value);
+    setDashboard(nextDashboard);
     // Set once and never back to false — "looked, found nothing" and "never
     // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
     // `ready` prop), and a later poll finding zero harnesses must not revert a
@@ -214,6 +247,39 @@ export function App({ onJoin }: AppProps): JSX.Element {
     [refresh],
   );
 
+  const onOrgSignIn = useCallback(async (): Promise<void> => {
+    const ack = await orgSignIn(`panel-org-signin-${Date.now()}`);
+    if (!ack || ack.outcome === 'rejected-locally') {
+      throw new Error(ack?.reason ?? 'The Landfall Edge daemon did not answer.');
+    }
+    // The browser handoff runs in the background (research.md R1) — refresh
+    // now to pick up "opening your browser" state, and again shortly after so
+    // a fast sign-in shows up without waiting for the next 1s poll tick.
+    await refresh();
+  }, [refresh]);
+
+  const onOrgSignOut = useCallback(async (): Promise<void> => {
+    const ack = await orgSignOut(`panel-org-signout-${Date.now()}`);
+    if (!ack || ack.outcome === 'rejected-locally') {
+      throw new Error(ack?.reason ?? 'The Landfall Edge daemon did not answer.');
+    }
+    await refresh();
+  }, [refresh]);
+
+  const onOpenIncident = useCallback(
+    async (incidentId: string): Promise<void> => {
+      const ack = await orgOpenIncident(incidentId, `panel-open-incident-${incidentId}-${Date.now()}`);
+      if (!ack || ack.outcome === 'rejected-locally') {
+        throw new Error(ack?.reason ?? 'That incident could not be opened.');
+      }
+      // Re-reads `frame` — once populated, `joined` flips true and the war
+      // room view (below) takes over, the same transition a `/j/<code>`
+      // join already produces.
+      await refresh();
+    },
+    [refresh],
+  );
+
   if (!firstRunDone) {
     // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
     // this is safe to gate on rather than incident state: it reads and writes
@@ -239,9 +305,49 @@ export function App({ onJoin }: AppProps): JSX.Element {
     );
   }
 
+  if (showSettings) {
+    // ⚠️ THE WHOLE SCREEN, same reasoning `FirstRun`'s early return uses:
+    // one decision at a time. `showOrgSwitcher` renders ON TOP of it rather
+    // than replacing it, since switching is a sub-action of the account
+    // cluster, not a separate destination.
+    return (
+      <div className="edge-panel">
+        <div className="edge-settings__nav">
+          <button type="button" onClick={() => setShowSettings(false)}>
+            ← Back
+          </button>
+        </div>
+        <Settings
+          session={orgSession}
+          onSignIn={onOrgSignIn}
+          onSignOut={onOrgSignOut}
+          onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
+        />
+        {showOrgSwitcher ? (
+          <OrgSwitcher session={orgSession} onClose={() => setShowOrgSwitcher(false)} onSwitched={refresh} />
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="edge-panel">
       <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
+
+      {/* specs/20260911-153730-org-signin-dashboard, T024/T025/T045-T047:
+          additive, rendered whenever the daemon is reachable — never a gate
+          on the join-by-link or harness-attach flows below (FR-008). The
+          full account/org cluster and org-switcher live in Settings
+          (opened via the gear button here); this bar is the minimal,
+          always-visible US1 surface. */}
+      {state.kind === 'connected' ? (
+        <div className="edge-org-session-row">
+          <OrgSessionBar session={orgSession} onSignIn={onOrgSignIn} onSignOut={onOrgSignOut} />
+          <button type="button" onClick={() => setShowSettings(true)} aria-label="Settings">
+            ⚙ Settings
+          </button>
+        </div>
+      ) : null}
 
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
           "not joined". Guardrails are TENANT configuration, not incident state
@@ -268,7 +374,17 @@ export function App({ onJoin }: AppProps): JSX.Element {
       />
 
       {!joined ? (
-        <JoinFlow onJoin={onJoin} />
+        <>
+          {/* specs/20260911-153730-org-signin-dashboard, T040/T041: the
+              org-wide home surface, shown alongside — never instead of —
+              the existing join-by-link flow below (FR-008). A user who has
+              never signed in, or belongs to more than one org and hasn't
+              chosen one yet, sees only JoinFlow, exactly as today. */}
+          {orgSession.signedIn && orgSession.orgSlug ? (
+            <Dashboard dashboard={dashboard} onOpenIncident={onOpenIncident} />
+          ) : null}
+          <JoinFlow onJoin={onJoin} />
+        </>
       ) : (
         <>
           <IncidentHeader frame={frame.value} aged={frame} />

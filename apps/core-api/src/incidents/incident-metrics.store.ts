@@ -18,6 +18,16 @@ export interface RollupInput {
   excludedFromMetrics: boolean;
   /** Highest timeline `seq` folded into this rollup; -1 for an empty timeline. */
   lastSeq: bigint;
+  /**
+   * specs/20260911-153730-org-signin-dashboard (data-model.md §3). Folded
+   * directly in `IncidentsService.computeRollup` from a `scribe.postmortem.
+   * drafted` event — deliberately NOT inside `computeIncidentMetrics`
+   * (`@landfall/org-metrics`), which has no reason to know about postmortems
+   * and stays a pure incident-lifecycle-timing fold. `null` means no
+   * postmortem has been drafted; the only non-null value today is `"draft"`.
+   */
+  postmortemStatus: string | null;
+  postmortemUpdatedAt: Date | null;
 }
 
 type RowData = Omit<Prisma.IncidentMetricsUncheckedCreateInput, 'incidentId' | 'tenantId'>;
@@ -36,6 +46,8 @@ function toRowData(input: RollupInput): RowData {
     severity: m.severity,
     open: m.open,
     excludedFromMetrics: input.excludedFromMetrics,
+    postmortemStatus: input.postmortemStatus,
+    postmortemUpdatedAt: input.postmortemUpdatedAt,
   };
 }
 

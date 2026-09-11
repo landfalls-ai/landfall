@@ -15,6 +15,7 @@
 // engine: `connect-src 'none'`.
 import type {
   Aged,
+  AgedOrg,
   AttachHostStatus,
   EdgeRpcEnvelope,
   IpcVerb,
@@ -35,9 +36,22 @@ export interface EdgeBridgeApi {
   verbs(): readonly string[];
 }
 
+/** The settings bridge `preload.ts` exposes — deliberately separate from
+ * `EdgeBridgeApi` above, since it never crosses the daemon's socket (see
+ * `protocol.ts`'s `IPC_VERBS` doc comment). */
+export interface EdgeSettingsBridgeApi {
+  get(): Promise<AppSettings>;
+  set(next: Partial<AppSettings>): Promise<AppSettings>;
+}
+
+export interface AppSettings {
+  launchAtLogin: boolean;
+}
+
 declare global {
   interface Window {
     landfallEdge?: EdgeBridgeApi;
+    landfallEdgeSettings?: EdgeSettingsBridgeApi;
   }
 }
 
@@ -204,4 +218,147 @@ export async function attachHost(hostId: string, channelId: string, idempotencyK
 export async function detachHost(hostId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
   const envelope = await call<WriteAck>('detach', { harnessId: 'claude-code', host: hostId, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Org session (specs/20260911-153730-org-signin-dashboard, T026)
+// ---------------------------------------------------------------------------
+
+export interface OrgSessionSummary {
+  signedIn: boolean;
+  email?: string;
+  orgName?: string;
+  orgSlug?: string;
+  expiresAt?: string;
+  expiresSoon?: boolean;
+}
+
+export interface OrgListItem {
+  slug: string;
+  name: string;
+  role: string;
+}
+
+/** `org.session` — the ONLY shape the panel ever sees for sign-in state,
+ * never a token (`ORG_VERBS`'s own hard invariant). Falls back to
+ * signed-out on any bridge failure, matching `readHarnesses()`'s fail-open
+ * shape: a panel that cannot reach the daemon shows "not signed in", never
+ * an error state that blocks the rest of the UI. */
+export async function readOrgSession(): Promise<AgedOrg<OrgSessionSummary>> {
+  const envelope = await call<AgedOrg<OrgSessionSummary>>('org.session');
+  return envelope.ok
+    ? envelope.result
+    : { value: { signedIn: false }, fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: true };
+}
+
+/** `org.list` — every organization this user belongs to (FR-006a). */
+export async function readOrgList(): Promise<OrgListItem[]> {
+  const envelope = await call<AgedOrg<OrgListItem[]>>('org.list');
+  return envelope.ok ? envelope.result.value : [];
+}
+
+/** Triggers the browser-handoff sign-in (research.md R1). Acceptance, never
+ * a verdict — the caller learns the outcome by polling `readOrgSession()`,
+ * exactly like every other long-running daemon action (`castVote`'s own
+ * doc comment explains why this shape is deliberate). */
+export async function orgSignIn(idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.signIn', { idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+export async function orgSignOut(idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.signOut', { idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+/** Switches the active organization (FR-006a). See research.md R6 for the
+ * three outcomes this can resolve to server-side — the panel only ever sees
+ * `accepted`/`rejected-locally` here, and re-reads `org.session` for the
+ * result, same pattern as `orgSignIn`. */
+export async function orgSwitch(slug: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.switch', { slug, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard (specs/20260911-153730-org-signin-dashboard, T040/T041)
+// ---------------------------------------------------------------------------
+
+export interface IncidentSummary {
+  incidentId: string;
+  number: number;
+  title: string | null;
+  status: string | null;
+  severity: string | null;
+}
+
+export interface PostmortemSummary {
+  incidentId: string;
+  number: number;
+  title: string | null;
+  postmortemStatus: string;
+  postmortemUpdatedAt: string;
+}
+
+export interface MemberSummary {
+  userId: string;
+  displayName: string;
+  role: string;
+}
+
+export interface AgedOrgList<T> {
+  value: T[];
+  stale: boolean;
+}
+
+export interface DashboardSnapshot {
+  incidents: AgedOrgList<IncidentSummary>;
+  postmortems: AgedOrgList<PostmortemSummary>;
+  members: AgedOrgList<MemberSummary>;
+}
+
+const EMPTY_ORG_LIST: AgedOrgList<never> = { value: [], stale: false };
+
+/** `org.dashboard` — composes incidents/postmortems/members, each
+ * independently stale-marked (FR-010). Falls back to an honest empty
+ * (never stale-but-hidden) shape on a bridge failure, matching every other
+ * read helper's fail-open convention in this file. */
+export async function readOrgDashboard(): Promise<DashboardSnapshot> {
+  const envelope = await call<DashboardSnapshot>('org.dashboard');
+  return envelope.ok
+    ? envelope.result
+    : { incidents: EMPTY_ORG_LIST, postmortems: EMPTY_ORG_LIST, members: EMPTY_ORG_LIST };
+}
+
+/** Opens an incident from the dashboard as a live war room, using the
+ * already-authenticated org session — never a `/j/<code>` ticket (FR-005;
+ * `ORG_VERBS`'s own doc comment in `protocol.ts`). */
+export async function orgOpenIncident(incidentId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('org.openIncident', { incidentId, idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Settings (specs/20260911-153730-org-signin-dashboard, T043/T044)
+// ---------------------------------------------------------------------------
+
+const DEFAULT_SETTINGS: AppSettings = { launchAtLogin: false };
+
+/** Reads machine-level settings via the SEPARATE `landfallEdgeSettings`
+ * bridge — never `landfallEdge.call`, since settings never cross the
+ * daemon's socket. Falls back to the honest default when the bridge is
+ * unavailable (this window is not running inside Landfall Edge, matching
+ * `readStatus()`'s own `no-bridge` case). */
+export async function readSettings(): Promise<AppSettings> {
+  try {
+    return (await window.landfallEdgeSettings?.get()) ?? DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function writeSettings(next: Partial<AppSettings>): Promise<AppSettings> {
+  const result = await window.landfallEdgeSettings?.set(next);
+  if (!result) throw new Error('This window is not running inside Landfall Edge.');
+  return result;
 }

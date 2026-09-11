@@ -32,7 +32,7 @@ import { join } from 'node:path';
 
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
 
-import { LIFECYCLE_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
+import { LIFECYCLE_VERBS, ORG_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
 import { socketPathFor } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from './rpc-client';
 import { selfRegisterLaunchAgentIfNeeded } from './self-register';
@@ -111,6 +111,48 @@ function saveWindowState(bounds: WindowBounds): void {
   } catch {
     // Fail soft: worst case the window opens centered next time instead of
     // where it was left, which is the same outcome a first launch already has.
+  }
+}
+
+/**
+ * `settings.json` (specs/20260911-153730-org-signin-dashboard, T043,
+ * data-model.md §5) — the first true user-facing settings store in this
+ * panel, deliberately matching `windowStatePath()`'s pattern EXACTLY rather
+ * than adding a settings library (research.md R7): same directory
+ * (`app.getPath('userData')`), same `mkdirSync` + `writeFileSync`, same
+ * fail-soft-on-read posture. Lives in the PANEL process, never the daemon —
+ * see `protocol.ts`'s `IPC_VERBS` doc comment for why this crosses no
+ * socket at all.
+ */
+function settingsPath(): string {
+  return join(app.getPath('userData'), 'settings.json');
+}
+
+export interface AppSettings {
+  launchAtLogin: boolean;
+}
+
+const DEFAULT_SETTINGS: AppSettings = { launchAtLogin: false };
+
+function readSettings(): AppSettings {
+  try {
+    const raw = JSON.parse(readFileSync(settingsPath(), 'utf8')) as Partial<AppSettings>;
+    return { launchAtLogin: typeof raw.launchAtLogin === 'boolean' ? raw.launchAtLogin : DEFAULT_SETTINGS.launchAtLogin };
+  } catch {
+    // No file yet (first launch), or it's corrupt — either way, the honest
+    // default (never silently opt a user into a login item).
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function writeSettings(settings: AppSettings): void {
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true });
+    writeFileSync(settingsPath(), JSON.stringify(settings));
+  } catch {
+    // Fail soft, same direction as saveWindowState — a failed write leaves
+    // the OLD settings.json (or the default) in place rather than throwing
+    // past the renderer's toggle click.
   }
 }
 
@@ -311,7 +353,7 @@ function createTray(): Tray {
 export function registerRpcBridge(
   client: DaemonRpcClient = new DaemonRpcClient({ socketPath: socketPathFor() }),
 ): void {
-  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS]);
+  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS]);
   ipcMain.handle(
     'landfall-edge:rpc',
     async (_event, verb: string, params: Record<string, unknown>) => {
@@ -336,6 +378,33 @@ export function registerRpcBridge(
       }
     },
   );
+}
+
+/**
+ * Settings (T043/T044) — a genuinely SEPARATE preload channel from
+ * `landfall-edge:rpc`, never crossing the socket to the daemon (see
+ * `protocol.ts`'s `IPC_VERBS` doc comment for why). `settings-set` writes
+ * `settings.json` and calls `app.setLoginItemSettings` in the SAME
+ * operation, so the persisted file and the OS's actual login item can never
+ * disagree with each other.
+ */
+export function registerSettingsBridge(): void {
+  ipcMain.handle('landfall-edge:settings-get', () => readSettings());
+  ipcMain.handle('landfall-edge:settings-set', (_event, next: Partial<AppSettings>) => {
+    const settings: AppSettings = {
+      launchAtLogin: typeof next?.launchAtLogin === 'boolean' ? next.launchAtLogin : DEFAULT_SETTINGS.launchAtLogin,
+    };
+    writeSettings(settings);
+    try {
+      app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin });
+    } catch {
+      // Fail soft, same direction as `saveWindowState` — the preference is
+      // still recorded even if the OS refuses the login-item change (an
+      // unusual permission setup); the toggle's displayed state should
+      // reflect `settings.json`, not throw.
+    }
+    return settings;
+  });
 }
 
 /**
@@ -384,6 +453,7 @@ export function bootstrapPanel(): void {
     }
 
     registerRpcBridge();
+    registerSettingsBridge();
     panel = createPanel();
     // ⚠️ SHOW IT. `createPanel`'s options set `show: false` (avoids a blank
     // flash while the renderer loads), and the ONLY other place anything

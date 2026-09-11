@@ -73,7 +73,17 @@ describe('HeartbeatSweepJob', () => {
         { id: 'hb-1', name: 'nightly-backup', expectedIntervalSeconds: 3600, graceSeconds: 300, lastSeenAt: new Date('2026-09-11T11:59:00.000Z'), createdAt: new Date('2026-09-01T00:00:00.000Z') },
       ],
     });
-    await job.run();
+    // Unrelated pre-existing bug, fixed in passing: this test never faked
+    // the clock (unlike its sibling above), so "not yet silent" depended on
+    // the REAL wall clock staying inside lastSeenAt + interval + grace
+    // (2026-09-11T13:04:00Z) — true only for a couple of hours after this
+    // fixture was written, then flaky-failing for good every day after.
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      await job.run();
+    } finally {
+      jest.useRealTimers();
+    }
     expect(ingestHeartbeatSilence).not.toHaveBeenCalled();
   });
 

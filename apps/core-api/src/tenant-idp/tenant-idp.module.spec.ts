@@ -16,6 +16,7 @@ import { CliHandoffController } from './cli-handoff.controller';
 import { OrgSignInController } from './org-signin.controller';
 import { KeycloakAuthController } from './keycloak-auth.controller';
 import { TenantAuthController } from './tenant-auth.controller';
+import { EdgeRefreshController } from './edge-refresh.controller';
 
 describe('TenantIdpModule.register() — CliHandoffController is unconditional (feature 103)', () => {
   const original = process.env.TENANT_IDP_ENABLED;
@@ -51,6 +52,44 @@ describe('TenantIdpModule.register() — CliHandoffController is unconditional (
       process.env.TENANT_IDP_ENABLED = value;
       const module = TenantIdpModule.register();
       expect(module.controllers).toContain(CliHandoffController);
+    },
+  );
+});
+
+// specs/20260911-153730-org-signin-dashboard, T009/T008: EdgeRefreshController
+// (POST /auth/edge-refresh, /auth/edge-logout) joins CliRefreshController and
+// SessionRefreshController as a third thin sibling delegating 100% of its
+// logic to CliRefreshService — same unconditional-mounting requirement, same
+// regression class this file already locks for CliHandoffController.
+describe('TenantIdpModule.register() — EdgeRefreshController is unconditional', () => {
+  const original = process.env.TENANT_IDP_ENABLED;
+
+  afterEach(() => {
+    if (original === undefined) {
+      delete process.env.TENANT_IDP_ENABLED;
+    } else {
+      process.env.TENANT_IDP_ENABLED = original;
+    }
+  });
+
+  it('mounts EdgeRefreshController when TENANT_IDP_ENABLED is unset — the default', () => {
+    delete process.env.TENANT_IDP_ENABLED;
+    const module = TenantIdpModule.register();
+    expect(module.controllers).toContain(EdgeRefreshController);
+  });
+
+  it('still mounts EdgeRefreshController when TENANT_IDP_ENABLED=true', () => {
+    process.env.TENANT_IDP_ENABLED = 'true';
+    const module = TenantIdpModule.register();
+    expect(module.controllers).toContain(EdgeRefreshController);
+  });
+
+  it.each(['false', 'FALSE', '0', 'yes', ''])(
+    'mounts EdgeRefreshController even when TENANT_IDP_ENABLED=%p (any non-"true" value)',
+    (value) => {
+      process.env.TENANT_IDP_ENABLED = value;
+      const module = TenantIdpModule.register();
+      expect(module.controllers).toContain(EdgeRefreshController);
     },
   );
 });
