@@ -20,6 +20,10 @@ import { alertmanagerProvider } from './providers/alertmanager.provider';
 import { buzzProvider } from './providers/buzz.provider';
 import { cloudwatchProvider } from './providers/cloudwatch.provider';
 import { coralogixProvider } from './providers/coralogix.provider';
+// 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR's own signed
+// (hmac-sha256) incident-notification webhook — NOT on the shared
+// ingest-token surface the providers above are (research.md Decision 7).
+import { cortexXdrProvider } from './providers/cortex-xdr.provider';
 import { datadogProvider } from './providers/datadog.provider';
 import { githubProvider } from './providers/github.provider';
 import { grafanaProvider } from './providers/grafana.provider';
@@ -100,6 +104,7 @@ export const TRIGGER_PROVIDERS: readonly TriggerProvider[] = [
   buzzProvider,
   grafanaProvider,
   remoteProvider,
+  cortexXdrProvider,
 ];
 
 let defaultRegistry: TriggerProviderRegistry | undefined;

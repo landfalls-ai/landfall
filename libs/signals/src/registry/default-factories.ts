@@ -18,6 +18,8 @@ import { AzureMonitorSourceFactory } from '../plugins/azure-monitor/factory';
 import { GcpMonitoringSourceFactory } from '../plugins/gcp-monitoring/factory';
 import { GithubSourceFactory } from '../plugins/github/factory';
 import { SentrySourceFactory } from '../plugins/sentry/factory';
+// 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR, its own dedicated connection.
+import { CortexXdrSourceFactory } from '../plugins/cortex-xdr/factory';
 import { PrometheusSourceFactory } from '../plugins/prometheus/factory';
 import { LokiSourceFactory } from '../plugins/loki/factory';
 import { GrafanaSourceFactory } from '../plugins/grafana/factory';
@@ -54,6 +56,7 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new RemoteSourceFactory(),
     new FakeSourceFactory(),
     new VendorStatusSourceFactory(),
+    new CortexXdrSourceFactory(),
   ];
 }
 

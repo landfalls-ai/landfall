@@ -231,6 +231,15 @@ export const PAGES: DocPage[] = [
       'Connect Sentry with a single scoped auth token so Beacon, the diagnosis agent, can read your error issues and events during an investigation, and open a war room automatically from an issue-alert webhook.',
   },
   {
+    // 641-cortex-xdr-integration (epic #641, issue #646). Triggering has its own page below.
+    path: '/integrations/cortex-xdr',
+    label: 'Cortex XDR',
+    section: 'Integrations',
+    title: 'Connect Cortex XDR to Landfall · Landfall Docs',
+    description:
+      "Connect Palo Alto Cortex XDR with a Standard-type API key so Beacon, the diagnosis agent, can read your alerts and incidents during an investigation, and open a war room automatically from Cortex XDR's own signed incident-notification webhook.",
+  },
+  {
     // 20260824-otel-collector (FR-009). Retitled/rescoped by fix/split-otel-prometheus-docs:
     // this page previously bundled Landfall's own internal OTel Collector pipeline together with
     // the customer-facing Prometheus connection — split apart since there is no customer-facing
@@ -319,6 +328,16 @@ export const PAGES: DocPage[] = [
     title: 'Sentry opens a war room · Landfall Docs',
     description:
       'Open a Landfall incident automatically the moment a Sentry issue-alert fires, using the same shared trigger endpoint and ingest token as Datadog and Coralogix.',
+  },
+  {
+    // 641-cortex-xdr-integration (epic #641, issue #647): hmac-sha256, own signed route —
+    // NOT the shared ingest-token endpoint Datadog/Coralogix/CloudWatch/Sentry use.
+    path: '/triggering/cortex-xdr',
+    label: 'Cortex XDR',
+    section: 'Triggering integrations',
+    title: 'Cortex XDR opens a war room · Landfall Docs',
+    description:
+      "Open a Landfall incident automatically the moment Cortex XDR's own signed incident-notification webhook fires, category auto-suggested security.",
   },
   {
     // 20260824-otel-collector (FR-009a, constitution v1.2.0 item 3, its own subsection, not

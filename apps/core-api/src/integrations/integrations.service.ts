@@ -20,6 +20,9 @@ import {
   DatadogIntegrationAdapter,
   CoralogixIntegrationAdapter,
   SentryIntegrationAdapter,
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR — API Key + API Key ID
+  // + tenant API base URL (research.md Decision 1), not OAuth2 despite the epic title.
+  CortexXdrIntegrationAdapter,
   AzureIntegrationAdapter,
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
@@ -134,7 +137,23 @@ const EGRESS_FLAG_ID = 'oncall-egress';
 // /api/v1/status/buildinfo call, the same shape as coralogix's/sentry's own pre-save checks.
 // 20260906-204144-data-source-sdk (research R6): `remote-source` joins the set so a row is never
 // saved unverified, and because its verify is what CAPTURES the capabilities the row stores.
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus', 'loki', 'grafana', 'remote-source']);
+const VERIFY_BEFORE_SAVE = new Set([
+  'aws',
+  'datadog',
+  'coralogix',
+  'sentry',
+  'azure',
+  'gcp',
+  'github',
+  'prometheus',
+  'loki',
+  'grafana',
+  'remote-source',
+  // 641-cortex-xdr-integration (M1 — an extra registration point this feature's own
+  // direct-source-read found beyond the senior review's own list): required so FR-002's
+  // verify-before-save behavior actually fires on configure().
+  'cortex-xdr',
+]);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -235,6 +254,7 @@ export class IntegrationsService {
     .register(new DatadogIntegrationAdapter())
     .register(new CoralogixIntegrationAdapter())
     .register(new SentryIntegrationAdapter())
+    .register(new CortexXdrIntegrationAdapter())
     .register(new AzureIntegrationAdapter())
     .register(new GcpIntegrationAdapter())
     // 20260824-otel-collector: no DI dependency needed (unlike aws/github below) — Prometheus

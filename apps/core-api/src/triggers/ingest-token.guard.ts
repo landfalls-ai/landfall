@@ -28,7 +28,7 @@ export interface TriggerIngestRequest {
 @Injectable()
 export class IngestTokenGuard extends TriggerWebhookGuard {
   constructor(prisma: PrismaService, audit: AuditService) {
-    super(defaultTriggerProviderRegistry(), prisma, absent(), audit, absent(), absent());
+    super(defaultTriggerProviderRegistry(), prisma, absent(), audit, absent(), absent(), absent());
     this.pin = { mode: 'ingest-token' };
   }
 }

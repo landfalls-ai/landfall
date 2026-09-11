@@ -42,12 +42,13 @@ export const IncidentCategorySchema = z.enum(INCIDENT_CATEGORIES);
  * Adding a newly-registered `TriggerSource`'s classification requires exactly
  * one new line here (SC-005) — no other file changes.
  *
- * Deliberately incomplete for security sources as of this feature: no
- * security-signal vendor (GuardDuty/Security Hub/WAF — epic #627; CrowdStrike
- * — epic #630; Cortex XDR — epic #641) has a registered `TriggerSource` yet.
- * Each of those epics is expected to add both a new `TRIGGER_SOURCES` literal
- * (in `trigger-sources.ts`) and its own line here (typically → `'security'`)
- * as part of its own scope — see research.md Decision 3.
+ * Deliberately still incomplete for security sources as of this feature: no
+ * GuardDuty/Security Hub/WAF `TriggerSource` exists yet (epic #627), nor does
+ * CrowdStrike Falcon (epic #630). Cortex XDR (epic #641) added its line as
+ * part of 641-cortex-xdr-integration. Each remaining epic is expected to add
+ * both a new `TRIGGER_SOURCES` literal (in `trigger-sources.ts`) and its own
+ * line here (typically → `'security'`) as part of its own scope — see
+ * research.md Decision 3.
  */
 export const TRIGGER_SOURCE_CATEGORY_MAP: Partial<Record<TriggerSource, IncidentCategory>> = {
   sentry: 'app',
@@ -55,6 +56,9 @@ export const TRIGGER_SOURCE_CATEGORY_MAP: Partial<Record<TriggerSource, Incident
   datadog: 'infra',
   coralogix: 'infra',
   grafana: 'infra',
+  // 641-cortex-xdr-integration (epic #641): a security-telemetry vendor —
+  // every Cortex XDR-sourced incident is auto-suggested `security`.
+  'cortex-xdr': 'security',
   // pagerduty, opsgenie, github, alertmanager, buzz, remote, manual,
   // edge-investigation: deliberately absent — generic relays, a
   // source-control signal, a chat/remote passthrough, or an internal/human

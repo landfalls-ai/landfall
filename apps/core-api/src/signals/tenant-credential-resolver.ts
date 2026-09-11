@@ -376,7 +376,18 @@ export class TenantCredentialResolver {
    *     silent no-op; left off this list so the list stays an honest
    *     enumeration of what it actually affects.
    */
-  private static readonly GUARDED_FETCH_SOURCES = new Set(['datadog', 'loki', 'prometheus', 'grafana', 'coralogix', 'sentry', 'remote']);
+  private static readonly GUARDED_FETCH_SOURCES = new Set([
+    'datadog',
+    'loki',
+    'prometheus',
+    'grafana',
+    'coralogix',
+    'sentry',
+    'remote',
+    // 641-cortex-xdr-integration (research.md Decision 6): a plain-`fetch` hosted-SaaS
+    // plugin, same class as Datadog/Sentry/Coralogix above — re-validated at read time.
+    'cortex-xdr',
+  ]);
 
   /** specs/107-url-read-time-revalidation: generous, telemetry-shaped
    * maxBytes/timeoutMs — NOT `@landfall/net-policy`'s `DEFAULTS`/`SIZE_CAPS`,

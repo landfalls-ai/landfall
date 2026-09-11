@@ -51,7 +51,7 @@ export class GithubWebhookSignatureGuard extends TriggerWebhookGuard {
     prisma: PrismaService,
     rejections: WebhookRejectionAudit,
   ) {
-    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), absent(), config);
+    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), absent(), config, absent());
     this.pin = { providerId: 'github' };
   }
 }

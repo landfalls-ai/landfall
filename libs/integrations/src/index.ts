@@ -45,6 +45,10 @@ export * from './buzz-adapter';
 // pluggable-core US4 (research R16): any MCP server over Streamable HTTP, as a read-only
 // telemetry source (`McpSourcePlugin` in @landfall/signals reads its tools).
 export * from './mcp-server-adapter';
+// 641-cortex-xdr-integration (epic #641): API Key + API Key ID + tenant API
+// base URL, per Cortex XDR's real public API auth model (research.md
+// Decision 1 — not the epic's original "OAuth2" framing).
+export * from './cortex-xdr-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';

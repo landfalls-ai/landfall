@@ -45,7 +45,7 @@ export type AlertmanagerRejectionReason =
 @Injectable()
 export class AlertmanagerWebhookGuard extends TriggerWebhookGuard {
   constructor(prisma: PrismaService, rejections: WebhookRejectionAudit) {
-    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), absent(), absent());
+    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), absent(), absent(), absent());
     this.pin = { providerId: 'alertmanager' };
   }
 }

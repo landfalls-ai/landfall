@@ -231,6 +231,22 @@ export function DocsIndex(): React.ReactElement {
             Open a Landfall incident automatically the moment a Sentry issue-alert fires.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/cortex-xdr">
+          <div className="dc-cap">Integrations · Security</div>
+          <div className="dc-title">Cortex XDR</div>
+          <div className="dc-desc">
+            Connect a Standard-type API key so Beacon can read your Cortex XDR alerts and
+            incidents during an investigation.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/cortex-xdr">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Cortex XDR opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment Cortex XDR's own signed
+            incident-notification webhook fires.
+          </div>
+        </a>
         <a className="doc-card" href="/reference/widgets">
           <div className="dc-cap">Reference · Canvas</div>
           <div className="dc-title">Canvas widgets</div>

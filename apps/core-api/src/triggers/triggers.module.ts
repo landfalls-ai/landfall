@@ -22,6 +22,13 @@ import { PagerDutyWebhookController } from './pagerduty.controller';
 import { PagerDutyWebhookService } from './pagerduty.service';
 import { PagerDutySignatureGuard } from './pagerduty-signature.guard';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
+// 641-cortex-xdr-integration: Cortex XDR's own per-tenant webhook signing
+// secret, resolved the same way PagerDuty's is (an ordinary per-tenant
+// integration secret via ConfigStore, cached 60s) — no controller/guard
+// subclass of its own, since it goes through the generic
+// `TriggerProviderController`/`TriggerWebhookGuard` path (research.md
+// Decision 7, M4/M5).
+import { CortexXdrWebhookSecrets } from './cortex-xdr-secrets';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
 import { OpsgenieWebhookController } from './opsgenie-webhook.controller';
 import { OpsgenieWebhookGuard } from './opsgenie-webhook.guard';
@@ -128,6 +135,7 @@ import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-win
     GithubTriggerService,
     AlertmanagerWebhookGuard,
     BuzzWebhookGuard,
+    CortexXdrWebhookSecrets,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

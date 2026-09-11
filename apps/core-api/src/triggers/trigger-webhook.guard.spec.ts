@@ -18,6 +18,7 @@ import {
 import type { AppConfigService } from '@landfall/config';
 import type { AuditService } from '@landfall/observability';
 import { Prisma, type PrismaService } from '@landfall/persistence';
+import type { CortexXdrWebhookSecrets } from './cortex-xdr-secrets';
 import type { PagerDutyWebhookSecrets } from './pagerduty-secrets';
 import { defaultTriggerProviderRegistry } from './registry';
 import {
@@ -67,10 +68,12 @@ function build(options: {
   prisma: unknown;
   secrets?: string[];
   webhookSecret?: string;
+  cortexXdrSecrets?: string[];
 }) {
   const record = jest.fn(async () => undefined);
   const auditRecord = jest.fn(async () => undefined);
   const forTenant = jest.fn(async () => options.secrets ?? []);
+  const cortexXdrForTenant = jest.fn(async () => options.cortexXdrSecrets ?? []);
   const guard = new TriggerWebhookGuard(
     defaultTriggerProviderRegistry(),
     options.prisma as PrismaService,
@@ -78,8 +81,9 @@ function build(options: {
     { record: auditRecord } as unknown as AuditService,
     { forTenant } as unknown as PagerDutyWebhookSecrets,
     { githubApp: { webhookSecret: options.webhookSecret ?? '' } } as unknown as AppConfigService,
+    { forTenant: cortexXdrForTenant } as unknown as CortexXdrWebhookSecrets,
   );
-  return { guard, record, auditRecord, forTenant };
+  return { guard, record, auditRecord, forTenant, cortexXdrForTenant };
 }
 
 async function refusal(guard: TriggerWebhookGuard, req: TriggerWebhookRequest): Promise<Error> {
@@ -111,6 +115,7 @@ describe('TriggerWebhookGuard — provider selection', () => {
     const guard = new TriggerWebhookGuard(
       defaultTriggerProviderRegistry(),
       prismaByHash(ORG) as unknown as PrismaService,
+      absent(),
       absent(),
       absent(),
       absent(),
@@ -285,6 +290,72 @@ describe('hmac-sha256, per-tenant secret, tenant from the URL slug (PagerDuty)',
     const junk = await refusal(guard, { ...request(sign(SECRET)), rawBody: Buffer.from('{"hello":"world"}') });
     expect(junk).toBeInstanceOf(BadRequestException);
     expect(prisma.organization.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('hmac-sha256, per-tenant secret, tenant from the URL slug, own scheme (Cortex XDR, 641-cortex-xdr-integration)', () => {
+  const body = { incident_id: '123', creation_time: 1700000000000, severity: 'high', status: 'new' };
+  const raw = JSON.stringify(body);
+  const sign = (secret: string) => createHmac('sha256', secret).update(raw, 'utf8').digest('hex');
+  const request = (header?: string): TriggerWebhookRequest => ({
+    headers: header === undefined ? {} : { 'x-xdr-hmac-sha256': header },
+    params: { slug: 'acme' },
+    path: '/triggers/cortex-xdr/acme',
+    rawBody: Buffer.from(raw, 'utf8'),
+    body,
+  });
+
+  it("valid: verifies against the tenant's Cortex XDR webhook secrets and attaches the org generically", async () => {
+    const { guard, cortexXdrForTenant, record } = build({ prisma: prismaBySlug(ORG), cortexXdrSecrets: [SECRET] });
+    const req = request(sign(SECRET));
+    await expect(guard.canActivate(contextFor(req))).resolves.toBe(true);
+    expect(cortexXdrForTenant).toHaveBeenCalledWith(ORG.id);
+    expect(req.triggerOrg).toEqual(ORG);
+    expect(req.triggerProvider).toBe('cortex-xdr');
+    // No bespoke request field the way pdEvent/githubBody are — the generic
+    // ingestUniform path reads the ordinary parsed `body` directly.
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('is checked against Cortex XDR secrets, never PagerDuty ones — the two schemes never cross-authenticate', async () => {
+    const { guard, forTenant, cortexXdrForTenant } = build({
+      prisma: prismaBySlug(ORG),
+      secrets: [SECRET],
+      cortexXdrSecrets: ['a-different-cortex-xdr-secret'],
+    });
+    const req = request(sign(SECRET)); // signed with the PagerDuty secret, not the Cortex XDR one
+    await expect(guard.canActivate(contextFor(req))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(cortexXdrForTenant).toHaveBeenCalledWith(ORG.id);
+    expect(forTenant).not.toHaveBeenCalled();
+  });
+
+  it('invalid: a wrong signature, an unknown slug and no configured secret are the same uniform 401, distinguished only in the audit path', async () => {
+    const wrong = build({ prisma: prismaBySlug(ORG), cortexXdrSecrets: [SECRET] });
+    const e1 = await refusal(wrong.guard, request(sign('b'.repeat(32))));
+    expect((e1 as UnauthorizedException).getResponse()).toEqual({ error: 'unauthorized' });
+    expect(wrong.record).toHaveBeenCalledWith('cortex-xdr', 'signature_invalid', expect.any(String), { slug: 'acme' });
+
+    const unknown = build({ prisma: prismaBySlug(null), cortexXdrSecrets: [SECRET] });
+    const e2 = await refusal(unknown.guard, request(sign(SECRET)));
+    expect((e2 as UnauthorizedException).getResponse()).toEqual({ error: 'unauthorized' });
+    expect(unknown.record).toHaveBeenCalledWith('cortex-xdr', 'unknown_org', expect.any(String), {});
+    expect(unknown.cortexXdrForTenant).not.toHaveBeenCalled();
+
+    const none = build({ prisma: prismaBySlug(ORG), cortexXdrSecrets: [] });
+    const e3 = await refusal(none.guard, request(sign(SECRET)));
+    expect((e3 as UnauthorizedException).getResponse()).toEqual({ error: 'unauthorized' });
+    expect(none.record).toHaveBeenCalledWith('cortex-xdr', 'not_configured', expect.any(String), { slug: 'acme' });
+  });
+
+  it('missing: no signature header (or a malformed one) is refused before the slug or the secrets are touched', async () => {
+    const prisma = prismaBySlug(ORG);
+    const { guard, cortexXdrForTenant, record } = build({ prisma, cortexXdrSecrets: [SECRET] });
+    await refusal(guard, request(undefined));
+    expect(record).toHaveBeenLastCalledWith('cortex-xdr', 'missing_signature', expect.any(String), {});
+    await refusal(guard, request('garbage'));
+    expect(record).toHaveBeenLastCalledWith('cortex-xdr', 'malformed_signature', expect.any(String), {});
+    expect(prisma.organization.findUnique).not.toHaveBeenCalled();
+    expect(cortexXdrForTenant).not.toHaveBeenCalled();
   });
 });
 
