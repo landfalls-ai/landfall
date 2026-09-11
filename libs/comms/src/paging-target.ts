@@ -58,9 +58,9 @@ export function parsePagingTarget(channel: string): PagingTarget {
   if (!m) {
     throw new Error(`paging-target: not a valid paging channel: ${channel}`);
   }
-  const [, provider, action, externalId] = m as [string, PagingProvider, string, string];
-  assertValid(provider, action as PagingAction, externalId);
-  return { provider, action: action as PagingAction, externalId };
+  const [, provider, action, externalId] = m;
+  assertValid(provider as PagingProvider, action as PagingAction, externalId);
+  return { provider: provider as PagingProvider, action: action as PagingAction, externalId };
 }
 
 function assertValid(provider: PagingProvider, action: PagingAction, externalId: string): void {
