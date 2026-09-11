@@ -405,6 +405,16 @@ export const PAGES: DocPage[] = [
       "Open a Landfall incident automatically once a watch is set to auto-incident: Landfall's own poll detects the match against your Architecture Map — there is no webhook payload to configure.",
   },
   {
+    // specs/067-heartbeat-sweep (epic #199, story #226): poller-originated (a periodic sweep),
+    // not webhook-originated — the same shape as Vendor Status Watch's own entry above.
+    path: '/triggering/heartbeats',
+    label: 'Heartbeats',
+    section: 'Triggering integrations',
+    title: 'Heartbeats open a war room · Landfall Docs',
+    description:
+      "Open a Landfall incident automatically when a registered heartbeat goes silent past its interval + grace deadline — Landfall's own 5-minute sweep detects it; there is no webhook payload to configure.",
+  },
+  {
     // pluggable-core US4 (constitution integration DoD item 3): recorded as NOT APPLICABLE with
     // the reason, in its own subsection of this area, rather than left as an open gap.
     path: '/triggering/mcp-server',
@@ -474,6 +484,16 @@ export const PAGES: DocPage[] = [
     title: 'Source SDK: implement the Landfall Source Protocol · Landfall Docs',
     description:
       'Write a telemetry source Landfall can read without a Landfall code change: the protocol endpoints, authentication, the response envelope, the reference server, the conformance suite, the trigger payload and versioning.',
+  },
+  {
+    // specs/066-tenant-heartbeats (epic #199, story #224, FR-013): a native primitive, not a
+    // third-party connector — Reference, not Integrations (see plan.md's Constitution Check).
+    path: '/reference/heartbeats',
+    label: 'Heartbeats',
+    section: 'Reference',
+    title: 'Heartbeats: register + ping · Landfall Docs',
+    description:
+      "Register a dead-man's-switch for any scheduled job outside Landfall and ping it from the end of your job — the URL shape, the auth header, and what a silent heartbeat does.",
   },
   {
     path: '/cli',

@@ -72,8 +72,16 @@ export const TRIGGER_PROVIDER_IDS = [
  * (trigger-events.ts) for the credential-path distinction this does NOT
  * collapse into: `source` says WHERE the trigger came from, `ingest` says
  * WHICH CREDENTIAL PATH admitted it, and a poller has none.
+ *
+ * `heartbeat` (specs/067-heartbeat-sweep) joins for the SAME third reason as
+ * `vendor-status`: `HeartbeatSweepJob` is a background sweep inside Landfall
+ * detecting a registered heartbeat's own silence, not a third-party payload —
+ * there is no external caller to authenticate. See `apps/core-api/src/triggers/
+ * resolve.ts`'s `heartbeat` arm for how this source resolves an entity and a
+ * proposed severity (a `TriggerProvider`-registry entry would not apply here
+ * for the identical reason it does not for `vendor-status`).
  */
-export const INTERNAL_TRIGGER_SOURCES = ['manual', 'edge-investigation', 'vendor-status'] as const;
+export const INTERNAL_TRIGGER_SOURCES = ['manual', 'edge-investigation', 'vendor-status', 'heartbeat'] as const;
 
 /** Every source an `incident.triggered` event may carry. */
 export const TRIGGER_SOURCES = [...TRIGGER_PROVIDER_IDS, ...INTERNAL_TRIGGER_SOURCES] as const;

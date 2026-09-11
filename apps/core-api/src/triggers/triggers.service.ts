@@ -480,6 +480,30 @@ export class TriggersService {
   }
 
   /**
+   * Seed/append/recover an incident from a heartbeat's own silence or resumed ping
+   * (specs/067-heartbeat-sweep, epic #199). Byte-for-byte the same shape as {@link
+   * ingestVendorStatus} — the open/attach/repeat/recovery decision lives entirely inside
+   * {@link ingestIdentityBearing}, so this is a one-line wrapper over it.
+   *
+   * Callers: `HeartbeatSweepJob.run()` (`kind: 'trigger'`, for a heartbeat found silent) and
+   * sibling story #224's `HeartbeatsService.recordPing()` (`kind: 'recovery'`, called
+   * UNCONDITIONALLY on every successful ping — `ingestIdentityBearing`'s own no-open-episode
+   * no-op already satisfies FR-006, so `recordPing()` needs no pre-check).
+   *
+   * `humanInitiated` is always `false` for both of today's callers (research.md R3) — carried for
+   * the same reason `ingestVendorStatus` carries it: a future human-initiated heartbeat action
+   * (not in this spec's scope) could pass `true` and thereby be exempt from maintenance-window
+   * suppression, the same way a human's action already is for vendor-status.
+   */
+  async ingestHeartbeatSilence(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    humanInitiated: boolean,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'internal', undefined, !humanInitiated);
+  }
+
+  /**
    * The shared open / attach / repeat / recovery decision for a delivery that
    * states an alert identity (20260904-090804), parameterized on the credential
    * path recorded on the seed event and on any extra provenance the source

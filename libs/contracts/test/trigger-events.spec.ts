@@ -41,7 +41,7 @@ describe('TriggerSourceSchema', () => {
     expect([...TRIGGER_SOURCES]).toEqual([...TRIGGER_PROVIDER_IDS, ...INTERNAL_TRIGGER_SOURCES]);
     // specs/20260825-vendor-status-watch: 'vendor-status' joins as a third internal source — a
     // background poller, not a person, but with the same "no webhook auth mode" shape.
-    expect([...INTERNAL_TRIGGER_SOURCES]).toEqual(['manual', 'edge-investigation', 'vendor-status']);
+    expect([...INTERNAL_TRIGGER_SOURCES]).toEqual(['manual', 'edge-investigation', 'vendor-status', 'heartbeat']);
     // Every member that predates this feature is still here, by name — a
     // union member silently disappearing would fail at some unrelated call
     // site rather than here.

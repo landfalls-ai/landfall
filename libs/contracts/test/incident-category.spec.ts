@@ -50,6 +50,12 @@ describe('suggestCategoryForSource', () => {
     // the incident's own security/infra/app nature, same posture as
     // manual/edge-investigation (research.md Decision 3's rule applies here too).
     'vendor-status': null,
+    // specs/067-heartbeat-sweep (senior design review M2): a heartbeat going silent is a fact
+    // about an external process's own liveness (an admin-registered dead-man's-switch watching an
+    // arbitrary job), not a security/infra/app-shaped signal about Landfall's own systems —
+    // guessing 'infra' would be exactly the "default-fill a key to guess" FR-004 forbids, same
+    // posture as 'vendor-status'.
+    heartbeat: null,
   };
 
   it('covers every currently-registered TriggerSource exactly once', () => {
