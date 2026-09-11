@@ -333,6 +333,14 @@ export function DocsIndex(): React.ReactElement {
             attributed to that connection, deduplicated by your own key.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/architecture-map">
+          <div className="dc-cap">Integrations · Architecture</div>
+          <div className="dc-title">Architecture map</div>
+          <div className="dc-desc">
+            Upload your own diagrams and docs; Landfall redacts and reads them into a map every
+            investigation starts with, correctable by any admin.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/vendor-status-watch">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Vendor Status Watch</div>

@@ -17,6 +17,7 @@ import { runChatReplyCheck } from './checks/chat';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
 import { runOrgMemorySequence } from './checks/org-memory';
+import { runArchitectureMapCheck } from './checks/architecture-map';
 // 20260906-204144-data-source-sdk (US6, T070): the fake-source path, under --with-fake-source.
 import { runSdkChecks } from './checks/sdk';
 import { formatLedger, writeReport, allPassed, type Check, type Run } from './report';
@@ -200,6 +201,22 @@ async function main(): Promise<void> {
   });
   allChecks.push(...orgMemoryChecks);
   process.stdout.write(`${formatLedger(orgMemoryChecks)}\n`);
+
+  // specs/20260825-architecture-map (T035): its own dedicated section, same
+  // shape as the org-memory sequence above — a single fresh investigation is
+  // enough here (unlike org-memory's two-run need, nothing has to be learned
+  // from a first run before seeding).
+  process.stdout.write(`\n=== architecture map (T035) ===\n`);
+  const architectureMapChecks = await isolated('architecture-map-surfaced', () =>
+    runArchitectureMapCheck(session.accessToken, session.orgSlug, 'db-pool-exhaustion', async (key, orgSlug) => {
+      void orgSlug;
+      const { incidentId } = await materializeAndTrigger(session, key);
+      await runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, key);
+      return { incidentId };
+    }),
+  );
+  allChecks.push(...architectureMapChecks);
+  process.stdout.write(`${formatLedger(architectureMapChecks)}\n`);
 
   const run: Run = {
     runId,

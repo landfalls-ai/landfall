@@ -66,6 +66,11 @@ import { useMyRole } from '../app/useMyRole';
 import { useOrgName } from '../features/org/useOrgName';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { GrandboPage } from '../features/grandbo/GrandboPage';
+// specs/20260825-architecture-map (epic #2027): the map view + upload flow —
+// a dedicated top-level tab (mirrors Grandbo's own precedent immediately
+// above: a browsable knowledge surface, member-readable, not a Settings
+// sub-section that would hide it from everyone but an admin).
+import { ArchitectureMapPage } from '../features/architecture-map/ArchitectureMapPage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
@@ -77,8 +82,8 @@ import { handleLinkClick, navigate } from '../app/navigate';
 import '../shell/shell.css';
 import '../features/org/org.css';
 
-type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo';
-const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo'];
+type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture';
+const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo', 'architecture'];
 
 /** The top bar's section title. The rail is the ONE navigation (feature 048
  * follow-up): this page no longer renders its own duplicate tab row, so the
@@ -91,6 +96,7 @@ const TAB_TITLE: Record<Tab, string> = {
   // Grandbo epic (FR-001): a dedicated top-level tab, branded — not "Org
   // Memory" (that name stays only as the internal/054 terminology).
   grandbo: 'Grandbo',
+  architecture: 'Architecture map',
 };
 
 // The rail's active-section mapping for `?tab=…` lives in
@@ -583,6 +589,8 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
             {tab === 'integrations' && <IntegrationsTabs slug={slug} />}
 
             {tab === 'grandbo' && <GrandboPage slug={slug} />}
+
+            {tab === 'architecture' && <ArchitectureMapPage slug={slug} isAdmin={role.isAdmin} />}
 
             {tab === 'settings' && role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} orgName={orgName} />}
             {tab === 'settings' && role.isAdmin && (

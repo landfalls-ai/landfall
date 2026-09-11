@@ -12,6 +12,7 @@ const TAB_SECTION: Record<string, RailSection> = {
   integrations: 'integrations',
   settings: 'settings',
   grandbo: 'grandbo',
+  architecture: 'architecture',
 };
 
 export function railSectionFor(route: Route): RailSection {

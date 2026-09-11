@@ -20,6 +20,7 @@ interface AuditEntry {
   actorId: string;
   action: string;
   occurredAt: string;
+  targetId?: string;
 }
 
 describe('audit (US9) tamper-evidence + query integration', () => {
@@ -94,6 +95,42 @@ describe('audit (US9) tamper-evidence + query integration', () => {
     // Ordered by occurredAt ascending.
     const times = entries.map((e) => e.occurredAt);
     expect(times).toEqual([...times].sort());
+  });
+
+  // specs/20260825-architecture-map T051: the architecture-map controller
+  // (apps/core-api/src/architecture-map/architecture-map.controller.ts) makes
+  // no explicit `AuditService.record()` call of its own — unlike `org.created`/
+  // `invitation.sent` above, which DO (organizations.service.ts:193,
+  // invitations.service.ts) precisely because those routes sit outside any
+  // `/o/:slug/...` path the global `AuditInterceptor` can resolve a tenant
+  // from. Every architecture-map route already sits under `/o/:slug/...`, so
+  // R8's claim — audit-by-default with NO per-route wiring — should already
+  // hold for it with zero code added here. This is the one assertion that
+  // confirms it, not a new mechanism.
+  it('R8: the global AuditInterceptor covers architecture-map mutating routes with no bespoke audit call in that controller', async () => {
+    // Manual element creation, not a document upload: no ObjectStore/
+    // LocalStack dependency (this spec's stack starts neither, unlike
+    // architecture-map.integration-spec.ts's own), and the property under
+    // test — the global interceptor's generic, path-pattern-based coverage —
+    // holds identically for every mutating route under this controller.
+    await request(server)
+      .post(`/o/${slug}/architecture-map/elements`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ elementType: 'service', elementKey: 'audit-check-svc', title: 'Audit check service', summary: 'Exists only to exercise R8.' })
+      .expect(201);
+
+    const res = await request(server)
+      .get(`/o/${slug}/audit`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const entries = res.body as AuditEntry[];
+    // The generic interceptor's own shape (audit.interceptor.ts:buildRecord):
+    // `action` is the raw HTTP method, `targetId` the request path — never a
+    // semantic 'architecture.element.created'-style name, because nothing in
+    // this feature ever calls `AuditService.record()` itself.
+    expect(
+      entries.some((e) => e.action === 'POST' && e.targetId?.includes('/architecture-map/elements')),
+    ).toBe(true);
   });
 
   it('denies a non-admin member with 403', async () => {

@@ -87,6 +87,20 @@ export function IntegrationsIcon(): React.ReactElement {
  * literally is: a panel of toggles and fields (guest join, admission gate,
  * members, SSO, billing, workflows, Beacon).
  */
+/** Architecture map — three nodes and their edges, not a literal map/pin: the
+ * destination is a dependency graph, not a place. */
+export function ArchitectureIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <circle cx="6" cy="6" r="2.2" />
+      <circle cx="14.5" cy="5.5" r="2.2" />
+      <circle cx="8.5" cy="14.5" r="2.2" />
+      <path d="M7.8 7.2 12.6 6" />
+      <path d="M6.6 8.1 8.1 12.5" />
+    </Glyph>
+  );
+}
+
 export function SettingsIcon(): React.ReactElement {
   return (
     <Glyph>
