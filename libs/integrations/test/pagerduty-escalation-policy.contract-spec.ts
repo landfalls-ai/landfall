@@ -17,6 +17,13 @@ function fakePd(responses: Record<string, { ok?: boolean; status?: number; data?
         const match = Object.keys(responses).find((k) => resource.startsWith(k));
         return match ? responses[match] : { ok: true, data: {} };
       },
+      // 195-paging-sync: read-only fixture, never exercises the write half.
+      async put() {
+        throw new Error('unexpected PUT in a read-only fixture');
+      },
+      async post() {
+        throw new Error('unexpected POST in a read-only fixture');
+      },
     };
   };
   return { factory, calls, tokens };

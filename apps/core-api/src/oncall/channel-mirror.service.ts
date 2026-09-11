@@ -318,7 +318,15 @@ export class ChannelMirrorService implements OnModuleInit {
     // exactly this reason: the standing approval is what authorizes skipping
     // the per-message click for this narrow class of message, and the record
     // must still name the person who authorized it.
-    const approved = await this.comms.approve(slug, incidentId, approval.approvedByUserId, draft.messageId, draft.version);
+    // 195-paging-sync (senior design review finding M4): this is the ONE
+    // programmatic, standing-approval-authorized `approve()` call in the
+    // codebase — flagged explicitly so `CommsService.approve()`'s guard can
+    // refuse it outright if this entry's channel were ever a paging channel
+    // (it never is today; bridge bindings are chat-channel-scoped). A future
+    // change that widened this bridge to paging channels would need to change
+    // that guard deliberately, not inherit standing-approval authority by
+    // accident.
+    const approved = await this.comms.approve(slug, incidentId, approval.approvedByUserId, draft.messageId, draft.version, { viaStandingApproval: true });
     const sent =
       approved.status === 'approved'
         ? await this.comms.send(slug, incidentId, approval.approvedByUserId, draft.messageId)

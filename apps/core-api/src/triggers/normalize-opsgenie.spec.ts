@@ -146,6 +146,9 @@ describe('normalizeOpsgenie', () => {
         // time and says so (task #396).
         actionAt: RECEIVED_AT,
         actionAtSource: 'receipt',
+        // 195-paging-sync (M6): mapped from `alert.username` — this fixture's
+        // own pre-existing field, now also read for self-authored-echo detection.
+        actor: 'oncall@example.com',
         raw: payload,
       });
     });
@@ -176,6 +179,7 @@ describe('normalizeOpsgenie', () => {
         // time and says so (task #396).
         actionAt: RECEIVED_AT,
         actionAtSource: 'receipt',
+        actor: 'oncall@example.com',
         raw: payload,
       });
     });

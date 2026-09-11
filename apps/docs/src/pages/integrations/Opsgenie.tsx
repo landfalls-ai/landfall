@@ -133,6 +133,26 @@ export function OpsgenieDoc(): React.ReactElement {
         </p>
       </div>
 
+      <h2 id="enabling-writes">3. Enabling writes: acknowledge/close from the room</h2>
+      <p>
+        By default this connection is read-only. An org admin can opt in, under Integrations →
+        Opsgenie → <strong>Enable Opsgenie writes</strong>, to letting a room member acknowledge or
+        close the linked alert without leaving Landfall. No new credential is needed — the same
+        GenieKey above is reused, and it must have <strong>Update Access</strong> enabled for a
+        write to succeed.
+      </p>
+      <div className="callout warn">
+        <span className="callout-label">Minimal by design — this is transitional, sunset-aware code</span>
+        <p style={{ margin: 0 }}>
+          Opsgenie support has a hard expiry (2027-04-05) alongside the platform's own migration
+          window; this write path exists to serve teams still migrating off Opsgenie during that
+          window and is deliberately the smallest of the paging-write capabilities. As with
+          PagerDuty, every write is a human-approved room action — never automatic — and each
+          acknowledge/close call is <strong>accepted asynchronously</strong> by Opsgenie
+          (<span className="mono">202</span>, a request id) rather than confirmed complete inline.
+        </p>
+      </div>
+
       <h2>Reference</h2>
       <div className="table-wrap">
         <table>

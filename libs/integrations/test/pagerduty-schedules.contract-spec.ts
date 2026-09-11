@@ -17,6 +17,13 @@ function fakePd(response: { ok?: boolean; status?: number; data?: unknown }): { 
         calls.push({ resource, params });
         return response;
       },
+      // 195-paging-sync: read-only fixture, never exercises the write half.
+      async put() {
+        throw new Error('unexpected PUT in a read-only fixture');
+      },
+      async post() {
+        throw new Error('unexpected POST in a read-only fixture');
+      },
     };
   };
   return { factory, calls, tokens };

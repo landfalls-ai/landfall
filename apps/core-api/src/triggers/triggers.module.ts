@@ -48,6 +48,11 @@ import { TriggerProviderController } from './triggers-provider.controller';
 // imported here for MaintenanceWindowsService injection alone, the same shape IntegrationsModule
 // is imported for CONFIG_STORE.
 import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-windows.module';
+// 195-paging-sync: PagingLinkService (room-link-note drafting, T028/T042) lives
+// in CommsModule. One-directional — CommsModule imports only IncidentsModule/
+// IntegrationsModule, neither of which imports TriggersModule, so this creates
+// no cycle (unlike DiagnosisModule below, which genuinely needs `forwardRef`).
+import { CommsModule } from '../comms/comms.module';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -74,6 +79,7 @@ import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-win
     IntegrationsModule,
     SourceInstallModule,
     MaintenanceWindowsModule,
+    CommsModule,
     forwardRef(() => DiagnosisModule),
   ],
   controllers: [

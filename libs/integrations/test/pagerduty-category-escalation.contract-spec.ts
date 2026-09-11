@@ -21,6 +21,15 @@ function fakePd(responses: Record<string, { ok?: boolean; status?: number; data?
       if (typeof entry === 'function') return entry();
       return entry;
     },
+    // 195-paging-sync extended `PdClientLike` with the write half (`put`/`post`).
+    // This contract-spec only exercises `validateReferences`, which never
+    // writes — these two are never expected to be called.
+    async put() {
+      throw new Error('unexpected PagerDuty PUT in categoryEscalationPolicies contract test');
+    },
+    async post() {
+      throw new Error('unexpected PagerDuty POST in categoryEscalationPolicies contract test');
+    },
   });
   return { factory, calls };
 }
