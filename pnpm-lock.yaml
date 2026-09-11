@@ -559,6 +559,9 @@ importers:
       '@landfall/buzz-bridge':
         specifier: workspace:*
         version: link:../buzz-bridge
+      '@landfall/email-templates':
+        specifier: workspace:*
+        version: link:../email-templates
 
   libs/config:
     dependencies:
