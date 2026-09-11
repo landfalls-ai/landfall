@@ -23,7 +23,7 @@ import { useState, type JSX } from 'react';
 
 import { Chip } from '@landfall/warroom-ui';
 
-import type { AttachModeView } from './attach-modes';
+import { autoInstallTier, type AttachModeView } from './attach-modes';
 import type { TierId } from '../../daemon/harness/discover';
 
 /** One fixed color per harness, not a hash of its name — a hash would
@@ -53,15 +53,15 @@ function monogram(displayName: string): string {
     .toUpperCase();
 }
 
-/** The tier a one-click Install uses: the same `recommended` tier
- * `AttachModePicker` marks (never preselects — Rule 4 of `attach-modes.ts`),
- * chosen FOR the person here because a first-run wizard asking someone who
- * has never seen the product to pick a tier by name is not "no documentation
- * needed" (SC-015) — it is documentation, inline. They can change it later in
- * the ongoing picker, which this screen never replaces or hides. */
-function recommendedTier(view: AttachModeView): TierId | undefined {
-  return view.options.find((o) => o.recommended && o.selectable)?.tier;
-}
+
+/** The registry's current size (`discover.ts`'s `HARNESSES.length`), copied
+ * as a literal rather than imported: `discover.ts` reads `node:fs`/`node:os`/
+ * `node:path`, none of which exist in this sandboxed browser renderer, so
+ * only ITS TYPES may cross into this file (`TierId`, above) — never its
+ * runtime code. Used only to size the skeleton grid while discovery is still
+ * running; a harness added to the registry without updating this constant
+ * shows one skeleton tile short for one release, never a crash. */
+const HARNESS_COUNT = 8;
 
 interface FirstRunProps {
   views: AttachModeView[];
@@ -70,11 +70,16 @@ interface FirstRunProps {
    * a blank screen. */
   ready: boolean;
   attached?: Record<string, TierId | 'detached'>;
+  /** A harness's own icon, as a `data:` URL, keyed by harness id — absent for
+   * a harness with no GUI app bundle to read one from (see
+   * `daemon/harness/icons.ts`'s header on why that is a real, accepted limit
+   * rather than something to fill in with a guess). */
+  icons?: Record<string, string>;
   onAttach(harnessId: string, tier: TierId): Promise<void>;
   onDone(): void;
 }
 
-export function FirstRun({ views, ready, attached, onAttach, onDone }: FirstRunProps): JSX.Element {
+export function FirstRun({ views, ready, attached, icons, onAttach, onDone }: FirstRunProps): JSX.Element {
   return (
     <div className="edge-firstrun">
       <h1 className="edge-firstrun__title">Looking for AI harnesses</h1>
@@ -83,7 +88,7 @@ export function FirstRun({ views, ready, attached, onAttach, onDone }: FirstRunP
         can change or add more any time from the main panel.
       </p>
       {!ready ? (
-        <p className="edge-empty">Searching this machine…</p>
+        <SkeletonGrid />
       ) : (
         <div className="edge-firstrun__grid">
           {views.map((view) => (
@@ -91,6 +96,7 @@ export function FirstRun({ views, ready, attached, onAttach, onDone }: FirstRunP
               key={view.harnessId}
               view={view}
               installedTier={attached?.[view.harnessId]}
+              iconUrl={icons?.[view.harnessId]}
               onAttach={onAttach}
             />
           ))}
@@ -103,24 +109,92 @@ export function FirstRun({ views, ready, attached, onAttach, onDone }: FirstRunP
   );
 }
 
+/**
+ * A skeleton grid, not a spinner — this session's research into how mature
+ * Electron apps (Slack/Discord/VS Code-class) present a bounded wait found
+ * skeleton/shimmer to be the named, current-best-practice pattern
+ * specifically for the case that applies here: the SHAPE of what's arriving
+ * is already known (exactly `HARNESS_COUNT` tiles), only the CONTENT of each
+ * one is pending. A spinner communicates "something is happening"; a
+ * skeleton communicates "this specific thing is arriving" — the truer
+ * statement when the shape is known. `aria-hidden` on each block: the
+ * meaningful state for a screen reader is the "Searching this machine…"
+ * label below, not eight identical decorative rectangles.
+ */
+function SkeletonGrid(): JSX.Element {
+  return (
+    <>
+      <p className="edge-empty" role="status">
+        Searching this machine…
+      </p>
+      <div className="edge-firstrun__grid" aria-hidden="true">
+        {Array.from({ length: HARNESS_COUNT }, (_, i) => (
+          <div key={i} className="edge-firstrun__skeleton-tile">
+            <div className="edge-firstrun__skeleton-block" style={{ width: 40, height: 40 }} />
+            <div className="edge-firstrun__skeleton-block" style={{ width: '70%', height: 14 }} />
+            <div className="edge-firstrun__skeleton-block" style={{ width: '45%', height: 22 }} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The monogram fallback, or a harness's own extracted icon when one exists
+ * (`daemon/harness/icons.ts`) — one fixed-size box, two possible contents,
+ * so a tile never resizes depending on which it got (`panel.css`'s shared
+ * `.edge-firstrun__monogram, .edge-firstrun__icon` sizing rule). */
+function HarnessIcon({ harnessId, displayName, iconUrl }: {
+  harnessId: string;
+  displayName: string;
+  iconUrl: string | undefined;
+}): JSX.Element {
+  if (iconUrl) {
+    return <img className="edge-firstrun__icon" src={iconUrl} alt="" aria-hidden="true" />;
+  }
+  return (
+    <span
+      className="edge-firstrun__monogram"
+      style={{ background: MONOGRAM_TONE[harnessId] ?? 'var(--fg-muted, #9aa1ac)' }}
+      aria-hidden="true"
+    >
+      {monogram(displayName)}
+    </span>
+  );
+}
+
 function HarnessTile({
   view,
   installedTier,
+  iconUrl,
   onAttach,
 }: {
   view: AttachModeView;
   installedTier: TierId | 'detached' | undefined;
+  iconUrl: string | undefined;
   onAttach(harnessId: string, tier: TierId): Promise<void>;
 }): JSX.Element {
   const [installing, setInstalling] = useState(false);
+  // ⚠️ NOT SILENT ANYMORE. Found live (2026-09-11): clicking Install when the
+  // daemon rejects the attach (`onAttach` throws — see `App.tsx`'s
+  // `onAttachHarness`, which turns a `{outcome: 'rejected-locally', reason}`
+  // WriteAck into a real exception specifically so this can't happen again)
+  // used to revert the button to "Install" with zero indication anything was
+  // tried, let alone why it failed. A person watching that has no way to
+  // distinguish "nothing happened" from "it failed for a reason" from "it's
+  // about to happen" — this state is what tells them apart.
+  const [error, setError] = useState<string | undefined>();
   const isInstalled = installedTier != null && installedTier !== 'detached';
-  const tier = recommendedTier(view);
+  const tier = autoInstallTier(view);
 
   const install = async (): Promise<void> => {
     if (!tier || installing) return;
     setInstalling(true);
+    setError(undefined);
     try {
       await onAttach(view.harnessId, tier);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not install — try again from the main panel.');
     } finally {
       setInstalling(false);
     }
@@ -128,27 +202,32 @@ function HarnessTile({
 
   return (
     <div className="edge-firstrun__tile" data-found={view.installed}>
-      <span
-        className="edge-firstrun__monogram"
-        style={{ background: MONOGRAM_TONE[view.harnessId] ?? 'var(--fg-muted, #9aa1ac)' }}
-        aria-hidden="true"
-      >
-        {monogram(view.displayName)}
-      </span>
+      <HarnessIcon harnessId={view.harnessId} displayName={view.displayName} iconUrl={iconUrl} />
       <span className="edge-firstrun__name">{view.displayName}</span>
       {!view.installed ? (
         <span className="edge-firstrun__status edge-empty">Not found on this machine</span>
       ) : isInstalled ? (
         <Chip tone="success">✓ Installed</Chip>
       ) : tier ? (
-        <button
-          type="button"
-          className="edge-firstrun__install"
-          disabled={installing}
-          onClick={() => void install()}
-        >
-          {installing ? 'Installing…' : 'Install'}
-        </button>
+        <>
+          <button
+            type="button"
+            className="edge-firstrun__install"
+            disabled={installing}
+            onClick={() => void install()}
+          >
+            {installing ? 'Installing…' : 'Install'}
+          </button>
+          {error ? <span className="edge-firstrun__status edge-firstrun__error">{error}</span> : null}
+        </>
+      ) : view.options.some((o) => o.tier === 'full' && o.selectable) ? (
+        // Found is true, but the ONLY selectable tier is Full — which, per
+        // `autoInstallTier`'s own header, this screen cannot one-click
+        // install (it needs a live ACP session from the investigator's own
+        // editor). Say that plainly rather than "Unavailable", which would
+        // be a real, avoidable lie: the harness IS attachable, just not from
+        // here.
+        <span className="edge-firstrun__status edge-empty">Set up from the main panel</span>
       ) : (
         <span className="edge-firstrun__status edge-empty">{view.noOptionsReason ?? 'Unavailable'}</span>
       )}

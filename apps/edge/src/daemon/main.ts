@@ -34,6 +34,7 @@
 // later phases; this is the composition root, and a composition root that also
 // contains logic is where a two-process design starts leaking back into one.
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { IncidentDeliverySchema } from '@landfall/contracts';
@@ -55,7 +56,8 @@ import type { GuardrailEnforcement, PdpDecision } from './guardrails/pdp';
 import type { ToolCallShape } from './guardrails/classify';
 import { proposeFinding, type ProposeFindingInput, type ProposeFindingResult } from './capture/finding';
 import { normalizeGateEvent, normalizeHookEvent } from './capture/hooks';
-import { discoverHarnesses, discoverHosts, type DiscoveredHarness } from './harness/discover';
+import { discoverHarnesses, discoverHosts, HARNESSES, type DiscoveredHarness } from './harness/discover';
+import { harnessIcons } from './harness/icons';
 import { resolveLoginShellPath } from './harness/shell-path';
 import {
   BUZZ_DISPLAY_NAME,
@@ -541,6 +543,27 @@ export class EdgeDaemon {
       this.options.log?.('discovery: harness probe failed', error);
       return [];
     }
+  }
+
+  /** Memoized for the process's whole lifetime — see `ReadVerbDeps.icons`'s
+   * doc comment on why this is the deliberate opposite of `discoverHarnesses`'
+   * per-call freshness. A harness updated or installed after this daemon
+   * started keeps whatever icon (or lack of one) was true at the first call;
+   * that is a real, accepted staleness bound, not an oversight — re-running
+   * `sips` on every ~1s poll for artwork that essentially never changes
+   * would be the wrong tradeoff in the other direction. */
+  private cachedIcons: Record<string, string> | undefined;
+
+  harnessIcons(): Record<string, string> {
+    if (!this.cachedIcons) {
+      try {
+        this.cachedIcons = harnessIcons(HARNESSES.map((h) => h.id));
+      } catch (error) {
+        this.options.log?.('discovery: icon extraction failed', error);
+        this.cachedIcons = {};
+      }
+    }
+    return this.cachedIcons;
   }
 
   /**
@@ -1120,6 +1143,10 @@ export class EdgeDaemon {
         // Feature 20260905-104436 (T034/T037): attach HOSTS, probed per call
         // like `harnesses`, plus this machine's attachment through each.
         hosts: () => this.hostsForPanel(),
+        // 2026-09-11: each harness's own icon, memoized — see
+        // `harnessIcons`'s own doc comment on why this one is cached rather
+        // than probed per call the way `harnesses`/`hosts` are.
+        icons: () => this.harnessIcons(),
         ...(this.options.now ? { now: () => this.options.now!().getTime() } : {}),
       }),
 
@@ -1551,26 +1578,67 @@ export class EdgeDaemon {
  * module import starting a second one.
  */
 export async function main(options: DaemonOptions = {}): Promise<EdgeDaemon> {
-  // ⚠️ FIRST, BEFORE ANYTHING ELSE STARTS. `discoverHarnesses()` (below, via
-  // `EdgeDaemon`) reads `process.env.PATH` to find every harness — and
-  // launchd hands this process a bare `/usr/bin:/bin:/usr/sbin:/sbin`, not a
-  // real shell's PATH. Found live (2026-09-11): a machine with `claude`
-  // genuinely on PATH in every interactive shell had Edge report it not
-  // installed, because discovery ran against launchd's PATH, not the user's.
-  // See `harness/shell-path.ts`'s `resolveLoginShellPath` for the full
-  // account, including why it lives in its own file rather than in
-  // `discover.ts` alongside the harness probes it fixes. Guarded
-  // against tests (`NODE_ENV === 'test'`, Jest's own default) so the suite
-  // never spawns a real shell — `resolveLoginShellPath` is unit-tested
-  // directly, with a fake shell, instead.
-  if (process.env.NODE_ENV !== 'test') {
-    process.env.PATH = resolveLoginShellPath();
-  }
   const log = options.log ?? ((message: string, error?: unknown) => {
     // stderr, not stdout: launchd captures both, and stdout is where a future
     // structured channel would go.
     process.stderr.write(`[landfall-edge] ${message}${error ? `: ${String(error)}` : ''}\n`);
   });
+
+  // ⚠️ FIRST, BEFORE ANYTHING ELSE STARTS, AND ONLY FOR THE REAL PACKAGED
+  // SUBPROCESS. `ELECTRON_RUN_AS_NODE === '1'` is true ONLY when this file is
+  // launched the way launchd does (`ai.landfalls.edge.plist`'s
+  // `EnvironmentVariables` — both the MDM and self-registered copies set it):
+  // a genuinely separate process running this module as `require.main`. In
+  // dev, `startInProcessDaemonForDev` (`panel/main.ts`) calls `main()` as a
+  // plain function inside the PANEL's own process, which never sets that
+  // variable — so this block correctly never runs there, and dev keeps the
+  // meaningful cwd `nx run edge:serve` already gives it (`apps/edge`, per
+  // that target's own `cwd` option). `NODE_ENV !== 'test'` stays as a second
+  // guard so Jest — which could inherit `ELECTRON_RUN_AS_NODE` from a parent
+  // shell — never spawns a real shell or touches the test process's cwd.
+  if (process.env.ELECTRON_RUN_AS_NODE === '1' && process.env.NODE_ENV !== 'test') {
+    // `discoverHarnesses()` (below, via `EdgeDaemon`) reads `process.env.PATH`
+    // to find every harness — and launchd hands this process a bare
+    // `/usr/bin:/bin:/usr/sbin:/sbin`, not a real shell's PATH. Found live
+    // (2026-09-11): a machine with `claude` genuinely on PATH in every
+    // interactive shell had Edge report it not installed, because discovery
+    // ran against launchd's PATH, not the user's. See `harness/shell-path.ts`'s
+    // `resolveLoginShellPath` for the full account, including why it lives in
+    // its own file rather than in `discover.ts` alongside the harness probes
+    // it fixes.
+    process.env.PATH = resolveLoginShellPath();
+
+    // `EdgeDaemon.workspaceDir` (below) and `workspaceKey()`
+    // (`ipc/socket-path.ts`) BOTH default to `process.cwd()` when nothing else
+    // is configured — and launchd gives a system-wide agent with no
+    // `WorkingDirectory` key a cwd of `/`. Found live (2026-09-11), chasing
+    // "I clicked Install on Claude Code, nothing happened": the daemon's real
+    // answer, once the silent-failure bug above it was fixed, was `Error:
+    // ENOENT: no such file or directory, mkdir '/.claude'` — it was trying to
+    // write the hook file at `/.claude/settings.json` instead of
+    // `~/.claude/settings.json`.
+    //
+    // Fixed here, once, for BOTH consumers, rather than by editing either
+    // default separately: `process.chdir()` makes `process.cwd()` itself
+    // correct, so `workspaceDir` and `workspaceKey()` need no changes and stay
+    // exactly as dev mode already relies on them. The PANEL process gets the
+    // same fix independently (`panel/main.ts`'s `bootstrapPanel`, gated on
+    // `app.isPackaged` there since this process may not import `electron` to
+    // check `app.isPackaged` itself) — both must agree, because
+    // `workspaceKey()` is also what the socket path is hashed from; fixing
+    // only one side would make the panel and daemon compute two different
+    // sockets and stop being able to talk to each other at all.
+    try {
+      process.chdir(homedir());
+    } catch (error) {
+      // Fail soft, same direction as the PATH fix above: a `chdir` failure
+      // (a deleted home directory, an unusual permission setup) must not
+      // block daemon startup — FR-042 requires the daemon running BEFORE an
+      // incident, not eventually. Discovery and hook installation keep
+      // today's (wrong-on-a-fresh-machine, but not crashing) behavior instead.
+      log('startup: could not chdir to the home directory', error);
+    }
+  }
   const daemon = new EdgeDaemon({ ...options, log });
   try {
     await daemon.start();

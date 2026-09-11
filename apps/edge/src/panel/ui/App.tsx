@@ -51,7 +51,13 @@ import { FirstRun } from './FirstRun';
 import { GuardrailStatus } from './GuardrailStatus';
 import { JoinFlow } from './JoinFlow';
 import { AttachModePicker } from './AttachModePicker';
-import { buildAttachHostViews, buildAttachModeViews, type AttachHostView, type AttachModeView } from './attach-modes';
+import {
+  assertAttachAccepted,
+  buildAttachHostViews,
+  buildAttachModeViews,
+  type AttachHostView,
+  type AttachModeView,
+} from './attach-modes';
 import {
   attachHarness,
   attachHost,
@@ -59,6 +65,7 @@ import {
   detachHost,
   readFrame,
   readHarnesses,
+  readHarnessIcons,
   readHosts,
   readStatus,
   readTimeline,
@@ -120,11 +127,12 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [timeline, setTimeline] = useState<Aged<TimelineRow[]> | undefined>();
   const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);
   const [hostViews, setHostViews] = useState<AttachHostView[]>([]);
+  const [harnessIcons, setHarnessIcons] = useState<Record<string, string>>({});
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline, harnesses, hosts] = await Promise.all([
+    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons] = await Promise.all([
       readStatus(),
       readFrame(),
       // The last 200 entries. A war room this narrow shows a tail, and the
@@ -132,12 +140,16 @@ export function App({ onJoin }: AppProps): JSX.Element {
       readTimeline(-1, 200),
       readHarnesses(),
       readHosts(),
+      // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
+      // comment) — every poll after the first just returns the same object.
+      readHarnessIcons(),
     ]);
     setState(nextState);
     setFrame(nextFrame);
     setTimeline(nextTimeline);
     setAttachViews(buildAttachModeViews(harnesses));
     setHostViews(buildAttachHostViews(hosts));
+    setHarnessIcons(icons);
     // Set once and never back to false — "looked, found nothing" and "never
     // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
     // `ready` prop), and a later poll finding zero harnesses must not revert a
@@ -193,7 +205,10 @@ export function App({ onJoin }: AppProps): JSX.Element {
 
   const onAttachHarness = useCallback(
     async (harnessId: string, tier: TierId): Promise<void> => {
-      await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
+      const ack = await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
+      // Throws on a rejection or a missing answer — see `assertAttachAccepted`'s
+      // own doc comment for why this line is the fix for a real, reported bug.
+      assertAttachAccepted(ack);
       await refresh();
     },
     [refresh],
@@ -213,6 +228,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
           views={attachViews}
           ready={discoveryReady}
           attached={attached}
+          icons={harnessIcons}
           onAttach={onAttachHarness}
           onDone={() => {
             writeFirstRunDone();

@@ -27,13 +27,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PANEL_WIDTH, panelWindowOptions } from '../src/panel/main';
+import { DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, panelWindowOptions } from '../src/panel/main';
 import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS, TOOL_VERBS } from '../src/daemon/ipc/protocol';
 
-const WORK_AREA = { x: 0, y: 25, width: 1512, height: 950 };
+const BOUNDS = { x: 200, y: 100, width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT };
 
 describe('the panel window (T004 reversed 2026-09-11, operator directive)', () => {
-  const options = panelWindowOptions(WORK_AREA);
+  const options = panelWindowOptions(BOUNDS);
 
   it('is a normal, natively-framed window — real traffic lights, chosen over T004\'s no-focus-steal guarantee', () => {
     // `type: 'panel'` is gone (that was NSWindowStyleMaskNonactivatingPanel);
@@ -43,13 +43,45 @@ describe('the panel window (T004 reversed 2026-09-11, operator directive)', () =
     expect(options.frame).toBe(true);
   });
 
-  it('still does not appear in the Dock or the app switcher path', () => {
-    // Orthogonal to the frame/activation change above — an accessory app can
-    // have a normal, focusable window and still never get a permanent Dock
-    // tile (`main.ts`'s header note).
-    expect(options.skipTaskbar).toBe(true);
+  it('now appears in the Dock and the app switcher, like a regular application (second reversal)', () => {
+    // Also chosen deliberately: T004's `app.dock.hide()` + `skipTaskbar: true`
+    // made Edge an accessory app with no Dock tile. That guarantee is gone
+    // the same way the frame one is — `skipTaskbar` is never set, and
+    // `main.ts` no longer calls `app.dock?.hide()` at all.
+    expect(options.skipTaskbar).not.toBe(true);
     const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
-    expect(source).toContain('app.dock?.hide()');
+    expect(source).not.toContain('app.dock?.hide()');
+  });
+
+  it('is NOT pinned always-on-top or forced onto every Space — a regular window has neither', () => {
+    // T004 claim 1 (float over full-screen apps, join every Space) doesn't
+    // apply to a Dock-visible regular window either: you Cmd+Tab or click the
+    // Dock icon, the same as any other application.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    const createPanelBody = source.slice(
+      source.indexOf('function createPanel'),
+      source.indexOf('function createPanel') + 1200,
+    );
+    expect(createPanelBody).not.toContain('setAlwaysOnTop');
+    expect(createPanelBody).not.toContain('setVisibleOnAllWorkspaces');
+  });
+
+  it('opens at a regular app default size, not a narrow column', () => {
+    // ~1024-1280px range this session's research found mature Electron apps
+    // converge on for a primary window — see main.ts's own header note.
+    expect(DEFAULT_WINDOW_WIDTH).toBeGreaterThanOrEqual(1024);
+    expect(DEFAULT_WINDOW_HEIGHT).toBeGreaterThanOrEqual(700);
+  });
+
+  it('remembers its size and position across launches, like a regular window', () => {
+    // Persisted state is what makes "opens at a default size" a FIRST-run
+    // property rather than every-run — asserted on the source since the
+    // read/write/debounce logic is imperative, not a constructor option.
+    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
+    expect(source).toContain('loadWindowState');
+    expect(source).toContain('saveWindowState');
+    expect(source).toContain("win.on('resize'");
+    expect(source).toContain("win.on('move'");
   });
 
   it('hides rather than destroys on the native close button, so closing stays a UI gesture', () => {
@@ -75,21 +107,6 @@ describe('the panel window (T004 reversed 2026-09-11, operator directive)', () =
     expect(options.webPreferences?.contextIsolation).toBe(true);
     expect(options.webPreferences?.sandbox).toBe(true);
     expect(options.webPreferences?.preload).toContain('preload');
-  });
-
-  it('pins a narrow column to the work area, which is the layout warroom-ui targets', () => {
-    expect(options.width).toBe(PANEL_WIDTH);
-    expect(options.x).toBe(WORK_AREA.x + WORK_AREA.width - PANEL_WIDTH - 16);
-    expect(options.y).toBeGreaterThanOrEqual(WORK_AREA.y);
-    expect(Number(options.height)).toBeLessThanOrEqual(WORK_AREA.height);
-  });
-
-  it('floats over full-screen apps and joins every Space', () => {
-    // T004 claim 1. Asserted on the source because both are imperative calls on
-    // the constructed window rather than constructor options.
-    const source = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
-    expect(source).toContain('setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })');
-    expect(source).toContain("setAlwaysOnTop(true, 'screen-saver')");
   });
 
   it('opens links externally rather than navigating the panel', () => {

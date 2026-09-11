@@ -161,6 +161,10 @@ describe('the verb surface is the contract', () => {
     // its presence, the attachment's state and the values an owner pastes. A
     // local read, like `harnesses`; the one file it touches is parsed through
     // an allow-list that discards key material, so no credential is returned.
+    //
+    // `icons` (2026-09-11): a harness's own icon, read from its own app
+    // bundle — the same local-read, no-credential posture as `harnesses` and
+    // `hosts` above, see `protocol.ts`'s own comment beside the constant.
     expect([...READ_VERBS]).toEqual([
       'status',
       'frame',
@@ -170,6 +174,7 @@ describe('the verb surface is the contract', () => {
       'guardrails',
       'health',
       'hosts',
+      'icons',
     ]);
   });
 

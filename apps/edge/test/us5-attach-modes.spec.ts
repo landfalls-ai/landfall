@@ -21,11 +21,15 @@ import { join } from 'node:path';
 
 import { discoverHarnesses } from '../src/daemon/harness/discover';
 import {
+  assertAttachAccepted,
+  autoInstallTier,
   buildAttachHostView,
   hostCardSections,
   buildAttachModeView,
   buildAttachModeViews,
   MINIMUM_TIER_SURFACE,
+  type AttachModeOption,
+  type AttachModeView,
 } from '../src/panel/ui/attach-modes';
 import { createUs5Sandbox, type Us5Sandbox } from './support/us5-sandbox';
 
@@ -235,5 +239,81 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
         detach: false,
       });
     });
+  });
+});
+
+function option(tier: 'full' | 'default' | 'minimum', selectable: boolean): AttachModeOption {
+  return {
+    tier,
+    label: tier,
+    summary: 'summary',
+    tradeoffs: ['a tradeoff'],
+    selectable,
+    measuredCaveats: [],
+    recommended: tier === 'full',
+  };
+}
+
+function view(options: AttachModeOption[]): AttachModeView {
+  return {
+    harnessId: 'claude-code',
+    displayName: 'Claude Code',
+    installed: true,
+    configPath: '/Users/sam/.claude/settings.json',
+    options,
+    preconditions: [],
+  };
+}
+
+describe('autoInstallTier — a one-click button never auto-attaches Full (2026-09-11)', () => {
+  it("prefers Default over Full even though Full is 'recommended'", () => {
+    // The exact bug: `recommended` is true on Full (it is the best-fidelity
+    // tier), but Full cannot complete from a single click — it needs a live
+    // ACP session from the investigator's own editor.
+    expect(autoInstallTier(view([option('full', true), option('default', true)]))).toBe('default');
+  });
+
+  it('falls to Minimum when Default is not selectable', () => {
+    expect(autoInstallTier(view([option('full', true), option('minimum', true)]))).toBe('minimum');
+  });
+
+  it('returns undefined when only Full is selectable — nothing a one-click button can do', () => {
+    expect(autoInstallTier(view([option('full', true)]))).toBeUndefined();
+  });
+
+  it('returns undefined when nothing is selectable at all', () => {
+    expect(autoInstallTier(view([option('full', false)]))).toBeUndefined();
+  });
+});
+
+describe('assertAttachAccepted — the fix for "I clicked install, nothing happened" (2026-09-11)', () => {
+  it('does nothing on an accepted attach — the caller proceeds', () => {
+    expect(() =>
+      assertAttachAccepted({ outcome: 'accepted', idempotencyKey: 'k1' }),
+    ).not.toThrow();
+  });
+
+  it("throws the daemon's own reason on a rejected attach, rather than resolving silently", () => {
+    // The exact bug, reproduced: clicking Install on Claude Code's Full tier
+    // returned `{outcome: 'rejected-locally', reason: 'attaching at the
+    // "full" tier is not available yet — Landfall Edge can attach claude-code
+    // at the default tier'}` from the real daemon, and nothing surfaced it.
+    expect(() =>
+      assertAttachAccepted({
+        outcome: 'rejected-locally',
+        idempotencyKey: 'k2',
+        reason: 'attaching at the "full" tier is not available yet',
+      }),
+    ).toThrow('attaching at the "full" tier is not available yet');
+  });
+
+  it('throws a fallback message when rejected with no reason given', () => {
+    expect(() => assertAttachAccepted({ outcome: 'rejected-locally', idempotencyKey: 'k3' })).toThrow(
+      /declined/i,
+    );
+  });
+
+  it('throws when the daemon did not answer at all (a transport failure)', () => {
+    expect(() => assertAttachAccepted(undefined)).toThrow(/did not answer/i);
   });
 });
