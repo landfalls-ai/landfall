@@ -70,6 +70,28 @@ export interface IntegrationAdapter {
    * Absent when no setup guide has been written yet — the UI simply omits the link. */
   readonly docsPath?: string;
   verify(config: IntegrationConfigValues, ctx: VerifyContext): Promise<HealthResult>;
+  /**
+   * Epic #640 (classification-aware routing), senior design review M2/M3/M4
+   * (research.md R0/R4). An OPTIONAL, generic save-time check for any field
+   * whose value names a reference into the live provider (a policy id, a
+   * project key, …) that should resolve to something real before being
+   * persisted — distinct from `verify()` (an overall credential health check)
+   * and from `VERIFY_BEFORE_SAVE` (`integrations.service.ts`, which fails
+   * closed on ANY non-`connected` result). A `validateReferences`
+   * implementation should treat a transient/network failure as "could not
+   * verify this tick" (return `undefined`, never block the save) and reject
+   * only on a genuine, definitive not-found — see `pagerduty-adapter.ts`'s
+   * implementation for the concrete pattern.
+   *
+   * `IntegrationsService.configureForTenant` AND `patchConfig` both call this
+   * when present, immediately AFTER the existing `checkUrlFields` SSRF check,
+   * and neither calls it when absent — every other existing adapter is
+   * unaffected.
+   *
+   * @returns `undefined` when every reference resolves (or there is nothing
+   *   to check); a human-readable rejection reason otherwise.
+   */
+  validateReferences?(config: IntegrationConfigValues, ctx: VerifyContext): Promise<string | undefined>;
 }
 
 /** Safe, listable view of an adapter — schema + capabilities, NEVER any secret value. */

@@ -30,6 +30,10 @@ export interface InMemoryOnCallSeed {
   schedules?: Record<string, Omit<PdScheduleResult, 'scheduleId'>>;
   policies?: Record<string, PdEscalationLevel[]>;
   defaultEscalationPolicyIds?: string[];
+  /** Epic #640, senior design review M2 (research.md R0): sibling to
+   * `defaultEscalationPolicyIds` above — a category → policy id mapping for
+   * this tenant. Absent/no entry both mean "not routed by category". */
+  categoryEscalationPolicies?: Record<string, string>;
 }
 
 export class InMemoryOnCallProvider implements OnCallProvider {
@@ -92,6 +96,14 @@ export class InMemoryOnCallProvider implements OnCallProvider {
   async defaultEscalationPolicyIds(ctx: OnCallProviderContext): Promise<string[] | undefined> {
     const ids = this.tenants.get(ctx.tenantId)?.defaultEscalationPolicyIds;
     return ids && ids.length ? ids : undefined;
+  }
+
+  /** Epic #640, senior design review M2 (research.md R0): mirrors
+   * `defaultEscalationPolicyIds`'s own "never throw for unseeded" posture —
+   * an unseeded tenant and a seeded tenant with no entry for `category` both
+   * collapse to `undefined`. */
+  async categoryEscalationPolicyId(category: string, ctx: OnCallProviderContext): Promise<string | undefined> {
+    return this.tenants.get(ctx.tenantId)?.categoryEscalationPolicies?.[category];
   }
 
   async page(draft: OnCallPageDraft, ctx: OnCallProviderContext): Promise<OnCallPageDraft> {

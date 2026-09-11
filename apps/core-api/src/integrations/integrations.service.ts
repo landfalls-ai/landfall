@@ -547,6 +547,13 @@ export class IntegrationsService {
     const urlRefusal = await this.checkUrlFields(id, config ?? {});
     if (urlRefusal) throw new BadRequestException(urlRefusal);
 
+    // Epic #640, senior design review M2/S4: any adapter-declared reference
+    // check (e.g. PagerDuty's categoryEscalationPolicies) runs AFTER the SSRF
+    // boundary above, before anything is persisted. Generic — every other
+    // adapter (no `validateReferences` member) is unaffected.
+    const referencesRefusal = await adapter.validateReferences?.(config ?? {}, { tenantId });
+    if (referencesRefusal) throw new BadRequestException(referencesRefusal);
+
     const connectionId = options.connectionId ?? DEFAULT_CONNECTION_ID;
     try {
       assertConnectionId(connectionId);
@@ -730,6 +737,20 @@ export class IntegrationsService {
     // is checked.
     const urlRefusal = await this.checkUrlFields(id, merged);
     if (urlRefusal) throw new BadRequestException(urlRefusal);
+    // Epic #640, senior design review M3: this route used to bypass any
+    // adapter-declared reference check ENTIRELY (identical bug class to the
+    // URL-check bypass #331 already fixed above) — `categoryEscalationPolicies`
+    // is a non-secret text field, exactly what this route rewrites unchecked.
+    // Checked against the MERGED, SECRET-COMPLETED config: `validateReferences`
+    // needs `apiToken` (a secret) to call PagerDuty, and this route never
+    // receives a resubmitted secret — mirroring `healthCheck`'s own existing
+    // "verify what's stored" merge (`{...stored.nonSecrets, ...stored.secrets}`).
+    const adapter = this.registry.get(id);
+    const referencesRefusal = await adapter?.validateReferences?.(
+      { ...existing.secrets, ...merged },
+      { tenantId },
+    );
+    if (referencesRefusal) throw new BadRequestException(referencesRefusal);
     await this.store.save(tenantId, {
       ...existing,
       nonSecrets: merged,

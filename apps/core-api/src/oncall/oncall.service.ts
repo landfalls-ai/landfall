@@ -18,6 +18,7 @@ import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
   buildPagingNotification,
+  chainIdentity,
   channelBoundEvent,
   dueHandoffWarning,
   handoffOccurredEvent,
@@ -38,6 +39,7 @@ import {
   type HandoffRecord,
   type HandoffWarning,
   type EscalationChainSource,
+  type EscalationLevel,
   type JoinState,
   type OnCallResolution,
   type OnCallResponder,
@@ -403,6 +405,48 @@ export class OnCallService {
     return { resolution, handoffWarning };
   }
 
+  // ---- epic #640 (classification-aware routing), story #645 ----
+
+  /**
+   * Resolve the escalation policy, if any, the tenant has mapped `category`
+   * onto, into ready-to-page levels — per contracts/category-escalation-
+   * routing-contract.md §2 (senior design review M2, research.md R0).
+   *
+   * Contract:
+   *  - Returns `undefined` (never throws for this expected case) when: the
+   *    tenant's on-call provider has no entry for `category`; or the mapped
+   *    policy resolves to zero usable levels.
+   *  - Throws for a genuine unexpected failure (secrets-backend outage,
+   *    transport error, an unavailable provider) — `EscalationSweepService`
+   *    (the only real caller) catches this the same way it already catches
+   *    any per-incident sweep failure, treating it identically to `undefined`
+   *    for that tick (research.md R5).
+   *  - Never fabricates a responder or a level: every returned
+   *    `EscalationLevel` traces to a real, live-resolved PagerDuty
+   *    escalation-policy level, widened through the same `mapResponders`
+   *    every other PagerDuty-sourced chain in this service already uses.
+   *  - `providerId` is whichever provider actually answered (`port.
+   *    providerId`) — never a `'pagerduty'` literal type (senior review nit).
+   */
+  async resolveCategoryEscalationPolicy(
+    slug: string,
+    category: string,
+  ): Promise<{ policyRef: string; providerId: string; levels: EscalationLevel[] } | undefined> {
+    const port = await this.integrations.onCallReadPort(slug);
+    const policyId = await port.categoryEscalationPolicyId(category);
+    if (!policyId) return undefined;
+
+    const [result] = await port.readEscalationPolicy({ policyIds: [policyId] });
+    const rawLevels = (result?.levels ?? []).filter((l) => l.responders.length > 0);
+    if (rawLevels.length === 0) return undefined;
+
+    const query = `GET /escalation_policies/${policyId}`;
+    const levels: EscalationLevel[] = await Promise.all(
+      rawLevels.map(async (l) => ({ level: l.level, responders: await this.mapResponders(slug, l.responders, query) })),
+    );
+    return { policyRef: policyId, providerId: port.providerId, levels };
+  }
+
   /** `Organization.onCallHandoffWarningMinutes ?? 30` (research.md R7) — never a
    * bare `organization.findUnique`, since RLS is enforced on `dev`. */
   private async handoffWarningMinutes(slug: string): Promise<number> {
@@ -735,10 +779,21 @@ export class OnCallService {
       standingApprovalVersion: string;
     },
   ): Promise<{ status: 'drafted-only' | 'sent' | 'rejected' | 'failed'; messageId: string; reason?: string }> {
-    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level);
+    // Epic #640, senior design review M1: the idempotency key gains a chain
+    // identity suffix ONLY for a `provider-policy` page — never for
+    // `org-fallback`, the only chain source any incident has ever actually
+    // used before this feature (research.md R2), so this fix cannot change
+    // the key format of an already-in-flight incident's escalation at deploy
+    // time. Without this, a responder at level 1 of BOTH the default chain
+    // and a category-mapped chain would collide on the same key.
+    const chainId =
+      args.chainSource === 'provider-policy'
+        ? chainIdentity({ source: args.chainSource, policyRef: args.policyRef, providerId: args.providerId })
+        : undefined;
+    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level, chainId);
 
     const state = (await this.incidents.getState(slug, incidentId).catch(() => ({}))) as {
-      state?: { severity?: string | null; entity?: string | null; impact?: string | null };
+      state?: { severity?: string | null; entity?: string | null; impact?: string | null; category?: string | null; categoryConfirmed?: boolean };
     };
     const notice = {
       severity: state?.state?.severity ?? undefined,
@@ -752,11 +807,21 @@ export class OnCallService {
       .mintAckLink(slug, incidentId, args.responder.responderId, args.resolutionSeq)
       .catch(() => undefined);
 
+    // Epic #640, FR-009/research.md R6: state which policy/team this page
+    // targeted and why, but ONLY when it was actually resolved via a
+    // human-confirmed category mapping — no new plumbing (reuses the
+    // `getState()` call above, already made for `notice`).
+    const routedPolicy =
+      args.chainSource === 'provider-policy' && state?.state?.categoryConfirmed && state?.state?.category
+        ? { chainSource: args.chainSource, policyRef: args.policyRef, category: state.state.category }
+        : undefined;
+
     const page = buildPagingNotification({
       incidentId,
       responder: args.responder,
       resolutionSeq: args.resolutionSeq,
       notice,
+      routedPolicy,
       dashboardUrl,
       onboardingSnippet,
       ackUrl,

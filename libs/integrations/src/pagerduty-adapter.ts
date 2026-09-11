@@ -52,6 +52,87 @@ export type PdClientFactory = (token: string) => PdClientLike;
 
 const defaultPdClientFactory: PdClientFactory = (token) => api({ token, tokenType: 'token' }) as unknown as PdClientLike;
 
+/** An HTTP-shaped failure from a PagerDuty GET, carrying the response `status`
+ * as a real property (not just embedded in the message text) — epic #640,
+ * senior design review S3: `validateReferences` (below) needs to distinguish a
+ * genuine 404 (not-found — reject the save) from anything else (transient/5xx
+ * — never block an unrelated save over it) without parsing message strings. */
+export interface PdHttpError extends Error {
+  status?: number;
+}
+
+function pdHttpError(operation: string, status: number | undefined): PdHttpError {
+  const err = new Error(`PagerDuty GET ${operation} HTTP ${status ?? 'error'}`) as PdHttpError;
+  err.status = status;
+  return err;
+}
+
+/** Parse the comma-separated `categoryEscalationPolicies` connection field
+ * (epic #640, story #644; canonical location per senior design review M2 —
+ * research.md R0: `libs/integrations` cannot depend on `apps/core-api`, and
+ * BOTH this file's own `validateReferences` below AND core-api's
+ * `PagerDutyOnCallProvider.categoryEscalationPolicyId` need the identical
+ * parse, so it lives here, not duplicated in core-api).
+ *
+ * "security=P1,billing=P2" -> { security: 'P1', billing: 'P2' }. Defensive:
+ * read on every escalation-sweep tick for potentially many incidents, so a
+ * malformed stored value degrades to skipping that one entry rather than
+ * throwing — a bad value must never crash the sweep for a whole tenant. */
+export function parseCategoryEscalationPolicies(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  const map: Record<string, string> = {};
+  for (const pair of raw.split(',')) {
+    const [rawCategory, rawPolicyId] = pair.split('=');
+    const category = rawCategory?.trim();
+    const policyId = rawPolicyId?.trim();
+    if (!category || !policyId) continue; // malformed entry: skipped, never thrown
+    map[category] = policyId; // a duplicate category here: the LAST entry wins (lenient read)
+  }
+  return map;
+}
+
+/**
+ * STRICT save-time syntax check for the raw `categoryEscalationPolicies`
+ * string — data-model.md's validation rules / FR-003: malformed pair syntax
+ * and a duplicate category in the same value are both rejected at save time,
+ * deliberately stricter than the lenient `parseCategoryEscalationPolicies`
+ * above (which is read on every escalation-sweep tick and must never throw —
+ * a save-time rejection is what keeps a bad value from ever reaching that read
+ * in the first place). Used only by `validateReferences`, below. Returns an
+ * empty list when the raw value is absent/empty (an optional field) or every
+ * entry is well-formed and unique.
+ */
+function categoryEscalationPolicySyntaxErrors(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  const errors: string[] = [];
+  const seenCategories = new Set<string>();
+  for (const rawPair of raw.split(',')) {
+    const pair = rawPair.trim();
+    if (!pair) continue; // a stray/trailing comma is tolerated, not an error
+    const eq = pair.indexOf('=');
+    if (eq === -1) {
+      errors.push(`"${pair}" is missing "="`);
+      continue;
+    }
+    const category = pair.slice(0, eq).trim();
+    const policyId = pair.slice(eq + 1).trim();
+    if (!category) {
+      errors.push(`"${pair}" has no category`);
+      continue;
+    }
+    if (!policyId) {
+      errors.push(`"${pair}" has no policy id`);
+      continue;
+    }
+    if (seenCategories.has(category)) {
+      errors.push(`category "${category}" is listed more than once`);
+      continue;
+    }
+    seenCategories.add(category);
+  }
+  return errors;
+}
+
 /** Map a PagerDuty escalation_level (1 = primary, 2 = secondary, …) to our role. */
 function roleForLevel(level: unknown): 'primary' | 'secondary' | 'other' {
   const n = typeof level === 'number' ? level : Number(level);
@@ -128,6 +209,17 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
       // would be unreachable except by a manual API call. Optional — unset behaves
       // exactly like "PagerDuty not configured" for those surfaces.
       { key: 'escalationPolicyIds', label: 'Default escalation policy IDs (comma-separated)', type: 'text' as const, required: false, help: "Used for the war room's on-call/handoff context and the manager brief. Find a policy's id in its PagerDuty URL: app.pagerduty.com/escalation_policies/<id>." },
+      // Epic #640 (classification-aware routing), story #644: additive to the
+      // default policy above, never a replacement — an org that sets nothing
+      // here observes no change to its existing escalation behavior (FR-002).
+      // Validated at save time by `validateReferences` below (FR-003).
+      {
+        key: 'categoryEscalationPolicies',
+        label: 'Category-specific escalation policies',
+        type: 'text' as const,
+        required: false,
+        help: 'Route a specific incident category to its own escalation policy, e.g. "security=PABC123,billing=PXYZ789". Categories with no entry here use the default escalation policy above.',
+      },
     ],
   };
 
@@ -267,7 +359,7 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
 
     for (const policyId of q.policyIds) {
       const res = await client.get(`/escalation_policies/${policyId}`);
-      if (res?.ok === false) throw new Error(`PagerDuty GET /escalation_policies HTTP ${res.status ?? 'error'}`);
+      if (res?.ok === false) throw pdHttpError('/escalation_policies', res.status);
 
       const body = (res?.data ?? {}) as { escalation_policy?: { escalation_rules?: Array<Record<string, unknown>> } };
       const rules = Array.isArray(body?.escalation_policy?.escalation_rules) ? body.escalation_policy!.escalation_rules! : [];
@@ -302,5 +394,49 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
     }
 
     return results;
+  }
+
+  /**
+   * Save-time reference check for `categoryEscalationPolicies` (epic #640,
+   * senior design review M2/M3/M4, research.md R0/R4): every policy id it
+   * names must resolve to a real, currently-accessible PagerDuty escalation
+   * policy with at least one usable level — the check FR-003 wants for THIS
+   * field. The pre-existing `escalationPolicyIds` default field is
+   * deliberately NOT retrofitted with this check (research.md R4) — its
+   * behavior is unchanged by this feature.
+   *
+   * S3: rejects ONLY on a genuine NOT-FOUND (`PdHttpError.status === 404`).
+   * Anything else — a missing `apiToken` (defensive; both real call sites
+   * always supply one), a transient network error, a 5xx — is treated as
+   * "could not verify this tick" and passed through, never blocking an
+   * unrelated config save. This is why PagerDuty is NOT added to
+   * `IntegrationsService`'s `VERIFY_BEFORE_SAVE` set for this hook.
+   */
+  async validateReferences(config: IntegrationConfigValues, ctx: VerifyContext): Promise<string | undefined> {
+    const syntaxErrors = categoryEscalationPolicySyntaxErrors(config.categoryEscalationPolicies);
+    if (syntaxErrors.length > 0) return `categoryEscalationPolicies: ${syntaxErrors.join('; ')}`;
+
+    const map = parseCategoryEscalationPolicies(config.categoryEscalationPolicies);
+    const policyIds = [...new Set(Object.values(map))];
+    if (policyIds.length === 0) return undefined;
+
+    const token = String(config.apiToken ?? '');
+    if (!token) return undefined; // nothing to verify with; validateConfig already requires apiToken on the base connect flow
+
+    const notFound: string[] = [];
+    for (const policyId of policyIds) {
+      let levels: PdEscalationLevel[];
+      try {
+        const [result] = await this.readEscalationPolicy(config, { policyIds: [policyId] }, ctx);
+        levels = result?.levels ?? [];
+      } catch (e) {
+        if ((e as PdHttpError)?.status === 404) notFound.push(policyId);
+        continue; // any other failure: transient — pass through (S3)
+      }
+      if (levels.length === 0) notFound.push(policyId);
+    }
+
+    if (notFound.length === 0) return undefined;
+    return `categoryEscalationPolicies: no usable PagerDuty escalation policy found for id(s) ${notFound.join(', ')}`;
   }
 }

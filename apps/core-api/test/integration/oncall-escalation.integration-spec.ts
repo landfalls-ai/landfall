@@ -20,13 +20,32 @@ import { pagingIdempotencyKey } from '@landfall/oncall';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { EscalationSweepService } from '../../src/oncall/escalation-sweep.service';
+import { IntegrationsService } from '../../src/integrations/integrations.service';
+import { InMemoryOnCallProvider } from '../../src/oncall/in-memory-oncall-provider';
 import type { TimelineEvent } from '@landfall/contracts';
+
+// Epic #640 (classification-aware routing), senior design review M1
+// (research.md R0): no real PagerDuty account/token is available in this
+// Testcontainers environment, and this feature's category-policy resolution
+// is the FIRST code path in this file that needs a real, BOUND on-call
+// PROVIDER (not just directly-seeded timeline events) — `ONCALL_PROVIDER=
+// memory` (`InMemoryOnCallProvider`, explicitly designed for exactly this:
+// "seedable per tenant, usable by tests... without a PagerDuty account")
+// lets this suite exercise the real `IntegrationsService.onCallReadPort` →
+// `OnCallService.resolveCategoryEscalationPolicy` path deterministically.
+// Pinned BEFORE `startStack()` below, same convention this file's own
+// `WEB_BASE_URL`/`PUBLIC_BASE_URL` pinning already documents. Scoped to this
+// file's own process/app instance only — it has zero effect on this file's
+// existing tests, none of which ever resolve an on-call provider at all
+// (they seed `oncall.resolved` directly onto the timeline).
+process.env.ONCALL_PROVIDER = 'memory';
 
 describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
   let stack: IntegrationStack;
   let server: ReturnType<IntegrationStack['app']['getHttpServer']>;
   let token: string;
   let sweep: EscalationSweepService;
+  let inMemoryOnCall: InMemoryOnCallProvider;
   let tenantId: string;
   const slug = 'escalation-sweep-org';
 
@@ -42,6 +61,12 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     sweep = stack.app.get(EscalationSweepService);
     const org = await stack.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
     tenantId = org!.id;
+    // Epic #640: the process-default on-call provider IS the seedable
+    // in-memory one (ONCALL_PROVIDER=memory, pinned above) — grab the SAME
+    // singleton `IntegrationsService.onCallReadPort` will resolve to for this
+    // tenant, since neither test in this file connects a real PagerDuty
+    // integration.
+    inMemoryOnCall = stack.app.get(IntegrationsService).processDefaultOnCallProvider() as InMemoryOnCallProvider;
   }, 180_000);
 
   afterAll(async () => {
@@ -332,4 +357,125 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(1); // 1.5 min >= 1 min timeout, honored on THIS tick
   }, 60_000);
+
+  // ---------------------------------------------------------------------
+  // Epic #640 (classification-aware routing), story #645, senior design
+  // review M1 (research.md R0) — end-to-end against a real Postgres
+  // timeline, extending this suite per quickstart.md §7 rather than forking
+  // a parallel one. Confirming a category mid-round is directly appended
+  // (`category.changed`, #639) the same way this file already appends
+  // `status.changed`/`edge.participant.joined` — the general convention this
+  // suite uses throughout for events outside the sweep's own concern.
+  // ---------------------------------------------------------------------
+  describe('epic #640: classification-aware routing', () => {
+    it('SC-002: an incident confirmed as a mapped category escalates against THAT policy, not the org default chain', async () => {
+      const id = await openIncident();
+      await setConfig(1, [{ responderId: 'PUSER2', displayName: 'Secondary Responder' }]);
+      await grantApproval();
+      inMemoryOnCall.seed(tenantId, {
+        categoryEscalationPolicies: { security: 'PSEC001' },
+        policies: { PSEC001: [{ level: 1, responders: [{ id: 'sec-primary', name: 'Security On-call', role: 'other', escalationPolicyRef: 'PSEC001' }] }] },
+      });
+      await append(id, 'category.changed', { category: 'security' });
+      await pageAndBackdate(id, 10); // sent 10 min ago, timeout is 1 min -> outstanding
+
+      await sweep.sweepTenant(tenantId);
+
+      const tl = await timeline(id);
+      const paged = tl.find((e) => e.type === 'oncall.escalation.paged');
+      expect(paged).toBeDefined();
+      const payload = paged!.payload as Record<string, unknown>;
+      expect(payload.chainSource).toBe('provider-policy');
+      expect(payload.policyRef).toBe('PSEC001');
+      expect(payload.level).toBe(1);
+      expect(payload.responderIds).toEqual(['sec-primary']);
+    }, 60_000);
+
+    it('FR-007/SC-003: an unconfirmed category is treated exactly like unclassified — resolves the org default chain', async () => {
+      const id = await openIncident();
+      await setConfig(1, [{ responderId: 'PUSER2', displayName: 'Secondary Responder' }]);
+      await grantApproval();
+      inMemoryOnCall.seed(tenantId, {
+        categoryEscalationPolicies: { security: 'PSEC001' },
+        policies: { PSEC001: [{ level: 1, responders: [{ id: 'sec-primary', name: 'Security On-call', role: 'other', escalationPolicyRef: 'PSEC001' }] }] },
+      });
+      // 'category.suggested', NOT 'category.changed' — an unreviewed
+      // auto-suggestion (FR-006) must never route by category.
+      await append(id, 'category.suggested', { category: 'security' });
+      await pageAndBackdate(id, 10);
+
+      await sweep.sweepTenant(tenantId);
+
+      const tl = await timeline(id);
+      const paged = tl.find((e) => e.type === 'oncall.escalation.paged');
+      expect(paged).toBeDefined();
+      expect((paged!.payload as Record<string, unknown>).chainSource).toBe('org-fallback');
+    }, 60_000);
+
+    // THE M1 REGRESSION TEST, end to end (senior design review's exact
+    // critical finding): the default chain has ALREADY escalated once
+    // (level 1, org-fallback) before the human confirms 'security' mid-round.
+    // The next escalation attempt must target the security policy's OWN
+    // level 1 — never skip to its level 2, never report chain-exhausted.
+    it('senior design review M1: a category confirmed mid-round (after one default-chain escalation) resolves the NEW chain\'s own level 1, never skips ahead or reports exhausted', async () => {
+      const id = await openIncident();
+      await setConfig(1, [{ responderId: 'PUSER2', displayName: 'Secondary Responder', email: 'secondary@example.com' }]);
+      await grantApproval();
+      const { lookupSeq } = await pageAndBackdate(id, 30); // original roster page, long outstanding
+
+      // Directly seed the FIRST escalation (level 1, org-fallback → PUSER2),
+      // backdated well past the 1-minute timeout — this file's own established
+      // convention (`pageAndBackdate`) for deterministic elapsed-time setup,
+      // since a real sweep-sent event's timestamp is not independently
+      // controllable from the test.
+      await append(id, 'oncall.escalation.paged', {
+        resolutionSeq: lookupSeq,
+        level: 1,
+        responderIds: ['PUSER2'],
+        chainSource: 'org-fallback',
+        policyRef: '',
+        at: minutesAgo(15),
+      });
+
+      // NOW a human confirms 'security', mapped to a DIFFERENT, two-level policy.
+      inMemoryOnCall.seed(tenantId, {
+        categoryEscalationPolicies: { security: 'PSEC-M1' },
+        policies: {
+          'PSEC-M1': [
+            { level: 1, responders: [{ id: 'sec-primary', name: 'Security Primary', role: 'other', escalationPolicyRef: 'PSEC-M1' }] },
+            { level: 2, responders: [{ id: 'sec-secondary', name: 'Security Secondary', role: 'other', escalationPolicyRef: 'PSEC-M1' }] },
+          ],
+        },
+      });
+      await append(id, 'category.changed', { category: 'security' });
+
+      await sweep.sweepTenant(tenantId);
+
+      const tl = await timeline(id);
+      const pagedEvents = tl.filter((e) => e.type === 'oncall.escalation.paged');
+      // Exactly two `oncall.escalation.paged` events total: the seeded
+      // level-1/org-fallback one, plus exactly ONE new one from this sweep.
+      expect(pagedEvents).toHaveLength(2);
+      const newPage = pagedEvents[1].payload as Record<string, unknown>;
+      expect(newPage.chainSource).toBe('provider-policy');
+      expect(newPage.policyRef).toBe('PSEC-M1');
+      expect(newPage.level).toBe(1); // NOT 2 — the M1 bug would have skipped straight here
+      expect(newPage.responderIds).toEqual(['sec-primary']); // NOT sec-secondary
+
+      // Never silently stopped: no chain-exhausted event.
+      expect(count(tl, 'oncall.escalation.exhausted')).toBe(0);
+
+      // FR-009/SC-004: the page's own content states the policy/team and why.
+      // (`responderId` is not part of the exposed message shape — the seeded
+      // level-1/org-fallback "page" never went through the real send path at
+      // all, so this new security page is the only real `kind:'page'` message
+      // in this incident, identifiable by its routing line alone.)
+      const msgs = (await request(server).get(`/o/${slug}/incidents/${id}/comms/messages`).set(auth()).expect(200)).body as {
+        items: Array<{ kind: string; body?: string }>;
+      };
+      const securityPages = msgs.items.filter((m) => m.kind === 'page' && /Routed to the "security"/.test(m.body ?? ''));
+      expect(securityPages).toHaveLength(1);
+      expect(securityPages[0].body).toMatch(/security.*escalation policy \(PSEC-M1\).*classification/i);
+    }, 60_000);
+  });
 });

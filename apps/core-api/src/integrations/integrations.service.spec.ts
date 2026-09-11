@@ -215,3 +215,110 @@ describe('IntegrationsService.patchConfig — M1 fix: this route used to bypass 
     expect(view.nonSecrets).toMatchObject({ someExtraField: 'x' });
   });
 });
+
+// Epic #640, senior design review M2/M3/M4 (research.md R0/R4): the new,
+// generic `IntegrationAdapter.validateReferences` hook, wired into BOTH
+// `configure`/`configureForTenant` and `patchConfig` (M3 — patchConfig used to
+// bypass every adapter-specific check, the identical bug class #331's own
+// senior review already caught once for `checkUrlFields`). Monkeypatches
+// whichever adapter instance the SERVICE'S OWN internal registry already
+// holds (reached via `(service as unknown as {...})`, the same idiom already
+// used above for `store`) so these tests exercise the real wiring without a
+// real PagerDuty network call.
+type ValidateReferencesImpl = jest.Mock<Promise<string | undefined>, [Record<string, unknown>, { tenantId: string }]>;
+
+function withFakeValidateReferences(service: ReturnType<typeof build>['service'], id: string, impl: ValidateReferencesImpl) {
+  const adapter = (service as unknown as { registry: { get: (id: string) => { validateReferences?: ValidateReferencesImpl } | undefined } }).registry.get(id);
+  if (!adapter) throw new Error(`test setup error: adapter "${id}" not registered`);
+  adapter.validateReferences = impl;
+}
+
+describe('IntegrationsService — validateReferences wiring (senior design review M2/M3/M4)', () => {
+  it('configureForTenant calls validateReferences AFTER checkUrlFields (S4), and rejects the save on a returned reason', async () => {
+    const { service, saved } = build();
+    const validateReferences = jest.fn().mockResolvedValue('categoryEscalationPolicies: PBAD does not resolve');
+    withFakeValidateReferences(service, 'pagerduty', validateReferences);
+
+    await expect(
+      service.configure('landfall', 'pagerduty', { apiToken: 'tok', categoryEscalationPolicies: 'security=PBAD' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(saved).toHaveLength(0);
+    expect(validateReferences).toHaveBeenCalledWith(
+      expect.objectContaining({ apiToken: 'tok', categoryEscalationPolicies: 'security=PBAD' }),
+      expect.objectContaining({ tenantId: expect.any(String) }),
+    );
+  });
+
+  it('configureForTenant proceeds to save when validateReferences resolves undefined', async () => {
+    const { service, saved } = build();
+    withFakeValidateReferences(service, 'pagerduty', jest.fn().mockResolvedValue(undefined));
+    await service.configure('landfall', 'pagerduty', { apiToken: 'tok', categoryEscalationPolicies: 'security=PGOOD' });
+    expect(saved).toHaveLength(1);
+  });
+
+  it('patchConfig ALSO calls validateReferences (M3) — a patch adding ONLY categoryEscalationPolicies, no secret resubmitted, still gets checked using the STORED token', async () => {
+    const { service } = build();
+    // First save WITHOUT categoryEscalationPolicies — a real apiToken is stored.
+    withFakeValidateReferences(service, 'pagerduty', jest.fn().mockResolvedValue(undefined));
+    await service.configure('landfall', 'pagerduty', { apiToken: 'real-secret-token' });
+
+    const validateReferences = jest.fn().mockResolvedValue(undefined);
+    withFakeValidateReferences(service, 'pagerduty', validateReferences);
+    await service.patchConfig('landfall', 'pagerduty', 'default', { categoryEscalationPolicies: 'security=PSEC001' });
+
+    expect(validateReferences).toHaveBeenCalledTimes(1);
+    const [calledWithConfig] = validateReferences.mock.calls[0] as [Record<string, unknown>, unknown];
+    // The merged, SECRET-COMPLETED config: the stored apiToken is present even
+    // though `partial` (the patch body) never resubmitted it.
+    expect(calledWithConfig).toMatchObject({ apiToken: 'real-secret-token', categoryEscalationPolicies: 'security=PSEC001' });
+  });
+
+  it('patchConfig rejects the merge when validateReferences returns a reason, and never persists it', async () => {
+    const { service, stored } = build();
+    withFakeValidateReferences(service, 'pagerduty', jest.fn().mockResolvedValue(undefined));
+    await service.configure('landfall', 'pagerduty', { apiToken: 'tok' });
+
+    withFakeValidateReferences(service, 'pagerduty', jest.fn().mockResolvedValue('categoryEscalationPolicies: PBAD does not resolve'));
+    await expect(
+      service.patchConfig('landfall', 'pagerduty', 'default', { categoryEscalationPolicies: 'security=PBAD' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const row = [...stored.values()].find((r) => r.integrationId === 'pagerduty') as { nonSecrets: Record<string, unknown> };
+    expect(row.nonSecrets.categoryEscalationPolicies).toBeUndefined();
+  });
+
+  it('an adapter with no validateReferences member is unaffected by either call site', async () => {
+    const { service, saved } = build();
+    // The mock adapter has no validateReferences at all — must not throw on the `?.()` call.
+    await service.configure('landfall', 'mock', { apiKey: 'k' });
+    await service.patchConfig('landfall', 'mock', 'default', { someExtraField: 'y' });
+    expect(saved).toHaveLength(2); // configure + patchConfig's save, neither refused
+  });
+
+  it('validateReferences runs AFTER checkUrlFields (S4) — a url refusal short-circuits before it is ever called', async () => {
+    const { service } = build();
+    const validateReferences = jest.fn().mockResolvedValue(undefined);
+    withFakeValidateReferences(service, 'mock', validateReferences);
+    await expect(
+      service.configure('landfall', 'mock', { apiKey: 'k', baseUrl: 'https://169.254.169.254/' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(validateReferences).not.toHaveBeenCalled();
+  });
+
+  // spec.md Acceptance Scenario 1.4: "Given an org with a category-specific
+  // mapping already configured, When an admin removes it, Then incidents of
+  // that category revert to the org's default chain, same as if the mapping
+  // had never existed."
+  it('Acceptance Scenario 1.4: patchConfig with categoryEscalationPolicies cleared removes the mapping, default policy untouched', async () => {
+    const { service } = build();
+    withFakeValidateReferences(service, 'pagerduty', jest.fn().mockResolvedValue(undefined));
+    await service.configure('landfall', 'pagerduty', {
+      apiToken: 'tok',
+      escalationPolicyIds: 'PDEFAULT',
+      categoryEscalationPolicies: 'security=PSEC001',
+    });
+
+    const view = await service.patchConfig('landfall', 'pagerduty', 'default', { categoryEscalationPolicies: '' });
+    expect(view.nonSecrets.categoryEscalationPolicies).toBe('');
+    expect(view.nonSecrets.escalationPolicyIds).toBe('PDEFAULT'); // default policy: completely unaffected
+  });
+});
