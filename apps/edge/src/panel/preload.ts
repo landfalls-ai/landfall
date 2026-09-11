@@ -26,6 +26,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import {
   LIFECYCLE_VERBS,
+  ORG_VERBS,
   READ_VERBS,
   WRITE_VERBS,
   type EdgeRpcEnvelope,
@@ -44,6 +45,9 @@ const ALLOWED: ReadonlySet<string> = new Set<IpcVerb>([
   ...READ_VERBS,
   ...WRITE_VERBS,
   ...LIFECYCLE_VERBS,
+  // specs/20260911-153730-org-signin-dashboard: room-independent, but still
+  // panel-only — `ORG_VERBS`'s own doc comment in protocol.ts.
+  ...ORG_VERBS,
 ]);
 
 export interface EdgeBridge {

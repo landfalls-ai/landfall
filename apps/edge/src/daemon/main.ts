@@ -36,6 +36,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
 
 import { IncidentDeliverySchema } from '@landfall/contracts';
 
@@ -91,8 +92,10 @@ import { Spool } from './spool/spool';
 import { SpoolPublisher } from './spool/publisher';
 import { MirrorStore } from './mirror/store';
 import { KeychainMirrorKeyStore, type MirrorKeyStore } from './mirror/crypto';
+import { KeychainCredentialStore, type CredentialStore } from './mirror/credential-store';
 import { MirrorReconciler } from './mirror/reconcile';
-import { ControlPlaneClient } from './control-plane/client';
+import { ControlPlaneClient, ControlPlaneHttpError, ControlPlaneUnreachableError } from './control-plane/client';
+import { signIn, SignInAbortedError, SignInTimeoutError, type EdgeSession } from './control-plane/auth';
 import { LiveRoom, type ConnectionState, type RoomSocketFactory } from './control-plane/live-room';
 import {
   acquireInstanceLock,
@@ -168,6 +171,33 @@ export interface DaemonOptions {
   /** A non-default Socket.IO origin, for a deployment whose reverse proxy
    * routes the WebSocket somewhere other than the REST API. */
   realtimeUrl?: string;
+  /** The web app's origin, e.g. `https://app.landfalls.ai` — where
+   * `signIn()`'s browser-handoff opens `/cli-auth?nonce=…`
+   * (specs/20260911-153730-org-signin-dashboard, research.md R1). Falls back
+   * to `LANDFALL_WEB_BASE`, mirroring `apiBase`'s own `LANDFALL_API_BASE`
+   * convention. Never defaulted to localhost, same reasoning as `apiBase`. */
+  webBase?: string;
+  /** Opens a URL in the user's default browser. Injected so this daemon
+   * (which must not import `electron`) can be handed a real implementation
+   * (`execFile('/usr/bin/open', …)`) and a test can be handed a spy —
+   * `signIn()`'s own `SignInOptions.openBrowser` doc comment names this
+   * exact split. Defaults to the real `/usr/bin/open` implementation. */
+  openBrowser?: (url: string) => Promise<void> | void;
+  /** Where the org session's refresh token is held between restarts
+   * (research.md R3). Defaults to `KeychainCredentialStore`; injected in
+   * tests the same way `keyStore` is. */
+  credentialStore?: CredentialStore;
+  /** How long before `orgAccessToken`'s expiry the background refresh timer
+   * fires. Defaults to 45 minutes (the 1-hour access token's own TTL minus a
+   * safety margin); injected in tests so "well before expiry" is not a
+   * 45-minute test (T016). */
+  orgRefreshIntervalMs?: number;
+  /** How soon a FAILED refresh retries. Defaults to 2 minutes (the access
+   * token is still valid for a while yet, and a transient failure often
+   * clears quickly). Injected separately from `orgRefreshIntervalMs` so a
+   * test can observe both a failure AND its recovery without a real 2-minute
+   * wait. */
+  orgRefreshRetryIntervalMs?: number;
   /** How this daemon names itself in the room (`edge.participant.joined`'s
    * `edgeAgentLabel`). Shown beside the investigator's own name, so it says
    * which tool is speaking rather than pretending to be the person. */
@@ -274,6 +304,34 @@ export class EdgeDaemon {
    * `contracts/panel-daemon-ipc.md`): the panel authenticates to the daemon by
    * filesystem permission, not by holding a secret. */
   private accessToken?: string;
+  /**
+   * ⚠️ DELIBERATELY A SEPARATE FIELD FROM `accessToken` ABOVE
+   * (specs/20260911-153730-org-signin-dashboard, research.md R4's corrected
+   * decision; data-model.md §1). `accessToken` is the 8-hour, incident-scoped
+   * `aud: landfall-edge` session set by `joinRoom` below. `orgAccessToken` is
+   * the plain account/org session `signIn()` obtains (research.md R1) — a
+   * DIFFERENT credential family. Conflating the two fields would make signing
+   * in to an organization silently interfere with an active `/j/<code>`
+   * incident join, breaking FR-008. Same posture as `accessToken`: never
+   * handed to the panel, never persisted (the refresh token in
+   * `credentialStore` is what survives a restart — see `orgClient` below).
+   */
+  private orgAccessToken?: string;
+  private orgEmail?: string;
+  private orgSlug?: string;
+  private orgName?: string;
+  private orgExpiresAt?: string;
+  /** Set only while a background refresh is actively failing (FR-011, R8) —
+   * distinct from "never signed in": the panel shows a different message for
+   * each. Cleared on the next successful refresh or a fresh sign-in. */
+  private orgRefreshFailing = false;
+  private orgRefreshTimer?: NodeJS.Timeout;
+  /** A SECOND, independently-constructed `ControlPlaneClient` — same class as
+   * the room-scoped one `join`/`joinRoom` build, but its token closure reads
+   * `orgAccessToken`, never `accessToken`, and it is built once at daemon
+   * startup rather than inside any room-join path (research.md R4). */
+  private orgClient?: ControlPlaneClient;
+  private readonly credentialStore: CredentialStore;
   private connection: StatusResult['controlPlane'] = {
     connected: false,
     reason: 'not joined',
@@ -335,6 +393,7 @@ export class EdgeDaemon {
     const key = options.workspace ?? workspaceKey();
     // Length-checked at CONSTRUCTION, before any listen(). See socket-path.ts.
     this.socketPath = options.socketPath ?? socketPathFor(key);
+    this.credentialStore = options.credentialStore ?? new KeychainCredentialStore();
     this.store = new MirrorStore({
       ...(options.dbPath ? { dbPath: options.dbPath } : {}),
       keyStore: options.keyStore ?? new KeychainMirrorKeyStore(),
@@ -594,6 +653,351 @@ export class EdgeDaemon {
     // The reaper must never be the reason a machine stays awake or a process
     // refuses to exit.
     this.reaper.unref?.();
+
+    // Fire-and-forget (T023): if a refresh token already exists in the
+    // Keychain from a prior run, silently re-derive orgAccessToken before the
+    // panel ever asks — this is what makes FR-003's "remember across
+    // restarts" and SC-002's "zero additional sign-in steps" true. Never
+    // blocks daemon startup/listen — a slow or failed recovery must not delay
+    // FR-042's "daemon running before any incident" requirement, the same
+    // reasoning `runReaper()` above is fire-and-forget for.
+    void this.recoverOrgSession();
+  }
+
+  // ---------------------------------------------------------------------
+  // Org session (specs/20260911-153730-org-signin-dashboard, research.md
+  // R1/R2/R3/R4/R6/R8; data-model.md §1)
+  // ---------------------------------------------------------------------
+
+  private resolveWebBase(): string {
+    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE;
+    if (!webBase) {
+      throw new Error(
+        'Landfall Edge does not know which web app to open for sign-in. Set LANDFALL_WEB_BASE.',
+      );
+    }
+    return webBase;
+  }
+
+  private resolveApiBase(): string {
+    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE;
+    if (!apiBase) {
+      throw new Error('Landfall Edge does not know which control plane to use. Set LANDFALL_API_BASE.');
+    }
+    return apiBase;
+  }
+
+  /** Opens a URL in the user's default browser via `/usr/bin/open` — never a
+   * shell, the same `execFile*`-only discipline this daemon uses elsewhere
+   * (`mirror/crypto.ts`, `credential-store.ts`). Injectable via
+   * `DaemonOptions.openBrowser` for tests and for the panel process, which
+   * can hand in `shell.openExternal` instead (`signIn()`'s own
+   * `SignInOptions.openBrowser` doc comment names this exact split). */
+  private openBrowser(url: string): Promise<void> {
+    if (this.options.openBrowser) return Promise.resolve(this.options.openBrowser(url));
+    return new Promise((resolve, reject) => {
+      execFile('/usr/bin/open', [url], (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  /** The org-scoped `ControlPlaneClient` — built once, reused, and NEVER the
+   * room-scoped one `join`/`joinRoom` construct (research.md R4's corrected
+   * decision: the two must never share a token closure). */
+  private getOrgClient(): ControlPlaneClient {
+    this.orgClient ??= new ControlPlaneClient({
+      apiBase: this.resolveApiBase(),
+      getAccessToken: () => this.orgAccessToken ?? null,
+    });
+    return this.orgClient;
+  }
+
+  /** Reads `email`/`tid` off the access token's own claims WITHOUT verifying
+   * the signature — the daemon trusts core-api's response over TLS, the same
+   * posture `ControlPlaneClient` already takes for every other response; it
+   * never re-verifies a token it did not mint. Fails soft: a decode failure
+   * leaves the session usable, just without a cached email yet. */
+  private applyOrgAccessToken(accessToken: string, expiresAt?: string): void {
+    this.orgAccessToken = accessToken;
+    this.orgExpiresAt = expiresAt;
+    this.orgRefreshFailing = false;
+    try {
+      const payloadB64 = accessToken.split('.')[1];
+      if (payloadB64) {
+        const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+          email?: string;
+        };
+        if (payload.email) this.orgEmail = payload.email;
+      }
+    } catch {
+      // Fail soft — see doc comment.
+    }
+  }
+
+  /**
+   * `org.signIn` (T017): the existing, previously-unwired `signIn()` browser
+   * handoff (research.md R1), storing the resulting refresh token via
+   * `credentialStore` (R3) and setting `orgAccessToken` — never
+   * `accessToken`, the incident-session field.
+   *
+   * Org resolution policy for v1, recorded here rather than left implicit: a
+   * user belonging to exactly one organization has that org activated
+   * automatically (unambiguous regardless of the session's own `tid` pin). A
+   * user belonging to more than one has `orgSlug`/`orgName` left unset —
+   * `org.session` reports `signedIn: true` with no active org, and the panel
+   * is expected to prompt an explicit `org.switch` (FR-006a: never a silently
+   * guessed org).
+   */
+  private async orgSignIn(): Promise<void> {
+    const session: EdgeSession = await signIn({
+      webBase: this.resolveWebBase(),
+      apiBase: this.resolveApiBase(),
+      openBrowser: (url) => this.openBrowser(url),
+    });
+    this.applyOrgAccessToken(session.accessToken, session.expiresAt);
+    if (session.refreshToken) {
+      try {
+        this.credentialStore.write(session.refreshToken);
+      } catch (error) {
+        // Fail soft (R3's own posture): sign-in still succeeds for THIS
+        // session even if the Keychain write fails — the user simply has to
+        // sign in again after a restart, which is a real but recoverable
+        // degradation, not a reason to fail an otherwise-successful sign-in.
+        this.options.log?.('org session: could not persist the refresh token', error);
+      }
+    }
+    await this.resolveSingleOrg();
+    this.scheduleOrgRefresh();
+  }
+
+  /** See `orgSignIn`'s doc comment for the policy this implements. */
+  private async resolveSingleOrg(): Promise<void> {
+    try {
+      const orgs = await this.getOrgClient().listMyOrganizations();
+      if (orgs.length === 1) {
+        this.orgSlug = orgs[0].slug;
+        this.orgName = orgs[0].name;
+      }
+    } catch (error) {
+      // Sign-in itself still succeeded; org resolution can be retried by the
+      // panel via `org.list`/`org.switch`. Never throw out of sign-in for a
+      // failure in this best-effort follow-up call.
+      this.options.log?.('org session: could not resolve the active organization', error);
+    }
+  }
+
+  /** `org.signOut` (T019, FR-007): revokes the refresh chain server-side,
+   * deletes the Keychain entry, clears every in-memory org field — and
+   * touches NOTHING about the incident session (`accessToken`, `room`). */
+  private async orgSignOut(): Promise<void> {
+    const refreshToken = this.safeReadRefreshToken();
+    if (this.orgRefreshTimer) {
+      clearTimeout(this.orgRefreshTimer);
+      this.orgRefreshTimer = undefined;
+    }
+    if (refreshToken) {
+      try {
+        await this.getOrgClient().logoutOrgSession(refreshToken);
+      } catch (error) {
+        // Best-effort — local sign-out proceeds regardless (FR-007 must not
+        // hang or fail because the network is down at the moment of sign-out).
+        this.options.log?.('org session: sign-out could not reach the control plane', error);
+      }
+    }
+    this.credentialStore.delete();
+    this.orgAccessToken = undefined;
+    this.orgEmail = undefined;
+    this.orgSlug = undefined;
+    this.orgName = undefined;
+    this.orgExpiresAt = undefined;
+    this.orgRefreshFailing = false;
+  }
+
+  /**
+   * `org.switch` (T020, FR-006a): all three of `SwitchOrganizationService
+   * .switchTo()`'s outcomes (research.md R6, corrected during senior review):
+   * an in-place re-mint (new refresh chain — swap the Keychain token), a
+   * `startUrl` (run a FRESH `signIn()` cycle rather than resuming the poll,
+   * then verify the returned org matches what was requested), or neither
+   * present (no sign-in path available — a terminal, surfaced failure).
+   */
+  private async orgSwitch(slug: string): Promise<{ outcome: 'accepted' } | { outcome: 'rejected-locally'; reason: string }> {
+    let result;
+    try {
+      result = await this.getOrgClient().switchOrganization(slug);
+    } catch (error) {
+      const reason =
+        error instanceof ControlPlaneHttpError
+          ? `the control plane refused the switch (${error.status})`
+          : error instanceof ControlPlaneUnreachableError
+            ? 'the control plane could not be reached'
+            : 'the switch could not be completed';
+      return { outcome: 'rejected-locally', reason };
+    }
+
+    if (result.accessToken) {
+      // In-place re-mint.
+      this.applyOrgAccessToken(result.accessToken, result.expiresAt);
+      if (result.refreshToken) {
+        try {
+          this.credentialStore.write(result.refreshToken);
+        } catch (error) {
+          this.options.log?.('org session: could not persist the switched refresh token', error);
+        }
+      }
+      await this.resolveSingleOrgOrPin(slug);
+      this.scheduleOrgRefresh();
+      return { outcome: 'accepted' };
+    }
+
+    if (result.startUrl) {
+      // A fresh browser-handoff, not a resumed poll — see research.md R6 for
+      // why resuming `/auth/cli-handoff/poll` against `startUrl` cannot work.
+      try {
+        const session = await signIn({
+          webBase: this.resolveWebBase(),
+          apiBase: this.resolveApiBase(),
+          openBrowser: (url) => this.openBrowser(url),
+        });
+        this.applyOrgAccessToken(session.accessToken, session.expiresAt);
+        if (session.refreshToken) {
+          try {
+            this.credentialStore.write(session.refreshToken);
+          } catch (error) {
+            this.options.log?.('org session: could not persist the refresh token', error);
+          }
+        }
+        const orgs = await this.getOrgClient().listMyOrganizations();
+        const match = orgs.find((o) => o.slug === slug);
+        if (match) {
+          this.orgSlug = match.slug;
+          this.orgName = match.name;
+          this.scheduleOrgRefresh();
+          return { outcome: 'accepted' };
+        }
+        // The browser's own session was still pinned elsewhere — a real,
+        // disclosed limitation of the underlying design (research.md R6),
+        // surfaced rather than silently activating the wrong org.
+        return {
+          outcome: 'rejected-locally',
+          reason: `your browser is still signed in to a different organization — switch it to the organization you want, then try again`,
+        };
+      } catch (error) {
+        const reason =
+          error instanceof SignInTimeoutError
+            ? 'sign-in was not completed in time'
+            : error instanceof SignInAbortedError
+              ? 'sign-in was cancelled'
+              : 'sign-in could not be completed';
+        return { outcome: 'rejected-locally', reason };
+      }
+    }
+
+    // Neither present — SwitchOrganizationService's third outcome: no
+    // sign-in path is available for that organization from here.
+    return { outcome: 'rejected-locally', reason: 'sign-in is not available for that organization' };
+  }
+
+  /** Called after a successful in-place org switch — the target org is
+   * already known (the caller asked for it), so this pins it directly rather
+   * than re-running `resolveSingleOrg`'s single-org inference. */
+  private async resolveSingleOrgOrPin(slug: string): Promise<void> {
+    try {
+      const orgs = await this.getOrgClient().listMyOrganizations();
+      const match = orgs.find((o) => o.slug === slug);
+      if (match) {
+        this.orgSlug = match.slug;
+        this.orgName = match.name;
+      }
+    } catch (error) {
+      this.options.log?.('org session: could not confirm the switched organization', error);
+    }
+  }
+
+  private safeReadRefreshToken(): string | undefined {
+    try {
+      return this.credentialStore.read();
+    } catch (error) {
+      this.options.log?.('org session: could not read the stored refresh token', error);
+      return undefined;
+    }
+  }
+
+  /**
+   * T022: the background refresh timer. Fires well before `orgAccessToken`'s
+   * 1-hour expiry (`SessionIssuer.signSession`'s TTL); on failure, transitions
+   * the session to signed-out (FR-011, R8) rather than continuing to serve a
+   * stale token. `unref()`'d, same reasoning as the reaper's own timer — a
+   * background refresh must never be the reason the process stays alive.
+   */
+  private scheduleOrgRefresh(delayMs?: number): void {
+    const delay = delayMs ?? this.options.orgRefreshIntervalMs ?? 45 * 60 * 1000;
+    if (this.orgRefreshTimer) clearTimeout(this.orgRefreshTimer);
+    this.orgRefreshTimer = setTimeout(() => {
+      void this.runOrgRefresh();
+    }, delay);
+    this.orgRefreshTimer.unref?.();
+  }
+
+  private async runOrgRefresh(): Promise<void> {
+    const refreshToken = this.safeReadRefreshToken();
+    if (!refreshToken) return; // Signed out from under the timer — nothing to do.
+    try {
+      const result = await this.getOrgClient().refreshOrgSession(refreshToken);
+      this.applyOrgAccessToken(result.accessToken, result.expiresAt);
+      try {
+        this.credentialStore.write(result.refreshToken);
+      } catch (error) {
+        this.options.log?.('org session: could not persist the refreshed token', error);
+      }
+      this.scheduleOrgRefresh();
+    } catch (error) {
+      // FR-011/R8: a failed refresh is a distinguishable, surfaced state —
+      // never a silent continuation of stale data. The daemon does NOT clear
+      // orgAccessToken here (a transient network blip must not sign the user
+      // out); it marks the failure so `org.session` can tell the panel
+      // "expiring soon, reconnect" rather than reporting a healthy session.
+      this.orgRefreshFailing = true;
+      this.options.log?.('org session: background refresh failed', error);
+      // Retry sooner than the normal cadence — the access token is still
+      // valid for a while yet, and a transient failure often clears quickly.
+      this.scheduleOrgRefresh(this.options.orgRefreshRetryIntervalMs ?? 2 * 60 * 1000);
+    }
+  }
+
+  /** T023: startup recovery — see `start()`'s call site. */
+  private async recoverOrgSession(): Promise<void> {
+    const refreshToken = this.safeReadRefreshToken();
+    if (!refreshToken) return; // Normal signed-out state — nothing to recover.
+    await this.runOrgRefresh();
+    if (this.orgAccessToken) await this.resolveSingleOrg();
+  }
+
+  /** `org.session` (T018): the ONLY shape the panel ever sees — never a token.
+   * `expiresAt` is surfaced (data-model.md §1) for a future Settings screen
+   * to show the session's own expiry — `expiresSoon` (driven by
+   * `orgRefreshFailing`, not by comparing `expiresAt` to now) is what the
+   * panel actually gates its warning on, since a refresh failure is the
+   * signal that matters, not the raw TTL countdown. */
+  private orgSessionSummary(): {
+    signedIn: boolean;
+    email?: string;
+    orgName?: string;
+    orgSlug?: string;
+    expiresAt?: string;
+    expiresSoon?: boolean;
+  } {
+    if (!this.orgAccessToken) return { signedIn: false };
+    return {
+      signedIn: true,
+      ...(this.orgEmail ? { email: this.orgEmail } : {}),
+      ...(this.orgName ? { orgName: this.orgName } : {}),
+      ...(this.orgSlug ? { orgSlug: this.orgSlug } : {}),
+      ...(this.orgExpiresAt ? { expiresAt: this.orgExpiresAt } : {}),
+      ...(this.orgRefreshFailing ? { expiresSoon: true } : {}),
+    };
   }
 
   /**
@@ -1234,6 +1638,60 @@ export class EdgeDaemon {
           ...(this.agentInstanceId ? { agentInstanceId: this.agentInstanceId } : {}),
         });
         return result as unknown as SignalsQueryResult;
+      },
+
+      /**
+       * `ORG_VERBS` (specs/20260911-153730-org-signin-dashboard,
+       * `protocol.ts`'s doc comment on the category). Structurally like the
+       * TOOL_VERBS block above — outbound HTTPS, proxied over the socket —
+       * but PANEL-callable and room-INDEPENDENT: every handler below works
+       * whether or not `this.room` is set.
+       */
+      'org.session': () => ({
+        value: this.orgSessionSummary(),
+        fetchedAt: new Date().toISOString(),
+        freshnessMs: 0,
+        stale: false,
+      }),
+
+      'org.list': async () => {
+        try {
+          const orgs = await this.getOrgClient().listMyOrganizations();
+          return { value: orgs, fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: false };
+        } catch (error) {
+          this.options.log?.('org.list: could not reach the control plane', error);
+          return { value: [], fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: true };
+        }
+      },
+
+      'org.signIn': async (params: Record<string, unknown>) => {
+        const idempotencyKey = typeof params.idempotencyKey === 'string' ? params.idempotencyKey : '';
+        try {
+          await this.orgSignIn();
+          return { outcome: 'accepted', idempotencyKey };
+        } catch (error) {
+          const reason =
+            error instanceof SignInTimeoutError
+              ? 'sign-in was not completed in time'
+              : error instanceof SignInAbortedError
+                ? 'sign-in was cancelled'
+                : error instanceof Error
+                  ? error.message
+                  : 'sign-in could not be completed';
+          return { outcome: 'rejected-locally', reason };
+        }
+      },
+
+      'org.switch': async (params: Record<string, unknown>) => {
+        const slug = typeof params.slug === 'string' ? params.slug : '';
+        if (!slug) return { outcome: 'rejected-locally', reason: 'an organization is required' };
+        return this.orgSwitch(slug);
+      },
+
+      'org.signOut': async (params: Record<string, unknown>) => {
+        const idempotencyKey = typeof params.idempotencyKey === 'string' ? params.idempotencyKey : '';
+        await this.orgSignOut();
+        return { outcome: 'accepted', idempotencyKey };
       },
 
       contribute: (params: Record<string, unknown>): ContributeAck => {

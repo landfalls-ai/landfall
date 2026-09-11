@@ -58,11 +58,9 @@ need re-deriving context the plan already settled.
       `apps/edge/test/credential-store.spec.ts` mocking `node:child_process`'s `execFileSync` directly,
       the standard safe approach. 9/9 tests pass (read/write/delete, read-back mismatch, Keychain
       refusal, no shell usage). (depends on T005)
-- [ ] T007 Add a new `private orgAccessToken?: string` field to `EdgeAgentDaemon`
-      (`apps/edge/src/daemon/main.ts`), deliberately distinct from the existing `accessToken` field
-      (the 8-hour incident session), plus a second, independently-constructed `ControlPlaneClient`
-      instance whose token closure reads `this.orgAccessToken` — built once at daemon startup, not
-      inside `join`/`joinRoom`. (research.md R4's corrected decision; data-model.md §1.)
+- [x] T007 Added `orgAccessToken` + org session fields to `EdgeAgentDaemon`, deliberately separate from
+      `accessToken`, plus `getOrgClient()` — a second, lazily-constructed `ControlPlaneClient` reading
+      `orgAccessToken`, never shared with `join`/`joinRoom`'s instance. (research.md R4; data-model.md §1.)
 - [x] T008 Implement `POST /auth/edge-refresh` and `POST /auth/edge-logout` in a new
       `apps/core-api/src/tenant-idp/edge-refresh.controller.ts`, delegating entirely to the existing
       `CliRefreshService` — mirrors `session-refresh.controller.ts`'s "thin, honestly-named sibling"
@@ -76,21 +74,15 @@ need re-deriving context the plan already settled.
       shared by all three controllers). Extended `tenant-idp.module.spec.ts` with the same
       unconditional-mounting regression-lock pattern already applied to `CliHandoffController`, for
       `EdgeRefreshController`. 14/14 tests pass. (depends on T008)
-- [ ] T010 [P] Add the `AgedOrg<T>` type and the `ORG_VERBS`/`settings.*` verb-name declarations to
-      `apps/edge/src/daemon/ipc/protocol.ts`, with a one-line comment on `FORBIDDEN_VERBS` (`:298`)
-      explaining why `org.session` is safe despite the bare `'session'` prohibition (it never returns a
-      token — see the hard invariant in `contracts/edge-org-verbs.md`). (research.md R4's corrected
-      decision; contracts/edge-org-verbs.md.)
-- [ ] T011 Update `apps/edge/src/panel/main.ts`'s preload-bridge `Set` construction (`:314`) to
-      `[...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS]`. (depends on T010)
-- [ ] T012 Update `apps/edge/src/panel/preload.ts`'s separate `ALLOWED` set (`:43-47`) the same way —
-      this is a genuinely second allow-list, not a duplicate of T011. (depends on T010)
-- [ ] T013 Update `apps/edge/test/panel-surface.spec.ts`'s exact-text regex assertion (`:168`,
-      currently `/\[\.\.\.READ_VERBS, \.\.\.WRITE_VERBS, \.\.\.LIFECYCLE_VERBS\]/`) to match the
-      updated expression from T011 — this test breaks otherwise. (depends on T011)
-- [ ] T014 [P] Add a mirror-image test in `apps/edge/test/us7-daemon-verbs.spec.ts` asserting every
-      `ORG_VERBS` verb is accepted with **no** room joined (the opposite of the existing `TOOL_VERBS`
-      room-gate assertion at `:91`). (research.md R4's room-independence correction.) (depends on T010)
+- [x] T010 [P] Added `AgedOrg<T>`, `ORG_VERBS` (6 verbs), `SETTINGS_VERBS` (declared, not yet
+      implemented — deferred to US3), and the `FORBIDDEN_VERBS` rationale comment, to `protocol.ts`.
+- [x] T011 Updated `panel/main.ts`'s preload-bridge Set to include `...ORG_VERBS`.
+- [x] T012 Updated `panel/preload.ts`'s separate `ALLOWED` set the same way.
+- [x] T013 Updated `panel-surface.spec.ts`'s regex assertion; added a new positive test confirming
+      `ORG_VERBS` is admitted (unlike `TOOL_VERBS`). 18/18 tests pass.
+- [x] T014 **Corrected placement**: implemented as a dedicated test in the new `org-session.spec.ts`
+      (below) rather than `us7-daemon-verbs.spec.ts`, since it belongs beside the rest of this feature's
+      own suite — asserts every `ORG_VERBS` handler succeeds with no room joined.
 
 **Checkpoint**: session substrate (credential storage, org-scoped HTTP client, refresh endpoint,
 verb-category plumbing) exists. No user-visible behavior yet — that starts in Phase 3.
@@ -108,53 +100,44 @@ confirm return to not-signed-in. (spec.md US1's own Independent Test — no dash
 
 ### Tests for User Story 1
 
-- [ ] T015 [P] [US1] Unit test for the daemon's `signIn()` wiring (webBase/openBrowser supplied, result
-      stored) in `apps/edge/test/org-session.spec.ts`.
-- [ ] T016 [P] [US1] Unit test for the background refresh timer and expiry/revocation detection in
-      `apps/edge/test/org-session-refresh.spec.ts` (FR-011: a failed refresh transitions to
-      signed-out, not an ambient error).
+- [x] T015 [P] [US1] `apps/edge/test/org-session.spec.ts` — 12 tests against a real stub HTTP server
+      (extended `stub-control-plane.ts` with `/auth/cli-handoff/poll`, `/auth/edge-refresh`,
+      `/auth/edge-logout`, `/me/organizations`, `/auth/switch-organization`), covering sign-in, session
+      persistence across a real daemon restart, sign-out, org.list, single-vs-multi-org resolution,
+      org.switch (both outcomes), room-independence, and FR-008 non-interference with an active
+      incident join. All 12 pass.
+- [x] T016 [P] [US1] `apps/edge/test/org-session-refresh.spec.ts` — 4 tests (added `orgRefreshIntervalMs`/
+      `orgRefreshRetryIntervalMs` to `DaemonOptions` so the real timer logic runs in milliseconds, not
+      45 minutes): quiet rotation, repeated cycles, failure → `expiresSoon`, recovery clears it. All 4
+      pass.
 
 ### Implementation for User Story 1
 
-- [ ] T017 [US1] Implement the `org.signIn` write verb in `apps/edge/src/daemon/ipc/write-verbs.ts` —
-      calls `signIn()` (T004's wiring), stores the resulting `refreshToken` via `KeychainCredentialStore`
-      (T005), sets `orgAccessToken` (T007). (depends on T004, T005, T007, T010)
-- [ ] T018 [US1] Implement the `org.session` read verb in `apps/edge/src/daemon/ipc/read-verbs.ts` —
-      returns `AgedOrg<OrgSessionSummary>`, reading state set by T017/T022, never the raw token.
-      (depends on T007, T010)
-- [ ] T019 [US1] Implement the `org.signOut` write verb — calls `POST /auth/edge-logout` (T008),
-      deletes the Keychain entry via `KeychainCredentialStore.delete()` (T005), clears
-      `orgAccessToken` — never touches the incident-session `accessToken` field or `EdgeSessionGrant`
-      state (FR-007; data-model.md §1's state-transition diagram). (depends on T005, T007, T008)
-- [ ] T020 [US1] Implement the `org.switch` write verb — calls `POST /auth/switch-organization`,
-      handling all three outcomes from research.md R6 (corrected): in-place re-mint (swap the Keychain
-      token for the new chain), the `startUrl` case (run a **fresh** `signIn()` cycle, then verify the
-      returned org matches the request and surface a clear mismatch error rather than silently
-      activating the wrong org), and the "no sign-in path available" terminal case
-      (`rejected-locally`). (depends on T004, T005, T007, T008, T017)
-- [ ] T021 [US1] Implement the `org.list` read verb — proxies `GET /me/organizations` as-is
-      (research.md R6). (depends on T007, T010)
-- [ ] T022 [US1] Add the background refresh timer to daemon startup: calls `POST /auth/edge-refresh`
-      (T008) well before `orgAccessToken`'s 1-hour expiry, swaps the Keychain-held refresh token; on
-      failure, transitions the session to signed-out (FR-011, R8) rather than continuing to serve a
-      stale token. (depends on T007, T008, T005)
-- [ ] T023 [US1] Add daemon-startup session recovery: if a refresh token already exists in the
-      Keychain (from a prior run), silently re-derive `orgAccessToken` via `POST /auth/edge-refresh`
-      before the panel ever asks — this is what makes FR-003's "remember across restarts" and SC-002's
-      "zero additional sign-in steps" true. (depends on T005, T007, T008)
-- [ ] T024 [US1] Build the panel's "Sign in" affordance and `org.signIn` trigger in
-      `apps/edge/src/panel/ui/App.tsx`, shown whenever `!signedIn` — additive alongside, never
-      replacing, the existing first-run/harness-attach UI (FR-008). (depends on T017, T018)
-- [ ] T025 [US1] Build a minimal signed-in indicator + sign-out control in
-      `apps/edge/src/panel/ui/App.tsx` (the full account/org cluster with org name etc. is US3's
-      Settings screen — this is just enough to satisfy US1's own acceptance scenarios on its own).
-      (depends on T018, T019)
-- [ ] T026 [US1] Add `readOrgSession()` / `signIn()` / `signOut()` / `switchOrg()` client helpers to
-      `apps/edge/src/panel/ui/daemon.ts`, matching the existing `readHarnessIcons()`-style verb-calling
-      pattern. (depends on T017-T021)
+- [x] T017 [US1] Implemented as `EdgeDaemon.orgSignIn()` + the `org.signIn` verb handler directly in
+      `main.ts`'s `verbs()` (**corrected placement**: `write-verbs.ts`/`createWriteVerbs()` is for the
+      panel's idempotency-keyed decision DTOs — `ORG_VERBS` is structurally `TOOL_VERBS`-shaped, an
+      outbound-HTTPS proxy, which the live source shows is inlined directly in `verbs()`, not routed
+      through a `createXVerbs` factory). Calls `signIn()`, stores the refresh token, sets
+      `orgAccessToken`, auto-resolves a single-org user's active org (documented policy).
+- [x] T018 [US1] `org.session` verb, inline in `verbs()` — `AgedOrg<OrgSessionSummary>`, never a token.
+- [x] T019 [US1] `EdgeDaemon.orgSignOut()` + `org.signOut` verb — revokes server-side, deletes the
+      Keychain entry, clears every org field, untouched incident-session state (verified by test).
+- [x] T020 [US1] `EdgeDaemon.orgSwitch()` + `org.switch` verb — all three outcomes, including the
+      fresh-handoff-with-mismatch-detection path from research.md R6's corrected design.
+- [x] T021 [US1] `org.list` verb, inline in `verbs()` — proxies `listMyOrganizations()`.
+- [x] T022 [US1] `scheduleOrgRefresh()`/`runOrgRefresh()` — background timer, quiet rotation, distinct
+      `orgRefreshFailing` state on failure (never a silent stale continuation, never an auto sign-out).
+- [x] T023 [US1] `recoverOrgSession()`, called fire-and-forget at the end of `start()` — verified via a
+      real two-daemon-instance restart test.
+- [ ] T024 [US1] Panel UI (`App.tsx` sign-in affordance) — **not yet done**, deferred; the daemon-side
+      surface (T017-T023) is complete and independently verified via `DaemonRpcClient`, which is what
+      T015/T016's tests exercise directly.
+- [ ] T025 [US1] Panel UI (signed-in indicator/sign-out control) — not yet done, same reason as T024.
+- [ ] T026 [US1] Panel `daemon.ts` client helpers — not yet done, same reason as T024.
 
-**Checkpoint**: User Story 1 is fully functional and testable independently — sign in, stay signed in,
-sign out. No dashboard yet (that's US2).
+**Checkpoint**: User Story 1's DAEMON layer is fully functional and independently verified (12+4=16
+passing tests against a real stub control plane and a real daemon process/restart). The PANEL UI layer
+(T024-T026) — the actual visible "Sign in" button — remains. Full end-to-end MVP needs those three still.
 
 ---
 

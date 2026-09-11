@@ -32,7 +32,7 @@ import { join } from 'node:path';
 
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
 
-import { LIFECYCLE_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
+import { LIFECYCLE_VERBS, ORG_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
 import { socketPathFor } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from './rpc-client';
 import { selfRegisterLaunchAgentIfNeeded } from './self-register';
@@ -311,7 +311,7 @@ function createTray(): Tray {
 export function registerRpcBridge(
   client: DaemonRpcClient = new DaemonRpcClient({ socketPath: socketPathFor() }),
 ): void {
-  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS]);
+  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS]);
   ipcMain.handle(
     'landfall-edge:rpc',
     async (_event, verb: string, params: Record<string, unknown>) => {

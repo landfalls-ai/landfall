@@ -60,7 +60,9 @@ interface OrgSessionSummary {
   email?: string;
   orgName?: string;
   orgSlug?: string;
-  expiresSoon?: boolean; // true when the daemon's background refresh has started failing
+  expiresAt?: string; // informational, for a future Settings screen
+  expiresSoon?: boolean; // true when the daemon's background refresh has started failing — this, not a
+                          // raw expiresAt comparison, is what the panel gates its warning on
 }
 ```
 

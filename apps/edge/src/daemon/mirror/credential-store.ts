@@ -19,6 +19,15 @@ import { KEYCHAIN_SERVICE } from './crypto';
 /** Distinct from `mirror-encryption-key` — a different secret, same service. */
 export const ORG_SESSION_ACCOUNT = 'org-session-refresh-token';
 
+/** The interface `EdgeDaemon` depends on, so a test can inject
+ * `InMemoryCredentialStore` in place of `KeychainCredentialStore` — the same
+ * seam `MirrorKeyStore`/`KeychainMirrorKeyStore` already provide. */
+export interface CredentialStore {
+  read(): string | undefined;
+  write(value: string): void;
+  delete(): void;
+}
+
 /** Thrown when the Keychain cannot be reached at all (never for "not found"
  * — that is a normal, expected `undefined` return from `read()`). FAILS
  * CLOSED, matching `MirrorKeyUnavailableError`'s posture: a credential store
@@ -37,7 +46,7 @@ export class CredentialStoreUnavailableError extends Error {
  * secret beside the process that holds it is not a secret. `execFileSync`
  * (never `exec`) so nothing passes through a shell.
  */
-export class KeychainCredentialStore {
+export class KeychainCredentialStore implements CredentialStore {
   constructor(
     private readonly service = KEYCHAIN_SERVICE,
     private readonly account = ORG_SESSION_ACCOUNT,
@@ -112,7 +121,7 @@ export class KeychainCredentialStore {
  * matching `InMemoryMirrorKeyStore`'s own "nothing silently downgrades to
  * this" posture.
  */
-export class InMemoryCredentialStore {
+export class InMemoryCredentialStore implements CredentialStore {
   private value?: string;
   read(): string | undefined {
     return this.value;
