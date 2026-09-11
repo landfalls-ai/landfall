@@ -82,6 +82,8 @@ import {
 } from './daemon';
 import { OrgSessionBar } from './OrgSessionBar';
 import { Dashboard } from './Dashboard';
+import { Settings } from './Settings';
+import { OrgSwitcher } from './OrgSwitcher';
 
 const EMPTY_DASHBOARD: DashboardSnapshot = {
   incidents: { value: [], stale: false },
@@ -147,6 +149,12 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
   const [dashboard, setDashboard] = useState<DashboardSnapshot>(EMPTY_DASHBOARD);
+  // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3):
+  // per-machine, per-viewer navigation only — never a fact the daemon's
+  // mirror depends on, same reasoning `firstRunDone` above already
+  // documents for exactly this class of state.
+  const [showSettings, setShowSettings] = useState(false);
+  const [showOrgSwitcher, setShowOrgSwitcher] = useState(false);
 
   const refresh = useCallback(async (): Promise<void> => {
     const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons, nextOrgSession, nextDashboard] =
@@ -297,17 +305,48 @@ export function App({ onJoin }: AppProps): JSX.Element {
     );
   }
 
+  if (showSettings) {
+    // ⚠️ THE WHOLE SCREEN, same reasoning `FirstRun`'s early return uses:
+    // one decision at a time. `showOrgSwitcher` renders ON TOP of it rather
+    // than replacing it, since switching is a sub-action of the account
+    // cluster, not a separate destination.
+    return (
+      <div className="edge-panel">
+        <div className="edge-settings__nav">
+          <button type="button" onClick={() => setShowSettings(false)}>
+            ← Back
+          </button>
+        </div>
+        <Settings
+          session={orgSession}
+          onSignIn={onOrgSignIn}
+          onSignOut={onOrgSignOut}
+          onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
+        />
+        {showOrgSwitcher ? (
+          <OrgSwitcher session={orgSession} onClose={() => setShowOrgSwitcher(false)} onSwitched={refresh} />
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="edge-panel">
       <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
 
-      {/* specs/20260911-153730-org-signin-dashboard, T024/T025: additive,
-          rendered whenever the daemon is reachable — never a gate on the
-          join-by-link or harness-attach flows below (FR-008). The full
-          account/org cluster and org-switcher are Settings' job (US3, not
-          yet built); this is the minimal US1 surface. */}
+      {/* specs/20260911-153730-org-signin-dashboard, T024/T025/T045-T047:
+          additive, rendered whenever the daemon is reachable — never a gate
+          on the join-by-link or harness-attach flows below (FR-008). The
+          full account/org cluster and org-switcher live in Settings
+          (opened via the gear button here); this bar is the minimal,
+          always-visible US1 surface. */}
       {state.kind === 'connected' ? (
-        <OrgSessionBar session={orgSession} onSignIn={onOrgSignIn} onSignOut={onOrgSignOut} />
+        <div className="edge-org-session-row">
+          <OrgSessionBar session={orgSession} onSignIn={onOrgSignIn} onSignOut={onOrgSignOut} />
+          <button type="button" onClick={() => setShowSettings(true)} aria-label="Settings">
+            ⚙ Settings
+          </button>
+        </div>
       ) : null}
 
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING

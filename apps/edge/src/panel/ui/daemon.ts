@@ -36,9 +36,22 @@ export interface EdgeBridgeApi {
   verbs(): readonly string[];
 }
 
+/** The settings bridge `preload.ts` exposes — deliberately separate from
+ * `EdgeBridgeApi` above, since it never crosses the daemon's socket (see
+ * `protocol.ts`'s `IPC_VERBS` doc comment). */
+export interface EdgeSettingsBridgeApi {
+  get(): Promise<AppSettings>;
+  set(next: Partial<AppSettings>): Promise<AppSettings>;
+}
+
+export interface AppSettings {
+  launchAtLogin: boolean;
+}
+
 declare global {
   interface Window {
     landfallEdge?: EdgeBridgeApi;
+    landfallEdgeSettings?: EdgeSettingsBridgeApi;
   }
 }
 
@@ -323,4 +336,29 @@ export async function readOrgDashboard(): Promise<DashboardSnapshot> {
 export async function orgOpenIncident(incidentId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
   const envelope = await call<WriteAck>('org.openIncident', { incidentId, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Settings (specs/20260911-153730-org-signin-dashboard, T043/T044)
+// ---------------------------------------------------------------------------
+
+const DEFAULT_SETTINGS: AppSettings = { launchAtLogin: false };
+
+/** Reads machine-level settings via the SEPARATE `landfallEdgeSettings`
+ * bridge — never `landfallEdge.call`, since settings never cross the
+ * daemon's socket. Falls back to the honest default when the bridge is
+ * unavailable (this window is not running inside Landfall Edge, matching
+ * `readStatus()`'s own `no-bridge` case). */
+export async function readSettings(): Promise<AppSettings> {
+  try {
+    return (await window.landfallEdgeSettings?.get()) ?? DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function writeSettings(next: Partial<AppSettings>): Promise<AppSettings> {
+  const result = await window.landfallEdgeSettings?.set(next);
+  if (!result) throw new Error('This window is not running inside Landfall Edge.');
+  return result;
 }

@@ -315,13 +315,22 @@ export const ORG_VERBS = [
 ] as const;
 export type OrgVerb = (typeof ORG_VERBS)[number];
 
-/** The one machine-level preference this feature introduces (FR-009,
- * data-model.md §5) — not org-specific, but panel-callable for the same
- * reason `ORG_VERBS` is, and using the same `AgedOrg<T>` envelope since a
- * settings read has no timeline cursor either. */
-export const SETTINGS_VERBS = ['settings.get', 'settings.set'] as const;
-export type SettingsVerb = (typeof SETTINGS_VERBS)[number];
-
+/**
+ * ⚠️ THE ONE MACHINE-LEVEL PREFERENCE THIS FEATURE INTRODUCES (FR-009,
+ * data-model.md §5) IS DELIBERATELY **NOT** AN IPC VERB. `settings.json`
+ * (`app.getPath('userData')`) and `app.setLoginItemSettings` are Electron
+ * `app` APIs, available only in the panel's own main process — the SAME
+ * reason `signIn()`'s `openBrowser` had to be injected rather than imported
+ * (research.md R1: "the daemon process cannot assume Electron's
+ * `shell.openExternal` is available to it"). Routing settings through the
+ * daemon's Unix-socket verb system, as an earlier draft of this file did,
+ * would mean the headless daemon process (`ELECTRON_RUN_AS_NODE=1`, which
+ * never imports `electron`) trying to call an Electron API it structurally
+ * cannot reach. Found and corrected during implementation, not assumed
+ * away: settings are served by a SEPARATE, panel-native preload channel
+ * (`preload.ts`'s `landfallEdgeSettings`), never crossing the socket to the
+ * daemon at all. See `panel/main.ts`'s `readSettings`/`writeSettings`.
+ */
 export const IPC_VERBS = [
   ...READ_VERBS,
   ...WRITE_VERBS,
@@ -331,7 +340,6 @@ export const IPC_VERBS = [
   ...ACP_VERBS,
   ...TOOL_VERBS,
   ...ORG_VERBS,
-  ...SETTINGS_VERBS,
 ] as const;
 export type IpcVerb = (typeof IPC_VERBS)[number];
 

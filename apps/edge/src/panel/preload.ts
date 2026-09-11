@@ -83,4 +83,30 @@ const bridge: EdgeBridge = {
 
 contextBridge.exposeInMainWorld('landfallEdge', bridge);
 
+/**
+ * Settings (specs/20260911-153730-org-signin-dashboard, T043/T044) — a
+ * SEPARATE bridge object, deliberately not routed through `landfallEdge
+ * .call`. Settings never cross the daemon's Unix socket at all: `settings
+ * .json` and `app.setLoginItemSettings` are Electron `app` APIs the panel's
+ * own main process handles directly (see `protocol.ts`'s `IPC_VERBS` doc
+ * comment for why the headless daemon structurally cannot). Still narrow
+ * and named, same discipline as `landfallEdge` — exactly two methods, no
+ * generic `invoke`.
+ */
+export interface AppSettings {
+  launchAtLogin: boolean;
+}
+
+export interface EdgeSettingsBridge {
+  get(): Promise<AppSettings>;
+  set(next: Partial<AppSettings>): Promise<AppSettings>;
+}
+
+const settingsBridge: EdgeSettingsBridge = {
+  get: () => ipcRenderer.invoke('landfall-edge:settings-get') as Promise<AppSettings>,
+  set: (next) => ipcRenderer.invoke('landfall-edge:settings-set', next) as Promise<AppSettings>,
+};
+
+contextBridge.exposeInMainWorld('landfallEdgeSettings', settingsBridge);
+
 export { CHANNEL as EDGE_RPC_CHANNEL, ALLOWED as EDGE_ALLOWED_VERBS };

@@ -241,46 +241,60 @@ and changeable, independent of what US1/US2 currently contain. (spec.md US3's ow
 
 ### Tests for User Story 3
 
-- [ ] T042 [P] [US3] Unit tests for the `settings.get` / `settings.set` verbs in
-      `apps/edge/test/settings-verbs.spec.ts` — persistence round-trip, fail-soft on a corrupt/missing
-      file, and confirmation that `settings.set` also calls Electron's `setLoginItemSettings`.
+- [x] T042 [P] [US3] **Corrected placement and mechanism**: `settings.get`/`settings.set` are NOT IPC
+      verbs — real gap found during implementation: `app.getPath`/`app.setLoginItemSettings` are
+      Electron `app` APIs available only in the panel's own main process, and the headless daemon
+      (which serves every IPC verb) must never import `electron` (the same reason `signIn()`'s
+      `openBrowser` needed injection). Settings are served by a genuinely separate preload channel
+      (`landfallEdgeSettings`) that never crosses the daemon's socket. `apps/edge/test/
+      settings-bridge.spec.ts` (8 tests, source-inspection style — matching this codebase's own
+      established convention for testing `panel/main.ts`'s Electron-dependent code, since `electron`
+      resolves to a path string under plain Node/Jest) covers persistence, the fail-soft pattern, both
+      IPC channels, and that `settings.set` calls `writeSettings` + `app.setLoginItemSettings` in the
+      same operation. All pass.
 
 ### Implementation for User Story 3
 
-- [ ] T043 [P] [US3] Add `settings.json` read/write helpers in `apps/edge/src/panel/main.ts` —
-      `mkdirSync` + `writeFileSync`, fail-soft, validated on read, matching `windowStatePath()`'s
-      existing exact pattern (`:62-115`). (data-model.md §5)
-- [ ] T044 [US3] Implement the `settings.get` / `settings.set` verbs (`ipc/read-verbs.ts`,
-      `ipc/write-verbs.ts`) — `settings.set` calls `app.setLoginItemSettings({ openAtLogin })` in the
-      same operation as the `settings.json` write, so the two never disagree. (depends on T010, T043)
-- [ ] T045 [US3] Build `apps/edge/src/panel/ui/Settings.tsx` — account/org cluster (from `org.session`,
-      T018) visually separated from the machine-level cluster (the `launchAtLogin` toggle, T044); shows
-      a sign-in invitation in place of account info when not signed in (FR-009's own acceptance
-      scenario 3), with machine-level settings remaining available regardless. (depends on T018, T044)
-- [ ] T046 [US3] Build `apps/edge/src/panel/ui/OrgSwitcher.tsx` — lists orgs via `org.list` (T021),
-      switches via `org.switch` (T020), including the mismatch-error UX from research.md R6's corrected
-      design (surfacing "your browser is still signed in to `<org A>`" rather than silently
-      mis-switching). (depends on T020, T021)
-- [ ] T047 [US3] Wire `Settings.tsx` and `OrgSwitcher.tsx` into `App.tsx`'s navigation. (depends on
-      T024, T045, T046)
+- [x] T043 [P] [US3] Added `settingsPath()`/`readSettings()`/`writeSettings()` to `apps/edge/src/panel/
+      main.ts`, matching `windowStatePath()`'s exact pattern.
+- [x] T044 [US3] **Corrected mechanism** (see T042): implemented as `registerSettingsBridge()` —
+      `ipcMain.handle('landfall-edge:settings-get'/'...-set', ...)` in `panel/main.ts`, exposed via a
+      new, separate `landfallEdgeSettings` object in `preload.ts` (not `landfallEdge.call`). `settings-set`
+      writes `settings.json` and calls `app.setLoginItemSettings({ openAtLogin })` in the same handler.
+- [x] T045 [US3] `Settings.tsx` — account cluster (sign in/out, active org, switch-org entry point)
+      visually separated from the machine cluster (`launchAtLogin` toggle); shows a sign-in invitation
+      when signed out; machine settings stay available regardless.
+- [x] T046 [US3] `OrgSwitcher.tsx` — lists orgs via `org.list`, switches via `org.switch`, surfaces the
+      daemon's own mismatch-error reason verbatim (research.md R6).
+- [x] T047 [US3] Wired into `App.tsx`: a "⚙ Settings" button beside `OrgSessionBar` opens a dedicated
+      full-screen Settings view (same "one decision at a time" pattern `FirstRun` uses), with
+      `OrgSwitcher` rendered on top of it as a sub-action. `sc015-first-run.spec.ts` (22 tests) confirms
+      no regression.
 
-**Checkpoint**: all three user stories independently functional.
+**Checkpoint — ALL THREE USER STORIES COMPLETE.** Full edge suite: 836/851 (same 3 pre-existing,
+unrelated CLI-submodule-pin failures, zero new regressions across the whole feature).
 
 ---
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T048 [P] Update `apps/edge/test/ipc-server.spec.ts`'s exact verb-list assertions to include the
-      new `ORG_VERBS`/`settings.*` names (mirrors the existing pattern this file already uses for
-      `READ_VERBS`/`icons`). (depends on Phase 2-5 verb work)
-- [ ] T049 [P] Add an integration test covering the spec's first edge case: a user signs in on a machine
-      that is also mid-incident via a directly shared `/j/<code>` link — confirm the incident session
-      keeps working unchanged and the two never interfere (FR-008; data-model.md §1's field
-      separation). (depends on T017-T023)
-- [ ] T050 [P] Confirm SC-006 by running the existing `/j/<code>` join-flow and harness-attach test
-      suites unmodified — no change in pass rate or behavior after this feature ships.
-- [ ] T051 Run `quickstart.md` end-to-end manually (all 5 sections), including the corrected §2
-      local-vs-deployed comparison procedure.
+- [x] T048 [P] **Verified, no update needed**: `ipc-server.spec.ts` has exact-list assertions for
+      `READ_VERBS`/`WRITE_VERBS`/`TOOL_VERBS` individually (none of which this feature touched) but no
+      combined `IPC_VERBS` exact-list check for the premise ("mirrors the READ_VERBS/icons pattern") to
+      apply to — confirmed by inspection, and the file already passed unmodified across every full-suite
+      run in this implementation.
+- [x] T049 [P] Covered by `org-session.spec.ts`'s `'never touches the incident session: signing in
+      while mid-incident via a link leaves both working (FR-008)'` test — joins via `/j/<code>`, signs
+      in, confirms `frame` still reads correctly, signs out, confirms `frame` still reads correctly
+      afterward. Passing.
+- [x] T050 [P] Confirmed: the full edge suite (851 tests) and full core-api suite (2529 tests) both run
+      clean except the 3 edge + 1 core-api PRE-EXISTING, unrelated failures documented in each phase's
+      commit — zero change in the existing `/j/<code>`/harness-attach test suites' pass rate.
+- [ ] T051 **Owed by the operator**: `quickstart.md` end-to-end manually (all 5 sections) — requires a
+      real macOS GUI session, a real browser sign-in against a running core-api, and a packaged Edge
+      build; outside what this implementation pass can execute itself. Everything quickstart.md exercises
+      is covered by an automated test one layer down (org-session.spec.ts, org-dashboard.spec.ts,
+      settings-bridge.spec.ts, the core-api unit suites), so this is confirmatory, not exploratory.
 
 ---
 

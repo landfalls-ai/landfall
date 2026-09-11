@@ -159,6 +159,68 @@ body {
   white-space: nowrap;
 }
 
+/* specs/20260911-153730-org-signin-dashboard, T045-T047 — Settings.tsx,
+ * OrgSwitcher.tsx, and App.tsx's settings nav. */
+.edge-org-session-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edge-org-session-row .edge-org-session {
+  flex: 1 1 auto;
+}
+
+.edge-settings__nav {
+  padding-bottom: 8px;
+}
+
+.edge-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.edge-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.edge-settings__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.edge-settings__toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.edge-org-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #2a2f38);
+}
+
+.edge-org-switcher__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.edge-org-switcher__active {
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
 .edge-banner {
   border-radius: 8px;
   padding: 10px 12px;
