@@ -1,0 +1,82 @@
+// CategoryOverrideControl — 639-incident-classification (epic #639, story
+// #643, FR-006/FR-011). The one human control that confirms or overrides an
+// incident's classification, mirroring `ResolveControl.tsx`'s popover
+// pattern (research.md Decision 7 cites `StageControl.tsx` too as a closer
+// structural template for a compact header slot control — both are followed
+// here: a compact current-value display plus a small popover of choices,
+// composed into `WarRoomHeader`'s `categorySlot`, never a settings screen).
+//
+// Confirming the current suggestion as-is and overriding it to a different
+// category are the SAME action (spec.md Clarifications): picking ANY of the
+// three options — including the one already shown — fires the same
+// `onSetCategory`. There is no separate "confirm" button.
+import React from 'react';
+import { Button } from '../ds';
+import { incidentCategoryLabel, INCIDENT_CATEGORY_OPTIONS } from '../lib/incidentCategoryLabel';
+
+export interface CategoryOverrideControlProps {
+  category: string | null;
+  confirmed?: boolean;
+  /** #1132-style: an archived (finished demo) room offers no control. */
+  archived?: boolean;
+  pending?: boolean;
+  /** Already a human sentence (409 → "changed by someone else, refreshed"). */
+  error?: string | null;
+  onSetCategory: (category: string) => void;
+  compact?: boolean;
+}
+
+export function CategoryOverrideControl({
+  category,
+  confirmed = false,
+  archived = false,
+  pending = false,
+  error,
+  onSetCategory,
+  compact = false,
+}: CategoryOverrideControlProps): React.ReactElement | null {
+  const [open, setOpen] = React.useState(false);
+  if (archived) return null;
+  const buttonLabel = category === null ? 'Classify' : confirmed ? 'Reclassify' : 'Confirm';
+  return (
+    <span className="wr-category-override">
+      <Button
+        variant="outline"
+        small={compact}
+        disabled={pending}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Confirm or change this incident's classification"
+      >
+        {pending ? 'Saving…' : buttonLabel}
+      </Button>
+      {error && (
+        <span className="wr-category-override-error" role="alert">
+          {error}
+        </span>
+      )}
+      {open && (
+        <div className="wr-category-override-pop" role="menu" aria-label="Set incident classification">
+          {INCIDENT_CATEGORY_OPTIONS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="menuitem"
+              className="wr-category-override-item"
+              disabled={pending}
+              aria-current={option === category}
+              onClick={() => {
+                setOpen(false);
+                onSetCategory(option);
+              }}
+            >
+              {incidentCategoryLabel(option)}
+              {option === category ? (confirmed ? ' ✓' : ' (suggested)') : ''}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}

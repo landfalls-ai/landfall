@@ -40,6 +40,9 @@ import {
   // LANDFALL_FAKE_SOURCE=1 (research R9).
   FakeSourceIntegrationAdapter,
   RemoteSourceIntegrationAdapter,
+  // specs/20260825-vendor-status-watch (senior design review S2): no credential (status feeds
+  // are public) — registered unconditionally, unlike the dev-gated fake source above.
+  VendorStatusIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -60,6 +63,8 @@ import {
   type RelayPort,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+import { randomUUID } from 'node:crypto';
+import { EVENT_BUS, subjectForEvent, type DomainEvent, type EventBus } from '@landfall/events';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
 import type { BuzzResolvedConfig } from '@landfall/comms';
 import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
@@ -72,7 +77,7 @@ import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
-import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
 // 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
 // marketplace. A leaf module (no cycle back through this one); see its header.
 import { SourceInstallService } from '../marketplace/source-install.service';
@@ -185,7 +190,10 @@ export class IntegrationsService {
     .register(new GrafanaIntegrationAdapter())
     // pluggable-core US4 (T084): the generic MCP-server telemetry source. One
     // registration line is the whole integration-side cost of a new source.
-    .register(new McpServerIntegrationAdapter());
+    .register(new McpServerIntegrationAdapter())
+    // specs/20260825-vendor-status-watch (S2): no DI dependency needed — vendor-status has no
+    // platform-level credential to share with another call site, same as Prometheus/Loki above.
+    .register(new VendorStatusIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,
@@ -217,6 +225,15 @@ export class IntegrationsService {
     // every source counts as installed, which is also what an organization that never
     // chose resolves to (`resolveInstalled`).
     @Optional() private readonly installs?: SourceInstallService,
+    // 20260825-architecture-auto-mapping (senior design review M4, research R16): publishes
+    // 'integration.connected' after a successful aws/github save, so ArchitectureModule's own
+    // reactor listener can trigger a mapping pass WITHOUT this service depending on
+    // ArchitectureModule at all — the coupling is entirely through the event bus. Optional for
+    // the same reason `installs` is: spec files that construct this class positionally stay
+    // untouched, and a missing bus degrades to "no connection-changed trigger this time" (the
+    // daily scheduled pass is an unconditional backstop, research R16) rather than a hard
+    // failure of the connection flow itself.
+    @Optional() @Inject(EVENT_BUS) private readonly bus?: EventBus,
   ) {
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
     // because the adapter reads the runtime mode (an http relay is only acceptable outside
@@ -318,11 +335,21 @@ export class IntegrationsService {
     return this.registry.describe(capability as never);
   }
 
-  /** The organization's configured connections for one provider. Never a secret value. */
+  /**
+   * The organization's configured connections for one provider. Never a secret value.
+   *
+   * 604-aws-iam-onboarding (senior design review M2): filters on `configured`, matching
+   * `listProviders()`'s existing filter — this method previously did not, so an
+   * unconfigured row (an in-progress AWS role-setup draft, `configured:false`) would have
+   * appeared here as if it were a real connection. No caller of this method (checked
+   * across `apps/core-api/src` and `apps/web/src`) wants an unconfigured row back.
+   */
   async listConnections(slug: string, id: string): Promise<{ connections: ConnectionView[] }> {
     const tenantId = await this.tenantId(slug);
     const stored = await this.store.list(tenantId);
-    return { connections: stored.filter((c) => c.integrationId === id).map(toConnectionView) };
+    return {
+      connections: stored.filter((c) => c.integrationId === id && c.configured).map(toConnectionView),
+    };
   }
 
   /**
@@ -395,6 +422,18 @@ export class IntegrationsService {
       throw new BadRequestException((e as Error).message);
     }
 
+    // 604-aws-iam-onboarding (senior design review M3): the reserved AWS role-setup draft
+    // id is never a valid target for a real connection write, for ANY provider (no
+    // legitimate use of this literal exists) — a direct API call naming it would
+    // otherwise silently overwrite the in-progress draft's secrets and flip `configured`
+    // back to false out from under it. `assertConnectionId`'s regex alone does not catch
+    // this (it accepts underscores), so it is checked explicitly here.
+    if (connectionId === AWS_ROLE_DRAFT_CONNECTION_ID) {
+      throw new BadRequestException(
+        `connection id "${AWS_ROLE_DRAFT_CONNECTION_ID}" is reserved for in-progress AWS role setup and cannot be used directly`,
+      );
+    }
+
     // FR-009: the Datadog cap. A scoping choice, so the refusal says so — an
     // administrator hitting it should learn it is a product decision they can ask
     // to have lifted, not a storage limitation.
@@ -449,6 +488,36 @@ export class IntegrationsService {
         provider: id,
         auth_mode: config?.['authMode'] === 'role' ? 'role' : 'keys',
       });
+    }
+
+    // 20260825-architecture-auto-mapping (senior design review M4, research R16): a real
+    // domain event, published directly on the bus rather than through the transactional
+    // outbox — this method has no open Prisma transaction to hook an outbox write into
+    // (`store.save` above isn't itself transactional), and this event's own consumer
+    // (`IntegrationConnectedListener`) already treats a missed delivery as an accepted,
+    // documented trade-off (the daily scheduled architecture-mapping pass is an unconditional
+    // backstop within 24 hours regardless). Fired for EVERY connection change (not gated on
+    // `seededByPlatform`, unlike the analytics capture above) so a platform-seeded connection
+    // still gets mapped. `IntegrationsModule` does not import `ArchitectureModule` or anything
+    // in it — this publish is the entire coupling.
+    if (this.bus && (id === 'aws' || id === 'github')) {
+      const occurredAt = new Date().toISOString();
+      const event: DomainEvent = {
+        id: randomUUID(),
+        tenantId,
+        type: 'integration.connected',
+        streamKey: `integration:${id}:${connectionId}`,
+        seq: 0,
+        actorType: options.actorUserId ? 'human' : 'system',
+        actorId: options.actorUserId ?? 'system:integrations',
+        payload: { tenantId, integrationId: id, connectionId },
+        occurredAt,
+      };
+      try {
+        await this.bus.publish(subjectForEvent(event), event);
+      } catch (e) {
+        this.logger.warn(`integration.connected publish failed for ${id}/${connectionId} (continuing): ${(e as Error).message}`);
+      }
     }
 
     return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };

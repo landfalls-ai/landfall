@@ -1,25 +1,3 @@
-> # ⏳ SPECIFIED ONLY, NEVER PLANNED OR IMPLEMENTED
->
-> **Verified 2026-09-05: no code exists for this feature.** This directory holds
-> `spec.md` and nothing else — no `plan.md`, no `tasks.md`, no `research.md` — and
-> no commit touching it has ever touched a file under `apps/` or `libs/`.
-> A search of the whole monorepo for its central concept returns nothing.
->
-> It is one of a **trio of related specs written on 2026-08-25** that share this
-> state: `20260825-architecture-map` (an organization's correctable architecture
-> model), `20260825-architecture-auto-mapping` (deriving that model from connected
-> integrations instead of uploads), and `20260825-vendor-status-watch` (watching
-> external dependencies against that model). They build on each other in that
-> order and none of the three was carried past `/speckit.specify`.
->
-> The date is not the signal — `20260825-service-extraction-roadmap`, specified
-> the same day, shipped in PR #2008. This trio simply stopped.
->
-> **Read it as a design proposal, not as documentation of the system.** If it is
-> picked up, it needs `/speckit.plan` and `/speckit.tasks` before any code.
-
----
-
 # Feature Specification: Architecture Map — a visible, correctable model of the organization's architecture
 
 **Feature Branch**: `20260825-architecture-map`
@@ -55,6 +33,131 @@ rather than being an implementation detail of whichever path happened to be buil
 - **Two ingestion paths, one artifact** — upload and scraping both write into the same map.
 - **The map is updated, not replaced** — a rescrape trigger or a newly uploaded artifact
   revises the existing map and preserves human corrections. See FR-014.
+
+### Session 2026-09-10 (autonomous — no human available; answered from `PRODUCT_PLAN.md`, this
+spec's own text, `EDGE_AGENT_INTEGRATION.md`, and a live audit of `libs/org-memory`,
+`libs/artifacts`, `libs/edge-redaction`, `libs/diagnosis-agent`, and the RBAC/migration/RLS
+conventions actually in `dev`. Each answer is a plan-shaping decision the spec's own text
+already assigned to "the plan phase" or left as an unstated mechanism — none is a business/
+strategy fork, so none is deferred to `needs-human`.)
+
+- **Q1 (extraction mechanism, FR-003): How is architecture content extracted from an uploaded
+  document?** → **A: one LLM-based structured-extraction call, for every input type** (text
+  document, text-encoded diagram, or image), reusing the diagnosis agent's own model-provider
+  selection plumbing (`apps/core-api/src/diagnosis/resolve-model-provider.ts`'s
+  `resolveModelProviderConfig()`, which already picks ollama/bedrock/anthropic/openai-compatible
+  from `AppConfigService`, and `libs/diagnosis-agent/src/model.mjs`'s `buildModel()`, which turns
+  that config into a `@strands-agents/sdk` `Model`) rather than building a bespoke deterministic
+  parser per notation (C4-as-code, Mermaid, PlantUML, free-text runbook, infra-topology export)
+  or a second "which LLM and how do I authenticate" mechanism. No such parser or
+  LLM-document-extraction pipeline exists anywhere in the codebase today (confirmed by a
+  full-repo search) — buy-over-build has nothing off-the-shelf to adopt for "understand what
+  this document says about my architecture," and one prompt handling every notation uniformly
+  is less surface area than N per-format parsers with no evidence any one of them would be more
+  reliable. Applied to FR-003. See `research.md` R5.
+- **Q2 (diagram-image fidelity, Assumptions): does raster-image diagram extraction ship in v1,
+  as the spec's own "Diagram handling scope for v1" note assigns to the plan phase?** →
+  **A: yes, ships in v1**, via the same extraction call from Q1 given an image content block
+  instead of (or alongside) text — Claude's Messages API already accepts image input, so this
+  is reuse of the Q1 mechanism, not a second OCR pipeline. Output from an image input is
+  recorded at `unconfirmed` confidence and the map UI names the fidelity gap per FR-020,
+  matching this spec's own expectation that image-derived content is "expected to be lower
+  fidelity." Deferring it would have required standing up more infrastructure (a separate OCR
+  step), not less. Applied to the Assumptions section (replaces the open "plan phase must
+  decide" note).
+- **Q3 (secret handling, FR-022): does a detected credential block the upload, or does
+  ingestion continue?** → **A: ingestion continues; the credential is redacted before
+  anything is persisted, and the detection is surfaced to the uploading admin as part of the
+  ingestion report (FR-005), not as a rejection.** Reuses `libs/edge-redaction` (the
+  gitleaks-corpus + ported-pattern scanner already used to keep credentials out of postmortem
+  records and Edge captures) against any text the ingestion pipeline extracts from the
+  document (its own text, or OCR/vision-extracted text from an image/PDF) — following that
+  library's existing fail-closed idiom (redact, then verify no residual secret survives). This
+  resolves the tension the spec's own edge case leaves open: FR-006 requires the source material
+  stay "retained and retrievable," but every org member can read the map (FR-010), so a live
+  credential sitting in something every member reads would be a standing exposure to the whole
+  org, not a contained one. **Superseded by the operator's 2026-09-10 retention decision (M4/
+  S10, see the Clarifications entry above)**: rather than redacting the retained original
+  in place (impossible for a PDF/image's raw bytes regardless), the RAW original is retained
+  and downloadable by an admin only; the REDACTED extracted text — always the output of this
+  scan — is what every other member reads. Both FR-006 (retained) and this secret-handling
+  requirement (never exposed to the whole org) hold simultaneously because they now target two
+  different readers, not because the retained artifact is itself redacted. A document with no
+  extractable text layer at all (rare for architecture material) has nothing for the scanner to
+  see, which is the same documented residual limitation `edge-redaction`'s own header already
+  states, not a new gap this feature introduces. Applied to FR-006, FR-022, and the "document
+  contains secrets" edge case.
+- **Q4 (data model, Assumptions "existing memory retrieval seam is reused, not duplicated"):
+  does the Architecture Map live in `OrgMemoryEntry`, or in new dedicated tables?** →
+  **A: new dedicated tables** (`Architecture Source` / `Architecture Element` /
+  `Architecture Relationship` / `Correction` / `Conflict`, per this spec's own Key Entities).
+  `OrgMemoryEntry` (shipped by `20260823-grandbo-memory-architecture`) is a flat, independent
+  fact list — one row per subject, no relational structure between rows — while an
+  `Architecture Relationship` is by definition a directed edge between two named elements;
+  forcing that graph shape into a table designed as an unlinked fact list would be a riskier
+  retrofit of a just-shipped feature than adding new, purpose-built tables that reuse its
+  *conventions* verbatim: the `established`/`unconfirmed` confidence vocabulary
+  (`@landfall/mcp-gateway`'s `Confidence` type, already reused by org-memory itself), the same
+  tenant-scoped RLS migration boilerplate, and the same provenance/audit shape. FR-017 requires
+  the *same retrieval path* to reach every existing consumer "without per-consumer work" — that
+  is a stronger claim than a new sibling port would satisfy (a sibling port still needs each of
+  the three existing call sites touched once each). It is satisfied literally: the ONE function
+  three call sites already share, `MemoryRetriever.findRelevant()`, is extended to also read the
+  new architecture tables and fold matches into the same fused, ranked result — read-time-
+  adapted into the existing entry shape (an Architecture Element of type `service`/
+  `external_dependency` reads as `subjectType: 'service'`/`'vendor'`; a Relationship as
+  `'dependency'` — types `OrgMemoryEntry` already has) — behind its own inner timeout so a
+  failure there degrades to exactly today's org-memory-only result, never the reverse. No new
+  port, no new tool, no touched call site: all three existing consumers (the diagnosis tool,
+  chat-reaction, the MCP incident-reader) receive architecture content the moment this one
+  function does, which is what "without per-consumer work" requires. **Coordination point for
+  the sibling
+  `20260825-architecture-auto-mapping` (#2028):** these new tables, not `OrgMemoryEntry`, are
+  the one shared artifact both features write into — #2028's plan must target this schema
+  rather than introducing a second one. Applied to the Assumptions section and Key Entities.
+- **Q5 (permission model, Assumptions "correcting the map is an organization-configuration-
+  level permission"): which concrete mechanism gates it?** → **A: the same `PoliciesGuard` +
+  `@RequirePermission('admin', { objectType: 'organization', param: 'slug' })` OpenFGA pattern
+  already gating the Settings → Governance admission-gate toggle (migration `0055`,
+  `governance-settings.controller.ts`)** — i.e., the org's OpenFGA `admin` relation, not a new
+  bespoke permission relation invented for this feature. Uploading a document and correcting
+  map content both require it (both are org-configuration writes); viewing the map (FR-010)
+  only requires the existing baseline authenticated-org-member read gate every other org-wide
+  read surface uses, with no `PoliciesGuard` involved. This resolves User Story 3 Scenario 4
+  concretely. Applied to the Assumptions section.
+
+### Session 2026-09-10 (continued — mandatory senior design review, operator + autonomous resolution)
+
+The plan-phase design review (adversarial, verified against live source) found nine must-fix and
+ten should-fix issues. One was a genuine product decision, put to the operator; the rest were
+mechanism gaps in the plan/data-model/contracts, fixed there (`research.md` R14-R22,
+`data-model.md` §6/§7/§9, `contracts/*.md`) without reopening this spec's own FRs, except where
+noted below.
+
+- **Retention (M4/S10, operator decision)**: the map **retains the raw original uploaded file**;
+  downloading it is **admin-only**. Regular members read the redacted extracted text (already
+  required by FR-022) — never the raw bytes. This resolves FR-006's "retained and retrievable"
+  requirement precisely: retained for admins (raw), retrievable for everyone (redacted).
+  Superseding the prior "redacted original only" framing. See FR-006 and FR-022 below.
+- **Re-upload identity (M9)**: FR-015's "re-ingesting an updated version of an already-ingested
+  source" is now resolved by an EXPLICIT `supersedesSourceId` the uploader states at upload time
+  (picked from the existing sources list) — never inferred from filename (already documented
+  elsewhere in this spec as untrusted display text) or from upload timing. A byte-identical
+  re-upload (same sha256) is a documented no-op, not a re-extraction — this is what keeps
+  wording-drift across two LLM extraction runs over the same bytes from ever being mistaken for a
+  contradiction. See FR-015 below and `data-model.md` §7 for the full algorithm.
+- **Read permission (M3)**: FR-010's "viewable by organization members" is gated by the org's
+  `member` OpenFGA relation via `PoliciesGuard` (the real Grandbo pattern), not the
+  `SessionAuthGuard`-only baseline an earlier Clarifications answer (Q5) incorrectly described as
+  the existing convention. An unpinned session spans every org its owner belongs to, so a
+  member-relation check is required to stop a cross-tenant read, not merely RLS. See FR-010 and
+  the Assumptions section (Q5 revision) below.
+- **Size limitation named explicitly (S3)**: the existing 5 MiB upload cap (already implied by
+  reuse of `libs/artifacts`' allowlist/size policy) is now stated directly as a v1 limitation
+  rather than only appearing in `research.md` — see Assumptions.
+- **Docs-site requirement formalized as an FR (S8)**: previously stated only in the "Definition of
+  Done additions" section; now also FR-025 below, per the constitution's own DoD-items-are-FRs
+  expectation.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -204,7 +307,8 @@ visible to a reader of the map and available to the investigation as a qualifier
 - Two documents uploaded on the same day contradict each other. Neither is automatically
   authoritative; the contradiction is surfaced (FR-013).
 - A document is uploaded that contains secrets (a config dump with live credentials). See
-  FR-018 — this is an expected occurrence, not an exceptional one.
+  FR-022 — this is an expected occurrence, not an exceptional one; the credential is redacted
+  before persistence and the admin is told, per Clarifications Q3 — the upload is not rejected.
 - A very large document (a several-hundred-page architecture PDF) is uploaded. Ingestion must
   either complete or fail cleanly with a stated reason; it must never appear to succeed while
   having processed only part of the file.
@@ -228,13 +332,18 @@ visible to a reader of the map and available to the investigation as a qualifier
   human override it.
 - **FR-003**: The system MUST extract architecture content — services, dependencies between
   them, and external dependencies — from uploaded material, and MUST record which source
-  document each piece of extracted content came from.
+  document each piece of extracted content came from. Extraction is one LLM-based structured-
+  extraction call per document (text or image input), not a per-format deterministic parser —
+  see Clarifications Q1.
 - **FR-004**: The system MUST reject material it cannot process, stating why, rather than
   accepting it and silently extracting nothing.
 - **FR-005**: The system MUST report what an ingestion actually produced, including when it
   produced nothing.
 - **FR-006**: Uploaded source material MUST be retained and retrievable, so extracted content
-  can be checked against the original.
+  can be checked against the original. Per the operator's retention decision (Clarifications
+  2026-09-10 continued, M4/S10): the RAW original file is retained and is downloadable by an
+  organization admin only; every other reader is served the redacted extracted text (FR-022),
+  never the raw bytes.
 
 **The map as an artifact**
 
@@ -259,7 +368,13 @@ visible to a reader of the map and available to the investigation as a qualifier
   corrections on the next scheduled run is unusable — this rule is what makes User Story 3's
   "the fix sticks" true in the presence of the sibling auto-mapping feature.
 - **FR-015**: Re-ingesting an updated version of an already-ingested source MUST revise the
-  content it previously produced rather than creating a parallel duplicate.
+  content it previously produced rather than creating a parallel duplicate. Per Clarifications
+  2026-09-10 continued (M9): the uploader states which prior source this upload updates
+  (`supersedesSourceId`) explicitly — this is never inferred from filename or upload timing. A
+  re-upload of byte-identical content (same sha256) MUST be treated as a no-op, not a fresh
+  extraction — running extraction twice over identical bytes can produce differently-worded
+  output from the same underlying LLM call, and re-running it would manufacture a false
+  contradiction where none exists.
 - **FR-016**: The age of the material each piece of map content rests on MUST be visible to a
   reader and available to consumers of the map.
 
@@ -283,12 +398,28 @@ visible to a reader of the map and available to the investigation as a qualifier
 - **FR-022**: Uploaded material MUST be scanned for credentials and other secrets on
   ingestion, and a detection MUST be surfaced to the uploading admin. Architecture documents
   are a realistic vector for a config dump containing live credentials; this is an expected
-  case, not an edge case.
+  case, not an edge case. Per Clarifications Q3: any text the ingestion pipeline extracts from
+  the document MUST be run through the existing `libs/edge-redaction` scanner and detected
+  secrets redacted BEFORE persistence — a detection surfaces as a report to the uploader, not
+  as a rejection, and never blocks ingestion.
 - **FR-023**: Upload, correction, and deletion of architecture material MUST be audited.
 - **FR-024**: Deleting a source document MUST remove it and the map content derived from it
   from current use, while leaving historical incident records intact.
 
+**Documentation**
+
+- **FR-025**: This feature MUST ship a public docs-site setup guide (upload flow, reading
+  confidence/staleness, correcting the map) with annotated screenshots, registered in the docs
+  navigation and index — per the constitution's docs requirement (v1.1.0/v1.2.0) and formalized
+  here as an FR per Clarifications 2026-09-10 continued (S8), rather than living only in the
+  "Definition of Done additions" section below.
+
 ### Key Entities
+
+Per Clarifications Q4, these are new, dedicated tables — not an extension of org-memory's
+`OrgMemoryEntry` — reusing that feature's confidence vocabulary and tenant-isolation
+conventions, not its schema. This is the shared artifact the sibling
+`20260825-architecture-auto-mapping` feature (#2028) must write into.
 
 - **Architecture Source**: One piece of ingested material. Its origin (an uploaded file, a
   link, or — in the sibling feature — a connected integration), its domain classification,
@@ -329,31 +460,58 @@ visible to a reader of the map and available to the investigation as a qualifier
   `20260823-grandbo-memory-architecture`, and is sequenced after it merges. Building
   architecture retrieval on the prior keyword-only matching would ship a known retrieval-
   quality defect on day one — the very defect that feature exists to fix.
-- **The existing memory retrieval seam is reused, not duplicated.** The platform already has
-  one read path that the diagnosis agent, the in-room chat lookup, and the external tool
-  surface all share. Architecture context reaches all three by going through it. A second,
-  parallel retrieval mechanism for architecture is explicitly rejected.
-- **The existing object storage is reused** for uploaded material; no new storage layer.
+- **The existing memory retrieval seam is reused literally, not just in pattern** (Clarifications
+  Q4). `MemoryRetriever.findRelevant()` is the one function the diagnosis agent, the in-room
+  chat lookup, and the external MCP tool surface already all call; it is extended to also read
+  the new architecture tables (see Key Entities) and fold matches into its existing fused,
+  ranked result, read-time-adapted into the entry shape those three callers already understand.
+  No new port, no new agent tool, no touched call site — FR-017's "without per-consumer work" is
+  satisfied exactly. A second, parallel retrieval *mechanism* is explicitly rejected; a second
+  *table* is not — the two are different questions, and the graph shape a Relationship needs
+  (two named, FK'd endpoints) does not fit `OrgMemoryEntry`'s flat, unlinked-fact-per-row schema.
+- **The existing object storage is reused** for uploaded material — the shared `ObjectStore`
+  port (`apps/core-api/src/object-store/`, S3-backed) that `ArtifactsService` and voice
+  recordings already bind to, as a third consumer with an org-scoped (not incident-scoped) key
+  prefix; no new storage layer.
 - **The existing confidence vocabulary is reused** for FR-009 rather than a competing one.
   A human-stated architecture document and a machine-inferred dependency are precisely the
-  distinction that vocabulary already draws.
-- **Diagram handling scope for v1**: text-encoded diagram formats are extracted structurally.
-  Extraction of architecture from raster images of diagrams is in scope as a requirement
-  (FR-001) but is expected to be lower fidelity; the plan phase must decide whether it ships
-  in the first increment or is explicitly deferred with the UI saying so.
-- **Permission model**: correcting the map is treated as an organization-configuration-level
-  permission, not a per-incident one. Reading it is available to all organization members.
+  distinction that vocabulary already draws (`established`/`unconfirmed`, per
+  `@landfall/mcp-gateway`'s `Confidence` type, already reused verbatim by org-memory itself).
+- **Diagram handling scope for v1** (resolved, Clarifications Q2): text-encoded diagram
+  formats are extracted structurally via the LLM extraction call (Q1); raster images of
+  diagrams ship in v1 too, via the same call given an image input, recorded at `unconfirmed`
+  confidence with the fidelity gap visible per FR-020 — not deferred.
+- **Permission model** (resolved, Clarifications Q5; corrected 2026-09-10 continued, M3):
+  correcting the map, and uploading to it, require the org's OpenFGA `admin` relation via the
+  existing `PoliciesGuard` + `@RequirePermission('admin', { objectType: 'organization' })`
+  pattern (the same one gating Settings → Governance). **Reading it also requires `PoliciesGuard`**
+  — `@RequirePermission('member', { objectType: 'organization' })`, the real pattern
+  `OrgMemorySummaryController`/`OrgMemoryIncidentHistoryController` already use. Q5's original
+  answer described reading as needing only a `SessionAuthGuard`-only baseline "every other
+  org-wide read surface already uses" — verified false: `SessionAuthGuard` alone permits an
+  unpinned session (one that legitimately spans every org its owner belongs to) to read ANY org's
+  map by slug, since RLS is scoped to whatever tenant the slug resolves to, not to whether the
+  caller is actually a member of it. The `member` relation check is what actually stops that.
+- **Upload size cap is a stated v1 limitation** (Clarifications 2026-09-10 continued, S3): the
+  reused `libs/artifacts` allowlist/size policy's existing 5 MiB cap applies to architecture
+  uploads too. A several-hundred-page architecture PDF (this spec's own edge-case example) will
+  routinely exceed it and must be rejected cleanly (FR-004) — splitting the document or waiting
+  for a future increase (justified by a real customer document, not speculatively) are the v1
+  workarounds; there is no bespoke, larger cap for this feature.
 - **Out of scope for v1**: automatic derivation of the map from connected integrations (the
   sibling feature), and any use of the map to trigger incidents (the sibling status-watch
   feature). Also out of scope: exporting the map to third-party diagramming tools.
 
 ## Dependencies
 
-- Existing per-organization tenant isolation and role-based permissions.
-- Existing object storage.
-- Existing institutional-memory retrieval path, as upgraded by
-  `20260823-grandbo-memory-architecture`.
-- Existing audit infrastructure.
+- Existing per-organization tenant isolation (RLS) and the `PoliciesGuard`/OpenFGA
+  authorization mechanism (Clarifications Q5).
+- Existing object storage (`ObjectStore` port / `S3ObjectStore`, Clarifications Q4/Assumptions).
+- Existing institutional-memory retrieval function `MemoryRetriever.findRelevant()`, as
+  upgraded by `20260823-grandbo-memory-architecture` — extended in place to fold in architecture
+  content (Clarifications Q4), not a new port and not a shared table.
+- Existing secret-redaction engine (`libs/edge-redaction`, Clarifications Q3).
+- Existing audit infrastructure (the global audit interceptor; no per-feature wiring needed).
 
 ## Definition of Done additions
 

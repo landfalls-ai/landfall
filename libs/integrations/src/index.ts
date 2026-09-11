@@ -20,6 +20,11 @@ export * from './gcp-adapter';
 // Feature 046: AWS/CloudWatch, the 11th provider — and the first telemetry source
 // an organization can express as its own rather than as process-wide env config.
 export * from './aws-adapter';
+// 604-aws-iam-onboarding (Stories 1-3): the server-generated external id and the
+// trust-policy/least-privilege permission-policy JSON generators the guided
+// wizard is built from.
+export * from './aws-external-id';
+export * from './aws-policy-generator';
 // Feature 20260818: GitHub — the first provider whose credential is a single
 // platform-level App registration rather than an independent per-tenant
 // secret (research D2). `GithubAppAuth` mints/caches installation tokens;
@@ -50,6 +55,7 @@ export * from './health-freshness';
 // 20260906-204144-data-source-sdk: the deterministic fake source's wizard door (research R9).
 // Registered by core-api only under LANDFALL_FAKE_SOURCE=1; never listed in production.
 export * from './fake-source-adapter';
+export * from './vendor-status-adapter';
 // 20260906-204144-data-source-sdk (research R6): the generic remote source, any service that
 // implements the Landfall Source Protocol over HTTP or gRPC, connected by URL.
 export * from './remote-source-adapter';

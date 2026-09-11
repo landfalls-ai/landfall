@@ -9,14 +9,21 @@
 // retriever (each backend answers it its own way — pgvector, Zep's graph,
 // lexical-only in memory); this method keeps its `MemoryEntry[]` contract so
 // none of its four callers change.
-import { Inject, Injectable } from '@nestjs/common';
-import { MEMORY_RETRIEVER, MEMORY_STORE, type MemoryEntry, type MemoryRetriever, type MemoryStore, type OrgMemorySummary } from '@landfall/org-memory';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { CANDIDATE_POOL, MEMORY_RETRIEVER, MEMORY_STORE, type MemoryEntry, type MemoryRetriever, type MemoryStore, type OrgMemorySummary } from '@landfall/org-memory';
+import { ARCHITECTURE_RELEVANCE_PORT, type ArchitectureRelevancePort } from '@landfall/architecture-map';
 
 @Injectable()
 export class OrgMemoryReadService {
   constructor(
     @Inject(MEMORY_STORE) private readonly store: MemoryStore,
     @Inject(MEMORY_RETRIEVER) private readonly retriever: MemoryRetriever,
+    // specs/20260825-architecture-map (senior design review M1/M2): folded in
+    // HERE, above the MemoryRetriever port, so every backend (postgres/
+    // in-memory/zep) gets architecture context identically — never inside one
+    // retriever implementation. @Optional() so a deployment/test that never
+    // wires the architecture module has no hard dependency on it.
+    @Optional() @Inject(ARCHITECTURE_RELEVANCE_PORT) private readonly architecture?: ArchitectureRelevancePort,
   ) {}
 
   async getEntryById(tenantId: string, entryId: string): Promise<MemoryEntry | null> {
@@ -36,8 +43,26 @@ export class OrgMemoryReadService {
    * a query that genuinely matches nothing on either signal).
    */
   async findRelevant(tenantId: string, topic: string, limit = 5): Promise<MemoryEntry[]> {
-    const result = await this.retriever.findRelevant(tenantId, topic, { limit });
-    return result.entries.map((r) => r.entry);
+    if (!this.architecture) {
+      const result = await this.retriever.findRelevant(tenantId, topic, { limit });
+      return result.entries.map((r) => r.entry);
+    }
+    // data-model.md §6 (M1/M2): fetch both pools at CANDIDATE_POOL width, THEN
+    // merge and slice to the caller's real limit — slicing either pool to
+    // `limit` first would throw away exactly the candidates a cross-pool
+    // merge exists to rescue (the same reasoning fuseRankings/rankEntries
+    // already apply within one pool). Each pool computes its own RRF score
+    // independently (same formula, same k) — comparing them directly is an
+    // approximation, not a perfectly calibrated ranking, which is sufficient
+    // for graceful degradation, not a correctness requirement.
+    const [memResult, archResult] = await Promise.all([
+      this.retriever.findRelevant(tenantId, topic, { limit: CANDIDATE_POOL }),
+      this.architecture.findRelevant(tenantId, topic, CANDIDATE_POOL).catch(() => ({ entries: [], degraded: true })),
+    ]);
+    const merged = [...memResult.entries, ...archResult.entries]
+      .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
+      .slice(0, limit);
+    return merged.map((r) => r.entry);
   }
 
   async getSummary(tenantId: string): Promise<OrgMemorySummary> {

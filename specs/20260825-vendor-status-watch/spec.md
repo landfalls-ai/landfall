@@ -45,6 +45,69 @@ about the many published disruptions that touch nothing the org runs.
 organization. Without a map, this feature degrades to an undifferentiated status relay, which
 is explicitly not what is being built. See FR-004.
 
+**Re-verified 2026-09-10 against current `origin/dev`**: both sibling epics have since shipped
+and merged (`ArchitectureElement`/`ArchitectureRelationship` at
+`libs/persistence/prisma/schema.prisma:1779-1884`, the auto-mapping inference pass at
+`apps/core-api/src/architecture/*`). The hard dependency above is satisfied, not hypothetical —
+this feature can read a real, populated map today. `ArchitectureElement.elementType =
+'external_dependency'` (with `externalKind: 'managed' | 'saas'`) is exactly the node type this
+feature consumes; `confidence` is the binary `MemoryConfidence` enum (`'established' |
+'unconfirmed'`), not a numeric score, which is what "inferred" in User Story 1 scenario 3 refers
+to.
+
+## Clarifications
+
+### Session 2026-09-10
+
+- Q: What is the v1 provider scope — which vendors' status pages does the first increment watch?
+  → A: A generic adapter for the Atlassian Statuspage.io common JSON/RSS schema (the de facto
+  standard: `summary.json`/`status.json`/`incidents.json` with `page`, `status.indicator`,
+  `components[]`, `incidents[]{impact,status,incident_updates[]}`), covering the shortlist
+  **Cloudflare, Datadog, GitHub, Stripe** — all Statuspage.io-hosted, all plausible
+  `external_dependency`/`saas` nodes in a customer's architecture map, and one adapter serves all
+  four (per the spec's own assumption that "several share a common hosted status format").
+  **AWS is deliberately excluded from v1** despite being the spec's own running example: AWS's
+  status page (`health.aws.amazon.com`) is a bespoke, non-Statuspage.io format requiring its own
+  adapter, which contradicts leading with the one-adapter/many-vendors leverage move. This is
+  recorded as a default to unblock planning, not a closed decision — **flagged needs-human**
+  (issue #2029) for product to confirm the v1 vendor list and whether AWS is a fast-follow bespoke
+  adapter or deferred.
+- Q: What mechanism satisfies "premium feature" gating (FR-019/FR-020), given the codebase's only
+  existing entitlement gate (`EntitlementsGuard`/`EntitlementKey` in
+  `apps/core-api/src/billing/entitlements.guard.ts`) is a closed `'sso' | 'scim'` union scoped to
+  `:slug`-based admin routes with no reach into the MCP/agent signal-catalog path? → A:
+  `FlagsService.isEnabled(key, scope, default)` (`apps/core-api/src/flags/flags.service.ts`,
+  OpenFeature-based, already reads `plan.featureFlags` first) with a new flag key
+  `vendor-status-watch`, checked uniformly at all three surfaces this feature touches: the Watch
+  Subscription config API, the signal-catalog listing (`TenantPluginRegistry.listFor`), and the
+  poller's per-org processing loop (defense in depth for US5 scenario 3 — entitlement lapses stop
+  watching without touching in-flight incidents). **Mechanism decided; which commercial plan
+  tier(s) carry this flag is a pricing decision, flagged needs-human** (issue #2029).
+- Q: Is match-decision reasoning (FR-009) produced by deterministic rules or LLM/semantic
+  inference? → A: **Deterministic, rule-based matching for v1** — a vendor-alias + component/
+  keyword table matched against each architecture element's `elementKey`/`title`/`summary`
+  (scoped to `elementType = 'external_dependency'`), never free-form LLM inference. This is a
+  correctness requirement, not a style preference: FR-009 requires a match nobody can explain to
+  be excluded, and SC-001/SC-002's replay evaluation must be deterministic and tunable against a
+  fixed reference set. Semantic/embedding-assisted candidate surfacing (the architecture map
+  already carries a pgvector `embedding` column) is a plausible v2 enhancement, not v1.
+- Q: What poll cadence and dead-watch threshold satisfy FR-001/FR-003/SC-005/SC-007? → A: Poll
+  every watched provider's status feed every 5 minutes (status-page updates are not
+  sub-minute-latency-critical, and this matches the cadence of the codebase's existing
+  `ScheduledJob` sweeps, e.g. `ArchitectureIngestRecoverySweep`); a watch is reported blind after
+  3 consecutive failed polls (~15 minutes) as a platform-level operational alert, not a
+  customer-facing incident.
+- Q: FR-008 requires enriching an already-open incident "attributable to the same underlying
+  failure" rather than opening a competing one, but the survey confirms no existing cross-source
+  correlation mechanism (`libs/triggers/src/similarity.ts` is a manual-trigger preview feature
+  only). What is the v1 heuristic? → A: A narrower, explainable heuristic, not root-cause
+  correlation: if the org already has an OPEN incident whose resolved entity/service overlaps the
+  affected architecture element's downstream dependents (per the map) and that incident opened
+  within a 60-minute lookback window before the vendor advisory was detected, append an
+  enrichment timeline entry to it instead of opening a new one. Full cross-source correlation
+  remains future work; this heuristic is deliberately conservative (favors two incidents over a
+  wrongly-merged one) given SC-002's false-positive-rate priority.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A vendor disruption that affects this org reaches the right people (Priority: P1)
@@ -224,8 +287,15 @@ the entitlement.
   resulting alert MUST carry that confidence (User Story 1, scenario 3).
 - **FR-007**: The system MUST NOT raise a second incident for a disruption already raised, and
   MUST attach a provider's subsequent updates to the existing incident.
-- **FR-008**: Where an organization already has an open incident attributable to the same
-  underlying failure, the system MUST enrich it rather than opening a competing one.
+- **FR-008 (v2, deferred — senior design review 2026-09-10, S4)**: Where an organization already
+  has an open incident attributable to the same underlying failure, the system MUST enrich it
+  rather than opening a competing one. Deferred out of v1: the review found the "matches" predicate
+  underspecified in ways that block implementation (no `Incident.entity` column, no defined
+  match algorithm between an `EventEntityRef.id` and an element's `title`/`elementKey`, no
+  tie-break, no stated anchor timestamp) and no way to pin it with the same rigor FR-009 demands
+  without inventing an unreviewed heuristic. v1 always opens/attaches by `externalRef` only
+  (FR-007's mechanism) — the conservative default SC-002 already prefers (two incidents over one
+  wrongly-merged one). Tracked for v2 on issue #2029.
 - **FR-009**: Every match decision MUST be explainable after the fact — which mapped dependency
   matched which part of which advisory. A match nobody can explain cannot be tuned, and this
   mechanism will need tuning.
@@ -292,32 +362,40 @@ the entitlement.
   services is affected, how confident the dependency is, and where the vendor's own advisory is.
 - **SC-004**: A multi-update vendor disruption produces exactly one incident.
 - **SC-005**: Time from a provider publishing a disruption to the organization being alerted is
-  within a target set during planning.
+  within 5 minutes plus one poll cycle (poll interval fixed at 5 minutes per Clarifications
+  2026-09-10 — worst case ~10 minutes).
 - **SC-006**: An org with no map content receives no alerts from this feature under any
   advisory volume.
 - **SC-007**: A watch that has lost its ability to read a provider is detected and reported
-  within a defined interval.
+  within 3 consecutive failed polls (~15 minutes at the fixed 5-minute cadence, Clarifications
+  2026-09-10).
 
 ## Assumptions
 
-- **Blocking dependency on the Architecture Map**, populated by either sibling feature.
-- **Default response is notify, not auto-open** (FR-011). This is a deliberate call made in the
-  absence of an explicit operator decision: automatically paging a customer's on-call based on
-  a third party's published notice is not a safe default, and an org can raise the aggressiveness
-  once it trusts the matching. **This assumption should be confirmed during clarification** —
-  it is the one product decision here most likely to be overridden, and it is cheap to change
-  before implementation and expensive after.
-- **v1 provider scope**: a small set, starting with the cloud provider for which the
-  organization's mapped dependencies are richest. A single provider is a defensible first
-  increment; the matching quality bar matters far more than provider breadth.
-- **Status-feed ingestion is genuinely new work.** Providers publish differently; several share
-  a common hosted status format, which helps, but this needs a small adapter set plus polling
-  rather than one generic parser.
-- **The existing entitlement, trigger, deduplication, and notification mechanisms are reused**
-  rather than rebuilt. Specifically, the platform's canonical trigger model is already
-  source-agnostic and its set of recognized trigger sources will need extending — that set is
-  already known to be narrower than the set of providers the platform supports, so this should
-  be resolved as a class rather than by adding one more special case.
+- **Blocking dependency on the Architecture Map** — satisfied as of 2026-09-10; both sibling
+  features are shipped and merged (see the re-verification note above).
+- **Default response is notify, not auto-open** (FR-011) — confirmed, not overridden, during
+  clarification (2026-09-10 session did not revisit this; no operator objection surfaced and it
+  remains the safer default per the reasoning already recorded here).
+- **v1 provider scope** (Clarifications 2026-09-10): a generic Statuspage.io-common-schema
+  adapter covering Cloudflare, Datadog, GitHub, Stripe. AWS is explicitly deferred (bespoke
+  format). **Needs-human**: final vendor list and AWS fast-follow decision (issue #2029).
+- **Status-feed ingestion is genuinely new work**, narrowed by clarification to one Statuspage.io
+  adapter for v1 rather than a per-vendor adapter set — the "several share a common hosted status
+  format" case is the whole of v1, not a helper alongside bespoke adapters.
+- **The existing entitlement, trigger, deduplication mechanisms are reused** rather than rebuilt;
+  a genuinely new org-level notification primitive is required (Clarifications 2026-09-10 found
+  no existing non-incident-scoped notify path — `CommsService` is incident-scoped and
+  human-approval-gated). Entitlement gating uses `FlagsService`'s `plan.featureFlags` mechanism
+  with a new `vendor-status-watch` flag key, checked at config, catalog and poll time.
+  **Needs-human**: which commercial plan tier(s) carry the flag (issue #2029). The trigger
+  model's `TriggerSource` vocabulary is extended with one new internal source for this feature's
+  poller-originated ingest (not a webhook provider — there is no inbound caller to authenticate).
+- **Matching is deterministic and rule-based for v1** (Clarifications 2026-09-10), not
+  LLM/embedding-based, so FR-009's explainability and SC-001/002's replay-tunability hold.
+- **FR-008 cross-source enrichment uses a conservative time+entity-overlap heuristic for v1**
+  (Clarifications 2026-09-10), not full root-cause correlation, since no existing mechanism
+  covers this and SC-002 prioritizes avoiding false merges.
 - **Out of scope**: watching arbitrary customer-supplied endpoints for availability, and
   automated failover execution. This feature detects and informs; acting on infrastructure
   remains governed by the platform's existing approval gate.

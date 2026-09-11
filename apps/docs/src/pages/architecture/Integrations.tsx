@@ -70,10 +70,24 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         stored connection into a credentialed, read-only plugin. A registry of these factories,
         keyed by source, is the only thing the per-tenant credential resolver consults: there is
         no per-source branch anywhere in the resolution path, so a new source is one factory
-        file registered once, and it becomes queryable everywhere the existing ten already are.
-        Anything a factory needs from the running service (the AWS role assumption, the platform
-        GitHub App) is handed to it, so the factories themselves hold no credential and no
-        service code.
+        file registered once, and it becomes queryable everywhere the existing sources already
+        are. Anything a factory needs from the running service (the AWS role assumption, the
+        platform GitHub App) is handed to it, so the factories themselves hold no credential and
+        no service code.
+      </p>
+      <p>
+        {/* 627-aws-security-signals (FR-017): GuardDuty/Security Hub/WAFv2 documented as an
+            additional read scope of the existing AWS connector, not a forked description. */}
+        One integration can back more than one source: AWS's own connection is read by{' '}
+        <strong>four</strong> source factories today — <span className="mono">cloudwatch</span>{' '}
+        (metrics, logs, CloudTrail events), and, added without any new connection step,{' '}
+        <span className="mono">guardduty</span>, <span className="mono">securityhub</span>, and{' '}
+        <span className="mono">wafv2</span> (threat-detection findings, aggregated security
+        findings, and WAF sampled/blocked requests, respectively). Each is its own factory and
+        its own read plugin — the split every multi-service provider in this catalog already
+        uses — sharing the one stored connection and its resolved credentials. See{' '}
+        <a href="/integrations/aws">Connecting AWS</a> for the setup (unchanged) and each
+        source's own read surface.
       </p>
 
       <h3 id="remote-source-shape">The remote source: a service you host, connected by URL</h3>
@@ -315,6 +329,20 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         source. See <a href="/triggering/remote-source">Triggering Integrations: Remote source</a>.
       </p>
       <p>
+        {/* specs/20260825-vendor-status-watch (epic #2029): a THIRD kind of internal source,
+            alongside manual and edge-investigation — not a person, but a background poller, so
+            it has no webhook route and no auth mode at all, unlike every family above. */}
+        <a href="/integrations/vendor-status-watch">Vendor Status Watch</a> is neither webhook
+        family above — it is an internal source, joining <span className="mono">manual</span> and{' '}
+        <span className="mono">edge-investigation</span> as a trigger origin with no inbound HTTP
+        door at all, because there is no external caller to authenticate: Landfall's own poll
+        reads a third party's public status feed, matches it against the organization's
+        Architecture Map, and calls straight into the same open / attach / record / ignore core
+        above with the matched advisory's own id as the attach identity and its last-updated
+        timestamp folded into the replay identity. See{' '}
+        <a href="/triggering/vendor-status-watch">Triggering Integrations: Vendor Status Watch</a>.
+      </p>
+      <p>
         {/* 20260821-160438-loki: no new code-level family here at all, Loki's own bundled ruler
             is a second CALLER into the already-existing Alertmanager route above, not a new
             route. Recorded here rather than adding a third family, per this page's own "update,
@@ -483,9 +511,17 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
           <tbody>
             <tr>
               <td>AWS</td>
-              <td>Per-tenant IAM role (no keys)</td>
-              <td>Yes</td>
-              <td>Yes: CloudWatch alarm → SNS → webhook</td>
+              <td>
+                Per-tenant IAM role (recommended — a guided wizard generates a high-entropy
+                external id, the trust policy, and a least-privilege permission policy scoped to
+                Landfall's actual CloudWatch usage, so no broad AWS-managed policy is required) or
+                static keys
+              </td>
+              <td>Yes: CloudWatch, GuardDuty, Security Hub, WAF</td>
+              <td>
+                Yes for CloudWatch (alarm → SNS → webhook); GuardDuty/Security Hub/WAF have no
+                trigger path yet — they're read-only findings today, not pushed alerts
+              </td>
             </tr>
             <tr>
               <td>Azure</td>

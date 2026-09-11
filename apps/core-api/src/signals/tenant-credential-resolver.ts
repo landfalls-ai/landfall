@@ -56,6 +56,8 @@ import {
   type FactoryDeps,
 } from '@landfall/signals';
 import { SourceInstallService } from '../marketplace/source-install.service';
+import { VendorStatusEntitlementService } from '../vendor-status/vendor-status-entitlement.service';
+import type { VendorStatusStorePort } from '@landfall/signals';
 
 // The api-base helpers moved into the source factories with the arms that used them;
 // re-exported so their existing importers (`datadog-migration.spec.ts`, …) are unchanged.
@@ -74,14 +76,79 @@ export const CREDENTIAL_CACHE_TTL_MS = 60_000;
 /** Which stored integration serves which signals source. Derived from the shipped
  * source factories (each names its `integrationId`) — the ONLY place the two
  * vocabularies meet; a source without a factory is not a telemetry source an
- * organization can configure, and is therefore never offered. */
+ * organization can configure, and is therefore never offered. This direction is
+ * always many-to-one SAFE: several sources may legitimately share one integration
+ * (e.g. `cloudwatch`/`guardduty`/`securityhub`/`wafv2` all share `'aws'`, since
+ * 627-aws-security-signals) — nothing here assumes uniqueness. */
 export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> =
   createDefaultSourceFactoryRegistry().sourceToIntegration();
 
-/** The reverse of {@link SOURCE_TO_INTEGRATION}. */
-export const INTEGRATION_TO_SOURCE: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(SOURCE_TO_INTEGRATION).map(([source, integration]) => [integration, source]),
-);
+/**
+ * Every source id a given integration serves, in registration order. The general,
+ * one-to-many accessor — use this whenever the question is "may a token/config for
+ * this INTEGRATION legitimately reach this SOURCE", never `INTEGRATION_TO_SOURCE`
+ * below, which answers a narrower, single-source question (627-aws-security-signals,
+ * senior design review M1).
+ */
+export function sourcesForIntegration(integrationId: string): string[] {
+  return Object.entries(SOURCE_TO_INTEGRATION)
+    .filter(([, integration]) => integration === integrationId)
+    .map(([source]) => source);
+}
+
+/**
+ * An integration's designated PRIMARY source, for the handful of call sites that
+ * predate any integration serving more than one source and still legitimately need
+ * to pick exactly one (`workflow-step-runner.service.ts`, `workflow-config.service.ts`
+ * — see their own comments): the workflow step-config UI offers one integration
+ * picker with no per-source sub-picker, so "which single plugin does this
+ * integration mean" is still the right question for them to ask.
+ *
+ * NOT built by naively reversing {@link SOURCE_TO_INTEGRATION} (`Object.fromEntries`
+ * over its entries is last-write-wins — whichever source happens to be iterated last
+ * for a given integration silently becomes "the" source, an accident of registration
+ * order, not a decision). Every integration with exactly one source needs no
+ * override: that source is trivially primary. An integration with MORE than one
+ * source MUST have an explicit entry here, or building this map throws at load time
+ * — a boot-time failure, not a silent, order-dependent flip discovered only once a
+ * live authorization check or workflow step starts misbehaving (the exact bug a
+ * senior design review caught in this feature's first draft, M1).
+ */
+const PRIMARY_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
+  // 627-aws-security-signals: guardduty/securityhub/wafv2 also share 'aws'. Pinning
+  // 'cloudwatch' preserves this map's pre-existing value for every consumer that
+  // predates the other three sources — zero behavior change for them.
+  aws: 'cloudwatch',
+};
+
+/** The "primary" source for each integration — see {@link PRIMARY_SOURCE_OVERRIDES}'s
+ * doc comment for what that means and why it exists. Throws at module load if a
+ * many-to-one integration has no registered override. */
+export const INTEGRATION_TO_SOURCE: Readonly<Record<string, string>> = (() => {
+  const byIntegration = new Map<string, string[]>();
+  for (const [source, integration] of Object.entries(SOURCE_TO_INTEGRATION)) {
+    const sources = byIntegration.get(integration) ?? [];
+    sources.push(source);
+    byIntegration.set(integration, sources);
+  }
+  const result: Record<string, string> = {};
+  for (const [integration, sources] of byIntegration) {
+    if (sources.length === 1) {
+      result[integration] = sources[0];
+      continue;
+    }
+    const override = PRIMARY_SOURCE_OVERRIDES[integration];
+    if (!override || !sources.includes(override)) {
+      throw new Error(
+        `INTEGRATION_TO_SOURCE: integration "${integration}" is served by multiple sources ` +
+          `(${sources.join(', ')}) with no valid PRIMARY_SOURCE_OVERRIDES entry — add one ` +
+          `(tenant-credential-resolver.ts). This map is not built by last-write-wins on purpose.`,
+      );
+    }
+    result[integration] = override;
+  }
+  return result;
+})();
 
 /** A successful resolution: one source, one connection, one credentialed registry. */
 export interface ResolvedSource {
@@ -104,7 +171,9 @@ export interface ResolvedSource {
  * declare is an ERROR, never a fallback (the connection-level refuse-to-guess
  * posture, one level down). 20260906-204144-data-source-sdk adds
  * `not-installed` — the connection and credential are fine, the organization
- * has switched this source off in the marketplace. */
+ * has switched this source off in the marketplace. specs/20260825-vendor-status-watch
+ * (senior design review S3) adds `not-entitled` — the source is installed and
+ * configured; this organization's plan simply does not carry the feature flag. */
 export interface RefusedSource {
   status:
     | 'not-configured'
@@ -113,7 +182,8 @@ export interface RefusedSource {
     | 'unknown-source'
     | 'invalid-config'
     | 'unknown-account'
-    | 'not-installed';
+    | 'not-installed'
+    | 'not-entitled';
   source: string;
   reason: string;
 }
@@ -175,18 +245,42 @@ export class TenantCredentialResolver {
     // without it gets the pre-marketplace behaviour (every configured source usable),
     // never a spurious refusal for a check it never asked for.
     private readonly installs?: SourceInstallService,
+    // specs/20260825-vendor-status-watch (senior design review S3): the ONE place the
+    // `vendor-status-watch` flag is evaluated, shared with the config API and the poll job so
+    // the three surfaces research.md R5 names cannot disagree. Optional for the same reason
+    // `installs` is — a spec constructing this class without it never refuses a check it never
+    // asked for.
+    private readonly vendorStatusEntitlement?: VendorStatusEntitlementService,
+    // specs/20260825-vendor-status-watch (senior design review S1): the first factory
+    // dependency that is a Postgres read port rather than a vendor credential. Optional for the
+    // same reason every other dependency here is — `VendorStatusSourceFactory.buildFrom` refuses
+    // `SourceConfigError('invalid-config', …)` cleanly when absent, never throws unchecked.
+    private readonly vendorStatusStore?: VendorStatusStorePort,
   ) {}
 
   private static key(
     tenantId: string,
-    integrationId: string,
+    source: string,
     connectionId: string,
     accountId = '',
   ): string {
+    // 627-aws-security-signals: keyed by SOURCE, not integrationId (discovered as a
+    // real, live-shaped bug via this feature's own test suite, not by inspection —
+    // `tenant-plugin-registry.spec.ts`'s multi-source assertions returned FOUR
+    // 'cloudwatch'-labeled entries instead of one each of
+    // cloudwatch/guardduty/securityhub/wafv2 before this fix). Several sources can
+    // share one integration (all four AWS-backed sources share 'aws'), and each
+    // needs an INDEPENDENT cached plugin instance. Keying by integrationId alone —
+    // this parameter's value before this fix — meant `resolve('guardduty', 'conn')`
+    // and `resolve('cloudwatch', 'conn')` computed the IDENTICAL cache key
+    // (`t|aws|conn|`) and the second call silently served the FIRST call's cached
+    // CloudWatch plugin: the exact "wrong source silently served" shape M1 fixed
+    // one layer up, reproduced here by the same root cause (many-to-one
+    // integration) at the cache layer instead of the lookup-table layer.
     // 079: the member-account dimension rides the key — a management
     // connection's own read and a member-account read are different
     // credential sets and must not share a cache entry.
-    return `${tenantId}|${integrationId}|${connectionId}|${accountId}`;
+    return `${tenantId}|${source}|${connectionId}|${accountId}`;
   }
 
   /** Test/operational hook: drop everything (a restart does the same). */
@@ -214,6 +308,7 @@ export class TenantCredentialResolver {
       ...(this.githubAppAuth ? { githubAppAuth: this.githubAppAuth } : {}),
       relayUrl: (configured) => effectiveRelayUrl(configured, { nodeEnv: this.nodeEnv }),
       remoteInsecureAllowed: this.nodeEnv !== 'production',
+      ...(this.vendorStatusStore ? { vendorStatusStore: this.vendorStatusStore } : {}),
     };
   }
 
@@ -331,12 +426,30 @@ export class TenantCredentialResolver {
       };
     }
 
+    // specs/20260825-vendor-status-watch (senior design review S3): checked HERE — before the
+    // credential build, same position as the `not-installed` check above — never in
+    // `listFor`/`configuredSources` (catalog-listing only, does not gate `invoke()`/tool
+    // dispatch) and never in `buildFrom` (no tenant id in its signature, cannot gate). An agent
+    // naming a flag-gated source directly is refused the same way an uninstalled source is.
+    //
+    // GENERIC on purpose: `factory.entitlementFlag`, never `source === '<id>'` — this resolver is
+    // a pure registry lookup and stays one (`source-factories.spec.ts` asserts it names no
+    // source). `vendor-status` is the only factory declaring this today; a future flag-gated
+    // source needs only to declare the same field, not a new branch here.
+    if (factory.entitlementFlag && this.vendorStatusEntitlement && !(await this.vendorStatusEntitlement.isEntitled(tenantId, factory.entitlementFlag))) {
+      return {
+        status: 'not-entitled',
+        source,
+        reason: `not-entitled: "${source}" is not included in this organization's plan`,
+      };
+    }
+
     // The cache key must include the REQUESTED connection (and, 079, the
     // requested member account), not the resolved one: a request naming a
     // deleted connection and a request naming none are different questions
     // with different correct answers, and must not share an entry (that would
     // be FR-024's silent repointing, via the cache).
-    const key = TenantCredentialResolver.key(tenantId, integrationId, connectionId ?? '', accountId ?? '');
+    const key = TenantCredentialResolver.key(tenantId, source, connectionId ?? '', accountId ?? '');
     const hit = this.cache.get(key);
     if (hit && hit.expiresAt > this.now()) return hit.value;
 

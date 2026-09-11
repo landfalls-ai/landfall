@@ -460,6 +460,16 @@ export class AppConfigService {
     return this.get('ORG_MEMORY_EMBED_TIMEOUT_MS');
   }
 
+  /** specs/20260825-architecture-map (senior design review M1/M2) — see config.schema.ts. */
+  get architectureQueryTimeoutMs(): number {
+    return this.get('ARCHITECTURE_QUERY_TIMEOUT_MS');
+  }
+
+  /** specs/20260825-architecture-map (senior design review S2/R21) — see config.schema.ts. */
+  get architectureIngestAbandonAfterMs(): number {
+    return this.get('ARCHITECTURE_INGEST_ABANDON_AFTER_MS');
+  }
+
   /** #1035 — see config.schema.ts. */
   get diagnosisRunTimeoutMs(): number {
     return this.get('DIAGNOSIS_RUN_TIMEOUT_MS');

@@ -12,6 +12,8 @@ import {
   type TriggerRepeatedPayload,
   type SeverityProposedPayload,
   type TriggerResult,
+  type CategorySuggestedPayload,
+  suggestCategoryForSource,
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -70,7 +72,14 @@ export type IngestPath =
   // header (Opsgenie's shape; a contact point cannot sign a body) on the generic
   // `POST /triggers/grafana` route. Until a dedicated secret column exists the header carries
   // the organization's ingest token — see `providers/grafana.provider.ts`'s header.
-  | 'grafana';
+  | 'grafana'
+  // specs/20260825-vendor-status-watch (senior design review, M4): which CREDENTIAL PATH
+  // admitted the trigger, not which source it came from (that is `normalized.source`, already
+  // 'vendor-status' via `INTERNAL_TRIGGER_SOURCES`). A background poller inside Landfall has no
+  // credential path at all — unlike `manual`/`edge-investigation` above, which both stamp
+  // 'session' because a human's own session admitted them. 'internal' is reusable by any future
+  // poller-originated internal source without inventing a new member each time.
+  | 'internal';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -415,6 +424,38 @@ export class TriggersService {
     org: TriggerOrg,
   ): Promise<TriggerResult> {
     return this.ingestIdentityBearing(normalized, org, 'grafana');
+  }
+
+  /**
+   * Seed an incident from the vendor-status watch poller's own match decision
+   * (specs/20260825-vendor-status-watch). Senior design review M2 fix: the
+   * ORIGINAL draft called {@link ingest} directly here, which unconditionally
+   * opens a new incident with no dedup lookup at all — every poll of a
+   * still-open advisory would have opened ANOTHER incident forever, and a
+   * vendor's own "resolved" update would never have produced
+   * `trigger.recovered`. `decideForExternalRef`'s open/attach/repeat/recovery
+   * decision lives ONLY inside {@link ingestIdentityBearing}, so this is a
+   * one-line wrapper over it — the SAME method `ingestAutomated`/`ingestBuzz`/
+   * `ingestGrafana` already funnel through.
+   *
+   * `ingestIdentityBearing` is a private method of THIS class; `TypeScript`
+   * privacy is class-scoped, so a sibling method needs no visibility change to
+   * call it.
+   *
+   * The caller (`VendorStatusPollJob`) is responsible for setting
+   * `normalized.externalRef` ({@link ExternalTriggerRef} with ALL of `system:
+   * 'vendor-status'`, `id: '<provider>:<providerAdvisoryId>'`, `deliveryId:
+   * '<provider>:<providerAdvisoryId>:<providerUpdatedAtIso>'` — M3, all three
+   * are required by the schema), `normalized.deliveryIdSource = 'provider'`
+   * (so the replay check actually runs), and `normalized.kind` (`'trigger'`
+   * for an open/still-open match, `'recovery'` for a vendor's own `resolved`
+   * status update).
+   */
+  async ingestVendorStatus(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'internal');
   }
 
   /**
@@ -932,6 +973,45 @@ export class TriggersService {
       },
       actorId,
     );
+
+    // `category.suggested` (seq 2) — 639-incident-classification (FR-002/
+    // FR-005). Omitted entirely when the source has no mapped category
+    // (FR-004: absence of an event, not a null-payload event) — the literal
+    // `2` is illustrative of "the next seq after severity.proposed", not a
+    // global invariant; `expectedSeq` is enforced per-append against the
+    // incident's actual tail, so a future event lands wherever the tail
+    // actually is regardless of whether this one fired.
+    //
+    // S3 (senior design review): wrapped non-fatally. This classification
+    // carries no information the incident actually needs to exist — a 409/
+    // failure here must never abort ingest of a REAL alert (whose row and
+    // `incident.triggered`/`severity.proposed` already committed above) or
+    // 500 the provider's webhook over a badge. A logged skip is enough;
+    // the incident simply stays unclassified, exactly as if the source had
+    // no mapping at all.
+    const suggestedCategory = suggestCategoryForSource(normalized.source);
+    if (suggestedCategory) {
+      const categoryPayload: CategorySuggestedPayload = {
+        category: suggestedCategory,
+        source: normalized.source,
+      };
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incident.id,
+          {
+            type: TRIGGER_EVENT_TYPES.CATEGORY_SUGGESTED,
+            expectedSeq: 2,
+            payload: { ...categoryPayload },
+          },
+          actorId,
+        );
+      } catch (e) {
+        this.logger.warn(
+          `category.suggested append failed for incident ${incident.id} (non-fatal, incident stays unclassified): ${(e as Error).message}`,
+        );
+      }
+    }
 
     await this.audit.record({
       tenantId: org.id,

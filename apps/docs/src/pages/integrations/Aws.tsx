@@ -59,134 +59,92 @@ landfall connect aws`}</pre>
         </li>
       </ul>
 
-      <h2>Manual alternative</h2>
+      <h2>Guided setup from the web app (least privilege, no keys)</h2>
       <p className="lead">
-        Everything the command does, by hand. The role is deliberately auditable in one screen:
-        the AWS-managed <span className="mono">ReadOnlyAccess</span> policy, a trust statement
-        pinned to Landfall's platform principal, and a required <em>external id</em> so nobody
-        else can ask Landfall to assume your role on their behalf (confused-deputy protection).
-        Both variants of the published module produce the identical role.
+        Choosing <strong>IAM role</strong> in <span className="mono">Settings → Integrations →
+        AWS (CloudWatch)</span> opens a step-by-step wizard that replaces everything you used to
+        have to know by hand. You no longer invent your own external id or write your own trust
+        policy, and the permission policy the wizard hands you is scoped to exactly the AWS actions
+        Landfall's CloudWatch reads actually use — not the broad AWS-managed{' '}
+        <span className="mono">ReadOnlyAccess</span> policy the CLI path below still uses.
       </p>
       <ol className="steps">
         <li>
-          <h3>Get the two Landfall-side values</h3>
+          <h3>Open the wizard</h3>
           <p>
-            The module needs Landfall's <strong>platform principal ARN</strong> (the identity
-            that will assume your role, provided by Landfall; ask your Landfall contact or see
-            your deployment's documentation) and an <strong>external id</strong> you generate
-            yourself (any hard-to-guess string of 8+ characters, e.g.{' '}
-            <span className="mono">openssl rand -hex 16</span>). You will enter the same external
-            id on both sides.
+            In <span className="mono">Settings → Integrations → AWS (CloudWatch)</span>, choose{' '}
+            <strong>IAM role</strong> as the authentication mode. Landfall immediately generates a
+            high-entropy external id for this connection — you never type or choose one yourself.
           </p>
         </li>
         <li>
-          <h3>Create the role: two commands, nothing to clone</h3>
+          <h3>Copy the trust policy</h3>
           <p>
-            With your own AWS CLI credentials (CloudFormation variant: no Terraform needed, no
-            repository visit needed):
+            The wizard shows a complete trust-policy document, already naming Landfall's real
+            current-environment principal (the same identity{' '}
+            <span className="mono">/o/:slug/integrations/aws/onboarding-info</span> reports) and
+            the external id from step 1 — one click copies it.
           </p>
-          <pre className="mono">{`curl -fsSLo landfall-role.yaml \\
-  https://raw.githubusercontent.com/landfalls-ai/landfall-aws-onboarding/v0.1.0/cloudformation/landfall-readonly-role.yaml
+        </li>
+        <li>
+          <h3>Copy the permission policy</h3>
+          <p>
+            The default policy grants exactly the six CloudWatch metrics/logs actions Landfall's
+            telemetry reads use. You can optionally name specific CloudWatch Logs groups to scope
+            the logs statements to (otherwise they stay account-wide, which the wizard explains is
+            a fallback, not a shortcut), and opt into two clearly separate, honestly labeled
+            add-on statements: <strong>architecture map</strong> (recommended — powers Landfall's
+            automatic ECS/load-balancer architecture mapping; declining it means that map stays
+            incomplete for this account) and <strong>optional capabilities</strong> (extra detail
+            the investigator can use opportunistically). One click copies the finished JSON.
+          </p>
+        </li>
+        <li>
+          <h3>Create the role in your own AWS account</h3>
+          <p>
+            The wizard shows both an AWS console click-path and the equivalent CLI commands using
+            the two documents above:
+          </p>
+          <pre className="mono">{`aws iam create-role \\
+  --role-name landfall-readonly \\
+  --assume-role-policy-document file://trust-policy.json
 
-aws cloudformation deploy \\
-  --template-file landfall-role.yaml \\
-  --stack-name landfall-onboarding \\
-  --capabilities CAPABILITY_NAMED_IAM \\
-  --parameter-overrides \\
-    LandfallPrincipalArn=<landfall platform principal> \\
-    ExternalId=<your generated external id>
+aws iam create-policy \\
+  --policy-name landfall-readonly-policy \\
+  --policy-document file://permission-policy.json
 
-aws cloudformation describe-stacks --stack-name landfall-onboarding \\
-  --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text`}</pre>
-          <p>Or, if your infrastructure is Terraform, the same role as a pinned module:</p>
-          <pre className="mono">{`module "landfall_onboarding" {
-  source                 = "github.com/landfalls-ai/landfall-aws-onboarding//terraform?ref=v0.1.0"
-  landfall_principal_arn = "<landfall platform principal>"
-  external_id            = "<your generated external id>"
-}`}</pre>
+aws iam attach-role-policy \\
+  --role-name landfall-readonly \\
+  --policy-arn <arn from the create-policy output>`}</pre>
           <p>
-            Want to read what you're about to run first? The template and module are ~50 audited
-            lines each in{' '}
-            <a href="https://github.com/landfalls-ai/landfall-aws-onboarding">
-              landfalls-ai/landfall-aws-onboarding
-            </a>
-            . One role, the AWS-managed <span className="mono">ReadOnlyAccess</span> policy, a
-            pinned trust statement, and nothing else.
+            This creates a reusable, versioned customer-managed policy attached to the role — AWS's
+            own recommended pattern for a role a third party assumes — rather than an inline policy
+            welded to the role.
           </p>
         </li>
         <li>
-          <h3>Open Settings → Integrations → AWS (CloudWatch)</h3>
+          <h3>Paste back the role ARN and finish</h3>
           <p>
-            Set <span className="mono">Authentication</span> to <strong>role</strong>, enter the
-            module's <span className="mono">role_arn</span> output, your region, and the same
-            external id you generated above.
+            Paste the resulting role ARN into the wizard's last step and submit. Landfall verifies
+            the connection with the same single <span className="mono">GetCallerIdentity</span>{' '}
+            call every AWS connection already goes through — success proves authentication and
+            shows you <em>which</em> account it reached. Back on the Integrations list, AWS
+            (CloudWatch) shows <strong>Configured</strong> alongside a live{' '}
+            <span className="mono">healthy</span> check, exactly as any AWS connection does today.
           </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">Settings → Integrations → AWS (CloudWatch)</div>
-              </div>
-              <img
-                src="/images/aws/integrations-panel-empty.jpg"
-                alt="Landfall's AWS (CloudWatch) integration panel with empty fields for Authentication, Region, Role ARN, Access key id, Secret access key, Session token, and External id."
-              />
-            </div>
-          </figure>
-        </li>
-        <li>
-          <h3>Fill in the role and save</h3>
           <p>
-            The values below are examples. Use your own role's ARN, your own region, and the
-            external id you generated, never anyone else's.
+            Once connected, the connection's status view offers an on-demand{' '}
+            <strong>test resource access</strong> check that reports, separately, whether metrics
+            reads and whether logs reads actually succeed against your role's real policy — useful
+            for catching a too-narrow policy during setup rather than mid-incident.
           </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">Settings → Integrations → AWS (CloudWatch)</div>
-              </div>
-              <img
-                src="/images/aws/integrations-panel-filled.jpg"
-                alt="The same panel filled in: Authentication set to role, an example Role ARN (arn:aws:iam::123456789012:role/landfall-readonly), a region, and a masked External id value."
-              />
-            </div>
-            <figcaption>
-              Landfall verifies the connection with a single{' '}
-              <span className="mono">GetCallerIdentity</span> call: success proves authentication
-              and shows you <em>which</em> account it reached, so a plausible-but-wrong account is
-              visible immediately. Secret and token fields are write-only: once saved, Landfall
-              never displays them back.
-            </figcaption>
-          </figure>
-        </li>
-        <li>
-          <h3>Confirm it's connected</h3>
-          <p>
-            Back on the Integrations list, AWS (CloudWatch) shows{' '}
-            <strong>Configured</strong> alongside a live{' '}
-            <span className="mono">healthy</span> check.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">Settings → Integrations</div>
-              </div>
-              <img
-                src="/images/aws/integrations-list-configured.jpg"
-                alt="Landfall's Integrations list showing the AWS (CloudWatch) tile with a green Configured status and a healthy check, alongside Coralogix also showing Configured."
-              />
-            </div>
-          </figure>
         </li>
       </ol>
+      <p>
+        <em>
+          Annotated screenshots of each wizard step are coming in a follow-up update to this page.
+        </em>
+      </p>
 
       <h2>Alternative: access keys</h2>
       <p className="lead">
@@ -220,14 +178,53 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
         </li>
       </ul>
 
+      <h2>Cloud security signals: GuardDuty, Security Hub, WAF</h2>
+      <p className="lead">
+        The same connection also reads three AWS-native security services — <strong>no second
+        connection, no extra step</strong>. The moment your AWS integration above is configured,
+        Landfall and Beacon can also read:
+      </p>
+      <ul>
+        <li>
+          <strong>GuardDuty</strong> — the account's threat-detection findings (discovers the
+          account's detector, then lists and retrieves findings).
+        </li>
+        <li>
+          <strong>Security Hub</strong> — aggregated ASFF findings (GuardDuty's own findings
+          plus every other AWS security service Security Hub aggregates).
+        </li>
+        <li>
+          <strong>WAF (WAFv2)</strong> — Web ACL discovery and sampled/blocked request data, for
+          both regional resources and CloudFront distributions.
+        </li>
+      </ul>
+      <p className="lead">
+        The AWS-managed <span className="mono">ReadOnlyAccess</span> policy your role already
+        uses (above) already includes read access to all three — connecting AWS once is still
+        the only setup step for telemetry, cloud, <em>and</em> security signals. Each service is
+        independently optional in practice: GuardDuty or Security Hub not being enabled in your
+        account is a normal, gracefully-degraded state, not an error.
+      </p>
+      <div className="callout warn">
+        <span className="callout-label">Same region caveat applies here too</span>
+        <p>
+          GuardDuty detectors, Security Hub findings, and regional WAF Web ACLs are all scoped to
+          the connection's region (WAFv2 CloudFront-scope Web ACLs are the one exception —
+          they're global, served from <span className="mono">us-east-1</span> regardless of your
+          connection's region). An empty result can mean "nothing to find" or "wrong region for
+          this account's resources" — the same ambiguity CloudWatch already has.
+        </p>
+      </div>
+
       <h2>What Beacon does with the connection</h2>
       <p className="lead">
         When an incident opens, the agent's working context is built from{' '}
         <em>everything your organization has connected</em>: every source, every connection,
         each with its own operations. With AWS connected it can list and read CloudWatch metrics
-        and log groups from the specific account a read names, cite them as provenance in its
-        findings, and chart them on the incident canvas. It is read-only by construction: there
-        is no write tool, and every suggested remediation is applied by a human outside Landfall.
+        and log groups, GuardDuty and Security Hub findings, and WAF sampled/blocked requests —
+        all from the specific account a read names — cite them as provenance in its findings, and
+        chart them on the incident canvas. It is read-only by construction: there is no write
+        tool, and every suggested remediation is applied by a human outside Landfall.
       </p>
 
       <div className="callout warn">
@@ -266,6 +263,13 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
               <td>
                 Named connections per account, or a management connection with declared member
                 accounts
+              </td>
+            </tr>
+            <tr>
+              <th>Security signals</th>
+              <td>
+                GuardDuty findings, Security Hub findings, WAF sampled/blocked requests — read
+                through this same connection, no extra setup
               </td>
             </tr>
           </tbody>

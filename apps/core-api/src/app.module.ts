@@ -33,11 +33,16 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+// 604-aws-iam-onboarding (Story 5): a SEPARATE module from IntegrationsModule —
+// see its own header for why (TenantPluginRegistry access without recreating
+// the IntegrationsModule<->SignalsModule cycle).
+import { AwsResourceAccessModule } from './integrations/aws-resource-access.module';
 // 20260906-204144-data-source-sdk (US5): the data source marketplace, per-organization
 // install state over the same provider registry IntegrationsModule holds.
 import { MarketplaceModule } from './marketplace/marketplace.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { VoiceModule } from './voice/voice.module';
+import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
 import { OnCallModule } from './oncall/oncall.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
@@ -52,6 +57,8 @@ import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
+import { ArchitectureMapModule } from './architecture-map/architecture-map.module';
+import { VendorStatusModule } from './vendor-status/vendor-status.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { MailModule } from './mail/mail.module';
 import { FlagsModule } from './flags/flags.module';
@@ -148,13 +155,28 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,
+    AwsResourceAccessModule,
     MarketplaceModule,
     MetricsModule,
     VoiceModule,
+    // 20260825-architecture-auto-mapping: dual-imported here AND in worker-app.module.ts
+    // (VoiceModule/OrgMemoryModule's own precedent) — the controller/read/trigger surface
+    // needs this process's HTTP routing; the scheduled job and connection-changed reactor
+    // exist here too but only ever ACT in background-worker, via runsBackgroundRole.
+    ArchitectureModule,
     // Feature 054 — Org Memory: per-organization institutional memory that
     // closes the loop between incidents (extraction on close, downgrade
     // detection, admin view/correct/delete, Edge Bridge history + summary).
     OrgMemoryModule,
+    // specs/20260825-architecture-map: explicit direct import (not relied on
+    // transitively via OrgMemoryModule) matching this codebase's own
+    // "list every module explicitly" convention (see OrgMemoryModule itself).
+    ArchitectureMapModule,
+    // specs/20260825-vendor-status-watch (epic #2029): dual-imported here AND in
+    // worker-app.module.ts, mirroring ArchitectureMapModule's own precedent immediately above —
+    // the controller only ever ACTS here; the poll job only ever acts in background-worker
+    // (runsBackgroundRole gates).
+    VendorStatusModule,
     WorkflowsModule,
     // 20260905-104436-buzz-acp-integration: the Buzz connection routes, reactor, retry
     // sweep and canvas mirror. Default-off and simulated until an admin connects.

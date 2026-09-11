@@ -30,6 +30,10 @@ import {
   FakeSourceFactory,
   GithubSourceFactory,
   GrafanaSourceFactory,
+  // 627-aws-security-signals
+  GuardDutySourceFactory,
+  SecurityHubSourceFactory,
+  WafV2SourceFactory,
   LokiSourceFactory,
   McpSourceFactory,
   PluginRegistry,
@@ -37,6 +41,7 @@ import {
   RemoteSourceFactory,
   SentrySourceFactory,
   SourcePluginFactoryRegistry,
+  VendorStatusSourceFactory,
 } from '@landfall/signals';
 import { AwsIntegrationAdapter, GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { IntegrationsModule } from '../integrations/integrations.module';
@@ -48,12 +53,22 @@ import { TenantPluginRegistry } from './tenant-plugin-registry';
 // module, so the resolver can refuse an uninstalled source without a new cycle.
 import { SourceInstallModule } from '../marketplace/source-install.module';
 import { SourceInstallService } from '../marketplace/source-install.service';
+// specs/20260825-vendor-status-watch (senior design review S1/S3): the read port for the
+// vendor-status plugin (depends only on the global PrismaService — no module import needed)
+// and the shared entitlement gate.
+import { VendorStatusReadStoreService } from '../vendor-status/vendor-status-read-store.service';
+import { VendorStatusEntitlementService } from '../vendor-status/vendor-status-entitlement.service';
 
 /** The telemetry sources this deployment offers. A duplicate source id throws at
  * boot (`SourcePluginFactoryRegistry.register`), never silently replaces. */
 export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
   return new SourcePluginFactoryRegistry()
     .register(new CloudWatchSourceFactory())
+    // 627-aws-security-signals: grouped with CloudWatch — all four share the 'aws' integration
+    // (same position/order as libs/signals/src/registry/default-factories.ts).
+    .register(new GuardDutySourceFactory())
+    .register(new SecurityHubSourceFactory())
+    .register(new WafV2SourceFactory())
     .register(new DatadogSourceFactory())
     .register(new CoralogixSourceFactory())
     .register(new GithubSourceFactory())
@@ -68,13 +83,17 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     // Source Protocol, and the dev-only fake source (reachable only once the fake
     // integration adapter is itself registered under LANDFALL_FAKE_SOURCE=1).
     .register(new RemoteSourceFactory())
-    .register(new FakeSourceFactory());
+    .register(new FakeSourceFactory())
+    // specs/20260825-vendor-status-watch: no credential — status feeds are public.
+    .register(new VendorStatusSourceFactory());
 }
 
 @Module({
   imports: [IntegrationsModule, SourceInstallModule],
   providers: [
     { provide: SourcePluginFactoryRegistry, useFactory: buildSourceFactoryRegistry },
+    VendorStatusReadStoreService,
+    VendorStatusEntitlementService,
     {
       provide: TenantCredentialResolver,
       useFactory: (
@@ -84,12 +103,34 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         config: AppConfigService,
         factories: SourcePluginFactoryRegistry,
         installs: SourceInstallService,
-      ) => new TenantCredentialResolver(store, aws, Date.now, githubAppAuth, config.nodeEnv, factories, installs),
+        vendorStatusEntitlement: VendorStatusEntitlementService,
+        vendorStatusStore: VendorStatusReadStoreService,
+      ) =>
+        new TenantCredentialResolver(
+          store,
+          aws,
+          Date.now,
+          githubAppAuth,
+          config.nodeEnv,
+          factories,
+          installs,
+          vendorStatusEntitlement,
+          vendorStatusStore,
+        ),
       // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
       // dev-relay override (`buzz/relay-url.ts`) and the remote source's
       // plaintext-endpoint gate never read the environment themselves. No
       // credential from it reaches the resolver (see the header).
-      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, AppConfigService, SourcePluginFactoryRegistry, SourceInstallService],
+      inject: [
+        CONFIG_STORE,
+        AwsIntegrationAdapter,
+        GithubAppAuth,
+        AppConfigService,
+        SourcePluginFactoryRegistry,
+        SourceInstallService,
+        VendorStatusEntitlementService,
+        VendorStatusReadStoreService,
+      ],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is

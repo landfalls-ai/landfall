@@ -103,6 +103,19 @@ export interface IncidentView {
   status: string | null;
   severity: string | null;
   /**
+   * 639-incident-classification (FR-013, S5): the incident's classification,
+   * present EVERYWHERE this view is — including `create()` — unlike the
+   * `IncidentTileFields` group below. These two ride the same denormalized-
+   * column path as `title`/`status`/`severity` above (Decision 5: they join
+   * `refreshProjections`'/`listIncidents`'s existing `select`, not the
+   * separate marker-event fold `IncidentTileFields` uses), so they behave
+   * exactly like those three fields, not like `selfMonitoring`/`alertSource`
+   * below. A freshly-created incident simply reads `category: null,
+   * categoryConfirmed: false`, same as `title: null` does today.
+   */
+  category: string | null;
+  categoryConfirmed: boolean;
+  /**
    * The incident-tile fields ({@link IncidentTileFields}), present on LIST
    * responses only: `listIncidents` folds them from the page's creation-time
    * marker events so the org dashboard renders its per-row badges without a
@@ -752,6 +765,10 @@ export class IncidentsService {
           title: true,
           status: true,
           severity: true,
+          // 639-incident-classification (M1): without this, `toIncidentView`
+          // below has nothing to read — see its param type's comment.
+          category: true,
+          categoryConfirmed: true,
         },
         orderBy: { number: 'desc' },
         take: opts.limit + 1,
@@ -812,6 +829,26 @@ export class IncidentsService {
    * happened; a self-monitoring incident happened to Landfall's own
    * infrastructure, not the customer's). Both stay in the incident LISTING;
    * only the metrics exclude them.
+   *
+   * `20260826-org-metrics-clarity` FR-006/M1: this same lazy-backfill path
+   * also self-heals a row that WAS already folded, but under the pre-fix
+   * `computeIncidentMetrics` (no `incident.triggered` status branch) — such
+   * a row has a real `lastSeq` yet `status: null` for an incident that is
+   * genuinely `open`. Rejected alternatives (senior design review M1):
+   * (a) an `OnModuleInit` sweep — an unconditional full-tenant scan on every
+   * process boot is disproportionate to a fix this narrow, and no existing
+   * `BACKGROUND_ROLES` role is metrics-shaped; (b) a standalone
+   * `ts-node`/nx script — means standing up a second core-api process on the
+   * single t4g.small prod box, a real operational cost given that box's
+   * documented fragility (`dev-deploy-outage-2026-09-05`) for a fix this
+   * cheap. Re-folding an UNCHANGED timeline is idempotent (identical
+   * `lastSeq`, so {@link writeRollup}'s monotonic guard still accepts the
+   * write) and self-limiting: once healed, `status` is non-null and this
+   * branch never revisits that row again. The one case that re-folds on
+   * every read forever is an incident with neither `incident.opened` nor
+   * `incident.triggered` — `status` staying `null` there is documented,
+   * correct behavior (spec.md Edge Cases: "should not exist"), expected to
+   * be an empty set in practice, so the wasted re-fold is a non-issue.
    */
   async getOrgMetrics(slug: string): Promise<OrgMetrics> {
     const tenantId = await this.resolveTenantId(slug);
@@ -832,13 +869,18 @@ export class IncidentsService {
 
       // One-time lazy backfill (FR-013): incidents created before this
       // projection existed have no row yet. This is the ONLY path on which a
-      // metrics read touches timeline_events, and only for an incident that
-      // has never been folded — once per incident, ever.
-      const missing = incidents.map((i) => i.id).filter((id) => !byId.has(id));
-      if (missing.length > 0) {
-        let backfilled = 0;
-        for (let i = 0; i < missing.length; i += METRICS_BACKFILL_BATCH_SIZE) {
-          const batch = missing.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+      // metrics read touches timeline_events for a never-folded incident.
+      //
+      // Also re-folds any row already flagged stale-null-status above (M1) —
+      // see the method doc for why re-fold-on-read was chosen over a
+      // separate rebuild mechanism.
+      const staleNullStatus = rows.filter((row) => row.status === null).map((row) => row.incidentId);
+      const neverFolded = incidents.map((i) => i.id).filter((id) => !byId.has(id));
+      const toRefold = [...neverFolded, ...staleNullStatus];
+      if (toRefold.length > 0) {
+        let refolded = 0;
+        for (let i = 0; i < toRefold.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+          const batch = toRefold.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
           for (const incidentId of batch) {
             const timelineRows = await this.loadTimeline(tx, incidentId);
             const input = this.computeRollup(incidentId, tenantId, timelineRows);
@@ -847,11 +889,12 @@ export class IncidentsService {
               metrics: input.metrics,
               excludedFromMetrics: input.excludedFromMetrics,
             });
-            backfilled += 1;
+            refolded += 1;
           }
         }
         this.logger.debug(
-          `incident-metrics: lazily backfilled ${backfilled} row(s) for tenant ${tenantId}`,
+          `incident-metrics: lazily (re)folded ${refolded} row(s) for tenant ${tenantId} ` +
+            `(${neverFolded.length} never-folded, ${staleNullStatus.length} stale-null-status)`,
         );
       }
 
@@ -859,7 +902,8 @@ export class IncidentsService {
     });
 
     const included = entries.filter((e) => !e.excludedFromMetrics).map((e) => e.metrics);
-    return rollupOrgMetrics(included);
+    const excludedIncidentCount = entries.filter((e) => e.excludedFromMetrics).length;
+    return rollupOrgMetrics(included, excludedIncidentCount);
   }
 
   /**
@@ -982,6 +1026,13 @@ export class IncidentsService {
         title: state.title,
         status: state.status,
         severity: state.severity,
+        // 639-incident-classification (M1): the denormalized read-model
+        // columns this method exists to keep in sync — without this write,
+        // `category`/`categoryConfirmed` would fold correctly in `getState`
+        // (which reads the timeline directly) but never reach the `incidents`
+        // row `listIncidents`/`create` read from.
+        category: state.category,
+        categoryConfirmed: state.categoryConfirmed,
       },
     });
     await writeRollup(tx, this.computeRollup(incidentId, tenantId, rows));
@@ -1117,6 +1168,15 @@ export class IncidentsService {
       title: string | null;
       status: string | null;
       severity: string | null;
+      // 639-incident-classification (M1): both call sites (`create()`'s raw
+      // Prisma-created row and `listIncidents()`'s explicit `select`, below)
+      // must actually carry these two columns, or this mapping silently
+      // drops them before the response — the exact bug the senior design
+      // review's M1 caught (the plan added `category` to the Prisma schema
+      // and to `listIncidents`'s select but never here, so nothing would
+      // ever have reached a consumer).
+      category: string | null;
+      categoryConfirmed: boolean;
     },
     orgName: string,
   ): IncidentView {
@@ -1128,6 +1188,8 @@ export class IncidentsService {
       title: incident.title,
       status: incident.status,
       severity: incident.severity,
+      category: incident.category,
+      categoryConfirmed: incident.categoryConfirmed,
     };
   }
 

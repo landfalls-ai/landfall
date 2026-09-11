@@ -37,6 +37,14 @@ export const TRIGGER_EVENT_TYPES = {
   /** The provider reports the alert recovered. Recorded on the open room;
    * resolving the incident stays a human decision (PagerDuty precedent). */
   TRIGGER_RECOVERED: 'trigger.recovered',
+  /**
+   * 639-incident-classification: the system's auto-classification of an
+   * incident's "color" (security/infra/app), derived from the trigger's
+   * source via `TRIGGER_SOURCE_CATEGORY_MAP` (`./incident-category.ts`).
+   * Never authoritative on its own — see `category.changed` in
+   * `dto/incidents.ts` for the human decision that confirms/overrides it.
+   */
+  CATEGORY_SUGGESTED: 'category.suggested',
 } as const;
 
 /** Union of the feature-002 timeline event type strings. */
@@ -132,7 +140,14 @@ export const IncidentTriggeredPayloadSchema = z.object({
   // radius, which is the same reason `opsgenie` is its own member rather than reusing `token`.
   // 20260905-104436-buzz-acp-integration (US4): 'buzz' added the same way — a distinct credential
   // (a per-organization shared secret on `POST /triggers/buzz/:slug`) with a distinct blast radius.
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana']),
+  // specs/20260825-vendor-status-watch (senior design review, M4): 'internal' — NOT
+  // 'vendor-status'. This field documents which CREDENTIAL PATH admitted the trigger; a
+  // background poller inside Landfall (the vendor-status watch) has none at all, unlike
+  // `manual`/`edge-investigation` which both stamp 'session' because a human's own session
+  // admitted them. 'internal' is reusable by any future poller-originated internal source without
+  // inventing a new member each time — `source` (already carrying 'vendor-status' via
+  // `INTERNAL_TRIGGER_SOURCES`) still answers WHERE the trigger came from.
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana', 'internal']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *
@@ -258,3 +273,22 @@ export const OpsgenieAlertActionPayloadSchema = z.object({
 export type OpsgenieAlertActionPayload = z.infer<
   typeof OpsgenieAlertActionPayloadSchema
 >;
+
+/**
+ * `category.suggested` payload — the system's auto-classification at open
+ * time (639-incident-classification, FR-002/FR-005).
+ *
+ * `category` is `z.string()`, NOT `IncidentCategorySchema` — deliberately
+ * mirroring `SeverityProposedPayloadSchema.severity` above: the payload
+ * carries whatever `suggestCategoryForSource` produced (always a real
+ * `IncidentCategory` member in practice, since that function only returns
+ * members of the vocabulary or `null` — and `null` means no event is
+ * appended at all, see `incident-category.ts`), but the WIRE shape stays
+ * open so a future wider vocabulary never needs a schema migration here.
+ */
+export const CategorySuggestedPayloadSchema = z.object({
+  category: z.string(),
+  /** The trigger source the suggestion was derived from (provenance). */
+  source: TriggerSourceSchema,
+});
+export type CategorySuggestedPayload = z.infer<typeof CategorySuggestedPayloadSchema>;

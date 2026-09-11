@@ -31,9 +31,15 @@ import { href } from '../navigation';
 import { fmtClock, initials, participantName } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { agentColor } from './agentColor';
+import { CategoryBadge } from './CategoryBadge';
 import type { Presence } from '../api/warroom';
 
-interface WarRoomHeaderProps {
+// N3 (senior design review): this interface used to be un-exported, despite
+// every other header prop type in this file (`ShareMenuProps`) being a
+// private implementation detail while THIS one is the public contract a page
+// composing `WarRoomHeader` (`apps/web/src/pages/WarRoomPage.tsx`) types
+// against. Exported now so a consumer can actually name it.
+export interface WarRoomHeaderProps {
   /** The organization this incident belongs to — for the "← Incidents" link. */
   slug: string;
   /**
@@ -83,6 +89,15 @@ interface WarRoomHeaderProps {
    */
   selfMonitoring?: boolean;
   /**
+   * 639-incident-classification (FR-009): the incident's classification —
+   * `security`/`infra`/`app` today, or `null`/undefined = unclassified.
+   * Rendered as a `CategoryBadge` alongside the severity/status badges.
+   */
+  category?: string | null;
+  /** `false`/undefined = `category` is only an unreviewed auto-suggestion;
+   * `true` = a human confirmed or set it. */
+  categoryConfirmed?: boolean;
+  /**
    * Task #251 — how many items in this room are waiting on THIS viewer
    * (`AttentionProjection.counts.total`): staged claims awaiting their
    * position, their own context the room has since flagged, and their claims
@@ -104,6 +119,10 @@ interface WarRoomHeaderProps {
   /** Feature 20260817-095429 (FR-007): the Resolve / Reopen control, the last
    * item on the row (design revision 2026-09-03). Human-only; see ResolveControl. */
   resolveSlot?: React.ReactNode;
+  /** 639-incident-classification (FR-011): the classification override
+   * control, rendered directly next to the `CategoryBadge` it changes — see
+   * `CategoryOverrideControl`. Human-only. */
+  categorySlot?: React.ReactNode;
 }
 
 /** The count, capped so a pathological number cannot reflow the header. */
@@ -272,6 +291,9 @@ export function WarRoomHeader({
   startError = null,
   stageSlot,
   resolveSlot,
+  category = null,
+  categoryConfirmed = false,
+  categorySlot,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt, endedAt);
 
@@ -302,6 +324,8 @@ export function WarRoomHeader({
         </span>
       )}
       {stageSlot}
+      <CategoryBadge category={category} confirmed={categoryConfirmed} small />
+      {categorySlot}
       {selfMonitoring && (
         <Badge
           small

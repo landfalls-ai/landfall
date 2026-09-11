@@ -36,6 +36,8 @@ export * from './voice';
 export * from './integrations';
 // Data source marketplace (20260906-204144-data-source-sdk, US5).
 export * from './marketplace';
+// specs/20260825-vendor-status-watch (epic #2029).
+export * from './vendorStatus';
 export * from './metrics';
 export * from './oncall';
 export * from './vetting';

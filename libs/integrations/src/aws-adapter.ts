@@ -202,7 +202,9 @@ export function memberRoleArn(accountId: string, memberRoleName: string): string
 export class AwsIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'aws';
   readonly name = 'AWS (CloudWatch)';
-  readonly capabilities = ['telemetry', 'cloud'] as const;
+  // 627-aws-security-signals: 'security' added for the new GuardDuty/Security
+  // Hub/WAFv2 read scope — same connection, same credentials, no new consent flow.
+  readonly capabilities = ['telemetry', 'cloud', 'security'] as const;
   // Feature 20260818 (US3): the guide was already published (apps/docs/src/pages/integrations/Aws.tsx)
   // but this field was simply never set, so ProviderDetail.tsx's "Setup docs" link never rendered.
   readonly docsPath = 'integrations/aws';

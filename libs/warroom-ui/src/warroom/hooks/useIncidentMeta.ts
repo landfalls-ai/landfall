@@ -20,6 +20,14 @@ export interface IncidentMeta {
    */
   selfMonitoring: boolean;
   /**
+   * 639-incident-classification (M1): the incident's classification — the
+   * war-room badge's ONLY data source. `null` = unclassified.
+   */
+  category: string | null;
+  /** `false` = `category` is only an unreviewed auto-suggestion; `true` = a
+   * human confirmed or set it. Always `false` when `category` is `null`. */
+  categoryConfirmed: boolean;
+  /**
    * Feature 048: true until the incident-state query has resolved at least
    * once. `displayId`/`number` are indistinguishable-from-null both while
    * loading AND after a genuine failure, which is exactly the ambiguity that
@@ -46,6 +54,8 @@ export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
     number: (inner.number as number | null | undefined) ?? null,
     displayId: (inner.displayId as string | null | undefined) ?? null,
     selfMonitoring: inner.selfMonitoring === true,
+    category: (inner.category as string | null | undefined) ?? null,
+    categoryConfirmed: inner.categoryConfirmed === true,
     loading: isLoading,
   };
 }

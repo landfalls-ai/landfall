@@ -35,12 +35,20 @@ import {
 import {
   ElasticLoadBalancingV2Client,
   DescribeTargetHealthCommand,
+  DescribeLoadBalancersCommand,
+  DescribeTargetGroupsCommand,
   type DescribeTargetHealthCommandInput,
+  type DescribeLoadBalancersCommandInput,
+  type DescribeTargetGroupsCommandInput,
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import {
   ECSClient,
   DescribeServicesCommand,
+  ListClustersCommand,
+  ListServicesCommand,
   type DescribeServicesCommandInput,
+  type ListClustersCommandInput,
+  type ListServicesCommandInput,
 } from '@aws-sdk/client-ecs';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
@@ -225,6 +233,11 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           Statistics: 'e.g. ["Average"]',
           Dimensions: '[{ Name, Value }]',
         },
+        // 604-aws-iam-onboarding (research.md R5): the exact IAM footprint of this
+        // operation, next to the vendor knowledge this descriptor already owns —
+        // the permission-policy generator's drift test (apps/core-api) reads this.
+        iamActions: ['cloudwatch:GetMetricStatistics'],
+        permissionTier: 'core',
       },
       {
         operation: 'getMetricData',
@@ -236,6 +249,8 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           StartTime: 'RFC3339 or epoch',
           EndTime: 'RFC3339 or epoch',
         },
+        iamActions: ['cloudwatch:GetMetricData'],
+        permissionTier: 'core',
       },
       {
         operation: 'filterLogEvents',
@@ -250,18 +265,63 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           filterPattern: 'optional CloudWatch filter pattern',
           limit: 'optional max events',
         },
+        iamActions: ['logs:FilterLogEvents'],
+        permissionTier: 'core',
       },
       {
         operation: 'describeTargetHealth',
         kind: 'metrics',
         description: 'ELBv2 DescribeTargetHealth — target-group health (Pro-gated on LocalStack).',
         params: { TargetGroupArn: 'the target group ARN' },
+        iamActions: ['elasticloadbalancing:DescribeTargetHealth'],
+        permissionTier: 'architecture-map',
       },
       {
         operation: 'describeServices',
         kind: 'metrics',
         description: 'ECS DescribeServices — service task counts/deployments (Pro-gated on LocalStack).',
         params: { services: '[serviceName|ARN]', cluster: 'optional cluster' },
+        iamActions: ['ecs:DescribeServices'],
+        permissionTier: 'optional',
+      },
+      // ---- 20260825-architecture-auto-mapping: read-only inventory/discovery operations.
+      // `kind: 'changes'` reuses SourceKind's existing closed-vocabulary bucket for an
+      // infra-state read (the same one CloudTrail's lookupEvents above uses) rather than
+      // inventing a new value — see contracts/aws-inventory-read-operations.md (senior design
+      // review M1). All four are Pro-gated on LocalStack Community exactly like
+      // describeTargetHealth/describeServices above (research R19) — tested against a stubbed
+      // SDK client, never a real LocalStack container.
+      {
+        operation: 'listEcsClusters',
+        kind: 'changes',
+        description: 'ECS ListClusters — enumerate clusters as a starting point for listEcsServices (Pro-gated on LocalStack).',
+        params: {},
+        iamActions: ['ecs:ListClusters'],
+        permissionTier: 'architecture-map',
+      },
+      {
+        operation: 'listEcsServices',
+        kind: 'changes',
+        description: 'ECS ListServices — enumerate running services in a cluster, one Architecture Element candidate per service (Pro-gated on LocalStack).',
+        params: { cluster: 'the cluster to enumerate services in' },
+        iamActions: ['ecs:ListServices'],
+        permissionTier: 'architecture-map',
+      },
+      {
+        operation: 'listLoadBalancers',
+        kind: 'changes',
+        description: 'ELBv2 DescribeLoadBalancers — discover load balancers, feeding listTargetGroups (Pro-gated on LocalStack).',
+        params: {},
+        iamActions: ['elasticloadbalancing:DescribeLoadBalancers'],
+        permissionTier: 'architecture-map',
+      },
+      {
+        operation: 'listTargetGroups',
+        kind: 'changes',
+        description: 'ELBv2 DescribeTargetGroups — discover target groups, feeding describeTargetHealth and the target-group routing-relationship inference (Pro-gated on LocalStack).',
+        params: { loadBalancerArn: 'optional, scopes to one load balancer' },
+        iamActions: ['elasticloadbalancing:DescribeTargetGroups'],
+        permissionTier: 'architecture-map',
       },
       {
         operation: 'lookupEvents',
@@ -273,6 +333,8 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           EndTime: 'RFC3339 or epoch',
           LookupAttributes: 'optional [{ AttributeKey, AttributeValue }]',
         },
+        iamActions: ['cloudtrail:LookupEvents'],
+        permissionTier: 'optional',
       },
       // ---- discovery operations (feature 013): let the agent MAP what exists,
       // then query the one it wants. RAW passthrough like every other op.
@@ -286,6 +348,8 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           MetricName: 'optional filter',
           Dimensions: 'optional [{ Name, Value? }]',
         },
+        iamActions: ['cloudwatch:ListMetrics'],
+        permissionTier: 'core',
       },
       {
         operation: 'describeLogGroups',
@@ -296,6 +360,8 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           logGroupNamePrefix: 'optional prefix filter',
           limit: 'optional max groups',
         },
+        iamActions: ['logs:DescribeLogGroups'],
+        permissionTier: 'core',
       },
       {
         operation: 'describeLogStreams',
@@ -306,6 +372,8 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           logStreamNamePrefix: 'optional prefix filter',
           limit: 'optional max streams',
         },
+        iamActions: ['logs:DescribeLogStreams'],
+        permissionTier: 'core',
       },
     ];
   }
@@ -419,6 +487,22 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
           new DescribeServicesCommand(
             params as unknown as DescribeServicesCommandInput,
           ),
+        );
+      case 'listEcsClusters':
+        return this.ecs.send(
+          new ListClustersCommand({ ...params } as unknown as ListClustersCommandInput),
+        );
+      case 'listEcsServices':
+        return this.ecs.send(
+          new ListServicesCommand({ ...params } as unknown as ListServicesCommandInput),
+        );
+      case 'listLoadBalancers':
+        return this.elbv2.send(
+          new DescribeLoadBalancersCommand({ ...params } as unknown as DescribeLoadBalancersCommandInput),
+        );
+      case 'listTargetGroups':
+        return this.elbv2.send(
+          new DescribeTargetGroupsCommand({ ...params } as unknown as DescribeTargetGroupsCommandInput),
         );
       case 'lookupEvents':
         return this.cloudTrail.send(

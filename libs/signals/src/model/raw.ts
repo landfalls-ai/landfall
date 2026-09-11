@@ -74,6 +74,24 @@ export interface OperationDescriptor {
    * takes a window. 20260906-204144-data-source-sdk: populated from the plugin's own
    * `static readonly WINDOWS` table (registered through `model/window.ts`). */
   window?: import('./window').WindowSpec;
+  /**
+   * 604-aws-iam-onboarding (senior design review S2): the exact AWS IAM action(s) this
+   * operation requires, declared by the plugin next to the vendor knowledge it already
+   * owns. Optional — meaningless (and never set) for a non-AWS plugin. Lets a permission-
+   * policy generator and its drift test read a plugin's real IAM footprint directly,
+   * instead of string-matching an unrelated field (like a LocalStack-support label in
+   * `description`) as a proxy for it.
+   */
+  iamActions?: string[];
+  /**
+   * 604-aws-iam-onboarding (senior design review S1/S2): which permission-policy tier this
+   * operation's `iamActions` belong in. `'core'` (always granted), `'architecture-map'`
+   * (powers a specific shipped, default-on Landfall capability — declining it silently
+   * breaks that capability), or `'optional'` (genuinely optional, used opportunistically).
+   * Optional — absent/meaningless for a non-AWS plugin; defaults to `'core'` when a plugin
+   * that does set `iamActions` omits it.
+   */
+  permissionTier?: 'core' | 'architecture-map' | 'optional';
 }
 
 /**

@@ -1,9 +1,16 @@
-// default-factories.ts — the ten source factories this lib ships, in one list
+// default-factories.ts — the source factories this lib ships, in one list
 // (pluggable-core US4, R16). `createPluginRegistry` iterates this; core-api's
-// `TenantSignalsModule` registers the same ten explicitly and a spec there asserts the
+// `TenantSignalsModule` registers the same factories explicitly and a spec there asserts the
 // two agree, so a source added in one place cannot be missing from the other.
+// (Corrected 627-aws-security-signals: this comment said "ten" while the file already
+// shipped twelve; kept a plain, count-free description this time rather than re-drifting
+// the moment a thirteenth is added.)
 import type { SourcePluginFactory } from '../plugins/factory';
 import { CloudWatchSourceFactory } from '../plugins/cloudwatch/factory';
+// 627-aws-security-signals: three more AWS-backed sources sharing the 'aws' connection.
+import { GuardDutySourceFactory } from '../plugins/guardduty/factory';
+import { SecurityHubSourceFactory } from '../plugins/securityhub/factory';
+import { WafV2SourceFactory } from '../plugins/wafv2/factory';
 import { DatadogSourceFactory } from '../plugins/datadog/factory';
 import { CoralogixSourceFactory } from '../plugins/coralogix/factory';
 import { GithubSourceFactory } from '../plugins/github/factory';
@@ -17,12 +24,19 @@ import { McpSourceFactory } from '../plugins/mcp/factory';
 // dev-only fake source (see each factory's own header for why registration is unconditional).
 import { RemoteSourceFactory } from '../plugins/remote/factory';
 import { FakeSourceFactory } from '../plugins/fake/factory';
+// specs/20260825-vendor-status-watch: registered unconditionally, same as Remote/Fake above —
+// harmless when no tenant has a connection (research.md R3).
+import { VendorStatusSourceFactory } from '../plugins/vendor-status/factory';
 import { SourcePluginFactoryRegistry } from './factory-registry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
   return [
     new CloudWatchSourceFactory(),
+    // 627-aws-security-signals: grouped with CloudWatch — all four share the 'aws' integration.
+    new GuardDutySourceFactory(),
+    new SecurityHubSourceFactory(),
+    new WafV2SourceFactory(),
     new DatadogSourceFactory(),
     new CoralogixSourceFactory(),
     new GithubSourceFactory(),
@@ -34,6 +48,7 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new McpSourceFactory(),
     new RemoteSourceFactory(),
     new FakeSourceFactory(),
+    new VendorStatusSourceFactory(),
   ];
 }
 

@@ -44,6 +44,35 @@ export function resolveTrigger(trigger: NormalizedTrigger): TriggerResolution {
     };
   }
 
+  // specs/20260825-vendor-status-watch. A THIRD if-arm, not a `TriggerProvider` registry entry:
+  // like `manual`/`edge-investigation` above, the vendor-status watch poller has no `auth` mode
+  // (it is a background poller, not a webhook caller), so it cannot satisfy `TriggerProvider`'s
+  // required `auth` field.
+  //
+  // N1 (senior design review): reads `severityHints.priority` — set by the poller to the
+  // matched advisory's own `impact` — NEVER a nonexistent `trigger.payload.impact`
+  // (`NormalizedTrigger` has no `payload` field, only `rawPayload`/`severityHints`).
+  //
+  // The entity is resolved DIRECTLY from `entityHints[0]` (the matched `architecture_element_id`
+  // the poller's matcher already determined), not through `resolveEntityFromHints` — that helper
+  // infers an entity from ARN/distribution-id-shaped hints, which does not apply here: the entity
+  // is already known from the match, not inferred from the trigger's raw payload.
+  if (trigger.source === 'vendor-status') {
+    const impact = trigger.severityHints.priority; // 'critical' | 'major' | 'minor' | 'none'
+    const bySeverity: Record<string, string> = {
+      critical: 'sev1',
+      major: 'sev2',
+      minor: 'sev3',
+      none: 'sev4',
+    };
+    const proposedSeverity = bySeverity[impact ?? ''] ?? 'sev3';
+    return {
+      entity: { kind: 'external_dependency', id: trigger.entityHints[0] ?? '' },
+      proposedSeverity,
+      severityBasis: `vendor-status impact=${impact ?? 'unknown'}`,
+    };
+  }
+
   // A source the registry does not know is the legacy `cloudwatch` default —
   // the arm every pre-registry source fell through to. Reachable only for a
   // hand-built trigger, never for one a registered provider produced.

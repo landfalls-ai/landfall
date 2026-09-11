@@ -17,6 +17,19 @@ export interface Incident {
   status: string | null;
   severity: string | null;
   /**
+   * 639-incident-classification: the incident's classification. Present on
+   * EVERY response this interface backs (create + list), unlike the
+   * tile-fields group below — it rides the same denormalized-column path as
+   * `title`/`status`/`severity` above (see `IncidentView`'s own doc comment,
+   * `apps/core-api/src/incidents/incidents.service.ts`), not the separate
+   * marker-event fold the tile fields use. `null` = unclassified.
+   */
+  category: string | null;
+  /** `false` = `category` (if non-null) is only an unreviewed auto-suggestion.
+   * `true` = a human explicitly confirmed or set this value. Always `false`
+   * when `category` is `null`. */
+  categoryConfirmed: boolean;
+  /**
    * The incident-tile fields, present on LIST responses only: the server
    * folds them from each page's creation-time marker events so the dashboard
    * renders its per-row badges without a `GET .../state` per row. (That
@@ -83,6 +96,17 @@ export interface IncidentState {
     /** Feature 20260818 (incident-lifecycle-workflows): a separate axis from
      * `status`, not a replacement — see StageControl.tsx/useIncidentMeta.ts. */
     stage?: LifecycleStage | null;
+    /**
+     * 639-incident-classification: the incident's classification —
+     * `security`/`infra`/`app` today, or `null`/absent = unclassified. See
+     * `categoryConfirmed` below; never treat a non-null `category` as
+     * decided without checking it.
+     */
+    category?: string | null;
+    /** `false`/absent = `category` is only an unreviewed auto-suggestion;
+     * `true` = a human confirmed or set it. Always false/absent when
+     * `category` is null/absent. */
+    categoryConfirmed?: boolean;
     [key: string]: unknown;
   };
 }
@@ -162,6 +186,26 @@ export function reopenIncident(slug: string, id: string, expectedSeq: number): P
 // above — the server refuses it from an edge/guest principal (403).
 export function advanceStage(slug: string, id: string, expectedSeq: number, stage: string): Promise<TimelineEvent> {
   return appendIncidentEvent(slug, id, { type: 'stage.changed', expectedSeq, payload: { stage } });
+}
+
+// 639-incident-classification (FR-006/FR-007): confirming or overriding an
+// incident's classification is a human decision, same shape as resolve/
+// reopen/advanceStage above — the server refuses it from an edge/guest
+// principal (403). Confirming a suggestion as-is and overriding it to a
+// different value are the SAME event (spec.md Clarifications) — the caller
+// just passes the same value already suggested.
+export function setIncidentCategory(
+  slug: string,
+  id: string,
+  expectedSeq: number,
+  category: string,
+  previousCategory: string | null,
+): Promise<TimelineEvent> {
+  return appendIncidentEvent(slug, id, {
+    type: 'category.changed',
+    expectedSeq,
+    payload: { category, previousCategory },
+  });
 }
 
 export function pinWidget(slug: string, id: string, expectedSeq: number, sourceSeq: number): Promise<TimelineEvent> {

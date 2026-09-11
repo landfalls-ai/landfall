@@ -37,6 +37,8 @@ import { ResolveControl } from '@landfall/warroom-ui';
 import { useResolveIncident } from '@landfall/warroom-ui';
 import { StageControl } from '@landfall/warroom-ui';
 import { useAdvanceStage } from '@landfall/warroom-ui';
+import { CategoryOverrideControl } from '@landfall/warroom-ui';
+import { useCategoryOverride } from '@landfall/warroom-ui';
 import { useHumanEvent } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
@@ -162,6 +164,9 @@ export function WarRoomPage({
   const resolveCtl = useResolveIncident(slug, incident);
   // Feature 20260818 (incident-lifecycle-workflows): lifecycle stage advance.
   const stageCtl = useAdvanceStage(slug, incident);
+  // 639-incident-classification (FR-006/FR-007): confirm/override the
+  // incident's classification.
+  const categoryCtl = useCategoryOverride(slug, incident, meta.category);
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
@@ -377,6 +382,8 @@ export function WarRoomPage({
             archived={archived}
             severity={meta.severity}
             status={meta.status}
+            category={meta.category}
+            categoryConfirmed={meta.categoryConfirmed}
             openedAt={openedAt}
             endedAt={endedAt}
             investigation={investigation}
@@ -410,6 +417,17 @@ export function WarRoomPage({
                 error={resolveCtl.error}
                 onResolve={resolveCtl.resolve}
                 onReopen={resolveCtl.reopen}
+                compact
+              />
+            }
+            categorySlot={
+              <CategoryOverrideControl
+                category={meta.category}
+                confirmed={meta.categoryConfirmed}
+                archived={archived}
+                pending={categoryCtl.pending}
+                error={categoryCtl.error}
+                onSetCategory={categoryCtl.setCategory}
                 compact
               />
             }
