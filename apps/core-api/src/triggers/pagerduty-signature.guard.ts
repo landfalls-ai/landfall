@@ -47,7 +47,7 @@ export class PagerDutySignatureGuard extends TriggerWebhookGuard {
     secrets: PagerDutyWebhookSecrets,
     rejections: WebhookRejectionAudit,
   ) {
-    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), secrets, absent());
+    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), secrets, absent(), absent());
     this.pin = { providerId: 'pagerduty' };
   }
 }

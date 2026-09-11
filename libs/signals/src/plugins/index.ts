@@ -56,6 +56,12 @@ export {
   GrafanaPlugin,
   type GrafanaPluginConfig,
 } from './grafana/grafana.plugin';
+// 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR — a security-telemetry
+// source with its own dedicated connection (unlike GuardDuty's shared 'aws' key).
+export {
+  CortexXdrPlugin,
+  type CortexXdrPluginConfig,
+} from './cortex-xdr/cortex-xdr.plugin';
 // 20260905-104436-buzz-acp-integration: Buzz — the first CHAT source in the catalog; reads the
 // connected channel and its threads through the bot's signed relay reads (FR-024).
 export {
@@ -106,6 +112,7 @@ export { AzureMonitorSourceFactory, azureMonitorCredentialSchema } from './azure
 export { GcpMonitoringSourceFactory, gcpMonitoringCredentialSchema } from './gcp-monitoring/factory';
 export { GithubSourceFactory, githubCredentialSchema } from './github/factory';
 export { SentrySourceFactory, sentryCredentialSchema, sentryApiBase } from './sentry/factory';
+export { CortexXdrSourceFactory, cortexXdrCredentialSchema } from './cortex-xdr/factory';
 export { PrometheusSourceFactory, prometheusCredentialSchema } from './prometheus/factory';
 export { LokiSourceFactory, lokiCredentialSchema } from './loki/factory';
 export { GrafanaSourceFactory, grafanaCredentialSchema } from './grafana/factory';

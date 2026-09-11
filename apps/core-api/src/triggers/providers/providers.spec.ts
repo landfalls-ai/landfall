@@ -29,12 +29,14 @@ import {
 import {
   alertmanagerSeverity,
   coralogixSeverity,
+  cortexXdrSeverity,
   githubSeverity,
   parsePdWebhookEnvelope,
   sentrySeverity,
   type NormalizedTrigger,
   type TriggerProvider,
 } from '@landfall/triggers';
+import { isDatadogWebhook } from './datadog.provider';
 import {
   normalizeAlertmanager,
   normalizeAutomated,
@@ -215,6 +217,24 @@ const grafanaBody = () => ({
   message: '**Firing**\n\nValue: p99=2.4s',
 });
 
+/** A Cortex XDR incident-notification webhook body (641-cortex-xdr-integration).
+ * Deliberately carries a `tags` array too — the exact field shape that would
+ * misdetect as Datadog on the shared ingest-token surface (M4) were Cortex
+ * XDR ever field-sniffed against it; it never is, because it authenticates
+ * via its own `hmac-sha256` mode (M5). */
+const cortexXdrIncident = () => ({
+  incident_id: '7',
+  creation_time: 1700000000000,
+  modification_time: 1700000100000,
+  severity: 'high',
+  status: 'new',
+  description: 'Suspicious PowerShell execution',
+  alert_count: 3,
+  alert_sources: ['XDR Agent'],
+  tags: ['env:prod'],
+  xdr_url: 'https://xdr.example.com/incident-view/7',
+});
+
 /** `sev-n` from the canonical `SEV-n` the pure lib mappers speak. */
 const timeline = (mapped: { severity: string; basis: string }) => ({
   severity: mapped.severity.toLowerCase().replace('-', ''),
@@ -304,8 +324,39 @@ describe('detection on the shared ingest-token surface — order unchanged', () 
     expect(registry.detect(alertmanagerBatch(), { mode: 'ingest-token' })).toBeUndefined();
     expect(registry.detect(opsgenieDelivery(), { mode: 'ingest-token' })).toBeUndefined();
     expect(registry.detect(pagerdutyEnvelope(), { mode: 'ingest-token' })).toBeUndefined();
+    // 641-cortex-xdr-integration (M4/M5): cortex-xdr's OWN provider is never
+    // among the ingest-token-mode candidates (it is hmac-sha256) — see the
+    // dedicated M4/M5 test below for what a cortex-xdr-shaped body actually
+    // does on this surface, which is more subtle than "never matches
+    // anything" (Datadog's own pre-existing loose detector still claims it).
+    expect(registry.detect(cortexXdrIncident(), { mode: 'ingest-token' })?.id).not.toBe('cortex-xdr');
     expect(() => normalizeAutomated({ hello: 'world' })).toThrow(UnprocessableEntityException);
     expect(() => normalizeAutomated(buzzDelivery())).toThrow(UnprocessableEntityException);
+  });
+
+  it("M4 collision (senior review, resolved structurally by M5, not by fixing Datadog's own detector): a Cortex XDR body still satisfies isDatadogWebhook's loose `tags` check on the ingest-token surface — the fix is that a GENUINE Cortex XDR delivery never reaches that surface at all", () => {
+    // The collision the review found: isDatadogWebhook matches ANY body
+    // carrying a `tags` array, and Cortex XDR incidents carry one too. This
+    // is still true after M5 — fixing it was never the point, and doing so
+    // would only be a hand-fix for THIS one collision (the review's own
+    // rejected alternative), leaving the shared surface's field-sniffing
+    // fragility latent for the next provider.
+    expect(isDatadogWebhook(cortexXdrIncident())).toBe(true);
+    expect(registry.detect(cortexXdrIncident(), { mode: 'ingest-token' })?.id).toBe('datadog');
+    // What M5 actually guarantees: cortex-xdr's own auth mode is hmac-sha256,
+    // so a GENUINE Cortex XDR delivery — signed with X-XDR-HMAC-SHA256, sent
+    // to its own /triggers/cortex-xdr/:slug route — never carries a bearer
+    // ingest token and never reaches this ingest-token detect() call in the
+    // first place (`verifyIngestToken` 401s it before any body shape is
+    // inspected). The scenario above (a cortex-xdr-shaped body arriving on
+    // the shared ingest-token surface with a VALID bearer token for some
+    // org) is not a real delivery path — it would require an attacker or a
+    // misconfiguration to already hold a valid ingest token, at which point
+    // Datadog's own loose detector is the pre-existing, orthogonal behavior
+    // this feature neither introduces nor is responsible for fixing.
+    expect(registry.require('cortex-xdr').auth.mode).toBe('hmac-sha256');
+    // A genuine Datadog delivery is completely unaffected either way.
+    expect(registry.detect(datadogWebhook(), { mode: 'ingest-token' })?.id).toBe('datadog');
   });
 
   it('recognizes every provider body without a URL, and tells Grafana from Alertmanager', () => {
@@ -502,6 +553,49 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(p.auth).toEqual({ mode: 'shared-header', secretRef: 'organization.triggerIngestTokenHash', header: 'x-landfall-grafana-secret' });
   });
 
+  it('cortex-xdr (641-cortex-xdr-integration): alert source hint, high -> sev2, xdr_url is the click-through, hmac-sha256 auth', () => {
+    const p = registry.require('cortex-xdr');
+    expect(p.auth).toEqual({
+      mode: 'hmac-sha256',
+      secretRef: 'integration:cortex-xdr.webhookSecret',
+      signatureHeader: 'x-xdr-hmac-sha256',
+      scheme: 'cortex-xdr-sha256',
+      tenantFrom: 'url-slug',
+    });
+    const r = replay(p, cortexXdrIncident());
+    expect(r.title).toBe('Cortex XDR incident 7');
+    expect(r.normalized.entityHints).toEqual(['XDR Agent']);
+    expect(r.entity).toEqual({ kind: 'unknown', id: 'Cortex XDR incident 7' });
+    expect(r.severity).toEqual(timeline(cortexXdrSeverity('high')));
+    expect(r.severity.severity).toBe('sev2');
+    expect(r.severity.basis).toMatch(/^cortex-xdr /);
+    expect(r.normalized.occurredAt).toBe(new Date(1700000000000).toISOString());
+    expect(r.normalized.rawSummary).toBe('Suspicious PowerShell execution');
+    expect(r.normalized.externalRef).toMatchObject({
+      system: 'cortex-xdr',
+      id: 'cortex-xdr:incident:7',
+      url: 'https://xdr.example.com/incident-view/7',
+    });
+    expect(r.normalized.deliveryIdSource).toBe('derived');
+    expect(r.normalized.kind).toBe('trigger');
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+
+    // A repeat delivery for the SAME incident_id attaches to the same
+    // identity (FR-010) even though its content-hash deliveryId differs
+    // (S5: deliveryId is a per-delivery nonce, not a stable replay key).
+    const repeat = replay(p, { ...cortexXdrIncident(), status: 'in_progress', modification_time: 1700000200000 });
+    expect(repeat.normalized.externalRef?.id).toBe(r.normalized.externalRef?.id);
+    expect(repeat.normalized.externalRef?.deliveryId).not.toBe(r.normalized.externalRef?.deliveryId);
+
+    // A resolved-family status maps to a recovery, not a fresh trigger.
+    const resolved = replay(p, { ...cortexXdrIncident(), status: 'resolved_true_positive' });
+    expect(resolved.normalized.kind).toBe('recovery');
+
+    expect(p.detects(cortexXdrIncident())).toBe(true);
+    expect(p.detects({ incident_id: '7' })).toBe(false); // no creation_time
+    expect(p.detects({ creation_time: 1700000000000 })).toBe(false); // no incident_id
+  });
+
   it('the two person-originated sources still resolve outside the registry', () => {
     const manual: NormalizedTrigger = {
       source: 'manual',
@@ -531,6 +625,7 @@ describe('trigger-body-limit — one parser per provider, from maxBodyBytes', ()
     expect(bodyLimitFor(registry.require('buzz'))).toBe('256kb');
     expect(bodyLimitFor(registry.require('grafana'))).toBe('512kb');
     expect(bodyLimitFor(registry.require('datadog'))).toBe('12mb');
+    expect(bodyLimitFor(registry.require('cortex-xdr'))).toBe('12mb');
   });
 
   it('registers a JSON parser for every provider and a form parser only where declared, anchored to the generic route', () => {

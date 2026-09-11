@@ -35,6 +35,8 @@ describe('suggestCategoryForSource', () => {
     datadog: 'infra',
     coralogix: 'infra',
     grafana: 'infra',
+    // 641-cortex-xdr-integration (epic #641): a security-telemetry vendor.
+    'cortex-xdr': 'security',
     pagerduty: null,
     opsgenie: null,
     github: null,

@@ -29,6 +29,8 @@ import {
   BuzzSourceFactory,
   CloudWatchSourceFactory,
   CoralogixSourceFactory,
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR, its own dedicated connection.
+  CortexXdrSourceFactory,
   DatadogSourceFactory,
   FakeSourceFactory,
   GithubSourceFactory,
@@ -100,7 +102,10 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new RemoteSourceFactory())
     .register(new FakeSourceFactory())
     // specs/20260825-vendor-status-watch: no credential — status feeds are public.
-    .register(new VendorStatusSourceFactory());
+    .register(new VendorStatusSourceFactory())
+    // 641-cortex-xdr-integration: appended last, matching every other new source's
+    // own precedent (same position/order as libs/signals/src/registry/default-factories.ts).
+    .register(new CortexXdrSourceFactory());
 }
 
 @Module({

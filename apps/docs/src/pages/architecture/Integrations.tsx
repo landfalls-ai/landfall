@@ -6,8 +6,8 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       <div className="eyebrow">Architecture</div>
       <h1>Integrations architecture</h1>
       <p className="lead">
-        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, Buzz,
-        and whatever comes after) is built on one shared model, not a parallel one-off per provider.
+        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, Cortex XDR,
+        Buzz, and whatever comes after) is built on one shared model, not a parallel one-off per provider.
         This page describes that model once; each integration's own setup guide links back here
         for the shared parts, using <strong>GitHub</strong> as the worked example throughout.
       </p>
@@ -88,6 +88,19 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         uses — sharing the one stored connection and its resolved credentials. See{' '}
         <a href="/integrations/aws">Connecting AWS</a> for the setup (unchanged) and each
         source's own read surface.
+      </p>
+      <p>
+        {/* 641-cortex-xdr-integration (epic #641): documented alongside GuardDuty/Security Hub/
+            Sentry, not forked into a parallel description. */}
+        <strong>Cortex XDR</strong>, unlike AWS's shared connection above, has its own dedicated
+        per-organization connection (API key + API key ID + tenant API base URL — a real
+        static-credential model, not OAuth2) and its own <span className="mono">cortex-xdr</span>{' '}
+        read plugin, the same one-connection-per-integration shape Sentry uses. Its three read
+        operations (<span className="mono">listAlerts</span>, <span className="mono">listIncidents</span>,{' '}
+        <span className="mono">getIncidentExtraData</span>) are declared <span className="mono">'changes'</span>-kind,
+        matching GuardDuty/Security Hub/WAFv2's own reasoning: discrete, addressable
+        alert/incident records with identity and mutable status, not a log stream. See{' '}
+        <a href="/integrations/cortex-xdr">Connecting Cortex XDR</a> for the setup.
       </p>
 
       <h3 id="remote-source-shape">The remote source: a service you host, connected by URL</h3>
@@ -297,7 +310,13 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             signature. Alertmanager joins Opsgenie specifically: it is the other source whose
             receiver can set a static header but cannot compute an HMAC. */}
         The steps above describe the family with its own dedicated webhook route and its own
-        per-organization credential. PagerDuty and GitHub verify a signature; Opsgenie and
+        per-organization credential. PagerDuty, GitHub, and Cortex XDR (see{' '}
+        <a href="/triggering/cortex-xdr">Triggering Integrations: Cortex XDR</a>) each verify a
+        signature — Cortex XDR's own <span className="mono">X-XDR-HMAC-SHA256</span> header,
+        checked against a per-organization secret the same way PagerDuty's per-tenant secret is,
+        deliberately NOT the shared bearer-token surface below (its own incident objects carry a{' '}
+        <span className="mono">tags</span> field that would otherwise collide with Datadog's own
+        detector there). Opsgenie and
         Alertmanager (Prometheus's own alerting companion, see{' '}
         <a href="/triggering/prometheus">Triggering Integrations: Prometheus</a>) present a static
         per-organization shared-secret header instead, since neither's own webhook receiver can
@@ -594,6 +613,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-tenant auth token (org + optional project slug)</td>
               <td>Yes</td>
               <td>Yes: issue-alert webhook</td>
+            </tr>
+            <tr>
+              <td>Cortex XDR</td>
+              <td>Per-tenant API key + API key ID (Standard type only) + tenant API base URL</td>
+              <td>Yes: alerts + incidents + incident extra data</td>
+              <td>Yes: signed incident-notification webhook (own hmac-sha256 route)</td>
             </tr>
             <tr>
               <td>Prometheus</td>

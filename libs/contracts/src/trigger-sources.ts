@@ -43,6 +43,16 @@ export const TRIGGER_PROVIDER_IDS = [
   // providers (a literal `landfallSource === 'remote'` field), so it is tried only after
   // every other shared-surface shape has had its chance, per this file's own ordering rule.
   'remote',
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR's own
+  // incident-notification webhook, authenticated via `hmac-sha256` mode (its
+  // own per-tenant signing secret) — NOT the shared ingest-token surface the
+  // providers above use. Its relative position in this list therefore does
+  // NOT govern a detection-collision risk the way it does for the
+  // ingest-token-mode providers above (`TriggerProviderRegistry.detect()`
+  // filters by auth mode before ever trying `detects()` — see
+  // `trigger-webhook.guard.ts` and research.md Decision 7's M4/M5
+  // correction). Appended last simply as the newest entry.
+  'cortex-xdr',
 ] as const;
 
 /**

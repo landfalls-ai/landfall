@@ -45,6 +45,8 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
       'fake',
       // specs/20260825-vendor-status-watch: registered last, no credential (research.md R3).
       'vendor-status',
+      // 641-cortex-xdr-integration (epic #641): appended last, its own dedicated connection.
+      'cortex-xdr',
     ]);
   });
 
@@ -61,6 +63,8 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
     // dev-only fake source, derived the same way as every other entry.
     expect(SOURCE_TO_INTEGRATION.remote).toBe('remote-source');
     expect(SOURCE_TO_INTEGRATION.fake).toBe('fake');
+    // 641-cortex-xdr-integration: its own dedicated connection, 1:1 source:integration.
+    expect(SOURCE_TO_INTEGRATION['cortex-xdr']).toBe('cortex-xdr');
   });
 
   // 627-aws-security-signals, senior design review M1: the regression this map's whole

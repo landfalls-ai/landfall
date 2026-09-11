@@ -20,6 +20,8 @@ import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
+import { CortexXdrDoc } from './pages/integrations/CortexXdr';
+import { CortexXdrTriggeringDoc } from './pages/triggering/CortexXdr';
 import { PrometheusDoc } from './pages/integrations/Prometheus';
 import { WidgetsDoc } from './pages/reference/Widgets';
 import { LokiDoc } from './pages/integrations/Loki';
@@ -80,6 +82,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/github': () => <GithubTriggeringDoc />,
   '/integrations/sentry': () => <SentryDoc />,
   '/triggering/sentry': () => <SentryTriggeringDoc />,
+  '/integrations/cortex-xdr': () => <CortexXdrDoc />,
+  '/triggering/cortex-xdr': () => <CortexXdrTriggeringDoc />,
   '/integrations/prometheus': () => <PrometheusDoc />,
   '/integrations/loki': () => <LokiDoc />,
   '/integrations/grafana': () => <GrafanaDoc />,

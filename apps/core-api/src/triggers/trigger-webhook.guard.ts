@@ -73,12 +73,15 @@ import {
   GITHUB_EVENT_HEADER,
   parsePdSignatureHeader,
   parsePdWebhookEnvelope,
+  isWellFormedCortexXdrSignature,
+  verifyCortexXdrSignature,
   verifyGithubSignature,
   verifyPdSignature,
   type PdWebhookEvent,
   type TriggerAuthMode,
   type TriggerProvider,
 } from '@landfall/triggers';
+import { CortexXdrWebhookSecrets } from './cortex-xdr-secrets';
 import type { GithubTriggerOrg } from './github-webhook.types';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
 import { TriggerProviderRegistry } from './registry';
@@ -207,6 +210,12 @@ export class TriggerWebhookGuard implements CanActivate {
     protected readonly audit: AuditService,
     protected readonly pdSecrets: PagerDutyWebhookSecrets,
     protected readonly config: AppConfigService,
+    // 641-cortex-xdr-integration (M4/M5): the tenant-HMAC collaborator for
+    // Cortex XDR's own per-tenant webhook secret, added last so every
+    // existing thin subclass's `super()` call needs only one more `absent()`
+    // appended, per this file's own "every collaborator is optional-chained"
+    // convention.
+    protected readonly cortexXdrSecrets: CortexXdrWebhookSecrets,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -428,7 +437,37 @@ export class TriggerWebhookGuard implements CanActivate {
     }
   }
 
-  // --- hmac-sha256, per-tenant secret, tenant from the URL (story #206) -----
+  // --- hmac-sha256, per-tenant secret, tenant from the URL (story #206;
+  // 641-cortex-xdr-integration M4/M5) ----------------------------------------
+
+  /**
+   * Dispatches to the scheme-specific verification. Two providers share the
+   * "per-tenant secret, tenant from the URL slug" SHAPE (steps 1-2 read a
+   * signature header and a raw body; steps 4+ resolve a slug then a secret)
+   * but not the same envelope format or secret store, so each scheme gets its
+   * own method rather than a shared one riddled with `if (scheme === ...)`
+   * branches — the same reasoning `verifyPlatformHmac`'s single-scheme
+   * simplicity already demonstrates for GitHub.
+   */
+  protected async verifyTenantHmac(
+    request: TriggerWebhookRequest,
+    provider: TriggerProvider,
+    sourceIp: string,
+  ): Promise<boolean> {
+    switch (provider.auth.scheme) {
+      case 'pagerduty-v1':
+        return this.verifyTenantHmacPagerDuty(request, provider, sourceIp);
+      case 'cortex-xdr-sha256':
+        return this.verifyTenantHmacCortexXdr(request, provider, sourceIp);
+      default:
+        // A scheme this guard's tenant-HMAC path does not implement can only
+        // be a provider-file bug (github-sha256 goes through
+        // `verifyPlatformHmac`, never here); refuse rather than guess
+        // (invariant 2).
+        this.logger.error(`trigger provider "${provider.id}" declares hmac-sha256/url-slug with an unhandled scheme ${String(provider.auth.scheme)}`);
+        throw new UnauthorizedException(UNIFORM_UNAUTHORIZED);
+    }
+  }
 
   /**
    *   1. Signature header present and parseable  — pure string work, no I/O.
@@ -444,7 +483,7 @@ export class TriggerWebhookGuard implements CanActivate {
    * throttled at the controller. An unknown slug is indistinguishable from a
    * real slug with a wrong signature — the anti-enumeration property.
    */
-  protected async verifyTenantHmac(
+  protected async verifyTenantHmacPagerDuty(
     request: TriggerWebhookRequest,
     provider: TriggerProvider,
     sourceIp: string,
@@ -515,6 +554,88 @@ export class TriggerWebhookGuard implements CanActivate {
     // unverified body.
     request.pdEvent = parsed;
     request.pdOrg = org;
+    this.attachOrg(request, provider.id, org);
+    return true;
+  }
+
+  // --- hmac-sha256, per-tenant secret, tenant from the URL, Cortex XDR's own
+  // scheme (641-cortex-xdr-integration, research.md Decision 7, M4/M5) ------
+
+  /**
+   *   1. Signature header present               — pure string work, no I/O.
+   *   2. Raw body read, under a hard byte cap    — bounded memory, no I/O.
+   *   3. Slug resolves to an organization        — one indexed Postgres read.
+   *   4. Tenant has ≥1 webhook secret configured — cached 60s (cortex-xdr-secrets.ts).
+   *   5. HMAC-SHA256 matches one of them         — constant-time.
+   *
+   * Structurally identical to `verifyTenantHmacPagerDuty` above MINUS step
+   * 3's envelope pre-validation: Cortex XDR's webhook body is free-form JSON
+   * (no documented, versioned envelope the way PagerDuty's v3 payload has —
+   * research.md Decision 4), so shape recognition is left entirely to
+   * `provider.detects()` in the controller's `ingestUniform`, AFTER this
+   * guard has already verified the signature. An unknown slug is
+   * indistinguishable from a real slug with a wrong signature — the same
+   * anti-enumeration property PagerDuty's path has.
+   */
+  protected async verifyTenantHmacCortexXdr(
+    request: TriggerWebhookRequest,
+    provider: TriggerProvider,
+    sourceIp: string,
+  ): Promise<boolean> {
+    const signatureHeader = provider.auth.signatureHeader ?? '';
+
+    // --- Step 1: the signature header, present AND well-formed, before anything
+    // else — mirrors PagerDuty's step 1 exactly: a header of literal garbage is
+    // as free to reject as a missing one, and deferring the shape check would
+    // buy the sender a Postgres read (org resolution) first.
+    const rawHeader = request.headers[signatureHeader];
+    const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    if (typeof header !== 'string' || header.length === 0) {
+      await this.reject(provider.id, 'missing_signature', sourceIp, 'unauthorized', {});
+      return false;
+    }
+    if (!isWellFormedCortexXdrSignature(header)) {
+      await this.reject(provider.id, 'malformed_signature', sourceIp, 'unauthorized', {});
+      return false;
+    }
+
+    // --- Step 2: the raw body, under a hard cap ------------------------------
+    const rawBody = await this.readRawBody(request, provider.maxBodyBytes);
+    if (rawBody === undefined) {
+      await this.reject(provider.id, 'malformed_body', sourceIp, 'bad_request', {});
+      return false;
+    }
+
+    // --- Step 3: the addressed organization ----------------------------------
+    const slug = request.params?.slug ?? '';
+    const resolvedId =
+      slug.length > 0 && slug.length <= 100
+        ? await resolveTenantIdBySlug(this.prisma, slug)
+        : undefined;
+    const org = resolvedId ? { id: resolvedId, slug } : null;
+    if (org === null) {
+      await this.reject(provider.id, 'unknown_org', sourceIp, 'unauthorized', {});
+      return false;
+    }
+
+    // --- Steps 4-5: the secret, then the signature ---------------------------
+    // The header is already known well-formed (step 1); verifyCortexXdrSignature's
+    // own malformed-signature branch is unreachable from here, kept only because
+    // the pure function is also called/tested standalone.
+    const secrets = this.cortexXdrSecrets ? await this.cortexXdrSecrets.forTenant(org.id) : [];
+    const result = verifyCortexXdrSignature({ rawBody, header, secrets });
+    if (!result.ok) {
+      await this.reject(provider.id, result.reason ?? 'signature_invalid', sourceIp, 'unauthorized', { slug: org.slug });
+      return false;
+    }
+
+    // Verified. Unlike PagerDuty/GitHub's bespoke controllers, Cortex XDR has
+    // no dedicated controller of its own — it goes through
+    // `TriggerProviderController`'s generic `ingestUniform` path, which reads
+    // `@Body() body: unknown` (already parsed by the route's registered JSON
+    // parser, the same body this guard read the raw bytes of above) and
+    // calls `provider.detects()`/`provider.normalize()` directly. Attaching
+    // the resolved org is therefore the only thing left to do here.
     this.attachOrg(request, provider.id, org);
     return true;
   }

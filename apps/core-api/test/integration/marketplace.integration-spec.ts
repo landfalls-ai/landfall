@@ -119,6 +119,11 @@ describe('marketplace — GET/POST /o/:slug/marketplace (20260906-204144-data-so
     const byId = new Map(all.map((l) => [l.id, l]));
     expect(byId.get('sentry')).toMatchObject({ transport: 'bundled', docsPath: 'integrations/sentry' });
     expect(byId.get('sentry')?.kinds.length).toBeGreaterThan(0);
+    // 641-cortex-xdr-integration (M2 cascade): now telemetry-capable, so it appears
+    // in the marketplace listing exactly like every other bundled source — it did
+    // NOT under the original ['security']-only capability design.
+    expect(byId.get('cortex-xdr')).toMatchObject({ transport: 'bundled', docsPath: 'integrations/cortex-xdr' });
+    expect(byId.get('cortex-xdr')?.kinds).toEqual(['changes']);
     expect(byId.get('datadog')?.kinds).toEqual(expect.arrayContaining(['metrics', 'logs']));
     expect(byId.get('remote-source')).toMatchObject({ transport: 'hosted', kinds: ['metrics', 'logs'] });
     expect(byId.get('fake')).toMatchObject({ transport: 'bundled', kinds: ['metrics', 'logs'] });

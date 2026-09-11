@@ -41,6 +41,10 @@ import {
   LokiPlugin,
   PrometheusPlugin,
   SentryPlugin,
+  // 641-cortex-xdr-integration (epic #641): a security-telemetry source with the
+  // `telemetry` capability (M2) — marketplace-visible, unlike the original
+  // `['security']`-only design.
+  CortexXdrPlugin,
   type OperationDescriptor,
 } from '@landfall/signals';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -83,6 +87,10 @@ const PLUGIN_BY_INTEGRATION: Readonly<Record<string, ReadonlyArray<{ prototype: 
   grafana: [GrafanaPlugin],
   buzz: [BuzzPlugin],
   fake: [FakeSourcePlugin],
+  // 641-cortex-xdr-integration (M1, cascades from M2): required now that the adapter
+  // declares `telemetry` — an absent entry would make kindsForIntegration('cortex-xdr')
+  // return [] for a source the marketplace otherwise lists as installable.
+  'cortex-xdr': [CortexXdrPlugin],
 };
 
 const REMOTE_SOURCE_ID = 'remote-source';
