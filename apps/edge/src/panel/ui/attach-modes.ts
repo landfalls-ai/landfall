@@ -41,7 +41,7 @@
 // those the investigator can fix in ten seconds. The picker shows every tier,
 // disabled ones included, carrying the reason discovery measured.
 import type { DiscoveredHarness, TierId } from '../../daemon/harness/discover';
-import type { AttachHostStatus } from '../../daemon/ipc/protocol';
+import type { AttachHostStatus, WriteAck } from '../../daemon/ipc/protocol';
 import { DEFAULT_TIER_GUARDRAIL_LIMITS } from '../../daemon/guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../../daemon/guardrails/pdp';
 
@@ -317,4 +317,60 @@ export function hostCardSections(view: Pick<AttachHostView, 'installed' | 'state
 
 export function buildAttachHostViews(hosts: readonly AttachHostStatus[]): AttachHostView[] {
   return hosts.map(buildAttachHostView);
+}
+
+/**
+ * Turns an `attach`/`detach` WriteAck into either nothing (accepted — the
+ * caller proceeds) or a thrown `Error` (rejected, or the daemon didn't
+ * answer at all) — the one place BOTH `FirstRun.tsx`'s and
+ * `AttachModePicker.tsx`'s attach flows decide what "the request came back"
+ * actually means, so the two screens cannot silently disagree about it.
+ *
+ * ⚠️ FOUND LIVE (2026-09-11), NOT A PREEMPTIVE GUARD. `attachHarness` (panel
+ * `daemon.ts`) resolves normally — no throw — on `{outcome:
+ * 'rejected-locally', reason}`. That shape IS the RPC succeeding; the daemon
+ * just declined the attach (a tier this harness cannot use without a live
+ * ACP session yet, a locked spool, …). Every caller's own `try/finally`
+ * treated "did not throw" as "proceed," so clicking Install on a tier the
+ * daemon then rejected reverted the button to its resting state with ZERO
+ * indication anything was tried, let alone why — reported directly: "I
+ * clicked install on Claude Code, nothing is happening." This function is
+ * the fix, extracted from `App.tsx`'s `onAttachHarness` so it is testable
+ * without rendering either screen.
+ */
+/**
+ * The tier `FirstRun.tsx`'s one-click Install button actually uses.
+ *
+ * ⚠️ DELIBERATELY NOT THIS FILE'S OWN `recommended` FLAG. Found live
+ * (2026-09-11): `recommended` marks the highest-FIDELITY tier, which for a
+ * harness with an ACP adapter is Full — and Full CANNOT complete from a
+ * single click, because attaching at Full means the daemon proxies a live
+ * ACP session that the investigator's OWN EDITOR has to spawn (`daemon/
+ * main.ts`'s `acp` verbs), not something a background "Install" button can
+ * finish unattended. Clicking Install with `recommended`'s tier produced
+ * exactly the daemon's own real answer — `{outcome: 'rejected-locally',
+ * reason: 'attaching at the "full" tier is not available yet — Landfall Edge
+ * can attach claude-code at the default tier'}` — silently, because nothing
+ * read `reason` (`assertAttachAccepted`, right above, is that fix). The
+ * daemon was right both times: Full is the best tier AND the wrong one to
+ * auto-attach from a wizard. Default is a hook-file write the daemon
+ * completes entirely on its own — genuinely one-click — so that is what this
+ * offers; Full stays exactly where it already was, a conscious, informed
+ * choice in the ongoing `AttachModePicker`, which `FirstRun.tsx` never
+ * replaces or hides.
+ */
+export function autoInstallTier(view: AttachModeView): TierId | undefined {
+  const byTier = (tier: TierId): boolean => view.options.some((o) => o.tier === tier && o.selectable);
+  if (byTier('default')) return 'default';
+  if (byTier('minimum')) return 'minimum';
+  return undefined; // Only Full is selectable — nothing a one-click button can do.
+}
+
+export function assertAttachAccepted(ack: WriteAck | undefined): void {
+  if (!ack) {
+    throw new Error('The Landfall Edge daemon did not answer.');
+  }
+  if (ack.outcome === 'rejected-locally') {
+    throw new Error(ack.reason ?? 'The daemon declined this attach.');
+  }
 }

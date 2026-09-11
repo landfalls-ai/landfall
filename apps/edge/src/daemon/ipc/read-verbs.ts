@@ -78,6 +78,14 @@ export interface ReadVerbDeps {
   /** Attach HOSTS (feature 20260905-104436, T034). Same posture as
    * `harnesses`: a local-machine probe, a function so it is re-read per call. */
   hosts?: () => unknown[];
+  /** Each harness's own icon, as a `data:` URL (2026-09-11; see
+   * `daemon/harness/icons.ts`). Deliberately the OPPOSITE posture from
+   * `harnesses`/`hosts` above: a harness's icon does not change while it stays
+   * installed, extracting one means a real `sips` subprocess per harness, and
+   * this is read on the SAME ~1s poll `harnesses` is (`App.tsx`'s `POLL_MS`)
+   * — so `main.ts`'s implementation caches the result rather than re-running
+   * `sips` four times a second for artwork that never moves. */
+  icons?: () => Record<string, string>;
   /**
    * ⚠️ THE GUARDRAIL RULE SET ITSELF (T161), for the Full tier's PDP — which
    * runs in a DIFFERENT PROCESS from this daemon, because the ACP proxy is
@@ -265,6 +273,11 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
     /** `hosts` — attach HOSTS and this machine's attachment through each
      * (feature 20260905-104436, T034/T037). Local, like `harnesses`. */
     hosts: (): Aged<unknown[]> => aged(deps.hosts?.() ?? [], context()),
+
+    /** `icons` — see `ReadVerbDeps.icons`'s own doc comment for the caching
+     * rationale; this handler is a thin pass-through, same shape as
+     * `harnesses`/`hosts`, not a second cache. */
+    icons: (): Aged<Record<string, string>> => aged(deps.icons?.() ?? {}, context()),
 
     /**
      * `guardrails` — the rule set the Full tier's PDP enforces (T161).

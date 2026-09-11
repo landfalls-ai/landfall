@@ -83,6 +83,18 @@ export const READ_VERBS = [
    * discards key material before anything is returned.
    */
   'hosts',
+  /**
+   * ⚠️ `icons` — A HARNESS'S OWN ICON, READ FROM ITS OWN APP BUNDLE (operator
+   * directive, 2026-09-11: real harness icons, not a placeholder monogram).
+   * Local-machine and read-only exactly like `harnesses`/`hosts` above (a
+   * probe for a file already on disk, converted with `sips`, never the
+   * network, never a credential) — see `daemon/harness/icons.ts`'s header for
+   * why extraction itself lives outside `discover.ts`. Keyed by harness id;
+   * a harness with no GUI app bundle (every bare-CLI one) is simply absent
+   * from the result rather than erroring, the same "explain, don't fabricate"
+   * rule `FirstRun.tsx`'s monogram fallback already follows.
+   */
+  'icons',
 ] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
