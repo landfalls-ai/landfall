@@ -1,11 +1,16 @@
-/* panel.css — the narrow-column layout (Landfall Edge T053, and the layout half
- * of T015c).
+/* panel.css — the panel's layout (Landfall Edge T053, and the layout half of
+ * T015c).
  *
- * ⚠️ THIS IS A COLUMN, NOT A PAGE. `panel/main.ts` pins the window at
- * PANEL_WIDTH = 380 against the right edge of the work area, and the war-room
- * surface it hosts was written for `apps/web`'s multi-pane layout. Everything
- * below is the difference between those two: one column, no rail, no header
- * chrome, and nothing that assumes horizontal room it does not have.
+ * ⚠️ CORRECTION (2026-09-11, operator directive): this used to be a narrow
+ * column pinned at 380px against the right edge of the work area — see
+ * `main.ts`'s own header note on why the window itself stopped being pinned
+ * there at all. The war-room surface this hosts was always written for
+ * `apps/web`'s multi-pane layout (`App.tsx`'s own comment), so widening the
+ * window didn't need new components, only for THIS file to stop constraining
+ * them to a column they were never designed around. `.edge-panel` below is
+ * now a comfortably-wide, CENTERED reading column inside the regular-sized
+ * window — not edge-to-edge (an unconstrained 1160px-wide line of text is its
+ * own readability problem), and not the old fixed 380px either.
  *
  * The DESIGN TOKENS come from `@landfall/warroom-ui`'s `tokens.css`, imported by
  * `main.tsx`. Nothing here defines a colour: two palettes for one product is how
@@ -24,7 +29,6 @@ body,
 }
 
 body {
-  /* The window is frameless (`frame: false`), so the document IS the chrome. */
   background: var(--bg, #0d0f13);
   color: var(--fg, #e8eaed);
   font: 13px/1.5 var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
@@ -36,12 +40,14 @@ body {
   flex-direction: column;
   gap: 12px;
   height: 100%;
-  padding: 12px;
+  /* A comfortable reading width, centered — see this file's header. 720px
+   * keeps a timeline entry or a decision card from stretching into an
+   * unreadably long line, the same reason a book column isn't full-bleed. */
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px;
   overflow-y: auto;
-  /* The drag region for a frameless window. Without it the panel cannot be
-   * moved at all, which on a display where it overlaps something important is
-   * the difference between useful and in the way. */
-  -webkit-app-region: no-drag;
+  box-sizing: border-box;
 }
 
 .edge-panel__header {
@@ -49,6 +55,10 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  /* The window has a real title bar now (main.ts's header note, 2026-09-11),
+   * so this is no longer the ONLY way to move it — kept anyway as a bonus drag
+   * region over the incident title row, which costs nothing with a native
+   * frame present. */
   -webkit-app-region: drag;
 }
 
@@ -123,6 +133,15 @@ body {
   color: var(--danger, #e06c75);
   font-size: 12px;
   margin: 0;
+}
+
+/* A declined attach (2026-09-11) — same tone as `.edge-join__error` above,
+ * for the same reason: "the daemon said no, here's why" is exactly as
+ * actionable as a bad join code, and deserves exactly as much visibility. */
+.edge-attach__error {
+  color: var(--danger, #e06c75);
+  font-size: 12px;
+  margin: 6px 0 0;
 }
 
 .edge-line-claim,
@@ -245,4 +264,186 @@ body {
 .edge-decision__nudge {
   color: var(--accent, #7aa2f7);
   font-size: 12px;
+}
+
+/* ── First-run harness setup (App.tsx's `firstRunDone` gate) ───────────── */
+
+.edge-firstrun {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  /* This screen alone is allowed the window's full width — see this file's
+   * header on why `.edge-panel` itself is a centered 720px column; a card
+   * grid earns back some of that room, the same way FirstRun.tsx's own
+   * header explains why this screen is a second, simpler presentation of
+   * the same data rather than squeezed into the ongoing panel's shape. */
+  max-width: 900px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.edge-firstrun__title {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.edge-firstrun__lede {
+  margin: 0;
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 13px;
+  max-width: 60ch;
+}
+
+.edge-firstrun__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  align-content: start;
+}
+
+.edge-firstrun__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #2a2f38);
+}
+
+/* Not found on this machine: the tile stays in place (Rule 3's "show every
+ * option, never hide it" — same principle `AttachModePicker` already applies
+ * to an unavailable tier, one level up, applied here to a harness that is not
+ * on this machine at all), just visually quieter than one that is. */
+.edge-firstrun__tile[data-found='false'] {
+  opacity: 0.55;
+}
+
+/* Shared sizing for BOTH the monogram fallback and a real extracted icon
+ * (`<img class="edge-firstrun__icon">`, `FirstRun.tsx`'s `HarnessIcon`) — one
+ * box shape, two possible contents, so a tile never jumps size depending on
+ * which one it got. */
+.edge-firstrun__monogram,
+.edge-firstrun__icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.edge-firstrun__monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.edge-firstrun__icon {
+  /* A real app icon, extracted from the harness's own .app bundle
+   * (`daemon/harness/icons.ts`) — object-fit guards against an unusually
+   * shaped source icon stretching inside the fixed 40x40 box. */
+  object-fit: contain;
+}
+
+.edge-firstrun__name {
+  font-size: 14px;
+  font-weight: 500;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-firstrun__status {
+  font-size: 12px;
+}
+
+.edge-firstrun__install {
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--accent, #7aa2f7);
+  background: transparent;
+  color: var(--accent, #7aa2f7);
+  cursor: pointer;
+}
+
+.edge-firstrun__install:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* A declined install (2026-09-11) — see `FirstRun.tsx`'s `HarnessTile`
+ * header comment: this is what used to be "nothing happened." */
+.edge-firstrun__error {
+  color: var(--danger, #e06c75);
+}
+
+.edge-firstrun__next {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 28px;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent, #7aa2f7);
+  color: #0d0f13;
+  cursor: pointer;
+}
+
+/* ── Skeleton loading (research-backed: "we know the shape of what's
+ * coming" — exactly 8 tiles, the HARNESSES registry length — calls for a
+ * skeleton/shimmer, not a bare spinner, per this session's research into how
+ * Slack/Discord/VS Code-class apps present a bounded, structured wait. A
+ * spinner says "something is happening"; a skeleton says "THIS is arriving,"
+ * which is the truer statement when the shape is already known. ────────── */
+
+.edge-firstrun__skeleton-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #2a2f38);
+}
+
+.edge-firstrun__skeleton-block {
+  border-radius: 6px;
+  background: var(--bg-raised, #171a20);
+  /* The shimmer sweep: a lighter band moving left-to-right over the base
+   * fill, via a moving gradient rather than an opacity pulse — opacity
+   * pulsing reads as "blinking," a gradient sweep reads as "loading." */
+  background-image: linear-gradient(
+    90deg,
+    var(--bg-raised, #171a20) 0%,
+    var(--border, #2a2f38) 50%,
+    var(--bg-raised, #171a20) 100%
+  );
+  background-size: 200% 100%;
+  animation: edge-firstrun-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes edge-firstrun-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-firstrun__skeleton-block {
+    animation: none;
+  }
 }

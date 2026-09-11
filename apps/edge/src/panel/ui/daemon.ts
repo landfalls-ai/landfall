@@ -178,6 +178,14 @@ export async function readHosts(): Promise<AttachHostStatus[]> {
   return envelope.ok ? envelope.result.value : [];
 }
 
+/** Each harness's own icon, as a `data:` URL, keyed by harness id
+ * (2026-09-11). Absent for a harness with no GUI app bundle to read one
+ * from — `FirstRun.tsx`'s monogram is the fallback, never an error state. */
+export async function readHarnessIcons(): Promise<Record<string, string>> {
+  const envelope = await call<Aged<Record<string, string>>>('icons');
+  return envelope.ok ? envelope.result.value : {};
+}
+
 /** Attach a harness at a tier (T130). Acceptance, never a verdict. */
 export async function attachHarness(harnessId: string, tier: string, idempotencyKey: string): Promise<WriteAck | undefined> {
   const envelope = await call<WriteAck>('attach', { harnessId, tier, idempotencyKey });

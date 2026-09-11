@@ -18,6 +18,16 @@ export interface ConfigField {
   required?: boolean;
   help?: string;
   options?: string[]; // for type 'select'
+  /**
+   * specs/106-url-ssrf-boundary (senior design review S1): marks a field as
+   * subject to the address/scheme SSRF check even when its render `type` is
+   * NOT `'url'` — e.g. a credential-shaped incoming-webhook URL that is
+   * `type: 'secret'` for good reason (never echoed to the client) but is
+   * still an admin-supplied network destination Landfall's own server
+   * connects to. `findUrlFields` treats `type === 'url' || urlPolicy` as the
+   * complete set of fields needing the check, independent of render type.
+   */
+  urlPolicy?: boolean;
 }
 
 export interface IntegrationConfigSchema {
@@ -60,6 +70,28 @@ export interface IntegrationAdapter {
    * Absent when no setup guide has been written yet — the UI simply omits the link. */
   readonly docsPath?: string;
   verify(config: IntegrationConfigValues, ctx: VerifyContext): Promise<HealthResult>;
+  /**
+   * Epic #640 (classification-aware routing), senior design review M2/M3/M4
+   * (research.md R0/R4). An OPTIONAL, generic save-time check for any field
+   * whose value names a reference into the live provider (a policy id, a
+   * project key, …) that should resolve to something real before being
+   * persisted — distinct from `verify()` (an overall credential health check)
+   * and from `VERIFY_BEFORE_SAVE` (`integrations.service.ts`, which fails
+   * closed on ANY non-`connected` result). A `validateReferences`
+   * implementation should treat a transient/network failure as "could not
+   * verify this tick" (return `undefined`, never block the save) and reject
+   * only on a genuine, definitive not-found — see `pagerduty-adapter.ts`'s
+   * implementation for the concrete pattern.
+   *
+   * `IntegrationsService.configureForTenant` AND `patchConfig` both call this
+   * when present, immediately AFTER the existing `checkUrlFields` SSRF check,
+   * and neither calls it when absent — every other existing adapter is
+   * unaffected.
+   *
+   * @returns `undefined` when every reference resolves (or there is nothing
+   *   to check); a human-readable rejection reason otherwise.
+   */
+  validateReferences?(config: IntegrationConfigValues, ctx: VerifyContext): Promise<string | undefined>;
 }
 
 /** Safe, listable view of an adapter — schema + capabilities, NEVER any secret value. */

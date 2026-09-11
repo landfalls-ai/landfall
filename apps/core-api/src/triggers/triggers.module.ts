@@ -22,6 +22,13 @@ import { PagerDutyWebhookController } from './pagerduty.controller';
 import { PagerDutyWebhookService } from './pagerduty.service';
 import { PagerDutySignatureGuard } from './pagerduty-signature.guard';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
+// 641-cortex-xdr-integration: Cortex XDR's own per-tenant webhook signing
+// secret, resolved the same way PagerDuty's is (an ordinary per-tenant
+// integration secret via ConfigStore, cached 60s) — no controller/guard
+// subclass of its own, since it goes through the generic
+// `TriggerProviderController`/`TriggerWebhookGuard` path (research.md
+// Decision 7, M4/M5).
+import { CortexXdrWebhookSecrets } from './cortex-xdr-secrets';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
 import { OpsgenieWebhookController } from './opsgenie-webhook.controller';
 import { OpsgenieWebhookGuard } from './opsgenie-webhook.guard';
@@ -36,6 +43,16 @@ import { BuzzWebhookGuard } from './buzz-webhook.guard';
 import { TriggerProviderRegistry, defaultTriggerProviderRegistry } from './registry';
 import { TriggerWebhookGuard } from './trigger-webhook.guard';
 import { TriggerProviderController } from './triggers-provider.controller';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201): the suppression check
+// TriggersService.ingest() calls at its guarded entry point (research.md R4) — a sibling module,
+// imported here for MaintenanceWindowsService injection alone, the same shape IntegrationsModule
+// is imported for CONFIG_STORE.
+import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-windows.module';
+// 195-paging-sync: PagingLinkService (room-link-note drafting, T028/T042) lives
+// in CommsModule. One-directional — CommsModule imports only IncidentsModule/
+// IntegrationsModule, neither of which imports TriggersModule, so this creates
+// no cycle (unlike DiagnosisModule below, which genuinely needs `forwardRef`).
+import { CommsModule } from '../comms/comms.module';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -61,6 +78,8 @@ import { TriggerProviderController } from './triggers-provider.controller';
     AuditModule,
     IntegrationsModule,
     SourceInstallModule,
+    MaintenanceWindowsModule,
+    CommsModule,
     forwardRef(() => DiagnosisModule),
   ],
   controllers: [
@@ -122,6 +141,7 @@ import { TriggerProviderController } from './triggers-provider.controller';
     GithubTriggerService,
     AlertmanagerWebhookGuard,
     BuzzWebhookGuard,
+    CortexXdrWebhookSecrets,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

@@ -43,6 +43,10 @@ export function normalizeOpsgenie(
   const alert = asRecord(p['alert']);
   const source = str(alert, 'source');
   const opsgenieTime = opsgenieActionAt(alert, p);
+  // 195-paging-sync (M6): top-level `username` first (what Opsgenie's action
+  // webhook documents), `alert.username` as a defensive fallback — same
+  // preference-order discipline `opsgenieActionAt` already uses.
+  const actor = str(p, 'username') ?? str(alert, 'username');
 
   return {
     // Verbatim — see the field docs on NormalizedOpsgenieAction for why this
@@ -56,6 +60,7 @@ export function normalizeOpsgenie(
     receivedAt,
     actionAt: opsgenieTime ?? receivedAt,
     actionAtSource: opsgenieTime ? 'opsgenie' : 'receipt',
+    ...(actor ? { actor } : {}),
     // The SAME object, not a copy or a subset: a later reader (the timeline's
     // provenance, a postmortem, a human debugging a mis-mapping) must be able to
     // see exactly what Opsgenie sent, including the fields mapped above and the

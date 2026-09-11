@@ -1,0 +1,10 @@
+{
+  "name": "@landfall/heartbeat-sweep",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@landfall/triggers": "workspace:*"
+  }
+}

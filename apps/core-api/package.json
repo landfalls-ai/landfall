@@ -27,6 +27,8 @@
     "@landfall/integrations": "workspace:*",
     "@landfall/kv": "workspace:*",
     "@landfall/mcp-gateway": "workspace:*",
+    "@landfall/heartbeat-sweep": "workspace:*",
+    "@landfall/net-policy": "workspace:*",
     "@landfall/observability": "workspace:*",
     "@landfall/org-memory": "workspace:*",
     "@landfall/persistence": "workspace:*",

@@ -187,9 +187,11 @@ export function AutoMappingArchitectureDoc(): React.ReactElement {
       <p>
         An organization admin can trigger a pass on demand and inspect any pass's cost and
         coverage without database access. Every derived element's evidence — which provider,
-        which read, what was actually seen — is available by id, so an engineer (or the map's own
-        viewer, once it ships) can always answer "why does Landfall think this?" without asking
-        Landfall's own operators.
+        which read, what was actually seen — is available by id, so an engineer using the{' '}
+        <a href="/integrations/architecture-map">Architecture map</a> viewer can always answer "why
+        does Landfall think this?" without asking Landfall's own operators. That same viewer is
+        also where an org uploads its own docs and diagrams by hand — the manual counterpart to
+        everything on this page.
       </p>
     </div>
   );

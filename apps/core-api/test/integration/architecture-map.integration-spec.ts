@@ -129,6 +129,116 @@ describe('Architecture Map — /o/:slug/architecture-map (senior design review M
     expect(second.body.sourceId).not.toBe(first.body.sourceId);
   });
 
+  // T041: full mutating-route permission coverage (US3's own requirement:
+  // "non-admin member gets 403 on every mutating route, 200 on every read
+  // route") beyond the sample already covered above (POST sources, PATCH
+  // elements) — element/relationship creation, relationship correction,
+  // source deletion, and conflict resolution.
+  describe('T041: permission gating on every remaining mutating route', () => {
+    let elementAId: string;
+    let elementBId: string;
+    let relationshipId: string;
+
+    it('M3: element creation is admin-only; a non-admin member and a different org both get 403', async () => {
+      const body = { elementType: 'service', elementKey: 't041-svc-a', title: 'Service A', summary: 'First half of the T041 relationship pair.' };
+      await request(server).post(`${base()}/elements`).set(bearer(memberToken)).send(body).expect(403);
+      await request(server).post(`${base()}/elements`).set(bearer(otherOrgToken)).send(body).expect(403);
+
+      const created = await request(server).post(`${base()}/elements`).set(bearer(adminToken)).send(body).expect(201);
+      elementAId = created.body.id as string;
+      expect(elementAId).toEqual(expect.any(String));
+
+      const second = await request(server)
+        .post(`${base()}/elements`)
+        .set(bearer(adminToken))
+        .send({ elementType: 'service', elementKey: 't041-svc-b', title: 'Service B', summary: 'Second half of the T041 relationship pair.' })
+        .expect(201);
+      elementBId = second.body.id as string;
+    });
+
+    it('a correction is reflected immediately in the map and marks humanCorrected — member is refused the write, not just discouraged', async () => {
+      await request(server).patch(`${base()}/elements/${elementAId}`).set(bearer(memberToken)).send({ title: 'Should not apply' }).expect(403);
+
+      const corrected = await request(server)
+        .patch(`${base()}/elements/${elementAId}`)
+        .set(bearer(adminToken))
+        .send({ title: 'Service A (corrected)' })
+        .expect(200);
+      expect(corrected.body.title).toBe('Service A (corrected)');
+      expect(corrected.body.humanCorrected).toBe(true);
+
+      // Reflected immediately — no separate re-index/propagation step to wait on.
+      const map = await request(server).get(base()).set(bearer(memberToken)).expect(200);
+      const el = (map.body.elements as Array<{ id: string; title: string; humanCorrected: boolean }>).find((e) => e.id === elementAId);
+      expect(el?.title).toBe('Service A (corrected)');
+      expect(el?.humanCorrected).toBe(true);
+    });
+
+    it('M3: relationship creation is admin-only; a non-admin member and a different org both get 403', async () => {
+      const body = { fromElementId: elementAId, toElementId: elementBId };
+      await request(server).post(`${base()}/relationships`).set(bearer(memberToken)).send(body).expect(403);
+      await request(server).post(`${base()}/relationships`).set(bearer(otherOrgToken)).send(body).expect(403);
+
+      const created = await request(server).post(`${base()}/relationships`).set(bearer(adminToken)).send(body).expect(201);
+      relationshipId = created.body.id as string;
+      expect(created.body.fromElementId).toBe(elementAId);
+      expect(created.body.toElementId).toBe(elementBId);
+
+      const map = await request(server).get(base()).set(bearer(adminToken)).expect(200);
+      expect((map.body.relationships as Array<{ id: string }>).some((r) => r.id === relationshipId)).toBe(true);
+    });
+
+    it('M3: relationship correction is admin-only; a member is refused, an admin correction sets humanCorrected', async () => {
+      await request(server).patch(`${base()}/relationships/${relationshipId}`).set(bearer(memberToken)).send({ confidence: 'unconfirmed' }).expect(403);
+
+      const corrected = await request(server)
+        .patch(`${base()}/relationships/${relationshipId}`)
+        .set(bearer(adminToken))
+        .send({ confidence: 'unconfirmed' })
+        .expect(200);
+      expect(corrected.body.confidence).toBe('unconfirmed');
+      expect(corrected.body.humanCorrected).toBe(true);
+    });
+
+    it('M3: conflict resolution is admin-only', async () => {
+      // A real conflict requires the worker-in-the-loop matching algorithm
+      // (ArchitectureIngestConsumerService, WorkerAppModule-exclusive — see
+      // this file's own header comment); this suite covers the permission
+      // gate only, matching `matching.spec.ts`'s direct unit coverage of the
+      // decision logic itself for the rest.
+      await request(server)
+        .post(`${base()}/conflicts/00000000-0000-0000-0000-000000000000/resolve`)
+        .set(bearer(memberToken))
+        .send({ resolution: 'keep_existing' })
+        .expect(403);
+      await request(server)
+        .post(`${base()}/conflicts/00000000-0000-0000-0000-000000000000/resolve`)
+        .set(bearer(otherOrgToken))
+        .send({ resolution: 'keep_existing' })
+        .expect(403);
+    });
+
+    it('M3: source deletion is admin-only; cross-tenant is refused with no leak', async () => {
+      const uploadBase64 = Buffer.from('# Topology (T041 deletion test)\n\nEphemeral.').toString('base64');
+      const upload = await request(server)
+        .post(`${base()}/sources`)
+        .set(bearer(adminToken))
+        .send({ filename: 't041-delete-me.md', contentType: 'text/markdown', dataBase64: uploadBase64, domain: 'code' })
+        .expect(202);
+      const sourceId = upload.body.sourceId as string;
+
+      await request(server).delete(`${base()}/sources/${sourceId}`).set(bearer(memberToken)).expect(403);
+      // otherOrgToken is not a member of `slug` at all — refused before the
+      // handler ever resolves this sourceId (M3), not a 404 that would leak
+      // "this id belongs to someone".
+      await request(server).delete(`${base()}/sources/${sourceId}`).set(bearer(otherOrgToken)).expect(403);
+      await request(server).delete(`${base()}/sources/${sourceId}`).set(bearer(adminToken)).expect(200);
+
+      // Gone, not merely marked — GET returns 404 for both regular org members and the owner.
+      await request(server).get(`${base()}/sources/${sourceId}`).set(bearer(adminToken)).expect(404);
+    });
+  });
+
   it('M4/S4/S10: the raw-bytes download route is admin-only; a member is refused even though they can read the map', async () => {
     // Distinct content from every other test in this file (M9 §7a's
     // byte-identical short-circuit would otherwise mark this a 'duplicate'

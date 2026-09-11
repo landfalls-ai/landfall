@@ -13,6 +13,7 @@
 // chat/DM channel the responder is reachable on, under a human's approval.
 import {
   OnCallProviderNotConfiguredError,
+  parseCategoryEscalationPolicies,
   type IntegrationConfigValues,
   type OnCallCapableAdapter,
   type OnCallPageDraft,
@@ -79,6 +80,21 @@ export class PagerDutyOnCallProvider implements OnCallProvider {
   async defaultEscalationPolicyIds(ctx: OnCallProviderContext): Promise<string[] | undefined> {
     const config = await this.resolveConfig(ctx.tenantId);
     return parseDefaultEscalationPolicyIds(config?.escalationPolicyIds);
+  }
+
+  /**
+   * Epic #640, senior design review M2 (research.md R0): resolves the tenant's
+   * config the same way `defaultEscalationPolicyIds` does above, and parses
+   * `categoryEscalationPolicies` via the CANONICAL parser imported from
+   * `@landfall/integrations` (`pagerduty-adapter.ts`) rather than redefining
+   * it — the same parse `validateReferences` uses at save time, so the two
+   * can never drift. `undefined` for "not configured" and "no entry for this
+   * category" alike, never a throw for either.
+   */
+  async categoryEscalationPolicyId(category: string, ctx: OnCallProviderContext): Promise<string | undefined> {
+    const config = await this.resolveConfig(ctx.tenantId);
+    const map = parseCategoryEscalationPolicies(config?.categoryEscalationPolicies);
+    return map[category];
   }
 
   /** The comms draft path IS the page: the draft goes back unchanged for the gate. */

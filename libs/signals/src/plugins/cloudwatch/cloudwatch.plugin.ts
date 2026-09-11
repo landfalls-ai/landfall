@@ -50,6 +50,8 @@ import {
   type ListClustersCommandInput,
   type ListServicesCommandInput,
 } from '@aws-sdk/client-ecs';
+// specs/334-aws-endpoint-guard: the DNS-pinned SSRF guard for a tenant-supplied `endpoint`.
+import { awsEndpointGuard } from '@landfall/net-policy';
 
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
 import { epochToIso, type LogEntry, type RawSeries } from '../../model/shapes';
@@ -74,6 +76,17 @@ export interface AwsPluginConfig {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken?: string;
+  /**
+   * specs/334-aws-endpoint-guard: whether a plaintext/loopback/private
+   * `endpoint` override is permitted (LocalStack in dev/CI) — the SAME
+   * "outside production only" gate `FactoryDeps.remoteInsecureAllowed`
+   * already uses for the remote-source connection, threaded here by each
+   * AWS-backed factory (`cloudwatch`/`wafv2`/`guardduty`/`securityhub`).
+   * Governs ONLY the endpoint guard's dev/CI carve-out — real AWS credential
+   * resolution is completely unaffected. Default `false` (fail closed): an
+   * unset value never widens anything.
+   */
+  allowInsecureEndpoint?: boolean;
 }
 
 /** Coerce a param value to a `Date` (AWS SDK timestamp fields). */
@@ -157,6 +170,13 @@ export class CloudWatchPlugin implements MetricsSource, LogsSource {
         secretAccessKey: config.secretAccessKey,
         ...(config.sessionToken ? { sessionToken: config.sessionToken } : {}),
       },
+      // specs/334-aws-endpoint-guard (M9/M10): re-validates `endpoint`'s
+      // address on EVERY request and PINS the connection to it — see
+      // `@landfall/net-policy`'s `guarded-node-http-handler.ts` header for
+      // why a naive "classify then let the SDK's own handler reconnect by
+      // hostname" design is a real, exploitable DNS-rebinding TOCTOU, not a
+      // simplification.
+      requestHandler: awsEndpointGuard(config.allowInsecureEndpoint ?? false),
     };
     this.cloudWatch = new CloudWatchClient(clientConfig);
     this.logsClient = new CloudWatchLogsClient(clientConfig);

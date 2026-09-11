@@ -73,6 +73,31 @@ export function resolveTrigger(trigger: NormalizedTrigger): TriggerResolution {
     };
   }
 
+  // specs/067-heartbeat-sweep (senior design review M1, real provenance-corruption bug). A
+  // FOURTH if-arm, not a `TriggerProvider` registry entry: like `vendor-status` above,
+  // `HeartbeatSweepJob` has no `auth` mode (it is a background sweep, not a webhook caller), so it
+  // cannot satisfy `TriggerProvider`'s required `auth` field.
+  //
+  // WITHOUT THIS ARM: 'heartbeat' has no registered `TriggerProvider` (INTERNAL_TRIGGER_SOURCES
+  // members never do) and no explicit arm above, so it would fall straight through to the legacy
+  // `cloudwatchProvider` default below — stamping every heartbeat-silence incident's
+  // `severity.proposed` with FALSE `basis: "cloudwatch state=…"` provenance, exactly the bug this
+  // file's own header comment documents happening seven times before the registry existed. There
+  // is NO generic free-text fallback arm in this file for an unregistered internal source — an
+  // earlier draft of this feature's data-model.md incorrectly assumed one existed.
+  //
+  // Entity resolved DIRECTLY from `entityHints[0]` (the heartbeat id the sweep/ping path already
+  // knows), NOT via `resolveEntityFromHints` — that helper infers an entity from ARN/distribution-
+  // id-shaped hints in a raw payload, which does not apply here: the "entity" IS the heartbeat
+  // itself, mirroring the `vendor-status` arm's identical reasoning.
+  if (trigger.source === 'heartbeat') {
+    return {
+      entity: { kind: 'heartbeat', id: trigger.entityHints[0] ?? '' },
+      proposedSeverity: 'sev3',
+      severityBasis: "heartbeat silence (dead-man's-switch, no independent severity signal)",
+    };
+  }
+
   // A source the registry does not know is the legacy `cloudwatch` default —
   // the arm every pre-registry source fell through to. Reachable only for a
   // hand-built trigger, never for one a registered provider produced.

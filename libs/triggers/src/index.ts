@@ -21,3 +21,6 @@ export * from './alertmanager';
 export * from './slack';
 // 20260904-090804 (alert dedup and recovery): the backlog cleanup's pure planning half.
 export * from './duplicate-alerts';
+// 641-cortex-xdr-integration: severity mapping + the hmac-sha256 signature
+// verification for Cortex XDR's own signed webhook deliveries (M4/M5).
+export * from './cortex-xdr';

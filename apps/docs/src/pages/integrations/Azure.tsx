@@ -73,6 +73,24 @@ export function AzureDoc(): React.ReactElement {
             diagnosis agent's read-only queries.
           </p>
         </li>
+        <li>
+          <h3>Grant Azure Monitor telemetry access (epic #275)</h3>
+          <p>
+            Landfall's diagnosis agent reads live Azure Monitor metrics and Log Analytics logs
+            through this same app registration, not just the connection health check above. Add
+            these two roles alongside (or instead of, if narrower is preferred) the general{' '}
+            <span className="mono">Reader</span> role:
+          </p>
+          <ul>
+            <li><span className="mono">Monitoring Reader</span> — read Azure Monitor metrics and metric definitions.</li>
+            <li><span className="mono">Log Analytics Reader</span> — query Log Analytics workspaces (via Azure Resource Manager; no separate workspace credential is needed).</li>
+          </ul>
+          <p>
+            A connection that already passes <span className="mono">Test connection</span> above
+            is not guaranteed to have these two roles — without them, the agent's reads will fail
+            with a 401/403 the same way any other under-permissioned Azure call would.
+          </p>
+        </li>
       </ol>
 
       <h2>2. Add it to Landfall</h2>
@@ -111,8 +129,10 @@ export function AzureDoc(): React.ReactElement {
         This connection is read-only: the agent queries resource state, it never writes. See{' '}
         <a href="/architecture/integrations">Integrations architecture</a> for how every Landfall
         integration shares this same connector shape, and today's actual agent-access and
-        incident-triggering status per integration (Azure is configuration/read-only on both
-        fronts today).
+        incident-triggering status per integration (Azure is a genuine telemetry source today —
+        the diagnosis agent reads Azure Monitor metrics and Log Analytics logs during an
+        investigation; incident-triggering from Azure Monitor's own alerts is tracked as a
+        follow-up, not yet built).
       </p>
     </div>
   );

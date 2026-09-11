@@ -74,6 +74,7 @@ export * as vettingApi from './api/vetting';
 export * as admissionApi from './api/admission';
 export * as governanceApi from './api/governance';
 export * as oncallApi from './api/oncall';
+export * as pagingApi from './api/paging';
 export * as assistantsApi from './api/assistants';
 export * as voiceApi from './api/voice';
 export {
@@ -94,6 +95,7 @@ export { providerLabel } from './warroom/messageRenderers';
 export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
+export { PagingActionsPanel } from './warroom/PagingActionsPanel';
 export { VoicePanel } from './warroom/VoicePanel';
 export { StageControl } from './warroom/StageControl';
 export { ResolveControl } from './warroom/ResolveControl';

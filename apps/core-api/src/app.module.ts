@@ -33,6 +33,9 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+// feature 091 (GitHub issue #308, epic #307) — @Global(), no imports of its own;
+// see credential-invalidation.module.ts's header for why (senior design review M1).
+import { CredentialInvalidationModule } from './integrations/credential-invalidation.module';
 // 604-aws-iam-onboarding (Story 5): a SEPARATE module from IntegrationsModule —
 // see its own header for why (TenantPluginRegistry access without recreating
 // the IntegrationsModule<->SignalsModule cycle).
@@ -59,6 +62,8 @@ import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { ArchitectureMapModule } from './architecture-map/architecture-map.module';
 import { VendorStatusModule } from './vendor-status/vendor-status.module';
+import { HeartbeatsModule } from './heartbeats/heartbeats.module';
+import { HeartbeatSweepModule } from './heartbeat-sweep/heartbeat-sweep.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { MailModule } from './mail/mail.module';
 import { FlagsModule } from './flags/flags.module';
@@ -155,6 +160,10 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,
+    // feature 091: @Global(), so this could be imported anywhere — placed here,
+    // next to IntegrationsModule, since that's where its one consumer
+    // (PrismaConfigStore) lives.
+    CredentialInvalidationModule,
     AwsResourceAccessModule,
     MarketplaceModule,
     MetricsModule,
@@ -177,6 +186,13 @@ import { BuzzModule } from './buzz/buzz.module';
     // the controller only ever ACTS here; the poll job only ever acts in background-worker
     // (runsBackgroundRole gates).
     VendorStatusModule,
+    // specs/066-tenant-heartbeats + specs/067-heartbeat-sweep (epic #199): HeartbeatsModule's
+    // CRUD/ping routes are tenant-facing (mounted everywhere, like MaintenanceWindowsModule);
+    // HeartbeatSweepModule's own job only actually fires where BACKGROUND_ROLES includes
+    // 'sweeps' (background-worker) — dual-imported here AND in worker-app.module.ts, mirroring
+    // VendorStatusModule's own precedent immediately above.
+    HeartbeatsModule,
+    HeartbeatSweepModule,
     WorkflowsModule,
     // 20260905-104436-buzz-acp-integration: the Buzz connection routes, reactor, retry
     // sweep and canvas mirror. Default-off and simulated until an admin connects.

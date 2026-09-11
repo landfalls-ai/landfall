@@ -37,8 +37,13 @@ import type { FactoryDeps } from '../plugins/factory';
 import type { AwsPluginConfig } from '../plugins/cloudwatch/cloudwatch.plugin';
 import type { DatadogPluginConfig } from '../plugins/datadog/datadog.plugin';
 import type { CoralogixPluginConfig } from '../plugins/coralogix/coralogix.plugin';
+import type { AzureMonitorPluginConfig } from '../plugins/azure-monitor/azure-monitor.plugin';
+import type { GcpMonitoringPluginConfig } from '../plugins/gcp-monitoring/gcp-monitoring.plugin';
 import type { GithubPluginConfig } from '../plugins/github/github.plugin';
 import type { SentryPluginConfig } from '../plugins/sentry/sentry.plugin';
+// 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR — its own dedicated
+// connection, not shared under `aws` the way GuardDuty/Security Hub/WAFv2 are.
+import type { CortexXdrPluginConfig } from '../plugins/cortex-xdr/cortex-xdr.plugin';
 import type { PrometheusPluginConfig } from '../plugins/prometheus/prometheus.plugin';
 import type { LokiPluginConfig } from '../plugins/loki/loki.plugin';
 import type { GrafanaPluginConfig } from '../plugins/grafana/grafana.plugin';
@@ -58,6 +63,9 @@ export interface SignalsProxyConfig {
   aws?: AwsPluginConfig;
   datadog?: DatadogPluginConfig;
   coralogix?: CoralogixPluginConfig;
+  // epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+  azure?: AzureMonitorPluginConfig;
+  gcp?: GcpMonitoringPluginConfig;
   // Feature 20260818: GitHub — `getInstallationToken` closes over the
   // platform-level `GithubAppAuth` + the connection's `installationId`
   // (@landfall/integrations); this plugin never receives credential
@@ -65,6 +73,9 @@ export interface SignalsProxyConfig {
   github?: GithubPluginConfig;
   // Feature 20260819-121117: Sentry — error-telemetry read plugin.
   sentry?: SentryPluginConfig;
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR — its own key, not
+  // shared under `aws`, since Cortex XDR has its own dedicated per-organization connection.
+  'cortex-xdr'?: CortexXdrPluginConfig;
   // 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector feeds.
   prometheus?: PrometheusPluginConfig;
   // 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail.

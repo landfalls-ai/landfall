@@ -21,6 +21,15 @@ export {
   CoralogixPlugin,
   type CoralogixPluginConfig,
 } from './coralogix/coralogix.plugin';
+// epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+export {
+  AzureMonitorPlugin,
+  type AzureMonitorPluginConfig,
+} from './azure-monitor/azure-monitor.plugin';
+export {
+  GcpMonitoringPlugin,
+  type GcpMonitoringPluginConfig,
+} from './gcp-monitoring/gcp-monitoring.plugin';
 // Feature 20260818: GitHub — the first source-control plugin (US2/US3).
 export {
   GithubPlugin,
@@ -47,6 +56,12 @@ export {
   GrafanaPlugin,
   type GrafanaPluginConfig,
 } from './grafana/grafana.plugin';
+// 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR — a security-telemetry
+// source with its own dedicated connection (unlike GuardDuty's shared 'aws' key).
+export {
+  CortexXdrPlugin,
+  type CortexXdrPluginConfig,
+} from './cortex-xdr/cortex-xdr.plugin';
 // 20260905-104436-buzz-acp-integration: Buzz — the first CHAT source in the catalog; reads the
 // connected channel and its threads through the bot's signed relay reads (FR-024).
 export {
@@ -93,8 +108,11 @@ export { SecurityHubSourceFactory, securityhubCredentialSchema } from './securit
 export { WafV2SourceFactory, wafv2CredentialSchema } from './wafv2/factory';
 export { DatadogSourceFactory, datadogCredentialSchema, datadogApiBase } from './datadog/factory';
 export { CoralogixSourceFactory, coralogixCredentialSchema, coralogixApiBase } from './coralogix/factory';
+export { AzureMonitorSourceFactory, azureMonitorCredentialSchema } from './azure-monitor/factory';
+export { GcpMonitoringSourceFactory, gcpMonitoringCredentialSchema } from './gcp-monitoring/factory';
 export { GithubSourceFactory, githubCredentialSchema } from './github/factory';
 export { SentrySourceFactory, sentryCredentialSchema, sentryApiBase } from './sentry/factory';
+export { CortexXdrSourceFactory, cortexXdrCredentialSchema } from './cortex-xdr/factory';
 export { PrometheusSourceFactory, prometheusCredentialSchema } from './prometheus/factory';
 export { LokiSourceFactory, lokiCredentialSchema } from './loki/factory';
 export { GrafanaSourceFactory, grafanaCredentialSchema } from './grafana/factory';

@@ -233,6 +233,9 @@ model Organization {
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
   sourceInstalls     SourceInstall[]
+  /// 594-scim-onboarding: durable SCIM group→role mapping (replaces the old
+  /// in-memory ScimService.groupRoleMap).
+  scimGroupRoleMappings ScimGroupRoleMapping[]
   /// 20260825-architecture-auto-mapping: one row per execution of derivation.
   mappingPasses      MappingPass[]
   /// 20260825-architecture-auto-mapping: the evidence behind every derived claim.
@@ -258,6 +261,11 @@ model Organization {
   /// specs/20260825-vendor-status-watch (epic #2029).
   vendorWatchSubscriptions VendorWatchSubscription[]
   vendorStatusMatches      VendorStatusMatch[]
+  /// specs/20260910-222116-maintenance-suppression-windows (epic #201).
+  maintenanceWindows  MaintenanceWindow[]
+  suppressedTriggers  SuppressedTrigger[]
+  /// specs/066-tenant-heartbeats (epic #199).
+  heartbeats          Heartbeat[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -1140,6 +1148,42 @@ model SourceInstall {
   @@unique([tenantId, sourceId])
   @@index([tenantId])
   @@map("source_installs")
+}
+
+/// Durable, tenant-scoped SCIM group→role mapping (594-scim-onboarding), replacing the
+/// in-memory `ScimService.groupRoleMap`. One row per (tenant, group name); `groupName`
+/// is the matching key, stored lowercased+trimmed — see
+/// specs/594-scim-onboarding/research.md R2 for why the SCIM Group resource `id` cannot
+/// be the key (`upsertGroup` mints a fresh `randomUUID()` per call, so it is not stable
+/// across an IdP's repeated pushes of "the same" group). Tenant-owned admin
+/// configuration, not an incident fact — same precedent and RLS shape as
+/// `IntegrationConfig`/`SourceInstall`. Every write is audited
+/// (`scim.group_role_mapping.set` / `.removed`).
+///
+/// SECURITY (senior design review M1, 2026-09-11): this table has exactly ONE writer
+/// path — the admin-facing `PUT`/`DELETE /o/:slug/scim/groups` routes, always with a
+/// human `createdBy`/`updatedBy`. The IdP-facing `upsertGroup` (`ScimController`'s
+/// `POST`/`PATCH /Groups`) never writes here — it is a pure protocol echo. An earlier
+/// design had it write a naming-convention-derived role on every IdP group-sync push,
+/// which would have silently overwritten an admin's explicit mapping on the next
+/// routine sync — a real privilege-demotion bug, fixed before this table's first
+/// migration ever shipped.
+model ScimGroupRoleMapping {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  groupName String   @map("group_name")
+  roleKey   String   @map("role_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// The acting admin's user id. Always set in practice — see the model header.
+  createdBy String?  @map("created_by")
+  updatedBy String?  @map("updated_by")
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, groupName])
+  @@index([tenantId])
+  @@map("scim_group_role_mappings")
 }
 
 /// One execution of derivation for one organization (20260825-architecture-auto-mapping,
@@ -2056,4 +2100,109 @@ model VendorStatusMatch {
   @@index([tenantId])
   @@index([tenantId, outcome])
   @@map("vendor_status_matches")
+}
+
+/// specs/20260910-222116-maintenance-suppression-windows (epic #201, story #230). Tenant-scoped,
+/// RLS. A per-organization, admin-authored suppression rule: a recurrence (one-off span or
+/// repeating day-of-week/time-of-day schedule) and a scope filter (trigger source and/or
+/// service/entity match). Independent of any single trigger — data-model.md.
+model MaintenanceWindow {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  name    String
+  /// Lets an admin pause a window without deleting its history/audit trail.
+  enabled Boolean @default(true)
+
+  /// 'one_off' | 'recurring'.
+  recurrenceKind String @map("recurrence_kind")
+  /// Set iff recurrenceKind = 'one_off'. Must be > oneOffStartAt (FR-011).
+  oneOffStartAt  DateTime? @map("one_off_start_at") @db.Timestamptz(6)
+  oneOffEndAt    DateTime? @map("one_off_end_at") @db.Timestamptz(6)
+  /// Set iff recurrenceKind = 'recurring'. 0 (Sun) - 6 (Sat), UTC.
+  recurringDaysOfWeekUtc  Int[]    @default([]) @map("recurring_days_of_week_utc")
+  /// Minutes since UTC midnight (0-1439).
+  recurringStartMinuteUtc Int?     @map("recurring_start_minute_utc")
+  /// 1-1440. A window may cross UTC midnight — the evaluator handles this (window-schedule.ts).
+  recurringDurationMinutes Int?    @map("recurring_duration_minutes")
+
+  /// Matches NormalizedTrigger.source verbatim when set (e.g. 'datadog', 'pagerduty').
+  scopeSource    String? @map("scope_source")
+  /// Matches the resolved entity.id verbatim when set, independent of entity.kind.
+  scopeServiceId String? @map("scope_service_id")
+
+  createdBy String   @map("created_by") @db.Uuid
+  updatedBy String   @map("updated_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization       Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  suppressedTriggers SuppressedTrigger[]
+
+  @@index([tenantId])
+  @@index([tenantId, enabled])
+  @@map("maintenance_windows")
+}
+
+/// specs/066-tenant-heartbeats (epic #199). Tenant-scoped, RLS. A dead-man's-switch registration:
+/// an admin registers a name/interval/grace, an external scheduled job pings it, and (sibling
+/// story #226) a silence sweep opens an incident when it goes quiet. Ordinary mutable tenant
+/// state, NOT event-sourced (research.md R1) — FR-010 forbids per-ping history accumulation.
+model Heartbeat {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// Unique per tenant (FR-002). Immutable after creation — renaming is delete+recreate.
+  name String
+
+  /// MUST be > 0 (FR-012).
+  expectedIntervalSeconds Int @map("expected_interval_seconds")
+  /// MUST be >= 0 (FR-012). Additional tolerance before the sweep considers this silent.
+  graceSeconds Int @map("grace_seconds")
+
+  /// NULL until the first successful ping.
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("heartbeats")
+}
+
+/// specs/20260910-222116-maintenance-suppression-windows. Tenant-scoped, RLS, append-only. A
+/// durable record of one automated trigger delivery that matched at least one active window at
+/// the moment it arrived. Never itself an incident; never referenced by the event-sourced
+/// timeline (data-model.md R3).
+model SuppressedTrigger {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  /// ON DELETE SET NULL (data-model.md R7) — a deleted window must not delete its own suppression
+  /// history.
+  windowId String? @map("window_id") @db.Uuid
+
+  /// Every window id that matched at the moment of evaluation, snapshotted independently of
+  /// `windowId` surviving a later deletion. Intentionally NOT foreign-key-enforced and will hold
+  /// dangling ids once a referenced window is deleted — that is the point, not an oversight.
+  matchedWindowIds String[] @default([]) @map("matched_window_ids")
+
+  source     String
+  entityKind String @map("entity_kind")
+  entityId   String @map("entity_id")
+  /// What the delivery said, for later human review.
+  rawSummary String @default("") @map("raw_summary")
+  /// When the provider says this happened.
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
+  /// When Landfall recorded the suppression (may differ slightly from occurredAt).
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  window       MaintenanceWindow? @relation(fields: [windowId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, occurredAt(sort: Desc)])
+  @@map("suppressed_triggers")
 }

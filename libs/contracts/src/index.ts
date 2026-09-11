@@ -14,6 +14,7 @@ export * from './dto/audit';
 export * from './dto/agent';
 export * from './dto/slo';
 export * from './dto/tenant-idp';
+export * from './dto/scim';
 export * from './dto/edge-intent';
 // Landfall Edge (20260831-105509-landfall-edge, T011-T014). One declaration
 // validated by the Edge daemon, the panel and core-api alike — plan.md's
@@ -36,6 +37,9 @@ export * from './buzz-events';
 // 639-incident-classification: the classification vocabulary + the one
 // checked-in source → category mapping (FR-014).
 export * from './incident-category';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201).
+export * from './maintenance-windows';
+export * from './heartbeats';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';

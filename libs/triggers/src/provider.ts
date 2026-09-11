@@ -41,7 +41,15 @@ export type TriggerHmacScheme =
   /** `x-pagerduty-signature: v1=<hex>[,v1=<hex>…]`, several candidate secrets. */
   | 'pagerduty-v1'
   /** `x-hub-signature-256: sha256=<hex>`, one platform secret. */
-  | 'github-sha256';
+  | 'github-sha256'
+  /**
+   * `x-xdr-hmac-sha256: <hex>` (no scheme prefix), a per-tenant secret —
+   * 641-cortex-xdr-integration (M4/M5 senior-review correction). Structurally
+   * closest to PagerDuty's shape (several candidate secrets, tenant from the
+   * URL slug), but a distinct scheme because the header carries a bare hex
+   * digest rather than PagerDuty's `v1=<hex>` list.
+   */
+  | 'cortex-xdr-sha256';
 
 /** For `hmac-sha256`: where the tenant comes from. */
 export type TriggerHmacTenantSource =

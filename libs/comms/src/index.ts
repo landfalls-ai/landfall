@@ -17,3 +17,10 @@ export * from './buzz-comms-adapter';
 export * from './chat-send-port';
 export * from './teams-comms-adapter';
 export * from './telegram-comms-adapter';
+// 195-paging-sync: PagerDuty/Opsgenie write-back — same gate, channel-encoded verb (M1).
+export * from './paging-target';
+export * from './pagerduty-comms-adapter';
+export * from './opsgenie-comms-adapter';
+// epic #197 (notification channel breadth): Email — no per-tenant credential,
+// bound once, process-wide, to MailTransport (see email-comms-adapter.ts).
+export * from './email-comms-adapter';

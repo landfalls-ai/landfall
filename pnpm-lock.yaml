@@ -146,6 +146,9 @@ importers:
       '@landfall/events':
         specifier: workspace:*
         version: link:../../libs/events
+      '@landfall/heartbeat-sweep':
+        specifier: workspace:*
+        version: link:../../libs/heartbeat-sweep
       '@landfall/integrations':
         specifier: workspace:*
         version: link:../../libs/integrations
@@ -155,6 +158,9 @@ importers:
       '@landfall/mcp-gateway':
         specifier: workspace:*
         version: link:../../libs/mcp-gateway
+      '@landfall/net-policy':
+        specifier: workspace:*
+        version: link:../../libs/net-policy
       '@landfall/observability':
         specifier: workspace:*
         version: link:../../libs/observability
@@ -553,6 +559,9 @@ importers:
       '@landfall/buzz-bridge':
         specifier: workspace:*
         version: link:../buzz-bridge
+      '@landfall/email-templates':
+        specifier: workspace:*
+        version: link:../email-templates
 
   libs/config:
     dependencies:
@@ -664,6 +673,12 @@ importers:
         specifier: ^7.8.1
         version: 7.8.1
 
+  libs/heartbeat-sweep:
+    dependencies:
+      '@landfall/triggers':
+        specifier: workspace:*
+        version: link:../triggers
+
   libs/incident-sim: {}
 
   libs/integrations:
@@ -674,6 +689,9 @@ importers:
       '@landfall/buzz-bridge':
         specifier: workspace:*
         version: link:../buzz-bridge
+      '@landfall/net-policy':
+        specifier: workspace:*
+        version: link:../net-policy
       '@pagerduty/pdjs':
         specifier: ^2.2.4
         version: 2.2.4
@@ -692,6 +710,12 @@ importers:
       '@landfall/widget-catalog':
         specifier: workspace:*
         version: link:../widget-catalog
+
+  libs/net-policy:
+    dependencies:
+      '@smithy/node-http-handler':
+        specifier: ^4.9.9
+        version: 4.12.1
 
   libs/observability:
     dependencies:
@@ -861,6 +885,9 @@ importers:
       '@landfall/config':
         specifier: workspace:*
         version: link:../config
+      '@landfall/net-policy':
+        specifier: workspace:*
+        version: link:../net-policy
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@3.25.76)
@@ -909,7 +936,11 @@ importers:
 
   libs/slo: {}
 
-  libs/tenant-idp: {}
+  libs/tenant-idp:
+    dependencies:
+      '@landfall/net-policy':
+        specifier: workspace:*
+        version: link:../net-policy
 
   libs/testing:
     dependencies:
@@ -9939,7 +9970,7 @@ snapshots:
       '@aws-sdk/types': 3.974.2
       '@smithy/core': 3.29.7
       '@smithy/fetch-http-handler': 5.6.9
-      '@smithy/node-http-handler': 4.9.9
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.16.1
       tslib: 2.8.1
 
@@ -9984,7 +10015,7 @@ snapshots:
       '@aws-sdk/types': 3.974.2
       '@smithy/core': 3.29.7
       '@smithy/fetch-http-handler': 5.6.9
-      '@smithy/node-http-handler': 4.9.9
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.16.1
       tslib: 2.8.1
 
@@ -10151,7 +10182,7 @@ snapshots:
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.13
-      '@smithy/node-http-handler': 4.9.13
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
@@ -10161,7 +10192,7 @@ snapshots:
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.13
-      '@smithy/node-http-handler': 4.9.13
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
@@ -10171,7 +10202,7 @@ snapshots:
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.13
-      '@smithy/node-http-handler': 4.9.13
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
@@ -10489,7 +10520,7 @@ snapshots:
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.13
-      '@smithy/node-http-handler': 4.9.13
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
@@ -10500,7 +10531,7 @@ snapshots:
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.13
-      '@smithy/node-http-handler': 4.9.13
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 
@@ -10511,7 +10542,7 @@ snapshots:
       '@aws-sdk/types': 3.974.5
       '@smithy/core': 3.33.3
       '@smithy/fetch-http-handler': 5.6.13
-      '@smithy/node-http-handler': 4.9.13
+      '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.17.2
       tslib: 2.8.1
 

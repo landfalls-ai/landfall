@@ -33,6 +33,10 @@ import { PrometheusPlugin } from './prometheus/prometheus.plugin';
 import { LokiPlugin } from './loki/loki.plugin';
 import { CoralogixPlugin } from './coralogix/coralogix.plugin';
 import { FakeSourcePlugin } from './fake/fake.plugin';
+// epic #275 (research.md R9 item 7): both new plugins' toSeries/toEntries are pure static
+// functions of raw alone — exactly the shape this credential-free registry requires.
+import { AzureMonitorPlugin } from './azure-monitor/azure-monitor.plugin';
+import { GcpMonitoringPlugin } from './gcp-monitoring/gcp-monitoring.plugin';
 
 export interface StaticShapeAdapters {
   toSeries?: (raw: unknown) => RawSeries[] | undefined;
@@ -47,6 +51,8 @@ export const STATIC_SHAPE_BY_SOURCE: Readonly<Record<string, StaticShapeAdapters
   loki: { toEntries: LokiPlugin.toEntries },
   coralogix: { toEntries: CoralogixPlugin.toEntries },
   fake: { toSeries: FakeSourcePlugin.toSeries, toEntries: FakeSourcePlugin.toEntries },
+  'azure-monitor': { toSeries: AzureMonitorPlugin.toSeries, toEntries: AzureMonitorPlugin.toEntries },
+  'gcp-monitoring': { toSeries: GcpMonitoringPlugin.toSeries, toEntries: GcpMonitoringPlugin.toEntries },
 };
 
 /** `{series}` or `{entries}` for a source this registry knows, best effort; `undefined`

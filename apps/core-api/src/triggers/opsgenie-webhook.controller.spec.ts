@@ -442,6 +442,13 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
     );
   });
 
+  it('M2 REGRESSION (senior design review): an active maintenance window suppresses it — reports "suppressed", never "opened" with an empty incidentId', async () => {
+    const { controller, triggers } = build({ link: null });
+    triggers.ingestOpsgenie = jest.fn(async () => ({ outcome: 'suppressed', incidentId: '' })) as never;
+
+    await expect(controller.ingest(authed(), payload())).resolves.toEqual({ outcome: 'suppressed' });
+  });
+
   it('attaches to the open room a repeat Create already has, writing nothing', async () => {
     const { controller, triggers } = build({
       link: { incidentId: 'incident-existing' },
@@ -594,6 +601,10 @@ describe('OpsgenieWebhookController.recordAction — the US2 path (T020/#396)', 
       // Opsgenie's own timestamp, carried through from the normalizer. This is
       // the value #398's redelivery de-dup keys on.
       expect.any(String),
+      // 195-paging-sync (M6): the actor-attribution field, passed through as
+      // the 5th arg — this fixture's payload carries no `username`, so it is
+      // `undefined` (a genuine human/unattributed action, never suppressed).
+      undefined,
     );
   });
 

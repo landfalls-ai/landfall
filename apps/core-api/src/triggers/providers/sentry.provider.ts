@@ -22,11 +22,18 @@ import { asRecord, resolveEntityFromHints, str, toIsoInstant, toTimelineSeverity
  *
  * DELIBERATELY REQUIRES TWO co-occurring Sentry-specific fields per shape —
  * stricter than Coralogix's single-marker rule (`isCoralogixWebhook`),
- * appropriate given this branch is checked LAST of the shared-surface
- * providers, immediately before the 422. A single loose marker here would
- * risk swallowing an unrelated payload that happens to carry one overlapping
- * field name, turning a loud, correct rejection into a quiet, wrong incident —
- * the same reasoning `CORALOGIX_MARKER_FIELDS`'s comment gives.
+ * appropriate given this branch is checked near the end of the shared
+ * ingest-token surface's provider list, immediately before the 422 (S3
+ * drive-by fix, 641-cortex-xdr-integration: this comment previously claimed
+ * to be checked "LAST of the shared-surface providers", which was already
+ * stale once `grafana`/`remote` were appended after Sentry in
+ * `TRIGGER_PROVIDER_IDS`, and Cortex XDR's own webhook is not on this shared
+ * surface at all — it authenticates via its own `hmac-sha256` mode, so it
+ * never competes with this detector regardless of list position). A single
+ * loose marker here would risk swallowing an unrelated payload that happens
+ * to carry one overlapping field name, turning a loud, correct rejection
+ * into a quiet, wrong incident — the same reasoning
+ * `CORALOGIX_MARKER_FIELDS`'s comment gives.
  */
 export function isSentryWebhook(body: Record<string, unknown>): boolean {
   const event = asRecord(asRecord(body['data'])['event']);

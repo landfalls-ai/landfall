@@ -23,9 +23,14 @@
 
 import { Module } from '@nestjs/common';
 import {
+  // epic #275
+  AzureMonitorSourceFactory,
+  GcpMonitoringSourceFactory,
   BuzzSourceFactory,
   CloudWatchSourceFactory,
   CoralogixSourceFactory,
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR, its own dedicated connection.
+  CortexXdrSourceFactory,
   DatadogSourceFactory,
   FakeSourceFactory,
   GithubSourceFactory,
@@ -46,6 +51,15 @@ import {
 import { AwsIntegrationAdapter, GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { CONFIG_STORE } from '../integrations/config-store.token';
+// feature 091 (GitHub issue #308, epic #307): the dependency-free invalidation
+// hub. Injected here as one more OPTIONAL factory dependency so the resolver
+// can register itself once built — never injected into TenantCredentialResolver
+// itself (see credential-invalidation-hub.ts's header for why that distinction
+// is the whole fix for the senior design review's M1 finding).
+import {
+  CREDENTIAL_CACHE_INVALIDATOR,
+  type CredentialCacheInvalidator,
+} from '../integrations/credential-cache-invalidator.token';
 import { AppConfigService } from '@landfall/config';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
 import { TenantPluginRegistry } from './tenant-plugin-registry';
@@ -71,6 +85,9 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new WafV2SourceFactory())
     .register(new DatadogSourceFactory())
     .register(new CoralogixSourceFactory())
+    // epic #275: Azure Monitor / Log Analytics and GCP Cloud Monitoring / Cloud Logging.
+    .register(new AzureMonitorSourceFactory())
+    .register(new GcpMonitoringSourceFactory())
     .register(new GithubSourceFactory())
     .register(new SentrySourceFactory())
     .register(new PrometheusSourceFactory())
@@ -85,7 +102,10 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new RemoteSourceFactory())
     .register(new FakeSourceFactory())
     // specs/20260825-vendor-status-watch: no credential — status feeds are public.
-    .register(new VendorStatusSourceFactory());
+    .register(new VendorStatusSourceFactory())
+    // 641-cortex-xdr-integration: appended last, matching every other new source's
+    // own precedent (same position/order as libs/signals/src/registry/default-factories.ts).
+    .register(new CortexXdrSourceFactory());
 }
 
 @Module({
@@ -105,8 +125,9 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         installs: SourceInstallService,
         vendorStatusEntitlement: VendorStatusEntitlementService,
         vendorStatusStore: VendorStatusReadStoreService,
-      ) =>
-        new TenantCredentialResolver(
+        invalidator?: CredentialCacheInvalidator,
+      ) => {
+        const resolver = new TenantCredentialResolver(
           store,
           aws,
           Date.now,
@@ -116,7 +137,19 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
           installs,
           vendorStatusEntitlement,
           vendorStatusStore,
-        ),
+        );
+        // feature 091: register with the hub AFTER the resolver is fully
+        // built — a plain method call on an already-constructed object, not a
+        // DI edge, so this creates no provider-graph cycle (senior design
+        // review M1). `invalidator` is undefined whenever
+        // CredentialInvalidationModule isn't loaded (e.g. an isolated compile
+        // of just this module) — registration is skipped, the resolver itself
+        // is unaffected either way.
+        invalidator?.register((tenantId, integrationId) =>
+          resolver.invalidate(tenantId, integrationId),
+        );
+        return resolver;
+      },
       // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
       // dev-relay override (`buzz/relay-url.ts`) and the remote source's
       // plaintext-endpoint gate never read the environment themselves. No
@@ -130,6 +163,7 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         SourceInstallService,
         VendorStatusEntitlementService,
         VendorStatusReadStoreService,
+        { token: CREDENTIAL_CACHE_INVALIDATOR, optional: true },
       ],
     },
     TenantPluginRegistry,

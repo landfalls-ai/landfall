@@ -24,6 +24,11 @@ import { WafV2Plugin } from '../src/plugins/wafv2/wafv2.plugin';
 import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
 import { PrometheusPlugin } from '../src/plugins/prometheus/prometheus.plugin';
 import { SentryPlugin } from '../src/plugins/sentry/sentry.plugin';
+// 641-cortex-xdr-integration (epic #641)
+import { CortexXdrPlugin } from '../src/plugins/cortex-xdr/cortex-xdr.plugin';
+// epic #275
+import { AzureMonitorPlugin } from '../src/plugins/azure-monitor/azure-monitor.plugin';
+import { GcpMonitoringPlugin } from '../src/plugins/gcp-monitoring/gcp-monitoring.plugin';
 
 /** `operations()` is a literal array with no `this`, so a prototype-only instance reads it. */
 function advertised(cls: { prototype: unknown }): OperationDescriptor[] {
@@ -40,11 +45,15 @@ const PLUGINS: Record<string, { prototype: unknown }> = {
   coralogix: CoralogixPlugin,
   github: GithubPlugin,
   sentry: SentryPlugin,
+  'cortex-xdr': CortexXdrPlugin,
   prometheus: PrometheusPlugin,
   loki: LokiPlugin,
   grafana: GrafanaPlugin,
   buzz: BuzzPlugin,
   fake: FakeSourcePlugin,
+  // epic #275
+  'azure-monitor': AzureMonitorPlugin,
+  'gcp-monitoring': GcpMonitoringPlugin,
 };
 
 /** The kinds data-model.md §1 assigns per plugin; a new plugin must be added here on purpose. */
@@ -59,11 +68,18 @@ const EXPECTED_KINDS: Record<string, string[]> = {
   coralogix: ['logs'],
   github: ['changes'],
   sentry: ['logs'],
+  // 641-cortex-xdr-integration (S2): discrete, addressable alert/incident records with
+  // identity and mutable status — matching the GuardDuty/Security Hub/WAFv2 'changes'
+  // rationale above, not Sentry's 'logs' event stream.
+  'cortex-xdr': ['changes'],
   prometheus: ['metrics'],
   loki: ['logs'],
   grafana: ['metrics'],
   buzz: ['chat'],
   fake: ['metrics', 'logs'],
+  // epic #275
+  'azure-monitor': ['metrics', 'logs'],
+  'gcp-monitoring': ['metrics', 'logs'],
 };
 
 describe('descriptor kinds (20260906-204144-data-source-sdk)', () => {

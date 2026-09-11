@@ -39,7 +39,13 @@ function build() {
     prisma as never,
     store as never,
     {} as never,
-    { nodeEnv: 'test' } as never,
+    // specs/106-url-ssrf-boundary: the reference server below is a real local
+    // http (not https) fixture on loopback — exactly the shape
+    // `INTEGRATIONS_ALLOW_INSECURE_URL`/`allowInsecureUrls` exists for in a
+    // non-production process. `remote-source` is also an `'allow-private'`
+    // tier provider (E1), but the ADDRESS tier is orthogonal to the SCHEME
+    // gate: `http://` still needs this flag regardless of address policy.
+    { nodeEnv: 'test', integrations: { allowInsecureUrls: true } } as never,
     awsAdapter as never,
     githubAdapter as never,
     {} as never,

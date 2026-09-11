@@ -29,6 +29,9 @@ const KNOWN_SOURCES: Record<string, { label: string; glyph: string }> = {
   prometheus: { label: 'Prometheus', glyph: 'PROM' }, // 20260824-otel-collector
   loki: { label: 'Loki', glyph: 'LOKI' }, // 20260821-160438-loki
   grafana: { label: 'Grafana', glyph: 'GRAF' }, // 20260822-124217-grafana
+  'azure-monitor': { label: 'Azure Monitor', glyph: 'AZ' }, // epic #275
+  'gcp-monitoring': { label: 'Google Cloud Monitoring', glyph: 'GCP' }, // epic #275
+  'cortex-xdr': { label: 'Cortex XDR', glyph: 'XDR' }, // 641-cortex-xdr-integration (epic #641)
 };
 
 /** `undefined`/empty ⇒ no source is known at all — the caller renders nothing

@@ -78,6 +78,20 @@ describe('AlertmanagerWebhookController — dispatch', () => {
     });
   });
 
+  it('M2 REGRESSION (senior design review): firing + an active maintenance window suppresses it — reports "suppressed", never "opened" with an empty incidentId', async () => {
+    const ingestAlertmanager = jest.fn(async () => ({
+      outcome: 'suppressed' as const,
+      incidentId: '',
+      workspaceUrl: '',
+    }));
+    const controller = new AlertmanagerWebhookController({ ingestAlertmanager } as unknown as TriggersService);
+
+    const result = await controller.ingest(authed(), payload());
+
+    expect(result).toEqual<AlertmanagerIngestResponse>({ outcome: 'suppressed', incidentId: '', workspaceUrl: '' });
+    expect(result.outcome).not.toBe('opened');
+  });
+
   it('firing + an incident already carries this groupKey: attaches, writes nothing new', async () => {
     const ingestAlertmanager = jest.fn(async () => ({
       outcome: 'attached' as const,

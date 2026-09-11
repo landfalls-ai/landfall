@@ -20,10 +20,10 @@ function render(props: Parameters<typeof AppRail>[0] = { slug: 'acme' }): string
 }
 
 describe('AppRail destinations', () => {
-  it('orders them Home, Incidents, Integrations, Grandbo, Settings, Your settings', () => {
+  it('orders them Home, Incidents, Integrations, Grandbo, Architecture, Settings, Your settings', () => {
     mockRole = { role: 'owner', isAdmin: true, isLoading: false, ready: true };
     const html = render();
-    const order = ['Home', 'Incidents', 'Integrations', 'Grandbo', 'Settings', 'Your settings'].map((label) =>
+    const order = ['Home', 'Incidents', 'Integrations', 'Grandbo', 'Architecture', 'Settings', 'Your settings'].map((label) =>
       html.indexOf(`>${label}</span>`),
     );
     expect(order.every((i) => i >= 0)).toBe(true);
@@ -32,10 +32,11 @@ describe('AppRail destinations', () => {
 
   it('draws each functional destination as a stroked icon, not a Unicode glyph', () => {
     const html = render();
-    // Three RailIcons glyphs (Home/Integrations/Settings). Incidents and
-    // Grandbo are <img> sprite crops, so they are deliberately not counted
-    // here — they match `rail-icon rail-icon--figure`, not a bare `rail-icon`.
-    expect(html.match(/class="rail-icon"/g)).toHaveLength(4); // Home, Integrations, Settings, Your settings
+    // RailIcons glyphs (Home/Integrations/Architecture/Settings/Your
+    // settings). Incidents and Grandbo are <img> sprite crops, so they are
+    // deliberately not counted here — they match `rail-icon rail-icon--figure`,
+    // not a bare `rail-icon`.
+    expect(html.match(/class="rail-icon"/g)).toHaveLength(5); // Home, Integrations, Architecture, Settings, Your settings
     expect(html).toContain('stroke="currentColor"');
     for (const glyph of ['⌂', '⚠', '⇄', '⚙', '◈']) {
       expect(html).not.toContain(glyph);

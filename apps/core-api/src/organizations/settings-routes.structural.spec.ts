@@ -38,7 +38,14 @@ const SETTINGS_CONTROLLERS = [
  * rather than tightened on an unverified assumption. (`slo GET` is the
  * dashboard's SLO panel and is not a settings controller at all.)
  */
-const ALLOWED_MEMBER_READS = new Set(['oncall/escalation-config.controller.ts']);
+const ALLOWED_MEMBER_READS = new Set([
+  'oncall/escalation-config.controller.ts',
+  // 195-paging-sync (S2/FR-015): a war-room member needs to know whether PD/OG
+  // writes are enabled, to decide whether to render the paging action buttons
+  // — the same member-readable-GET-on-an-admin-gated-controller shape as
+  // escalation-config.controller.ts above.
+  'integrations/integrations.controller.ts',
+]);
 
 /** Split a controller source into its route handlers: the decorators + signature of each. */
 function handlers(source: string): Array<{ verb: string; decorators: string }> {

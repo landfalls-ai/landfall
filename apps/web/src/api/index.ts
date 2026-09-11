@@ -30,6 +30,7 @@ export * from './sso';
 export * from './tenant-idp';
 export * from './guestJoin';
 export * from './governanceSettings';
+export * from './maintenance-windows';
 export * from './warroom';
 export * from './comms';
 export * from './voice';
@@ -38,6 +39,8 @@ export * from './integrations';
 export * from './marketplace';
 // specs/20260825-vendor-status-watch (epic #2029).
 export * from './vendorStatus';
+// specs/20260825-architecture-map (epic #2027).
+export * from './architectureMap';
 export * from './metrics';
 export * from './oncall';
 export * from './vetting';

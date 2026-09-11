@@ -7,14 +7,18 @@ import { IntegrationsModule } from '../integrations/integrations.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { CommsController } from './comms.controller';
 import { CommsService } from './comms.service';
+import { PagingLinkService } from './paging-link.service';
 
 @Module({
   // IntegrationsModule (feature 028): CommsService reads the per-tenant egress
   // posture to decide whether to register the real SlackCommsAdapter ahead of the
-  // dry-run simulation adapter (default-OFF).
+  // dry-run simulation adapter (default-OFF); it also resolves PagerDuty/Opsgenie
+  // write access (195-paging-sync).
   imports: [IncidentsModule, IntegrationsModule],
   controllers: [CommsController],
-  providers: [CommsService, SessionAuthGuard],
-  exports: [CommsService],
+  providers: [CommsService, PagingLinkService, SessionAuthGuard],
+  // PagingLinkService exported so TriggersModule (the room-link-note drafting
+  // hook, T028/T042) can inject it without this module ever importing Triggers'.
+  exports: [CommsService, PagingLinkService],
 })
 export class CommsModule {}

@@ -145,6 +145,33 @@ export function PagerDutyDoc(): React.ReactElement {
             the same as before this setting existed.
           </p>
         </li>
+        <li>
+          <h3 id="category-routing">Optional: route a classified incident to a different escalation policy</h3>
+          <p>
+            If your incidents get classified (<span className="mono">security</span>,{' '}
+            <span className="mono">infra</span>, <span className="mono">app</span>, or a category
+            your organization has added), you can send one category's escalation to a{' '}
+            <strong>different</strong> PagerDuty escalation policy than the default above — for
+            example, routing a security-classified incident to the security team's own on-call
+            chain once its first page has gone unanswered. In the same{' '}
+            <span className="mono">Settings → Integrations → PagerDuty</span> form, add entries to{' '}
+            <strong>Category-specific escalation policies</strong> as{' '}
+            <span className="mono">category=policyId</span> pairs, comma-separated for more than
+            one — e.g. <span className="mono">security=PABC123,billing=PXYZ789</span>. Landfall
+            checks every id you enter against PagerDuty before saving; one that doesn't resolve to
+            a real, currently-accessible policy is rejected rather than stored silently.
+          </p>
+          <p>
+            A category with no entry here — including every incident at an organization that never
+            sets this field at all — keeps using the default escalation policy above, unchanged.
+            This only affects escalation levels reached after the incident's <em>first</em> page
+            has already gone unanswered; the on-call roster Landfall pages when an incident first
+            opens is not affected by category. The category has to be confirmed by a human (an
+            unreviewed, auto-suggested-only classification does not route) before it is used —
+            confirming or changing it mid-incident takes effect on the very next unanswered
+            escalation, without needing to wait for the incident to reopen.
+          </p>
+        </li>
       </ol>
 
       <div className="callout warn">
@@ -153,8 +180,31 @@ export function PagerDutyDoc(): React.ReactElement {
           Connecting the token lets Landfall <em>resolve</em> the current roster and{' '}
           <em>draft</em> a page. It does not send anything. Real outbound paging is off by
           default: the shipped adapter is a dry run that records what it would have sent, and
-          turning it on is a separate, admin-only, per-organization decision. Every page is also
-          approval-gated: an agent drafts, a human approves, and only then does it send.
+          turning it on is a separate, admin-only, per-organization decision (<strong>On-call →
+          Real egress</strong>). Every page is also approval-gated: an agent drafts, a human
+          approves, and only then does it send.
+        </p>
+      </div>
+
+      <div className="callout">
+        <span className="callout-label">How a page is actually delivered</span>
+        <p style={{ margin: 0 }}>
+          {/* Epic #197, notification channel breadth (2026-09-11) — FR-011/SC-006: this doc gains
+              two statements the feature's senior design review specifically required: that a
+              Slack-unreachable responder with a known email is now paged by real email instead of
+              being left unreachable, and the blast-radius consequence of that for a tenant that
+              already has real egress on. */}
+          A page is delivered by Slack when the responder has a resolved Slack handle. When they
+          don't — no Slack workspace connected for this organization at all, or this particular
+          responder isn't in it — but a known email address is on file (from PagerDuty, or from
+          the organization's own fallback-responder list), Landfall pages them by{' '}
+          <strong>real email</strong> instead, through the platform's own outbound mail transport.
+          A responder with neither is never silently skipped: the page is still recorded, with an
+          honest "no reachable channel" outcome. This has one consequence worth knowing before you
+          turn real egress on: because email needs no separate connection or credential, enabling
+          real egress for your organization <strong>also enables real outbound paging email</strong>{' '}
+          to any responder with a known address — there is no separate opt-in for email beyond the
+          one Real egress switch you already control.
         </p>
       </div>
 
@@ -316,6 +366,36 @@ export function PagerDutyDoc(): React.ReactElement {
           closes it, after the investigation and postmortem are actually done. If closing the page
           also closed the room, the record would end at the moment the alarm stopped rather than
           the moment you understood it.
+        </p>
+      </div>
+
+      <h2 id="enabling-writes">3. Enabling writes: acknowledge/resolve from the room</h2>
+      <p>
+        By default this connection is <strong>read-only</strong> — on-call reads, schedules, and
+        inbound trigger ingestion, exactly as above. An org admin can separately opt in to letting
+        a room member acknowledge or resolve the linked PagerDuty incident without leaving Landfall,
+        under Integrations → PagerDuty → <strong>Enable PagerDuty writes</strong>.
+      </p>
+      <ol>
+        <li>Enter the PagerDuty account email Landfall should write as (sent as the requester on
+          every write). This must be a real user in your PagerDuty account — Landfall resolves it
+          to a PagerDuty user id at this step and refuses to enable if no match is found.</li>
+        <li>Turn the toggle on. No credential re-entry is required — the same REST API token
+          already configured above is reused; it must have <strong>Read &amp; Write</strong>{' '}
+          access for a write to actually succeed (Landfall does not re-validate this token's scope
+          up front — the first write attempt fails closed with an actionable reconnect message if
+          the token is read-only).</li>
+      </ol>
+      <div className="callout">
+        <span className="callout-label">Every write is a human decision, in the room</span>
+        <p style={{ margin: 0 }}>
+          Turning this on does not automate anything. A responder clicks &ldquo;Acknowledge in
+          PagerDuty&rdquo; (or &ldquo;Resolve&rdquo;), Landfall drafts the write, and a human
+          approves and sends it from the Comms panel before it reaches PagerDuty — the identical
+          draft → approve → send gate every other outbound message already goes through. Landfall
+          also posts one note linking back to the room, once per linked incident, and recognizes
+          its own writes on PagerDuty's webhook so nothing loops back as a duplicate. Creating a
+          brand-new PagerDuty incident from the room is not offered yet.
         </p>
       </div>
 

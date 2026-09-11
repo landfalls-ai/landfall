@@ -97,11 +97,23 @@ function HarnessCard({
   onAttach: AttachModePickerProps['onAttach'];
 }): JSX.Element {
   const [pending, setPending] = useState(false);
+  // ⚠️ A REJECTED ATTACH IS NOT A SILENT NO-OP. Found live (2026-09-11) via
+  // `FirstRun.tsx`'s identical bug: `App.tsx`'s `onAttachHarness` now THROWS
+  // on `{outcome: 'rejected-locally'}` rather than resolving quietly (see its
+  // own comment), specifically so a click that the daemon declines is
+  // distinguishable from one that is still pending or one that worked. This
+  // card used to have no `catch` at all — the click discarded via
+  // `void attach(...)` below turned a decline into an unhandled promise
+  // rejection nobody could see.
+  const [error, setError] = useState<string | undefined>();
 
   const attach = async (tier: TierId): Promise<void> => {
     setPending(true);
+    setError(undefined);
     try {
       await onAttach(view.harnessId, tier);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The attach was declined.');
     } finally {
       // Not cleared on success, for `DecisionsPanel`'s reason: the attached tier
       // arrives back through `status`, and flipping the card optimistically
@@ -149,6 +161,11 @@ function HarnessCard({
           />
         ))
       )}
+      {error ? (
+        <p className="edge-attach__error" role="status">
+          {error}
+        </p>
+      ) : null}
     </Card>
   );
 }

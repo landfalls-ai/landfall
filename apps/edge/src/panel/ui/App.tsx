@@ -38,6 +38,7 @@ import { projectProposals, requiredForMajority } from '@landfall/vetting';
 
 import type { Aged } from '../../daemon/ipc/protocol';
 import type { TimelineRow } from '../../daemon/ipc/read-verbs';
+import type { TierId } from '../../daemon/harness/discover';
 import {
   BRIEF_SECTION_LABELS,
   BRIEF_SECTION_ORDER,
@@ -46,10 +47,17 @@ import {
 import { ConnectionState, StaleBadge } from './ConnectionState';
 import { DecisionsPanel } from './DecisionsPanel';
 import { buildDecisionsView } from './decisions-view';
+import { FirstRun } from './FirstRun';
 import { GuardrailStatus } from './GuardrailStatus';
 import { JoinFlow } from './JoinFlow';
 import { AttachModePicker } from './AttachModePicker';
-import { buildAttachHostViews, buildAttachModeViews, type AttachHostView, type AttachModeView } from './attach-modes';
+import {
+  assertAttachAccepted,
+  buildAttachHostViews,
+  buildAttachModeViews,
+  type AttachHostView,
+  type AttachModeView,
+} from './attach-modes';
 import {
   attachHarness,
   attachHost,
@@ -57,6 +65,7 @@ import {
   detachHost,
   readFrame,
   readHarnesses,
+  readHarnessIcons,
   readHosts,
   readStatus,
   readTimeline,
@@ -76,6 +85,36 @@ import {
  */
 const POLL_MS = 1_000;
 
+/**
+ * Per-machine, per-viewer only — never a fact this or any other investigator's
+ * VIEW of the incident depends on, which is the line the rest of this file's
+ * header draws around what may live outside the daemon's mirror. Losing it
+ * (a cleared profile, a private window) just means the wizard shows once
+ * more; nothing about attach state itself is stored here — that stays exactly
+ * where `FirstRun.tsx`'s header says it does, in the daemon.
+ */
+const FIRST_RUN_STORAGE_KEY = 'landfall-edge:first-run-complete';
+
+function readFirstRunDone(): boolean {
+  try {
+    return localStorage.getItem(FIRST_RUN_STORAGE_KEY) === '1';
+  } catch {
+    // Storage blocked or unavailable: fail open to the wizard rather than
+    // throw. Seeing it again is a minor annoyance; a blank panel is not.
+    return false;
+  }
+}
+
+function writeFirstRunDone(): void {
+  try {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, '1');
+  } catch {
+    // Same fallback direction as the read above: if it can't be remembered,
+    // the wizard just reappears next launch rather than the write throwing
+    // past the click handler that made it.
+  }
+}
+
 export interface AppProps {
   /** Redeem a join link. Supplied by the host so a test can render this surface
    * without a daemon behind it. */
@@ -88,9 +127,12 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [timeline, setTimeline] = useState<Aged<TimelineRow[]> | undefined>();
   const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);
   const [hostViews, setHostViews] = useState<AttachHostView[]>([]);
+  const [harnessIcons, setHarnessIcons] = useState<Record<string, string>>({});
+  const [discoveryReady, setDiscoveryReady] = useState(false);
+  const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline, harnesses, hosts] = await Promise.all([
+    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons] = await Promise.all([
       readStatus(),
       readFrame(),
       // The last 200 entries. A war room this narrow shows a tail, and the
@@ -98,12 +140,21 @@ export function App({ onJoin }: AppProps): JSX.Element {
       readTimeline(-1, 200),
       readHarnesses(),
       readHosts(),
+      // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
+      // comment) — every poll after the first just returns the same object.
+      readHarnessIcons(),
     ]);
     setState(nextState);
     setFrame(nextFrame);
     setTimeline(nextTimeline);
     setAttachViews(buildAttachModeViews(harnesses));
     setHostViews(buildAttachHostViews(hosts));
+    setHarnessIcons(icons);
+    // Set once and never back to false — "looked, found nothing" and "never
+    // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
+    // `ready` prop), and a later poll finding zero harnesses must not revert a
+    // screen that already told the truth once.
+    setDiscoveryReady(true);
   }, []);
 
   useEffect(() => {
@@ -151,6 +202,42 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const attached = state.kind === 'connected'
     ? Object.fromEntries(state.status.attach.map((a) => [a.harnessId, a.tier]))
     : undefined;
+
+  const onAttachHarness = useCallback(
+    async (harnessId: string, tier: TierId): Promise<void> => {
+      const ack = await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
+      // Throws on a rejection or a missing answer — see `assertAttachAccepted`'s
+      // own doc comment for why this line is the fix for a real, reported bug.
+      assertAttachAccepted(ack);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  if (!firstRunDone) {
+    // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
+    // this is safe to gate on rather than incident state: it reads and writes
+    // nothing the daemon's mirror depends on, only a per-machine "have I shown
+    // this" flag. Nothing else in `.edge-panel` mounts underneath it — a
+    // first-time investigator sees exactly one screen, one decision at a time,
+    // the same SC-015 principle `sc015-first-run.spec.ts` already holds the
+    // rest of the walk to.
+    return (
+      <div className="edge-panel">
+        <FirstRun
+          views={attachViews}
+          ready={discoveryReady}
+          attached={attached}
+          icons={harnessIcons}
+          onAttach={onAttachHarness}
+          onDone={() => {
+            writeFirstRunDone();
+            setFirstRunDone(true);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="edge-panel">
@@ -207,10 +294,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
           views={attachViews}
           hosts={hostViews}
           attached={attached}
-          onAttach={async (harnessId, tier) => {
-            await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
-            await refresh();
-          }}
+          onAttach={onAttachHarness}
           onAttachHost={async (hostId, channelId) => {
             await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
             await refresh();

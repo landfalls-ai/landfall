@@ -43,7 +43,7 @@ import { navigate } from '../app/navigate';
 import { useOrgName } from '../features/org/useOrgName';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
-import { HomeIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
+import { ArchitectureIcon, HomeIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
 import grandboMark from '../assets/figures-catalogue/grandbo-mark.svg';
 import beaconMark from '../assets/sprites/beacon-mark.svg';
 import './shell.css';
@@ -61,7 +61,7 @@ function PersonIcon(): React.ReactElement {
 /** Which rail destination is currently open. `App.tsx` derives it from the
  * route (`shell/railSection.ts`). Grandbo epic: `'grandbo'` added — a
  * dedicated, top-level destination (FR-001), not a Settings sub-tab. */
-export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'me' | null;
+export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'me' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
@@ -236,6 +236,15 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
             />
           }
           active={section === 'grandbo'}
+        />
+        {/* specs/20260825-architecture-map (epic #2027): member-readable
+         * (FR-010), so it sits with Home/Incidents/Integrations/Grandbo
+         * above — not gated on `role.isAdmin` the way Settings below is. */}
+        <RailLink
+          href={`${href.org(slug)}&tab=architecture`}
+          label="Architecture"
+          icon={<ArchitectureIcon />}
+          active={section === 'architecture'}
         />
         {role.isAdmin && (
           <RailLink

@@ -6,7 +6,7 @@ import { Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundExc
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { buildPermissionPolicy, buildTrustPolicy, type AddonId } from '@landfall/integrations';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
-import { IntegrationsService } from './integrations.service';
+import { IntegrationsService, type PagingProviderId } from './integrations.service';
 import { AwsOnboardingInfoService, type AwsOnboardingInfo } from './aws-onboarding-info.service';
 import { AwsRoleDraftService, type AwsRoleDraft } from './aws-role-draft.service';
 import { DEFAULT_CONNECTION_ID } from './secrets-backend.port';
@@ -69,6 +69,38 @@ export class IntegrationsController {
   @Get()
   list(@Param('slug') slug: string, @Query('capability') capability?: string) {
     return this.integrations.listProviders(slug, capability);
+  }
+
+  /**
+   * 195-paging-sync (S2/FR-015): a war-room MEMBER — not only an admin — needs
+   * to know whether PD/OG writes are enabled, to decide whether to render the
+   * paging action buttons at all. A method-level override of this controller's
+   * admin-only default, exactly the `escalation-config.controller.ts` GET
+   * pattern. Deliberately its OWN narrow route rather than widening the
+   * admin-only `GET /o/:slug/integrations` listing above (which stays
+   * admin-only, and separately gains the same booleans for admin display).
+   */
+  @Get('paging-writes')
+  @RequirePermission('member', { objectType: 'organization', param: 'slug' })
+  pagingWriteStatus(@Param('slug') slug: string) {
+    return this.integrations.getPagingWriteStatus(slug);
+  }
+
+  /** Admin-only, audited (global AuditInterceptor) enable/disable of PagerDuty
+   * writes (FR-004/FR-016). `writeAsEmail` required + resolved to a real PD user
+   * id when enabling (M7); refused when the tenant has 2+ PD connections (S1). */
+  @Post('pagerduty/write-enable')
+  @HttpCode(200)
+  setPagerDutyWriteEnabled(@Param('slug') slug: string, @Body() body: { enabled?: boolean; writeAsEmail?: string }) {
+    return this.integrations.setPagingWriteEnabled(slug, 'pagerduty', Boolean(body?.enabled), body?.writeAsEmail);
+  }
+
+  /** Admin-only, audited enable/disable of Opsgenie writes — same shape, no
+   * `writeAsEmail` (Opsgenie needs no equivalent field). */
+  @Post('opsgenie/write-enable')
+  @HttpCode(200)
+  setOpsgenieWriteEnabled(@Param('slug') slug: string, @Body() body: { enabled?: boolean }) {
+    return this.integrations.setPagingWriteEnabled(slug, 'opsgenie' as PagingProviderId, Boolean(body?.enabled));
   }
 
   /**

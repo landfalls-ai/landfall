@@ -231,6 +231,22 @@ export function DocsIndex(): React.ReactElement {
             Open a Landfall incident automatically the moment a Sentry issue-alert fires.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/cortex-xdr">
+          <div className="dc-cap">Integrations · Security</div>
+          <div className="dc-title">Cortex XDR</div>
+          <div className="dc-desc">
+            Connect a Standard-type API key so Beacon can read your Cortex XDR alerts and
+            incidents during an investigation.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/cortex-xdr">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Cortex XDR opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment Cortex XDR's own signed
+            incident-notification webhook fires.
+          </div>
+        </a>
         <a className="doc-card" href="/reference/widgets">
           <div className="dc-cap">Reference · Canvas</div>
           <div className="dc-title">Canvas widgets</div>
@@ -317,6 +333,14 @@ export function DocsIndex(): React.ReactElement {
             attributed to that connection, deduplicated by your own key.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/architecture-map">
+          <div className="dc-cap">Integrations · Architecture</div>
+          <div className="dc-title">Architecture map</div>
+          <div className="dc-desc">
+            Upload your own diagrams and docs; Landfall redacts and reads them into a map every
+            investigation starts with, correctable by any admin.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/vendor-status-watch">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Vendor Status Watch</div>
@@ -331,6 +355,22 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-desc">
             Set a watch to auto-incident and Landfall's own poll opens the incident — no webhook
             payload to configure.
+          </div>
+        </a>
+        <a className="doc-card" href="/reference/heartbeats">
+          <div className="dc-cap">Reference · Dead-man's switch</div>
+          <div className="dc-title">Heartbeats</div>
+          <div className="dc-desc">
+            Register a heartbeat for any scheduled job and ping it from the end of your job — the
+            URL shape, the auth header, and what a silent heartbeat does.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/heartbeats">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Heartbeats open a war room</div>
+          <div className="dc-desc">
+            A registered heartbeat that goes silent past its interval + grace deadline opens an
+            incident on Landfall's own 5-minute sweep — no webhook payload to configure.
           </div>
         </a>
         <a className="doc-card" href="/reference/source-sdk">
@@ -371,6 +411,38 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-desc">
             Owners and admins manage the organization; every member manages their own profile,
             assistants and API keys; admins review and export the audit log.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/okta">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect Okta</div>
+          <div className="dc-desc">
+            Register an OIDC app for sign-in and configure Okta's SCIM provisioning to
+            automatically create, update and deactivate your team.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/azure-ad">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect Azure AD / Entra ID</div>
+          <div className="dc-desc">
+            Register an app registration for sign-in, and configure an enterprise
+            application's automatic SCIM provisioning.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/google-workspace">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect Google Workspace</div>
+          <div className="dc-desc">
+            Register an OAuth client for sign-in, and reach Landfall's SCIM endpoint through a
+            Workspace Marketplace SCIM bridge app.
+          </div>
+        </a>
+        <a className="doc-card" href="/identity/generic-oidc">
+          <div className="dc-cap">Get started · Identity</div>
+          <div className="dc-title">Connect another provider</div>
+          <div className="dc-desc">
+            Standard OpenID Connect discovery for sign-in and SCIM 2.0 bearer-token provisioning,
+            for any provider not named elsewhere.
           </div>
         </a>
         <a className="doc-card" href="/architecture/main-context">

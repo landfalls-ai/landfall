@@ -22,6 +22,9 @@ import {
   type UninstallRefused,
 } from '@landfall/contracts';
 import {
+  // epic #275
+  AzureMonitorPlugin,
+  GcpMonitoringPlugin,
   BuzzPlugin,
   CloudWatchPlugin,
   CoralogixPlugin,
@@ -38,6 +41,10 @@ import {
   LokiPlugin,
   PrometheusPlugin,
   SentryPlugin,
+  // 641-cortex-xdr-integration (epic #641): a security-telemetry source with the
+  // `telemetry` capability (M2) — marketplace-visible, unlike the original
+  // `['security']`-only design.
+  CortexXdrPlugin,
   type OperationDescriptor,
 } from '@landfall/signals';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -66,6 +73,12 @@ const SOURCE_CAPABILITY = 'telemetry';
 const PLUGIN_BY_INTEGRATION: Readonly<Record<string, ReadonlyArray<{ prototype: unknown }>>> = {
   aws: [CloudWatchPlugin, GuardDutyPlugin, SecurityHubPlugin, WafV2Plugin],
   datadog: [DatadogPlugin],
+  // epic #275: AzureMonitorPlugin/GcpMonitoringPlugin's sourceId differs from the
+  // integration id ('azure-monitor'/'gcp-monitoring' vs. 'azure'/'gcp' — research.md R0/S1),
+  // so this map (keyed by integration id, like every other row) needs an explicit entry —
+  // it is NOT derived from sourceId the way SOURCE_TO_INTEGRATION is.
+  azure: [AzureMonitorPlugin],
+  gcp: [GcpMonitoringPlugin],
   coralogix: [CoralogixPlugin],
   github: [GithubPlugin],
   sentry: [SentryPlugin],
@@ -74,6 +87,10 @@ const PLUGIN_BY_INTEGRATION: Readonly<Record<string, ReadonlyArray<{ prototype: 
   grafana: [GrafanaPlugin],
   buzz: [BuzzPlugin],
   fake: [FakeSourcePlugin],
+  // 641-cortex-xdr-integration (M1, cascades from M2): required now that the adapter
+  // declares `telemetry` — an absent entry would make kindsForIntegration('cortex-xdr')
+  // return [] for a source the marketplace otherwise lists as installable.
+  'cortex-xdr': [CortexXdrPlugin],
 };
 
 const REMOTE_SOURCE_ID = 'remote-source';

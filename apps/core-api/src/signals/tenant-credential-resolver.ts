@@ -58,6 +58,8 @@ import {
 import { SourceInstallService } from '../marketplace/source-install.service';
 import { VendorStatusEntitlementService } from '../vendor-status/vendor-status-entitlement.service';
 import type { VendorStatusStorePort } from '@landfall/signals';
+// specs/107-url-read-time-revalidation (epic #331): the read-time guard.
+import { classifyAddress, classifyHostname, devExemptAddressPolicy, devExemptHostnamePolicy, guardedFetch } from '@landfall/net-policy';
 
 // The api-base helpers moved into the source factories with the arms that used them;
 // re-exported so their existing importers (`datadog-migration.spec.ts`, …) are unchanged.
@@ -290,14 +292,137 @@ export class TenantCredentialResolver {
     this.connectionsCache.clear();
   }
 
+  /**
+   * feature 091 (GitHub issue #308, epic #307): drop every cached entry that
+   * could be stale as a result of a save or removal affecting this
+   * `(tenantId, integrationId)`. Registered with the dependency-free
+   * `CredentialInvalidationHub` by `TenantSignalsModule`'s resolver factory
+   * (never injected into this class itself — see that file and
+   * credential-invalidation-hub.ts's header for why).
+   *
+   * Fans out over every SOURCE the integration serves — via THIS instance's
+   * own `sourceMap()`, never the module-level, default-registry-only
+   * `sourcesForIntegration()` free function, since a resolver may be
+   * constructed with a non-default `SourcePluginFactoryRegistry`
+   * (pluggable-core US4) and that free function would silently miss sources
+   * on one. This is load-bearing for any integration serving more than one
+   * source (e.g. `aws` -> cloudwatch/guardduty/securityhub/wafv2,
+   * 627-aws-security-signals): the cache key is `(tenantId, SOURCE,
+   * connectionId, accountId)`, not `(tenantId, integrationId, ...)`, so
+   * invalidating by integration id alone would match nothing.
+   */
+  invalidate(tenantId: string, integrationId: string): void {
+    const sources = Object.entries(this.sourceMap())
+      .filter(([, integration]) => integration === integrationId)
+      .map(([source]) => source);
+    for (const source of sources) {
+      const prefix = `${tenantId}|${source}|`;
+      for (const key of this.cache.keys()) {
+        if (key.startsWith(prefix)) this.cache.delete(key);
+      }
+    }
+    // Unconditional: any integration change could affect which sources
+    // resolve or which connections are listed, and each tenant has at most
+    // one entry in each of these two maps (keyed by a fixed sentinel, not by
+    // source/connection), so there is nothing to enumerate here.
+    this.sourceCache.delete(TenantCredentialResolver.key(tenantId, '*sources*', ''));
+    this.connectionsCache.delete(TenantCredentialResolver.key(tenantId, '*connections*', ''));
+  }
+
   /** Source id → integration id, over the factories THIS resolver was given. */
   private sourceMap(): Record<string, string> {
     return this.factories.sourceToIntegration();
   }
 
-  /** What the factories may need from this process. Built per call: it closes over
-   * nothing but this resolver's own collaborators and holds no credential. */
-  private deps(): FactoryDeps {
+  /**
+   * specs/107-url-read-time-revalidation (epic #331): which {@link
+   * AddressPolicy}-equivalent tier a source's REAL read gets — the read-time
+   * counterpart to #332's per-provider `checkUrlFields` map
+   * (`apps/core-api/src/integrations/integrations.service.ts`'s
+   * `ALLOW_PRIVATE_ADDRESS_PROVIDERS`), and deliberately the SAME four
+   * sources: Loki/Prometheus/Grafana/remote-source are self-hosted
+   * infrastructure an org's own private network legitimately answers on,
+   * every real query included — refusing that here would be a silent
+   * regression on the main investigation read path the moment DNS re-resolves
+   * (or simply on every call, since the tier would otherwise never match).
+   */
+  private static readonly LAX_ADDRESS_SOURCES = new Set(['loki', 'prometheus', 'grafana', 'remote']);
+
+  /**
+   * specs/107-url-read-time-revalidation (senior design review M6):
+   * `deps.fetchImpl` reaches every plugin that reads it from `FactoryDeps` —
+   * not just the ones a first draft of this story named — so this is an
+   * EXPLICIT allow-list of sources this guard actually wraps, sized once
+   * (M5) generously enough for a real telemetry read (Loki/Prometheus range
+   * queries, Datadog `listLogs`, Coralogix `dataprime/query`, Sentry issue
+   * listings routinely exceed `@landfall/net-policy`'s IdP-document-tuned
+   * `DEFAULTS`/`SIZE_CAPS`), matching the one number this codebase had
+   * already judged adequate for a telemetry-shaped read: remote-source's own
+   * `REMOTE_SOURCE_TIMEOUT_MS`/`REMOTE_SOURCE_MAX_RESPONSE_BYTES`
+   * (`libs/signals/src/plugins/remote/client.ts`).
+   *
+   * Deliberately EXCLUDED, each for its own documented reason:
+   *   - `github` — dials a hardcoded, already-trusted host
+   *     (`api.github.com`); guarding it buys zero SSRF protection while still
+   *     inheriting every byte/timeout constraint below, so it is left on the
+   *     plugin's own default (`globalThis.fetch`), unchanged.
+   *   - `mcp-server` — needs a REAL streaming fetch (SSE, `DELETE` session
+   *     teardown); guarded a DIFFERENT way entirely, see
+   *     `libs/signals/src/plugins/mcp/factory.ts`'s own header comment.
+   *   - every AWS-backed source (`cloudwatch`/`guardduty`/`securityhub`/
+   *     `wafv2`) and `buzz`/`vendor-status`/`fake` — none of these plugins
+   *     reads `deps.fetchImpl` at all (AWS is guarded by #334's own
+   *     DNS-pinned SDK request handler instead), so setting it would be a
+   *     silent no-op; left off this list so the list stays an honest
+   *     enumeration of what it actually affects.
+   */
+  private static readonly GUARDED_FETCH_SOURCES = new Set([
+    'datadog',
+    'loki',
+    'prometheus',
+    'grafana',
+    'coralogix',
+    'sentry',
+    'remote',
+    // 641-cortex-xdr-integration (research.md Decision 6): a plain-`fetch` hosted-SaaS
+    // plugin, same class as Datadog/Sentry/Coralogix above — re-validated at read time.
+    'cortex-xdr',
+  ]);
+
+  /** specs/107-url-read-time-revalidation: generous, telemetry-shaped
+   * maxBytes/timeoutMs — NOT `@landfall/net-policy`'s `DEFAULTS`/`SIZE_CAPS`,
+   * which are sized for OIDC discovery/JWKS documents (64-256 KiB, 5s) and
+   * would silently truncate/time out a real Loki/Prometheus/Datadog/
+   * Coralogix/Sentry response (M5). */
+  private static readonly TELEMETRY_READ_MAX_BYTES = 8 * 1024 * 1024;
+  private static readonly TELEMETRY_READ_TIMEOUT_MS = 30_000;
+
+  private guardedFetchFor(source: string): typeof fetch | undefined {
+    if (!TenantCredentialResolver.GUARDED_FETCH_SOURCES.has(source)) return undefined;
+    // The SAME dev/CI loopback carve-out #332's write-time `checkUrlFields`
+    // composes (`apps/core-api/src/integrations/integrations.service.ts`) —
+    // never in production, and never widening anything beyond
+    // loopback/private/CGNAT/unique-local (link-local/cloud-metadata is
+    // refused regardless — see `@landfall/net-policy`'s own dev-exemption
+    // header comment). Without this, a real local Testcontainers/LocalStack
+    // stub bound to loopback would be refused by this READ-time guard even
+    // though #332 would have accepted the identical address at configure time.
+    const allowInsecureHttp = this.nodeEnv !== 'production';
+    return guardedFetch({
+      allowInsecureHttp,
+      addressPolicy: TenantCredentialResolver.LAX_ADDRESS_SOURCES.has(source) ? 'allow-private' : 'public-only',
+      maxBytes: TenantCredentialResolver.TELEMETRY_READ_MAX_BYTES,
+      timeoutMs: TenantCredentialResolver.TELEMETRY_READ_TIMEOUT_MS,
+      classifyAddressOverride: allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined,
+      classifyHostnameOverride: allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined,
+    });
+  }
+
+  /** What the factories may need from this process. Built per call (and per
+   * SOURCE, specs/107-url-read-time-revalidation — the guard is tuned by
+   * which source is being resolved): it closes over nothing but this
+   * resolver's own collaborators and holds no credential. */
+  private deps(source: string): FactoryDeps {
     const aws = this.aws;
     type AwsConnection = Parameters<AwsIntegrationAdapter['resolveCredentials']>[0];
     return {
@@ -309,6 +434,10 @@ export class TenantCredentialResolver {
       relayUrl: (configured) => effectiveRelayUrl(configured, { nodeEnv: this.nodeEnv }),
       remoteInsecureAllowed: this.nodeEnv !== 'production',
       ...(this.vendorStatusStore ? { vendorStatusStore: this.vendorStatusStore } : {}),
+      ...(() => {
+        const fetchImpl = this.guardedFetchFor(source);
+        return fetchImpl ? { fetchImpl } : {};
+      })(),
     };
   }
 
@@ -486,7 +615,7 @@ export class TenantCredentialResolver {
     }
 
     const factory = this.factories.get(source)!;
-    const deps = this.deps();
+    const deps = this.deps(source);
     const nonSecrets = entry.nonSecrets as Record<string, unknown>;
     const secrets = entry.secrets as Record<string, string>;
     let registry: PluginRegistry;

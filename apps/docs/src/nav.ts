@@ -68,6 +68,38 @@ export const PAGES: DocPage[] = [
       'Who can reach organization settings (owners and admins), what every member manages under Your settings, and how admins review and export the audit log.',
   },
   {
+    path: '/identity/okta',
+    label: 'Connect Okta',
+    section: 'Get started',
+    title: 'Connecting Okta to Landfall · Landfall Docs',
+    description:
+      'Register Landfall as an Okta OIDC app for sign-in, and configure Okta’s SCIM provisioning to automatically create, update and deactivate your team.',
+  },
+  {
+    path: '/identity/azure-ad',
+    label: 'Connect Azure AD / Entra ID',
+    section: 'Get started',
+    title: 'Connecting Azure AD / Entra ID to Landfall · Landfall Docs',
+    description:
+      'Register Landfall as an app registration for sign-in, and configure a Microsoft Entra ID enterprise application’s automatic SCIM provisioning.',
+  },
+  {
+    path: '/identity/google-workspace',
+    label: 'Connect Google Workspace',
+    section: 'Get started',
+    title: 'Connecting Google Workspace to Landfall · Landfall Docs',
+    description:
+      'Register an OAuth client for sign-in, and reach Landfall’s SCIM endpoint through a Google Workspace Marketplace SCIM bridge app.',
+  },
+  {
+    path: '/identity/generic-oidc',
+    label: 'Connect another provider (OIDC + SCIM)',
+    section: 'Get started',
+    title: 'Connect any OIDC + SCIM 2.0 identity provider · Landfall Docs',
+    description:
+      'Standard OpenID Connect discovery for sign-in and SCIM 2.0 (RFC 7643/7644) bearer-token provisioning, for any provider not named elsewhere.',
+  },
+  {
     path: '/claude-code',
     label: 'Using Claude Code',
     section: 'Get started',
@@ -199,6 +231,15 @@ export const PAGES: DocPage[] = [
       'Connect Sentry with a single scoped auth token so Beacon, the diagnosis agent, can read your error issues and events during an investigation, and open a war room automatically from an issue-alert webhook.',
   },
   {
+    // 641-cortex-xdr-integration (epic #641, issue #646). Triggering has its own page below.
+    path: '/integrations/cortex-xdr',
+    label: 'Cortex XDR',
+    section: 'Integrations',
+    title: 'Connect Cortex XDR to Landfall · Landfall Docs',
+    description:
+      "Connect Palo Alto Cortex XDR with a Standard-type API key so Beacon, the diagnosis agent, can read your alerts and incidents during an investigation, and open a war room automatically from Cortex XDR's own signed incident-notification webhook.",
+  },
+  {
     // 20260824-otel-collector (FR-009). Retitled/rescoped by fix/split-otel-prometheus-docs:
     // this page previously bundled Landfall's own internal OTel Collector pipeline together with
     // the customer-facing Prometheus connection — split apart since there is no customer-facing
@@ -238,6 +279,20 @@ export const PAGES: DocPage[] = [
     title: 'Connect a remote source to Landfall · Landfall Docs',
     description:
       'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
+  },
+  {
+    // specs/20260825-architecture-map (epic #2027, constitution Integration DoD item 1): upload
+    // your own docs/diagrams; a background worker redacts and reads them into the map. The
+    // automatic counterpart (AWS/GitHub-derived, no upload) has its own page under Architecture.
+    // No triggering page — an uploaded document is not a live signal (see the page's own
+    // "Opening an incident automatically" section for why, matching the MCP-servers precedent of
+    // recording non-applicability rather than silently omitting it).
+    path: '/integrations/architecture-map',
+    label: 'Architecture map',
+    section: 'Integrations',
+    title: 'Architecture map · Landfall Docs',
+    description:
+      'Upload your own diagrams and docs — Landfall redacts and reads them into a structured map of services, dependencies, and external systems every investigation starts with, correctable by any admin.',
   },
   {
     // specs/20260825-vendor-status-watch (epic #2029): watch third-party status feeds and match
@@ -287,6 +342,16 @@ export const PAGES: DocPage[] = [
     title: 'Sentry opens a war room · Landfall Docs',
     description:
       'Open a Landfall incident automatically the moment a Sentry issue-alert fires, using the same shared trigger endpoint and ingest token as Datadog and Coralogix.',
+  },
+  {
+    // 641-cortex-xdr-integration (epic #641, issue #647): hmac-sha256, own signed route —
+    // NOT the shared ingest-token endpoint Datadog/Coralogix/CloudWatch/Sentry use.
+    path: '/triggering/cortex-xdr',
+    label: 'Cortex XDR',
+    section: 'Triggering integrations',
+    title: 'Cortex XDR opens a war room · Landfall Docs',
+    description:
+      "Open a Landfall incident automatically the moment Cortex XDR's own signed incident-notification webhook fires, category auto-suggested security.",
   },
   {
     // 20260824-otel-collector (FR-009a, constitution v1.2.0 item 3, its own subsection, not
@@ -352,6 +417,16 @@ export const PAGES: DocPage[] = [
     title: 'Vendor Status Watch opens a war room · Landfall Docs',
     description:
       "Open a Landfall incident automatically once a watch is set to auto-incident: Landfall's own poll detects the match against your Architecture Map — there is no webhook payload to configure.",
+  },
+  {
+    // specs/067-heartbeat-sweep (epic #199, story #226): poller-originated (a periodic sweep),
+    // not webhook-originated — the same shape as Vendor Status Watch's own entry above.
+    path: '/triggering/heartbeats',
+    label: 'Heartbeats',
+    section: 'Triggering integrations',
+    title: 'Heartbeats open a war room · Landfall Docs',
+    description:
+      "Open a Landfall incident automatically when a registered heartbeat goes silent past its interval + grace deadline — Landfall's own 5-minute sweep detects it; there is no webhook payload to configure.",
   },
   {
     // pluggable-core US4 (constitution integration DoD item 3): recorded as NOT APPLICABLE with
@@ -423,6 +498,16 @@ export const PAGES: DocPage[] = [
     title: 'Source SDK: implement the Landfall Source Protocol · Landfall Docs',
     description:
       'Write a telemetry source Landfall can read without a Landfall code change: the protocol endpoints, authentication, the response envelope, the reference server, the conformance suite, the trigger payload and versioning.',
+  },
+  {
+    // specs/066-tenant-heartbeats (epic #199, story #224, FR-013): a native primitive, not a
+    // third-party connector — Reference, not Integrations (see plan.md's Constitution Check).
+    path: '/reference/heartbeats',
+    label: 'Heartbeats',
+    section: 'Reference',
+    title: 'Heartbeats: register + ping · Landfall Docs',
+    description:
+      "Register a dead-man's-switch for any scheduled job outside Landfall and ping it from the end of your job — the URL shape, the auth header, and what a silent heartbeat does.",
   },
   {
     path: '/cli',

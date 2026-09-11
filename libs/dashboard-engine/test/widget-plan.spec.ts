@@ -62,6 +62,22 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
     expect(validateWidgetData('table', plan.data).ok).toBe(true);
   });
 
+  it('epic #275: Azure Monitor metrics and Log Analytics payloads classify distinctly, never as each other (fallback only — SC-005)', () => {
+    const metrics = { value: [{ id: 'x', name: { value: '5xx' }, timeseries: [{ data: [{ timeStamp: '2026-01-01T00:00:00Z', average: 1 }] }] }] };
+    const logs = { tables: [{ name: 't', columns: [{ name: 'TimeGenerated' }, { name: 'Message' }], rows: [['2026-01-01T00:00:00Z', 'boom']] }] };
+    expect(classifyRaw(metrics)).toBe('metric-series');
+    expect(classifyRaw(logs)).toBe('log-events');
+    expect(classifyRaw(metrics)).not.toBe(classifyRaw(logs));
+  });
+
+  it('epic #275: GCP Cloud Monitoring and Cloud Logging payloads classify distinctly, never as each other (fallback only)', () => {
+    const metrics = { timeSeries: [{ metric: { type: 'custom.googleapis.com/x' }, points: [{ interval: { endTime: '2026-01-01T00:00:00Z' }, value: { doubleValue: 1 } }] }] };
+    const logs = { entries: [{ timestamp: '2026-01-01T00:00:00Z', textPayload: 'boom', severity: 'ERROR' }] };
+    expect(classifyRaw(metrics)).toBe('metric-series');
+    expect(classifyRaw(logs)).toBe('log-events');
+    expect(classifyRaw(metrics)).not.toBe(classifyRaw(logs));
+  });
+
   it('a scalar → stat; unknown → table; the pool is the widget-contract types', () => {
     expect(suggestWidgetType(classifyRaw(42))).toBe('stat');
     expect(suggestWidgetType(classifyRaw({ weird: true }))).toBe('table');

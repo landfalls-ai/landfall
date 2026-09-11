@@ -154,9 +154,16 @@ describe('McpSourcePlugin against the mcp-grafana replay fixture', () => {
 
   describe('McpSourceFactory', () => {
     const factory = new McpSourceFactory();
+    // specs/107-url-read-time-revalidation (M4): buildFrom now validates the
+    // address ONCE, before ever constructing the transport (see that
+    // factory's own header comment) — `fixture.url` is a real local
+    // `http://127.0.0.1:<port>` server, so these existing tests need the same
+    // dev/CI posture `remoteInsecureAllowed` already grants the remote-source
+    // factory's own reference-server tests.
+    const localDeps = { remoteInsecureAllowed: true };
 
     it('buildFrom validates the stored connection, discovers tools, and the plugin is ready', async () => {
-      const built = (await factory.buildFrom({ url: fixture.url, label: 'Grafana MCP' }, { bearerToken: BEARER }, {})) as McpSourcePlugin;
+      const built = (await factory.buildFrom({ url: fixture.url, label: 'Grafana MCP' }, { bearerToken: BEARER }, localDeps)) as McpSourcePlugin;
       expect(built.source).toBe(MCP_SOURCE);
       expect(built.operations()).toHaveLength(capturedReadOnly);
       expect(built.label).toBe('Grafana MCP');
@@ -168,8 +175,15 @@ describe('McpSourcePlugin against the mcp-grafana replay fixture', () => {
       await expect(factory.buildFrom({ url: 'ftp://x' }, {}, {})).rejects.toMatchObject({ kind: 'invalid-config', reason: /http\(s\)/ });
     });
 
+    it('refuses a forbidden address even when the URL is well-formed (specs/107, address re-validation)', async () => {
+      await expect(factory.buildFrom({ url: 'https://169.254.169.254/mcp' }, {}, {})).rejects.toMatchObject({
+        kind: 'invalid-config',
+        reason: /url refused: link-local/,
+      });
+    });
+
     it('an unreachable server or a rejected token is a refusal, not a catalog entry that would fail', async () => {
-      const err = await factory.buildFrom({ url: fixture.url }, { bearerToken: 'wrong' }, {}).catch((e) => e);
+      const err = await factory.buildFrom({ url: fixture.url }, { bearerToken: 'wrong' }, localDeps).catch((e) => e);
       expect(err).toBeInstanceOf(SourceConfigError);
       expect((err as SourceConfigError).kind).toBe('invalid-config');
       expect((err as SourceConfigError).reason).toMatch(/could not be listed/);

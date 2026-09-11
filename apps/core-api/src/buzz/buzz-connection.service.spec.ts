@@ -3,6 +3,7 @@
 // beside a public-only row, no public method ever returns the key, the
 // attestation is verified before it is stored, rotation replaces the key and
 // clears membership, and the standing approval is bound to the template version.
+import { BadRequestException } from '@nestjs/common';
 import { TEMPLATE_VERSION, generateIdentity, signAttestation, type AuthTag, type RelayClient } from '@landfall/buzz-bridge';
 import { InMemoryConfigStore } from '@landfall/integrations';
 import { BuzzConnectionService } from './buzz-connection.service';
@@ -12,13 +13,27 @@ const SLUG = 'acme';
 const CHANNEL = '11111111-2222-4333-8444-555555555555';
 const admin = { userId: 'user-1', name: 'Ada' };
 
-function build(opts: { relay?: Partial<RelayClient>; realEgress?: boolean } = {}) {
+function build(
+  opts: {
+    relay?: Partial<RelayClient>;
+    realEgress?: boolean;
+    /** specs/106-url-ssrf-boundary (senior design review M2): override to
+     * simulate a real url-policy refusal without touching the network. */
+    checkUrlFields?: (id: string, config: Record<string, unknown>) => Promise<{ error: 'url_refused'; field: string; reason: string } | undefined>;
+  } = {},
+) {
   const store = new InMemoryConfigStore();
   const audit: Array<Record<string, unknown>> = [];
   const prisma = {} as never;
   const config = { nodeEnv: 'test' } as never;
   const auditService = { record: async (e: Record<string, unknown>) => void audit.push(e) } as never;
-  const integrations = { getEgressStatus: async () => ({ realEgressEnabled: Boolean(opts.realEgress) }) } as never;
+  const integrations = {
+    getEgressStatus: async () => ({ realEgressEnabled: Boolean(opts.realEgress) }),
+    // Default: the real address/scheme check would pass for an ordinary
+    // https relay — every EXISTING test in this file uses exactly that
+    // shape, so the default must be a no-op refusal (`undefined`).
+    checkUrlFields: opts.checkUrlFields ?? (async () => undefined),
+  } as never;
   const svc = new BuzzConnectionService(prisma, store, config, auditService, integrations);
   // tenant + org-row lookups are Prisma calls; stub the two private helpers the
   // way the rest of the repo's unit specs do for slug resolution.
@@ -55,6 +70,31 @@ describe('BuzzConnectionService', () => {
     const { svc } = build();
     await expect(svc.connect(SLUG, admin, { relayUrl: 'ftp://x', channelId: CHANNEL })).rejects.toThrow(/https/);
     await expect(svc.connect(SLUG, admin, { relayUrl: 'https://x', channelId: 'nope' })).rejects.toThrow(/UUID/);
+  });
+
+  // specs/106-url-ssrf-boundary (senior design review M2): `connect()` is
+  // Buzz's OWN admin route and never went through `IntegrationsService
+  // .configure` — `isAcceptableRelayUrl` only checks the scheme, so a
+  // forbidden ADDRESS (a link-local/private relay) was completely
+  // unvalidated before this fix. Proven here via the real `IntegrationsService
+  // .checkUrlFields` call this service now makes, and separately end-to-end
+  // in `integrations.service.spec.ts` against the real `buzz` adapter schema.
+  it("refuses a relayUrl the address-policy check refuses, and never writes the connection (M2)", async () => {
+    const { svc, store } = build({
+      checkUrlFields: async (id, config) =>
+        id === 'buzz' && config.relayUrl === 'https://169.254.169.254'
+          ? { error: 'url_refused', field: 'relayUrl', reason: 'link-local' }
+          : undefined,
+    });
+    let caught: unknown;
+    try {
+      await svc.connect(SLUG, admin, { relayUrl: 'https://169.254.169.254/', channelId: CHANNEL });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(BadRequestException);
+    expect((caught as BadRequestException).getResponse()).toEqual({ error: 'url_refused', field: 'relayUrl', reason: 'link-local' });
+    expect(await store.get(TENANT, 'buzz', 'default')).toBeUndefined();
   });
 
   it('verify() records membership and moves the state forward', async () => {

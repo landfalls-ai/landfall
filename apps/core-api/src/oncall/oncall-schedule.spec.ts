@@ -61,6 +61,10 @@ function portWith(members: Partial<OnCallReadPort>): OnCallReadPort {
     readSchedules: reject('readSchedules'),
     readEscalationPolicy: reject('readEscalationPolicy'),
     defaultEscalationPolicyIds: jest.fn().mockResolvedValue(undefined),
+    // Epic #640, senior design review M2 (research.md R0): new port member;
+    // default to "no mapping" so every pre-existing test in this file (none
+    // of which name category routing) keeps compiling and passing unchanged.
+    categoryEscalationPolicyId: jest.fn().mockResolvedValue(undefined),
     ...members,
   };
 }

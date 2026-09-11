@@ -20,6 +20,8 @@ import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
+import { CortexXdrDoc } from './pages/integrations/CortexXdr';
+import { CortexXdrTriggeringDoc } from './pages/triggering/CortexXdr';
 import { PrometheusDoc } from './pages/integrations/Prometheus';
 import { WidgetsDoc } from './pages/reference/Widgets';
 import { LokiDoc } from './pages/integrations/Loki';
@@ -34,15 +36,22 @@ import { RemoteSourceDoc } from './pages/integrations/RemoteSource';
 import { RemoteSourceTriggeringDoc } from './pages/triggering/RemoteSource';
 import { VendorStatusWatchDoc } from './pages/integrations/VendorStatusWatch';
 import { VendorStatusWatchTriggeringDoc } from './pages/triggering/VendorStatusWatch';
+import { HeartbeatsDoc } from './pages/reference/Heartbeats';
+import { HeartbeatsTriggeringDoc } from './pages/triggering/Heartbeats';
 import { DataSourcesArchitectureDoc } from './pages/architecture/DataSources';
 import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
 import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
+import { ArchitectureMapDoc } from './pages/integrations/ArchitectureMap';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
 import { AdministrationDoc } from './pages/Administration';
+import { OktaDoc } from './pages/identity/Okta';
+import { AzureAdDoc } from './pages/identity/AzureAd';
+import { GoogleWorkspaceDoc } from './pages/identity/GoogleWorkspace';
+import { GenericOidcDoc } from './pages/identity/GenericOidc';
 import { EdgeManagedDeploymentDoc } from './pages/deploy/EdgeManagedDeployment';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
@@ -76,6 +85,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/github': () => <GithubTriggeringDoc />,
   '/integrations/sentry': () => <SentryDoc />,
   '/triggering/sentry': () => <SentryTriggeringDoc />,
+  '/integrations/cortex-xdr': () => <CortexXdrDoc />,
+  '/triggering/cortex-xdr': () => <CortexXdrTriggeringDoc />,
   '/integrations/prometheus': () => <PrometheusDoc />,
   '/integrations/loki': () => <LokiDoc />,
   '/integrations/grafana': () => <GrafanaDoc />,
@@ -87,8 +98,11 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
   '/integrations/remote-source': () => <RemoteSourceDoc />,
   '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/integrations/architecture-map': () => <ArchitectureMapDoc />,
   '/integrations/vendor-status-watch': () => <VendorStatusWatchDoc />,
   '/triggering/vendor-status-watch': () => <VendorStatusWatchTriggeringDoc />,
+  '/reference/heartbeats': () => <HeartbeatsDoc />,
+  '/triggering/heartbeats': () => <HeartbeatsTriggeringDoc />,
   '/architecture/data-sources': () => <DataSourcesArchitectureDoc />,
   '/architecture/auto-mapping': () => <AutoMappingArchitectureDoc />,
   '/reference/source-sdk': () => <SourceSdkDoc />,
@@ -97,6 +111,10 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
+  '/identity/okta': () => <OktaDoc />,
+  '/identity/azure-ad': () => <AzureAdDoc />,
+  '/identity/google-workspace': () => <GoogleWorkspaceDoc />,
+  '/identity/generic-oidc': () => <GenericOidcDoc />,
   '/reference/widgets': () => <WidgetsDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,

@@ -11,6 +11,12 @@
 // adversarial batteries hammer, and they must be testable exhaustively,
 // offline, in milliseconds. A control you can only exercise by standing up a
 // database and a container is a control that gets tested once.
+//
+// specs/106-url-ssrf-boundary (FR-007/SC-005): the address-classification and
+// safe-fetch modules moved to `@landfall/net-policy` so the integrations
+// boundary could reuse them without a copy. Re-exported here UNCHANGED so
+// every one of this library's own consumers (`apps/core-api/src/tenant-idp/*`)
+// needs zero edits — this file is the entire seam.
 
 export {
   classifyAddress,
@@ -20,8 +26,8 @@ export {
   isAddressAllowed,
   parseIpv4,
   parseIpv6,
-} from './ip-policy';
-export type { IpVerdict, IpRefusalReason } from './ip-policy';
+} from '@landfall/net-policy';
+export type { AddressPolicy, IpVerdict, IpRefusalReason } from '@landfall/net-policy';
 
 export {
   validateJwks,
@@ -42,8 +48,8 @@ export {
   SafeFetchError,
   DEFAULTS,
   SIZE_CAPS,
-} from './safe-fetch';
-export type { SafeFetchOptions, SafeFetchResult, FetchRefusalReason } from './safe-fetch';
+} from '@landfall/net-policy';
+export type { SafeFetchOptions, SafeFetchResult, FetchRefusalReason } from '@landfall/net-policy';
 
 export {
   normalizeDomain,

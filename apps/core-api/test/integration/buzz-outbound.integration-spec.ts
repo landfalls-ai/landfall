@@ -89,7 +89,13 @@ describe('buzz outbound (integration)', () => {
   });
 
   it('connect returns a public identity only, and posts stay simulated until approved + real egress', async () => {
-    const created = (await request(server).post(`/o/${SLUG}/buzz`).set(auth()).send({ relayUrl: 'https://relay.example', channelId: CHANNEL }).expect(200)).body as Record<string, unknown>;
+    // specs/106-url-ssrf-boundary (M2): `relayUrl` is now checked at connect-time
+    // (`BuzzConnectionService.connect` -> `checkUrlFields`) — `.example` is an
+    // IANA-RESERVED, NEVER-resolving TLD (unlike `example.com` itself, a real,
+    // resolvable, IANA-operated domain). The relay client is entirely FAKED
+    // above (`relayClientFactory`), so this URL is never actually dialed —
+    // only its address needs to be real/resolvable.
+    const created = (await request(server).post(`/o/${SLUG}/buzz`).set(auth()).send({ relayUrl: 'https://example.com', channelId: CHANNEL }).expect(200)).body as Record<string, unknown>;
     expect(created.state).toBe('needsMembership');
     expect(created.pubkey).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(created)).not.toMatch(/secretKey|nsec/);

@@ -6,8 +6,8 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       <div className="eyebrow">Architecture</div>
       <h1>Integrations architecture</h1>
       <p className="lead">
-        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, Buzz,
-        and whatever comes after) is built on one shared model, not a parallel one-off per provider.
+        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, Cortex XDR,
+        Buzz, and whatever comes after) is built on one shared model, not a parallel one-off per provider.
         This page describes that model once; each integration's own setup guide links back here
         for the shared parts, using <strong>GitHub</strong> as the worked example throughout.
       </p>
@@ -89,6 +89,19 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         <a href="/integrations/aws">Connecting AWS</a> for the setup (unchanged) and each
         source's own read surface.
       </p>
+      <p>
+        {/* 641-cortex-xdr-integration (epic #641): documented alongside GuardDuty/Security Hub/
+            Sentry, not forked into a parallel description. */}
+        <strong>Cortex XDR</strong>, unlike AWS's shared connection above, has its own dedicated
+        per-organization connection (API key + API key ID + tenant API base URL — a real
+        static-credential model, not OAuth2) and its own <span className="mono">cortex-xdr</span>{' '}
+        read plugin, the same one-connection-per-integration shape Sentry uses. Its three read
+        operations (<span className="mono">listAlerts</span>, <span className="mono">listIncidents</span>,{' '}
+        <span className="mono">getIncidentExtraData</span>) are declared <span className="mono">'changes'</span>-kind,
+        matching GuardDuty/Security Hub/WAFv2's own reasoning: discrete, addressable
+        alert/incident records with identity and mutable status, not a log stream. See{' '}
+        <a href="/integrations/cortex-xdr">Connecting Cortex XDR</a> for the setup.
+      </p>
 
       <h3 id="remote-source-shape">The remote source: a service you host, connected by URL</h3>
       <p>
@@ -106,6 +119,35 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         service, and connecting a second service is a second connection of the same adapter, the
         way a second AWS account is. See <a href="/integrations/remote-source">Remote source</a>{' '}
         for the setup and the <a href="/reference/source-sdk">Source SDK</a> for the protocol.
+      </p>
+
+      <h2 id="comms-channels">The comms-channel tier: Slack, Microsoft Teams, Telegram, and Email</h2>
+      <p>
+        {/* Epic #197, notification channel breadth (2026-09-11): this whole tier previously went
+            undescribed on this page — Slack/Teams/Telegram existed only as rows in the summary
+            table below, with no explanation of the real-egress gate or how they relate to (and
+            differ from) the IntegrationAdapter connector model above. */}
+        A comms channel sits one layer below the connector framework above: it is a{' '}
+        <span className="mono">CommsAdapter</span>, not an <span className="mono">IntegrationAdapter</span> —
+        an outbound notification target for a stakeholder update, a milestone message, or an
+        on-call page, never a read/query source the diagnosis agent pulls signal from. Slack,
+        Microsoft Teams, and Telegram are all real, send-capable channels today, each backed by a
+        genuine provider call (a Slack API post, a Teams incoming-webhook Adaptive Card, a
+        Telegram Bot API message) gated by the same per-tenant switch: <strong>real egress</strong>{' '}
+        (On-call → Real egress in the app), off by default for every tenant. With real egress off,
+        every send simulates — nothing reaches a real workspace or inbox. <strong>Email</strong> is
+        the fourth channel in this tier, and unlike the other three it needs no per-tenant
+        credential or connection at all: it rides Landfall's own always-on outbound mail transport
+        (the same one that sends invite and password-reset email), targeting a responder's already-
+        known address directly. This has one consequence worth stating plainly: for a tenant that
+        already has real egress turned on, enabling it was previously never sufficient by itself to
+        send anything real (every other channel still needed its own configured credential) — email
+        changes that. The moment a responder has a known email address, real egress alone is enough
+        to send them a real page, with no separate opt-in beyond the existing switch. Every comms
+        send, on every channel including email, still goes through the same single approval gate:
+        a human approves a drafted message before anything is delivered — see{' '}
+        <a href="/integrations/pagerduty">PagerDuty</a> for how that plays out specifically for
+        on-call paging.
       </p>
 
       <h2 id="one-platform-app">GitHub's shape: one platform App, not a per-tenant secret</h2>
@@ -297,7 +339,13 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             signature. Alertmanager joins Opsgenie specifically: it is the other source whose
             receiver can set a static header but cannot compute an HMAC. */}
         The steps above describe the family with its own dedicated webhook route and its own
-        per-organization credential. PagerDuty and GitHub verify a signature; Opsgenie and
+        per-organization credential. PagerDuty, GitHub, and Cortex XDR (see{' '}
+        <a href="/triggering/cortex-xdr">Triggering Integrations: Cortex XDR</a>) each verify a
+        signature — Cortex XDR's own <span className="mono">X-XDR-HMAC-SHA256</span> header,
+        checked against a per-organization secret the same way PagerDuty's per-tenant secret is,
+        deliberately NOT the shared bearer-token surface below (its own incident objects carry a{' '}
+        <span className="mono">tags</span> field that would otherwise collide with Datadog's own
+        detector there). Opsgenie and
         Alertmanager (Prometheus's own alerting companion, see{' '}
         <a href="/triggering/prometheus">Triggering Integrations: Prometheus</a>) present a static
         per-organization shared-secret header instead, since neither's own webhook receiver can
@@ -441,6 +489,23 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         alone to keep it that way.
       </p>
 
+      <p>
+        {/* 195-paging-sync: PagerDuty and Opsgenie are the one deliberate exception to the
+            paragraph above, and it is scoped narrowly and explicitly rather than left implicit. */}
+        <strong>PagerDuty and Opsgenie are the one deliberate exception</strong> — and only for a
+        human, never for the investigator agent (which still only reads either, unchanged, per{' '}
+        <a href="#agent-access">dynamic agent access</a> above). An org admin can separately opt a
+        connection into <em>writes</em>: a room member can acknowledge or resolve/close the linked
+        incident/alert, and Landfall posts a room-link note back into it. Every such write rides
+        the same <span className="mono">draft → approve → send</span> gate a Slack/Teams/Buzz
+        message already goes through — a human approves the specific action before it leaves
+        Landfall, there is no standing/automatic-approval path available for it at all, and the
+        write is limited to the paging tool's own bookkeeping (never the customer's monitored
+        infrastructure — Landfall's suggest-only remediation posture is unchanged). See the{' '}
+        <a href="/integrations/pagerduty#enabling-writes">PagerDuty</a> and{' '}
+        <a href="/integrations/opsgenie#enabling-writes">Opsgenie</a> setup guides for the toggle.
+      </p>
+
       <h2 id="investigator-access">Who can actually reach a connection during an incident</h2>
       <p>
         {/* 20260823-105523: FR-013. Everything above this section describes how an org connects a
@@ -526,14 +591,20 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             <tr>
               <td>Azure</td>
               <td>Per-tenant app registration (tenant/client id + secret)</td>
-              <td>No</td>
-              <td>No</td>
+              <td>Yes: Azure Monitor metrics + Log Analytics logs (epic #275)</td>
+              <td>
+                No — Azure Monitor Action Groups could feed a webhook trigger, but that's
+                separate, not-yet-built provider-integration work (tracked as a follow-up)
+              </td>
             </tr>
             <tr>
               <td>Google Cloud</td>
               <td>Per-tenant service-account key</td>
-              <td>No</td>
-              <td>No</td>
+              <td>Yes: Cloud Monitoring metrics + Cloud Logging entries (epic #275)</td>
+              <td>
+                No — Cloud Monitoring notification channels could feed a webhook trigger, but
+                that's separate, not-yet-built provider-integration work (tracked as a follow-up)
+              </td>
             </tr>
             <tr>
               <td>Datadog</td>
@@ -578,6 +649,15 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>No</td>
             </tr>
             <tr>
+              <td>Email</td>
+              <td>
+                None — no per-tenant credential or connection; rides Landfall's own always-on
+                outbound mail transport, gated only by the tenant's existing real-egress switch
+              </td>
+              <td>No: outbound notification channel only</td>
+              <td>No</td>
+            </tr>
+            <tr>
               <td>GitHub</td>
               <td>One platform App; per-tenant installation id only</td>
               <td>Yes</td>
@@ -588,6 +668,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-tenant auth token (org + optional project slug)</td>
               <td>Yes</td>
               <td>Yes: issue-alert webhook</td>
+            </tr>
+            <tr>
+              <td>Cortex XDR</td>
+              <td>Per-tenant API key + API key ID (Standard type only) + tenant API base URL</td>
+              <td>Yes: alerts + incidents + incident extra data</td>
+              <td>Yes: signed incident-notification webhook (own hmac-sha256 route)</td>
             </tr>
             <tr>
               <td>Prometheus</td>

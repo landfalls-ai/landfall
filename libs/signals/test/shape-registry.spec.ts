@@ -35,7 +35,7 @@ describe('shapeRawBySource', () => {
 
   it('covers every bundled source whose shaping needs no credential', () => {
     expect(Object.keys(STATIC_SHAPE_BY_SOURCE).sort()).toEqual(
-      ['cloudwatch', 'coralogix', 'datadog', 'fake', 'loki', 'prometheus'].sort(),
+      ['azure-monitor', 'cloudwatch', 'coralogix', 'datadog', 'fake', 'gcp-monitoring', 'loki', 'prometheus'].sort(),
     );
   });
 });

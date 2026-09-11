@@ -1,6 +1,6 @@
 // validate.ts — config validation + secret partitioning for the wizard (feature 018a).
 
-import type { IntegrationConfigSchema, IntegrationConfigValues } from './types';
+import type { ConfigField, IntegrationConfigSchema, IntegrationConfigValues } from './types';
 
 export interface ValidationResult {
   ok: boolean;
@@ -36,4 +36,17 @@ export function partitionSecrets(schema: IntegrationConfigSchema, values: Integr
     else nonSecrets[k] = v;
   }
   return { secrets, nonSecrets };
+}
+
+/**
+ * specs/106-url-ssrf-boundary (FR-*, data-model.md, senior design review S1):
+ * every field the address/scheme SSRF check must cover — `type === 'url'`
+ * (the common case, driving the wizard's URL input) PLUS any field explicitly
+ * marked `urlPolicy: true` regardless of render type (S1: a credential-shaped
+ * webhook URL declared `type: 'secret'` so it is never echoed to the client,
+ * but still an admin-supplied network destination). Schema order is
+ * preserved; a schema with no such field returns `[]`.
+ */
+export function findUrlFields(schema: IntegrationConfigSchema): ConfigField[] {
+  return schema.fields.filter((f) => f.type === 'url' || f.urlPolicy === true);
 }

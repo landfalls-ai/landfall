@@ -90,6 +90,14 @@ export class ArchitectureMapController {
     return this.service.createElement(slug, body, req.user!.sub, req.user!.sub);
   }
 
+  /** contracts/http-api.md `POST .../relationships` — completes T038 (the
+   * element route above shipped first; this was the noted gap). */
+  @Post('relationships')
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  createRelationship(@Param('slug') slug: string, @Body() body: { fromElementId: string; toElementId: string }, @Req() req: SessionRequest) {
+    return this.service.createRelationship(slug, body, req.user!.sub, req.user!.sub);
+  }
+
   @Post('conflicts/:conflictId/resolve')
   @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   resolveConflict(@Param('slug') slug: string, @Param('conflictId') conflictId: string, @Body() body: { resolution: 'keep_existing' | 'accept_incoming' }, @Req() req: SessionRequest) {

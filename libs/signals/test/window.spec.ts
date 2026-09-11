@@ -11,7 +11,14 @@ import { PrometheusPlugin } from '../src/plugins/prometheus/prometheus.plugin';
 import { LokiPlugin } from '../src/plugins/loki/loki.plugin';
 import { CoralogixPlugin } from '../src/plugins/coralogix/coralogix.plugin';
 import { GrafanaPlugin } from '../src/plugins/grafana/grafana.plugin';
+// 641-cortex-xdr-integration (epic #641, M1): listAlerts/listIncidents both take a
+// creation_time window, declared as static WINDOWS (a deliberate choice — unlike e.g.
+// Sentry, which declares none).
+import { CortexXdrPlugin } from '../src/plugins/cortex-xdr/cortex-xdr.plugin';
 import { FakeSourcePlugin } from '../src/plugins/fake/fake.plugin';
+// epic #275
+import { AzureMonitorPlugin } from '../src/plugins/azure-monitor/azure-monitor.plugin';
+import { GcpMonitoringPlugin } from '../src/plugins/gcp-monitoring/gcp-monitoring.plugin';
 
 const FROM = Date.parse('2026-09-04T14:00:00Z');
 const TO = Date.parse('2026-09-04T15:00:00Z');
@@ -30,7 +37,11 @@ const WINDOWED: Record<string, WindowedPluginClass> = {
   loki: LokiPlugin,
   coralogix: CoralogixPlugin,
   grafana: GrafanaPlugin,
+  'cortex-xdr': CortexXdrPlugin,
   fake: FakeSourcePlugin,
+  // epic #275
+  'azure-monitor': AzureMonitorPlugin,
+  'gcp-monitoring': GcpMonitoringPlugin,
 };
 
 function advertised(cls: WindowedPluginClass): OperationDescriptor[] {
@@ -93,6 +104,7 @@ describe('operation windows (feature 20260904-130050, per-plugin since 20260906-
     expect(applyWindow(windowDescriptorFor('prometheus', 'rangeQuery'), { promql: 'up' }, { fromMs: FROM, toMs: TO })).toMatchObject({ start: '2026-09-04T14:00:00.000Z', step: '10s', promql: 'up' });
     expect(applyWindow(windowDescriptorFor('loki', 'queryRange'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ start: `${FROM}000000` });
     expect(applyWindow(windowDescriptorFor('coralogix', 'query'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ endDate: '2026-09-04T15:00:00.000Z' });
+    expect(applyWindow(windowDescriptorFor('cortex-xdr', 'listIncidents'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ from: '2026-09-04T14:00:00.000Z', to: '2026-09-04T15:00:00.000Z' });
     expect(applyWindow(windowDescriptorFor('fake', 'rangeQuery'), {}, { fromMs: FROM, toMs: TO })).toMatchObject({ start: '2026-09-04T14:00:00.000Z', end: '2026-09-04T15:00:00.000Z', step: 10 });
   });
 

@@ -6,7 +6,7 @@
 // in-memory store (FR-018): PrismaConfigStore is the only ConfigStore binding.
 import { Module } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter } from '@landfall/integrations';
+import { AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter, makeDefaultStsFactory } from '@landfall/integrations';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
 import { IncidentsModule } from '../incidents/incidents.module';
@@ -67,7 +67,19 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
     // needs it — `TenantCredentialResolver` calls `resolveCredentials()` to turn a
     // stored role connection into short-lived credentials (FR-026b), and both must
     // agree on what a valid AWS connection is.
-    AwsIntegrationAdapter,
+    //
+    // specs/334-aws-endpoint-guard: a `useFactory` provider (not the bare class
+    // token this used to be) so the DNS-pinned endpoint guard's dev/CI carve-out
+    // (`allowInsecureEndpoint`) can read the real `AppConfigService.nodeEnv` —
+    // the same "outside production only" gate every other AWS SDK client
+    // construction and the read-time telemetry guards already use. A bare `new
+    // AwsIntegrationAdapter()` (every existing unit spec's own construction)
+    // keeps the fail-closed `makeDefaultStsFactory(false)` default.
+    {
+      provide: AwsIntegrationAdapter,
+      useFactory: (config: AppConfigService) => new AwsIntegrationAdapter(makeDefaultStsFactory(config.nodeEnv !== 'production')),
+      inject: [AppConfigService],
+    },
     // Feature 081: the platform-principal answer for `landfall connect aws` —
     // derived from this deployment's own identity, cached, secretless.
     AwsOnboardingInfoService,

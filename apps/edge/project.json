@@ -52,9 +52,10 @@
       "executor": "nx:run-commands",
       "options": {
         "commands": [
-          "node apps/edge/build/assert-macos-runner.mjs",
-          "electron-builder --mac --config apps/edge/electron-builder.yml"
+          "node build/assert-macos-runner.mjs",
+          "PATH=\"$PWD/node_modules/.bin:$PATH\" electron-builder --mac --config electron-builder.yml"
         ],
+        "cwd": "apps/edge",
         "parallel": false
       },
       "configurations": {},
