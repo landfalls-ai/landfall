@@ -57,6 +57,39 @@ export interface StubContribution {
 
 export interface StubControlPlane {
   url: string;
+  /** specs/20260911-153730-org-signin-dashboard: the org session this stub
+   * mints on the FIRST `/auth/cli-handoff/poll`, simulating a browser that
+   * has already completed authentication by the time the daemon's first poll
+   * lands (real `signIn()` retries until this happens; the stub short-circuits
+   * that to keep tests fast). Mutate `orgHandoffAccessToken` etc. to control
+   * what's minted, or set `orgHandoffPending = true` to make polls return 404
+   * until flipped false (simulating a not-yet-completed browser handoff). */
+  orgHandoffPending: boolean;
+  orgHandoffAccessToken: string;
+  orgHandoffRefreshToken: string;
+  /** Every `{refreshToken}` this stub has seen at `/auth/edge-refresh`, in
+   * order — lets a test assert rotation happened. */
+  edgeRefreshCalls: string[];
+  /** Make `/auth/edge-refresh` answer 401 until reset — drives the
+   * background-refresh-failure path (FR-011). */
+  edgeRefreshFails: boolean;
+  /** Every `{refreshToken}` presented at `/auth/edge-logout`, in order. */
+  edgeLogoutCalls: string[];
+  /** What `GET /me/organizations` returns. Mutate directly. */
+  myOrganizations: Array<{ slug: string; name: string; role: string }>;
+  /** What `POST /auth/switch-organization` returns for the next call — a
+   * one-shot response a test sets before triggering a switch. */
+  nextSwitchResult: { accessToken?: string; refreshToken?: string; expiresAt?: string; startUrl?: string };
+  /** specs/20260911-153730-org-signin-dashboard, T038/T039: the dashboard's
+   * three org-wide sub-views, keyed by slug so a test can seed
+   * `STUB_SLUG`'s data directly. Mutate the arrays for `STUB_SLUG`; an
+   * unknown slug 404s, matching every other org-scoped route here. */
+  orgIncidents: Array<{ incidentId: string; number: number; title: string | null; status: string | null; severity: string | null }>;
+  orgPostmortems: Array<{ incidentId: string; number: number; title: string | null; postmortemStatus: string; postmortemUpdatedAt: string }>;
+  orgMembers: Array<{ userId: string; displayName: string; role: string }>;
+  /** Make the three org-data routes answer 503 until reset — drives the
+   * dashboard's stale-on-unreachable path (FR-010). */
+  orgDataUnavailable: boolean;
   /** The authoritative timeline this stub serves. Mutate it directly. */
   events: StubEvent[];
   /** What `context/frame` returns for `brief`. */
@@ -142,6 +175,22 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
       },
     ] as Array<Record<string, unknown>>,
     invocations: [] as Array<{ source: string; body: Record<string, unknown> }>,
+    orgHandoffPending: false,
+    orgHandoffAccessToken: 'stub-org-access-token',
+    orgHandoffRefreshToken: 'lf_refresh_stub',
+    edgeRefreshCalls: [] as string[],
+    edgeRefreshFails: false,
+    edgeLogoutCalls: [] as string[],
+    myOrganizations: [{ slug: STUB_SLUG, name: 'Stub Org', role: 'member' }] as Array<{
+      slug: string;
+      name: string;
+      role: string;
+    }>,
+    nextSwitchResult: {} as { accessToken?: string; refreshToken?: string; expiresAt?: string; startUrl?: string },
+    orgIncidents: [] as Array<{ incidentId: string; number: number; title: string | null; status: string | null; severity: string | null }>,
+    orgPostmortems: [] as Array<{ incidentId: string; number: number; title: string | null; postmortemStatus: string; postmortemUpdatedAt: string }>,
+    orgMembers: [] as Array<{ userId: string; displayName: string; role: string }>,
+    orgDataUnavailable: false,
   };
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
@@ -325,6 +374,101 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
       return;
     }
 
+    // specs/20260911-153730-org-signin-dashboard, T015/T016/T017-T021:
+    // org-session endpoints. See `StubControlPlane`'s doc comments for how
+    // each is driven from a test.
+    if (req.method === 'POST' && url.pathname === '/auth/cli-handoff/poll') {
+      if (state.orgHandoffPending) {
+        json(404, { message: 'not yet redeemed' });
+        return;
+      }
+      json(200, {
+        accessToken: state.orgHandoffAccessToken,
+        refreshToken: state.orgHandoffRefreshToken,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/auth/edge-refresh') {
+      readBody((body) => {
+        state.edgeRefreshCalls.push(String(body.refreshToken ?? ''));
+        if (state.edgeRefreshFails) {
+          json(401, { message: 'authentication_failed' });
+          return;
+        }
+        json(200, {
+          accessToken: `${state.orgHandoffAccessToken}-refreshed-${state.edgeRefreshCalls.length}`,
+          refreshToken: `${state.orgHandoffRefreshToken}-rotated-${state.edgeRefreshCalls.length}`,
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/auth/edge-logout') {
+      readBody((body) => {
+        state.edgeLogoutCalls.push(String(body.refreshToken ?? ''));
+        res.writeHead(204);
+        res.end();
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/me/organizations') {
+      json(200, state.myOrganizations);
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/auth/switch-organization') {
+      readBody(() => {
+        json(200, state.nextSwitchResult);
+      });
+      return;
+    }
+
+    const orgIncidentsMatch = /^\/o\/([^/]+)\/incidents$/.exec(url.pathname);
+    if (req.method === 'GET' && orgIncidentsMatch) {
+      if (state.orgDataUnavailable) {
+        json(503, { message: 'unavailable' });
+        return;
+      }
+      if (decodeURIComponent(orgIncidentsMatch[1] ?? '') !== STUB_SLUG) {
+        json(404, { message: 'organization not found' });
+        return;
+      }
+      json(200, { items: state.orgIncidents, nextCursor: null });
+      return;
+    }
+
+    const orgPostmortemsMatch = /^\/o\/([^/]+)\/postmortems$/.exec(url.pathname);
+    if (req.method === 'GET' && orgPostmortemsMatch) {
+      if (state.orgDataUnavailable) {
+        json(503, { message: 'unavailable' });
+        return;
+      }
+      if (decodeURIComponent(orgPostmortemsMatch[1] ?? '') !== STUB_SLUG) {
+        json(404, { message: 'organization not found' });
+        return;
+      }
+      json(200, { items: state.orgPostmortems, nextCursor: null });
+      return;
+    }
+
+    const orgMembersMatch = /^\/o\/([^/]+)\/members$/.exec(url.pathname);
+    if (req.method === 'GET' && orgMembersMatch) {
+      if (state.orgDataUnavailable) {
+        json(503, { message: 'unavailable' });
+        return;
+      }
+      if (decodeURIComponent(orgMembersMatch[1] ?? '') !== STUB_SLUG) {
+        json(404, { message: 'organization not found' });
+        return;
+      }
+      json(200, { items: state.orgMembers });
+      return;
+    }
+
     json(404, { message: 'not found' });
   };
 
@@ -372,6 +516,72 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     },
     set contributeStatus(value: number) {
       state.contributeStatus = value;
+    },
+    get orgHandoffPending() {
+      return state.orgHandoffPending;
+    },
+    set orgHandoffPending(value: boolean) {
+      state.orgHandoffPending = value;
+    },
+    get orgHandoffAccessToken() {
+      return state.orgHandoffAccessToken;
+    },
+    set orgHandoffAccessToken(value: string) {
+      state.orgHandoffAccessToken = value;
+    },
+    get orgHandoffRefreshToken() {
+      return state.orgHandoffRefreshToken;
+    },
+    set orgHandoffRefreshToken(value: string) {
+      state.orgHandoffRefreshToken = value;
+    },
+    get edgeRefreshCalls() {
+      return state.edgeRefreshCalls;
+    },
+    get edgeRefreshFails() {
+      return state.edgeRefreshFails;
+    },
+    set edgeRefreshFails(value: boolean) {
+      state.edgeRefreshFails = value;
+    },
+    get edgeLogoutCalls() {
+      return state.edgeLogoutCalls;
+    },
+    get myOrganizations() {
+      return state.myOrganizations;
+    },
+    set myOrganizations(value) {
+      state.myOrganizations = value;
+    },
+    get nextSwitchResult() {
+      return state.nextSwitchResult;
+    },
+    set nextSwitchResult(value) {
+      state.nextSwitchResult = value;
+    },
+    get orgIncidents() {
+      return state.orgIncidents;
+    },
+    set orgIncidents(value) {
+      state.orgIncidents = value;
+    },
+    get orgPostmortems() {
+      return state.orgPostmortems;
+    },
+    set orgPostmortems(value) {
+      state.orgPostmortems = value;
+    },
+    get orgMembers() {
+      return state.orgMembers;
+    },
+    set orgMembers(value) {
+      state.orgMembers = value;
+    },
+    get orgDataUnavailable() {
+      return state.orgDataUnavailable;
+    },
+    set orgDataUnavailable(value: boolean) {
+      state.orgDataUnavailable = value;
     },
     append(event) {
       const seq =

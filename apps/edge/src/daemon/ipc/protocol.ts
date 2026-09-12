@@ -267,6 +267,70 @@ export type AcpVerb = (typeof ACP_VERBS)[number];
 export const TOOL_VERBS = ['search', 'contribute', 'signals.catalog', 'signals.query'] as const;
 export type ToolVerb = (typeof TOOL_VERBS)[number];
 
+/**
+ * Org sign-in and dashboard (specs/20260911-153730-org-signin-dashboard,
+ * research.md R1/R4/R6). Structurally like `TOOL_VERBS` — every one is an
+ * outbound HTTPS call the daemon proxies and returns over the socket — but
+ * with the OPPOSITE precondition: every `TOOL_VERBS` handler requires a room
+ * already joined (`us7-daemon-verbs.spec.ts:91`), while every `ORG_VERBS`
+ * handler must work with NO room joined at all — signing in and seeing the
+ * dashboard is independent of ever joining an incident (FR-001, FR-004).
+ *
+ * ⚠️ IS PANEL-CALLABLE, unlike `TOOL_VERBS` — this is the one place this
+ * category differs from its transport precedent. `panel/main.ts` and
+ * `panel/preload.ts` both admit `ORG_VERBS` alongside `READ_VERBS +
+ * WRITE_VERBS + LIFECYCLE_VERBS`.
+ *
+ * ⚠️ `org.session` IS NOT `FORBIDDEN_VERBS`' bare `'session'` — a distinct
+ * string, and unlike that name, it never returns a token or credential (see
+ * `FORBIDDEN_VERBS`'s own comment below): it returns an `AgedOrg<
+ * OrgSessionSummary>` display summary the daemon derives from its own,
+ * panel-invisible session state. `data-model.md` §1 and
+ * `contracts/edge-org-verbs.md` are the authoritative shapes.
+ */
+export const ORG_VERBS = [
+  'org.session',
+  'org.dashboard',
+  'org.list',
+  'org.signIn',
+  'org.switch',
+  'org.signOut',
+  /**
+   * "Open an incident from the dashboard as a live war room" (FR-005),
+   * discovered during implementation to need real wiring rather than
+   * literally reusing `LIFECYCLE_VERBS`' `join` (which redeems a `/j/<code>`
+   * SHORT-LINK TICKET — the dashboard has no ticket for an incident it
+   * already knows about). Source-verified instead: `EdgeController`
+   * (`edge.controller.ts`) and its `join`/`context/frame`/etc. routes carry
+   * the exact same `SessionAuthGuard` + `PoliciesGuard` +
+   * `@RequirePermission('member', ...)` stack as `IncidentsController` — a
+   * plain org session that is a member of the org is sufficient; nothing
+   * about those routes requires the incident-scoped `aud: landfall-edge`
+   * ticket family specifically. So this verb calls the SAME `joinRoom()`
+   * `LIFECYCLE_VERBS`' `join` uses, with `accessToken: orgAccessToken`
+   * instead of a redeemed ticket — no new core-api surface, no new
+   * credential, just a second way to reach an already-guarded route.
+   */
+  'org.openIncident',
+] as const;
+export type OrgVerb = (typeof ORG_VERBS)[number];
+
+/**
+ * ⚠️ THE ONE MACHINE-LEVEL PREFERENCE THIS FEATURE INTRODUCES (FR-009,
+ * data-model.md §5) IS DELIBERATELY **NOT** AN IPC VERB. `settings.json`
+ * (`app.getPath('userData')`) and `app.setLoginItemSettings` are Electron
+ * `app` APIs, available only in the panel's own main process — the SAME
+ * reason `signIn()`'s `openBrowser` had to be injected rather than imported
+ * (research.md R1: "the daemon process cannot assume Electron's
+ * `shell.openExternal` is available to it"). Routing settings through the
+ * daemon's Unix-socket verb system, as an earlier draft of this file did,
+ * would mean the headless daemon process (`ELECTRON_RUN_AS_NODE=1`, which
+ * never imports `electron`) trying to call an Electron API it structurally
+ * cannot reach. Found and corrected during implementation, not assumed
+ * away: settings are served by a SEPARATE, panel-native preload channel
+ * (`preload.ts`'s `landfallEdgeSettings`), never crossing the socket to the
+ * daemon at all. See `panel/main.ts`'s `readSettings`/`writeSettings`.
+ */
 export const IPC_VERBS = [
   ...READ_VERBS,
   ...WRITE_VERBS,
@@ -275,6 +339,7 @@ export const IPC_VERBS = [
   ...GATE_VERBS,
   ...ACP_VERBS,
   ...TOOL_VERBS,
+  ...ORG_VERBS,
 ] as const;
 export type IpcVerb = (typeof IPC_VERBS)[number];
 
@@ -290,6 +355,15 @@ export type IpcVerb = (typeof IPC_VERBS)[number];
  *     (`data-model.md` §11), not panel-callable;
  *   - nothing bypasses the guardrail PDP or answers a `session/request_permission`
  *     on the agent's behalf without a human in front of it.
+ *
+ * ⚠️ `'session'` HERE IS NOT `'org.session'` (`ORG_VERBS`, specs/20260911-
+ * 153730-org-signin-dashboard). They are distinct strings and `IPC_VERBS`
+ * membership is checked by exact match (`ipc-server.spec.ts`,
+ * `panel-surface.spec.ts`, `us4-write-verbs.spec.ts`, `us6-contract-
+ * prohibited.spec.ts`, `us7-daemon-verbs.spec.ts` all assert this via
+ * `.not.toContain`), so no widening of this list happened. `org.session`
+ * still satisfies this rule's INTENT despite the near-miss name: it never
+ * returns a token or credential — see `ORG_VERBS`'s own doc comment above.
  */
 export const FORBIDDEN_VERBS = [
   'token',
@@ -428,6 +502,22 @@ export interface Aged<T> {
   asOfSeq: number;
   freshnessMs: number;
   /** True when the daemon is not currently connected to the control plane. */
+  stale: boolean;
+}
+
+/**
+ * `Aged<T>`'s sibling for org-wide data (specs/20260911-153730-org-signin-dashboard,
+ * research.md R4's corrected decision). `Aged<T>.asOfSeq` is a TIMELINE
+ * CURSOR — meaningful for one incident's event log, meaningless for an
+ * org-wide list that has no timeline (the org session, the dashboard's
+ * incidents/postmortems/members sub-views, the org list). `fetchedAt` plays
+ * the same structural role `asOfSeq` does — "how do we know this might be
+ * stale" — without pretending a seq exists where none does.
+ */
+export interface AgedOrg<T> {
+  value: T;
+  fetchedAt: string;
+  freshnessMs: number;
   stale: boolean;
 }
 

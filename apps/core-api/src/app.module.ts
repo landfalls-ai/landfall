@@ -20,6 +20,7 @@ import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { IncidentShareModule } from './incidents/incident-share.module';
+import { PostmortemsModule } from './postmortems/postmortems.module';
 import { TriggersModule } from './triggers/triggers.module';
 import { SlackBridgeModule } from './triggers/slack-bridge.module';
 import { SignalsModule } from './signals/signals.module';
@@ -123,6 +124,7 @@ import { BuzzModule } from './buzz/buzz.module';
     ScimModule,
     // US7 incident event backbone (append-only timeline + projection).
     IncidentsModule,
+    PostmortemsModule,
     // Feature 037 (US3/US4): incident-scoped invite + human share links.
     IncidentShareModule,
     // Feature 002 US1 — trigger gateway (automated + manual → incident).
