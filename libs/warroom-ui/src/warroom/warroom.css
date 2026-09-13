@@ -217,8 +217,12 @@
   animation: wrTitleShimmer 1.4s ease-in-out infinite;
 }
 @keyframes wrTitleShimmer {
-  0% { background-position: 100% 0; }
-  100% { background-position: 0 0; }
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
 }
 
 /* Feature 048 — compact, read-only presence glance in the header (distinct
@@ -511,7 +515,9 @@
   background: var(--acdim);
   color: var(--ac);
   border: 1px solid var(--acbd);
-  transition: background 120ms, color 120ms;
+  transition:
+    background 120ms,
+    color 120ms;
 }
 .wr-crew-chip--active {
   background: var(--ac2);
@@ -1022,8 +1028,14 @@
   color: var(--t3);
 }
 @keyframes wrJoinPop {
-  from { opacity: 0; transform: translateY(6px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* share-with-agent dialog (021) */
@@ -1729,6 +1741,45 @@
 /* ── 2026-09-13: a calmer conversation, a roster that fits, a room that shows
    who is speaking (operator directives; see ChatStream/CrewFilter/useVoice) ── */
 
+/* A final voice-room segment in the feed: mic mark, speaker, the words. */
+.wr-voiceline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.wr-voiceline-mic {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--ac) 14%, transparent);
+}
+.wr-voiceline-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.wr-voiceline-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-voiceline-text {
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 6px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--ac) 45%, transparent);
+  color: var(--t1);
+}
+.wr-row--cont .wr-voiceline-mic {
+  visibility: hidden;
+}
+
 /* A continued turn: the same voice as the row above — no avatar, no name line,
    the bubble alone, tucked under the previous one. */
 .wr-row--cont,
@@ -1802,10 +1853,14 @@
 /* Speaking: the one avatar that lights up while a voice partial names them. */
 @keyframes wrSpeaking {
   0% {
-    box-shadow: 0 0 0 2px var(--sf), 0 0 0 4px currentColor;
+    box-shadow:
+      0 0 0 2px var(--sf),
+      0 0 0 4px currentColor;
   }
   100% {
-    box-shadow: 0 0 0 2px var(--sf), 0 0 0 7px transparent;
+    box-shadow:
+      0 0 0 2px var(--sf),
+      0 0 0 7px transparent;
   }
 }
 .wr-header-avatar--speaking,
@@ -1819,7 +1874,9 @@
   .wr-header-avatar--speaking,
   .wr-crew-avatar--speaking {
     animation: none;
-    box-shadow: 0 0 0 2px var(--sf), 0 0 0 4px currentColor;
+    box-shadow:
+      0 0 0 2px var(--sf),
+      0 0 0 4px currentColor;
   }
 }
 

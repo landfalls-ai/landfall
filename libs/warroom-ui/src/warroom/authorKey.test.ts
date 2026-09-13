@@ -6,10 +6,13 @@ describe('authorKey', () => {
     expect(authorKey({ type: 'agent.finding' })).toBe('agent');
     expect(authorKey({ type: 'claim.staged' })).toBe('agent');
     expect(authorKey({ type: 'edge.finding', payload: { humanActorId: 'h1' } })).toBe('edge:h1');
+    expect(authorKey({ type: 'voice.segment', payload: { speaker: 'bob' } })).toBe('voice:bob');
   });
   it('system lines have no voice', () => {
     expect(authorKey({ type: 'status.changed' })).toBeNull();
-    expect(authorKey({ type: 'edge.participant.joined', payload: { humanActorId: 'h1' } })).toBeNull();
+    expect(
+      authorKey({ type: 'edge.participant.joined', payload: { humanActorId: 'h1' } }),
+    ).toBeNull();
   });
 });
 

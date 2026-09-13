@@ -10,3 +10,4 @@ export * from './storage-key';
 export * from './sanitize';
 export * from './events';
 export * from './projection';
+export * from './text-excerpt';

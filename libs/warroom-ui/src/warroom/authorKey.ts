@@ -17,16 +17,29 @@ export interface AuthorLike {
 
 export function authorKey(e: AuthorLike): string | null {
   if (e.type === 'chat.message') return `human:${String(e.actorId ?? '')}`;
-  if (e.type === 'agent.message' || e.type === 'agent.finding' || e.type === 'agent.hypothesis.raised' || e.type === 'claim.staged') return 'agent';
+  if (
+    e.type === 'agent.message' ||
+    e.type === 'agent.finding' ||
+    e.type === 'agent.hypothesis.raised' ||
+    e.type === 'claim.staged'
+  )
+    return 'agent';
   if (e.type === 'edge.finding' || e.type === 'edge.hypothesis') {
     const human = String(e.payload?.['humanActorId'] ?? '');
     return human ? `edge:${human}` : null;
+  }
+  // 2026-09-13: one speaker's consecutive final segments read as one turn.
+  if (e.type === 'voice.segment') {
+    const speaker = String(e.payload?.['speaker'] ?? '');
+    return speaker ? `voice:${speaker}` : null;
   }
   return null;
 }
 
 /** For each row, whether it continues the previous row's turn. */
-export function continuationFlags(rows: readonly (AuthorLike | { kind: 'query-group' })[]): boolean[] {
+export function continuationFlags(
+  rows: readonly (AuthorLike | { kind: 'query-group' })[],
+): boolean[] {
   let prev: string | null = null;
   return rows.map((row) => {
     const key = 'kind' in row && row.kind === 'query-group' ? null : authorKey(row as AuthorLike);

@@ -60,17 +60,20 @@ export function makeCheck(input: Omit<Check, 'verdict'> & { verdict: Check['verd
 const CHECK_NAMES: Record<string, string> = {
   'investigation-concluded': 'investigation reached a terminal state',
   // 20260906-204144-data-source-sdk (T039, SC-001)
-  'discovery-reaches-declared-kinds': 'kind-based discovery reached every connected source declaring metrics or logs',
+  'discovery-reaches-declared-kinds':
+    'kind-based discovery reached every connected source declaring metrics or logs',
   'dashboard-widgets-match-scenario': 'dashboard shows scenario-appropriate widgets',
   'dashboard-live-update': 'a second investigation pass produces new widgets',
   'chat-reply': 'a directed chat message gets a real agent reply',
   'investigator-reads-findings': 'a joined investigator can read prior findings',
-  'investigator-contribution-visible': "a joined investigator's contribution is visible back on the incident",
+  'investigator-contribution-visible':
+    "a joined investigator's contribution is visible back on the incident",
   'org-memory-cited': 'a second investigation cites the first entry',
   'org-memory-citation-visible': 'the citation record is visible via the API',
   // specs/20260825-architecture-map (T035): see checks/architecture-map.ts's
   // own header comment for this check's honest scope.
-  'architecture-map-surfaced': 'a seeded architecture element is live on the map when query_org_memory genuinely runs',
+  'architecture-map-surfaced':
+    'a seeded architecture element is live on the map when query_org_memory genuinely runs',
   // 20260906-204144-data-source-sdk (T070, --with-fake-source)
   'sdk-fake-discover': 'the catalog lists the fake source with metrics and logs',
   'sdk-fake-query': 'the fake source answers list reads through the tenant proxy',
@@ -79,21 +82,30 @@ const CHECK_NAMES: Record<string, string> = {
   // collab/ — the multi-investigator collaboration harness
   'join-brief': "every investigator's agent gets a brief naming the incident on join",
   'note-broadcast': "one agent's ungated note reaches every other agent",
-  'finding-admin-held': "another investigator's finding is held from every other agent until admitted",
+  'finding-admin-held':
+    "another investigator's finding is held from every other agent until admitted",
   'finding-admin-admitted': 'an admin admits the waiting finding directly, with a reason',
   'finding-admin-visible': 'the admitted finding reaches every other agent',
-  'admitted-finding-reaches-get-updates': 'get_updates carries the admitted finding in full to every other agent',
-  'finding-corroborate-held': "another investigator's finding is held from every other agent until corroborated",
+  'admitted-finding-reaches-get-updates':
+    'get_updates carries the admitted finding in full to every other agent',
+  'finding-corroborate-held':
+    "another investigator's finding is held from every other agent until corroborated",
   'finding-corroborate-admitted': 'a different human corroborating the finding admits it',
   'finding-corroborate-visible': 'the corroborated finding reaches every other agent',
   'artifact-handoff': "one agent's uploaded artifact is visible to every other agent",
-  'artifact-content-by-http': "another investigator's agent credential can fetch a shared markdown file's bytes",
-  'artifact-content-by-tool': "another investigator's agent can reach a shared markdown file's words through its tools",
-  'voice-segments-on-timeline': 'a voice conversation lands as speaker-attributed segments on the timeline',
+  'artifact-content-by-http':
+    "another investigator's agent credential can fetch a shared markdown file's bytes",
+  'artifact-content-by-tool':
+    "another investigator's agent can reach a shared markdown file's words through its tools",
+  'artifact-content-by-search':
+    "another investigator's agent finds a word that exists only inside a shared file by search",
+  'voice-segments-on-timeline':
+    'a voice conversation lands as speaker-attributed segments on the timeline',
   'voice-transcript-reaches-agents': 'every agent can find the spoken words by search',
   'voice-transcript-in-get-updates': 'get_updates shows the spoken words to every agent',
   'presence-roster': 'the room lists every agent, present, under its own human',
-  'search-finds-admitted-finding': "another investigator's agent finds the admitted finding by search",
+  'search-finds-admitted-finding':
+    "another investigator's agent finds the admitted finding by search",
 };
 
 /** Render the ledger format quickstart.md describes — mirrors

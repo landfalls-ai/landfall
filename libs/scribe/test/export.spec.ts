@@ -14,8 +14,22 @@
 //     hand-written `'inc-export-1'` as the incident id and assert it was echoed
 //     back — a fake that looked like a display id, which is exactly why it did
 //     not notice that the real value in production is a Postgres uuid.
-import { buildPostmortem, NO_ROOT_CAUSE_EXPORT_LINE, renderPostmortemMarkdown, type PostmortemDraft, type ScribeEvent } from '../src';
-import { GOVERNANCE_EVENT_TYPES, admittedEvent, flaggedEvent, positionEvent, quarantinedEvent, stagedEvent, votedEvent } from '@landfall/vetting';
+import {
+  buildPostmortem,
+  NO_ROOT_CAUSE_EXPORT_LINE,
+  renderPostmortemMarkdown,
+  type PostmortemDraft,
+  type ScribeEvent,
+} from '../src';
+import {
+  GOVERNANCE_EVENT_TYPES,
+  admittedEvent,
+  flaggedEvent,
+  positionEvent,
+  quarantinedEvent,
+  stagedEvent,
+  votedEvent,
+} from '@landfall/vetting';
 
 /** A REAL-SHAPED incident primary key. The point of the shape is that a test
  * asserting "the uuid never appears" is meaningless against a friendly stub. */
@@ -23,18 +37,102 @@ const INC = '3f2a1c94-7b0e-4d55-9a61-8e2c4f0b7d13';
 /** What a reader is allowed to see: feature 031's `"{organization} {number}"`. */
 const DISPLAY_ID = 'Acme 42';
 function ev(type: string, payload: Record<string, unknown>, seq: number): ScribeEvent {
-  return { seq, type, occurredAt: new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString(), payload };
+  return {
+    seq,
+    type,
+    occurredAt: new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString(),
+    payload,
+  };
 }
 
 function incident(): ScribeEvent[] {
   return [
-    ev('edge.finding', { humanActorId: 'u-dana', agentInstanceId: 'a1', displayName: 'Dana Ops', kind: 'member', text: 'origin pool unhealthy' }, 1),
-    ev('line.claimed', { claimId: 'lc-1', lineKey: 'cdn/cache', label: 'CDN cache config', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' }, 2),
-    ev('line.ruled_out', { lineKey: 'cdn/cache', claimId: 'lc-1', statement: 'the CDN cache config is not implicated', displayName: 'Dana Ops', basis: 'human' }, 3),
-    ev('proposal.opened', { proposalId: 'p-1', statement: 'the origin rollback broke the CDN', subject: 'cloudfront/origin', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' }, 4),
-    ev('proposal.signal', { proposalId: 'p-1', position: 'support', confidence: 0.8, examinedArtifacts: ['cloudwatch/5xx'], agentInstanceId: 'a1', displayName: 'Beacon', kind: 'agent' }, 5),
-    ev('proposal.voted', { proposalId: 'p-1', position: 'support', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member', castVia: 'panel' }, 6),
-    ev('proposal.decided', { proposalId: 'p-1', verdict: 'accepted', snapshot: { joinedHumanCount: 1, required: 1, humanFor: 1, humanAgainst: 0, voterKeys: ['human:u-dana'] } }, 7),
+    ev(
+      'edge.finding',
+      {
+        humanActorId: 'u-dana',
+        agentInstanceId: 'a1',
+        displayName: 'Dana Ops',
+        kind: 'member',
+        text: 'origin pool unhealthy',
+      },
+      1,
+    ),
+    ev(
+      'line.claimed',
+      {
+        claimId: 'lc-1',
+        lineKey: 'cdn/cache',
+        label: 'CDN cache config',
+        humanActorId: 'u-dana',
+        displayName: 'Dana Ops',
+        kind: 'member',
+      },
+      2,
+    ),
+    ev(
+      'line.ruled_out',
+      {
+        lineKey: 'cdn/cache',
+        claimId: 'lc-1',
+        statement: 'the CDN cache config is not implicated',
+        displayName: 'Dana Ops',
+        basis: 'human',
+      },
+      3,
+    ),
+    ev(
+      'proposal.opened',
+      {
+        proposalId: 'p-1',
+        statement: 'the origin rollback broke the CDN',
+        subject: 'cloudfront/origin',
+        humanActorId: 'u-dana',
+        displayName: 'Dana Ops',
+        kind: 'member',
+      },
+      4,
+    ),
+    ev(
+      'proposal.signal',
+      {
+        proposalId: 'p-1',
+        position: 'support',
+        confidence: 0.8,
+        examinedArtifacts: ['cloudwatch/5xx'],
+        agentInstanceId: 'a1',
+        displayName: 'Beacon',
+        kind: 'agent',
+      },
+      5,
+    ),
+    ev(
+      'proposal.voted',
+      {
+        proposalId: 'p-1',
+        position: 'support',
+        humanActorId: 'u-dana',
+        displayName: 'Dana Ops',
+        kind: 'member',
+        castVia: 'panel',
+      },
+      6,
+    ),
+    ev(
+      'proposal.decided',
+      {
+        proposalId: 'p-1',
+        verdict: 'accepted',
+        snapshot: {
+          joinedHumanCount: 1,
+          required: 1,
+          humanFor: 1,
+          humanAgainst: 0,
+          voterKeys: ['human:u-dana'],
+        },
+      },
+      7,
+    ),
   ];
 }
 
@@ -52,7 +150,15 @@ describe('renderPostmortemMarkdown (T190)', () => {
 
   it('carries every section the live view carries', () => {
     const { content } = rendered();
-    for (const heading of ['## Executive summary', '## Participants', '## Timeline', '## Decisions', '## Ruled out', '## Lines of investigation', '## Main context']) {
+    for (const heading of [
+      '## Executive summary',
+      '## Participants',
+      '## Timeline',
+      '## Decisions',
+      '## Ruled out',
+      '## Lines of investigation',
+      '## Main context',
+    ]) {
       expect(content).toContain(heading);
     }
   });
@@ -60,7 +166,9 @@ describe('renderPostmortemMarkdown (T190)', () => {
   it('keeps FR-050’s separation in the FILE, not only in the page', () => {
     const { content } = rendered();
     expect(content).toContain('**Human votes** — the people who decided:');
-    expect(content).toContain('**Agent signals** — evidence only; never counted toward the verdict:');
+    expect(content).toContain(
+      '**Agent signals** — evidence only; never counted toward the verdict:',
+    );
     // The two blocks are distinct; a reader of the file cannot mistake the
     // agent's position for a vote.
     expect(content.indexOf('Dana Ops')).toBeLessThan(content.indexOf('Beacon'));
@@ -135,7 +243,9 @@ describe('renderPostmortemMarkdown (T190)', () => {
     // The absence is the property. If this function ever grew a detector list,
     // FR-051's "one policy, never two separately-maintained ones" would be
     // broken by a module nobody thought of as a redaction point.
-    const draft = buildPostmortem(INC, [ev('agent.finding', { text: 'token ghp_notARealTokenValue000000' }, 1)]);
+    const draft = buildPostmortem(INC, [
+      ev('agent.finding', { text: 'token ghp_notARealTokenValue000000' }, 1),
+    ]);
     expect(renderPostmortemMarkdown(draft).content).toContain('ghp_notARealTokenValue000000');
   });
 
@@ -147,30 +257,118 @@ describe('renderPostmortemMarkdown (T190)', () => {
 
   // ── THE MAIN CONTEXT REACHES THE FILE (shared-context governance T070, FR-026) ──
   describe('renders the Main context section', () => {
-    const danaAgent = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', edgeAgentLabel: 'Claude Code', kind: 'agent' as const };
-    const lee = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee SRE', kind: 'member' as const };
-    const kim = { humanActorId: 'u-kim', agentInstanceId: '', displayName: 'Kim', kind: 'member' as const };
-    const wrap = (b: { type: string; payload: Record<string, unknown> }, seq: number): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
-    const at = (min: number) => new Date(Date.parse('2026-09-03T10:00:00.000Z') + min * 60_000).toISOString();
+    const danaAgent = {
+      humanActorId: 'u-dana',
+      agentInstanceId: 'ag-dana',
+      displayName: 'Claude Code',
+      edgeAgentLabel: 'Claude Code',
+      kind: 'agent' as const,
+    };
+    const lee = {
+      humanActorId: 'u-lee',
+      agentInstanceId: '',
+      displayName: 'Lee SRE',
+      kind: 'member' as const,
+    };
+    const kim = {
+      humanActorId: 'u-kim',
+      agentInstanceId: '',
+      displayName: 'Kim',
+      kind: 'member' as const,
+    };
+    const wrap = (
+      b: { type: string; payload: Record<string, unknown> },
+      seq: number,
+    ): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
+    const at = (min: number) =>
+      new Date(Date.parse('2026-09-03T10:00:00.000Z') + min * 60_000).toISOString();
 
     function governed(): ScribeEvent[] {
       return [
-        ev('edge.participant.joined', { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' }, 1),
-        wrap(stagedEvent({ claimClass: 'observation', statement: 'Origin latency doubled at 09:58', actor: danaAgent }, at(2)), 2),
-        wrap(positionEvent({ claimSeq: 2, position: 'corroborate', reason: 'matches my CloudWatch graph', actor: lee }, at(3)), 3),
+        ev(
+          'edge.participant.joined',
+          { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' },
+          1,
+        ),
+        wrap(
+          stagedEvent(
+            {
+              claimClass: 'observation',
+              statement: 'Origin latency doubled at 09:58',
+              actor: danaAgent,
+            },
+            at(2),
+          ),
+          2,
+        ),
+        wrap(
+          positionEvent(
+            {
+              claimSeq: 2,
+              position: 'corroborate',
+              reason: 'matches my CloudWatch graph',
+              actor: lee,
+            },
+            at(3),
+          ),
+          3,
+        ),
         wrap(admittedEvent({ claimSeq: 2, trigger: 'bar-met', actor: lee }, at(3)), 4),
-        ev(GOVERNANCE_EVENT_TYPES.pulled, { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', kind: 'agent', channel: 'agent-session', route: 'delta', throughSeq: 4, at: at(4) }, 5),
-        wrap(flaggedEvent({ targetSeq: 2, targetKind: 'finding', reason: 'that graph was the wrong region', actor: kim }, at(7)), 6),
-        wrap(votedEvent({ targetSeq: 2, stance: 'concur', reason: 'confirmed wrong region', actor: kim }, at(8)), 7),
+        ev(
+          GOVERNANCE_EVENT_TYPES.pulled,
+          {
+            humanActorId: 'u-dana',
+            agentInstanceId: 'ag-dana',
+            displayName: 'Claude Code',
+            kind: 'agent',
+            channel: 'agent-session',
+            route: 'delta',
+            throughSeq: 4,
+            at: at(4),
+          },
+          5,
+        ),
+        wrap(
+          flaggedEvent(
+            {
+              targetSeq: 2,
+              targetKind: 'finding',
+              reason: 'that graph was the wrong region',
+              actor: kim,
+            },
+            at(7),
+          ),
+          6,
+        ),
+        wrap(
+          votedEvent(
+            { targetSeq: 2, stance: 'concur', reason: 'confirmed wrong region', actor: kim },
+            at(8),
+          ),
+          7,
+        ),
         wrap(votedEvent({ targetSeq: 2, stance: 'concur', reason: 'agree', actor: lee }, at(8)), 8),
-        wrap(quarantinedEvent({ targetSeq: 2, trigger: 'tally', rejectionReason: 'that graph was the wrong region', actor: lee }, at(8)), 9),
+        wrap(
+          quarantinedEvent(
+            {
+              targetSeq: 2,
+              trigger: 'tally',
+              rejectionReason: 'that graph was the wrong region',
+              actor: lee,
+            },
+            at(8),
+          ),
+          9,
+        ),
       ];
     }
 
     it('after "Considered, not admitted", with names and reasons on the entry, pull and removal trails', () => {
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, governed(), DISPLAY_ID));
       expect(content).toContain('## Main context');
-      expect(content.indexOf('## Considered, not admitted')).toBeLessThan(content.indexOf('## Main context'));
+      expect(content.indexOf('## Considered, not admitted')).toBeLessThan(
+        content.indexOf('## Main context'),
+      );
       const section = content.slice(content.indexOf('## Main context'));
       expect(section).toContain('### finding — Origin latency doubled at 09:58');
       expect(section).toContain('Proposed by: Claude Code (agent)');
@@ -185,16 +383,47 @@ describe('renderPostmortemMarkdown (T190)', () => {
 
     it('prints "admitted by <admin>: <reason>" on an admin admit — the same sentence the room shows (feature 20260904-095747 T027, FR-008)', () => {
       const admitted = [
-        ev('edge.participant.joined', { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' }, 1),
-        wrap(stagedEvent({ claimClass: 'causal', statement: 'the 14:02 rollback caused the spike', actor: danaAgent }, at(2)), 2),
-        wrap(admittedEvent({ claimSeq: 2, trigger: 'human-override', reason: 'confirmed on the LB health panel', actor: lee }, at(3)), 3),
+        ev(
+          'edge.participant.joined',
+          { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' },
+          1,
+        ),
+        wrap(
+          stagedEvent(
+            {
+              claimClass: 'causal',
+              statement: 'the 14:02 rollback caused the spike',
+              actor: danaAgent,
+            },
+            at(2),
+          ),
+          2,
+        ),
+        wrap(
+          admittedEvent(
+            {
+              claimSeq: 2,
+              trigger: 'human-override',
+              reason: 'confirmed on the LB health panel',
+              actor: lee,
+            },
+            at(3),
+          ),
+          3,
+        ),
       ];
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, admitted, DISPLAY_ID));
       const section = content.slice(content.indexOf('## Main context'));
       expect(section).toContain('reason `human-override`');
-      expect(section).toContain('Overridden by: admitted by Lee SRE: confirmed on the LB health panel');
+      expect(section).toContain(
+        'Overridden by: admitted by Lee SRE: confirmed on the LB health panel',
+      );
       // Without a reason the line is the pre-existing one: no ": undefined".
-      const reasonless = [admitted[0], admitted[1], wrap(admittedEvent({ claimSeq: 2, trigger: 'human-override', actor: lee }, at(3)), 3)];
+      const reasonless = [
+        admitted[0],
+        admitted[1],
+        wrap(admittedEvent({ claimSeq: 2, trigger: 'human-override', actor: lee }, at(3)), 3),
+      ];
       const plain = renderPostmortemMarkdown(buildPostmortem(INC, reasonless, DISPLAY_ID)).content;
       expect(plain).toContain('Overridden by: Lee SRE');
       expect(plain).not.toContain('admitted by Lee SRE:');
@@ -207,12 +436,29 @@ describe('renderPostmortemMarkdown (T190)', () => {
     });
 
     it('states the empty case in words, and is absent without governance events', () => {
-      const waitingOnly = [wrap(stagedEvent({ claimClass: 'causal', statement: 'gone', actor: kim }, at(1)), 1), wrap({ type: 'claim.withdrawn', payload: { claimSeq: 1, humanActorId: 'u-kim', displayName: 'Kim', kind: 'member', at: at(2) } }, 2)];
+      const waitingOnly = [
+        wrap(stagedEvent({ claimClass: 'causal', statement: 'gone', actor: kim }, at(1)), 1),
+        wrap(
+          {
+            type: 'claim.withdrawn',
+            payload: {
+              claimSeq: 1,
+              humanActorId: 'u-kim',
+              displayName: 'Kim',
+              kind: 'member',
+              at: at(2),
+            },
+          },
+          2,
+        ),
+      ];
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, waitingOnly, DISPLAY_ID));
       expect(content).toContain('No item entered the main context.');
       expect(content).toContain('1 item(s) were withdrawn by their author');
       expect(content).not.toContain('gone');
-      const noGovernance = renderPostmortemMarkdown(buildPostmortem(INC, [ev('agent.finding', { text: 'origin 502s' }, 1)], DISPLAY_ID));
+      const noGovernance = renderPostmortemMarkdown(
+        buildPostmortem(INC, [ev('agent.finding', { text: 'origin 502s' }, 1)], DISPLAY_ID),
+      );
       expect(noGovernance.content).not.toContain('## Main context');
     });
   });
@@ -227,21 +473,40 @@ describe('renderPostmortemMarkdown (T190)', () => {
 // fields, no format change beyond the sentence and the per-hypothesis reason).
 describe('20260904-095747: unestablished root cause and considered-hypothesis reasons', () => {
   const at = (n: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + n * 1000).toISOString();
-  const BOT = { humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Diagnosis Agent', kind: 'agent' as const };
+  const BOT = {
+    humanActorId: '',
+    agentInstanceId: 'diagnosis-agent',
+    displayName: 'Diagnosis Agent',
+    kind: 'agent' as const,
+  };
   const propose = (hypothesisSeq: number, claimSeq: number): ScribeEvent => {
     const b = stagedEvent(
-      { claimClass: 'causal', statement: `Hypothesis (seq ${hypothesisSeq})`, provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: 'q' }], actor: BOT },
+      {
+        claimClass: 'causal',
+        statement: `Hypothesis (seq ${hypothesisSeq})`,
+        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: 'q' }],
+        actor: BOT,
+      },
       at(claimSeq),
     );
     return { seq: claimSeq, type: b.type, payload: b.payload };
   };
 
   it('prints the no-root-cause line when rootCauseEstablished is false, and no "## Root cause" statement', () => {
-    const draft = buildPostmortem(INC, [
-      { seq: 1, type: 'agent.hypothesis.raised', occurredAt: at(1), payload: { statement: 'never accepted', confidence: 0.9 } },
-      propose(1, 10),
-      { seq: 11, type: 'status.changed', occurredAt: at(11), payload: { status: 'resolved' } },
-    ], DISPLAY_ID);
+    const draft = buildPostmortem(
+      INC,
+      [
+        {
+          seq: 1,
+          type: 'agent.hypothesis.raised',
+          occurredAt: at(1),
+          payload: { statement: 'never accepted', confidence: 0.9 },
+        },
+        propose(1, 10),
+        { seq: 11, type: 'status.changed', occurredAt: at(11), payload: { status: 'resolved' } },
+      ],
+      DISPLAY_ID,
+    );
     expect(draft.rootCauseEstablished).toBe(false);
     const { content } = renderPostmortemMarkdown(draft);
     expect(content).toContain('## Root cause');
@@ -252,8 +517,15 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(reason.length).toBeGreaterThan(0);
     expect(content).toContain(`- never accepted (not established: ${reason})`);
     // and it is nowhere presented as the root cause
-    expect(content.indexOf('## Root cause')).toBeLessThan(content.indexOf('## Considered hypotheses'));
-    expect(content.split('## Considered hypotheses')[0]).not.toContain('never accepted');
+    expect(content.indexOf('## Root cause')).toBeLessThan(
+      content.indexOf('## Considered hypotheses'),
+    );
+    // 2026-09-13: the summary may NAME the leading hypothesis as not in the
+    // main context; the "## Root cause" section itself still never does.
+    expect(content.split('## Root cause')[1].split('## Considered hypotheses')[0]).not.toContain(
+      'never accepted',
+    );
+    expect(content.split('## Considered hypotheses')[0]).not.toContain('Likely root cause');
   });
 
   it('prints the reason only for a hypothesis that never entered — an admitted, outranked one has none', () => {
@@ -265,7 +537,12 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
       consideredHypotheses: [
         { statement: 'B admitted but outranked', confidence: 0.5, seq: 2 },
-        { statement: 'C never proposed', confidence: 0.9, seq: 3, reason: 'never proposed to the main context' },
+        {
+          statement: 'C never proposed',
+          confidence: 0.9,
+          seq: 3,
+          reason: 'never proposed to the main context',
+        },
       ],
       timeline: [],
       widgets: [],
@@ -277,6 +554,8 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).toContain('## Root cause\n\nA (80% confidence)');
     expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
     expect(content).toContain('- B admitted but outranked\n');
-    expect(content).toContain('- C never proposed (not established: never proposed to the main context)');
+    expect(content).toContain(
+      '- C never proposed (not established: never proposed to the main context)',
+    );
   });
 });
