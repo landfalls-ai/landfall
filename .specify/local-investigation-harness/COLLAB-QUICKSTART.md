@@ -42,20 +42,20 @@ with a users file, against a deployed one.
    | `finding-corroborate-*` | the same, unlocked by a different human corroborating instead of an admin |
    | `artifact-handoff` | an artifact one agent uploads is visible to every other agent |
    | `artifact-content-by-http` | another investigator's own edge credential can fetch a shared markdown file's bytes (the server allows it) |
-   | `artifact-content-by-tool` | another investigator's agent can reach the file's words through its tools (red today: no read tool, body not indexed) |
+   | `artifact-content-by-tool` | another investigator's agent reads the file's words through `read_artifact` (falls back to `search_context`, and stays red, on a CLI without that tool) |
    | `voice-segments-on-timeline` | a two-speaker voice conversation, streamed as transcript chunks, lands as speaker-attributed `voice.segment` rows |
    | `voice-transcript-reaches-agents` | every agent finds the spoken words by `search_context` |
-   | `voice-transcript-in-get-updates` | `get_updates` shows the spoken words (red today: voice is classified routine) |
+   | `voice-transcript-in-get-updates` | `get_updates` shows the spoken words |
    | `presence-roster` | the room lists every agent, present, under its own human |
    | `search-finds-admitted-finding` | another investigator's agent finds the admitted finding by search |
 
-   One of these is **red on purpose today** and makes the run exit 1 until the product
-   closes the gap: `artifact-content-by-tool` (an agent has no way to read a teammate's
-   shared file, although its own credential is allowed to fetch it over HTTP; the fix is
-   a `read_artifact` tool in `landfalls-ai/landfall-cli`). Use `--skip=artifact-content`
-   for a green run of the rest. `voice-transcript-in-get-updates` went green on
-   2026-09-13 when `voice.segment` joined the delta's substantive types, and the same
-   change delivers an item admitted after an agent's cursor passed it.
+   Every check is green against the current product and CLI. Two of them went green on
+   2026-09-13: `artifact-content-by-tool` needs a CLI with `read_artifact`
+   (landfalls-ai/landfall-cli#14; until the next release ships, point `LANDFALL_BIN` at a
+   build of `main`), and `voice-transcript-in-get-updates` needed `voice.segment` in the
+   delta's substantive types (the same change delivers an item admitted after an agent's
+   cursor passed it). An older CLI on `PATH` turns the artifact check red, which is the
+   intended signal; use `--skip=artifact-content` for a green run of the rest there.
 
 6. **Telemetry.** Per agent: tool calls and bytes received, by tool. Per shared item:
    publish-to-first-sighting latency and poll count for every observer.
