@@ -58,7 +58,9 @@ import {
   type MainContextSection,
 } from './types';
 
-function s(v: unknown): string { return v == null ? '' : String(v); }
+function s(v: unknown): string {
+  return v == null ? '' : String(v);
+}
 
 /**
  * What the `mainContext` section needs that the timeline does not carry
@@ -127,13 +129,24 @@ export const HEADLINE_REASONS = {
  * yields a draft with no display id, and the renderer degrades to a neutral
  * label; it never degrades to `incidentId`.
  */
-export function buildPostmortem(incidentId: string, events: ScribeEvent[], displayId?: string, options?: BuildPostmortemOptions): PostmortemDraft {
+export function buildPostmortem(
+  incidentId: string,
+  events: ScribeEvent[],
+  displayId?: string,
+  options?: BuildPostmortemOptions,
+): PostmortemDraft {
   const hypotheses: Hypothesis[] = [];
   const timeline: TimelineEntry[] = [];
   const widgets = new Map<string, WidgetEntry>();
   const participants = new Map<string, ParticipantSection>();
   const remediations = new Map<string, RemediationLedgerEntry>();
-  const voiceSegments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }> = [];
+  const voiceSegments: Array<{
+    speaker: string;
+    startMs: number;
+    endMs: number;
+    text: string;
+    lang: string;
+  }> = [];
   // feature 029: detect whether any wrong-context vetting events exist so the
   // wrong-context section is folded in ONLY when there was vetting activity
   // (mirrors the optional `voice?` section). The section itself is projected by
@@ -171,7 +184,18 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     actorId ? (displayNames.get(actorId) ?? actorId) : actorId;
   // feature 028: fold the on-call roster + paging/channel-mirror ledger so the
   // postmortem records who was paged and who engaged. Latest resolution wins.
-  let onCallLatest: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> } | undefined;
+  let onCallLatest:
+    | {
+        outcome: string;
+        responders: Array<{
+          responderId: string;
+          displayName: string;
+          role: string;
+          email?: string;
+          slackHandle?: string;
+        }>;
+      }
+    | undefined;
   const pagedResponderIds = new Set<string>();
   let channelMirroredCount = 0;
   let onCallChannelRef: string | undefined;
@@ -201,7 +225,14 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         const sec = agentSection();
         sec.contributions += 1;
         sec.items.push(`finding: ${s(p.text)}`);
-        timeline.push({ seq: e.seq, at, kind: 'finding', text: s(p.text), actor: 'diagnosis-agent', actorKind: 'agent' });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'finding',
+          text: s(p.text),
+          actor: 'diagnosis-agent',
+          actorKind: 'agent',
+        });
         break;
       }
       case 'agent.hypothesis.raised': {
@@ -214,14 +245,25 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
           // #1301: carry #1032's self-flag through instead of dropping it.
           ...(p.unsupported === true ? { unsupported: true } : {}),
           ...(Array.isArray(p.evidenceDenied)
-            ? { evidenceDenied: (p.evidenceDenied as unknown[]).filter((d): d is string => typeof d === 'string') }
+            ? {
+                evidenceDenied: (p.evidenceDenied as unknown[]).filter(
+                  (d): d is string => typeof d === 'string',
+                ),
+              }
             : {}),
         };
         hypotheses.push(h);
         const sec = agentSection();
         sec.contributions += 1;
         sec.items.push(`hypothesis: ${h.statement}`);
-        timeline.push({ seq: e.seq, at, kind: 'hypothesis', text: h.statement, actor: 'diagnosis-agent', actorKind: 'agent' });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'hypothesis',
+          text: h.statement,
+          actor: 'diagnosis-agent',
+          actorKind: 'agent',
+        });
         break;
       }
       case 'agent.remediation.proposed': {
@@ -231,23 +273,39 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         break;
       }
       case 'agent.widget.requested': {
-        const id = s(p.widgetId); if (!id) break;
-        const cur = widgets.get(id) ?? { widgetId: id, title: s(p.title) || id, type: s(p.widgetType) || 'chart', status: 'requested' };
-        cur.title = s(p.title) || cur.title; cur.type = s(p.widgetType) || cur.type;
+        const id = s(p.widgetId);
+        if (!id) break;
+        const cur = widgets.get(id) ?? {
+          widgetId: id,
+          title: s(p.title) || id,
+          type: s(p.widgetType) || 'chart',
+          status: 'requested',
+        };
+        cur.title = s(p.title) || cur.title;
+        cur.type = s(p.widgetType) || cur.type;
         widgets.set(id, cur);
         break;
       }
       case 'agent.widget.executed': {
-        const id = s(p.widgetId); if (!id) break;
-        const cur = widgets.get(id) ?? { widgetId: id, title: id, type: s(p.type) || 'chart', status: 'rendered' };
-        cur.status = p.status === 'no-data' ? 'no-data' : 'rendered'; cur.type = s(p.type) || cur.type;
+        const id = s(p.widgetId);
+        if (!id) break;
+        const cur = widgets.get(id) ?? {
+          widgetId: id,
+          title: id,
+          type: s(p.type) || 'chart',
+          status: 'rendered',
+        };
+        cur.status = p.status === 'no-data' ? 'no-data' : 'rendered';
+        cur.type = s(p.type) || cur.type;
         widgets.set(id, cur);
         break;
       }
       case 'agent.widget.failed': {
-        const id = s(p.widgetId); if (!id) break;
+        const id = s(p.widgetId);
+        if (!id) break;
         const cur = widgets.get(id) ?? { widgetId: id, title: id, type: 'chart', status: 'failed' };
-        cur.status = 'failed'; widgets.set(id, cur);
+        cur.status = 'failed';
+        widgets.set(id, cur);
         break;
       }
       case 'edge.finding':
@@ -255,21 +313,42 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
       case 'edge.hypothesis':
       case 'edge.widget':
       case 'edge.action.proposed': {
-        const human = s(p.humanActorId); if (!human) break;
+        const human = s(p.humanActorId);
+        if (!human) break;
         const key = `${human}::${s(p.agentInstanceId)}`;
-        const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
+        const sec = participants.get(key) ?? {
+          humanActorId: human,
+          agentInstanceId: s(p.agentInstanceId) || undefined,
+          edgeAgentLabel: (p.edgeAgentLabel as string) || undefined,
+          displayName: (p.displayName as string) || undefined,
+          kind: (p.kind as ParticipantSection['kind']) || undefined,
+          contributions: 0,
+          items: [],
+        };
         if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
         noteName(human, p.displayName);
         sec.contributions += 1;
-        const label = e.type === 'edge.finding' ? `finding: ${s(p.text)}`
-          : e.type === 'edge.query' ? `queried ${s(p.source)}/${s(p.operation)} ${s(p.resource)}`
-          : e.type === 'edge.hypothesis' ? `hypothesis: ${s(p.statement)}`
-          : e.type === 'edge.widget' ? `widget: ${s(p.title)}`
-          : `proposed: ${s(p.description)}`;
+        const label =
+          e.type === 'edge.finding'
+            ? `finding: ${s(p.text)}`
+            : e.type === 'edge.query'
+              ? `queried ${s(p.source)}/${s(p.operation)} ${s(p.resource)}`
+              : e.type === 'edge.hypothesis'
+                ? `hypothesis: ${s(p.statement)}`
+                : e.type === 'edge.widget'
+                  ? `widget: ${s(p.title)}`
+                  : `proposed: ${s(p.description)}`;
         sec.items.push(label);
         participants.set(key, sec);
-        timeline.push({ seq: e.seq, at, kind: e.type.replace('edge.', 'edge-'), text: label, actor: human, ...(sec.kind ? { actorKind: sec.kind } : {}) });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: e.type.replace('edge.', 'edge-'),
+          text: label,
+          actor: human,
+          ...(sec.kind ? { actorKind: sec.kind } : {}),
+        });
         // An edge agent's hypothesis competes for the headline root cause too —
         // not just the central Diagnosis Agent's — so the executive summary can
         // promote the best-supported explanation regardless of who found it.
@@ -283,48 +362,77 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         break;
       }
       case 'remediation.proposed': {
-        const id = s(p.remediationId); if (!id) break;
+        const id = s(p.remediationId);
+        if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'proposed' };
-        cur.description = s(p.description) || cur.description; cur.status = 'proposed';
+        cur.description = s(p.description) || cur.description;
+        cur.status = 'proposed';
         // feature 027: tag the ledger entry with its track (fast fix vs durable fix).
-        if (p.track === 'fast-stabilization' || p.track === 'production-mitigation') cur.track = p.track;
+        if (p.track === 'fast-stabilization' || p.track === 'production-mitigation')
+          cur.track = p.track;
         remediations.set(id, cur);
         break;
       }
       case 'remediation.approved': {
-        const id = s(p.remediationId); if (!id) break;
+        const id = s(p.remediationId);
+        if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'approved' };
-        cur.status = 'approved'; cur.approvedByActorId = s(p.approvedBy) || cur.approvedByActorId;
+        cur.status = 'approved';
+        cur.approvedByActorId = s(p.approvedBy) || cur.approvedByActorId;
         remediations.set(id, cur);
         break;
       }
       case 'remediation.executed': {
-        const id = s(p.remediationId); if (!id) break;
+        const id = s(p.remediationId);
+        if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'executed' };
-        cur.status = 'executed'; cur.executorActorId = s(p.executor) || cur.executorActorId; cur.simulated = Boolean(p.simulated);
+        cur.status = 'executed';
+        cur.executorActorId = s(p.executor) || cur.executorActorId;
+        cur.simulated = Boolean(p.simulated);
         remediations.set(id, cur);
-        timeline.push({ seq: e.seq, at, kind: 'remediation-executed', text: `${cur.description ?? id}${cur.simulated ? ' (simulated)' : ''}`, actor: cur.executorActorId });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'remediation-executed',
+          text: `${cur.description ?? id}${cur.simulated ? ' (simulated)' : ''}`,
+          actor: cur.executorActorId,
+        });
         break;
       }
       case 'remediation.applied-externally': {
         // Suggest-only remediation (20260903-223324): the only live terminal
         // state. Keyed by remediationId; a record that names only a sourceSeq
         // (an edge suggestion) is on the timeline but is not a ledger row.
-        const id = s(p.remediationId); if (!id) break;
+        const id = s(p.remediationId);
+        if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'applied-externally' };
         cur.status = 'applied-externally';
         cur.appliedByActorId = s((e as { actorId?: unknown }).actorId) || cur.appliedByActorId;
         cur.appliedBy = s(p.displayName) || cur.appliedBy;
         remediations.set(id, cur);
-        timeline.push({ seq: e.seq, at, kind: 'remediation-applied-externally', text: `${cur.description ?? id}${s(p.note) ? ` — ${s(p.note)}` : ''}`, actor: cur.appliedBy ?? cur.appliedByActorId });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'remediation-applied-externally',
+          text: `${cur.description ?? id}${s(p.note) ? ` — ${s(p.note)}` : ''}`,
+          actor: cur.appliedBy ?? cur.appliedByActorId,
+        });
         break;
       }
       case 'remediation.failed': {
-        const id = s(p.remediationId); if (!id) break;
+        const id = s(p.remediationId);
+        if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'failed' };
-        cur.status = 'failed'; cur.executorActorId = s(p.executor) || cur.executorActorId;
+        cur.status = 'failed';
+        cur.executorActorId = s(p.executor) || cur.executorActorId;
         remediations.set(id, cur);
-        timeline.push({ seq: e.seq, at, kind: 'remediation-failed', text: `${cur.description ?? id}: ${s(p.reason)}`, actor: cur.executorActorId });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'remediation-failed',
+          text: `${cur.description ?? id}: ${s(p.reason)}`,
+          actor: cur.executorActorId,
+        });
         break;
       }
       case 'oncall.resolved': {
@@ -365,9 +473,18 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
       // (see the post-loop call below), matching every other case's
       // `if (!x) break;` degrade-honestly pattern in this switch.
       case 'artifact.shared': {
-        const human = s(p.humanActorId); if (!human) break;
+        const human = s(p.humanActorId);
+        if (!human) break;
         const key = `${human}::${s(p.agentInstanceId)}`;
-        const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
+        const sec = participants.get(key) ?? {
+          humanActorId: human,
+          agentInstanceId: s(p.agentInstanceId) || undefined,
+          edgeAgentLabel: (p.edgeAgentLabel as string) || undefined,
+          displayName: (p.displayName as string) || undefined,
+          kind: (p.kind as ParticipantSection['kind']) || undefined,
+          contributions: 0,
+          items: [],
+        };
         if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
         noteName(human, p.displayName);
@@ -375,7 +492,14 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
         const label = `shared artifact: ${s(p.filename)}`;
         sec.items.push(label);
         participants.set(key, sec);
-        timeline.push({ seq: e.seq, at, kind: 'artifact-shared', text: label, actor: human, ...(sec.kind ? { actorKind: sec.kind } : {}) });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'artifact-shared',
+          text: label,
+          actor: human,
+          ...(sec.kind ? { actorKind: sec.kind } : {}),
+        });
         break;
       }
       case 'voice.segment': {
@@ -393,12 +517,26 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
       // as actor. Neither changes status; resolution stays a human decision.
       case 'trigger.repeated': {
         const provider = s(p.source) || 'alert source';
-        timeline.push({ seq: e.seq, at, kind: 'alert-repeated', text: `${provider} ${p.kind === 'no-data' ? 'reported no data' : 'notified again'}${s(p.message) ? `: ${s(p.message)}` : ''}`, actor: provider, actorKind: 'agent' });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'alert-repeated',
+          text: `${provider} ${p.kind === 'no-data' ? 'reported no data' : 'notified again'}${s(p.message) ? `: ${s(p.message)}` : ''}`,
+          actor: provider,
+          actorKind: 'agent',
+        });
         break;
       }
       case 'trigger.recovered': {
         const provider = s(p.source) || 'alert source';
-        timeline.push({ seq: e.seq, at, kind: 'alert-recovered', text: `${provider} reported the alert recovered${s(p.message) ? `: ${s(p.message)}` : ''}`, actor: provider, actorKind: 'agent' });
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'alert-recovered',
+          text: `${provider} reported the alert recovered${s(p.message) ? `: ${s(p.message)}` : ''}`,
+          actor: provider,
+          actorKind: 'agent',
+        });
         break;
       }
       default:
@@ -419,7 +557,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
           hasProposals = true;
           noteName(p.humanActorId, p.displayName);
         }
-        if (e.type.startsWith('claim.') || e.type.startsWith('proposal.') || e.type.startsWith('governance.')) hasGovernance = true;
+        if (
+          e.type.startsWith('claim.') ||
+          e.type.startsWith('proposal.') ||
+          e.type.startsWith('governance.')
+        )
+          hasGovernance = true;
         if (e.type === LINE_EVENT_TYPES.claimed) {
           hasLineClaims = true;
           noteName(p.humanActorId, p.displayName);
@@ -450,7 +593,9 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
           ? {
               gateEnabled: options.admission.gateEnabled,
               ...(options.admission.policy ? { policy: options.admission.policy } : {}),
-              ...(options.admission.gateEnabledAt ? { gateEnabledAt: options.admission.gateEnabledAt } : {}),
+              ...(options.admission.gateEnabledAt
+                ? { gateEnabledAt: options.admission.gateEnabledAt }
+                : {}),
               ...(options.admission.now ? { now: options.admission.now } : {}),
             }
           : {}),
@@ -493,7 +638,9 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     const quarantined = claims.find((c) => quarantinedSeqs.has(c.seq));
     if (quarantined) {
       const item = vettingProjection?.items.find((i) => i.targetSeq === quarantined.seq);
-      return item?.rejectionReason ? `${HEADLINE_REASONS.removed}: ${item.rejectionReason}` : HEADLINE_REASONS.removed;
+      return item?.rejectionReason
+        ? `${HEADLINE_REASONS.removed}: ${item.rejectionReason}`
+        : HEADLINE_REASONS.removed;
     }
     const staged = claims.find((c) => c.state === 'staged');
     if (staged) return staged.outcome?.shortfall?.text || 'waiting for the main context';
@@ -540,7 +687,8 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   // than of the traversal — which is what Principle IV's determinism means.
   const kindByActorId = new Map<string, ParticipantSection['kind']>();
   for (const pt of participantList) {
-    if (pt.humanActorId && pt.kind && !kindByActorId.has(pt.humanActorId)) kindByActorId.set(pt.humanActorId, pt.kind);
+    if (pt.humanActorId && pt.kind && !kindByActorId.has(pt.humanActorId))
+      kindByActorId.set(pt.humanActorId, pt.kind);
   }
   for (const r of remediationList) {
     if (r.approvedByActorId) r.approvedBy = resolveName(r.approvedByActorId);
@@ -558,9 +706,29 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
     if (kind) entry.actorKind = kind;
   }
 
-  const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList, incidentClosed);
+  // 2026-09-13: with nothing admitted, the strongest hypothesis the room did
+  // discuss is named beside the "no root cause" sentence, with the reason it
+  // never entered — read live beside a 95%-confidence concluded hypothesis,
+  // the bare sentence looked like the record had lost the investigation.
+  const leading = rootCause ? undefined : considered[0];
+  const summary = buildSummary(
+    rootCause,
+    widgetList.length,
+    participantList.length,
+    remediationList,
+    incidentClosed,
+    leading,
+  );
   const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
-  const onCall = onCallLatest ? buildOnCallSection(onCallLatest, participantList, pagedResponderIds, channelMirroredCount, onCallChannelRef) : undefined;
+  const onCall = onCallLatest
+    ? buildOnCallSection(
+        onCallLatest,
+        participantList,
+        pagedResponderIds,
+        channelMirroredCount,
+        onCallChannelRef,
+      )
+    : undefined;
   // feature 029: at close (or any draft) the wrong-context section lists every
   // flagged/down-voted item with poster, outcome, and rejection reason. Present
   // only when the timeline carried vetting events. Vetting is frozen for the
@@ -593,9 +761,15 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
   // `hasClaims` above. Their ABSENCE is meaningful: an incident with no
   // `decisions` section decided nothing by vote, which is a different fact from
   // an incident whose proposals all stayed open.
-  const decisions: DecisionsSection | undefined = hasProposals ? buildDecisions(projectProposals(events)) : undefined;
-  const ruledOut: RuledOutSection | undefined = hasRuledOut ? buildRuledOutSection(events) : undefined;
-  const ownership: OwnershipSection | undefined = hasLineClaims ? buildOwnershipSection(events) : undefined;
+  const decisions: DecisionsSection | undefined = hasProposals
+    ? buildDecisions(projectProposals(events))
+    : undefined;
+  const ruledOut: RuledOutSection | undefined = hasRuledOut
+    ? buildRuledOutSection(events)
+    : undefined;
+  const ownership: OwnershipSection | undefined = hasLineClaims
+    ? buildOwnershipSection(events)
+    : undefined;
   // Shared-context governance T068 (FR-026): the Main Context section, built by
   // the SAME fold the live governance view reads (`projectGovernance`), so the
   // record's entry/pull/removal trails are the widget's, not a second account.
@@ -648,7 +822,16 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[], displ
  * an empty/failed resolution yields an empty responder list.
  */
 function buildOnCallSection(
-  resolution: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> },
+  resolution: {
+    outcome: string;
+    responders: Array<{
+      responderId: string;
+      displayName: string;
+      role: string;
+      email?: string;
+      slackHandle?: string;
+    }>;
+  },
   participants: ParticipantSection[],
   pagedResponderIds: Set<string>,
   channelMirrored: number,
@@ -659,7 +842,12 @@ function buildOnCallSection(
     if (pt.humanActorId) participantKeys.add(pt.humanActorId.toLowerCase());
     if (pt.displayName) participantKeys.add(pt.displayName.toLowerCase());
   }
-  const engaged = (r: { responderId: string; displayName: string; email?: string; slackHandle?: string }): boolean =>
+  const engaged = (r: {
+    responderId: string;
+    displayName: string;
+    email?: string;
+    slackHandle?: string;
+  }): boolean =>
     [r.responderId, r.displayName, r.email, r.slackHandle]
       .filter(Boolean)
       .some((k) => participantKeys.has(String(k).toLowerCase()));
@@ -695,7 +883,9 @@ function voiceClock(ms: number): string {
  * (first-seen), and a chronological digest. Text is copied verbatim — untrusted
  * conversation data folded into the draft, never interpreted (constitution V).
  */
-function buildVoiceSection(segments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }>): VoiceSummarySection {
+function buildVoiceSection(
+  segments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }>,
+): VoiceSummarySection {
   const bySpeaker = new Map<string, VoiceSpeakerRollup>();
   const languages: string[] = [];
   let totalTalkMs = 0;
@@ -724,7 +914,23 @@ export const NO_ROOT_CAUSE_SENTENCE = {
   open: 'No root cause has been established yet.',
 } as const;
 
-function buildSummary(rootCause: Hypothesis | undefined, widgets: number, participants: number, remediations: RemediationLedgerEntry[], incidentClosed: boolean): string {
+/** The sentence that follows an unestablished root cause when the room did
+ * discuss a hypothesis: names it, its confidence, and why it is not in the
+ * main context — so the record and the room's own view agree in one place. */
+export function leadingHypothesisSentence(h: Hypothesis): string {
+  const confidence = h.confidence != null ? ` (${Math.round(h.confidence * 100)}% confidence)` : '';
+  const reason = h.reason ? `: ${h.reason}` : '';
+  return `The leading hypothesis, "${h.statement}"${confidence}, is not in the main context${reason}.`;
+}
+
+function buildSummary(
+  rootCause: Hypothesis | undefined,
+  widgets: number,
+  participants: number,
+  remediations: RemediationLedgerEntry[],
+  incidentClosed: boolean,
+  leading?: Hypothesis,
+): string {
   if (!rootCause && !widgets && !participants && remediations.length === 0) {
     return 'No incident activity recorded yet.';
   }
@@ -738,19 +944,29 @@ function buildSummary(rootCause: Hypothesis | undefined, widgets: number, partic
   // the record says so in words, in the tense the incident's status warrants.
   parts.push(
     !rootCause
-      ? incidentClosed
-        ? NO_ROOT_CAUSE_SENTENCE.closed
-        : NO_ROOT_CAUSE_SENTENCE.open
+      ? [
+          incidentClosed ? NO_ROOT_CAUSE_SENTENCE.closed : NO_ROOT_CAUSE_SENTENCE.open,
+          ...(leading ? [leadingHypothesisSentence(leading)] : []),
+        ].join(' ')
       : rootCause.unsupported === true
         ? `Root cause not established — the leading hypothesis ("${rootCause.statement}") is unsupported: its cited evidence was denied${rootCause.evidenceDenied?.length ? ` (${rootCause.evidenceDenied.join(', ')})` : ''}.`
         : `Likely root cause: ${rootCause.statement}${rootCause.confidence != null ? ` (${Math.round(rootCause.confidence * 100)}% confidence)` : ''}.`,
   );
-  parts.push(`${participants} participant${participants === 1 ? '' : 's'} contributed; ${widgets} widget${widgets === 1 ? '' : 's'} were built.`);
-  if (remediations.length) parts.push(`${remediations.length} remediation${remediations.length === 1 ? '' : 's'} (${executed} executed, ${failed} failed).`);
+  parts.push(
+    `${participants} participant${participants === 1 ? '' : 's'} contributed; ${widgets} widget${widgets === 1 ? '' : 's'} were built.`,
+  );
+  if (remediations.length)
+    parts.push(
+      `${remediations.length} remediation${remediations.length === 1 ? '' : 's'} (${executed} executed, ${failed} failed).`,
+    );
   return parts.join(' ');
 }
 
 /** Build the saved-draft snapshot event. */
-export function draftedEvent(author: string, at: string, summary: string): { type: string; payload: Record<string, unknown> } {
+export function draftedEvent(
+  author: string,
+  at: string,
+  summary: string,
+): { type: string; payload: Record<string, unknown> } {
   return { type: SCRIBE_EVENT_TYPES.drafted, payload: { author, at, summary } };
 }

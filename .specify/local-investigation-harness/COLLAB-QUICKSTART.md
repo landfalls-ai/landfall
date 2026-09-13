@@ -43,6 +43,7 @@ with a users file, against a deployed one.
    | `artifact-handoff` | an artifact one agent uploads is visible to every other agent |
    | `artifact-content-by-http` | another investigator's own edge credential can fetch a shared markdown file's bytes (the server allows it) |
    | `artifact-content-by-tool` | another investigator's agent reads the file's words through `read_artifact` (falls back to `search_context`, and stays red, on a CLI without that tool) |
+   | `artifact-content-by-search` | a word that exists only inside a shared text file is found by `search_context` (the file's excerpt rides its timeline row) |
    | `voice-segments-on-timeline` | a two-speaker voice conversation, streamed as transcript chunks, lands as speaker-attributed `voice.segment` rows |
    | `voice-transcript-reaches-agents` | every agent finds the spoken words by `search_context` |
    | `voice-transcript-in-get-updates` | `get_updates` shows the spoken words |

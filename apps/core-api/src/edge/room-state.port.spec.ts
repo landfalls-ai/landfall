@@ -14,7 +14,11 @@ import type { ContextDriver, ContextScope, DriverEvent, PresenceRecord } from '@
 function fakeDriver(overrides: Partial<ContextDriver> = {}): ContextDriver {
   return {
     name: 'fake',
-    capabilities: () => ({ logConditionalAppend: true, presence: true, nativeTenantIsolation: true }),
+    capabilities: () => ({
+      logConditionalAppend: true,
+      presence: true,
+      nativeTenantIsolation: true,
+    }),
     append: jest.fn(async () => ({ seq: 0, version: 0 })),
     read: jest.fn(async () => []),
     head: jest.fn(async () => ({ seq: -1, version: -1, freshnessMs: 0 })),
@@ -24,10 +28,24 @@ function fakeDriver(overrides: Partial<ContextDriver> = {}): ContextDriver {
   };
 }
 
-function makeService(driver: ContextDriver, incidents: Partial<{ resolveTenantId: (slug: string) => Promise<string> }> = {}): RoomStateService {
-  const config = { redisUrl: 'redis://localhost:6379', vetting: { threshold: 0.6, minVoters: 2 } } as never;
-  const incidentsSvc = { resolveTenantId: incidents.resolveTenantId ?? (async () => 'tenant-1') } as never;
-  const gate = { effectiveGate: jest.fn(async () => ({ policy: 'observed-corroboration', gateEnabled: false, gateEnabledAt: null })) } as never;
+function makeService(
+  driver: ContextDriver,
+  incidents: Partial<{ resolveTenantId: (slug: string) => Promise<string> }> = {},
+): RoomStateService {
+  const config = {
+    redisUrl: 'redis://localhost:6379',
+    vetting: { threshold: 0.6, minVoters: 2 },
+  } as never;
+  const incidentsSvc = {
+    resolveTenantId: incidents.resolveTenantId ?? (async () => 'tenant-1'),
+  } as never;
+  const gate = {
+    effectiveGate: jest.fn(async () => ({
+      policy: 'observed-corroboration',
+      gateEnabled: false,
+      gateEnabledAt: null,
+    })),
+  } as never;
   const edge = {} as never;
   // Main-Context Governance: the pull recorder and the joined-human roster are
   // constructor dependencies now; neither is exercised by what this file tests.
@@ -40,8 +58,20 @@ describe('RoomStateService.listPresence — staleness classification (research.m
   it('an entry within DEFAULT_STALE_MS is active; one past it is not', async () => {
     const now = Date.now();
     const records: PresenceRecord[] = [
-      { humanActorId: 'fresh', agentInstanceId: '1', displayName: 'Fresh', kind: 'agent', lastActiveMs: now - 1_000 },
-      { humanActorId: 'stale', agentInstanceId: '1', displayName: 'Stale', kind: 'agent', lastActiveMs: now - 60_000 },
+      {
+        humanActorId: 'fresh',
+        agentInstanceId: '1',
+        displayName: 'Fresh',
+        kind: 'agent',
+        lastActiveMs: now - 1_000,
+      },
+      {
+        humanActorId: 'stale',
+        agentInstanceId: '1',
+        displayName: 'Stale',
+        kind: 'agent',
+        lastActiveMs: now - 60_000,
+      },
     ];
     const driver = fakeDriver({ listPresence: jest.fn(async () => records) });
     const svc = makeService(driver);
@@ -55,31 +85,60 @@ describe('RoomStateService.listPresence — staleness classification (research.m
     const driver = fakeDriver();
     const svc = makeService(driver);
     await svc.listPresence('tenant-1', 'inc-1', Date.now());
-    expect(driver.listPresence).toHaveBeenCalledWith({ tenantId: 'tenant-1', incidentId: 'inc-1' } satisfies ContextScope);
+    expect(driver.listPresence).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
+      incidentId: 'inc-1',
+    } satisfies ContextScope);
   });
 });
 
 describe('RoomStateService.setPresence — delegates the record + a 24h TTL to the driver', () => {
-  it('passes the built PresenceRecord and a generous TTL (unchanged from feature 116\'s own 24h hash expiry)', async () => {
+  it("passes the built PresenceRecord and a generous TTL (unchanged from feature 116's own 24h hash expiry)", async () => {
     const driver = fakeDriver();
     const svc = makeService(driver);
-    const actor: ActorRef = { humanActorId: 'h1', agentInstanceId: 'a1', displayName: 'jhonny', kind: 'agent' };
+    const actor: ActorRef = {
+      humanActorId: 'h1',
+      agentInstanceId: 'a1',
+      displayName: 'jhonny',
+      kind: 'agent',
+    };
 
     await svc.setPresence('tenant-1', 'inc-1', actor, 12_345, 'investigating');
 
     expect(driver.setPresence).toHaveBeenCalledWith(
       { tenantId: 'tenant-1', incidentId: 'inc-1' },
-      expect.objectContaining({ humanActorId: 'h1', agentInstanceId: 'a1', displayName: 'jhonny', doing: 'investigating', lastActiveMs: 12_345 }),
+      expect.objectContaining({
+        humanActorId: 'h1',
+        agentInstanceId: 'a1',
+        displayName: 'jhonny',
+        doing: 'investigating',
+        lastActiveMs: 12_345,
+      }),
       24 * 60 * 60 * 1000,
     );
   });
 });
 
 describe('RoomStateService.readFrame — version/asOfSeq mapping (research.md R10)', () => {
-  it('sets frame.version = asOfSeq + 1, NOT the driver\'s own head().version', async () => {
+  it("sets frame.version = asOfSeq + 1, NOT the driver's own head().version", async () => {
     const events: DriverEvent[] = [
-      { seq: 0, type: 'incident.triggered', occurredAt: new Date().toISOString(), payload: { title: 'x' } },
-      { seq: 1, type: 'edge.participant.joined', occurredAt: new Date().toISOString(), payload: { humanActorId: 'h1', agentInstanceId: 'a1', displayName: 'jhonny', kind: 'agent' } },
+      {
+        seq: 0,
+        type: 'incident.triggered',
+        occurredAt: new Date().toISOString(),
+        payload: { title: 'x' },
+      },
+      {
+        seq: 1,
+        type: 'edge.participant.joined',
+        occurredAt: new Date().toISOString(),
+        payload: {
+          humanActorId: 'h1',
+          agentInstanceId: 'a1',
+          displayName: 'jhonny',
+          kind: 'agent',
+        },
+      },
     ];
     const driver = fakeDriver({ read: jest.fn(async () => events) });
     const svc = makeService(driver);
@@ -87,5 +146,54 @@ describe('RoomStateService.readFrame — version/asOfSeq mapping (research.md R1
     const frame = await svc.readFrame('acme', 'inc-1');
     expect(frame.asOfSeq).toBe(1);
     expect(frame.version).toBe(2); // asOfSeq + 1, not head().version passed straight through
+  });
+});
+
+// 2026-09-13: search reaches inside a shared text file.
+import { searchSnippet } from './room-state.port';
+import type { FrameEvent } from '@landfall/context-frame';
+
+describe('searchSnippet — what a query matches and what the hit shows', () => {
+  const note: FrameEvent = {
+    seq: 3,
+    type: 'edge.finding',
+    actorType: 'human',
+    actorId: 'h1',
+    occurredAt: 'x',
+    payload: { text: 'the origin fell over', displayName: 'alice' },
+  } as FrameEvent;
+  const file: FrameEvent = {
+    seq: 9,
+    type: 'artifact.shared',
+    actorType: 'human',
+    actorId: 'h2',
+    occurredAt: 'x',
+    payload: {
+      filename: 'bob-summary.md',
+      displayName: 'bob',
+      textExcerpt: `${'x '.repeat(200)}the sessions cache keyed by TENANT stampeded at 09:12 ${'y '.repeat(200)}`,
+    },
+  } as FrameEvent;
+  const image: FrameEvent = {
+    ...file,
+    seq: 10,
+    payload: { filename: 'graph.png', displayName: 'bob' },
+  } as FrameEvent;
+
+  it('a prose field still matches and is the snippet', () => {
+    expect(searchSnippet(note, 'fell over')).toBe('the origin fell over');
+    expect(searchSnippet(note, 'nope')).toBeNull();
+  });
+  it("a word that exists only inside a shared file matches, and the snippet is a window around it with the file's name in front", () => {
+    const hit = searchSnippet(file, 'tenant stampeded');
+    expect(hit).not.toBeNull();
+    expect(hit!.startsWith('bob-summary.md: …')).toBe(true);
+    expect(hit).toContain('TENANT stampeded');
+    expect(hit!.length).toBeLessThan(200);
+  });
+  it('a filename matches on its own; a binary file has no words to match', () => {
+    expect(searchSnippet(image, 'graph.png')).toBe('graph.png');
+    expect(searchSnippet(image, 'stampeded')).toBeNull();
+    expect(searchSnippet(file, 'summary.md')!.startsWith('bob-summary.md: ')).toBe(true);
   });
 });

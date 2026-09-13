@@ -640,6 +640,22 @@ export async function runArtifactContentPlay(ctx: CollabContext): Promise<Check[
   ctx.log(
     `  ${observer.label} through its tools: ${byTool ? 'found the content' : 'cannot reach the content'} (artifact read tool: ${hasReadTool ? 'present' : 'none'}; ${toolNote})`,
   );
+  // 2026-09-13: the file's words are also searchable. A text-like artifact
+  // carries a bounded excerpt on its timeline row, so search_context for a
+  // word that exists only inside the file returns the artifact.shared row
+  // with a window around the hit.
+  let bySearch = false;
+  let searchNote = '';
+  try {
+    const search = await observer.proc.call('search_context', { query: m });
+    bySearch = search.split('\n').some((line) => /^#\d+/.test(line.trim()) && line.includes(m));
+    searchNote = search.slice(0, 160).replace(/\n/g, ' ');
+  } catch (err) {
+    searchNote = `search_context failed: ${String(err)}`;
+  }
+  ctx.log(
+    `  ${observer.label} search_context for the word inside the file: ${bySearch ? 'hit' : 'no hit'} (${searchNote})`,
+  );
   return [
     makeCheck({
       id: 'artifact-content-by-http',
@@ -660,6 +676,16 @@ export async function runArtifactContentPlay(ctx: CollabContext): Promise<Check[
         : `no agent tool returns the shared file's words (${toolNote}; tools: ${tools.join(', ')})`,
       durationMs: Date.now() - start,
       genuineEvidence: byTool,
+    }),
+    makeCheck({
+      id: 'artifact-content-by-search',
+      verdict: bySearch ? 'pass' : 'fail',
+      evidence: seen.value?.seq !== undefined ? { seq: seen.value.seq } : {},
+      shortfall: bySearch
+        ? null
+        : `search_context does not reach the words inside the shared file (${searchNote})`,
+      durationMs: Date.now() - start,
+      genuineEvidence: bySearch,
     }),
   ];
 }

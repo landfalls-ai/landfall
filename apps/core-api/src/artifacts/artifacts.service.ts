@@ -29,6 +29,7 @@ import {
   classifySafeRenderMode,
   contentAddress,
   extForContentType,
+  extractTextExcerpt,
   objectKey,
   projectArtifacts,
   sanitizeFilename,
@@ -37,7 +38,11 @@ import {
   type SharedArtifact,
   type SharerIdentity,
 } from '@landfall/artifacts';
-import { initialsOf, sanitizeDisplayName, type ParticipantKind } from '@landfall/edge-consolidation';
+import {
+  initialsOf,
+  sanitizeDisplayName,
+  type ParticipantKind,
+} from '@landfall/edge-consolidation';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -128,7 +133,9 @@ export class ArtifactsService {
    */
   private get grantRedis(): Redis {
     if (!this.redisClient) {
-      throw new Error('artifact grant store needs the shared Redis client, but KV_STORE=memory provides none');
+      throw new Error(
+        'artifact grant store needs the shared Redis client, but KV_STORE=memory provides none',
+      );
     }
     return this.redisClient;
   }
@@ -162,10 +169,16 @@ export class ArtifactsService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: Pick<UploadArtifactInput, 'filename' | 'edgeAgentLabel' | 'agentInstanceId' | 'contentType'>,
+    body: Pick<
+      UploadArtifactInput,
+      'filename' | 'edgeAgentLabel' | 'agentInstanceId' | 'contentType'
+    >,
     bytes: Buffer,
   ): Promise<SharedArtifactResult> {
-    const contentType = String(body.contentType ?? '').split(';')[0].trim().toLowerCase();
+    const contentType = String(body.contentType ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
     const size = bytes.length;
 
     // Server-side policy gate (US3, FR-005) — runs BEFORE any object write or
@@ -173,8 +186,10 @@ export class ArtifactsService {
     // global AuditInterceptor still records the rejected request.
     const policy = checkUploadPolicy({ contentType, size }, this.config.artifacts.maxBytes);
     if (!policy.ok) {
-      if (policy.code === 'too_large') throw new PayloadTooLargeException({ reason: policy.reason });
-      if (policy.code === 'unsupported_type') throw new UnsupportedMediaTypeException({ reason: policy.reason });
+      if (policy.code === 'too_large')
+        throw new PayloadTooLargeException({ reason: policy.reason });
+      if (policy.code === 'unsupported_type')
+        throw new UnsupportedMediaTypeException({ reason: policy.reason });
       throw new BadRequestException({ reason: policy.reason });
     }
 
@@ -208,6 +223,9 @@ export class ArtifactsService {
       safeRenderMode: classifySafeRenderMode(contentType),
       sharer,
       sharedAt: new Date().toISOString(),
+      // The words inside a text-like file, bounded, so a teammate's agent can
+      // find the file by what it says, not only by its name (2026-09-13).
+      textExcerpt: extractTextExcerpt(bytes, contentType),
     };
 
     const ev = artifactSharedEvent(artifact);
@@ -251,16 +269,24 @@ export class ArtifactsService {
     expiresAt: string;
     maxBytes: number;
   }> {
-    const contentType = String(input.contentType ?? '').split(';')[0].trim().toLowerCase();
+    const contentType = String(input.contentType ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
     const sizeBytes = Number(input.sizeBytes);
     const sha256 = String(input.sha256 ?? '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha256)) {
       throw new BadRequestException({ reason: 'sha256 (hex digest of the bytes) is required' });
     }
-    const policy = checkUploadPolicy({ contentType, size: sizeBytes }, this.config.artifacts.maxBytes);
+    const policy = checkUploadPolicy(
+      { contentType, size: sizeBytes },
+      this.config.artifacts.maxBytes,
+    );
     if (!policy.ok) {
-      if (policy.code === 'too_large') throw new PayloadTooLargeException({ reason: policy.reason });
-      if (policy.code === 'unsupported_type') throw new UnsupportedMediaTypeException({ reason: policy.reason });
+      if (policy.code === 'too_large')
+        throw new PayloadTooLargeException({ reason: policy.reason });
+      if (policy.code === 'unsupported_type')
+        throw new UnsupportedMediaTypeException({ reason: policy.reason });
       throw new BadRequestException({ reason: policy.reason });
     }
     // Membership/incident scope: same effective check the share path gets via
@@ -384,12 +410,15 @@ export class ArtifactsService {
   }
 
   /** List shared artifacts (US1), optionally narrowed to one participant. */
-  async list(slug: string, incidentId: string, humanActorId?: string): Promise<{ artifacts: ArtifactView[] }> {
+  async list(
+    slug: string,
+    incidentId: string,
+    humanActorId?: string,
+  ): Promise<{ artifacts: ArtifactView[] }> {
     const tl = await this.timeline(slug, incidentId);
     const artifacts = projectArtifacts(tl, {
       humanActorId,
-      openUrlFor: (artifactId) =>
-        `/o/${slug}/incidents/${incidentId}/artifacts/${artifactId}/open`,
+      openUrlFor: (artifactId) => `/o/${slug}/incidents/${incidentId}/artifacts/${artifactId}/open`,
     });
     return { artifacts };
   }
@@ -434,7 +463,8 @@ export class ArtifactsService {
     } catch {
       throw new BadRequestException({ reason: 'dataBase64 is not valid base64' });
     }
-    if (bytes.length === 0) throw new BadRequestException({ reason: 'artifact is empty (zero bytes)' });
+    if (bytes.length === 0)
+      throw new BadRequestException({ reason: 'artifact is empty (zero bytes)' });
     return bytes;
   }
 
@@ -443,7 +473,10 @@ export class ArtifactsService {
    * session. Mirrors EdgeService.resolveIdentity: a member resolves from their
    * profile, a `guest:` id is a named guest, anything else is a named agent.
    */
-  private async resolveSharer(humanActorId: string, body: UploadArtifactInput): Promise<SharerIdentity> {
+  private async resolveSharer(
+    humanActorId: string,
+    body: UploadArtifactInput,
+  ): Promise<SharerIdentity> {
     const label = sanitizeDisplayName(body.edgeAgentLabel);
     const agentInstanceId = body.agentInstanceId ? String(body.agentInstanceId) : undefined;
     let displayName: string;
@@ -453,7 +486,9 @@ export class ArtifactsService {
       displayName = label || 'Guest';
       kind = 'guest';
     } else {
-      const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
+      const user = await this.prisma.user
+        .findUnique({ where: { id: humanActorId } })
+        .catch(() => null);
       if (user) {
         displayName = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
         kind = 'member';
@@ -484,9 +519,7 @@ export class ArtifactsService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
-      id ? { id } : null,
-    );
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) => (id ? { id } : null));
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }
