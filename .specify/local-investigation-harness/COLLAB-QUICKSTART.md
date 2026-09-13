@@ -53,8 +53,10 @@ Prerequisites: `pnpm dev:up` (Postgres, Redis, NATS, OpenFGA, MailHog), a core-a
 serving the current checkout, and the Go CLI on `PATH` (or `LANDFALL_BIN=<path>`).
 
 ```bash
-# a core-api with the gate on, on its own port (leave any other instance alone)
-PORT=3002 ADMISSION_GATE_ENABLED=true pnpm nx serve core-api
+# a core-api with the gate on, on its own port (leave any other instance alone);
+# INTEGRATIONS_ALLOW_INSECURE_URL=true is needed only for --scenario, so the org's
+# AWS connection may point at plain-http LocalStack (refused otherwise: scheme_not_https)
+PORT=3002 ADMISSION_GATE_ENABLED=true INTEGRATIONS_ALLOW_INSECURE_URL=true pnpm nx serve core-api
 
 # three members, one agent each
 CORE_API_BASE_URL=http://localhost:3002 pnpm nx run diagnosis-agent:collab-harness -- --users=3
