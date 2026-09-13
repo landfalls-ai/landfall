@@ -1853,3 +1853,26 @@
   font-size: 11px;
   color: var(--t2);
 }
+
+/* 2026-09-13: on a phone the room is the conversation first; the canvas
+   follows below it at full width instead of being squeezed into a 90px column. */
+@media (max-width: 700px) {
+  .wr-body {
+    flex-direction: column;
+  }
+  .wr-room {
+    flex: 0 0 55vh;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    border-left: 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .wr-resizer {
+    display: none;
+  }
+  .wr-canvas {
+    flex: 1 1 auto;
+    min-height: 40vh;
+  }
+}

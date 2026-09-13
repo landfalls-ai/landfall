@@ -49,11 +49,13 @@ with a users file, against a deployed one.
    | `presence-roster` | the room lists every agent, present, under its own human |
    | `search-finds-admitted-finding` | another investigator's agent finds the admitted finding by search |
 
-   Two of these are **red on purpose today** and make the run exit 1 until the product
+   One of these is **red on purpose today** and makes the run exit 1 until the product
    closes the gap: `artifact-content-by-tool` (an agent has no way to read a teammate's
-   shared file, although its own credential is allowed to fetch it over HTTP) and
-   `voice-transcript-in-get-updates` (voice segments are classified routine by the
-   delta). Use `--skip=artifact-content,voice` for a green run of the rest.
+   shared file, although its own credential is allowed to fetch it over HTTP; the fix is
+   a `read_artifact` tool in `landfalls-ai/landfall-cli`). Use `--skip=artifact-content`
+   for a green run of the rest. `voice-transcript-in-get-updates` went green on
+   2026-09-13 when `voice.segment` joined the delta's substantive types, and the same
+   change delivers an item admitted after an agent's cursor passed it.
 
 6. **Telemetry.** Per agent: tool calls and bytes received, by tool. Per shared item:
    publish-to-first-sighting latency and poll count for every observer.

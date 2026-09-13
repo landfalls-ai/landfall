@@ -107,3 +107,53 @@ describe('classifyEvent — automatically-captured activity is SUBSTANTIVE (Land
     expect(classifyEvent(mine, viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('routine');
   });
 });
+
+// 2026-09-13 — what an agent reads, and what it must not miss.
+import { authorNameOf, newlyVisibleSince } from '../src/delta';
+
+describe('authorNameOf — agents read the same names humans see', () => {
+  it("names the central agent's rows Beacon, never Participant", () => {
+    expect(authorNameOf({ seq: 1, type: 'agent.finding', actorType: 'system', payload: { text: 'x' } })).toBe('Beacon');
+    expect(authorNameOf({ seq: 2, type: 'claim.staged', payload: { displayName: 'Diagnosis Agent', statement: 'y' } })).toBe('Beacon');
+  });
+  it('names a voice segment by its speaker', () => {
+    expect(authorNameOf({ seq: 3, type: 'voice.segment', payload: { speaker: 'carol', text: 'the CDN was not touched' } })).toBe('carol');
+  });
+  it('names a human with their agent label, and a label alone when that is all there is', () => {
+    expect(authorNameOf({ seq: 4, type: 'edge.finding', payload: { displayName: 'dana', edgeAgentLabel: 'dana-1' } })).toBe('dana · dana-1');
+    expect(authorNameOf({ seq: 5, type: 'edge.finding', payload: { edgeAgentLabel: 'dana-1' } })).toBe('dana-1');
+  });
+});
+
+describe('classifyEvent — a voice segment is substantive', () => {
+  it("another human's spoken words are surfaced, the viewer's own are routine", () => {
+    const spoken: FrameEvent = { seq: 10, type: 'voice.segment', actorType: 'human', payload: { speaker: 'dana', text: 'origin latency went to four seconds' } };
+    expect(classifyEvent(spoken, viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('substantive');
+  });
+});
+
+describe('newlyVisibleSince — an item admitted after the cursor passed it is delivered', () => {
+  const gatedFinding: FrameEvent = { seq: 10, type: 'edge.finding', payload: { humanActorId: 'u-dana', agentInstanceId: 'agent-2', displayName: 'dana', text: 'cache hit ratio collapsed', gated: true } };
+  const staged: FrameEvent = { seq: 11, type: 'claim.staged', payload: { humanActorId: 'u-dana', agentInstanceId: 'agent-2', statement: 'cache hit ratio collapsed', provenance: [{ sourceType: 'finding', sourceSeq: 10 }] } };
+  const later: FrameEvent = { seq: 12, type: 'agent.query', payload: {} };
+  const admitted: FrameEvent = { seq: 20, type: 'claim.admitted', payload: { claimSeq: 11, trigger: 'human-override' } };
+
+  it('returns the finding and its claim when the admission landed after sinceVersion', () => {
+    const raw = [gatedFinding, staged, later, admitted];
+    const visible = [gatedFinding, staged, later, admitted]; // the viewer's projection AFTER admission
+    expect(newlyVisibleSince(raw, visible, 15).map((e) => e.seq)).toEqual([10, 11]);
+  });
+  it('returns nothing when the admission is older than the cursor (the ordinary path already served it)', () => {
+    const raw = [gatedFinding, staged, admitted];
+    expect(newlyVisibleSince(raw, raw, 25)).toEqual([]);
+  });
+  it('never returns a row the viewer still cannot see', () => {
+    const raw = [gatedFinding, staged, later, admitted];
+    const visible = [later, admitted]; // projection that (for whatever reason) still withholds 10 and 11
+    expect(newlyVisibleSince(raw, visible, 15)).toEqual([]);
+  });
+  it('a delta built from the unlocked rows surfaces the finding as substantive to another investigator', () => {
+    const delta = buildDelta([gatedFinding], viewer, 15, 20, { viewerNames: ['jhonny'] });
+    expect(delta.items.map((i) => [i.seq, i.class, i.by])).toEqual([[10, 'substantive', 'dana']]);
+  });
+});

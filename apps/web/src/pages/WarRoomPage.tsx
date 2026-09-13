@@ -398,6 +398,7 @@ export function WarRoomPage({
             onConnectAssistant={() => setConnectAssistantOpen(true)}
             selfMonitoring={meta.selfMonitoring}
             votesNeeded={attention.counts.total}
+            attentionItems={attention.votesAwaited.map((v) => v.statement)}
             onOpenAttention={onOpenAttention}
             stageSlot={
               <StageControl

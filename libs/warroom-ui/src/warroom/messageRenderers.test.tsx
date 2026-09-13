@@ -276,3 +276,18 @@ describe('renderMessage — trigger.repeated / trigger.recovered (feature 202609
     expect(html).toContain('wr-sysline--success');
   });
 });
+
+// 2026-09-13 — an admitted claim renders under its author, not under Beacon.
+describe('renderMessage — claim.staged is attributed to its author', () => {
+  it("a human's claim renders as that human's contribution, never as Beacon's", () => {
+    const html = render({ seq: 9, type: 'claim.staged', actorType: 'human', payload: { humanActorId: 'h-carol', agentInstanceId: 'a1', displayName: 'collab-carol', edgeAgentLabel: 'carol-1', claimClass: 'observation', statement: 'cache hit ratio collapsed' } } as unknown as IncidentEvent);
+    expect(html).toContain('collab-carol');
+    expect(html).toContain('cache hit ratio collapsed');
+    expect(html).not.toContain('>Beacon<');
+  });
+  it("the central agent's own claim still renders as Beacon", () => {
+    const html = render({ seq: 10, type: 'claim.staged', actorType: 'system', payload: { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'the TTL change caused it' } } as unknown as IncidentEvent);
+    expect(html).toContain('Beacon');
+    expect(html).toContain('the TTL change caused it');
+  });
+});

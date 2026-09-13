@@ -101,6 +101,8 @@ export interface WarRoomHeaderProps {
    * permanent "0 votes needed" chip is furniture, not a notification.
    */
   votesNeeded?: number;
+  /** 2026-09-13: the waiting items' own words, for the badge's tooltip. */
+  attentionItems?: readonly string[];
   /** Reveal the panel holding the pending item. Absent ⇒ the badge is inert
    * (still informative, but not a lie about being clickable). */
   onOpenAttention?: () => void;
@@ -128,12 +130,19 @@ function votesLabel(n: number): string {
 function VotesNeededBadge({
   count,
   onOpen,
+  items = [],
 }: {
   count: number;
   onOpen?: () => void;
+  /** 2026-09-13: WHAT is waiting, so the badge never reads as a stale count
+   * after the item someone remembers was admitted — the tooltip names the
+   * items themselves. */
+  items?: readonly string[];
 }): React.ReactElement | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   const label = `${votesLabel(count)} item${count === 1 ? '' : 's'} waiting on you`;
+  const named = items.slice(0, 3).map((s) => `• ${s.length > 90 ? `${s.slice(0, 89)}…` : s}`);
+  const title = named.length > 0 ? `${label}:\n${named.join('\n')}${items.length > 3 ? `\n• +${items.length - 3} more` : ''}\nOpen the Context tab to vote` : `${label} — open the vetting surface`;
   return (
     <button
       type="button"
@@ -141,7 +150,7 @@ function VotesNeededBadge({
       onClick={onOpen}
       disabled={!onOpen}
       aria-label={label}
-      title={`${label} — open the vetting surface`}
+      title={title}
     >
       <span aria-hidden="true">⚠</span> {votesLabel(count)} waiting on you
     </button>
@@ -241,6 +250,7 @@ export function WarRoomHeader({
   onConnectAssistant,
   selfMonitoring = false,
   votesNeeded = 0,
+  attentionItems = [],
   onOpenAttention,
   startError = null,
   stageSlot,
@@ -290,7 +300,7 @@ export function WarRoomHeader({
         </Badge>
       )}
       <div className="wr-header-right">
-        <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} />
+        <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} items={attentionItems} />
         {/* 2026-09-13 (operator directive): no presence discs and no
             microphone up here — who is in the room, who is speaking, and the
             voice control all live on the roster line at the top of the chat
