@@ -719,6 +719,20 @@ export async function runVoiceTranscriptPlay(ctx: CollabContext): Promise<Check[
   const missed: string[] = [];
   const missedUpdates: string[] = [];
   for (const agent of ctx.agents) {
+    // get_updates FIRST. The CLI parks live room events and, on the agent's
+    // next tool call of any kind, flushes the server's classified delta onto
+    // that result and advances its cursor. A search_context before this call
+    // would therefore carry the spoken words itself and leave get_updates
+    // with nothing new, which reads as a delivery gap when it is the opposite.
+    const upd = await poll(
+      async () => {
+        const u = await agent.proc.call('get_updates', {});
+        return u.includes(m) ? u : null;
+      },
+      15_000,
+      1_500,
+    );
+    if (!upd.value) missedUpdates.push(agent.label);
     const found = await poll(
       async () => {
         const s = await agent.proc.call('search_context', { query: m });
@@ -728,8 +742,6 @@ export async function runVoiceTranscriptPlay(ctx: CollabContext): Promise<Check[
       1_500,
     );
     if (!found.value) missed.push(agent.label);
-    const upd = await agent.proc.call('get_updates', {});
-    if (!upd.includes(m)) missedUpdates.push(agent.label);
   }
   checks.push(
     makeCheck({
