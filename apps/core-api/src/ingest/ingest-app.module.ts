@@ -15,6 +15,7 @@ import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { PersistenceModule } from '@landfall/persistence';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { FlagsModule } from '../flags/flags.module';
 import { KvModule } from '../kv/kv.module';
 import { MailModule } from '../mail/mail.module';
 import { AppThrottlerGuard } from '../app-throttler.guard';
@@ -34,6 +35,17 @@ import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
     // Pluggable-core: MailTransport for the MailerService TriggersModule
     // reaches through IncidentsModule.
     MailModule,
+    // 20260825-vendor-status-watch (epic #2029) regression fix: TriggersModule
+    // transitively needs TenantSignalsModule -> VendorStatusEntitlementService,
+    // which injects FlagsService. FlagsModule is @Global (see its own header:
+    // "so a feature module injects FlagsService without importing this"), but
+    // @Global only reaches modules bootstrapped in the SAME process — this
+    // entrypoint never imported it, so this process's DI container never
+    // registered it and boot failed with "Nest can't resolve dependencies of
+    // the VendorStatusEntitlementService". app.module.ts and worker-app.module.ts
+    // both already import it for exactly this reason; this was the one process
+    // that reaches TriggersModule and was missed.
+    FlagsModule,
     // Pluggable-core: the shared Redis client and the KV/lock/pub-sub ports
     // (KV_STORE); the throttler and trigger-ingest.main.ts's emitter binding
     // both take the client from here.
