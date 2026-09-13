@@ -5,6 +5,7 @@
 // its outcome is not this harness's concern), and the fleet joins alongside.
 import { HttpTriggerGateway, ScenarioRunner, scenarioByKey, TelemetrySimulator } from '@landfall/simulation';
 import { configureAwsConnection, CORE_API_BASE_URL, mintIngestToken } from '../bootstrap';
+import { readTimeline } from './incident';
 import type { Investigator } from './types';
 
 export async function materializeScenario(
@@ -26,7 +27,10 @@ export async function materializeScenario(
   const result = await runner.run(scenario);
   if (!result.incident) throw new Error(`scenario "${scenarioKey}" has no fireTrigger phase — it cannot open an incident`);
   log(`scenario ${scenarioKey} materialized against LocalStack and fired its trigger: incident ${result.incident.incidentId}`);
-  // A scenario has no display title of its own; the trigger names the incident.
-  // The brief play verifies against the key, which the trigger's title carries.
-  return { incidentId: result.incident.incidentId, title: scenario.key };
+  // A scenario has no display title of its own: the trigger names the incident.
+  // Read the title the trigger actually gave it, so the brief play verifies
+  // against what a joining agent should see, not against the scenario key.
+  const events = await readTimeline(owner.accessToken, orgSlug, result.incident.incidentId);
+  const opened = events.find((e) => e.type === 'incident.opened');
+  return { incidentId: result.incident.incidentId, title: String(opened?.payload?.['title'] ?? '') };
 }
