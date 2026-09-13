@@ -472,14 +472,28 @@ export function renderMessage(
     // earned admission (ChatStream filters on the admitted set) — so by the time
     // this renders, the gate has already been passed. Rendered as an ordinary
     // room contribution: admission changed its VISIBILITY, not its authority.
-    case 'claim.staged':
+    case 'claim.staged': {
+      // 2026-09-13: an admitted claim is rendered under ITS AUTHOR. A human's
+      // (or their agent's) claim used to render under Beacon's mark with the
+      // author demoted to a trailing suffix, so the same finding appeared twice
+      // with two authors. Only the central agent's own claims are Beacon's.
+      const human = typeof p.humanActorId === 'string' ? p.humanActorId : '';
+      const stampedName = typeof p.displayName === 'string' ? p.displayName : '';
+      const isCentralAgent = !human || stampedName === 'Diagnosis Agent' || stampedName === 'diagnosis-agent';
+      if (isCentralAgent) {
+        return (
+          <AgentBubble key={key} time={time}>
+            <b>✦ Claim</b> <span className="wr-mono">[{String(p.claimClass ?? 'claim')}]</span> {String(p.statement ?? '')}
+          </AgentBubble>
+        );
+      }
+      const attr = attributionFromPayload(p as Record<string, unknown>);
       return (
-        <AgentBubble key={key} time={time}>
-          <b>✦ Claim</b> <span className="wr-mono">[{String(p.claimClass ?? 'claim')}]</span>{' '}
+        <EdgeBubble key={key} who={attributionLabel(attr)} label={`claim · ${String(p.claimClass ?? 'claim')}`} time={time} color={agentColor(human)}>
           {String(p.statement ?? '')}
-          {p.displayName ? <span className="ds-muted"> — {String(p.displayName)}</span> : null}
-        </AgentBubble>
+        </EdgeBubble>
       );
+    }
 
     case 'agent.hypothesis.raised':
       return (

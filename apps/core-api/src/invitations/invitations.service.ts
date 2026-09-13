@@ -168,6 +168,8 @@ export class InvitationsService {
     await this.sendInviteEmail(dto.email, rawToken, {
       organizationName: await this.organizationName(slug),
       role: roleKey,
+      // 2026-09-13: an invitation sent from a war room lands the invitee in it.
+      returnTo: dto.incidentId ? `/?warroom=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(dto.incidentId)}` : undefined,
     });
 
     await this.audit.record({
@@ -569,9 +571,10 @@ export class InvitationsService {
   private async sendInviteEmail(
     email: string,
     rawToken: string,
-    context: { organizationName?: string | null; role?: string | null },
+    context: { organizationName?: string | null; role?: string | null; returnTo?: string },
   ): Promise<void> {
-    const link = `${this.config.webBaseUrl}/invitations/accept?token=${rawToken}`;
+    const returnTo = context.returnTo ? `&returnTo=${encodeURIComponent(context.returnTo)}` : '';
+    const link = `${this.config.webBaseUrl}/invitations/accept?token=${rawToken}${returnTo}`;
     // MailerService logs and swallows a delivery failure itself — the
     // invitation row exists either way, and an admin who has just invited
     // someone must not see a 500 because SMTP blinked.

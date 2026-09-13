@@ -10,6 +10,7 @@ import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { participantName } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { groupParticipantsByHuman } from '../lib/groupParticipants';
 import { useOrgName } from '../features/org/useOrgName';
 import { usePostmortemViewed } from '../analytics/useViewOnce';
 
@@ -110,7 +111,10 @@ export function PostmortemPage({
         )}
         <div className="doc-meta-cell">
           <SectionLabel>Participants</SectionLabel>
-          <div className="doc-meta-value">{post?.participants.length ?? '—'}</div>
+          {/* 2026-09-13: people, not sessions — the record keeps one section
+              per agent session, so three sessions of one person counted as
+              three participants (a room of three humans read "10"). */}
+          <div className="doc-meta-value">{post ? new Set(post.participants.map((pt) => pt.humanActorId)).size : '—'}</div>
         </div>
         <div className="doc-meta-cell">
           <SectionLabel>Remediations</SectionLabel>
@@ -164,10 +168,13 @@ export function PostmortemPage({
         <div>
           <div className="doc-section-title">Participants</div>
           <div className="doc-rows">
-            {post.participants.map((pt) => (
+            {/* 2026-09-13: one row per PERSON, their agent sessions listed
+                beside the name, contributions summed — the record's per-session
+                sections were rendering (and keying) one row per session. */}
+            {groupParticipantsByHuman(post.participants).map((pt) => (
               <div key={pt.humanActorId} className="doc-row">
                 <b>{participantName(pt)}{pt.kind === 'guest' ? ' (guest)' : ''}</b>
-                {pt.edgeAgentLabel && <span className="ds-mono ds-muted">· {pt.edgeAgentLabel}</span>}
+                {pt.agentLabels.length > 0 && <span className="ds-mono ds-muted">· {pt.agentLabels.join(', ')}</span>}
                 <span className="ds-muted">{pt.contributions} contribution(s)</span>
                 <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{pt.items.join('; ')}</span>
               </div>

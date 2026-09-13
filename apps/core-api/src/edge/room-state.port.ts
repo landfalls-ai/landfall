@@ -10,7 +10,9 @@
 import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   assembleFrame,
+  authorNameOf,
   buildDelta,
+  newlyVisibleSince,
   type ContextFrame,
   type FrameDelta,
   type FrameEvent,
@@ -314,7 +316,10 @@ export class RoomStateService {
     const gate = await this.gate.effectiveGate(slug);
     const tl = await this.timeline(scope);
     const visible = this.visibleFrom(tl, gate, viewerActor, nowIso);
-    const events = visible.filter((e) => typeof e.seq === 'number' && e.seq > sinceVersion);
+    // 2026-09-13: an item admitted AFTER this viewer's cursor passed it is
+    // delivered now, not never — see `newlyVisibleSince`.
+    const unlocked = newlyVisibleSince(tl, visible, sinceVersion);
+    const events = [...unlocked, ...visible.filter((e) => typeof e.seq === 'number' && e.seq > sinceVersion)];
     const toVersion = this.lastSeq(visible);
     const viewerNames = [viewerActor.displayName, viewerActor.edgeAgentLabel].filter((n): n is string => Boolean(n));
 
@@ -370,7 +375,7 @@ export class RoomStateService {
     const lower = q.toLowerCase();
     const hits: FrameSearchHit[] = [];
     for (const e of visible) {
-      const by = [e.payload['displayName'], e.payload['edgeAgentLabel']].filter((v) => typeof v === 'string').join(' · ') || 'Participant';
+      const by = authorNameOf(e);
       const text = [e.type, by, e.payload['text'], e.payload['statement'], e.payload['description']]
         .filter((v): v is string => typeof v === 'string')
         .join(' ');
