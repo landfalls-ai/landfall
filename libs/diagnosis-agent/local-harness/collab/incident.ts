@@ -130,4 +130,60 @@ export async function readPresence(token: string, orgSlug: string, incidentId: s
   };
 }
 
+/** An incident-scoped EDGE session for this investigator, minted and redeemed
+ * the way an agent's share link is. What an agent COULD do over HTTP with its
+ * own credential, whether or not a tool exposes it. */
+export async function mintEdgeSession(investigator: Investigator, orgSlug: string, incidentId: string): Promise<string> {
+  const mint = await api(`/o/${orgSlug}/incidents/${incidentId}/edge/share-link`, { method: 'POST', token: investigator.accessToken });
+  if (!mint.ok) throw new Error(`share-link mint failed: ${mint.status} ${await mint.text()}`);
+  const code = ((await mint.json()) as { shareUrl: string }).shareUrl.split('/j/')[1];
+  const redeemed = await api(`/j/${code}/redeem`, { method: 'POST', body: {} });
+  if (!redeemed.ok) throw new Error(`redeem failed: ${redeemed.status} ${await redeemed.text()}`);
+  return ((await redeemed.json()) as { token: string }).token;
+}
+
+/** The artifact bytes as text, through the same member-guarded open route the
+ * web viewer uses. */
+export async function openArtifact(token: string, orgSlug: string, incidentId: string, artifactId: string): Promise<{ status: number; text: string }> {
+  const res = await api(`/o/${orgSlug}/incidents/${incidentId}/artifacts/${artifactId}/open`, { token });
+  return { status: res.status, text: await res.text() };
+}
+
+/** Voice as built: consent-gated recording plus a transcript stream that stands
+ * in for the (mocked) speech engine. Returns the seqs of the final segments. */
+export async function speakIntoVoiceRoom(
+  owner: Investigator,
+  orgSlug: string,
+  incidentId: string,
+  utterances: Array<{ speaker: string; text: string }>,
+): Promise<{ finalsAppended: number; summary: unknown }> {
+  const base = `/o/${orgSlug}/incidents/${incidentId}/voice`;
+  const start = await api(`${base}/recording/start`, { method: 'POST', token: owner.accessToken, body: { consent: true } });
+  if (!start.ok) throw new Error(`voice recording/start failed: ${start.status} ${await start.text()}`);
+  const open = await api(`${base}/stream/open`, { method: 'POST', token: owner.accessToken });
+  if (!open.ok) throw new Error(`voice stream/open failed: ${open.status} ${await open.text()}`);
+  const { sessionId } = (await open.json()) as { sessionId: string };
+  let t = 0;
+  let finalsAppended = 0;
+  for (const [i, u] of utterances.entries()) {
+    const words = u.text.split(' ');
+    await api(`${base}/stream/${sessionId}/chunk`, {
+      method: 'POST',
+      token: owner.accessToken,
+      body: { utteranceId: `u${i}`, revision: 1, speaker: u.speaker, startMs: t, endMs: t + 900, text: words.slice(0, 3).join(' '), isFinal: false, lang: 'en' },
+    });
+    const fin = await api(`${base}/stream/${sessionId}/chunk`, {
+      method: 'POST',
+      token: owner.accessToken,
+      body: { utteranceId: `u${i}`, revision: 9, speaker: u.speaker, startMs: t, endMs: t + words.length * 300, text: u.text, isFinal: true, lang: 'en', confidence: 0.9 },
+    });
+    if (fin.ok) finalsAppended += ((await fin.json()) as { appended?: number }).appended ?? 0;
+    t += words.length * 300 + 500;
+  }
+  await api(`${base}/stream/${sessionId}/close`, { method: 'POST', token: owner.accessToken, body: { pendingChunks: [] } });
+  const summary = await api(`${base}/summary`, { token: owner.accessToken });
+  await api(`${base}/recording/stop`, { method: 'POST', token: owner.accessToken });
+  return { finalsAppended, summary: summary.ok ? await summary.json() : null };
+}
+
 export type { TimelineEvent };

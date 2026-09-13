@@ -25,7 +25,8 @@
 //                         (default, the product flow) or the member's session token
 //   --observe-timeout=ms  wait budget per observer per play (default 60000)
 //   --keep                keep the fleet joined after the plays; Ctrl+C to stop
-//   --skip=<a,b>          skip plays by id: brief,note,admin,corroborate,artifact,presence,search
+//   --skip=<a,b>          skip plays by id: brief,note,admin,corroborate,artifact,
+//                         artifact-content,voice,presence,search
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001),
 // MAILHOG_API_URL (default http://localhost:8025), WEB_BASE_URL (for the
@@ -38,8 +39,10 @@ import { allPassed, formatLedger, writeReport, type Check, type Run } from '../r
 import { ensureInvestigators, RUNS_DIR, spawnAgent, stopAgents } from './fleet';
 import { assertIncidentExists, createIncident, ensureAdmissionGate } from './incident';
 import {
+  runArtifactContentPlay,
   runArtifactHandoffPlay,
   runGatedFindingPlay,
+  runVoiceTranscriptPlay,
   runJoinBriefPlay,
   runNoteBroadcastPlay,
   runPresencePlay,
@@ -183,6 +186,8 @@ async function main(): Promise<void> {
       log('=== play corroborate: skipped (admission gate not enforcing)');
     }
     await play('artifact', () => runArtifactHandoffPlay(ctx));
+    await play('artifact-content', () => runArtifactContentPlay(ctx));
+    await play('voice', () => runVoiceTranscriptPlay(ctx));
     await play('presence', () => runPresencePlay(ctx));
     if (admittedNeedle) await play('search', () => runSearchPlay(ctx, admittedNeedle));
   } finally {

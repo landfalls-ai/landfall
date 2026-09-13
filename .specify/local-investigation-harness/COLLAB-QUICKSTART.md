@@ -41,8 +41,19 @@ with a users file, against a deployed one.
    | `admitted-finding-reaches-get-updates` | the ranked `get_updates` path carries it in full (a failure here with `read_timeline` passing is a delivery gap in the product, reported rather than masked) |
    | `finding-corroborate-*` | the same, unlocked by a different human corroborating instead of an admin |
    | `artifact-handoff` | an artifact one agent uploads is visible to every other agent |
+   | `artifact-content-by-http` | another investigator's own edge credential can fetch a shared markdown file's bytes (the server allows it) |
+   | `artifact-content-by-tool` | another investigator's agent can reach the file's words through its tools (red today: no read tool, body not indexed) |
+   | `voice-segments-on-timeline` | a two-speaker voice conversation, streamed as transcript chunks, lands as speaker-attributed `voice.segment` rows |
+   | `voice-transcript-reaches-agents` | every agent finds the spoken words by `search_context` |
+   | `voice-transcript-in-get-updates` | `get_updates` shows the spoken words (red today: voice is classified routine) |
    | `presence-roster` | the room lists every agent, present, under its own human |
    | `search-finds-admitted-finding` | another investigator's agent finds the admitted finding by search |
+
+   Two of these are **red on purpose today** and make the run exit 1 until the product
+   closes the gap: `artifact-content-by-tool` (an agent has no way to read a teammate's
+   shared file, although its own credential is allowed to fetch it over HTTP) and
+   `voice-transcript-in-get-updates` (voice segments are classified routine by the
+   delta). Use `--skip=artifact-content,voice` for a green run of the rest.
 
 6. **Telemetry.** Per agent: tool calls and bytes received, by tool. Per shared item:
    publish-to-first-sighting latency and poll count for every observer.

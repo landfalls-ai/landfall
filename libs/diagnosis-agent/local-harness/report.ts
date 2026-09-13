@@ -87,6 +87,11 @@ const CHECK_NAMES: Record<string, string> = {
   'finding-corroborate-admitted': 'a different human corroborating the finding admits it',
   'finding-corroborate-visible': 'the corroborated finding reaches every other agent',
   'artifact-handoff': "one agent's uploaded artifact is visible to every other agent",
+  'artifact-content-by-http': "another investigator's agent credential can fetch a shared markdown file's bytes",
+  'artifact-content-by-tool': "another investigator's agent can reach a shared markdown file's words through its tools",
+  'voice-segments-on-timeline': 'a voice conversation lands as speaker-attributed segments on the timeline',
+  'voice-transcript-reaches-agents': 'every agent can find the spoken words by search',
+  'voice-transcript-in-get-updates': 'get_updates shows the spoken words to every agent',
   'presence-roster': 'the room lists every agent, present, under its own human',
   'search-finds-admitted-finding': "another investigator's agent finds the admitted finding by search",
 };
