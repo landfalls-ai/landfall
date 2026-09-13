@@ -53,15 +53,15 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     expect(fixture.source.path).toBe('internal/tools/tools.go');
   });
 
-  it('enumerates exactly the tools tools.go declares — 19 distinct names', () => {
+  it('enumerates exactly the tools tools.go declares — 20 distinct names', () => {
     const declared = toolNamesInSourceOrder();
     expect(new Set(declared).size).toBe(declared.length); // no duplicate declarations
     expect([...declared].sort()).toEqual([...fixture.union.tools].sort());
-    expect(fixture.union.count).toBe(19);
-    expect(declared).toHaveLength(19);
+    expect(fixture.union.count).toBe(20);
+    expect(declared).toHaveLength(20);
   });
 
-  it('splits the declarations the way the source does: 16 base + record_activity + describe_widget_types + share_with_room', () => {
+  it('splits the declarations the way the source does: 17 base + record_activity + describe_widget_types + share_with_room', () => {
     const declared = toolNamesInSourceOrder();
     // Source TEXT order is the base literal, then record_activity (direct-mode
     // only, conditionally appended), then describe_widget_types (appended
@@ -69,9 +69,9 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     // record_activity/share_with_room are, even though it textually sits
     // between them), then share_with_room (bridge-mode only). Regex order
     // follows the source text regardless of which runtime branch a reader's
-    // eye follows, so this is the literal tail after the 16-entry base.
-    expect(declared.slice(0, 16)).toEqual(fixture.baseLiteral.tools);
-    expect(declared.slice(16)).toEqual([
+    // eye follows, so this is the literal tail after the 17-entry base.
+    expect(declared.slice(0, 17)).toEqual(fixture.baseLiteral.tools);
+    expect(declared.slice(17)).toEqual([
       ...fixture.modeOnly.direct,
       'describe_widget_types',
       ...fixture.modeOnly.bridge,
@@ -83,17 +83,17 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     expect(fixture.movedToWorker.count).toBe(7);
   });
 
-  it('direct mode is the base literal plus record_activity plus describe_widget_types — 18 tools', () => {
+  it('direct mode is the base literal plus record_activity plus describe_widget_types — 19 tools', () => {
     expect(fixture.modes.direct.tools).toEqual([
       ...fixture.baseLiteral.tools,
       'record_activity',
       'describe_widget_types',
     ]);
     expect(fixture.modes.direct.tools).toHaveLength(fixture.modes.direct.count);
-    expect(fixture.modes.direct.count).toBe(18);
+    expect(fixture.modes.direct.count).toBe(19);
   });
 
-  it('bridge mode is the base literal minus the seven, plus describe_widget_types and share_with_room — 11 tools', () => {
+  it('bridge mode is the base literal minus the seven, plus describe_widget_types and share_with_room — 12 tools', () => {
     const moved = new Set(fixture.movedToWorker.tools);
     const expected = [
       ...fixture.baseLiteral.tools.filter((t) => !moved.has(t)),
@@ -102,11 +102,11 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     ];
     expect(fixture.modes.bridge.tools).toEqual(expected);
     expect(fixture.modes.bridge.tools).toHaveLength(fixture.modes.bridge.count);
-    expect(fixture.modes.bridge.count).toBe(11);
+    expect(fixture.modes.bridge.count).toBe(12);
   });
 
-  it('the signal-read tools (landfall-cli#12) appear identically in both modes, unlike the room-write verbs', () => {
-    for (const verb of ['get_signal_catalog', 'query_signals']) {
+  it('the read-only tools (signals, landfall-cli#12; read_artifact, landfall-cli#14) appear identically in both modes, unlike the room-write verbs', () => {
+    for (const verb of ['get_signal_catalog', 'query_signals', 'read_artifact']) {
       expect(fixture.modes.direct.tools).toContain(verb);
       expect(fixture.modes.bridge.tools).toContain(verb);
     }
@@ -136,17 +136,11 @@ describe('Minimum-tier tool surface baseline (T009)', () => {
     // The contract is prose; this fixture is the executable copy. If they ever
     // disagree, the source wins and both must be corrected.
     const contract = readFileSync(
-      join(
-        REPO_ROOT,
-        'specs',
-        '20260831-105509-landfall-edge',
-        'contracts',
-        'minimum-tier-mcp.md',
-      ),
+      join(REPO_ROOT, 'specs', '20260831-105509-landfall-edge', 'contracts', 'minimum-tier-mcp.md'),
       'utf8',
     );
-    expect(contract).toContain('18 tools');
-    expect(contract).toContain('11 tools');
-    expect(contract).toContain('19 distinct tool names');
+    expect(contract).toContain('19 tools');
+    expect(contract).toContain('12 tools');
+    expect(contract).toContain('20 distinct tool names');
   });
 });

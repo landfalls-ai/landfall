@@ -56,10 +56,10 @@ uninstall can strand or clobber the other's entry. Therefore:
 Writing that shared contract is the only Minimum-tier-adjacent work this feature owns. It changes
 nothing in the CLI.
 
-## What "unchanged" means — the actual tool surface at pin `4820f9b`
+## What "unchanged" means — the actual tool surface at pin `c040288`
 
 Anchored to a real enumeration rather than an assumption, read from
-`internal/tools/tools.go` at pin `4820f9bb1b09a738c81b0d6aa681e86af58d2a6f`. **The surface is
+`internal/tools/tools.go` at pin `c04028814a69a551c4e1958bfcaeb090b99c3c90`. **The surface is
 mode-dependent, which matters: "the Minimum tier's tools" is not one list.**
 
 > **Re-pinned 2026-09-07** (`20260907-cli-pin-drift-fix`): this document originally anchored to
@@ -72,31 +72,34 @@ mode-dependent, which matters: "the Minimum tier's tools" is not one list.**
 > executable version of this enumeration is `apps/edge/test/fixtures/minimum-tier-tool-surface.json`,
 > which the Edge Minimum-tier suites actually diff against — this section is the human-readable
 > mirror of that fixture, not a separate source of truth.
+>
+> **Re-pinned again 2026-09-13** (`20260913-harness-read-artifact`): `read_artifact`
+> (`landfall-cli#14`) joined the base literal. It is a read, present in both modes.
 
-**Direct mode** (`acc == nil` — no background bridge) — **18 tools**, the 16-entry base literal
-(`tools.go:145`) plus `record_activity`, which is appended *only* in this mode (`:346-354`), plus
-`describe_widget_types`, appended in both modes (`:359-367`):
+**Direct mode** (`acc == nil` — no background bridge) — **19 tools**, the 17-entry base literal
+(`tools.go:145`) plus `record_activity`, which is appended *only* in this mode (`:365-374`), plus
+`describe_widget_types`, appended in both modes (`:376-387`):
 
 `join_war_room`, `get_updates`, `get_brief`, `read_timeline`, `search_context`, `post_finding`,
-`note`, `post_widget`, `upload_artifact`, `get_signal_catalog`, `query_signals`, `propose_action`,
-`flag_context`, `corroborate_claim`, `contest_claim`, `stage_claim`, `record_activity`,
-`describe_widget_types`.
+`note`, `post_widget`, `upload_artifact`, `get_signal_catalog`, `query_signals`, `read_artifact`,
+`propose_action`, `flag_context`, `corroborate_claim`, `contest_claim`, `stage_claim`,
+`record_activity`, `describe_widget_types`.
 
-**Bridge mode** (`acc != nil`) — **11 tools**. Seven publish/vetting verbs are filtered out
-(`movedToWorker` at `:379-382`: `post_finding`, `note`, `post_widget`, `stage_claim`,
+**Bridge mode** (`acc != nil`) — **12 tools**. Seven publish/vetting verbs are filtered out
+(`movedToWorker` at `:399-403`: `post_finding`, `note`, `post_widget`, `stage_claim`,
 `corroborate_claim`, `contest_claim`, `flag_context`) because a background worker classifies and
 publishes on the responder's behalf; `record_activity` is never added; `describe_widget_types` is
-appended in both modes; and one fire-and-forget verb is appended last (`:395-413`):
+appended in both modes; and one fire-and-forget verb is appended last (`:413-434`):
 
 `join_war_room`, `get_updates`, `get_brief`, `read_timeline`, `search_context`, `upload_artifact`,
-`get_signal_catalog`, `query_signals`, `propose_action`, `describe_widget_types`,
+`get_signal_catalog`, `query_signals`, `read_artifact`, `propose_action`, `describe_widget_types`,
 `share_with_room`.
 
-Note that `get_signal_catalog`/`query_signals` are **not** in `movedToWorker` and appear in both
-lists identically — they are reads, not room-writes, so bridge mode's capability ceiling (below)
+Note that `get_signal_catalog`/`query_signals`/`read_artifact` are **not** in `movedToWorker` and
+appear in both lists identically — they are reads, not room-writes, so bridge mode's capability ceiling (below)
 does not apply to them.
 
-**Union across both modes: 19 distinct tool names.** Two consequences for this feature: (1) "the
+**Union across both modes: 20 distinct tool names.** Two consequences for this feature: (1) "the
 Minimum tier is unchanged" now means *these* lists, byte-for-byte, and a diff against them is the
 regression check; (2) a design that reasons about "what the Minimum tier can do" must say which mode
 it means — bridge mode has **no** direct vetting or publish verb at all, which is the tier's real

@@ -32,6 +32,10 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * commit is not the regression check it claims to be, so the pin is asserted
  * alongside the presence check.
  *
+ * Re-pinned 2026-09-13 (20260913-harness-read-artifact): `read_artifact`
+ * (landfalls-ai/landfall-cli#14) joined the base literal, so the fixture now
+ * enumerates 17 base / 19 direct / 12 bridge / 20 distinct names.
+ *
  * Re-pinned 2026-09-07 (20260907-cli-pin-drift-fix): the previous pin
  * (6d8c3ba6, recorded 2026-08-31) had drifted from `external/landfall-cli`'s
  * actual tip through two unrelated CLI-side changes that never updated this
@@ -40,7 +44,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = '4820f9bb1b09a738c81b0d6aa681e86af58d2a6f';
+export const CLI_PINNED_COMMIT = 'c04028814a69a551c4e1958bfcaeb090b99c3c90';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

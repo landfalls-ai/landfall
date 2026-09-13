@@ -45,14 +45,19 @@ interface PollResult<T> {
   elapsedMs: number;
 }
 
-async function poll<T>(fn: () => Promise<T | null>, timeoutMs: number, intervalMs = 1_500): Promise<PollResult<T>> {
+async function poll<T>(
+  fn: () => Promise<T | null>,
+  timeoutMs: number,
+  intervalMs = 1_500,
+): Promise<PollResult<T>> {
   const start = Date.now();
   let polls = 0;
   for (;;) {
     polls += 1;
     const value = await fn();
     if (value !== null) return { value, polls, elapsedMs: Date.now() - start };
-    if (Date.now() - start >= timeoutMs) return { value: null, polls, elapsedMs: Date.now() - start };
+    if (Date.now() - start >= timeoutMs)
+      return { value: null, polls, elapsedMs: Date.now() - start };
     await new Promise((r) => setTimeout(r, intervalMs));
   }
 }
@@ -74,7 +79,11 @@ async function agentTimeline(agent: AgentHandle): Promise<TimelineEvent[]> {
   }
 }
 
-async function agentSees(agent: AgentHandle, needle: string, type?: string): Promise<TimelineEvent | null> {
+async function agentSees(
+  agent: AgentHandle,
+  needle: string,
+  type?: string,
+): Promise<TimelineEvent | null> {
   const events = await agentTimeline(agent);
   return events.find((e) => (!type || e.type === type) && textOf(e).includes(needle)) ?? null;
 }
@@ -99,7 +108,10 @@ interface ObserveOptions {
 
 /** Every observer polls until it sees the item or the budget runs out; each
  * outcome becomes a DeliveryRecord. Returns the observers that never saw it. */
-async function observe(ctx: CollabContext, opts: ObserveOptions): Promise<{ missed: AgentHandle[]; seq?: number }> {
+async function observe(
+  ctx: CollabContext,
+  opts: ObserveOptions,
+): Promise<{ missed: AgentHandle[]; seq?: number }> {
   const missed: AgentHandle[] = [];
   let seq: number | undefined;
   await Promise.all(
@@ -158,8 +170,13 @@ export async function runJoinBriefPlay(ctx: CollabContext): Promise<Check[]> {
     try {
       const brief = await agent.proc.call('get_brief', {});
       bytes += Buffer.byteLength(brief, 'utf8');
-      const ok = ctx.incidentTitle ? brief.toLowerCase().includes(ctx.incidentTitle.toLowerCase()) : brief.trim().length > 0;
-      if (!ok) failures.push(`${agent.label}: brief did not name the incident title "${ctx.incidentTitle}"`);
+      const ok = ctx.incidentTitle
+        ? brief.toLowerCase().includes(ctx.incidentTitle.toLowerCase())
+        : brief.trim().length > 0;
+      if (!ok)
+        failures.push(
+          `${agent.label}: brief did not name the incident title "${ctx.incidentTitle}"`,
+        );
     } catch (err) {
       failures.push(`${agent.label}: get_brief failed: ${String(err)}`);
     }
@@ -185,7 +202,9 @@ export async function runNoteBroadcastPlay(ctx: CollabContext): Promise<Check[]>
   const m = marker('note');
   // No finding markers and nothing "substantive" for the CLI's classifier: this
   // files as a note, which is NOT gated and should reach everyone directly.
-  await publisher.proc.call('share_with_room', { text: `${m} shared with the room as a plain note` });
+  await publisher.proc.call('share_with_room', {
+    text: `${m} shared with the room as a plain note`,
+  });
   const publishedAt = Date.now();
   const { missed, seq } = await observe(ctx, {
     play: 'note-broadcast',
@@ -200,7 +219,10 @@ export async function runNoteBroadcastPlay(ctx: CollabContext): Promise<Check[]>
       id: 'note-broadcast',
       verdict: missed.length === 0 ? 'pass' : 'fail',
       evidence: seq !== undefined ? { seq } : {},
-      shortfall: missed.length === 0 ? null : `${missed.map((a) => a.label).join(', ')} never saw the note within ${ctx.observeTimeoutMs}ms`,
+      shortfall:
+        missed.length === 0
+          ? null
+          : `${missed.map((a) => a.label).join(', ')} never saw the note within ${ctx.observeTimeoutMs}ms`,
       durationMs: Date.now() - start,
       genuineEvidence: missed.length === 0,
     }),
@@ -209,26 +231,46 @@ export async function runNoteBroadcastPlay(ctx: CollabContext): Promise<Check[]>
 
 // ---- plays 3 + 4: a gated finding, held, then unlocked ----------------------
 
-async function waitForRawRow(ctx: CollabContext, needle: string): Promise<PollResult<TimelineEvent>> {
-  return poll(async () => {
-    const events = await readTimeline(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
-    return events.find((e) => e.type === 'edge.finding' && textOf(e).includes(needle)) ?? null;
-  }, 30_000, 1_000);
+async function waitForRawRow(
+  ctx: CollabContext,
+  needle: string,
+): Promise<PollResult<TimelineEvent>> {
+  return poll(
+    async () => {
+      const events = await readTimeline(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
+      return events.find((e) => e.type === 'edge.finding' && textOf(e).includes(needle)) ?? null;
+    },
+    30_000,
+    1_000,
+  );
 }
 
-async function waitForClaimCiting(ctx: CollabContext, sourceSeq: number): Promise<PollResult<number>> {
-  return poll(async () => {
-    const claims = await readClaims(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
-    const hit = claims.claims.find((c) => (c.provenance ?? []).some((p) => p.sourceSeq === sourceSeq));
-    return hit ? hit.seq : null;
-  }, 30_000, 1_000);
+async function waitForClaimCiting(
+  ctx: CollabContext,
+  sourceSeq: number,
+): Promise<PollResult<number>> {
+  return poll(
+    async () => {
+      const claims = await readClaims(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
+      const hit = claims.claims.find((c) =>
+        (c.provenance ?? []).some((p) => p.sourceSeq === sourceSeq),
+      );
+      return hit ? hit.seq : null;
+    },
+    30_000,
+    1_000,
+  );
 }
 
 async function waitForAdmitted(ctx: CollabContext, claimSeq: number): Promise<PollResult<true>> {
-  return poll(async () => {
-    const claims = await readClaims(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
-    return claims.admittedSeqs.includes(claimSeq) ? true : null;
-  }, 15_000, 1_000);
+  return poll(
+    async () => {
+      const claims = await readClaims(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
+      return claims.admittedSeqs.includes(claimSeq) ? true : null;
+    },
+    15_000,
+    1_000,
+  );
 }
 
 export interface GatedPlayResult {
@@ -245,7 +287,10 @@ export interface GatedPlayResult {
  * member corroborating it (the observation bar: one corroborator, human in the
  * chain, the author's own vote never counts).
  */
-export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 'corroborate'): Promise<GatedPlayResult> {
+export async function runGatedFindingPlay(
+  ctx: CollabContext,
+  unlock: 'admin' | 'corroborate',
+): Promise<GatedPlayResult> {
   const start = Date.now();
   const checks: Check[] = [];
   const play = `finding-${unlock}`;
@@ -255,7 +300,14 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
   const text = `${m}: origin returned 502 errors and p99 latency spiked in eu-west-1 while the cache tier was saturated`;
 
   const fail = (id: string, shortfall: string): Check =>
-    makeCheck({ id, verdict: 'fail', evidence: {}, shortfall, durationMs: Date.now() - start, genuineEvidence: false });
+    makeCheck({
+      id,
+      verdict: 'fail',
+      evidence: {},
+      shortfall,
+      durationMs: Date.now() - start,
+      genuineEvidence: false,
+    });
 
   // A plain member, not the admin, when there is one: the corroborate path
   // should prove that an ordinary teammate's vote is enough.
@@ -265,26 +317,46 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
         ctx.investigators.find((i) => i !== publisher.investigator))
       : undefined;
   if (unlock === 'corroborate' && !corroborator) {
-    return { checks: [fail(`${play}-visible`, 'corroboration needs a second human; run with --users>=2')], needle: m };
+    return {
+      checks: [fail(`${play}-visible`, 'corroboration needs a second human; run with --users>=2')],
+      needle: m,
+    };
   }
 
   await publisher.proc.call('share_with_room', { text });
   const publishedAt = Date.now();
-  ctx.log(`  ${publisher.label} (${publisher.investigator.name}) shared a finding; unlock path: ${unlock}`);
+  ctx.log(
+    `  ${publisher.label} (${publisher.investigator.name}) shared a finding; unlock path: ${unlock}`,
+  );
 
   const raw = await waitForRawRow(ctx, m);
   if (!raw.value || typeof raw.value.seq !== 'number') {
-    return { checks: [fail(`${play}-visible`, 'the finding never landed on the raw timeline (bridge worker did not publish within 30s)')], needle: m };
+    return {
+      checks: [
+        fail(
+          `${play}-visible`,
+          'the finding never landed on the raw timeline (bridge worker did not publish within 30s)',
+        ),
+      ],
+      needle: m,
+    };
   }
   const seq = raw.value.seq;
   const gated = raw.value.payload?.['gated'] === true;
-  ctx.log(`  landed as edge.finding seq ${seq} (gated=${gated}) ${raw.elapsedMs}ms after share_with_room returned`);
+  ctx.log(
+    `  landed as edge.finding seq ${seq} (gated=${gated}) ${raw.elapsedMs}ms after share_with_room returned`,
+  );
 
   if (ctx.gate.enforcing) {
     // Staged: a claim citing this row must exist.
     const claim = await waitForClaimCiting(ctx, seq);
     if (claim.value === null) {
-      checks.push(fail(`${play}-held`, `no staged claim cites seq ${seq} after 30s — the share was gated but never staged`));
+      checks.push(
+        fail(
+          `${play}-held`,
+          `no staged claim cites seq ${seq} after 30s — the share was gated but never staged`,
+        ),
+      );
       return { checks, needle: m };
     }
     const claimSeq = claim.value;
@@ -300,7 +372,8 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
     const leaks: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       for (const observer of otherHumans) {
-        const leaked = unlock === 'admin' ? await agentUpdatesCarry(observer, m) : await agentSees(observer, m);
+        const leaked =
+          unlock === 'admin' ? await agentUpdatesCarry(observer, m) : await agentSees(observer, m);
         if (leaked) leaks.push(observer.label);
       }
       await new Promise((r) => setTimeout(r, 1_500));
@@ -322,7 +395,9 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
           : [
               leaks.length ? `leaked to ${[...new Set(leaks)].join(', ')} before admission` : '',
               gated ? '' : 'row was not stamped gated',
-              ownStaged ? '' : `the author's own agents did not see the row marked staged: ${notStagedFor.join(', ')}`,
+              ownStaged
+                ? ''
+                : `the author's own agents did not see the row marked staged: ${notStagedFor.join(', ')}`,
             ]
               .filter(Boolean)
               .join('; '),
@@ -336,10 +411,22 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
 
     // Unlock through the real human route.
     if (unlock === 'admin') {
-      await adminAdmit(ctx.owner, ctx.orgSlug, ctx.incidentId, claimSeq, `collab harness: admin admits ${m}`);
+      await adminAdmit(
+        ctx.owner,
+        ctx.orgSlug,
+        ctx.incidentId,
+        claimSeq,
+        `collab harness: admin admits ${m}`,
+      );
       ctx.log(`  ${ctx.owner.name} (admin) admitted claim ${claimSeq} directly`);
     } else {
-      await corroborate(corroborator!, ctx.orgSlug, ctx.incidentId, claimSeq, `collab harness: ${corroborator!.name} corroborates ${m}`);
+      await corroborate(
+        corroborator!,
+        ctx.orgSlug,
+        ctx.incidentId,
+        claimSeq,
+        `collab harness: ${corroborator!.name} corroborates ${m}`,
+      );
       ctx.log(`  ${corroborator!.name} (member, not the author) corroborated claim ${claimSeq}`);
     }
     const admitted = await waitForAdmitted(ctx, claimSeq);
@@ -348,7 +435,9 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
         id: `${play}-admitted`,
         verdict: admitted.value ? 'pass' : 'fail',
         evidence: { seq: claimSeq },
-        shortfall: admitted.value ? null : `claim ${claimSeq} was not admitted within 15s of the ${unlock} decision`,
+        shortfall: admitted.value
+          ? null
+          : `claim ${claimSeq} was not admitted within 15s of the ${unlock} decision`,
         durationMs: Date.now() - start,
         genuineEvidence: Boolean(admitted.value),
       }),
@@ -363,10 +452,24 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
   // than hidden behind the fallback.
   const publishedFrom = ctx.gate.enforcing ? Date.now() : publishedAt;
   if (unlock === 'admin') {
-    const viaUpdates = await observe(ctx, { play, publisher, publishedAt: publishedFrom, observers, needle: m, tool: 'updates' });
+    const viaUpdates = await observe(ctx, {
+      play,
+      publisher,
+      publishedAt: publishedFrom,
+      observers,
+      needle: m,
+      tool: 'updates',
+    });
     let missed = viaUpdates.missed;
     if (missed.length > 0) {
-      const fallback = await observe(ctx, { play: `${play}-fallback`, publisher, publishedAt: publishedFrom, observers: missed, needle: m, tool: 'timeline' });
+      const fallback = await observe(ctx, {
+        play: `${play}-fallback`,
+        publisher,
+        publishedAt: publishedFrom,
+        observers: missed,
+        needle: m,
+        tool: 'timeline',
+      });
       missed = fallback.missed;
     }
     checks.push(
@@ -374,7 +477,10 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
         id: `${play}-visible`,
         verdict: missed.length === 0 ? 'pass' : 'fail',
         evidence: { seq },
-        shortfall: missed.length === 0 ? null : `${missed.map((a) => a.label).join(', ')} never saw the finding by any read`,
+        shortfall:
+          missed.length === 0
+            ? null
+            : `${missed.map((a) => a.label).join(', ')} never saw the finding by any read`,
         durationMs: Date.now() - start,
         genuineEvidence: missed.length === 0,
       }),
@@ -393,13 +499,23 @@ export async function runGatedFindingPlay(ctx: CollabContext, unlock: 'admin' | 
       }),
     );
   } else {
-    const { missed } = await observe(ctx, { play, publisher, publishedAt: publishedFrom, observers, needle: m, tool: 'timeline' });
+    const { missed } = await observe(ctx, {
+      play,
+      publisher,
+      publishedAt: publishedFrom,
+      observers,
+      needle: m,
+      tool: 'timeline',
+    });
     checks.push(
       makeCheck({
         id: `${play}-visible`,
         verdict: missed.length === 0 ? 'pass' : 'fail',
         evidence: { seq },
-        shortfall: missed.length === 0 ? null : `${missed.map((a) => a.label).join(', ')} never saw the finding after ${unlock}`,
+        shortfall:
+          missed.length === 0
+            ? null
+            : `${missed.map((a) => a.label).join(', ')} never saw the finding after ${unlock}`,
         durationMs: Date.now() - start,
         genuineEvidence: missed.length === 0,
       }),
@@ -436,7 +552,10 @@ export async function runArtifactHandoffPlay(ctx: CollabContext): Promise<Check[
       id: 'artifact-handoff',
       verdict: missed.length === 0 ? 'pass' : 'fail',
       evidence: seq !== undefined ? { seq } : {},
-      shortfall: missed.length === 0 ? null : `${missed.map((a) => a.label).join(', ')} never saw artifact.shared for ${filename}`,
+      shortfall:
+        missed.length === 0
+          ? null
+          : `${missed.map((a) => a.label).join(', ')} never saw artifact.shared for ${filename}`,
       durationMs: Date.now() - start,
       genuineEvidence: missed.length === 0,
     }),
@@ -464,37 +583,71 @@ export async function runArtifactContentPlay(ctx: CollabContext): Promise<Check[
   const fileMarker = marker('summary');
   const m = marker('inside');
   const markdown = `# Sub-investigation summary\n\n- cache hit ratio collapsed at the deploy (marker ${m})\n- origin p99 went from 180 ms to 4.2 s\n\n## What I think\nThe stampede is a TTL misconfiguration, not capacity.\n`;
-  await publisher.proc.call('upload_artifact', { content: markdown, filename: `${fileMarker}.md`, contentType: 'text/markdown' });
-  const seen = await poll(async () => await agentSees(observer, fileMarker, 'artifact.shared'), ctx.observeTimeoutMs);
+  await publisher.proc.call('upload_artifact', {
+    content: markdown,
+    filename: `${fileMarker}.md`,
+    contentType: 'text/markdown',
+  });
+  const seen = await poll(
+    async () => await agentSees(observer, fileMarker, 'artifact.shared'),
+    ctx.observeTimeoutMs,
+  );
   const artifactId = String(seen.value?.payload?.['artifactId'] ?? '');
   if (!artifactId) {
-    return [makeCheck({ id: 'artifact-content-by-http', verdict: 'fail', evidence: {}, shortfall: 'the observer never saw the artifact.shared event', durationMs: Date.now() - start, genuineEvidence: false })];
+    return [
+      makeCheck({
+        id: 'artifact-content-by-http',
+        verdict: 'fail',
+        evidence: {},
+        shortfall: 'the observer never saw the artifact.shared event',
+        durationMs: Date.now() - start,
+        genuineEvidence: false,
+      }),
+    ];
   }
   const edge = await mintEdgeSession(observer.investigator, ctx.orgSlug, ctx.incidentId);
   const opened = await openArtifact(edge, ctx.orgSlug, ctx.incidentId, artifactId);
   const byHttp = opened.status === 200 && opened.text.includes(m);
-  ctx.log(`  ${observer.label}'s edge credential GET /artifacts/${artifactId}/open → ${opened.status}, content ${byHttp ? 'contains' : 'does not contain'} the marker`);
+  ctx.log(
+    `  ${observer.label}'s edge credential GET /artifacts/${artifactId}/open → ${opened.status}, content ${byHttp ? 'contains' : 'does not contain'} the marker`,
+  );
 
   let byTool = false;
   let toolNote = '';
-  try {
-    const search = await observer.proc.call('search_context', { query: m });
-    // The reply echoes the query ("0 matching event(s) for ..."), so a hit is
-    // a result LINE carrying the marker, never the echo.
-    byTool = search.split('\n').some((line) => /^#\d+/.test(line.trim()) && line.includes(m));
-    toolNote = `search_context: ${search.slice(0, 120).replace(/\n/g, ' ')}`;
-  } catch (err) {
-    toolNote = `search_context failed: ${String(err)}`;
-  }
   const tools = await observer.proc.listTools();
-  const hasReadTool = tools.some((t) => /artifact/.test(t) && !/upload/.test(t));
-  ctx.log(`  ${observer.label} through its tools: ${byTool ? 'found the content' : 'cannot reach the content'} (artifact read tool: ${hasReadTool ? 'present' : 'none'}; ${toolNote})`);
+  const hasReadTool = tools.includes('read_artifact');
+  if (hasReadTool) {
+    // landfalls-ai/landfall-cli#14 (2026-09-13): the read half of artifact
+    // handoff. The file's own words must come back through the tool.
+    try {
+      const read = await observer.proc.call('read_artifact', { filename: `${fileMarker}.md` });
+      byTool = read.includes(m);
+      toolNote = `read_artifact: ${read.slice(0, 120).replace(/\n/g, ' ')}`;
+    } catch (err) {
+      toolNote = `read_artifact failed: ${String(err)}`;
+    }
+  } else {
+    try {
+      const search = await observer.proc.call('search_context', { query: m });
+      // The reply echoes the query ("0 matching event(s) for ..."), so a hit is
+      // a result LINE carrying the marker, never the echo.
+      byTool = search.split('\n').some((line) => /^#\d+/.test(line.trim()) && line.includes(m));
+      toolNote = `search_context: ${search.slice(0, 120).replace(/\n/g, ' ')}`;
+    } catch (err) {
+      toolNote = `search_context failed: ${String(err)}`;
+    }
+  }
+  ctx.log(
+    `  ${observer.label} through its tools: ${byTool ? 'found the content' : 'cannot reach the content'} (artifact read tool: ${hasReadTool ? 'present' : 'none'}; ${toolNote})`,
+  );
   return [
     makeCheck({
       id: 'artifact-content-by-http',
       verdict: byHttp ? 'pass' : 'fail',
       evidence: seen.value?.seq !== undefined ? { seq: seen.value.seq } : {},
-      shortfall: byHttp ? null : `edge credential could not fetch the artifact bytes (${opened.status})`,
+      shortfall: byHttp
+        ? null
+        : `edge credential could not fetch the artifact bytes (${opened.status})`,
       durationMs: Date.now() - start,
       genuineEvidence: byHttp,
     }),
@@ -502,7 +655,9 @@ export async function runArtifactContentPlay(ctx: CollabContext): Promise<Check[
       id: 'artifact-content-by-tool',
       verdict: byTool ? 'pass' : 'fail',
       evidence: seen.value?.seq !== undefined ? { seq: seen.value.seq } : {},
-      shortfall: byTool ? null : `no agent tool returns the shared file's words (${toolNote}; tools: ${tools.join(', ')})`,
+      shortfall: byTool
+        ? null
+        : `no agent tool returns the shared file's words (${toolNote}; tools: ${tools.join(', ')})`,
       durationMs: Date.now() - start,
       genuineEvidence: byTool,
     }),
@@ -522,21 +677,41 @@ export async function runVoiceTranscriptPlay(ctx: CollabContext): Promise<Check[
   let spoken: Awaited<ReturnType<typeof speakIntoVoiceRoom>>;
   try {
     spoken = await speakIntoVoiceRoom(ctx.owner, ctx.orgSlug, ctx.incidentId, [
-      { speaker: a?.name ?? 'alice', text: `I am looking at the cache hit ratio and it collapsed right at the deploy ${m}` },
-      { speaker: b?.name ?? a?.name ?? 'bob', text: `Same here the origin latency went to four seconds so it is the TTL change ${m}` },
+      {
+        speaker: a?.name ?? 'alice',
+        text: `I am looking at the cache hit ratio and it collapsed right at the deploy ${m}`,
+      },
+      {
+        speaker: b?.name ?? a?.name ?? 'bob',
+        text: `Same here the origin latency went to four seconds so it is the TTL change ${m}`,
+      },
     ]);
   } catch (err) {
-    return [makeCheck({ id: 'voice-segments-on-timeline', verdict: 'fail', evidence: {}, shortfall: String(err), durationMs: Date.now() - start, genuineEvidence: false })];
+    return [
+      makeCheck({
+        id: 'voice-segments-on-timeline',
+        verdict: 'fail',
+        evidence: {},
+        shortfall: String(err),
+        durationMs: Date.now() - start,
+        genuineEvidence: false,
+      }),
+    ];
   }
   const raw = await readTimeline(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
   const segments = raw.filter((e) => e.type === 'voice.segment' && textOf(e).includes(m));
-  ctx.log(`  ${spoken.finalsAppended} final segments appended; ${segments.length} voice.segment rows carry the marker`);
+  ctx.log(
+    `  ${spoken.finalsAppended} final segments appended; ${segments.length} voice.segment rows carry the marker`,
+  );
   const checks: Check[] = [
     makeCheck({
       id: 'voice-segments-on-timeline',
       verdict: segments.length === 2 ? 'pass' : 'fail',
       evidence: segments[0]?.seq !== undefined ? { seq: segments[0].seq } : {},
-      shortfall: segments.length === 2 ? null : `expected 2 voice.segment rows with the marker, found ${segments.length}`,
+      shortfall:
+        segments.length === 2
+          ? null
+          : `expected 2 voice.segment rows with the marker, found ${segments.length}`,
       durationMs: Date.now() - start,
       genuineEvidence: segments.length === 2,
     }),
@@ -544,10 +719,14 @@ export async function runVoiceTranscriptPlay(ctx: CollabContext): Promise<Check[
   const missed: string[] = [];
   const missedUpdates: string[] = [];
   for (const agent of ctx.agents) {
-    const found = await poll(async () => {
-      const s = await agent.proc.call('search_context', { query: m });
-      return s.includes('voice.segment') ? s : null;
-    }, 15_000, 1_500);
+    const found = await poll(
+      async () => {
+        const s = await agent.proc.call('search_context', { query: m });
+        return s.includes('voice.segment') ? s : null;
+      },
+      15_000,
+      1_500,
+    );
     if (!found.value) missed.push(agent.label);
     const upd = await agent.proc.call('get_updates', {});
     if (!upd.includes(m)) missedUpdates.push(agent.label);
@@ -557,7 +736,10 @@ export async function runVoiceTranscriptPlay(ctx: CollabContext): Promise<Check[
       id: 'voice-transcript-reaches-agents',
       verdict: missed.length === 0 ? 'pass' : 'fail',
       evidence: segments[0]?.seq !== undefined ? { seq: segments[0].seq } : {},
-      shortfall: missed.length === 0 ? null : `${missed.join(', ')}: search_context did not return the spoken segment`,
+      shortfall:
+        missed.length === 0
+          ? null
+          : `${missed.join(', ')}: search_context did not return the spoken segment`,
       durationMs: Date.now() - start,
       genuineEvidence: missed.length === 0,
     }),
@@ -565,7 +747,10 @@ export async function runVoiceTranscriptPlay(ctx: CollabContext): Promise<Check[
       id: 'voice-transcript-in-get-updates',
       verdict: missedUpdates.length === 0 ? 'pass' : 'fail',
       evidence: {},
-      shortfall: missedUpdates.length === 0 ? null : `${missedUpdates.join(', ')}: get_updates counted the spoken segments as routine and never showed the words`,
+      shortfall:
+        missedUpdates.length === 0
+          ? null
+          : `${missedUpdates.join(', ')}: get_updates counted the spoken segments as routine and never showed the words`,
       durationMs: Date.now() - start,
       genuineEvidence: missedUpdates.length === 0,
     }),
@@ -580,11 +765,15 @@ export async function runPresencePlay(ctx: CollabContext): Promise<Check[]> {
   const presence = await readPresence(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
   const byLabel = new Map(presence.participants.map((p) => [p.edgeAgentLabel ?? '', p]));
   const missing = ctx.agents.filter((a) => !byLabel.has(a.label)).map((a) => a.label);
-  const away = ctx.agents.filter((a) => byLabel.get(a.label)?.status !== 'present').map((a) => a.label);
+  const away = ctx.agents
+    .filter((a) => byLabel.get(a.label)?.status !== 'present')
+    .map((a) => a.label);
   const humans = new Set(ctx.agents.map((a) => byLabel.get(a.label)?.humanActorId).filter(Boolean));
   const expectedHumans = new Set(ctx.agents.map((a) => a.investigator.email)).size;
   const ok = missing.length === 0 && away.length === 0 && humans.size === expectedHumans;
-  ctx.log(`  presence: ${presence.participants.length} participants, ${humans.size} distinct humans behind ${ctx.agents.length} agents`);
+  ctx.log(
+    `  presence: ${presence.participants.length} participants, ${humans.size} distinct humans behind ${ctx.agents.length} agents`,
+  );
   return [
     makeCheck({
       id: 'presence-roster',
@@ -595,7 +784,9 @@ export async function runPresencePlay(ctx: CollabContext): Promise<Check[]> {
         : [
             missing.length ? `missing: ${missing.join(', ')}` : '',
             away.length ? `not present: ${away.join(', ')}` : '',
-            humans.size !== expectedHumans ? `expected ${expectedHumans} distinct humans, presence shows ${humans.size}` : '',
+            humans.size !== expectedHumans
+              ? `expected ${expectedHumans} distinct humans, presence shows ${humans.size}`
+              : '',
           ]
             .filter(Boolean)
             .join('; '),
@@ -622,7 +813,9 @@ export async function runSearchPlay(ctx: CollabContext, needle: string): Promise
       id: 'search-finds-admitted-finding',
       verdict: ok ? 'pass' : 'fail',
       evidence: {},
-      shortfall: ok ? null : `${searcher.label}: search_context("${needle}") did not return the admitted finding: ${text.slice(0, 160)}`,
+      shortfall: ok
+        ? null
+        : `${searcher.label}: search_context("${needle}") did not return the admitted finding: ${text.slice(0, 160)}`,
       durationMs: Date.now() - start,
       genuineEvidence: ok,
     }),

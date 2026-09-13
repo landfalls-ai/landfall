@@ -8,45 +8,44 @@
     "against a recorded enumeration, so here it is.",
     "",
     "READ FROM: external/landfall-cli/internal/tools/tools.go at pin",
-    "4820f9bb1b09a738c81b0d6aa681e86af58d2a6f. The submodule must be initialized for",
+    "c04028814a69a551c4e1958bfcaeb090b99c3c90. The submodule must be initialized for",
     "this fixture to mean anything (T008) — against an empty directory a diff finds",
     "no difference and passes vacuously.",
     "",
-    "Re-derived 2026-09-07 (20260907-cli-pin-drift-fix), the second time this fixture",
-    "has drifted from the live pin since it was first recorded at 6d8c3ba6",
-    "(2026-08-31, T009). Two CLI-side changes landed on `main` since then without a",
-    "matching update here: `describe_widget_types` (monorepo feature",
-    "20260904-130050, widget-catalog-v3) and `get_signal_catalog`/`query_signals`",
-    "(monorepo feature 20260906-204144-data-source-sdk, landfall-cli#12) — both",
-    "present in the tree at this pin and now reflected below. Confirmed against the",
-    "live source, not just the pinned commit's SHA: `internal/tools/tools_test.go`'s",
-    "own TestTheEighteenToolsAreExposed pins the exact same 18-tool direct-mode order",
-    "asserted here, and `internal/cli/serve_test.go`'s bridge-mode assertions pin the",
-    "same 11-tool bridge-mode count.",
+    "Re-derived 2026-09-13 (20260913-harness-read-artifact), the third time. One CLI-side",
+    "change landed on `main` since the 2026-09-07 re-pin: `read_artifact`",
+    "(landfalls-ai/landfall-cli#14, the read half of artifact handoff between",
+    "investigators; monorepo feature 20260913 collab harness). It is a read and sits in",
+    "the base literal, so it is present in BOTH modes, like the signal tools. Confirmed",
+    "against the live source: `internal/tools/tools_test.go`'s TestTheNineteenToolsAreExposed",
+    "pins the same 19-tool direct-mode order asserted here, and `internal/cli/serve_test.go`",
+    "pins the same 12-tool bridge-mode count. Earlier re-derivations: 2026-09-07",
+    "(describe_widget_types, get_signal_catalog/query_signals) after the original 6d8c3ba6",
+    "recording of 2026-08-31.",
     "",
     "THE SURFACE IS MODE-DEPENDENT, and that is the substantive finding, not a",
     "footnote: 'the Minimum tier's tools' is not one list. Bridge mode has NO direct",
     "vetting verb and NO direct publish verb at all — it exposes one fire-and-forget",
     "share verb instead — which is the Minimum tier's real capability ceiling for US4.",
     "Any design that reasons about 'what the Minimum tier can do' must say which mode",
-    "it means. Both modes DO carry the read-only signal tools (get_signal_catalog /",
-    "query_signals): they are not in movedToWorker, so a bridge-mode agent can read",
-    "the incident's connected telemetry sources exactly as a direct-mode one can —",
-    "only the room-write verbs are bridge-mode's ceiling, not the signal reads."
+    "it means. Both modes DO carry the read-only tools (get_signal_catalog /",
+    "query_signals / read_artifact): they are not in movedToWorker, so a bridge-mode agent",
+    "can read the incident's connected telemetry sources and shared files exactly as a",
+    "direct-mode one can — only the room-write verbs are bridge-mode's ceiling."
   ],
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "4820f9bb1b09a738c81b0d6aa681e86af58d2a6f",
+    "pin": "c04028814a69a551c4e1958bfcaeb090b99c3c90",
     "submodulePath": "external/landfall-cli",
-    "recordedOn": "2026-09-07",
-    "recordedBy": "20260907-cli-pin-drift-fix"
+    "recordedOn": "2026-09-13",
+    "recordedBy": "20260913-harness-read-artifact"
   },
   "modes": {
     "direct": {
       "selector": "BuildWithAccepter(sess, nil) — no background bridge",
-      "count": 18,
-      "composition": "the 16-entry base literal (tools.go:145) plus record_activity, appended ONLY in this mode (tools.go:346-354), plus describe_widget_types, appended in both modes (tools.go:359-367)",
+      "count": 19,
+      "composition": "the 17-entry base literal (tools.go:145) plus record_activity, appended ONLY in this mode (tools.go:365-374), plus describe_widget_types, appended in both modes (tools.go:376-387)",
       "tools": [
         "join_war_room",
         "get_updates",
@@ -59,6 +58,7 @@
         "upload_artifact",
         "get_signal_catalog",
         "query_signals",
+        "read_artifact",
         "propose_action",
         "flag_context",
         "corroborate_claim",
@@ -70,8 +70,8 @@
     },
     "bridge": {
       "selector": "BuildWithAccepter(sess, acc) — acc != nil, the background bridge is present",
-      "count": 11,
-      "composition": "the 16-entry base literal MINUS the seven verbs movedToWorker (tools.go:379-382) — a background worker classifies and publishes on the responder's behalf — with record_activity never added, describe_widget_types appended in both modes, and share_with_room appended last (tools.go:395-413)",
+      "count": 12,
+      "composition": "the 17-entry base literal MINUS the seven verbs movedToWorker (tools.go:399-403) — a background worker classifies and publishes on the responder's behalf — with record_activity never added, describe_widget_types appended in both modes, and share_with_room appended last (tools.go:413-434)",
       "tools": [
         "join_war_room",
         "get_updates",
@@ -81,6 +81,7 @@
         "upload_artifact",
         "get_signal_catalog",
         "query_signals",
+        "read_artifact",
         "propose_action",
         "describe_widget_types",
         "share_with_room"
@@ -89,7 +90,7 @@
   },
   "baseLiteral": {
     "declaredAt": "tools.go:145",
-    "count": 16,
+    "count": 17,
     "tools": [
       "join_war_room",
       "get_updates",
@@ -102,6 +103,7 @@
       "upload_artifact",
       "get_signal_catalog",
       "query_signals",
+      "read_artifact",
       "propose_action",
       "flag_context",
       "corroborate_claim",
@@ -110,7 +112,7 @@
     ]
   },
   "movedToWorker": {
-    "declaredAt": "tools.go:379-382",
+    "declaredAt": "tools.go:399-403",
     "count": 7,
     "tools": [
       "post_finding",
@@ -127,7 +129,7 @@
     "bridge": ["share_with_room"]
   },
   "union": {
-    "count": 19,
+    "count": 20,
     "tools": [
       "join_war_room",
       "get_updates",
@@ -140,6 +142,7 @@
       "upload_artifact",
       "get_signal_catalog",
       "query_signals",
+      "read_artifact",
       "propose_action",
       "flag_context",
       "corroborate_claim",
@@ -155,7 +158,8 @@
       "hasDirectVettingVerb": false,
       "hasDirectPublishVerb": false,
       "hasSignalReadVerbs": true,
-      "note": "US4 (vetting/quorum) cannot be driven from a bridge-mode Minimum-tier agent at all — its stage/corroborate/contest/flag verbs are not present. This is the tier's ceiling, and it is why the Default and Full tiers exist. Signal catalog/query reads (landfall-cli#12) are NOT part of that ceiling — both modes expose get_signal_catalog and query_signals identically, since neither is a room-write and neither was moved to the background worker."
+      "note": "US4 (vetting/quorum) cannot be driven from a bridge-mode Minimum-tier agent at all — its stage/corroborate/contest/flag verbs are not present. This is the tier's ceiling, and it is why the Default and Full tiers exist. Signal catalog/query reads (landfall-cli#12) and read_artifact (landfall-cli#14) are NOT part of that ceiling — both modes expose get_signal_catalog, query_signals and read_artifact identically, since none is a room-write and none was moved to the background worker.",
+      "hasArtifactReadVerb": true
     }
   }
 }
