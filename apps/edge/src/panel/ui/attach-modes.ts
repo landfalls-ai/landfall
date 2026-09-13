@@ -112,9 +112,9 @@ export interface AttachModeView {
  * investigator's agent can do.
  */
 export const MINIMUM_TIER_SURFACE = {
-  directToolCount: 18,
-  bridgeToolCount: 11,
-  unionToolCount: 19,
+  directToolCount: 19,
+  bridgeToolCount: 12,
+  unionToolCount: 20,
 } as const;
 
 const TIER_LABELS: Record<TierId, string> = {
