@@ -19,6 +19,12 @@
         "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/index.ts"
       }
     },
+    "collab-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/collab/index.ts"
+      }
+    },
     "test:local-harness": {
       "executor": "nx:run-commands",
       "options": {

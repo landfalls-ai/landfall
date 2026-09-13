@@ -1,6 +1,10 @@
 # Research: Multi-investigator collaboration harness
 
-**Date:** 2026-08-25. **Status:** research only, nothing built.
+**Date:** 2026-08-25. **Status:** Phase 1 and the sharing plays BUILT 2026-09-13 as
+`libs/diagnosis-agent/local-harness/collab/` (`pnpm nx run diagnosis-agent:collab-harness`);
+see `COLLAB-QUICKSTART.md` in this directory. G2 was fixed earlier (the harness spawns the Go
+binary). G3 (no artifact read tool at the edge) stands. Not built: Mode A agentic runs, the
+CXI driver comparison, the noise-budget and addressed-message plays.
 **Ask (operator):** a repeatable way to load different incident scenarios, connect several
 harnesses (Claude Code, Cursor, Codex, ...) driven by several different users of the same
 organization to one ongoing investigation, and then measure/debug: artifact upload by
