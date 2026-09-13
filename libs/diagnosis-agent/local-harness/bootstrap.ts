@@ -309,4 +309,4 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Session
   return session;
 }
 
-export { CORE_API_BASE_URL, api };
+export { CORE_API_BASE_URL, api, configureAwsConnection, mintIngestToken };

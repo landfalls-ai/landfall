@@ -76,6 +76,19 @@ const CHECK_NAMES: Record<string, string> = {
   'sdk-fake-query': 'the fake source answers list reads through the tenant proxy',
   'sdk-fake-widget': "a range read shapes a chart widget through the plugin's own adapters",
   'sdk-joining-agent-catalog': 'a joining agent reads the fake source from the incident catalog',
+  // collab/ — the multi-investigator collaboration harness
+  'join-brief': "every investigator's agent gets a brief naming the incident on join",
+  'note-broadcast': "one agent's ungated note reaches every other agent",
+  'finding-admin-held': "another investigator's finding is held from every other agent until admitted",
+  'finding-admin-admitted': 'an admin admits the waiting finding directly, with a reason',
+  'finding-admin-visible': 'the admitted finding reaches every other agent',
+  'admitted-finding-reaches-get-updates': 'get_updates carries the admitted finding in full to every other agent',
+  'finding-corroborate-held': "another investigator's finding is held from every other agent until corroborated",
+  'finding-corroborate-admitted': 'a different human corroborating the finding admits it',
+  'finding-corroborate-visible': 'the corroborated finding reaches every other agent',
+  'artifact-handoff': "one agent's uploaded artifact is visible to every other agent",
+  'presence-roster': 'the room lists every agent, present, under its own human',
+  'search-finds-admitted-finding': "another investigator's agent finds the admitted finding by search",
 };
 
 /** Render the ledger format quickstart.md describes — mirrors
@@ -93,8 +106,8 @@ export function formatLedger(checks: Check[]): string {
 
 /** Write a Run's report to `.runs/<runId>/report.json`, gitignored (research.md R7 —
  * never a git-tracked path; this directory is excluded via `.gitignore`). */
-export function writeReport(run: Run): string {
-  const dir = join(__dirname, '.runs', run.runId);
+export function writeReport(run: Run, baseDir: string = join(__dirname, '.runs')): string {
+  const dir = join(baseDir, run.runId);
   mkdirSync(dir, { recursive: true });
   const path = join(dir, 'report.json');
   writeFileSync(path, JSON.stringify(run, null, 2), 'utf8');

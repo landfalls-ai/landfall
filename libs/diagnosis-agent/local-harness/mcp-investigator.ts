@@ -17,12 +17,33 @@ import { resolve } from 'node:path';
 import { api, CORE_API_BASE_URL } from './bootstrap';
 import { resolveLandfallCliBin } from './bootstrap';
 
+/** One `tools/call` round trip, as seen from the driver — the choke point the
+ * collaboration harness (`collab/`) measures delivery through. Bytes are the
+ * JSON-RPC payload sizes on the wire, so a finding's cost to every OTHER
+ * investigator is comparable across tools and across agents. */
+export interface ToolCallRecord {
+  tool: string;
+  startedAt: number;
+  durationMs: number;
+  requestBytes: number;
+  responseBytes: number;
+  ok: boolean;
+}
+
+export interface McpStartOptions {
+  /** Working directory for the spawned process. The CLI keys its spool and hook
+   * socket by cwd, so two agents on one incident MUST NOT share one. */
+  cwd?: string;
+}
+
 /** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP). */
 export class McpProcess {
   private nextId = 1;
   private buffer = '';
   private readonly pending = new Map<number, (msg: Record<string, unknown>) => void>();
   readonly stderr: string[] = [];
+  /** Every `tools/call` this driver made, in order (collab telemetry). */
+  readonly calls: ToolCallRecord[] = [];
 
   constructor(private readonly child: ChildProcessWithoutNullStreams) {
     child.stdout.on('data', (chunk: Buffer) => {
@@ -49,11 +70,16 @@ export class McpProcess {
     });
   }
 
-  static async start(env: Record<string, string>): Promise<McpProcess> {
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
+
+  static async start(env: Record<string, string>, options: McpStartOptions = {}): Promise<McpProcess> {
     const bin = resolveLandfallCliBin();
     const child = spawn(bin, ['serve'], {
       env: { ...process.env, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...(options.cwd ? { cwd: options.cwd } : {}),
     });
     const proc = new McpProcess(child);
     // `serve` redeems the magic link + joins BEFORE answering MCP requests, so a
@@ -87,12 +113,30 @@ export class McpProcess {
    * result, which is how the contribution check reported "posted" for a tool the
    * bridge-mode CLI does not expose (2026-09-04, canvas widgets v3 verification). */
   async call(name: string, args: Record<string, unknown> = {}): Promise<string> {
-    const res = await this.request('tools/call', { name, arguments: args });
+    const startedAt = Date.now();
+    const params = { name, arguments: args };
+    const record: ToolCallRecord = {
+      tool: name,
+      startedAt,
+      durationMs: 0,
+      requestBytes: Buffer.byteLength(JSON.stringify(params), 'utf8'),
+      responseBytes: 0,
+      ok: false,
+    };
+    this.calls.push(record);
+    let res: Record<string, unknown>;
+    try {
+      res = await this.request('tools/call', params);
+    } finally {
+      record.durationMs = Date.now() - startedAt;
+    }
+    record.responseBytes = Buffer.byteLength(JSON.stringify(res), 'utf8');
     const rpcError = res['error'] as { message?: string } | undefined;
     if (rpcError) throw new Error(`tool ${name} failed: ${rpcError.message ?? JSON.stringify(rpcError)}`);
     const result = res['result'] as { content?: Array<{ text?: string }>; isError?: boolean };
     const text = result?.content?.[0]?.text ?? '';
     if (result?.isError) throw new Error(`tool ${name} errored: ${text}`);
+    record.ok = true;
     return text;
   }
 
