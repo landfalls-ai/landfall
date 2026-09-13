@@ -919,7 +919,8 @@ export const NO_ROOT_CAUSE_SENTENCE = {
  * main context — so the record and the room's own view agree in one place. */
 export function leadingHypothesisSentence(h: Hypothesis): string {
   const confidence = h.confidence != null ? ` (${Math.round(h.confidence * 100)}% confidence)` : '';
-  const reason = h.reason ? `: ${h.reason}` : '';
+  // A shortfall is a sentence of its own; drop its stop so the line ends once.
+  const reason = h.reason ? `: ${h.reason.trim().replace(/\.+$/, '')}` : '';
   return `The leading hypothesis, "${h.statement}"${confidence}, is not in the main context${reason}.`;
 }
 

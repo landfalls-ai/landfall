@@ -874,6 +874,7 @@ describe('20260904-095747 D4: the headline requires admission (FR-013/FR-014/FR-
       'The leading hypothesis, "never accepted" (90% confidence), is not in the main context: To admit this causal claim',
     );
     expect(d.summary).not.toContain('Likely root cause');
+    expect(d.summary).not.toContain('..');
   });
 
   it('with no hypothesis at all, the no-root-cause sentence stands alone', () => {

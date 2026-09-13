@@ -371,7 +371,7 @@ function VoiceLine({
         <div className="wr-msg-meta">
           <b>{speaker}</b>
           <span className="wr-voiceline-tag">voice</span>
-          {time ? <span className="wr-msg-time">{time}</span> : null}
+          {time ? ` · ${time}` : ''}
         </div>
         <div className="wr-voiceline-text">{text}</div>
       </div>
