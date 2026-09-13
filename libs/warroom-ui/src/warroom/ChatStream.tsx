@@ -8,6 +8,7 @@ import { renderMessage, renderQueryGroup } from './messageRenderers';
 import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup } from './coalesceQueries';
+import { continuationFlags } from './authorKey';
 import { answersFor, attachAutoReplies } from './answers';
 import { WidgetBuildIndicator } from './WidgetBuildIndicator';
 import { deriveWidgetBuild } from './widgetBuild';
@@ -218,12 +219,18 @@ export function ChatStream({
           )}
         </div>
       )}
-      {groupChatRows(attachAutoReplies(chatEvents)).map((row, i) => {
+      {(() => {
+        const rows = groupChatRows(attachAutoReplies(chatEvents));
+        // 2026-09-13: consecutive rows from one voice render as one turn —
+        // the avatar and name once, then the bubbles (CSS `.wr-row--cont`).
+        const cont = continuationFlags(rows);
+        return rows.map((row, i) => {
         // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
         // expandable line; everything else renders as before.
         if (isQueryGroup(row)) return renderQueryGroup(row);
         const e = row;
         const seq = e.seq ?? i;
+        const contClass = cont[i] ? ' wr-row--cont' : '';
         const message = renderMessage(e, seq, {
           onFlashWidget: flashWidget,
           appliedExternally,
@@ -248,20 +255,20 @@ export function ChatStream({
         if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
           if (!shadowBadge) {
             return (
-              <div key={`row-${seq}`} data-seq={e.seq} className="wr-row">
+              <div key={`row-${seq}`} data-seq={e.seq} className={`wr-row${contClass}`}>
                 {message}
               </div>
             );
           }
           return (
-            <div key={`sh-${seq}`} data-seq={e.seq} className="wr-flaggable">
+            <div key={`sh-${seq}`} data-seq={e.seq} className={`wr-flaggable${contClass}`}>
               {message}
               {shadowBadge}
             </div>
           );
         }
         return (
-          <div key={`fw-${seq}`} data-seq={e.seq} className="wr-flaggable">
+          <div key={`fw-${seq}`} data-seq={e.seq} className={`wr-flaggable${contClass}`}>
             {message}
             {shadowBadge}
             <button
@@ -274,7 +281,8 @@ export function ChatStream({
             </button>
           </div>
         );
-      })}
+        });
+      })()}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {investigation === 'running' && (
         <div className="wr-typing">✦ {AGENT_NAME} is investigating…</div>

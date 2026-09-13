@@ -34,6 +34,12 @@ interface RoomPanelProps {
   stagedSourceSeqs?: Set<number>;
   /** 20260903-223324 (US2): see ChatStream.onShowWidget. */
   onShowWidget?: (widgetId: string) => void;
+  /** 2026-09-13: the human currently speaking in the voice room. */
+  speakingHumanActorId?: string | null;
+  /** 2026-09-13: the voice control on the roster line (moved out of the header). */
+  onVoice?: () => void;
+  voiceJoined?: boolean;
+  voiceRecording?: boolean;
 }
 
 export function RoomPanel({
@@ -51,6 +57,10 @@ export function RoomPanel({
   shadowExcludedSeqs,
   stagedSourceSeqs,
   onShowWidget,
+  speakingHumanActorId = null,
+  onVoice,
+  voiceJoined = false,
+  voiceRecording = false,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -117,7 +127,15 @@ export function RoomPanel({
         onPointerCancel={endResize}
       />
       <PresenceStrip presence={presence} agentActive={investigation === 'running'} />
-      <CrewFilter presence={presence} summary={summary} events={events} />
+      <CrewFilter
+        presence={presence}
+        summary={summary}
+        events={events}
+        speakingHumanActorId={speakingHumanActorId}
+        onVoice={onVoice}
+        voiceJoined={voiceJoined}
+        voiceRecording={voiceRecording}
+      />
       <ChatStream
         events={events}
         investigation={investigation}

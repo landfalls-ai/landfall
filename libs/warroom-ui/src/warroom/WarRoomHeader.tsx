@@ -28,11 +28,9 @@ import {
   statusTone,
 } from '../ds';
 import { href } from '../navigation';
-import { fmtClock, initials, participantName } from '../lib/format';
+import { fmtClock } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
-import { agentColor } from './agentColor';
 import { CategoryBadge } from './CategoryBadge';
-import type { Presence } from '../api/warroom';
 
 // N3 (senior design review): this interface used to be un-exported, despite
 // every other header prop type in this file (`ShareMenuProps`) being a
@@ -71,17 +69,10 @@ export interface WarRoomHeaderProps {
    * dual-connection gate — FR-009 — is not yet satisfied). Already a human
    * sentence (see apiErrors.tsx's raw-code convention); rendered verbatim. */
   startError?: string | null;
-  onVoice: () => void;
-  /** #1050: persistent "you're still in the voice room" indicator — survives
-   * the modal being closed, since being joined no longer lives inside it. */
-  voiceJoined?: boolean;
-  voiceRecording?: boolean;
   onShareAgent: () => void;
   onShareIncident: () => void;
   /** Feature 042 — hand this incident's connector URL to a phone assistant. */
   onConnectAssistant: () => void;
-  /** Everyone currently in the room, for the compact avatar stack. */
-  presence?: Presence[];
   /**
    * Feature 040 (FR-015): this incident is about Landfall's own infrastructure,
    * not a customer's — badged right next to the id so it's distinguishable at
@@ -154,39 +145,6 @@ function VotesNeededBadge({
     >
       <span aria-hidden="true">⚠</span> {votesLabel(count)} waiting on you
     </button>
-  );
-}
-
-/** Up to 4 initials discs for who's currently present, "+N" beyond that.
- * Read-only glance — the interactive per-member sub-tab picker stays where it
- * already lived (`CrewFilter`, inside the room panel); this is not a second
- * copy of that control, just a presence indicator visible without opening chat. */
-function PresenceAvatars({ presence }: { presence: Presence[] }): React.ReactElement | null {
-  const active = presence.filter((p) => p.status === 'present');
-  if (active.length === 0) return null;
-  const shown = active.slice(0, 4);
-  const overflow = active.length - shown.length;
-  return (
-    <div className="wr-header-presence" title={`${active.length} in the room`}>
-      {shown.map((p) => {
-        const color = agentColor(p.humanActorId);
-        return (
-          <span
-            key={p.humanActorId}
-            className="wr-header-avatar"
-            style={{ background: `${color}22`, borderColor: color, color }}
-            title={participantName(p)}
-          >
-            {initials(participantName(p))}
-          </span>
-        );
-      })}
-      {overflow > 0 && (
-        <span className="wr-header-avatar wr-header-avatar--more" title={`${overflow} more`}>
-          +{overflow}
-        </span>
-      )}
-    </div>
   );
 }
 
@@ -278,13 +236,9 @@ export function WarRoomHeader({
   endedAt = null,
   investigation,
   onStart,
-  onVoice,
-  voiceJoined = false,
-  voiceRecording = false,
   onShareAgent,
   onShareIncident,
   onConnectAssistant,
-  presence = [],
   selfMonitoring = false,
   votesNeeded = 0,
   onOpenAttention,
@@ -337,33 +291,15 @@ export function WarRoomHeader({
       )}
       <div className="wr-header-right">
         <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} />
-        <PresenceAvatars presence={presence} />
+        {/* 2026-09-13 (operator directive): no presence discs and no
+            microphone up here — who is in the room, who is speaking, and the
+            voice control all live on the roster line at the top of the chat
+            (CrewFilter), so the same people are not shown twice. */}
         {elapsed !== null && (
           <span className="wr-elapsed" title={endedAt ? 'How long the incident was open' : 'Elapsed since detection'} aria-label="Elapsed">
             {fmtClock(elapsed)}
           </span>
         )}
-        <span className="wr-mic-wrap">
-          <Button
-            variant="outline"
-            small
-            onClick={onVoice}
-            aria-label={voiceJoined ? 'Toggle voice (currently in the voice room)' : 'Toggle voice'}
-          >
-            🎙
-          </Button>
-          {/* #1050: the only persistent trace that you're still in the voice
-              room once the modal is closed — otherwise reopening it is the
-              only way to find out. Amber while just joined, red while a
-              recording is actually active (a stronger, real state). */}
-          {voiceJoined && (
-            <span
-              className={`wr-mic-badge${voiceRecording ? ' wr-mic-badge--recording' : ''}`}
-              title={voiceRecording ? 'Recording in the voice room' : 'Joined the voice room'}
-              aria-hidden="true"
-            />
-          )}
-        </span>
         <ShareMenu
           onShareIncident={onShareIncident}
           onShareAgent={onShareAgent}

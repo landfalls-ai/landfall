@@ -31,7 +31,7 @@ import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { navigate } from '../app/navigate';
-import { projectInvestigators } from '@landfall/warroom-ui';
+import { projectInvestigators, speakerToHumanActorId } from '@landfall/warroom-ui';
 import { pinnedWidgetSeqs } from '@landfall/warroom-ui';
 import { ResolveControl } from '@landfall/warroom-ui';
 import { useResolveIncident } from '@landfall/warroom-ui';
@@ -261,6 +261,10 @@ export function WarRoomPage({
   // and refined by live presence, so a disconnected investigator's
   // sub-investigation stays reachable (and nameable) after they leave.
   const roster = projectInvestigators(events, presence, Date.now());
+  // 2026-09-13: while a voice partial names a speaker, exactly that person's
+  // avatar lights up (header stack + crew chip). Clears when the utterance
+  // finalizes (useLiveRoom nulls the partial on voice.segment).
+  const speakingHumanActorId = speakerToHumanActorId(voice.partial?.speaker, roster);
   const subEntry = roster.find((p) => p.humanActorId === subTab);
   const subNotice = subTab !== 'all' && !subEntry ? 'That investigator has not contributed to this incident; showing the shared canvas.' : null;
   const sub: SubInvestigation | null =
@@ -389,13 +393,9 @@ export function WarRoomPage({
             investigation={investigation}
             onStart={onStart}
             startError={startError}
-            onVoice={() => setVoiceOpen(true)}
-            voiceJoined={voice.joined}
-            voiceRecording={voice.recording}
             onShareAgent={() => setShareOpen(true)}
             onShareIncident={() => setShareIncidentOpen(true)}
             onConnectAssistant={() => setConnectAssistantOpen(true)}
-            presence={presence}
             selfMonitoring={meta.selfMonitoring}
             votesNeeded={attention.counts.total}
             onOpenAttention={onOpenAttention}
@@ -452,6 +452,10 @@ export function WarRoomPage({
               admittedClaimSeqs={admission.admittedSeqs}
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
               stagedSourceSeqs={admission.stagedSourceSeqs}
+              speakingHumanActorId={speakingHumanActorId}
+              onVoice={() => setVoiceOpen(true)}
+              voiceJoined={voice.joined}
+              voiceRecording={voice.recording}
             />
             {view !== 'canvas' ? (
               <main className="wr-canvas" data-testid={`${view}-tab`}>

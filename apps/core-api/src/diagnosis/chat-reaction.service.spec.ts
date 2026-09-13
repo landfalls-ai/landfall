@@ -61,12 +61,15 @@ function makeFakeIncidents() {
   return { incidents, events };
 }
 
-function makeDeps() {
+function makeDeps(chatReaction: Partial<{ alwaysReply: boolean }> = {}) {
   const { incidents, events } = makeFakeIncidents();
   const bus = { subscribe: jest.fn() } as unknown as EventBus;
   const prisma = {} as unknown as PrismaService;
   const config = {
-    chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent' },
+    // 2026-09-13: `alwaysReply` defaults to true in AppConfigService (Beacon
+    // answers every message); a test that wants the old explicit-address gate
+    // passes `{ alwaysReply: false }`.
+    chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent', alwaysReply: true, ...chatReaction },
     diagnosisRunTimeoutMs: 30_000,
   } as unknown as AppConfigService;
   const signals = {
@@ -110,8 +113,15 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
     mockAnswerDirectedMessage.mockReset();
   });
 
-  it('does NOT call the engine for a message that fails the directed-address gate (bare question, no "Beacon"/@agent)', async () => {
+  it('2026-09-13: calls the engine for a bare question too — Beacon answers every message by default', async () => {
+    mockAnswerDirectedMessage.mockResolvedValue({ text: 'Checkout is healthy.', result: {}, wallMs: 5 });
     const { svc } = makeDeps();
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('is checkout healthy?', 0));
+    expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('with CHAT_REACTION_ALWAYS_REPLY=false, does NOT call the engine for a message that fails the directed-address gate (bare question, no "Beacon"/@agent)', async () => {
+    const { svc } = makeDeps({ alwaysReply: false });
     await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('is checkout healthy?', 0));
     expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
   });

@@ -137,11 +137,12 @@ export class AppConfigService {
   }
 
   /** Feature 026: chat-reactive agent settings. */
-  get chatReaction(): { enabled: boolean; maxPerMin: number; mention: string } {
+  get chatReaction(): { enabled: boolean; maxPerMin: number; mention: string; alwaysReply: boolean } {
     return {
       enabled: this.get('CHAT_REACTION_ENABLED') === 'true',
       maxPerMin: this.get('CHAT_REACTION_MAX_PER_MIN'),
       mention: this.get('CHAT_AGENT_MENTION'),
+      alwaysReply: this.get('CHAT_REACTION_ALWAYS_REPLY') !== 'false',
     };
   }
 

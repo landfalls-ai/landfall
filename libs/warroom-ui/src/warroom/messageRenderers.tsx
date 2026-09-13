@@ -269,20 +269,34 @@ function queryLine(p: Record<string, unknown>): React.ReactNode {
   );
 }
 
-/** Feature 20260817-095429 (FR-005): a run of consecutive agent.query events
- * as ONE expandable row. Native <details>: no state, keyboard-friendly. */
+/** Feature 20260817-095429 (FR-005), widened 2026-09-13: a run of routine
+ * activity — Beacon's queries AND companions' queries — as ONE expandable
+ * row that names who was busy. Native <details>: no state, keyboard-friendly. */
 export function renderQueryGroup(group: QueryGroup<IncidentEvent>): React.ReactElement {
   const allDenied = group.denied === group.total;
+  const by = group.by.length > 0 ? ` · ${group.by.join(', ')}` : '';
   return (
     <details key={`qg-${group.firstSeq}`} className={`wr-querygroup${allDenied ? ' wr-querygroup--denied' : ''}`}>
       <summary>
         {allDenied ? '⛔' : '🔎'} {group.total} {group.total === 1 ? 'query' : 'queries'}
+        {by}
         {group.denied > 0 ? ` · ${group.denied} denied` : ''}
         <span className="wr-querygroup-hint">show</span>
       </summary>
       <div className="wr-querygroup-body">
         {group.events.map((e, i) => {
           const p = e.payload as Record<string, unknown>;
+          if (e.type === 'edge.query') {
+            const attr = attributionFromPayload(p);
+            return (
+              <div key={e.seq ?? i} data-seq={e.seq} className="wr-queryline">
+                <span className="wr-mono">
+                  ✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}
+                </span>
+                <span className="ds-muted"> · {attributionLabel(attr)}</span>
+              </div>
+            );
+          }
           return (
             <div key={e.seq ?? i} data-seq={e.seq} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
               <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
@@ -376,16 +390,14 @@ export function renderMessage(
       const actor = String(e.actorId ?? 'you');
       const who = friendlyName(stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor));
       const text = String(p.text ?? '');
-      // 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): a plain,
-      // undirected HUMAN message in an OPEN incident gets a room-visible
-      // client-side cue. Agent/edge-authored chat.message rows (a real,
-      // distinct case — opening-context.ts's own actorType==='human' filter
-      // exists for exactly this reason) and closed/resolved/archived
-      // incidents show no indicator — mirrors shouldReact's own gates
-      // exactly, without touching that gate at all.
-      const notDirected = e.actorType === 'human' && ctx.incidentOpen === true && !isDirectedAddress(text);
+      // 2026-09-13 (operator directive): Beacon answers every message in an
+      // open room, so the 20260822 "not addressed to Beacon" cue would now be
+      // false. `isDirectedAddress` stays exported and sync-tested for the
+      // `CHAT_REACTION_ALWAYS_REPLY=false` deployment that keeps the old gate.
+      void isDirectedAddress;
+      void ctx.incidentOpen;
       return (
-        <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo} notDirected={notDirected}>
+        <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo}>
           {text}
         </HumanBubble>
       );
