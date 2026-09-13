@@ -21,23 +21,28 @@ describe('reaction-policy — loop-safe gate (feature 026, narrowed by 20260818-
     expect(shouldReact(human('hey @agent look at this'), 'active')).toBe(true);
   });
 
-  it('does NOT react to a bare question with neither explicit form present — the corrected behavior (analysis finding C1 / spec.md FR-002)', () => {
-    expect(shouldReact(human('is checkout healthy?'), 'open')).toBe(false);
-    expect(shouldReact(human('what changed at 14:32?'), 'open')).toBe(false);
-    expect(shouldReact(human('status?'), 'open')).toBe(false);
+  it('2026-09-13: reacts to EVERY human message by default — a bare question, a mid-sentence mention, casual chatter (operator directive: no tagging required)', () => {
+    expect(shouldReact(human('is checkout healthy?'), 'open')).toBe(true);
+    expect(shouldReact(human('what changed at 14:32?'), 'open')).toBe(true);
+    expect(shouldReact(human('I think Beacon already covers this case in its usual sweep'), 'open')).toBe(true);
+    expect(shouldReact(human('this looks bad'), 'open')).toBe(true);
   });
 
-  it('does NOT react to a mid-sentence "Beacon" mention that is not the leading token', () => {
-    expect(shouldReact(human('I think Beacon already covers this case in its usual sweep'), 'open')).toBe(false);
+  it('with alwaysReply=false the 20260818-202035 explicit-address gate is exactly as it was', () => {
+    expect(shouldReact(human('is checkout healthy?'), 'open', '@agent', false)).toBe(false);
+    expect(shouldReact(human('I think Beacon already covers this case in its usual sweep'), 'open', '@agent', false)).toBe(false);
+    expect(shouldReact(human('this looks bad'), 'open', '@agent', false)).toBe(false);
+    expect(shouldReact(human('Beacon, check the ALB'), 'open', '@agent', false)).toBe(true);
+    expect(shouldReact(human('hey @agent look at this'), 'open', '@agent', false)).toBe(true);
+  });
+
+  it('never reacts to an empty message, whatever the mode', () => {
+    expect(shouldReact(human('   '), 'open')).toBe(false);
+    expect(shouldReact(human(''), 'open', '@agent', false)).toBe(false);
   });
 
   it('DOES react when "Beacon" is the leading token even if the rest reads as a question — leading-token wins over phrasing (this is the exact example spec.md\'s own senior review corrected: "Beacon already checked that, right?" starts WITH Beacon, so it is a direct address, not a mid-sentence mention)', () => {
     expect(shouldReact(human('Beacon already checked that, right?'), 'open')).toBe(true);
-  });
-
-  it('does NOT react to a human non-question, non-address (casual chatter)', () => {
-    expect(shouldReact(human('this looks bad'), 'open')).toBe(false);
-    expect(shouldReact(human('ok'), 'open')).toBe(false);
   });
 
   it('NEVER reacts to non-human authors — the loop guard', () => {

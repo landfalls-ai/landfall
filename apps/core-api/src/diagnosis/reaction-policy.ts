@@ -61,22 +61,29 @@ export function isDirectedAddress(text: string, mention = '@agent'): boolean {
 }
 
 /**
- * The single loop-safe gate: react ONLY to a human-authored chat.message, in an
- * OPEN incident, that EXPLICITLY addresses the agent. Everything else — the
- * agent's own `agent.message`, other agents'/edge contributions, system/
- * timeline events, and (as of feature 20260818-202035) an ordinary bare
- * question not explicitly addressed to Beacon — returns false, so a reaction
- * can never trigger another reaction and a real LLM turn can never be entered
- * by anything less than an explicit address.
+ * The single loop-safe gate: react ONLY to a human-authored chat.message in an
+ * OPEN incident. Everything else — the agent's own `agent.message`, other
+ * agents'/edge contributions, system/timeline events — returns false, so a
+ * reaction can never trigger another reaction.
+ *
+ * 2026-09-13 (operator directive: "I want Beacon to always respond, I don't
+ * want to have to tag him"): by default EVERY human message in the room is
+ * addressed to Beacon. The explicit-address requirement feature
+ * 20260818-202035 introduced (to bound the cost of a real LLM turn) is kept
+ * behind `alwaysReply = false` (`CHAT_REACTION_ALWAYS_REPLY=false`); the
+ * per-incident and per-asker rate budgets in chat-reaction.service.ts still
+ * bound cost either way. The loop guard and the lifecycle gate are untouched.
  */
 export function shouldReact(
   event: ReactableEvent,
   incidentStatus: string | null | undefined,
   mention = '@agent',
+  alwaysReply = true,
 ): boolean {
   if (event.type !== 'chat.message') return false; // never react to agent.*/edge.*/system events
   if (event.actorType !== 'human') return false; // loop guard: humans only
   if (!isIncidentOpen(incidentStatus)) return false; // lifecycle gate
   const text = event.payload && typeof event.payload === 'object' ? String((event.payload as Record<string, unknown>).text ?? '') : '';
-  return isDirectedAddress(text, mention);
+  if (!text.trim()) return false;
+  return alwaysReply || isDirectedAddress(text, mention);
 }

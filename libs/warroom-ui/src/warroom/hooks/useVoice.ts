@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getVoiceSummary, joinVoice, startRecording, stopRecording, type VoiceSummary } from '../../api/voice';
 
@@ -84,12 +84,41 @@ export interface VoiceController {
  * is active, then clear the local join flag. Nothing here pretends to call a
  * "leave" endpoint that doesn't exist for state that isn't persisted.
  */
-export function useVoice(slug: string, incident: string): VoiceController {
+export function useVoice(slug: string, incident: string, options: { autoJoin?: boolean } = {}): VoiceController {
   const queryClient = useQueryClient();
   const [joined, setJoined] = useState(false);
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const autoJoin = options.autoJoin ?? true;
+  const left = useRef(false);
+
+  // 2026-09-13 (operator directive: "joining a voice conversation should be
+  // the default; I don't want to press the microphone and confirm dialogs"):
+  // entering the incident joins the voice room. Joining is a stateless
+  // simulated-token mint today, so this costs one request and nothing else;
+  // RECORDING stays behind the explicit consent checkbox in the panel. An
+  // explicit Leave sets `left`, and the effect does not re-join behind it.
+  // No one-shot ref guard: React's StrictMode runs this effect twice in dev
+  // and the first run is cancelled, so a guard that remembers the first run
+  // would leave the room never joined (observed 2026-09-13).
+  useEffect(() => {
+    if (!autoJoin || !slug || !incident || left.current) return;
+    let cancelled = false;
+    void joinVoice(slug, incident)
+      .then((t) => {
+        if (cancelled) return;
+        setJoined(true);
+        setMessage(t.simulated ? 'In the voice room (simulated media room)' : 'In the voice room');
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setMessage(`Could not join the voice room: ${(e as Error).message}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoJoin, slug, incident]);
 
   const doStopRecording = async (): Promise<void> => {
     try {
@@ -123,6 +152,7 @@ export function useVoice(slug: string, incident: string): VoiceController {
     join: async () => {
       try {
         const t = await joinVoice(slug, incident);
+        left.current = false;
         setJoined(true);
         setMessage(t.simulated ? 'Joined (simulated media room)' : 'Joined');
         return true;
@@ -146,6 +176,7 @@ export function useVoice(slug: string, incident: string): VoiceController {
     },
     leave: async () => {
       if (recording) await doStopRecording();
+      left.current = true;
       setJoined(false);
       setMessage('Left the voice room');
     },

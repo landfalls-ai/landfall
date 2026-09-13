@@ -1725,3 +1725,131 @@
   font-size: 11px;
   color: var(--t3);
 }
+
+/* ── 2026-09-13: a calmer conversation, a roster that fits, a room that shows
+   who is speaking (operator directives; see ChatStream/CrewFilter/useVoice) ── */
+
+/* A continued turn: the same voice as the row above — no avatar, no name line,
+   the bubble alone, tucked under the previous one. */
+.wr-row--cont,
+.wr-flaggable.wr-row--cont {
+  margin-top: -6px;
+}
+.wr-row--cont .wr-msg > .ds-agentmark,
+.wr-row--cont .wr-msg > .wr-avatar-edge,
+.wr-row--cont .wr-msg > .wr-avatar-human {
+  visibility: hidden;
+}
+.wr-row--cont .wr-msg-meta {
+  display: none;
+}
+
+/* The roster head: one line with a people icon and the counts. */
+.wr-crew-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wr-crew-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  cursor: pointer;
+}
+.wr-crew-toggle:hover,
+.wr-crew-toggle:focus-visible {
+  color: var(--t1);
+  border-color: var(--acbd);
+}
+.wr-crew-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+.wr-crew-caret {
+  color: var(--t3);
+}
+.wr-crew[data-expanded='true'] .wr-crew-chips {
+  margin-top: 7px;
+}
+.wr-crew-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wr-crew-clear {
+  font-size: 11px;
+  color: var(--t3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.wr-crew-chip--left-toggle {
+  color: var(--t3);
+  border-color: var(--hair);
+  background: transparent;
+}
+
+/* Speaking: the one avatar that lights up while a voice partial names them. */
+@keyframes wrSpeaking {
+  0% {
+    box-shadow: 0 0 0 2px var(--sf), 0 0 0 4px currentColor;
+  }
+  100% {
+    box-shadow: 0 0 0 2px var(--sf), 0 0 0 7px transparent;
+  }
+}
+.wr-header-avatar--speaking,
+.wr-crew-avatar--speaking {
+  animation: wrSpeaking 1.1s ease-out infinite;
+}
+.wr-crew-chip--speaking {
+  box-shadow: 0 0 0 2px currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-header-avatar--speaking,
+  .wr-crew-avatar--speaking {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--sf), 0 0 0 4px currentColor;
+  }
+}
+
+/* The voice control and the speaker, on the roster line (moved out of the
+   incident header 2026-09-13 so nobody is shown twice). */
+.wr-crew-voice {
+  margin-left: auto;
+}
+.wr-crew-voice-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+.wr-crew-voice-btn:hover,
+.wr-crew-voice-btn:focus-visible {
+  border-color: var(--acbd);
+}
+.wr-crew-speaking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--t2);
+}

@@ -246,6 +246,9 @@ export const configSchema = z.object({
   CHAT_REACTION_MAX_PER_MIN: z.coerce.number().default(6),
   /** The @-mention token that addresses the system agent in chat. */
   CHAT_AGENT_MENTION: z.string().default('@agent'),
+  /** 2026-09-13 (operator directive): Beacon answers EVERY human message in an
+   *  open room; `false` restores the explicit-address gate of 20260818-202035. */
+  CHAT_REACTION_ALWAYS_REPLY: z.string().default('true'),
 
   // Feature 029: context-vetting quarantine quorum. An item is quarantined when
   // net-concur >= THRESHOLD AND >= MIN_VOTERS distinct concurring voters (with at

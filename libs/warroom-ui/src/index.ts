@@ -116,6 +116,7 @@ export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSecti
 export { ItemHistory } from './governance/ItemHistory';
 export { PullRoster } from './governance/PullRoster';
 export * from './warroom/investigators';
+export * from './warroom/speaking';
 export * from './warroom/pins';
 
 // ---- the war room's hooks and store -------------------------------------

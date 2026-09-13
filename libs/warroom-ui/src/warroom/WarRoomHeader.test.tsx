@@ -12,7 +12,6 @@ const baseProps = {
   displayId: 'Acme 42',
   investigation: 'idle' as const,
   onStart: () => undefined,
-  onVoice: () => undefined,
   onShareAgent: () => undefined,
   onShareIncident: () => undefined,
   onConnectAssistant: () => undefined,
@@ -113,30 +112,15 @@ describe('WarRoomHeader — classification badge (639-incident-classification)',
   });
 });
 
-// #1050 — the mic button's persistent "still in the voice room" indicator,
-// the only trace of that state once the modal (which no longer owns it) is closed.
-describe('WarRoomHeader — voice presence badge', () => {
-  it('renders no badge when not joined', () => {
+// 2026-09-13 (operator directive): the header carries NO presence discs and NO
+// microphone — who is in the room, who is speaking and the voice control all
+// live on the roster line at the top of the chat (CrewFilter), once.
+describe('WarRoomHeader — no presence or voice chrome', () => {
+  it('renders neither an avatar stack nor a mic control', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
-    expect(html).not.toContain('wr-mic-badge');
-  });
-
-  it('renders the joined badge, not the recording variant, when joined but not recording', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} voiceJoined />);
-    expect(html).toContain('wr-mic-badge');
-    expect(html).not.toContain('wr-mic-badge--recording');
-    expect(html).toContain('Joined the voice room');
-  });
-
-  it('escalates to the recording badge variant while actively recording', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} voiceJoined voiceRecording />);
-    expect(html).toContain('wr-mic-badge--recording');
-    expect(html).toContain('Recording in the voice room');
-  });
-
-  it('never shows the recording badge without being joined', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} voiceRecording />);
-    expect(html).not.toContain('wr-mic-badge');
+    expect(html).not.toContain('wr-header-presence');
+    expect(html).not.toContain('wr-mic');
+    expect(html).not.toContain('🎙');
   });
 });
 

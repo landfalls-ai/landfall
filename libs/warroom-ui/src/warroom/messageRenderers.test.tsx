@@ -171,10 +171,11 @@ describe('isIncidentOpen (mirrors reaction-policy.spec.ts, plus archived)', () =
   });
 });
 
-describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4)', () => {
-  it('shows the indicator for a plain undirected human message in an open incident', () => {
+describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4, retired 2026-09-13)', () => {
+  it('2026-09-13: no indicator on a plain human message — Beacon answers every message now', () => {
     const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), { incidentOpen: true });
-    expect(html).toContain('not addressed to Beacon');
+    expect(html).not.toContain('not addressed to Beacon');
+    expect(html).toContain('you didnt create a widget');
   });
 
   it('does NOT show the indicator for a message explicitly addressed to Beacon', () => {
