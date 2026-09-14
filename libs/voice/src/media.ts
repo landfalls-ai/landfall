@@ -28,11 +28,13 @@ export interface IssueTokenOptions {
   nowMs?: number;
 }
 
-/** The media-server port. verify()-style: implementations orchestrate, never embed media. */
+/** The media-server port. verify()-style: implementations orchestrate, never embed media.
+ * `issueToken` may be asynchronous: a real SFU's token is a signed JWT and the
+ * signing libraries are async (2026-09-14, the LiveKit adapter in core-api). */
 export interface MediaServerAdapter {
   readonly id: string;
   readonly simulated: boolean;
-  issueToken(opts: IssueTokenOptions): VoiceRoomToken;
+  issueToken(opts: IssueTokenOptions): VoiceRoomToken | Promise<VoiceRoomToken>;
 }
 
 /**
@@ -48,9 +50,21 @@ export class SimulatedMediaServerAdapter implements MediaServerAdapter {
     const now = opts.nowMs ?? Date.now();
     const ttl = opts.ttlMs ?? 60 * 60 * 1000;
     const expiresAt = new Date(now + ttl).toISOString();
-    const claims = { room: opts.room, identity: opts.identity, exp: Math.floor((now + ttl) / 1000), sim: true };
+    const claims = {
+      room: opts.room,
+      identity: opts.identity,
+      exp: Math.floor((now + ttl) / 1000),
+      sim: true,
+    };
     const token = `sim.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
-    return { room: opts.room, identity: opts.identity, token, url: 'wss://simulated.local/rtc', expiresAt, simulated: true };
+    return {
+      room: opts.room,
+      identity: opts.identity,
+      token,
+      url: 'wss://simulated.local/rtc',
+      expiresAt,
+      simulated: true,
+    };
   }
 }
 
@@ -71,6 +85,10 @@ export function checkRecordingConsent(consent: unknown): ConsentResult {
 }
 
 /** Provenance for a simulated/live recording session (engine label is the adapter id). */
-export function recordingProvenance(adapter: MediaServerAdapter, mode: 'live' | 'batch', recordingKey?: string): VoiceProvenance {
+export function recordingProvenance(
+  adapter: MediaServerAdapter,
+  mode: 'live' | 'batch',
+  recordingKey?: string,
+): VoiceProvenance {
   return { engine: adapter.id, mode, ...(recordingKey ? { recordingKey } : {}) };
 }

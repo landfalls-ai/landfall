@@ -21,8 +21,21 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 // than a missing stylesheet. Found by the operator looking at the actual
 // running app, the same way the five apps/edge bugs were.
 import '@landfall/warroom-ui/src/warroom/warroom.css';
-import { getMe, getAccessToken, startDiagnosis, markAppliedExternally, pinWidget, unpinWidget } from '../api';
-import { projectArtifacts, projectEdgeWidgets, projectWidgets, findEdgeWidgetBySeq, type WidgetVM } from '@landfall/warroom-ui';
+import {
+  getMe,
+  getAccessToken,
+  startDiagnosis,
+  markAppliedExternally,
+  pinWidget,
+  unpinWidget,
+} from '../api';
+import {
+  projectArtifacts,
+  projectEdgeWidgets,
+  projectWidgets,
+  findEdgeWidgetBySeq,
+  type WidgetVM,
+} from '@landfall/warroom-ui';
 import { overlayFindingCount } from '@landfall/warroom-ui';
 import { countFindings } from '@landfall/warroom-ui';
 import { WarRoomHeader } from '@landfall/warroom-ui';
@@ -85,7 +98,12 @@ export function WarRoomPage({
   view?: IncidentTab;
   /** The document tabs' content and their one-line note / actions, which ride
    * the tab strip's right end (`DocShell` builds this). */
-  doc?: { note?: React.ReactNode; actions?: React.ReactNode; width?: number; children: React.ReactNode };
+  doc?: {
+    note?: React.ReactNode;
+    actions?: React.ReactNode;
+    width?: number;
+    children: React.ReactNode;
+  };
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
@@ -131,9 +149,6 @@ export function WarRoomPage({
   };
   const voiceOpen = useWarroomStore((s) => s.voiceOpen);
   const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
-  // #1050: lives at THIS level (not inside VoicePanel) so being joined
-  // survives the modal closing — see VoicePanel's header comment.
-  const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
   // 20260903-223324 (US2): the chat's widget-build indicator's "show". The
@@ -142,7 +157,8 @@ export function WarRoomPage({
   const showWidget = React.useCallback(
     (widgetId: string) => {
       flashWidget(widgetId);
-      if (view !== 'canvas') navigate(href.warroom(slug, incident, subTab !== 'all' ? subTab : null));
+      if (view !== 'canvas')
+        navigate(href.warroom(slug, incident, subTab !== 'all' ? subTab : null));
     },
     [flashWidget, view, slug, incident, subTab],
   );
@@ -168,14 +184,25 @@ export function WarRoomPage({
   // incident's classification.
   const categoryCtl = useCategoryOverride(slug, incident, meta.category);
   const humanEvent = useHumanEvent(slug, incident);
-  const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
-  const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
+  const onPin = (sourceSeq: number): void =>
+    void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
+  const onUnpin = (sourceSeq: number): void =>
+    void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
   // 20260903-223324 (US1): the one control for a suggestion, on the Remediation
   // widget's footer. `remediationId` is set for a track suggestion so the
   // reducer and the seq-keyed projection agree.
   const onMarkApplied = (sourceSeq: number, remediationId?: string): void => {
     const note = window.prompt('Applied outside Landfall — add a short note (optional):') ?? '';
-    void humanEvent.run((seq) => markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined, remediationId));
+    void humanEvent.run((seq) =>
+      markAppliedExternally(
+        slug,
+        incident,
+        seq,
+        sourceSeq,
+        note.trim() || undefined,
+        remediationId,
+      ),
+    );
   };
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
@@ -194,6 +221,13 @@ export function WarRoomPage({
     enabled: Boolean(getAccessToken()),
   });
   const orgName = meQuery.data?.sessionOrganization?.name ?? null;
+  // #1050: lives at THIS level (not inside VoicePanel) so being joined
+  // survives the modal closing — see VoicePanel's header comment.
+  // 2026-09-14: the viewer's own name is what their live captions and batch
+  // segments are attributed to, so the roster highlight can find them.
+  const voice = useVoice(slug, incident, {
+    speakerName: meQuery.data?.displayName || meQuery.data?.email?.split('@')[0] || null,
+  });
   // Feature 20260903-101046: the viewer's own actor id, for the Context
   // tab's author-only "Withdraw" on a waiting finding. Display-only; the
   // server enforces authorship.
@@ -222,7 +256,13 @@ export function WarRoomPage({
   // (responders must see a source that is down); a widget that never built at all
   // (no module) stays off the canvas as before.
   const widgets = liveWidgets.widgets
-    .filter((w) => w.status === 'rendered' || w.status === 'pending' || w.status === 'no-data' || (w.status === 'failed' && Boolean(w.moduleId)))
+    .filter(
+      (w) =>
+        w.status === 'rendered' ||
+        w.status === 'pending' ||
+        w.status === 'no-data' ||
+        (w.status === 'failed' && Boolean(w.moduleId)),
+    )
     .map((w) => overlayFindingCount(w, findingCount));
   const canvasToolbar = (
     <CanvasToolbar
@@ -245,18 +285,27 @@ export function WarRoomPage({
     const out: WidgetVM[] = [];
     for (const seq of pinnedSeqs) {
       const w = findEdgeWidgetBySeq(allEdgeWidgets, seq);
-      if (w && w.status === 'rendered' && !out.some((o) => o.id === w.id)) out.push({ ...w, pinned: true });
+      if (w && w.status === 'rendered' && !out.some((o) => o.id === w.id))
+        out.push({ ...w, pinned: true });
     }
     return out;
   })();
   const isPinned = (w: WidgetVM): boolean =>
-    w.sourceSeq != null && (pinnedSeqs.has(w.sourceSeq) || (w.versions ?? []).some((v) => v.sourceSeq != null && pinnedSeqs.has(v.sourceSeq)));
+    w.sourceSeq != null &&
+    (pinnedSeqs.has(w.sourceSeq) ||
+      (w.versions ?? []).some((v) => v.sourceSeq != null && pinnedSeqs.has(v.sourceSeq)));
 
   // Shared artifacts (feature 025): folded live from `artifact.shared` events.
   const artifacts = projectArtifacts(events, slug, incident);
 
   // Sub-investigation (022): clicking a participant shows THEIR dashboard + trail.
-  const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
+  const SUB_TRAIL = [
+    'edge.finding',
+    'edge.hypothesis',
+    'edge.query',
+    'edge.action.proposed',
+    'edge.widget',
+  ];
   // Feature 20260817-095429 (FR-012): the roster is folded from the timeline
   // and refined by live presence, so a disconnected investigator's
   // sub-investigation stays reachable (and nameable) after they leave.
@@ -264,9 +313,15 @@ export function WarRoomPage({
   // 2026-09-13: while a voice partial names a speaker, exactly that person's
   // avatar lights up (header stack + crew chip). Clears when the utterance
   // finalizes (useLiveRoom nulls the partial on voice.segment).
-  const speakingHumanActorId = speakerToHumanActorId(voice.partial?.speaker, roster);
+  // 2026-09-14: with a real SFU the speaker list comes from the SFU itself
+  // (identity = actor id), and wins over the caption-derived guess.
+  const speakingHumanActorId =
+    voice.speakingIdentities[0] ?? speakerToHumanActorId(voice.partial?.speaker, roster);
   const subEntry = roster.find((p) => p.humanActorId === subTab);
-  const subNotice = subTab !== 'all' && !subEntry ? 'That investigator has not contributed to this incident; showing the shared canvas.' : null;
+  const subNotice =
+    subTab !== 'all' && !subEntry
+      ? 'That investigator has not contributed to this incident; showing the shared canvas.'
+      : null;
   const sub: SubInvestigation | null =
     subTab !== 'all' && subEntry
       ? {
@@ -292,8 +347,11 @@ export function WarRoomPage({
   // (a new agent.run.started) flips the room back to running.
   const lastRun = [...agentEvents]
     .reverse()
-    .find((e) =>
-      e.type === 'agent.run.started' || e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
+    .find(
+      (e) =>
+        e.type === 'agent.run.started' ||
+        e.type === 'agent.run.concluded' ||
+        e.type === 'agent.run.gaveup',
     );
   const rawInvestigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
     ? 'running'
@@ -327,7 +385,9 @@ export function WarRoomPage({
       const contradicts = (e.payload as { contradicts?: number[] } | null)?.contradicts;
       if (!Array.isArray(contradicts) || contradicts.length === 0) return false;
       return events.some(
-        (a) => a.type === 'claim.admitted' && (a.payload as { claimSeq?: number } | null)?.claimSeq === e.seq,
+        (a) =>
+          a.type === 'claim.admitted' &&
+          (a.payload as { claimSeq?: number } | null)?.claimSeq === e.seq,
       );
     });
   const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = concludedButContradicted
@@ -379,107 +439,115 @@ export function WarRoomPage({
   return (
     <div className="shell-main">
       <div className="wr-root">
-          <WarRoomHeader
-            slug={slug}
-            displayId={headerDisplayId}
-            live={!closedLike}
-            archived={archived}
-            severity={meta.severity}
-            status={meta.status}
-            category={meta.category}
-            categoryConfirmed={meta.categoryConfirmed}
-            openedAt={openedAt}
-            endedAt={endedAt}
-            investigation={investigation}
-            onStart={onStart}
-            startError={startError}
-            onShareAgent={() => setShareOpen(true)}
-            onShareIncident={() => setShareIncidentOpen(true)}
-            onConnectAssistant={() => setConnectAssistantOpen(true)}
-            selfMonitoring={meta.selfMonitoring}
-            votesNeeded={attention.counts.total}
-            attentionItems={attention.votesAwaited.map((v) => v.statement)}
-            onOpenAttention={onOpenAttention}
-            stageSlot={
-              <StageControl
-                stage={meta.stage}
-                archived={archived}
-                pending={stageCtl.pending}
-                error={stageCtl.error}
-                onAdvance={stageCtl.advance}
-                compact
-              />
-            }
-            resolveSlot={
-              <ResolveControl
-                status={meta.status}
-                archived={archived}
-                pending={resolveCtl.pending}
-                error={resolveCtl.error}
-                onResolve={resolveCtl.resolve}
-                onReopen={resolveCtl.reopen}
-                compact
-              />
-            }
-            categorySlot={
-              <CategoryOverrideControl
-                category={meta.category}
-                confirmed={meta.categoryConfirmed}
-                archived={archived}
-                pending={categoryCtl.pending}
-                error={categoryCtl.error}
-                onSetCategory={categoryCtl.setCategory}
-                compact
-              />
-            }
-          />
-          <div className="wr-body">
-            <RoomPanel
-              events={events}
-              presence={presence}
-              summary={summary}
-              investigation={investigation}
+        <WarRoomHeader
+          slug={slug}
+          displayId={headerDisplayId}
+          live={!closedLike}
+          archived={archived}
+          severity={meta.severity}
+          status={meta.status}
+          category={meta.category}
+          categoryConfirmed={meta.categoryConfirmed}
+          openedAt={openedAt}
+          endedAt={endedAt}
+          investigation={investigation}
+          onStart={onStart}
+          startError={startError}
+          onShareAgent={() => setShareOpen(true)}
+          onShareIncident={() => setShareIncidentOpen(true)}
+          onConnectAssistant={() => setConnectAssistantOpen(true)}
+          selfMonitoring={meta.selfMonitoring}
+          votesNeeded={attention.counts.total}
+          attentionItems={attention.votesAwaited.map((v) => v.statement)}
+          onOpenAttention={onOpenAttention}
+          stageSlot={
+            <StageControl
+              stage={meta.stage}
               archived={archived}
-              // 20260822-beacon-core-loop-hardening (Story 4): reuses `closedLike`
-              // (already computed above for the header's own elapsed-clock freeze,
-              // incidentEnd.ts's isEndedStatus) — no new status derivation, no new
-              // API call. "Open" = not resolved/closed/mitigated/recovered/done/archived.
-              incidentOpen={!closedLike}
-              onShowWidget={showWidget}
-              onSend={composer.send}
-              sending={composer.sending}
-              quarantinedSeqs={vetting.quarantinedSeqs}
-              onFlag={onFlag}
-              admittedClaimSeqs={admission.admittedSeqs}
-              shadowExcludedSeqs={admission.shadowExcludedSeqs}
-              stagedSourceSeqs={admission.stagedSourceSeqs}
-              speakingHumanActorId={speakingHumanActorId}
-              onVoice={() => setVoiceOpen(true)}
-              voiceJoined={voice.joined}
-              voiceRecording={voice.recording}
+              pending={stageCtl.pending}
+              error={stageCtl.error}
+              onAdvance={stageCtl.advance}
+              compact
             />
-            {view !== 'canvas' ? (
-              <main className="wr-canvas" data-testid={`${view}-tab`}>
-                <IncidentSubTabs
-                  slug={slug}
-                  incident={incident}
-                  active={view}
-                  trailing={
-                    doc && (doc.note || doc.actions) ? (
-                      <>
-                        {doc.note && <span className="doc-note">{doc.note}</span>}
-                        {doc.actions}
-                      </>
-                    ) : undefined
-                  }
-                />
-                <div className="wr-context">
-                  <div className={inner.className} style={inner.style}>
-                    {view === 'context' ? <ContextView slug={slug} incident={incident} viewerHumanActorId={viewerHumanActorId} /> : doc?.children}
-                  </div>
+          }
+          resolveSlot={
+            <ResolveControl
+              status={meta.status}
+              archived={archived}
+              pending={resolveCtl.pending}
+              error={resolveCtl.error}
+              onResolve={resolveCtl.resolve}
+              onReopen={resolveCtl.reopen}
+              compact
+            />
+          }
+          categorySlot={
+            <CategoryOverrideControl
+              category={meta.category}
+              confirmed={meta.categoryConfirmed}
+              archived={archived}
+              pending={categoryCtl.pending}
+              error={categoryCtl.error}
+              onSetCategory={categoryCtl.setCategory}
+              compact
+            />
+          }
+        />
+        <div className="wr-body">
+          <RoomPanel
+            events={events}
+            presence={presence}
+            summary={summary}
+            investigation={investigation}
+            archived={archived}
+            // 20260822-beacon-core-loop-hardening (Story 4): reuses `closedLike`
+            // (already computed above for the header's own elapsed-clock freeze,
+            // incidentEnd.ts's isEndedStatus) — no new status derivation, no new
+            // API call. "Open" = not resolved/closed/mitigated/recovered/done/archived.
+            incidentOpen={!closedLike}
+            onShowWidget={showWidget}
+            onSend={composer.send}
+            sending={composer.sending}
+            quarantinedSeqs={vetting.quarantinedSeqs}
+            onFlag={onFlag}
+            admittedClaimSeqs={admission.admittedSeqs}
+            shadowExcludedSeqs={admission.shadowExcludedSeqs}
+            stagedSourceSeqs={admission.stagedSourceSeqs}
+            speakingHumanActorId={speakingHumanActorId}
+            onVoice={() => setVoiceOpen(true)}
+            voiceJoined={voice.joined}
+            voiceRecording={voice.recording}
+          />
+          {view !== 'canvas' ? (
+            <main className="wr-canvas" data-testid={`${view}-tab`}>
+              <IncidentSubTabs
+                slug={slug}
+                incident={incident}
+                active={view}
+                trailing={
+                  doc && (doc.note || doc.actions) ? (
+                    <>
+                      {doc.note && <span className="doc-note">{doc.note}</span>}
+                      {doc.actions}
+                    </>
+                  ) : undefined
+                }
+              />
+              <div className="wr-context">
+                <div className={inner.className} style={inner.style}>
+                  {view === 'context' ? (
+                    <ContextView
+                      slug={slug}
+                      incident={incident}
+                      viewerHumanActorId={viewerHumanActorId}
+                    />
+                  ) : (
+                    doc?.children
+                  )}
                 </div>
-              </main>
-            ) : (
+              </div>
+            </main>
+          ) : (
             <CanvasPanel
               slug={slug}
               incident={incident}
@@ -521,27 +589,27 @@ export function WarRoomPage({
                 </>
               }
             />
-            )}
-          </div>
-          {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
-          {shareOpen && (
-            <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
           )}
-          {shareIncidentOpen && (
-            <ShareIncidentDialog
-              slug={slug}
-              incident={incident}
-              onClose={() => setShareIncidentOpen(false)}
-            />
-          )}
-          {connectAssistantOpen && (
-            <ConnectAssistantAction
-              slug={slug}
-              incidentNumber={meta.number ?? null}
-              displayId={resolvedDisplayId}
-              onClose={() => setConnectAssistantOpen(false)}
-            />
-          )}
+        </div>
+        {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
+        {shareOpen && (
+          <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
+        )}
+        {shareIncidentOpen && (
+          <ShareIncidentDialog
+            slug={slug}
+            incident={incident}
+            onClose={() => setShareIncidentOpen(false)}
+          />
+        )}
+        {connectAssistantOpen && (
+          <ConnectAssistantAction
+            slug={slug}
+            incidentNumber={meta.number ?? null}
+            displayId={resolvedDisplayId}
+            onClose={() => setConnectAssistantOpen(false)}
+          />
+        )}
       </div>
     </div>
   );

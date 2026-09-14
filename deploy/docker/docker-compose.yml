@@ -12,11 +12,11 @@ services:
       POSTGRES_PASSWORD: landfall
       POSTGRES_DB: landfall
     ports:
-      - "5432:5432"
+      - '5432:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U landfall"]
+      test: ['CMD-SHELL', 'pg_isready -U landfall']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -27,11 +27,11 @@ services:
   valkey:
     image: valkey/valkey:8-alpine
     ports:
-      - "6379:6379"
+      - '6379:6379'
     volumes:
       - valkey-data:/data
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ['CMD', 'valkey-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -40,10 +40,10 @@ services:
   # NATS with JetStream — async bus + event distribution. -m 8222 exposes monitoring.
   nats:
     image: nats:2.10-alpine
-    command: ["-js", "-m", "8222"]
+    command: ['-js', '-m', '8222']
     ports:
-      - "4222:4222"   # client connections
-      - "8222:8222"   # HTTP monitoring
+      - '4222:4222' # client connections
+      - '8222:8222' # HTTP monitoring
     volumes:
       - nats-data:/data
     restart: unless-stopped
@@ -54,12 +54,12 @@ services:
   # startup ordering. Do not use dev-mode/H2 in production.
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
-    command: ["start-dev", "--import-realm"]
+    command: ['start-dev', '--import-realm']
     environment:
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: admin
     ports:
-      - "8080:8080"
+      - '8080:8080'
     volumes:
       - ./keycloak:/opt/keycloak/data/import
     depends_on:
@@ -80,18 +80,18 @@ services:
   # complete before `openfga` starts; it's a one-shot job, safe to re-run.
   openfga-migrate:
     image: openfga/openfga:latest
-    command: ["migrate"]
+    command: ['migrate']
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
       OPENFGA_DATASTORE_URI: postgresql://landfall:landfall@postgres:5432/landfall?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
-    restart: "no"
+    restart: 'no'
 
   openfga:
     image: openfga/openfga:latest
-    command: ["run"]
+    command: ['run']
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
       OPENFGA_DATASTORE_URI: postgresql://landfall:landfall@postgres:5432/landfall?sslmode=disable
@@ -99,23 +99,23 @@ services:
       openfga-migrate:
         condition: service_completed_successfully
     ports:
-      - "8081:8080"   # host 8081 = OpenFGA HTTP API (matches OPENFGA_API_URL)
-      - "8082:8081"   # gRPC API (optional)
+      - '8081:8080' # host 8081 = OpenFGA HTTP API (matches OPENFGA_API_URL)
+      - '8082:8081' # gRPC API (optional)
     restart: unless-stopped
 
   # MailHog — captures magic-link / outbound mail locally.
   mailhog:
     image: mailhog/mailhog:latest
     ports:
-      - "1025:1025"   # SMTP
-      - "8025:8025"   # web UI
+      - '1025:1025' # SMTP
+      - '8025:8025' # web UI
     restart: unless-stopped
 
   # stripe-mock — local Stripe API for billing development.
   stripe-mock:
     image: stripe/stripe-mock:latest
     ports:
-      - "12111:12111"
+      - '12111:12111'
     restart: unless-stopped
 
   # OpenBao — Vault-compatible secrets manager, dev mode (pluggable-core T032).
@@ -126,10 +126,24 @@ services:
     image: openbao/openbao:latest
     command: server -dev -dev-root-token-id=root -dev-listen-address=0.0.0.0:8200
     environment:
-      SKIP_SETCAP: "true"
+      SKIP_SETCAP: 'true'
       BAO_DEV_ROOT_TOKEN_ID: root
     ports:
-      - "8200:8200"
+      - '8200:8200'
+    restart: unless-stopped
+
+  # LiveKit — the OSS WebRTC SFU the voice room's real media transport uses
+  # (feature 020's "adopted SFU", wired 2026-09-14). Off the app's path unless
+  # VOICE_MEDIA_PROVIDER=livekit; the placeholder key pair lives in livekit.yaml.
+  livekit:
+    image: livekit/livekit-server:latest
+    command: ['--config', '/etc/livekit.yaml']
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - '7880:7880' # signalling websocket (LIVEKIT_URL=ws://localhost:7880)
+      - '7881:7881' # ICE over TCP
+      - '7882:7882/udp' # ICE over UDP (one multiplexed port)
     restart: unless-stopped
 
   # LocalStack — emulated AWS for the read-only telemetry adapters + simulation
@@ -139,21 +153,21 @@ services:
     image: localstack/localstack:4.9
     environment:
       SERVICES: cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3,secretsmanager
-      DEBUG: "0"
+      DEBUG: '0'
       AWS_DEFAULT_REGION: us-east-1
       # Demo credentials — LocalStack accepts any values; these are the dummy
       # creds the app + `awslocal` use. NEVER real AWS credentials.
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
     ports:
-      - "4566:4566"   # LocalStack edge (matches AWS_ENDPOINT_URL)
+      - '4566:4566' # LocalStack edge (matches AWS_ENDPOINT_URL)
     volumes:
       - localstack-data:/var/lib/localstack
       # Seed demo AWS resources (ECS cluster/service + CloudFront distribution)
       # that feature-007 remediation acts on. Runs once LocalStack is ready.
       - ./localstack/init:/etc/localstack/init/ready.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/health || exit 1"]
+      test: ['CMD-SHELL', 'curl -sf http://localhost:4566/_localstack/health || exit 1']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -166,9 +180,9 @@ services:
     image: mockserver/mockserver:latest
     environment:
       MOCKSERVER_INITIALIZATION_JSON_PATH: /config/initializerJson.json
-      MOCKSERVER_SERVER_PORT: "1080"
+      MOCKSERVER_SERVER_PORT: '1080'
     ports:
-      - "8083:1080"   # matches DATADOG_API_BASE
+      - '8083:1080' # matches DATADOG_API_BASE
     volumes:
       - ./mock-datadog:/config:ro
     restart: unless-stopped
@@ -183,9 +197,9 @@ services:
     image: mockserver/mockserver:latest
     environment:
       MOCKSERVER_INITIALIZATION_JSON_PATH: /config/initializerJson.json
-      MOCKSERVER_SERVER_PORT: "1080"
+      MOCKSERVER_SERVER_PORT: '1080'
     ports:
-      - "8084:1080"
+      - '8084:1080'
     volumes:
       - ./mock-buzz-relay:/config:ro
     restart: unless-stopped
@@ -202,14 +216,14 @@ services:
   # OpenTelemetry Collector — OTLP receiver → Tempo (traces) + Prometheus (metrics).
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.115.1
-    profiles: ["observability"]
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    profiles: ['observability']
+    command: ['--config=/etc/otelcol-contrib/config.yaml']
     volumes:
       - ../observability/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
     ports:
-      - "4317:4317"   # OTLP gRPC
-      - "4318:4318"   # OTLP HTTP (matches OTEL_EXPORTER_OTLP_ENDPOINT)
-      - "8889:8889"   # Prometheus scrape endpoint (republished app/span metrics)
+      - '4317:4317' # OTLP gRPC
+      - '4318:4318' # OTLP HTTP (matches OTEL_EXPORTER_OTLP_ENDPOINT)
+      - '8889:8889' # Prometheus scrape endpoint (republished app/span metrics)
     depends_on:
       - tempo
     restart: unless-stopped
@@ -217,35 +231,35 @@ services:
   # Tempo — distributed trace storage; queried by Grafana.
   tempo:
     image: grafana/tempo:2.6.1
-    profiles: ["observability"]
-    command: ["-config.file=/etc/tempo.yaml"]
+    profiles: ['observability']
+    command: ['-config.file=/etc/tempo.yaml']
     volumes:
       - ../observability/tempo.yaml:/etc/tempo.yaml:ro
       - tempo-data:/var/tempo
     ports:
-      - "3200:3200"   # Tempo HTTP query API
+      - '3200:3200' # Tempo HTTP query API
     restart: unless-stopped
 
   # Prometheus — scrapes the collector's Prometheus endpoint (RED metrics) and (20260824-otel-
   # collector, T010) core-api's own direct exporter + Alertmanager's alerting rules.
   prometheus:
     image: prom/prometheus:v3.0.1
-    profiles: ["observability"]
+    profiles: ['observability']
     command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
+      - '--config.file=/etc/prometheus/prometheus.yml'
     volumes:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../observability/prometheus-rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      - '9090:9090'
     # core-api runs on the HOST (`pnpm nx serve core-api`), not as a compose service — unlike
     # otel-collector/tempo/grafana above, which are all reached by their compose service name.
     # `host.docker.internal` needs this explicit mapping on Linux (Docker Desktop on macOS/Windows
     # already provides it); harmless everywhere else. See deploy/observability/prometheus.yml's
     # `core-api` job, which targets `host.docker.internal:9464`.
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - 'host.docker.internal:host-gateway'
     depends_on:
       - alertmanager
     restart: unless-stopped
@@ -256,16 +270,16 @@ services:
   # `PUBLIC_BASE_URL` core-api is running with locally (see deploy/observability/alertmanager.yml).
   alertmanager:
     image: prom/alertmanager:v0.28.1
-    profiles: ["observability"]
+    profiles: ['observability']
     command:
-      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
     volumes:
       - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
     ports:
-      - "9093:9093"
+      - '9093:9093'
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - 'host.docker.internal:host-gateway'
     restart: unless-stopped
 
   # 20260821-160438-loki (T011) — self-hosted log aggregation, local-dev parity with the AWS
@@ -273,14 +287,14 @@ services:
   # the directory root (research.md R10 — auth_enabled: false makes "fake" the literal tenant id).
   loki:
     image: grafana/loki:3.2.1
-    profiles: ["observability"]
-    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    profiles: ['observability']
+    command: ['-config.file=/etc/loki/loki-config.yaml']
     volumes:
       - ../observability/loki-config.yaml:/etc/loki/loki-config.yaml:ro
       - ../observability/loki-rules.yml:/etc/loki/rules/fake/rules.yml:ro
       - loki-data:/loki
     ports:
-      - "3100:3100"
+      - '3100:3100'
     depends_on:
       - alertmanager
     restart: unless-stopped
@@ -292,8 +306,8 @@ services:
   # reasoning as the AWS deployment's identical mount.
   promtail:
     image: grafana/promtail:3.2.1
-    profiles: ["observability"]
-    command: ["-config.file=/etc/promtail/promtail-config.yaml"]
+    profiles: ['observability']
+    command: ['-config.file=/etc/promtail/promtail-config.yaml']
     volumes:
       - ../observability/promtail-config.yaml:/etc/promtail/promtail-config.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -304,11 +318,11 @@ services:
   # Grafana — dashboards (request rate/latency) + trace exploration (Tempo).
   grafana:
     image: grafana/grafana:11.4.0
-    profiles: ["observability"]
+    profiles: ['observability']
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
     volumes:
       - ../observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
@@ -320,7 +334,7 @@ services:
       - ../observability/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "3300:3000"   # Grafana UI (host 3300 to avoid clashing with app ports)
+      - '3300:3000' # Grafana UI (host 3300 to avoid clashing with app ports)
     depends_on:
       - prometheus
       - tempo

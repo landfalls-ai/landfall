@@ -56,9 +56,43 @@ export class MockSttAdapter implements SttAdapter {
       const dur = Math.max(0, u.durationMs);
       const endMs = startMs + dur;
       cursor = endMs + gap;
-      return { speaker: u.speaker, startMs, endMs, text: u.text, lang: u.lang ?? detectLang(u.text) };
+      return {
+        speaker: u.speaker,
+        startMs,
+        endMs,
+        text: u.text,
+        lang: u.lang ?? detectLang(u.text),
+      };
     });
     const provenance: VoiceProvenance = { engine: this.id, mode: req.mode };
     return { incidentId: req.incidentId, segments, provenance };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Audio transcription port (2026-09-14) — the real-engine half of the STT
+// seam. `SttAdapter` above consumes text utterances (the mock's stand-in for
+// audio); a real engine consumes AUDIO BYTES and is asynchronous. Both return
+// the same diarized `VoiceTranscript`, so everything downstream (segments on
+// the timeline, the voice summary, the postmortem section) is unchanged.
+// core-api holds the one real implementation (an OpenAI-compatible speech
+// API: OpenAI itself, or a local Whisper server), chosen by config only.
+// ---------------------------------------------------------------------------
+
+export interface AudioSttRequest {
+  incidentId: string;
+  /** The recorded audio, one container (webm/ogg/wav/mp4) — the chunks joined. */
+  audio: Uint8Array;
+  contentType: string;
+  /** Who was recorded on this track. A single-track recording is one speaker;
+   * an engine that diarizes may override per segment. */
+  speaker: string;
+  /** Hint for the engine; segments still carry the language it reports. */
+  lang?: VoiceLang;
+}
+
+/** A speech engine that turns audio into a diarized, time-offset transcript. */
+export interface AudioSttAdapter {
+  readonly id: string;
+  transcribeAudio(req: AudioSttRequest): Promise<VoiceTranscript>;
 }
