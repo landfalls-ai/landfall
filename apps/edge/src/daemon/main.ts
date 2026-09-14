@@ -184,6 +184,14 @@ export interface DaemonOptions {
    * to `LANDFALL_WEB_BASE`, mirroring `apiBase`'s own `LANDFALL_API_BASE`
    * convention. Never defaulted to localhost, same reasoning as `apiBase`. */
   webBase?: string;
+  /** Where the bundled control-plane config lives
+   * (specs/20260914-090029-edge-desktop-parity, T008; contracts/self-install.md
+   * §1). Defaults to `<process.resourcesPath>/edge-config.json`, which is where
+   * electron-builder's `extraResources` puts `build/edge-config.json`. It is the
+   * LOWEST-priority source: `apiBase`/`webBase` above win, then
+   * `LANDFALL_API_BASE`/`LANDFALL_WEB_BASE`, then this file. Injected so a test
+   * can point the daemon at a fixture instead of a real bundle. */
+  bundledConfigPath?: string;
   /** Opens a URL in the user's default browser. Injected so this daemon
    * (which must not import `electron`) can be handed a real implementation
    * (`execFile('/usr/bin/open', …)`) and a test can be handed a spy —
@@ -685,8 +693,64 @@ export class EdgeDaemon {
   // R1/R2/R3/R4/R6/R8; data-model.md §1)
   // ---------------------------------------------------------------------
 
+  /**
+   * The bundled `edge-config.json` (T008), read once and cached. Tolerant on
+   * purpose: a missing or malformed file reads as "nothing bundled", and the
+   * resolvers below then throw their own named error — the same failure a
+   * developer build without the file has always produced. A packaged DMG
+   * install used to hit exactly that error on its first sign-in click, because
+   * nothing in the bundle, the LaunchAgent or the release workflow set the
+   * environment (review finding 01, 2026-09-14).
+   */
+  private bundledConfigCache: { apiBase?: string; webBase?: string; updateFeed?: string } | undefined;
+
+  private bundledConfig(): { apiBase?: string; webBase?: string; updateFeed?: string } {
+    if (this.bundledConfigCache) return this.bundledConfigCache;
+    const path =
+      this.options.bundledConfigPath ??
+      (process.resourcesPath ? join(process.resourcesPath, 'edge-config.json') : undefined);
+    let parsed: { apiBase?: string; webBase?: string; updateFeed?: string } = {};
+    if (path && existsSync(path)) {
+      try {
+        const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+        parsed = {
+          ...(typeof raw.apiBase === 'string' && raw.apiBase ? { apiBase: raw.apiBase } : {}),
+          ...(typeof raw.webBase === 'string' && raw.webBase ? { webBase: raw.webBase } : {}),
+          ...(typeof raw.updateFeed === 'string' && raw.updateFeed ? { updateFeed: raw.updateFeed } : {}),
+        };
+      } catch {
+        parsed = {};
+      }
+    }
+    this.bundledConfigCache = parsed;
+    return parsed;
+  }
+
+  /**
+   * Which control plane this daemon talks to and where the answer came from
+   * (T008). On `status.config` so the panel's Settings page can show the
+   * investigator what they are signed into and an operator can tell an MDM
+   * override from a developer's environment from the shipped default.
+   * `unset` is a real, reportable state — it is what every resolver below
+   * throws on — rather than something masked by a localhost default.
+   */
+  configSummary(): { apiBase?: string; webBase?: string; source: 'options' | 'env' | 'bundled' | 'unset' } {
+    const bundled = this.bundledConfig();
+    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE || bundled.apiBase;
+    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE || bundled.webBase;
+    const source: 'options' | 'env' | 'bundled' | 'unset' =
+      this.options.apiBase || this.options.webBase
+        ? 'options'
+        : process.env.LANDFALL_API_BASE || process.env.LANDFALL_WEB_BASE
+          ? 'env'
+          : bundled.apiBase || bundled.webBase
+            ? 'bundled'
+            : 'unset';
+    return { ...(apiBase ? { apiBase } : {}), ...(webBase ? { webBase } : {}), source };
+  }
+
   private resolveWebBase(): string {
-    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE;
+    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE || this.bundledConfig().webBase;
     if (!webBase) {
       throw new Error(
         'Landfall Edge does not know which web app to open for sign-in. Set LANDFALL_WEB_BASE.',
@@ -696,7 +760,7 @@ export class EdgeDaemon {
   }
 
   private resolveApiBase(): string {
-    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE;
+    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE || this.bundledConfig().apiBase;
     if (!apiBase) {
       throw new Error('Landfall Edge does not know which control plane to use. Set LANDFALL_API_BASE.');
     }
@@ -1517,19 +1581,14 @@ export class EdgeDaemon {
       join: async (params: Record<string, unknown>) => {
         const code = typeof params.code === 'string' ? params.code : '';
         if (!code) throw new Error('a join code is required');
-        const apiBase =
-          (typeof params.apiBase === 'string' && params.apiBase) ||
-          this.options.apiBase ||
-          process.env.LANDFALL_API_BASE;
-        if (!apiBase) {
-          // Named rather than defaulted to localhost, for the reason
-          // `libs/warroom-ui`'s `warRoomHost()` throws instead of defaulting: a
-          // host that boots and quietly talks to nothing surfaces as an empty
-          // war room during an incident.
-          throw new Error(
-            'Landfall Edge does not know which control plane to use. Set LANDFALL_API_BASE.',
-          );
-        }
+        // The daemon decides which control plane, never the caller (T008): a
+        // `params.apiBase` used to be honoured here, which let any local
+        // process that could reach the socket point the join at a host of its
+        // choosing. `resolveApiBase()` is named rather than defaulted to
+        // localhost, for the reason `libs/warroom-ui`'s `warRoomHost()` throws
+        // instead of defaulting: a host that boots and quietly talks to
+        // nothing surfaces as an empty war room during an incident.
+        const apiBase = this.resolveApiBase();
         const client = new ControlPlaneClient({
           apiBase,
           // No token: `/j/:code/redeem` is unauthenticated by the shipped
@@ -1566,6 +1625,7 @@ export class EdgeDaemon {
         room: () => this.room?.snapshot,
         daemon: () => ({ version: this.version, startedAt: this.startedAt, pid: process.pid }),
         controlPlane: () => this.connection,
+        config: () => this.configSummary(),
         // T170/T171: `attach` and `guardrail` are now REAL, and each still
         // reports the honest value rather than an optimistic one. `attach` is
         // the state machine's own tier — `detached` when nothing is attached,

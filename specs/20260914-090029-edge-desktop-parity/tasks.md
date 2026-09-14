@@ -65,46 +65,46 @@ styled on tokens that do not exist. Every story assumes these are fixed.
 **⚠️ CRITICAL**: no user story work begins until T007–T020 are merged and the fresh-DMG check in
 quickstart §0 passes.
 
-- [ ] T007 Add `apps/edge/build/edge-config.json` (`apiBase`, `webBase`, `updateFeed` per
+- [X] T007 Add `apps/edge/build/edge-config.json` (`apiBase`, `webBase`, `updateFeed` per
       self-install §1) and ship it via `extraResources` in `apps/edge/electron-builder.yml`
-- [ ] T008 In `apps/edge/src/daemon/main.ts` `resolveApiBase()`/`resolveWebBase()` (~`:688-702`)
+- [X] T008 In `apps/edge/src/daemon/main.ts` `resolveApiBase()`/`resolveWebBase()` (~`:688-702`)
       add the lowest-priority fallback: read `<process.resourcesPath>/edge-config.json`
       (research R9 — `process.resourcesPath` is defined under `ELECTRON_RUN_AS_NODE`); expose
       `status.config = { apiBase, webBase, source }` in `apps/edge/src/daemon/ipc/read-verbs.ts`
       and the `StatusResult` type in `apps/edge/src/daemon/ipc/protocol.ts`; retire the `join`
       verb's unused `params.apiBase` override (`main.ts` ~`:1520-1531`)
-- [ ] T009 [P] Add `buzz-host` as a named entry in `apps/edge/electron.vite.config.ts` `main.build.lib.entry`
+- [X] T009 [P] Add `buzz-host` as a named entry in `apps/edge/electron.vite.config.ts` `main.build.lib.entry`
       (same shape as `'socket-io'`) so `discover.ts:554`'s lazy `require('./buzz-host')` resolves in
       the packaged bundle; verify with a packaged build that `/tmp/ai.landfalls.edge.err.log` no
       longer logs `Cannot find module './buzz-host'`
-- [ ] T010 [P] In `apps/edge/src/daemon/harness/discover.ts` `fullTier()`, add the precondition
+- [X] T010 [P] In `apps/edge/src/daemon/harness/discover.ts` `fullTier()`, add the precondition
       `isOnPath('npx')` with reason "needs Node and npx on your PATH" for the two `npx`-launched
       adapters (claude-code, codex) until T090 vendors them; extend `apps/edge/test/us5-discovery.spec.ts`
-- [ ] T011 [P] Fix `resolvedAgentCommand()` in `apps/edge/src/daemon/harness/buzz-host.ts` to
+- [X] T011 [P] Fix `resolvedAgentCommand()` in `apps/edge/src/daemon/harness/buzz-host.ts` to
       derive the in-bundle shim from `process.resourcesPath` (test seam
       `LANDFALL_TEST_RESOURCES_ROOT`) instead of `appBundleCandidates('Landfall Edge')` (hardcoded
       `/Applications`, research R9); update the four `resolvedAgentCommand` cases in
       `apps/edge/test/us7-buzz-attach.spec.ts` to use the new seam
-- [ ] T012 Rewrite `apps/edge/src/panel/ui/panel.css` against `libs/warroom-ui/src/ds/tokens.css`
+- [X] T012 Rewrite `apps/edge/src/panel/ui/panel.css` against `libs/warroom-ui/src/ds/tokens.css`
       (`--bg --sf --sf2 --wl --hair --bd --t1 --t2 --t3 --ac --on-ac --rd --am --gn`,
       `--font-body --mono`); delete the nine undefined tokens and their hex fallbacks; keep layout
       rules only; replace hand-styled buttons/chips with `Button`/`Chip`/`Card` from
       `@landfall/warroom-ui` where the panel re-implemented them (research R6)
-- [ ] T013 [P] Remove `data-theme="dark"` from `apps/edge/src/panel/ui/index.html` and
+- [X] T013 [P] Remove `data-theme="dark"` from `apps/edge/src/panel/ui/index.html` and
       `:root { color-scheme: dark }` from `panel.css` so the renderer follows
       `prefers-color-scheme` (panel-navigation §6)
-- [ ] T014 [P] Update `apps/docs/src/pages/Edge.tsx`: the "Remove it" section points DMG users
+- [X] T014 [P] Update `apps/docs/src/pages/Edge.tsx`: the "Remove it" section points DMG users
       at Settings → Remove Landfall Edge (T092) instead of `/usr/local/bin/landfall-edge-uninstall`,
       and the "Updates" section says "update by downloading the new DMG" (the updater is a stub
       until T093; analysis finding C2); make the same two changes in
       `apps/edge/build/version-manifest.json`'s uninstall/update fields
-- [ ] T015 [P] Correct stale comments: `apps/edge/src/panel/ui/JoinFlow.tsx:77-80` (the window is
+- [X] T015 [P] Correct stale comments: `apps/edge/src/panel/ui/JoinFlow.tsx:77-80` (the window is
       a regular activating window since 2026-09-11); `apps/edge/src/daemon/harness/buzz-host.ts:18-24`
       (keys are Keychain-held on Buzz 0.5.23); `apps/edge/electron-builder.yml` `mac` block
       (no longer LSUIElement/no-Dock); `apps/edge/electron.vite.config.ts:22` ("six" → the real
       count); `apps/edge/src/panel/preload.ts:12` (`test/preload-surface.spec.ts` does not exist —
       name `panel-surface.spec.ts`)
-- [ ] T016 [P] Add a spec `apps/edge/test/edge-config.spec.ts`: bundled file is read when
+- [X] T016 [P] Add a spec `apps/edge/test/edge-config.spec.ts`: bundled file is read when
       options and env are absent; env wins over the file; options win over env; `status.config.source`
       reports which
 - [ ] T017 Rebuild (`pnpm nx run edge:build && pnpm nx run edge:package:mac`), install from the

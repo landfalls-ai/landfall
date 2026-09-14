@@ -19,7 +19,7 @@
 // quit or crash without touching the daemon's capture, mirror, control-plane
 // connection or any live ACP pipe (FR-040, SC-012, asserted by T026).
 //
-// All six entries now exist and `build` passes — it just isn't run in CI
+// All eight entries now exist and `build` passes — it just isn't run in CI
 // (`lint`, `typecheck` and `test` are, per T007), since `package:mac` is the
 // only target that would consume `build`'s output for real, and that's
 // tag-triggered-only per `release-edge.yml`'s macOS-runner-cost guardrail.
@@ -97,6 +97,15 @@ export default defineConfig({
           // Resources/ by electron-builder.yml beside acp-agent.js so the
           // `landfall-edge` shim (build/landfall-edge.sh) can address both.
           'mcp-serve': r('src/mcp-serve/main.ts'),
+          // `daemon/harness/buzz-host.ts` — an EIGHTH entry
+          // (specs/20260914-090029-edge-desktop-parity, T009). `discover.ts`
+          // reaches it through a lazy `require('./buzz-host')` to avoid an
+          // import cycle, and a lazy require is invisible to the bundler: the
+          // packaged daemon logged `Cannot find module './buzz-host'` on every
+          // hosts poll, so the Buzz tile never rendered on a real install
+          // (review finding 02, 2026-09-14). A named entry makes the chunk
+          // exist under the name the require asks for.
+          'buzz-host': r('src/daemon/harness/buzz-host.ts'),
         },
       },
       rollupOptions: {

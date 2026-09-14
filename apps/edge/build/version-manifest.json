@@ -47,7 +47,12 @@
     "zip": {
       "url": "https://edge-dl.landfalls.ai/LandfallEdge-0.1.0.zip",
       "sha256": null,
-      "comment": "Sparkle's payload for the unmanaged path only."
+      "comment": "The unmanaged-path update payload. No in-app updater consumes it yet (specs/20260914-090029-edge-desktop-parity, self-install §5): electron-updater is gated on a Developer-ID-signed build, so until signing exists an individual user updates by downloading the new DMG. Sparkle was the earlier plan and never shipped."
+    },
+    "dmg": {
+      "url": "https://edge-dl.landfalls.ai/LandfallEdge-0.1.0.dmg",
+      "sha256": null,
+      "comment": "The self-serve install and, until the gated updater exists, the self-serve UPDATE: drag over the copy in Applications. Sign-in, settings and attached harnesses survive the replacement."
     }
   },
   "minimumSupportedVersion": {
@@ -55,8 +60,15 @@
     "comment": "The oldest version the control plane will accept a contribution from. Published here so an MDM can enforce it before the server has to refuse it, which is a much worse place for a responder to find out."
   },
   "uninstall": {
-    "command": "/usr/local/bin/landfall-edge-uninstall",
-    "jsonFlag": "--json",
+    "managed": {
+      "command": "/usr/local/bin/landfall-edge-uninstall",
+      "jsonFlag": "--json",
+      "comment": "The .pkg/MDM path: root, reverses journaled harness changes, removes the receipt, /usr/local/bin/landfall-edge* and /Library/LaunchAgents/ai.landfalls.edge.plist."
+    },
+    "selfServe": {
+      "path": "Settings → Remove Landfall Edge…",
+      "comment": "The DMG path (specs/20260914-090029-edge-desktop-parity, self-install §4): user-mode, no root. Reverses journaled harness changes, boots out and removes the per-user LaunchAgent, removes ~/Library/Application Support/ai.landfalls.edge and the managed CLI dir. Root-only targets are reported left-in-place with the managed command above, never attempted; a missing receipt reads 'no package receipt (DMG install)', never 'not-installed'."
+    },
     "exitCodes": {
       "0": "removed, left-in-place or not-installed — all successful outcomes",
       "1": "at least one target failed"

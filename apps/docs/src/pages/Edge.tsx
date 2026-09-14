@@ -112,22 +112,27 @@ export function EdgeDoc(): React.ReactElement {
 
       <h2 id="updates">Updates</h2>
       <p>
-        On a personally-owned Mac, Landfall Edge checks for updates itself and installs them in
-        the background. (On a fleet-managed machine this updater disables itself automatically —
-        your MDM controls the version instead; see{' '}
-        <a href="/deploy/edge#updates">the fleet deployment page</a>.)
+        On a personally-owned Mac, update by downloading the new DMG and dragging it over the
+        copy in Applications. Landfall Edge keeps its sign-in, your settings and the harnesses it
+        attached across the replacement. (On a fleet-managed machine your MDM controls the version;
+        see <a href="/deploy/edge#updates">the fleet deployment page</a>.)
       </p>
 
       <h2 id="uninstall">Remove it</h2>
-      <p>Drag Landfall Edge out of Applications, or run the uninstaller it ships with:</p>
+      <p>
+        Open Settings in Landfall Edge and choose <strong>Remove Landfall Edge…</strong>. It
+        reverses every change Landfall Edge made to a coding harness&apos;s own configuration,
+        stops and unregisters its background service, and removes its own files, leaving anything
+        you edited yourself untouched. Then drag the app out of Applications.
+      </p>
+      <p>
+        On a fleet-installed (.pkg) machine, the same removal is available to an administrator on
+        the command line:
+      </p>
       <CodeBlock>
-        {'/usr/local/bin/landfall-edge-uninstall --json\n'}
+        {'sudo /usr/local/bin/landfall-edge-uninstall --json\n'}
         <span className="faint"># add --dry-run to see what it would do and change nothing</span>
       </CodeBlock>
-      <p>
-        It reverses every change Landfall Edge made to a coding harness&apos;s own configuration
-        and removes its own files, leaving anything you edited yourself untouched.
-      </p>
     </div>
   );
 }

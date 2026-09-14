@@ -493,6 +493,18 @@ export interface StatusResult {
     newestDroppedAt?: string;
     message: string;
   };
+  /** Which control plane the daemon resolved, and from where
+   * (specs/20260914-090029-edge-desktop-parity, T008; contracts/self-install.md
+   * §1). `bundled` is the packaged default (`Contents/Resources/edge-config.json`),
+   * `env` a developer's `LANDFALL_*_BASE`, `options` a test's constructor
+   * argument, `unset` the state every sign-in and join throws on. Shown on the
+   * panel's Settings page so "which Landfall am I signed into" is answerable
+   * without reading a plist. */
+  config?: {
+    apiBase?: string;
+    webBase?: string;
+    source: 'options' | 'env' | 'bundled' | 'unset';
+  };
 }
 
 /** Every read carries its age, so the panel can never present stale state as

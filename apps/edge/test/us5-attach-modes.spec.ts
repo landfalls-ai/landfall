@@ -151,6 +151,7 @@ describe('unavailable tiers are shown, with their reason', () => {
 describe('availability comes from discovery, never from the copy', () => {
   it('marks the recommended tier as the one discovery reports as best', () => {
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     sandbox.installBinary('landfall');
     const view = viewFor('claude-code');
     const recommended = view.options.filter((o) => o.recommended);

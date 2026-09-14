@@ -17,10 +17,6 @@
  * the panel and the web app start looking like different applications during the
  * one moment somebody is looking at both. */
 
-:root {
-  color-scheme: dark;
-}
-
 html,
 body,
 #root {
@@ -29,9 +25,9 @@ body,
 }
 
 body {
-  background: var(--bg, #0d0f13);
-  color: var(--fg, #e8eaed);
-  font: 13px/1.5 var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+  background: var(--bg);
+  color: var(--t1);
+  font: 13px/1.5 var(--font-body);
   overflow: hidden;
 }
 
@@ -146,14 +142,14 @@ body {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--border, #2a2f38);
+  border: 1px solid var(--hair);
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
 .edge-guardrail-indicator__trigger:hover {
-  background: var(--bg-raised, #171a20);
+  background: var(--sf2);
 }
 
 .edge-guardrail-indicator__popover {
@@ -165,9 +161,9 @@ body {
   max-width: calc(100vw - 48px);
   padding: 14px;
   border-radius: 10px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg, #0d0f13);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--hair);
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 /* specs/20260911-153730-org-signin-dashboard, T024/T025 — deliberately a
@@ -195,8 +191,8 @@ body {
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
   cursor: pointer;
 }
@@ -209,7 +205,7 @@ body {
 /* Same tone/shape as `.edge-attach__error`/`.edge-join__error` — the
  * established "the daemon said no, here's why" convention. */
 .edge-org-session__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
   font-size: 12px;
   margin: 0;
   flex-basis: 100%;
@@ -268,7 +264,7 @@ body {
   gap: 8px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--border, #2a2f38);
+  border-top: 1px solid var(--hair);
 }
 
 .edge-org-switcher__header {
@@ -279,7 +275,7 @@ body {
 }
 
 .edge-org-switcher__active {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -297,11 +293,11 @@ body {
 }
 
 .edge-banner--warn {
-  color: var(--warning, #d9a441);
+  color: var(--am);
 }
 
 .edge-banner--danger {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
 }
 
 .edge-banner strong {
@@ -318,16 +314,16 @@ body {
 .edge-join input {
   /* `word-break` and a monospace face: a join code is an opaque string and a
    * misread character is a failed join with no useful error. */
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--mono);
   padding: 6px 8px;
   border-radius: 6px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
 }
 
 .edge-join__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
   font-size: 12px;
   margin: 0;
 }
@@ -336,7 +332,7 @@ body {
  * for the same reason: "the daemon said no, here's why" is exactly as
  * actionable as a bad join code, and deserves exactly as much visibility. */
 .edge-attach__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
   font-size: 12px;
   margin: 6px 0 0;
 }
@@ -356,12 +352,12 @@ body {
 }
 
 .edge-presence__doing {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
 .edge-empty {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
   margin: 0;
 }
@@ -389,7 +385,7 @@ body {
    * nothing has gone wrong (T114), and a yellow badge here is how somebody ends
    * up inventing a timeout to make it go away. */
   margin: 0 0 6px;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -398,7 +394,7 @@ body {
   align-items: baseline;
   gap: 6px;
   flex-wrap: wrap;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
   margin-bottom: 6px;
 }
@@ -418,18 +414,18 @@ body {
    * the difference a reader actually registers at a glance. */
   margin-top: 6px;
   padding-left: 10px;
-  border-left: 2px solid var(--border, #2a2f38);
+  border-left: 2px solid var(--hair);
 }
 
 .edge-decision__signal {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
 .edge-decision__confidence,
 .edge-decision__artifacts,
 .edge-decision__reason {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -444,8 +440,8 @@ body {
   font: inherit;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
   cursor: pointer;
 }
@@ -459,7 +455,7 @@ body {
 }
 
 .edge-decision__nudge {
-  color: var(--accent, #7aa2f7);
+  color: var(--ac);
   font-size: 12px;
 }
 
@@ -488,7 +484,7 @@ body {
 
 .edge-firstrun__lede {
   margin: 0;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 13px;
   max-width: 60ch;
 }
@@ -509,7 +505,7 @@ body {
   gap: 10px;
   padding: 16px;
   border-radius: 10px;
-  border: 1px solid var(--border, #2a2f38);
+  border: 1px solid var(--hair);
 }
 
 /* Not found on this machine: the tile stays in place (Rule 3's "show every
@@ -566,9 +562,9 @@ body {
   font-size: 12px;
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1px solid var(--accent, #7aa2f7);
+  border: 1px solid var(--ac);
   background: transparent;
-  color: var(--accent, #7aa2f7);
+  color: var(--ac);
   cursor: pointer;
 }
 
@@ -580,7 +576,7 @@ body {
 /* A declined install (2026-09-11) — see `FirstRun.tsx`'s `HarnessTile`
  * header comment: this is what used to be "nothing happened." */
 .edge-firstrun__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
 }
 
 .edge-firstrun__next {
@@ -592,8 +588,8 @@ body {
   padding: 10px 28px;
   border-radius: 8px;
   border: none;
-  background: var(--accent, #7aa2f7);
-  color: #0d0f13;
+  background: var(--ac2);
+  color: var(--on-ac);
   cursor: pointer;
 }
 
@@ -611,20 +607,20 @@ body {
   gap: 10px;
   padding: 16px;
   border-radius: 10px;
-  border: 1px solid var(--border, #2a2f38);
+  border: 1px solid var(--hair);
 }
 
 .edge-firstrun__skeleton-block {
   border-radius: 6px;
-  background: var(--bg-raised, #171a20);
+  background: var(--sf2);
   /* The shimmer sweep: a lighter band moving left-to-right over the base
    * fill, via a moving gradient rather than an opacity pulse — opacity
    * pulsing reads as "blinking," a gradient sweep reads as "loading." */
   background-image: linear-gradient(
     90deg,
-    var(--bg-raised, #171a20) 0%,
-    var(--border, #2a2f38) 50%,
-    var(--bg-raised, #171a20) 100%
+    var(--sf2) 0%,
+    var(--hair) 50%,
+    var(--sf2) 100%
   );
   background-size: 200% 100%;
   animation: edge-firstrun-shimmer 1.4s ease-in-out infinite;
@@ -674,8 +670,8 @@ body {
   width: 56px;
   height: 56px;
   border-radius: 16px;
-  background: var(--accent, #7aa2f7);
-  color: #0d0f13;
+  background: var(--ac2);
+  color: var(--on-ac);
   font-size: 26px;
   font-weight: 700;
   display: flex;
@@ -691,7 +687,7 @@ body {
 
 .edge-welcome__lede {
   margin: 0;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 13px;
 }
 
@@ -702,8 +698,8 @@ body {
   padding: 10px 28px;
   border-radius: 8px;
   border: none;
-  background: var(--accent, #7aa2f7);
-  color: #0d0f13;
+  background: var(--ac2);
+  color: var(--on-ac);
   cursor: pointer;
   margin-top: 4px;
 }
@@ -719,7 +715,7 @@ body {
   gap: 10px;
   width: 100%;
   max-width: 280px;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -728,7 +724,7 @@ body {
   content: '';
   flex: 1 1 auto;
   height: 1px;
-  background: var(--border, #2a2f38);
+  background: var(--hair);
 }
 
 .edge-welcome__join {
@@ -774,7 +770,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border-right: 1px solid var(--border, #2a2f38);
+  border-right: 1px solid var(--hair);
   padding-right: 12px;
 }
 
@@ -785,8 +781,8 @@ body {
   padding: 8px;
   margin-bottom: 8px;
   border-radius: 8px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
   cursor: pointer;
   text-align: left;
@@ -797,8 +793,8 @@ body {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: var(--accent, #7aa2f7);
-  color: #0d0f13;
+  background: var(--ac2);
+  color: var(--on-ac);
   font-size: 11px;
   font-weight: 700;
   display: flex;
@@ -837,11 +833,11 @@ body {
 }
 
 .edge-nav-rail__item:hover {
-  background: var(--bg-raised, #171a20);
+  background: var(--sf2);
 }
 
 .edge-nav-rail__item[data-active='true'] {
-  background: var(--bg-raised, #171a20);
+  background: var(--sf2);
   font-weight: 600;
 }
 
@@ -858,8 +854,8 @@ body {
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: var(--fg-muted, #9aa1ac);
-  border-top: 1px solid var(--border, #2a2f38);
+  color: var(--t2);
+  border-top: 1px solid var(--hair);
 }
 
 .edge-nav-rail__email {
@@ -879,7 +875,7 @@ body {
   align-items: flex-start;
   justify-content: center;
   padding-top: 64px;
-  background: rgba(13, 15, 19, 0.6);
+  background: var(--overlay);
   z-index: 10;
 }
 
@@ -890,8 +886,8 @@ body {
   border-top: none;
   padding: 16px;
   border-radius: 10px;
-  background: var(--bg, #0d0f13);
-  border: 1px solid var(--border, #2a2f38);
+  background: var(--bg);
+  border: 1px solid var(--hair);
 }
 
 /* The mandatory, full-screen org picker (`OrgSwitcher` with no `onClose`) —

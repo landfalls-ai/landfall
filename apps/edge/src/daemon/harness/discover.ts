@@ -338,6 +338,11 @@ export function discoverHarnesses(options: DiscoverOptions = {}): DiscoveredHarn
   });
 }
 
+/** The harnesses whose pinned ACP adapter (`acp/adapters.ts`) is launched as
+ * `npx …` rather than as a native binary. Kept beside `fullTier` rather than
+ * derived from `ADAPTER_PINS` to avoid an import cycle; T090 retires both. */
+const NPX_LAUNCHED: ReadonlySet<string> = new Set(['claude-code', 'codex']);
+
 function fullTier(
   descriptor: HarnessDescriptor,
   installed: boolean,
@@ -353,6 +358,20 @@ function fullTier(
   }
   if (!installed) {
     return { tier: 'full', available: false, reason: `${descriptor.displayName} is not installed`, caveats: [] };
+  }
+  // The two adapters `ADAPTER_PINS` launches through `npx` need Node on the
+  // machine, which the Edge bundle does not provide to a child process it
+  // did not spawn itself (specs/20260914-090029-edge-desktop-parity, T010).
+  // Until T090 vendors the adapters into the bundle, an install without
+  // `npx` has no Full tier for them, and the honest place to say so is
+  // here rather than as a spawn failure on the first session.
+  if (NPX_LAUNCHED.has(descriptor.id) && !isOnPath('npx')) {
+    return {
+      tier: 'full',
+      available: false,
+      reason: `${descriptor.displayName}'s ACP adapter needs Node and npx on your PATH`,
+      caveats: [],
+    };
   }
   return {
     tier: 'full',

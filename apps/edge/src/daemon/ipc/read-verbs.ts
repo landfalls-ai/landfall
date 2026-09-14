@@ -113,6 +113,11 @@ export interface ReadVerbDeps {
   /** FR-010's "tell the participant what the purge dropped". Absent when the
    * last retention pass dropped nothing unpublished. */
   retention?: () => StatusResult['retention'];
+  /** Which control plane the daemon resolved and from where
+   * (specs/20260914-090029-edge-desktop-parity, T008). Absent in tests that
+   * build the verbs without a daemon; the panel treats a missing field as
+   * "unknown", never as a localhost default. */
+  config?: () => StatusResult['config'];
   now?: () => number;
 }
 
@@ -195,6 +200,7 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
         },
         capture: deps.capture?.() ?? EMPTY_CAPTURE_STATS,
         ...(deps.retention?.() ? { retention: deps.retention()! } : {}),
+        ...(deps.config ? { config: deps.config() } : {}),
       };
     },
 

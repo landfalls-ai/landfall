@@ -112,6 +112,7 @@ describe('the fidelity reported is the fidelity T002 MEASURED', () => {
     // is stated on every Full option unconditionally rather than only where a
     // capability is missing.
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     const full = find('claude-code').tiers.find((t) => t.tier === 'full')!;
     expect(full.available).toBe(true);
     expect(full.caveats[0]).toContain("Landfall's interface rather than Claude Code's own");
@@ -168,6 +169,21 @@ describe('a tier that is unavailable says WHY', () => {
     expect(find('claude-code').tiers.find((t) => t.tier === 'minimum')!.available).toBe(true);
   });
 
+  it('the Full tier of an npx-launched adapter needs npx on PATH, and says so (T010)', () => {
+    sandbox.installBinary('claude');
+    const withoutNpx = find('claude-code').tiers.find((t) => t.tier === 'full')!;
+    expect(withoutNpx.available).toBe(false);
+    expect(withoutNpx.reason).toContain('npx');
+
+    sandbox.installBinary('npx');
+    expect(find('claude-code').tiers.find((t) => t.tier === 'full')!.available).toBe(true);
+  });
+
+  it('a natively-launched adapter does not need npx (T010)', () => {
+    sandbox.installApp('Cursor');
+    expect(find('cursor').tiers.find((t) => t.tier === 'full')!.available).toBe(true);
+  });
+
   it('a Full-tier-only harness has no Minimum tier, and the reason names the CLI registry', () => {
     // Gemini CLI and Copilot are not in `landfall-cli`'s six-harness registry.
     // Collapsing the three tiers into one fidelity number would be wrong here.
@@ -182,6 +198,7 @@ describe('a tier that is unavailable says WHY', () => {
 describe('bestTier', () => {
   it('resolves highest-first and matches an available tier', () => {
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     sandbox.installBinary('landfall');
     const claudeCode = find('claude-code');
     expect(claudeCode.bestTier).toBe('full');

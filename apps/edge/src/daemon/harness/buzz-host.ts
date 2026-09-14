@@ -15,19 +15,25 @@
 // There is therefore nothing to journal: FR-036's "zero-config" holds by
 // construction for this tier, the same way it does for the MCP declaration.
 //
-// ⚠️ THE ONE FILE READ HOLDS PRIVATE KEYS, AND THE PARSER IS AN ALLOW-LIST FOR
-// THAT REASON. Desktop's `managed-agents.json` carries each managed agent's
-// signing key and owner attestation beside its public key and command. FR-012
-// (as reworded by the plan) permits reading it only to learn the public key and
-// the command, and requires everything else discarded AT PARSE TIME — so
-// `readManagedAgents` maps each entry to four named fields and returns those.
-// No field it did not name can leave this function, whatever Desktop adds.
+// ⚠️ THE ONE FILE READ IS PARSED AS AN ALLOW-LIST. Desktop's
+// `managed-agents.json` carries each managed agent's owner attestation beside
+// its public key and command. On Buzz 0.5.23 the agent's SIGNING KEY is held
+// in the macOS Keychain rather than in this file (corrected 2026-09-14,
+// specs/20260914-090029-edge-desktop-parity T015; earlier releases wrote it
+// here, which is why the rule exists), and the rule stays as written for
+// whatever a later release adds: FR-012 (as reworded by the plan) permits
+// reading the file only to learn the public key and the command, and requires
+// everything else discarded AT PARSE TIME — so `readManagedAgents` maps each
+// entry to four named fields and returns those. No field it did not name can
+// leave this function, whatever Desktop adds.
 //
 // ── TESTABILITY SEAMS ──────────────────────────────────────────────────────
 // The same two `discover.ts` ported from `platform.go`: `HOME` redirects the
 // Application Support path, `LANDFALL_TEST_APP_ROOT` replaces `/Applications`.
 // Both re-read per call. A third, `LANDFALL_TEST_BUZZ_BIN`, names a stand-in for
-// the `buzz` CLI so the draft-create argv can be asserted without Buzz.
+// the `buzz` CLI so the draft-create argv can be asserted without Buzz. A
+// fourth, `LANDFALL_TEST_RESOURCES_ROOT`, stands in for the running bundle's
+// `Contents/Resources` (`resolvedAgentCommand` below).
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,19 +74,39 @@ export const BUZZ_PASTE_VALUES = {
  *
  * So: prefer the bare name when it is genuinely on `PATH` (`isOnPath`, the
  * same primitive every other harness probe in `discover.ts` uses); otherwise
- * fall back to the absolute path of the `landfall-edge.sh` shim inside THIS
- * machine's own installed bundle (`extraResources` in electron-builder.yml
+ * fall back to the absolute path of the `landfall-edge.sh` shim inside THE
+ * BUNDLE THIS DAEMON IS RUNNING FROM (`extraResources` in electron-builder.yml
  * puts it at `Contents/Resources/landfall-edge.sh`, unconditionally, on
  * every install shape). That needs no elevation and no `PATH` at all — Buzz
  * Desktop spawns whatever `agent_command_override` names, absolute or not.
- * Re-read on every call, never cached: the two probes below are cheap
- * (`isOnPath`) or a single `existsSync`, and a shim installed by a later
- * `.pkg` update on top of a DMG install must be picked up without a restart.
+ *
+ * "The bundle this daemon is running from" is `process.resourcesPath`, which
+ * Electron defines even under `ELECTRON_RUN_AS_NODE`
+ * (specs/20260914-090029-edge-desktop-parity, T011; research R9). It used to
+ * be `appBundleCandidates('Landfall Edge')[0]`, a hardcoded
+ * `/Applications/Landfall Edge.app`, which handed Buzz a path that did not
+ * exist on a `~/Applications` install or a renamed bundle. Re-read on every
+ * call, never cached: the two probes below are cheap (`isOnPath`) or a single
+ * `existsSync`, and a shim installed by a later `.pkg` update on top of a
+ * DMG install must be picked up without a restart.
  */
 export function resolvedAgentCommand(): string {
   if (isOnPath('landfall-edge')) return 'landfall-edge';
-  const shim = join(appBundleCandidates('Landfall Edge')[0]!, 'Contents', 'Resources', 'landfall-edge.sh');
+  const root = resourcesRoot();
+  if (!root) return BUZZ_PASTE_VALUES.agentCommand;
+  const shim = join(root, 'landfall-edge.sh');
   return existsSync(shim) ? shim : BUZZ_PASTE_VALUES.agentCommand;
+}
+
+/** `Contents/Resources` of the running bundle. `LANDFALL_TEST_RESOURCES_ROOT`
+ * is the test seam (the same shape as `LANDFALL_TEST_APP_ROOT`); `undefined`
+ * under plain Node, where there is no bundle to point into. */
+function resourcesRoot(): string | undefined {
+  return (
+    process.env.LANDFALL_TEST_RESOURCES_ROOT ||
+    (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath ||
+    undefined
+  );
 }
 
 /** {@link BUZZ_PASTE_VALUES}, with `agentCommand` resolved for this machine —

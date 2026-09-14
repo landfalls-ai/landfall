@@ -185,8 +185,9 @@ describe('resolvedAgentCommand — the DMG fallback when nothing put the shim on
   });
 
   it('falls back to the absolute in-bundle shim path on a DMG-only install', () => {
-    const shim = join(sandbox.appRoot, 'Landfall Edge.app', 'Contents', 'Resources', 'landfall-edge.sh');
-    mkdirSync(join(shim, '..'), { recursive: true });
+    // The RUNNING bundle's Resources (T011), wherever the bundle sits — not
+    // `/Applications/Landfall Edge.app` assumed.
+    const shim = join(sandbox.resourcesRoot, 'landfall-edge.sh');
     writeFileSync(shim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
     expect(resolvedAgentCommand()).toBe(shim);
@@ -200,9 +201,18 @@ describe('resolvedAgentCommand — the DMG fallback when nothing put the shim on
 
   it('PATH wins over the bundle shim when, unusually, both exist', () => {
     sandbox.installBinary('landfall-edge');
-    const shim = join(sandbox.appRoot, 'Landfall Edge.app', 'Contents', 'Resources', 'landfall-edge.sh');
-    mkdirSync(join(shim, '..'), { recursive: true });
-    writeFileSync(shim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(sandbox.resourcesRoot, 'landfall-edge.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+    expect(resolvedAgentCommand()).toBe('landfall-edge');
+  });
+
+  it('a shim under /Applications is NOT consulted when the running bundle has none (T011)', () => {
+    // The pre-T011 behaviour: a hardcoded `/Applications/Landfall Edge.app`.
+    // A bundle in `~/Applications` would have handed Buzz a path to a copy
+    // that may not exist. The probe follows the running bundle only.
+    const stray = join(sandbox.appRoot, 'Landfall Edge.app', 'Contents', 'Resources', 'landfall-edge.sh');
+    mkdirSync(join(stray, '..'), { recursive: true });
+    writeFileSync(stray, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
     expect(resolvedAgentCommand()).toBe('landfall-edge');
   });

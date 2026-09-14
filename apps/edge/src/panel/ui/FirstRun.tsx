@@ -155,7 +155,7 @@ function HarnessIcon({ harnessId, displayName, iconUrl }: {
   return (
     <span
       className="edge-firstrun__monogram"
-      style={{ background: MONOGRAM_TONE[harnessId] ?? 'var(--fg-muted, #9aa1ac)' }}
+      style={{ background: MONOGRAM_TONE[harnessId] ?? 'var(--t3)' }}
       aria-hidden="true"
     >
       {monogram(displayName)}

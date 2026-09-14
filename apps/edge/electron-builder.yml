@@ -47,6 +47,15 @@ files:
   - package.json
 
 extraResources:
+  # The control plane this build talks to (specs/20260914-090029-edge-desktop-
+  # parity, T007; contracts/self-install.md §1). Read by the daemon at
+  # `<process.resourcesPath>/edge-config.json` as the lowest-priority source
+  # (options > environment > this file). It is in the bundle rather than in a
+  # LaunchAgent plist because the hook bridge and the ACP agent are spawned by
+  # the harness and the editor, not by launchd — a plist environment would
+  # never reach them.
+  - from: build/edge-config.json
+    to: edge-config.json
   # The uninstaller lives INSIDE the bundle and is reached through a symlink at
   # /usr/local/bin/landfall-edge-uninstall (installed by the pkg's postinstall).
   # In the bundle so an upgrade replaces it; addressed by a stable path so Jamf,
@@ -67,9 +76,12 @@ extraResources:
 
 mac:
   category: public.app-category.developer-tools
-  # An LSUIElement/accessory app: no Dock tile, no app-switcher entry. T004's
-  # spike proved the non-activating panel keeps focus in the investigator's
-  # terminal, and a regular app would take it back on the first show().
+  # A regular, Dock-visible, activating app since 2026-09-11 (operator
+  # directive; `src/panel/main.ts`'s header records the reversal of T004's
+  # non-activating accessory-panel design). `type: distribution` is about the
+  # signing/provisioning profile, not about LSUIElement — the app has a Dock
+  # tile and an app-switcher entry, and the tray icon is a shortcut beside
+  # them, not the only affordance (T054).
   type: distribution
   target:
     - target: dir

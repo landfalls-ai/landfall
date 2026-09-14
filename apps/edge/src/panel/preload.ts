@@ -9,7 +9,7 @@
 //
 // THE SURFACE IS THE IPC CONTRACT AND NOTHING MORE
 // (`contracts/panel-daemon-ipc.md`). In particular, and asserted by
-// `test/preload-surface.spec.ts` rather than left to review:
+// `test/panel-surface.spec.ts` rather than left to review:
 //
 //   - NO VERB RETURNS A TOKEN OR A CREDENTIAL. §6.1.1's original rule, kept. The
 //     panel authenticates to the daemon by FILESYSTEM PERMISSION — the `0700`
