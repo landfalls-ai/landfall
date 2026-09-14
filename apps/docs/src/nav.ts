@@ -268,7 +268,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Grafana to Landfall · Landfall Docs',
     description:
-      "Connect your own Grafana as a source Beacon, the diagnosis agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.",
+      'Connect your own Grafana as a source Beacon, the diagnosis agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.',
   },
   {
     // 20260906-204144-data-source-sdk (FR-014): a developer-hosted service speaking the Landfall
@@ -279,6 +279,16 @@ export const PAGES: DocPage[] = [
     title: 'Connect a remote source to Landfall · Landfall Docs',
     description:
       'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
+  },
+  {
+    // 20260914-real-voice-adapters: the war room's voice room with a real media server
+    // (LiveKit) and a real speech engine (any OpenAI-compatible speech API, local or hosted).
+    path: '/integrations/voice',
+    label: 'Voice room',
+    section: 'Integrations',
+    title: 'Real audio and transcription in the war room · Landfall Docs',
+    description:
+      "Carry audio between investigators through a LiveKit media server and turn recordings into a transcript every agent reads, with a speech engine you host or OpenAI's; both are chosen by configuration and default to safe stand-ins.",
   },
   {
     // specs/20260825-architecture-map (epic #2027, constitution Integration DoD item 1): upload
