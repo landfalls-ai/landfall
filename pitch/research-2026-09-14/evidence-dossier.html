@@ -1,0 +1,804 @@
+<title>Landfall Evidence Dossier</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=Silkscreen&display=swap">
+<style>
+:root{
+  --paper:#F6F8FC; --surface:#FFFFFF; --band:#EDF5FF; --line:#D5DDEA; --line-soft:#E6ECF5;
+  --ink:#04122E; --ink-2:#3A4457; --muted:#5B6472;
+  --accent:#0043CE; --accent-ink:#0043CE; --accent-soft:#D0E2FF;
+  --good:#0E6027; --good-soft:#DDF3E3; --warn:#8A5A00; --warn-soft:#FFF1CC; --bad:#B8232F; --bad-soft:#FDE1E3;
+  --bar:#0043CE; --bar-2:#7FA7FF; --grid:#E1E7F1;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"IBM Plex Sans",-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  --kick:"Silkscreen","IBM Plex Mono",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#071229; --surface:#0E1B3A; --band:#12234A; --line:#27395F; --line-soft:#1B2C50;
+    --ink:#E8EEFA; --ink-2:#C2CCE0; --muted:#8F9BB5;
+    --accent:#7FA7FF; --accent-ink:#9DBBFF; --accent-soft:#1D3466;
+    --good:#7BD99A; --good-soft:#123A24; --warn:#F2C55C; --warn-soft:#3D2E08; --bad:#FF8A93; --bad-soft:#4A1A1F;
+    --bar:#7FA7FF; --bar-2:#3D64B8; --grid:#1F3157;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#071229; --surface:#0E1B3A; --band:#12234A; --line:#27395F; --line-soft:#1B2C50;
+  --ink:#E8EEFA; --ink-2:#C2CCE0; --muted:#8F9BB5;
+  --accent:#7FA7FF; --accent-ink:#9DBBFF; --accent-soft:#1D3466;
+  --good:#7BD99A; --good-soft:#123A24; --warn:#F2C55C; --warn-soft:#3D2E08; --bad:#FF8A93; --bad-soft:#4A1A1F;
+  --bar:#7FA7FF; --bar-2:#3D64B8; --grid:#1F3157;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;padding-inline:clamp(16px,4vw,48px);padding-block:0 96px}
+a{color:var(--accent-ink);text-decoration:none;border-bottom:1px solid var(--accent-soft)}
+a:hover{border-bottom-color:var(--accent-ink)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto}
+header.mast{padding-block:40px 24px;border-bottom:1px solid var(--line)}
+.kick{font-family:var(--kick);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-ink)}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:.35em 0 .3em;letter-spacing:-.01em;text-wrap:balance;font-weight:600}
+.lede{max-width:68ch;color:var(--ink-2);font-size:17px;margin:0 0 14px}
+.meta{font-family:var(--mono);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 18px}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--line);margin-inline:calc(-1*clamp(16px,4vw,48px));padding-inline:clamp(16px,4vw,48px)}
+nav.toc ol{list-style:none;margin:0;padding:8px 0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}
+nav.toc a{white-space:nowrap;font-family:var(--mono);font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink-2);background:var(--surface)}
+nav.toc a:hover{border-color:var(--accent);color:var(--accent-ink)}
+section{padding-block:40px 8px;border-bottom:1px solid var(--line-soft)}
+section:last-of-type{border-bottom:0}
+h2{font-size:clamp(21px,2.6vw,27px);line-height:1.2;margin:.2em 0 .4em;letter-spacing:-.01em;text-wrap:balance;font-weight:600}
+h3{font-size:16px;margin:28px 0 8px;font-weight:600}
+h3 + p, h2 + p{margin-top:0}
+p{max-width:72ch}
+.answer{background:var(--band);border-left:3px solid var(--accent);padding:12px 16px;margin:12px 0 18px;max-width:78ch}
+.answer p{margin:0;max-width:none}
+.answer strong{font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0 6px}
+.tile{background:var(--surface);border:1px solid var(--line);padding:14px 16px 12px;min-height:118px;display:flex;flex-direction:column;justify-content:space-between}
+.tile .v{font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+.tile .l{font-size:13px;color:var(--ink-2);margin-top:8px}
+.tile .s{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px}
+.tw{overflow-x:auto;margin:10px 0 18px;border:1px solid var(--line);background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line-soft)}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;background:var(--band);position:sticky;top:0}
+tr:last-child td{border-bottom:0}
+td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td .q{color:var(--ink-2);font-style:italic}
+.tag{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.05em;padding:1px 7px;border-radius:3px;white-space:nowrap;font-weight:500}
+.H{background:var(--good-soft);color:var(--good)}
+.M{background:var(--warn-soft);color:var(--warn)}
+.L{background:var(--bad-soft);color:var(--bad)}
+.N{background:var(--band);color:var(--ink-2)}
+.src{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.src a{color:var(--muted);border-bottom-color:var(--line)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:12px 0}
+.card{background:var(--surface);border:1px solid var(--line);padding:16px 18px}
+.card h4{margin:0 0 8px;font-size:14px;font-weight:600}
+.card p{font-size:14px;margin:0 0 8px}
+.card ul{margin:0;padding-left:18px;font-size:14px}
+.card li{margin:4px 0}
+blockquote{margin:10px 0 14px;padding:10px 16px;border-left:3px solid var(--line);color:var(--ink-2);max-width:72ch;font-size:14.5px}
+blockquote .who{display:block;font-family:var(--mono);font-size:11.5px;color:var(--muted);font-style:normal;margin-top:6px}
+figure{margin:18px 0;background:var(--surface);border:1px solid var(--line);padding:16px 18px}
+figure figcaption{font-size:13px;color:var(--ink-2);margin-top:8px}
+figure .ft{font-weight:600;font-size:14px;margin:0 0 2px}
+svg text{font-family:var(--sans);font-size:12px;fill:var(--ink-2)}
+svg .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+svg .grid{stroke:var(--grid);stroke-width:1}
+svg .bar{fill:var(--bar)}
+svg .bar2{fill:var(--bar-2)}
+svg .bar:hover,svg .bar2:hover{opacity:.8}
+details{margin:8px 0 14px}
+summary{cursor:pointer;font-family:var(--mono);font-size:12.5px;color:var(--accent-ink)}
+details ul{font-family:var(--mono);font-size:11.5px;color:var(--muted);padding-left:18px;line-height:1.6;word-break:break-all}
+.slide{background:var(--ink);color:#EEF3FF;padding:24px 26px;border:1px solid var(--line);margin:14px 0 10px}
+:root[data-theme="dark"] .slide{background:#0A1633}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .slide{background:#0A1633}}
+.slide .sk{font-family:var(--kick);font-size:10px;letter-spacing:.12em;color:#3DDBD9;text-transform:uppercase}
+.slide h4{font-size:clamp(20px,2.6vw,26px);margin:6px 0 16px;line-height:1.15;font-weight:600;color:#fff;text-wrap:balance}
+.slide .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+.slide .col .n{font-size:30px;font-weight:600;letter-spacing:-.02em;color:#fff;line-height:1;font-variant-numeric:tabular-nums}
+.slide .col .t{font-size:13px;color:#C9D6F2;margin:6px 0 2px}
+.slide .col .c{font-family:var(--mono);font-size:10.5px;color:#8FA3CF}
+.slide .col + .col{border-left:1px solid #26365E;padding-left:18px}
+.slide .foot{margin-top:18px;font-size:12.5px;color:#C9D6F2;border-top:1px solid #26365E;padding-top:10px}
+.small{font-size:13px;color:var(--muted)}
+ul.plain{padding-left:18px}
+ul.plain li{margin:5px 0;max-width:72ch}
+@media (max-width:640px){.tile .v{font-size:26px} td,th{padding:7px 9px} .slide .col + .col{border-left:0;padding-left:0;border-top:1px solid #26365E;padding-top:12px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+<header class="mast">
+  <div class="kick">Landfall · investor and design-partner evidence · 2026-09-14</div>
+  <h1>Every number the pitch needs, with the source that backs it</h1>
+  <p class="lede">Seven parallel research streams re-verified the incident-coordination story from primary sources: what context switching and investigation waste actually cost, what an incident costs, why the problem moved in 2026, who buys, what the market is worth bottom-up, who the competitors are and how they are funded, and what investors in this category have already said in public. Every figure carries its source and a confidence grade. Numbers the current documents use that could not be verified are listed to be retired.</p>
+  <div class="meta">
+    <span><span class="tag H">HIGH</span> primary source opened</span>
+    <span><span class="tag M">MEDIUM</span> reputable secondary, or vendor reprint of a paywalled primary</span>
+    <span><span class="tag L">LOW</span> unverified, vendor marketing, or only in roundups</span>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections"><ol>
+  <li><a href="#headline">Headline</a></li>
+  <li><a href="#switching">Context switching</a></li>
+  <li><a href="#incident-cost">Incident cost</a></li>
+  <li><a href="#fragmentation">Channel fragmentation</a></li>
+  <li><a href="#why-now">Why now</a></li>
+  <li><a href="#not-ai-sre">Not an AI SRE</a></li>
+  <li><a href="#buyer">Who buys</a></li>
+  <li><a href="#market">Market</a></li>
+  <li><a href="#competitors">Competitors</a></li>
+  <li><a href="#investors">Investors</a></li>
+  <li><a href="#design-partners">Design partners</a></li>
+  <li><a href="#retire">Retire</a></li>
+  <li><a href="#slide">Investor slide</a></li>
+</ol></nav>
+
+<!-- ============================================================ -->
+<section id="headline">
+  <div class="kick">The headline</div>
+  <h2>The cost is in the room, not in the diagnosis</h2>
+  <p>Six figures, all from primary sources opened this week, carry the whole argument: an outage costs real money per minute, engineers already spend a third of their time on disruptions, almost every engineer now runs AI agents daily, nearly half of them hit agent problems daily, most organisations still cannot say what caused their last outage, and the incumbent paging vendor has stopped growing.</p>
+  <div class="tiles">
+    <div class="tile"><div class="v">$33,333</div><div class="l">per minute, median cost of a high-impact outage</div><div class="s">New Relic Observability Forecast 2025, n=1,700 <span class="tag H">HIGH</span></div></div>
+    <div class="tile"><div class="v">33%</div><div class="l">of engineering time spent fighting fires or addressing disruptions</div><div class="s">New Relic 2025 (30% in 2024) <span class="tag H">HIGH</span></div></div>
+    <div class="tile"><div class="v">80.8%</div><div class="l">of engineers use AI agents daily or more, up from 47.3% a year earlier</div><div class="s">Temporal, State of Development 2026, n=554 <span class="tag H">HIGH</span></div></div>
+    <div class="tile"><div class="v">41.1%</div><div class="l">encounter agent-related issues daily or more; 9% "continuously"</div><div class="s">Temporal 2026 <span class="tag H">HIGH</span></div></div>
+    <div class="tile"><div class="v">38%</div><div class="l">of technology executives consistently identify the root cause of downtime</div><div class="s">Splunk / Oxford Economics 2026, n=2,000 <span class="tag H">HIGH</span></div></div>
+    <div class="tile"><div class="v">+1%</div><div class="l">PagerDuty ARR growth, FY2026; net retention 98%; FY2027 revenue guided below FY2026</div><div class="s">PagerDuty investor releases <span class="tag H">HIGH</span></div></div>
+  </div>
+  <p class="small">Method: seven research agents, each restricted to sources they could open, each grading confidence per figure. Where a widely repeated number could not be traced to a primary source it is listed under <a href="#retire">Retire</a> rather than reused. Access limits in this environment (Carta, PitchBook, Gartner, G2, Reddit returned 403) are stated where they matter.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="switching">
+  <div class="kick">Question 1</div>
+  <h2>What do context switching and investigation inefficiency actually cost?</h2>
+  <div class="answer"><p><strong>Short answer.</strong> The academic literature supports a resumption cost of roughly 10 to 25 minutes per interruption for knowledge workers and programmers, a 15 to 20 percent share of a developer's day lost to interrupts, and measurable stress even when interrupted work finishes on time. It does not support the "23 minutes 15 seconds" figure as a paper result, nor the "40 percent of productive time" figure as a Rubinstein et al. result. For incidents specifically, the field studies (Maguire, STELLA, Google SRE) are qualitative and unanimous: coordination competes with diagnosis for the same attention, and bringing a newcomer up to speed is paid for by the people diagnosing.</p></div>
+
+  <h3>Verified figures, knowledge workers</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Finding</th><th>As published</th><th>Source, method</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Time before returning to interrupted work</td><td class="num">25 min 26 s</td><td>Mark, Gonzalez, Harris, <em>No Task Left Behind?</em>, CHI 2005. 24 information workers, 700+ observed hours. Elapsed time, during which 2.26 other tasks were worked; 77% resumed the same day. <span class="q">"it took an average length of time of 25 min. 26 sec"</span></td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>The "23 min 15 s" figure</td><td class="num">interview only</td><td>Gloria Mark, Gallup Business Journal interview, June 2006. Appears in no paper. The CHI 2008 paper (n=48 lab study) never mentions it and found interrupted subjects finished <em>faster</em> but with <span class="q">"more stress, higher frustration, more time pressure, and effort"</span>.</td><td><span class="tag L">LOW as a paper cite</span></td></tr>
+      <tr><td>Time on a working sphere before switching</td><td class="num">~11 min</td><td>Mark et al. CHI 2005; 57.1% of segments interrupted.</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Attention on one screen</td><td class="num">47 s</td><td>Mark, UC news interview May 2023, summarising the logging studies in <em>Attention Span</em>: 2.5 min (2004), 75 s (2012), 47 s (recent).</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>"Up to 40% of productive time" lost to switching</td><td class="num">statement, not result</td><td>APA, <em>Multitasking: switching costs</em>, 2006, attributes it to something "Meyer has said". The Rubinstein, Meyer &amp; Evans 2001 paper measures reaction-time switch costs and contains no percentage.</td><td><span class="tag M">MEDIUM, cite APA not the paper</span></td></tr>
+      <tr><td>Interrupted every 2 minutes in core hours</td><td class="num">2 min</td><td>Microsoft Work Trend Index, <em>Breaking down the infinite workday</em>, June 2025. n=31,000 in 31 markets plus M365 telemetry. Microsoft's own footnote: the "275 a day" figure is computed over 24 hours for the top 20% most-pinged users, so quote the 2-minute figure.</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>App toggles per day; reorientation time</td><td class="num">~1,200; ~4 h/week</td><td>Murty, Dadlani, Das, HBR Aug 2022. 137 employees, 20 teams, 3 Fortune 500 firms, instrumented for up to 5 weeks. 65% of switches followed by another within 11 seconds.</td><td><span class="tag M">MEDIUM (HBR paywalled; verified via republication)</span></td></tr>
+      <tr><td>Time lost finding information in apps</td><td class="num">59 min/day</td><td>Qatalog with Cornell Ellis Idea Lab, 2021, 3 surveys of 1,000 US/UK workers, via VentureBeat. The companion "9.5 minutes to refocus" line exists only in roundups.</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Time on email, search and internal collaboration</td><td class="num">28 h/week; 19% searching</td><td>McKinsey Global Institute, <em>The social economy</em>, 2012. Report unreachable this session; figures confirmed via summaries. "1.8 hours a day" is a derivation, not in the report.</td><td><span class="tag M">MEDIUM</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Verified figures, software developers (the numbers a CTO recognises)</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Finding</th><th>As published</th><th>Source, method</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Programming activity resumes within 1 minute of an interruption</td><td class="num">10% of sessions</td><td>Parnin &amp; Rugaber, <em>Resumption strategies for interrupted programming tasks</em>, Software Quality Journal 2011. 10,000 sessions, 86 programmers. <span class="q">"In about 30% of sessions, the edit lag is over 30 min."</span> The popular "10 to 15 minutes to start editing again" is Parnin's 2013 blog reading of this distribution.</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Time consumed by interrupts</td><td class="num">15–20% of the day</td><td>van Solingen, Berghout, van Latum, <em>Interrupts: just a minute never is</em>, IEEE Software 1998. Measured at Schlumberger and Ericsson R&amp;D: ~20 min per interrupt for occurrence plus handling, 3 to 5 per day. Recovery time "proved too difficult to measure"; the authors adopt DeMarco's ≥15 minutes.</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Return to a suspended task after an email or IM alert</td><td class="num">8–9.5 min</td><td>Iqbal &amp; Horvitz, Microsoft Research, CHI 2007. 27 users, 2,267 hours. 40.8% of email alerts answered within 15 seconds, leaving ~3 task windows suspended.</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Time in one activity before switching; share of time coding</td><td class="num">0.3–2 min; ~21%</td><td>Meyer, Barton, Murphy, Zimmermann, Fritz, <em>The Work Life of Developers</em>, IEEE TSE 2017. 20 developers, 4 companies, ~11 logged days each.</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Developers losing 8+ hours a week to inefficiency</td><td class="num">69%</td><td>DX (Abi Noda), <em>State of Developer Experience 2024</em>, n=900. Vendor survey.</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Interruptions raise stress and extend code review</td><td class="num">n=20, physiological</td><td>Ma, Leach, Huang, <em>Breaking the Flow</em>, ICSE 2024 Distinguished Paper.</td><td><span class="tag M">MEDIUM</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>What the incident field studies say (qualitative, unanimous)</h3>
+  <blockquote>"Bringing newcomers 'up to speed' takes attention away from ongoing diagnosis and repair, yet failure to do so creates serious problems."<span class="who">STELLA report, SNAFUcatchers workshop (Woods, Cook, Allspaw et al.), 2017 · snafucatchers.github.io · HIGH</span></blockquote>
+  <blockquote>"New responders coming into an audio bridge or ChatOps channel need to ask for a briefing, and the updating disrupts the flow of activity." · "In less than seven minutes, eight hypotheses had been proposed."<span class="who">Laura Maguire, PhD, <em>Managing the Hidden Costs of Coordination</em>, ACM Queue 2019 / CACM 2020, from 62 incident cases across 4 organisations · HIGH</span></blockquote>
+  <blockquote>"Mary was far too busy to communicate clearly. Nobody knew what actions their coworkers were taking."<span class="who">Google SRE Book, ch. 14 <em>Managing Incidents</em>, the unmanaged incident · HIGH</span></blockquote>
+  <blockquote>"The people doing the work should be left the fuck alone."<span class="who">Hacker News, "Dead Air on the Incident Call", 19 Mar 2024 (132 points, 97 comments) · the users' own words · HIGH</span></blockquote>
+
+  <h3>Worked example: one 90-minute incident, five responders, four status interruptions</h3>
+  <p>Formula: engineer-hours = R × D/60 + I × k × (h + r)/60. R = responders, D = duration, I = status interruptions, k = how many responders each interruption reaches, h = handling minutes, r = re-immersion minutes.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Input</th><th>Value</th><th>Basis</th></tr></thead>
+    <tbody>
+      <tr><td>R, D, I</td><td class="num">5, 90 min, 4</td><td>Scenario assumption. PagerDuty's 2024 survey puts the average incident at 175 minutes, so 90 is conservative.</td></tr>
+      <tr><td>k</td><td class="num">1 to 5</td><td>Assumption. Maguire: briefing requests in a bridge or channel disrupt the flow for everyone present.</td></tr>
+      <tr><td>h</td><td class="num">3–5 min</td><td>Assumption, set below van Solingen's measured ~20 min because a status ping is shorter than a typical interrupt.</td></tr>
+      <tr><td>r</td><td class="num">10–15 min</td><td>Parnin 2013 reading of Parnin &amp; Rugaber 2011. Cross-checks: Mark 2005 ≈ 25 min elapsed, Iqbal &amp; Horvitz ≈ 8–9.5 min, DeMarco ≥ 15 min.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="tw"><table>
+    <thead><tr><th>Case</th><th>Interruption overhead</th><th>On a 7.5 engineer-hour base</th></tr></thead>
+    <tbody>
+      <tr><td>Only the lead answers (k=1, h=3, r=10)</td><td class="num">0.9 h</td><td class="num">+12%</td></tr>
+      <tr><td>Everyone reads and re-orients (k=5, h=3, r=10)</td><td class="num">4.3 h</td><td class="num">+58%</td></tr>
+      <tr><td>Everyone, longer recovery (k=5, h=5, r=15)</td><td class="num">6.7 h</td><td class="num">+89%</td></tr>
+    </tbody>
+  </table></div>
+  <p>With four pings in 90 minutes the gap between them (~22 minutes) is barely one recovery period, which is van Solingen's "more than 10 interrupts a day and no development work gets done" regime compressed into an incident. In payroll terms this is small (tens to hundreds of dollars per incident at $100 per engineer-hour). The money is in <a href="#incident-cost">the outage clock</a>, so the pitch should lead with time-to-resolution and stress, and use payroll only as the floor.</p>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://ics.uci.edu/~gmark/CHI2005.pdf · https://ics.uci.edu/~gmark/chi08-mark.pdf · https://news.gallup.com/businessjournal/23146/too-many-interruptions-work.aspx · https://www.universityofcalifornia.edu/news/cant-pay-attention-youre-not-alone</li>
+    <li>https://www.apa.org/topics/research/multitasking · https://www.apa.org/pubs/journals/releases/xhp274763.pdf</li>
+    <li>https://chrisparnin.me/pdf/parnin-sqj11.pdf · https://blog.ninlabs.com/blog/programmer-interrupted/ · https://www.interruptions.net/literature/Solingen-IEEE-98.pdf · https://www.microsoft.com/en-us/research/wp-content/uploads/2016/11/CHI_2007_Iqbal_Horvitz-1.pdf · https://gwern.net/doc/psychology/writing/2017-meyer.pdf · https://dl.acm.org/doi/10.1145/3597503.3639079</li>
+    <li>https://www.microsoft.com/en-us/worklab/work-trend-index/breaking-down-infinite-workday · https://hbr.org/2022/08/how-much-time-and-energy-do-we-waste-toggling-between-applications · https://venturebeat.com/business/qatalog-people-waste-59-minutes-every-day-trying-to-find-data-in-apps · https://newsletter.getdx.com/p/state-of-developer-experience-2024</li>
+    <li>https://snafucatchers.github.io/ · https://queue.acm.org/detail.cfm?id=3380779 · https://cacm.acm.org/magazines/2020/4/243646-managing-the-hidden-costs-of-coordination/fulltext · https://sre.google/sre-book/managing-incidents/ · https://news.ycombinator.com/item?id=39751636</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="incident-cost">
+  <div class="kick">Question 1, continued</div>
+  <h2>What does an incident cost, and how much of it is coordination?</h2>
+  <div class="answer"><p><strong>Short answer.</strong> Independent and vendor surveys agree on the order of magnitude: a high-impact outage costs about $2M per hour at the median, more than $300k per hour for most mid-size and large enterprises, and Global 2000 companies lose $600B a year to unplanned downtime. Engineers spend a third of their time on disruptions. Nobody publishes the number that matters to Landfall, people and channels per incident, and the industry's own incident database says the metric everyone reports instead, MTTR, is statistically meaningless. That gap is the product's metric to own.</p></div>
+
+  <h3>Cost of downtime, safe to use</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Figure</th><th>Source, sample</th><th>Year</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Median cost of a high-impact outage <strong>$2M per hour ($33,333 per minute)</strong>; median annual cost $76M; engineers spend <strong>33%</strong> of time fighting fires; median 4 observability tools; 52% plan to consolidate tools</td><td>New Relic Observability Forecast 2025, n=1,700 IT and engineering respondents, 23 countries, fielded April to May 2025</td><td class="num">2025</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Median $1.9M per hour; 62% say ≥$1M per hour; <strong>30%</strong> of engineering time on disruptions (~12 h a week); 38% see high-impact outages weekly; median MTTD 37 min, MTTR 51 min</td><td>New Relic Observability Forecast 2024</td><td class="num">2024</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Unplanned downtime costs the Global 2000 <strong>$600B a year</strong>, $300M per company, over $900k per hour, "$15,000 per minute"; <strong>only 38% consistently identify the root cause</strong>; 47% learn of problems from customers first</td><td>Splunk (Cisco) with Oxford Economics, <em>Hidden Costs of Downtime 2026</em>, 2,000 Global 2000 executives, 20 countries (2024 edition: $400B, $200M per company, 53 countries)</td><td class="num">2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>57%</strong> say their last major outage cost over $100k; <strong>1 in 5</strong> over $1M, two years running; 80% say the last outage was preventable with better management and processes</td><td>Uptime Institute Annual Outage Analysis 2026 (and 2025). Independent, non-vendor; population is data-centre operators</td><td class="num">2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Over 90% of mid-size and large enterprises: one hour of downtime costs <strong>over $300k</strong>; 41% say $1M to over $5M</td><td>ITIC Hourly Cost of Downtime 2024, web survey of 1,000+ firms. No 2025 or 2026 edition exists; figures attributed to "ITIC 2025" are unsupported</td><td class="num">2024</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Average incident 175 minutes at $4,537 per minute ≈ <strong>$794k per incident</strong>; 25 priority incidents a year; <strong>38%</strong> of responder time on manual processes</td><td>PagerDuty-commissioned Censuswide survey, n=500 IT leaders at 1,000+ employee firms, June 2024. Say "PagerDuty-commissioned"</td><td class="num">2024</td><td><span class="tag H">HIGH, vendor</span></td></tr>
+      <tr><td><strong>68%</strong> lose more than $300k per hour during incidents; 8% more than $1M per hour; incidents cause developer burnout (42%)</td><td>PagerDuty <em>State of AI-First Operations 2026</em>, n=1,000</td><td class="num">2026</td><td><span class="tag H">HIGH, vendor</span></td></tr>
+      <tr><td>20% "often or always" start a multi-team war room; 43% spend too much time on alerts; 73% had outages from ignored or suppressed alerts</td><td>Splunk State of Observability 2025, n=1,855</td><td class="num">2025</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Toil rose to a median <strong>30%</strong> from 25%, first rise in five years: "The expectation was that AI would reduce toil, not exacerbate it"; only <strong>22%</strong> financially model the cost of downtime</td><td>Catchpoint SRE Report 2025 (n=301) and 2026 (n=418)</td><td class="num">2025–26</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Breach cost $4.99M global, $11.5M US; 247 days to identify and contain, reversing a five-year decline</td><td>IBM / Ponemon Cost of a Data Breach 2026, 602 organisations. One row only: the SOC buyer is a later phase</td><td class="num">2026</td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>The unmeasured cost: coordination</h3>
+  <div class="grid2">
+    <div class="card"><h4>The VOID says stop reporting MTTR</h4><p>The Verica Open Incident Database (1,800+ public reports from ~600 organisations in 2021; 10,000+ by 2024) found only about 25% of public postmortems name a root cause, and that <span class="q">"MTTR has too much variance in the underlying data to be a measure of system reliability"</span> (Courtney Nash, 2022). Its recommendation: track <span class="q">"how many people and teams were involved, at what level in the organization were they, how many chat channels were opened up, and which tools were used"</span>, and report that as cost of coordination. <span class="tag H">HIGH via InfoQ/CSO quoting the reports</span></p></div>
+    <div class="card"><h4>No survey publishes people or channels per incident</h4><p>PagerDuty's 2025 State of Digital Operations (n=1,103, read in full) contains no responders-per-incident or channels-per-incident figure. Neither does Atlassian's 2024 State of Incident Management, Catchpoint, New Relic or Splunk. "Thirty people on the bridge" is folklore. The only public datapoints are postmortems: Datadog's March 2023 outage ran <span class="q">"about 70 local incident commanders and a pool of 450 to 750 incident responders"</span> and <span class="q">"about 200 status updates across four regions"</span>. <span class="tag H">HIGH</span></p></div>
+    <div class="card"><h4>Repeat incidents: the honest number</h4><p>The "35 to 50% of incidents are repeats" line in the current cost model has no primary source. The rigorous figure is FAIL (Anandayuvaraj et al., ASE 2024, 2,457 news-reported failures): <span class="q">"85% were recurring incidents… recurring at one organization (77%)"</span>, with the caveat that it is news-reported failures with LLM-assigned similarity. Safer adjacent: only 38% consistently find root cause (Splunk 2026); if the cause is unknown, recurrence follows. <span class="tag H">HIGH with caveat</span></p></div>
+    <div class="card"><h4>Postmortem hours: nobody publishes them</h4><p>No benchmark exists for hours per postmortem; the "36% spend 5 to 10 hours a week on postmortems" line is untraceable. The Google SRE Workbook says only that "quality postmortems take time to write". Use the user quote instead: <span class="q">"I was tired of spending 90 minutes writing postmortems after every incident, only for the action items to be forgotten by next week"</span> (Hacker News, March 2026). <span class="tag M">MEDIUM</span></p></div>
+  </div>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://newrelic.com/press-release/20250917 · https://newrelic.com/resources/report/observability-forecast/2024/state-of-observability/outages-downtime-cost</li>
+    <li>https://newsroom.cisco.com/c/r/newsroom/en/us/a/y2026/m05/the-600-billion-wake-up-call-new-splunk-research-reveals-downtime-is-a-systemic-business-crisis.html · https://www.oxfordeconomics.com/resource/the-hidden-costs-of-downtime-2026/ · https://newsroom.cisco.com/c/r/newsroom/en/us/a/y2024/m06/conf24-splunk-report-shows-downtime-costs-global-2000-companies-400b-annually.html</li>
+    <li>https://uptimeinstitute.com/about-ui/press-releases/uptime-announces-annual-outage-analysis-report-2026 · https://uptimeinstitute.com/about-ui/press-releases/uptime-announces-annual-outage-analysis-report-2025</li>
+    <li>https://itic-corp.com/itic-2024-hourly-cost-of-downtime-report/ · https://www.pagerduty.com/newsroom/study-cost-of-incidents/ · https://www.pagerduty.com/newsroom/2026-state-of-ai-first-operations/ · https://www.splunk.com/en_us/blog/observability/state-of-observability-2025.html</li>
+    <li>https://www.catchpoint.com/press-releases/the-sre-report-2025-highlighting-critical-trends-in-site-reliability-engineering · https://www.catchpoint.com/blog/sre-report-2026-what-surprised-us-what-didnt-and-why-the-gaps-matter-most</li>
+    <li>https://newsroom.ibm.com/2026-07-29-ibm-study-one-in-four-malicious-breaches-are-ai-enabled,-costing-companies-6-million-on-average</li>
+    <li>https://www.infoq.com/articles/analyzing-incident-data/ · https://www.infoq.com/articles/incident-metrics-void/ · https://www.csoonline.com/article/574243/mttr-not-a-viable-metric-for-complex-software-system-reliability-and-security.html · https://www.pagerduty.com/assets/2025/state-of-digital-operations-2025.pdf · https://www.datadoghq.com/blog/2023-03-08-multiregion-infrastructure-connectivity-issue/ · https://arxiv.org/abs/2406.08221 · https://news.ycombinator.com/item?id=47209953</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="fragmentation">
+  <div class="kick">Question 2</div>
+  <h2>Why this is a channel-consolidation problem: the fragmentation data</h2>
+  <div class="answer"><p><strong>Short answer.</strong> Before the pager fires, a responder already lives in 11 apps, 4 of them communication apps, interrupted every 2 minutes, in an organisation running 101 to 305 SaaS applications and 4 to 10 observability tools. PagerDuty's own response guide then requires every participant to be on the call <em>and</em> in Slack, and warns that too many people talking at once is overwhelming. Each responder now also carries a private AI session nobody else can see. The consolidation Landfall sells is measured in minutes of reconciliation removed, on a $33,333-per-minute clock.</p></div>
+
+  <h3>Surfaces per worker and per company</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Figure</th><th>As published</th><th>Source, sample</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Applications per desk worker</td><td class="num">11 (6 in 2019)</td><td>Gartner Digital Worker survey, May 2023, n=4,861; 47% struggle to find information they need. Read via reprint (gartner.com returns 403)</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Communication apps per worker; toggling; time lost</td><td class="num">4; 68% toggle up to 10×/hour; 32 days/yr</td><td>RingCentral, CITE Research, n=2,000, 2018; 66% want a single communications platform</td><td><span class="tag H">HIGH, vendor, old</span></td></tr>
+      <tr><td>Apps per company</td><td class="num">101</td><td>Okta <em>Businesses at Work 2025</em> (93 in 2024; 231 for ≥2,000-employee firms)</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>SaaS apps per company; wasted licences</td><td class="num">305; $19.8M/yr</td><td>Zylo 2026 SaaS Management Index, 40M+ licences under management; 660 apps at 10,000+ employees (2025 edition)</td><td><span class="tag H">HIGH, vendor telemetry</span></td></tr>
+      <tr><td>Emails and Teams messages per day; interrupt cadence</td><td class="num">117; 153; every 2 min</td><td>Microsoft Work Trend Index, June 2025, n=31,000 plus telemetry</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Time wasted searching for answers</td><td class="num">25%</td><td>Atlassian State of Teams 2025, 12,000 knowledge workers and 200 executives</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Observability tools per organisation</td><td class="num">4.4 avg, median 4; 8; 10</td><td>New Relic 2025 (n=1,700); Grafana Labs Observability Survey 2025 (n=1,255, "eight observability technologies", 39% cite complexity); Dynatrace 2024 ("10 different observability or monitoring tools", 85% say tool count adds complexity)</td><td><span class="tag H">HIGH</span> / <span class="tag M">MEDIUM (Dynatrace n not on page)</span></td></tr>
+      <tr><td>Institutional knowledge unique to one person</td><td class="num">42%</td><td>Panopto with YouGov, 2018, n=1,001; 5.3 hours a week waiting for or recreating knowledge; $47M a year for a large US business</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Meetings ineffective; investment in skippable meetings</td><td class="num">72%; $25k per employee per year</td><td>Atlassian, n=5,000 (2024); Otter.ai with Steven Rogelberg (UNC Charlotte), n=632 (2022): $80k invested in meetings per employee per year, 31% of it skippable</td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Incident practice, in the incumbents' own words</h3>
+  <blockquote>"If you intend on participating on the incident call you should join both the call, and Slack." · "Too many people discussing at once can become overwhelming, so we should try to maintain a hierarchical structure to the call if possible." · "Disjointed discussions in the chat room are ultimately distracting."<span class="who">PagerDuty Incident Response guide, "Call etiquette" and "During an incident" · response.pagerduty.com · HIGH</span></blockquote>
+  <blockquote>"Split-brain happens when one conversation runs in Zoom while another runs in Slack without synchronization. Critical context gets lost and responders waste time re-establishing what's already been discussed."<span class="who">incident.io, <em>Incident communication best practices</em>, 8 Jan 2026 · currently misattributed to Rootly in MARKET_RESEARCH.md · HIGH</span></blockquote>
+  <blockquote>"Do not allow discussions to split across side channels, which creates confusion and inconsistency."<span class="who">Rootly, <em>Incident Response Communication Plans</em> · HIGH</span></blockquote>
+  <blockquote>"Without structure, communication becomes noisy. Stakeholders ping responders directly, updates get missed, and teams waste precious time answering the same questions over and over."<span class="who">FireHydrant, <em>The 7 most common incident mistakes</em>, 20 Nov 2025 · HIGH</span></blockquote>
+  <blockquote>"Without incident management, responders often default to a patchwork of existing tools designed for non-incident work, creating more opportunities for miscommunication or mistakes."<span class="who">Datadog, <em>What is incident management?</em> · HIGH</span></blockquote>
+  <blockquote>"At its worst, it's a sprawling bridge where too many people watch one person investigate, decisions get made by social momentum rather than evidence, and the incident extends because the room never narrows."<span class="who">Traversal, AI SRE glossary, "War room" · HIGH</span></blockquote>
+
+  <h3>Why a confident wrong answer spreads: automation bias, verified</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Finding</th><th>Source</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td><span class="q">"Teams and solo performers were equally likely… to incorrectly follow automated directives when they contradicted other system information."</span> A second pair of eyes does not catch it.</td><td>Skitka, Mosier, Burdick, Rosenblatt, <em>Automation bias and errors: are crews better than individuals?</em>, Int. J. Aviation Psychology 2000</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><span class="q">"Explanations increase reliance on both correct and incorrect responses"</span>; sources reduce over-reliance on wrong answers. Provenance, not explanation, is the fix.</td><td>Kim, Vaughan, Liao, Lombrozo, Russakovsky, CHI 2025 (n=308)</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><span class="q">"People became more confident after making wrong reliance decisions."</span></td><td>Bo, Wan, Anderson, <em>To Rely or Not to Rely?</em>, CHI 2025 (n=400, randomised)</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Internalised accountability is what makes people double-check the automation.</td><td>Mosier, Skitka, Heers, Burdick, 1997</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Hallucination risk <span class="q">"is amplified in processes with multiple generative steps"</span>; you must <span class="q">"trace where hallucinated content was likely introduced"</span>.</td><td>Microsoft Research, VeriTrail, 5 Aug 2025</td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>Read together: the admission gate in <code>libs/vetting</code> (staged claims, corroboration, provenance, an agent's confidence shown but not counted) is the mechanism these papers say works. The pitch line follows directly: two humans do not catch a confident wrong agent; a room that requires provenance does.</p>
+
+  <h3>The incident arithmetic (verified inputs, labelled assumptions)</h3>
+  <ul class="plain">
+    <li><strong>Minimum shared surfaces per incident: 2</strong> (bridge plus channel), required by PagerDuty's guide. Realistic 4 (bridge, channel, ticket or status page, the DM threads that spawn). Assumption, no survey number exists.</li>
+    <li><strong>Private surfaces: one per responder</strong>, now that 80.8% of engineers run agents daily. With 8 responders (assumption) that is 12 places incident knowledge can live, and 10 places each responder must reconcile before trusting "what we know".</li>
+    <li><strong>The clock:</strong> $33,333 per minute at the New Relic median. A 10-minute "which channel did they say that in?" detour is ~$333k, derived. Full-stack observability buys 7 minutes of detection in the same survey; consolidation competes on the same axis.</li>
+  </ul>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://idm.net.au/article/0014315-47-digital-workers-struggle-find-information-gartner · https://www.ringcentral.com/whyringcentral/company/pressreleases/report_app_overload_is_creating_chaos_at_work_and_costing_businesses_billions.html · https://www.okta.com/newsroom/articles/businesses-at-work-2025/ · https://www.zylo.com/blog/saas-statistics · https://www.atlassian.com/blog/state-of-teams-2025 · https://grafana.com/observability-survey/2025/ · https://www.dynatrace.com/news/blog/the-state-of-observability-in-2024/ · https://www.prnewswire.com/news-releases/inefficient-knowledge-sharing-costs-large-businesses-47-million-per-year-300681971.html · https://public.otter.ai/reports/The_Cost_of_Unnecessary_Meeting_Attendance.pdf · https://www.atlassian.com/blog/workplace-woes-meetings</li>
+    <li>https://response.pagerduty.com/before/call_etiquette/ · https://response.pagerduty.com/during/during_an_incident/ · https://incident.io/blog/incident-communication-best-practices · https://rootly.com/incident-response/communication · https://firehydrant.com/blog/the-7-most-common-incident-mistakes-and-how-to-prevent-them/ · https://www.datadoghq.com/knowledge-center/incident-management/ · https://www.traversal.com/glossary/war-room</li>
+    <li>Skitka et al. 2000 PMID 11543300 · Mosier et al. 1997 PMID 11540946 · https://arxiv.org/html/2502.08554 · https://dl.acm.org/doi/10.1145/3706598.3714097 · https://www.microsoft.com/en-us/research/blog/veritrail-detecting-hallucination-and-tracing-provenance-in-multi-step-ai-workflows/</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="why-now">
+  <div class="kick">Question 3</div>
+  <h2>Why now: agents are universal, trust is falling, and the incumbents all shipped one</h2>
+  <div class="answer"><p><strong>Short answer.</strong> Every claim the current deck makes about agent adoption checks out (Temporal 80.8%, median 5 agents; Amplify 61% hallucinations, ~9 in 10 write-enabled agents). The stronger 2026 story is the trust gap that followed adoption: 96% of developers do not fully trust AI-generated code, teams juggle four AI tools, verification is the new bottleneck, and Gartner forecasts that 90% of organisations will suffer an AI-caused outage by 2029. One existing claim must be dropped: the "26% of multi-agent failures are communication breakdown, ~50% lower success" line appears in no paper.</p></div>
+
+  <figure>
+    <p class="ft">Daily AI-agent use among engineers, one year apart</p>
+    <svg viewBox="0 0 560 120" width="100%" role="img" aria-label="Bar chart: daily AI agent use rose from 47.3 percent in 2025 to 80.8 percent in 2026">
+      <g class="mono">
+        <line class="grid" x1="130" x2="130" y1="10" y2="100"/>
+        <text x="122" y="38" text-anchor="end">2025</text>
+        <rect class="bar2" x="130" y="24" width="189" height="20" rx="0"><title>2025: 47.3% use AI agents daily or more</title></rect>
+        <rect class="bar2" x="315" y="24" width="4" height="20" rx="4"/>
+        <text x="327" y="39">47.3%</text>
+        <text x="122" y="78" text-anchor="end">2026</text>
+        <rect class="bar" x="130" y="64" width="323" height="20"><title>2026: 80.8% use AI agents daily or more</title></rect>
+        <rect class="bar" x="449" y="64" width="4" height="20" rx="4"/>
+        <text x="461" y="79">80.8%</text>
+      </g>
+    </svg>
+    <figcaption>Temporal, <em>The 2026 State of Development Report: AI Agents</em>, n=554, fielded 29 April to 25 May 2026, released 25 August 2026. Same report: median 5 agents per respondent (mean 10.7), 85.5% trust outputs at least somewhat, 41.1% hit agent issues daily or more. <span class="tag H">HIGH</span></figcaption>
+  </figure>
+
+  <div class="tw"><table>
+    <thead><tr><th>Figure</th><th>Exact wording</th><th>Source, n, date</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Agent usage nearly doubled; ~9 in 10 deployed agents can write data (52% a year earlier); 61% name hallucinations as the top failure</td><td class="q">"Agent usage nearly doubled relative to last year." "89% say those agents can write data, compared with 52% last year." "61% say that where agents fail or frustrate them the most is hallucinations."</td><td>Amplify Partners with Notion and Vercel, <em>2026 AI Engineering Report</em>, n=1,053, fielded 16 May to 15 June 2026, published 2 July 2026. The 89% is of teams deploying agents; Notion's page says 90%</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>96% do not fully trust AI code; only 48% always verify; 4 AI coding tools per team; 64% use autonomous agents</td><td class="q">"96% of developers report they do not fully trust that AI-generated code is functionally correct"</td><td>Sonar, <em>State of Code 2026</em>, 1,100+ developers, 8 Jan 2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Distrust of AI output overtook trust: 46% vs 33%; 66% say answers are "almost right, but not quite"; 45% say debugging AI code takes longer; 31% use agents</td><td class="q">"46% of developers said they don't trust the accuracy of the output from AI tools, a significant increase from 31% last year."</td><td>Stack Overflow Developer Survey 2025, 49,000+ developers. The 2026 survey is not yet published; articles headlined "2026" recycle 2025 data</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>90% use AI at work; AI raises throughput and lowers delivery stability</td><td class="q">"AI doesn't fix a team; it amplifies what's already there."</td><td>Google Cloud DORA, <em>State of AI-assisted Software Development 2025</em>, ~5,000 respondents, 23 Sept 2025</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>81% spend more time in code review since AI; ~31% of developer time is "invisible work" (reviewing AI output, fixing bugs, switching tools)</td><td></td><td>Harness, <em>2026 State of Engineering Excellence</em>, n=700, May 2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Perception gap: developers believed AI made them 20% faster; measured 19% slower</td><td class="q">"when developers are allowed to use AI tools, they take 19% longer"</td><td>METR RCT, July 2025 (16 developers, 246 tasks). METR's Feb 2026 update says developers are "likely more sped up" now with "only very weak evidence"; cite the perception gap, not the slowdown</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Multi-agent failure: roughly a third of failures are inter-agent misalignment; uncoordinated agents amplify errors 17.2× vs 4.4× with central coordination</td><td class="q">"independent multi-agent systems amplified errors by 17.2x versus 4.4x for centralized systems"</td><td>MAST (Cemri et al., UC Berkeley, arXiv 2503.13657, 1,642 traces, 7 frameworks); Google Research with MIT, <em>Towards a Science of Scaling Agent Systems</em>, Jan 2026. Replaces the unsourced "26% / 50%" line</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Frontier agents resolve only 13.8% of SRE scenarios</td><td class="q">"agents powered by state-of-the-art models resolve only 13.8% of SRE scenarios"</td><td>ITBench, IBM with UIUC, 94 scenarios, Feb 2025</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>85% of enterprises will use AI SRE tooling by 2029 (from under 5% in 2025); 90% will experience an AI-caused outage by 2029</td><td class="q">"By 2029, 90% of organizations will experience an AI-caused outage such as erroneous recommendations, yet continue AI SRE for its speed and scalability gains"</td><td>Gartner, <em>Market Guide for AI Site Reliability Engineering Tooling</em>, 26 Jan 2026 (Betts, Saunderson, Ennaciri), read via licensed vendor reprints. It is the 2026 guide, not 2025</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Bring-your-own-agent is standard plumbing: MCP has 97M monthly SDK downloads and 10,000 servers, now under the Linux Foundation with Anthropic, OpenAI, Google and Microsoft</td><td></td><td>MCP blog and Linux Foundation release, 9 Dec 2025</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Scale: 180M+ developers on GitHub; 4.7M paid Copilot subscribers (+75%); Cursor ~$4B annualised; Claude Code &gt;$2.5B run-rate</td><td></td><td>GitHub Octoverse Oct 2025 (HIGH); Microsoft FY26 Q2 call, 28 Jan 2026 (HIGH); Dealroom, June 2026 (MEDIUM); VentureBeat reporting Anthropic, May 2026 (MEDIUM)</td><td><span class="tag H">HIGH</span> / <span class="tag M">MEDIUM</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Agents in incident response specifically</h3>
+  <ul class="plain">
+    <li><strong>Datadog Bits Investigation</strong> went GA on 2 Dec 2025, <span class="q">"tested against more than 2,000 customer environments"</span>; a March 2026 update made investigations "approximately twice as fast" (3 to 4 minutes). "Bits AI investigations doubled quarter-over-quarter" is from the Q1 2026 earnings call summary. <span class="tag H">HIGH</span> / <span class="tag M">MEDIUM for the doubling</span></li>
+    <li><strong>Every coordinator ships an MCP server:</strong> Rootly GA 2 Apr 2026 (Apache-2.0, "nearly 10,000 downloads per month"), FireHydrant since 22 Jul 2025, incident.io on Team plan and up (34 tools), PagerDuty hosted remote MCP since Sept 2026 after archiving its local server. One agent reaching one record is solved; many agents sharing one vetted record is not. <span class="tag H">HIGH</span></li>
+    <li><strong>PagerDuty Spring 2026:</strong> an "SRE Agent" as a virtual responder inside escalation policies plus "agent-to-agent" interop with AWS DevOps Agent and Azure SRE Agent, early access Q2 2026. <span class="tag H">HIGH</span></li>
+    <li><strong>Engineers are already wiring their own agents into alerts ad hoc</strong>, per person, with no shared context: <span class="q">"i particularly like sending an agent to debug an alert across slack/honeycomb/incident.io/materialize db"</span> (Notion engineer, Hacker News, 4 Sept 2026); <span class="q">"Having all of them made it trivial for the LLM to start with an alert, search the codebase… and then review the Prom stack"</span> (same thread). Carvana's public case study: <span class="q">"Claude Tag can begin investigating as soon as the alert reaches Slack"</span>. <span class="tag H">HIGH</span></li>
+  </ul>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://temporal.io/reports/state-of-development-2026 · https://www.amplifypartners.com/blog-posts/the-2026-ai-engineering-report · https://www.notion.com/lp/ai-engineering-survey · https://www.sonarsource.com/company/press-releases/sonar-data-reveals-critical-verification-gap-in-ai-coding/ · https://survey.stackoverflow.co/2025/ai · https://stackoverflow.co/company/press/archive/stack-overflow-2025-developer-survey/ · https://dora.dev/dora-report-2025/ · https://www.harness.io/state-of-engineering-excellence · https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/ · https://metr.org/blog/2026-02-24-uplift-update/</li>
+    <li>https://arxiv.org/abs/2503.13657 · https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/ · https://arxiv.org/abs/2502.05352 · https://cast.ai/gartner-market-guide-for-ai-sre-tooling/ · https://www.firefly.ai/blog/gartner-names-fireflys-thinkerbell-ai-in-the-2026-market-guide-for-ai-sre-tooling · https://blog.modelcontextprotocol.io/posts/2025-12-09-mcp-joins-agentic-ai-foundation/ · https://github.blog/news-insights/octoverse/octoverse-a-new-developer-joins-github-every-second-as-ai-leads-typescript-to-1/ · https://www.microsoft.com/en-us/investor/events/fy-2026/earnings-fy-2026-q2</li>
+    <li>https://www.datadoghq.com/about/latest-news/press-releases/datadog-launches-bits-ai-sre-agent-to-resolve-incidents-faster/ · https://www.datadoghq.com/blog/bits-ai-sre-deeper-reasoning/ · https://rootly.com/changelog/rootly-mcp-server-is-ga · https://firehydrant.com/blog/firehydrant-mcp-server-user-guide/ · https://docs.incident.io/ai/remote-mcp · https://github.com/PagerDuty/pagerduty-mcp-server · https://www.pagerduty.com/newsroom/pagerduty-operations-cloud-spring-2026-release/ · https://news.ycombinator.com/item?id=49563683 · https://claude.com/customers/carvana</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="not-ai-sre">
+  <div class="kick">Question 4</div>
+  <h2>How Landfall is not an AI SRE: the evidence-backed argument</h2>
+  <div class="answer"><p><strong>Short answer.</strong> AI SREs sell diagnosis. The public record shows diagnosis is often not the bottleneck: Google Cloud found its June 2025 root cause in 10 minutes and took an hour to tell anyone; AWS root-caused its October 2025 outage in under an hour and spent two more hours recovering across teams; Datadog's 2023 outage needed 70 incident commanders and 200 status updates. Frontier agents solve 13.8% of SRE scenarios and Gartner expects them to cause outages. Landfall sells the room those agents, and everyone's private agent, work in. Coordination literature going back to 2004 says an agent is only a team player if its status and intentions are visible to teammates, which is the design principle behind bring-your-own-agent plus the admission gate.</p></div>
+
+  <div class="tw"><table>
+    <thead><tr><th></th><th>AI SRE (Resolve, Traversal, Cleric, Datadog Bits, PagerDuty SRE Agent)</th><th>Incident coordinator (incident.io, Rootly, FireHydrant)</th><th>Landfall</th></tr></thead>
+    <tbody>
+      <tr><td>Unit of work</td><td>An alert; produce a root cause</td><td>An incident record; run the process in a Slack channel</td><td>A live event; hold one shared, vetted context for every human and every agent</td></tr>
+      <tr><td>Who investigates</td><td>The vendor's agent</td><td>Humans, plus the vendor's own agent (all three ship one)</td><td>Humans, their own agents (Claude Code, Cursor, Codex, Copilot via one connector), and a diagnosis agent as one participant</td></tr>
+      <tr><td>What enters shared belief</td><td>The agent's answer, with a confidence score</td><td>Whatever is typed in the channel</td><td>Only claims that pass the admission gate; agent confidence shown, never counted</td></tr>
+      <tr><td>Status for managers</td><td>Not addressed</td><td>Summaries written by the IC; Rootly "Clarity Score"</td><td>A deterministic projection of the timeline; nobody is interrupted; no LLM in that path</td></tr>
+      <tr><td>Live voice</td><td>No</td><td>No; all integrate Zoom, Meet or Teams and transcribe it</td><td>Built into every room, with chat, feeding one timeline</td></tr>
+      <tr><td>Acts on production</td><td>Increasingly yes (Cleric writes opt-in; PagerDuty autonomous responder H2 2026)</td><td>Via workflows</td><td>Never. Suggest only; a human applies outside Landfall</td></tr>
+      <tr><td>Memory</td><td>Vendor-side learning (Komodor Klaudia Memory)</td><td>Retrospectives</td><td>Admitted claims only, kept in the customer's tenant</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>The public postmortems that prove diagnosis is not the bottleneck</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Incident</th><th>Verbatim</th><th>Why it matters</th></tr></thead>
+    <tbody>
+      <tr><td>Google Cloud, 12 Jun 2025 (IAM / Service Control)</td><td class="q">"Within 10 minutes, the root cause was identified and the red-button… was being put in place." "We posted our first incident report to Cloud Service Health about ~1h after the start of the crashes"</td><td>Root cause in 10 minutes; stakeholders informed at 60; multi-hour recovery. Status failed independently of diagnosis. <span class="tag H">HIGH</span></td></tr>
+      <tr><td>AWS us-east-1, 19–20 Oct 2025 (DynamoDB DNS)</td><td class="q">"Engineering teams for impacted AWS services were immediately engaged and began to investigate." Root cause at 12:38 AM, ~50 minutes after first impact; full recovery 2:40 AM; "required manual operator intervention"</td><td>Diagnosis under an hour; two more hours of many teams recovering dependent services. <span class="tag H">HIGH</span></td></tr>
+      <tr><td>Cloudflare, 18 Nov 2025</td><td class="q">"After we initially wrongly suspected the symptoms we were seeing were caused by a hyper-scale DDoS attack, we correctly identified the core issue." A coincidental status-page outage "led some of the team… to believe that an attacker may be targeting both our systems as well as our status page."</td><td>A wrong shared hypothesis held for hours, amplified by a coincidence: a common-ground breakdown, not a capability gap. <span class="tag H">HIGH</span></td></tr>
+      <tr><td>Datadog, 8–10 Mar 2023</td><td class="q">"an emergency operation center of 10 senior engineering leaders, about 70 local incident commanders and a pool of 450 to 750 incident responders"; "about 200 status updates across four regions"</td><td>The purest public datapoint that coordination is the cost. <span class="tag H">HIGH</span></td></tr>
+      <tr><td>Azure Front Door, 29 Oct 2025</td><td>Azure Portal and support-ticket creation became unavailable; customers could not open cases by portal or phone; fixes target reducing recovery "from 4.5 hours to 1 hour" and Service Health alerting</td><td>The responders' own control and comms surfaces were casualties. <span class="tag H">HIGH</span></td></tr>
+      <tr><td>Slack, 22 Feb 2022</td><td>The incident commander could not herself connect to Slack during the outage, which "certainly made my role more challenging"</td><td>A war room must not live inside the thing that is broken. <span class="tag H">HIGH</span></td></tr>
+      <tr><td>GitHub, 21 Oct 2018</td><td class="q">"our estimates did not factor in all variables. We are sorry for the confusion this caused"</td><td>Wrong ETAs communicated repeatedly; status was a projection nobody could trust. <span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>The literature the design rests on</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Work</th><th>Verbatim</th><th>Maps to</th></tr></thead>
+    <tbody>
+      <tr><td>Klein, Woods, Bradshaw, Hoffman, Feltovich, <em>Ten Challenges for Making Automation a "Team Player"</em>, IEEE Intelligent Systems 2004</td><td class="q">"Agents must be able to make pertinent aspects of their status and intentions obvious to their teammates." Requirements: a Basic Compact, mutual predictability, directability, maintained common ground.</td><td>Bring-your-own-agent as a visible participant; agents cannot outvote humans</td></tr>
+      <tr><td>Klein, Feltovich, Bradshaw, Woods, <em>Common Ground and Coordination in Joint Activity</em>, 2004</td><td class="q">"a commitment to try to detect and correct any loss of common ground that might disrupt the joint activity"</td><td>The admission gate: staged claims, corroboration, audited override</td></tr>
+      <tr><td>STELLA report, 2017</td><td class="q">"Coordinating these different threads of work demanded attention and effort beyond that directed towards the anomaly per se."</td><td>Status without the interrupt</td></tr>
+      <tr><td>Google SRE Workbook ch. 9</td><td class="q">"The CL's main duties include providing periodic updates to the incident response team and stakeholders"</td><td>Google dedicates a whole human role to status; Landfall projects it from the timeline</td></tr>
+      <tr><td>Cook, <em>How Complex Systems Fail</em></td><td class="q">"there is no isolated 'cause' of an accident"; "Safety is an emergent property of systems; it does not reside in a person, device or department"</td><td>Against single-root-cause, autonomous-fix framing</td></tr>
+      <tr><td>Allspaw, Adaptive Capacity Labs, 2019</td><td class="q">"nobody has the same representation of what is 'below the line.'"</td><td>One shared, admitted-claims model</td></tr>
+      <tr><td>Maguire, Jones, Huerta Granda, <em>Howie: the post-incident guide</em></td><td>"Performance Improvement = Error Reduction + Insight Generation"</td><td>The timeline captured live is the raw material Howie says analysts must reconstruct afterwards</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">Maguire's dissertation (Ohio State 2020) and Cook's <em>Above the Line, Below the Line</em> (ACM Queue) could not be opened this session; cite by title until read. Everything else above was opened.</p>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW · https://aws.amazon.com/message/101925/ · https://blog.cloudflare.com/18-november-2025-outage/ · https://www.datadoghq.com/blog/2023-03-08-multiregion-infrastructure-connectivity-issue/ · https://azure.status.microsoft/en-us/status/history/?trackingid=YKYN-BWZ · https://slack.engineering/slacks-incident-on-2-22-22/ · https://github.blog/news-insights/company-news/oct21-post-incident-analysis/</li>
+    <li>https://ieeexplore.ieee.org/document/1363742 · https://jeffreymbradshaw.net/ (Common_Ground_Single.pdf, 17._Team_Players.pdf) · https://snafucatchers.github.io/ · https://sre.google/workbook/incident-response/ · https://how.complexsystems.fail/ · https://www.adaptivecapacitylabs.com/2019/01/30/human-cognitive-work-happens-above-the-line/ · https://howie-guide.pagerduty.com/</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="buyer">
+  <div class="kick">Question 5</div>
+  <h2>Whom we sell to, and who champions it</h2>
+  <div class="answer"><p><strong>Short answer.</strong> Across 22 named quotes in incident-tool case studies and reviews, the sponsor is a Director, Head or VP of Engineering, SRE, Infrastructure or Reliability (11 of 22), the champion is a Staff SRE or the engineering manager of an on-call team (10 of 22), and the CTO signs only at companies under ~500 people (2 of 22). AI SRE vendors quote one level higher (SVP Engineering, Head of SRE). The land motion in this category is product-led and free-tier, by the incumbents' own filings. Managers are seats, not spectators: Catchpoint finds them as involved in incidents as engineers.</p></div>
+
+  <div class="tw"><table>
+    <thead><tr><th>Role in the deal</th><th>Titles observed</th><th>Evidence</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Economic buyer</strong></td><td>Director or Head of SRE / Reliability / Infrastructure; VP Engineering; CTO at &lt;500-person companies</td><td>Nils Pommerien, Director SRE, Airbnb: <span class="q">"the single most impactful thing we did to change the culture at Airbnb"</span> (incident.io) · Adrián Moreno Peña, VP Engineering, SumUp (incident.io) · Chris Inch, Director of Engineering, Wealthsimple: <span class="q">"ad hoc Slack coordination and partial automation were no longer enough"</span>, evaluated PagerDuty, Datadog IR, Rootly, FireHydrant, incident.io (Rootly) · PagerDuty's enterprise stories quote a "Global Infrastructure and Architecture Manager" (REA Group)</td><td><span class="tag H">HIGH, vendor case studies</span></td></tr>
+      <tr><td><strong>Champion</strong></td><td>Staff SRE; SRE and Incident Manager; Engineering Manager of an on-call team</td><td>Hank Jacobs, Staff SRE, Netflix (incident.io) · Sam Burke, SRE and Incident Manager, Backblaze: <span class="q">"it's easy for miscommunication to occur, especially when multiple incidents could happen simultaneously"</span> (FireHydrant) · Ben Cordero, Staff SRE, Snyk (FireHydrant) · Matthew Iselin, Engineering Manager SRE, Replit (Rootly) · Anna Roussanova, Engineering Manager, Zendesk: <span class="q">"If you took incident.io away tomorrow, we'd really struggle"</span></td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>User</strong></td><td>On-call engineers, SREs, DevOps engineers, and the managers pulled in</td><td>PeerSpot reviewer titles for incident.io and PagerDuty: Technical Lead, SRE, Senior Cloud Engineer, Head of DevOps, DevOps Engineer. Catchpoint 2025 (n=301): <span class="q">"Higher-level managers are just as involved, if not more, in incidents"</span>; only 7% of second-level managers had zero incidents in 30 days; 55% of practitioners in a rotation plus 22% escalation-only</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>AI SRE buyer, for contrast</strong></td><td>SVP Engineering, Head of SRE, Director of IT Operations</td><td>Traversal quotes a DigitalOcean "Senior Technology Executive" (38% MTTR reduction, "3,600 engineering hours saved annually"; a roundup misquotes 36,000) · Cleric quotes an SVP Engineering and a Head of Engineering · Resolve AI quotes DoorDash: <span class="q">"we pull fewer engineers into war rooms"</span></td><td><span class="tag M">MEDIUM, vendor testimonials</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>How the category lands (from filings, not opinion)</h3>
+  <ul class="plain">
+    <li>PagerDuty FY2026 10-K: <span class="q">"self-service, product-led growth motion for all customers with a focused direct sales effort for enterprise customers"</span>; <span class="q">"Our land-and-expand business model drives viral adoption"</span>; free plan up to 5 users; more than 35,000 free plus paid organisations against 15,351 paid (~44% paid). <span class="tag H">HIGH</span></li>
+    <li>Datadog FY2025 10-K: <span class="q">"a land-and-expand business model centered around offering products that are easy to adopt and have a very short time to value"</span>. <span class="tag H">HIGH</span></li>
+    <li>incident.io, Rootly and FireHydrant all run free tiers; an incident.io engineer on Hacker News (May 2025) describes customers buying incident management first and "dropping PagerDuty" once on-call was added; Opsgenie deprecation refugees "tend to move to us" (March 2025). <span class="tag H">HIGH</span></li>
+    <li>Buyer budget: observability averages 17% of compute spend (Grafana 2025, n=1,255); 52% plan to consolidate tools (New Relic 2025); 26% say the top barrier to AI in operations is <span class="q">"too much manual input of required context"</span> and 95% require AI to show its reasoning (Grafana 2026, n=1,363). Shared, vetted context is the thing buyers say they lack. <span class="tag H">HIGH</span></li>
+    <li>Not disclosed anywhere: incident.io, Rootly or FireHydrant customer counts, ACV or sales-cycle length; the title that owns the incident-tooling budget in any survey; Opsgenie's customer base size.</li>
+  </ul>
+
+  <h3>The pain in the users' words (Hacker News and PeerSpot, 2023 to Sept 2026)</h3>
+  <blockquote>"One of my biggest roles was chasing off the lookie-loos and fending off the VPs and CIO (usually by telling them to GTFO of the war room but then going to give them an update away from the team with what we knew and what I thought)."<span class="who">HN, 2 Apr 2023 · status is a human-relayed interrupt today</span></blockquote>
+  <blockquote>"The manager and incident commander should be on their own call, with at most a liaison that checks in with the people actually doing the work every 30 minutes."<span class="who">HN, "Dead Air on the Incident Call", 19 Mar 2024</span></blockquote>
+  <blockquote>"It is practically impossible to debug complex scenarios, especially when you need intuition and your subconscious mind involved, while being pestered with questions."<span class="who">HN, same thread</span></blockquote>
+  <blockquote>"I'm in an ops team so probably add 5-10 channels per day for new incidents I'm in or others in my team are on."<span class="who">HN, 1 Oct 2025 · channel sprawl per responder</span></blockquote>
+  <blockquote>"The hardest part isn't usually fixing the bug—it's writing the post-mortem report for the leadership 2 hours later while you're exhausted."<span class="who">HN, 22 Feb 2026 · the postmortem is archaeology</span></blockquote>
+  <blockquote>"you can't just throw a bunch of data at a regular LLM and have it 'do SRE things'. It needs more structured context"<span class="who">HN, 29 Jan 2026 · the context problem, not the model problem</span></blockquote>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://incident.io/ai-platform · https://rootly.com/customers/wealthsimple · https://firehydrant.com/customer-stories/how-backblaze-slashed-mitigation-time-by-91-with-firehydrant/ · https://www.pagerduty.com/customer/rea-group/ · https://www.peerspot.com/products/incident-io-reviews · https://www.peerspot.com/products/pagerduty-reviews · https://traversal.com · https://cleric.ai · https://resolve.ai/customers/doordash</li>
+    <li>https://www.sec.gov/Archives/edgar/data/1568100/000156810026000012/pd-20260131.htm · https://www.sec.gov/Archives/edgar/data/1561550/000162828026008819/ddog-20251231.htm · https://news.ycombinator.com/item?id=44013354 · https://news.ycombinator.com/item?id=43287710 · https://grafana.com/observability-survey/2025/ · https://grafana.com/press/2026/03/18/grafana-labs-4th-annual-observability-survey-reveals-a-field-at-a-crossroads-ai-economics-complexity-and-the-enduring-power-of-open-source/</li>
+    <li>HN items 35415845 · 39756710 · 39755373 · 45433157 · 47114682 · 46816502 (https://news.ycombinator.com/item?id=…)</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="market">
+  <div class="kick">Question 6</div>
+  <h2>Market: bottom-up from responder seats, never an analyst TAM</h2>
+  <div class="answer"><p><strong>Short answer.</strong> The analyst "incident management" markets are about hurricanes and mass-notification sirens; the AIOps markets are about automation; three firms size the same 2025 observability market at $2.8B, $11.8B and $28.5B. None counts a seat for a human and their agent in the response loop. Built bottom-up: 36.5M professional developers, 30 to 50% of them in a production on-call loop (assumption), at the $15 to $25 the incumbents already charge, is $2B to $5B a year for the response layer worldwide, and a ~$320M serviceable US market at 1,000+-employee firms before a single manager seat. Small, honest, and an order of magnitude below the TAMs the July deck quoted.</p></div>
+
+  <h3>Bottom-up worksheet</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Input</th><th>Value</th><th>Source</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Professional developers worldwide</td><td class="num">36.5M</td><td>SlashData, <em>Global developer population trends 2025</em> (47.2M including hobbyists)</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>US software developers (SOC 15-1252)</td><td class="num">1,687,890</td><td>BLS OEWS May 2025. The "1.9M" figure is the OOH series that bundles QA analysts and testers</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Reliability practitioners in an on-call rotation; escalation-only</td><td class="num">55%; 22%</td><td>Catchpoint SRE Report 2025, n=301, SRE-heavy sample, so an upper bound for all developers</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Share of all developers in a production on-call loop</td><td class="num">30–50%</td><td><strong>Assumption.</strong> No representative survey asks it (Stack Overflow, JetBrains, incident.io, PagerDuty checked). State it on the slide as an assumption</td><td><span class="tag L">LOW</span></td></tr>
+      <tr><td>Price anchor per responder seat</td><td class="num">$15–25 (+$10–20 on-call)</td><td>incident.io Team $15 annual / $19 monthly, Pro $25; Rootly $20 + $20; PagerDuty $21 / $41; FireHydrant $25; Datadog Incident Response $40 (pricing pages opened 2026-09-14)</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>US firms with 500+ / 1,000+ / 5,000+ employees</td><td class="num">21,041 / 10,641 / 2,262</td><td>US Census Bureau, SUSB 2022 (released April 2025), parsed from the Census workbook</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Incumbent ARR per paid customer</td><td class="num">≈ $32k</td><td>PagerDuty FY2026: $498.7M ARR over 15,351 paid customers; 861 customers over $100k</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Incident volume in the category</td><td class="num">900M+ / year</td><td>PagerDuty FY2026 10-K: <span class="q">"Our customers address over 900 million incidents… each year"</span></td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+  <div class="grid2">
+    <div class="card"><h4>Worldwide response-layer seats</h4><p>36.5M × 30–50% = <strong>11–18M responder seats</strong>. At $15–25 per seat per month: <strong>$2–5B a year</strong>. Manager and stakeholder seats (PagerDuty sells a separate Stakeholder licence; Catchpoint shows managers are in most incidents) are a multiplier to argue for, not assume.</p></div>
+    <div class="card"><h4>US serviceable market, the honest number</h4><p>10,641 US firms with 1,000+ employees × a PagerDuty-like $30k a year = <strong>~$320M</strong> before a single stakeholder seat or the $45 collaboration-frame price. US seats: 1.69M × 30–50% = 0.5–0.85M.</p></div>
+  </div>
+
+  <h3>The analyst spread (why we refuse to quote one)</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Report</th><th>Headline</th><th>Definition problem</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>Mordor, "Incident &amp; Emergency Management"</td><td class="num">$157B (2025) → $231B (2031)</td><td>Natural and man-made emergencies, mass notification, CBRNE detection; explicitly excludes cyber incident software</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Grand View, same category</td><td class="num">$132B (2024)</td><td>Same public-safety scope</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>MarketsandMarkets, AIOps platform</td><td class="num">$11.7B (2023) → $32.4B (2028)</td><td>Automation of tasks done by IT operators, not collaboration; Business Research Co. sizes 2025 AIOps at $11.1B, a different base</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Gartner, observability platforms</td><td class="num">$14.2B by 2028</td><td>Platforms only, via Network World's coverage of the 2025 Magic Quadrant. No Gartner dollar figure for AIOps could be verified</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Three firms, "observability tools", 2025</td><td class="num">$2.8B / $11.8B / $28.5B</td><td>A 10× spread for the same year</td><td><span class="tag L">LOW</span></td></tr>
+      <tr><td>Mordor, enterprise collaboration</td><td class="num">$73B (2026) → $136B (2031)</td><td>Includes Slack, Teams, Zoom: the channels Landfall consolidates, not competes with</td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Public-company anchors</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Company</th><th>Period</th><th>Revenue and scale</th><th>Read-across</th></tr></thead>
+    <tbody>
+      <tr><td>PagerDuty</td><td>FY2026 (Jan 2026); Q2 FY2027</td><td class="num">$492.5M (+5.4%); ARR $498.7M (+1%); NRR 98%; Q2 FY27 +0.8%; FY27 guide $488.5–496.5M; CEO replaced 11 May 2026; ~15% workforce cut Aug 2026</td><td>The paging-era response layer is flat. No take-private: the "PE interest" story is Bloomberg, January 2024</td></tr>
+      <tr><td>Datadog</td><td>FY2025</td><td class="num">$3.43B (+28%); ~32,700 customers; 4,310 over $100k; FY26 guide $4.06–4.10B</td><td>The data layer grows; it ships its own agent and a $40 Incident Response seat</td></tr>
+      <tr><td>Atlassian</td><td>FY2026 (Jun 2026)</td><td class="num">$6.57B (+26%); Opsgenie end of support 5 Apr 2027</td><td>Every Opsgenie shop must move in the next 7 months</td></tr>
+      <tr><td>Zoom</td><td>FY2026</td><td class="num">$4.87B (+4.4%)</td><td>The bridge</td></tr>
+      <tr><td>Slack (Salesforce)</td><td>FY2027 estimate</td><td class="num">"about $3 billion" (Benioff, Apr 2026; not in filings)</td><td>The channel</td></tr>
+      <tr><td>ServiceNow / Dynatrace / Cisco Observability</td><td>FY2025 / FY2026 / 9 months FY2026</td><td class="num">$13.28B / $2.02B / $820M</td><td>ITOM is never broken out; Splunk is inside Cisco's $820M nine-month observability line</td></tr>
+    </tbody>
+  </table></div>
+
+  <figure>
+    <p class="ft">Published list price per user per month, the seats an incident already pays for (opened 2026-09-14)</p>
+    <svg viewBox="0 0 640 372" width="100%" role="img" aria-label="Bar chart of monthly per-user list prices: Zoom Pro 14.16, Google Workspace Standard 14, Slack Business+ 15, incident.io Team 15, Rootly 20, PagerDuty Professional 21, FireHydrant Pro 25, incident.io Pro 25, Microsoft 365 Copilot 30, Datadog Incident Response 40, PagerDuty Business 41, incident.io Pro plus on-call 45, Salesforce Agentforce 125">
+      <g class="grid"><line x1="230" x2="230" y1="6" y2="352"/><line x1="330" x2="330" y1="6" y2="352"/><line x1="430" x2="430" y1="6" y2="352"/><line x1="530" x2="530" y1="6" y2="352"/></g>
+      <g class="mono" font-size="11">
+        <text x="230" y="366" text-anchor="middle">$0</text><text x="330" y="366" text-anchor="middle">$25</text><text x="430" y="366" text-anchor="middle">$50</text><text x="530" y="366" text-anchor="middle">$75</text>
+      </g>
+      <g id="rows">
+        <text x="222" y="24" text-anchor="end">Zoom Workplace Pro</text><rect class="bar2" x="230" y="12" width="56.6" height="16"><title>Zoom Workplace Pro: $14.16</title></rect><text class="mono" x="292" y="25">14.16</text>
+        <text x="222" y="50" text-anchor="end">Google Workspace Standard</text><rect class="bar2" x="230" y="38" width="56" height="16"><title>Google Workspace Standard: $14</title></rect><text class="mono" x="292" y="51">14</text>
+        <text x="222" y="76" text-anchor="end">Slack Business+</text><rect class="bar2" x="230" y="64" width="60" height="16"><title>Slack Business+: $15 annual</title></rect><text class="mono" x="296" y="77">15</text>
+        <text x="222" y="102" text-anchor="end">incident.io Team</text><rect class="bar" x="230" y="90" width="60" height="16"><title>incident.io Team: $15 annual, $19 monthly</title></rect><text class="mono" x="296" y="103">15</text>
+        <text x="222" y="128" text-anchor="end">Rootly Incident Response</text><rect class="bar" x="230" y="116" width="80" height="16"><title>Rootly Incident Response Essentials: $20 (+$20 on-call)</title></rect><text class="mono" x="316" y="129">20</text>
+        <text x="222" y="154" text-anchor="end">PagerDuty Professional</text><rect class="bar" x="230" y="142" width="84" height="16"><title>PagerDuty Professional: $21 annual, $25 monthly</title></rect><text class="mono" x="320" y="155">21</text>
+        <text x="222" y="180" text-anchor="end">FireHydrant Pro</text><rect class="bar" x="230" y="168" width="100" height="16"><title>FireHydrant Pro: $25 per responder, annual</title></rect><text class="mono" x="336" y="181">25</text>
+        <text x="222" y="206" text-anchor="end">incident.io Pro</text><rect class="bar" x="230" y="194" width="100" height="16"><title>incident.io Pro: $25 (+$20 on-call)</title></rect><text class="mono" x="336" y="207">25</text>
+        <text x="222" y="232" text-anchor="end">Microsoft 365 Copilot</text><rect class="bar2" x="230" y="220" width="120" height="16"><title>Microsoft 365 Copilot: $30 add-on</title></rect><text class="mono" x="356" y="233">30</text>
+        <text x="222" y="258" text-anchor="end">Datadog Incident Response</text><rect class="bar" x="230" y="246" width="160" height="16"><title>Datadog Incident Response: $40 per seat annual, $58 on-demand</title></rect><text class="mono" x="396" y="259">40</text>
+        <text x="222" y="284" text-anchor="end">PagerDuty Business</text><rect class="bar" x="230" y="272" width="164" height="16"><title>PagerDuty Business: $41 annual, $49 monthly</title></rect><text class="mono" x="400" y="285">41</text>
+        <text x="222" y="310" text-anchor="end">incident.io Pro + on-call</text><rect class="bar" x="230" y="298" width="180" height="16"><title>incident.io Pro plus on-call add-on: $45</title></rect><text class="mono" x="416" y="311">45</text>
+        <text x="222" y="336" text-anchor="end">Salesforce Agentforce seat</text><rect class="bar2" x="230" y="324" width="400" height="16"><title>Salesforce Agentforce user add-on: $125 (bar truncated at scale edge)</title></rect><text class="mono" x="620" y="337" text-anchor="end" fill="#fff">125 (truncated)</text>
+      </g>
+    </svg>
+    <figcaption>Dark bars: incident tooling. Light bars: the collaboration and AI seats the same buyer already pays for. The $45 "collaboration frame" price in MARKET_RESEARCH.md is inside the existing incident band once on-call is added (incident.io Pro plus on-call = $45; Datadog Incident Response alone = $40): it is the going rate for the room, not a stretch. Agentforce is truncated. Microsoft's official price page returned 503; Copilot verified via Microsoft Learn licensing plus secondary. <span class="tag H">HIGH</span> except Copilot <span class="tag M">MEDIUM</span></figcaption>
+  </figure>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://www.slashdata.co/post/global-developer-population-trends-2025-how-many-developers-are-there · https://www.bls.gov/news.release/ocwage.t01.htm · https://www2.census.gov/programs-surveys/susb/tables/2022/ · https://resources.catchpoint.com/hubfs/Website%20Assets%20-%20Briefs,%20EBooks,%20etc/The%20SRE%20Report%202025%20Catchpoint.pdf</li>
+    <li>https://www.pagerduty.com/newsroom/pagerduty-announces-fourth-quarter-full-year-fiscal-2026-financial-results/ · https://investor.pagerduty.com/news/news-details/2026/PagerDuty-Announces-Second-Quarter-Fiscal-2027-Financial-Results/default.aspx · https://www.sec.gov/Archives/edgar/data/1568100/000156810026000012/pd-20260131.htm · https://www.globenewswire.com/news-release/2026/02/10/3235171/0/en/Datadog-Announces-Fourth-Quarter-and-Fiscal-Year-2025-Financial-Results.html · https://s206.q4cdn.com/270053503/files/doc_financials/2026/q4/TEAM-Q4-2026-Earnings-Release.pdf · https://www.sec.gov/Archives/edgar/data/1585521/000158552126000026/zm-20260225ex991.htm · https://finance.yahoo.com/markets/stocks/articles/salesforce-ceo-benioff-slack-revenue-111146809.html · https://www.sec.gov/Archives/edgar/data/1373715/000137371526000005/erq4fy25.htm · https://www.sec.gov/Archives/edgar/data/0000858877/000085887726000078/csco-20260425.htm</li>
+    <li>https://www.mordorintelligence.com/industry-reports/incident-and-emergency-management-market · https://www.marketsandmarkets.com/Market-Reports/aiops-platform-market-251128836.html · https://www.mordorintelligence.com/industry-reports/enterprise-collaboration-market · https://www.networkworld.com/article/4032218/in-crowded-observability-market-gartner-calls-out-ai-capabilities-cost-optimization-devops-integration.html</li>
+    <li>https://incident.io/pricing · https://rootly.com/pricing · https://firehydrant.com/pricing/ · https://www.pagerduty.com/pricing/ · https://www.datadoghq.com/pricing/list/ · https://slack.com/pricing · https://www.salesforce.com/agentforce/pricing/ · https://learn.microsoft.com/en-us/copilot/microsoft-365/microsoft-365-copilot-licensing · https://tech.co/web-conferencing/zoom-pricing-guide</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="competitors">
+  <div class="kick">Question 7</div>
+  <h2>Competitors, funding and the differentiators that survive verification</h2>
+  <div class="answer"><p><strong>Short answer.</strong> Three groups. The coordinators own the Slack-channel room and now all ship their own investigation agent and an MCP server, so "your agent can reach the record" is table stakes. The AI SREs sell diagnosis and are where the money went (Resolve at $1.5B). The shared-context layers (Dust, SageOx, Glen, Mosaic) sell the same thesis as Landfall for everyday project work, asynchronously, and none of them vets what enters the shared context. Nobody in any group hosts the live voice bridge; everyone integrates Zoom and transcribes it. The columns that stay empty for every competitor: <strong>vetting before sharing</strong>, <strong>live voice in the room</strong>, and <strong>neutrality about the agent a responder brings</strong>.</p></div>
+
+  <h3>Group 1: incident coordinators</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Company</th><th>Funding / status</th><th>Own agent?</th><th>Your agent?</th><th>Live voice?</th><th>Vets claims?</th><th>List price</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td><strong>incident.io</strong></td><td>$62M Series B, 10 Apr 2025, Insight Partners lead; Index, Point Nine; &gt;$96M total; ~$400M valuation (TechCrunch)</td><td>Yes: "Investigations", agentic RCA with an adversarial agent</td><td>Via MCP (Team plan and up, 34 tools); can hand off to coding agents</td><td>No; Scribe transcribes calls</td><td>No</td><td class="num">$15/19 Team, $25 Pro, +$10/20 on-call</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Rootly</strong></td><td>~$15.3M total (Series A $12M, Aug 2023, Renegade; Gradient, XYZ; YC); acquired ThinkHive 28 Jul 2026</td><td>Yes: "AI SRE"</td><td>Open-source MCP server, Apache-2.0, GA 2 Apr 2026, ~218 tools</td><td>No; Zoom auto-created and recorded</td><td>No</td><td class="num">$20 IR + $20 on-call</td><td><span class="tag H">HIGH</span> / <span class="tag M">MEDIUM funding</span></td></tr>
+      <tr><td><strong>FireHydrant</strong> (Freshworks)</td><td>Acquired for $88.7M cash, closed 1 Jan 2026 (Freshworks 10-Q); bought Blameless Aug 2024</td><td>No autonomous investigation; FireHydrant AI summaries, retros (Enterprise)</td><td>MCP server since 22 Jul 2025</td><td>No; transcripts</td><td>No</td><td class="num">$25 Pro</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>PagerDuty</strong></td><td>Public; see market anchors. SRE Agent early access Q2 2026, autonomous responder H2 2026</td><td>Announced, not GA</td><td>Cursor, Copilot, Claude plugin; hosted remote MCP (local server archived 4 Sep 2026)</td><td>No</td><td>No</td><td class="num">$21/25 Pro, $41/49 Business</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Datadog Incident Management</strong></td><td>Public; Bits Investigation GA 2 Dec 2025</td><td>Yes</td><td>MCP-powered on Datadog's side</td><td>No; Zoom and Teams integrations</td><td>No</td><td class="num">$40 Incident Response, $30 IM, $20 On-Call; ≈$6.50–8.45 per Bits investigation</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Atlassian</strong> (JSM, Opsgenie)</td><td>Opsgenie end of sale 4 Jun 2025, end of support 5 Apr 2027</td><td>Rovo drafts; no autonomous investigation found</td><td>Not verified</td><td>No</td><td>No</td><td class="num">Not opened (JS-rendered)</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Grafana IRM · Transposit · Zenduty · Squadcast · Jeli · Blameless</td><td colspan="6">Grafana OnCall OSS archived 24 Mar 2026 (Cloud IRM $20/active user); Transposit shut down, Harness licensed the tech; Zenduty is now Xurrent IMR; Squadcast to SolarWinds Mar 2025; Jeli to PagerDuty for $29.7M (Nov 2023); Blameless to FireHydrant (Aug 2024)</td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Group 2: AI SREs (autonomous investigation)</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Company</th><th>Funding</th><th>Notes</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Resolve AI</strong></td><td>$125M Series A at $1B, 4 Feb 2026 (Lightspeed; Greylock, Unusual); $40M extension at <strong>$1.5B</strong>, 16 Apr 2026 (DST, Salesforce Ventures); &gt;$190M total</td><td>Customers Coinbase, DoorDash, MongoDB, Salesforce, Zscaler. The current deck says "$1B, Dec 2025": wrong date and stale valuation</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Traversal</strong></td><td>$48M seed + Series A, out of stealth 18 Jun 2025 (Sequoia seed, Kleiner Perkins A)</td><td>Claims "&gt;90% accuracy"; DigitalOcean 38% MTTR reduction, 3,600 hours a year (vendor)</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Datadog Bits Investigation</strong></td><td>GA 2 Dec 2025; "tested against more than 2,000 customer environments"; 2× faster March 2026</td><td>Investigation is commoditising inside the telemetry vendors</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Komodor</strong></td><td>$90M total; Tel Aviv and SF; "3× ARR" since Klaudia (Feb 2026); Klaudia Memory 21 Jul 2026; Gartner Representative Vendor 2026</td><td>The org-memory claim from the Kubernetes side; Israeli</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Cleric</strong></td><td>$5.5M seed, Vertex Ventures US, 9 Dec 2025; $9.8M total</td><td>Now "reads by default", write access opt-in; soften the "no writes" line in COMPETITIVE_LANDSCAPE.md</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>NeuBird</strong></td><td>$19.3M, 6 Apr 2026 (Xora; Mayfield, M12); ~$64M total</td><td>Claims 90% MTTR reduction</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td><strong>Deductive AI → Elastic</strong></td><td>Closed 21 Aug 2026 for ~$70M cash (Elastic 10-Q; press said "up to $85M"), ~$1M ARR (TechCrunch)</td><td>≈70× ARR for an investigation-agent seed company</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Harness AI SRE</strong></td><td>Private; licensed Transposit's tech</td><td>"Human-Aware Change Agent" (Jan 2026): an AI Scribe that listens to Slack, Teams and Zoom. Overlaps Landfall's capture-the-bridge story more directly than the July doc's "change correlation" framing</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Azure SRE Agent</strong></td><td>Microsoft; GA March 2026; consumption pricing in agent units (≈35 units per Opus investigation)</td><td></td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td>Wild Moose · Cast AI · Sedai · Shoreline · AutonomOps · RunWhen · Causely · Parity</td><td colspan="2">Wild Moose $7M seed (Oct 2025, iAngels, YC); Cast AI &gt;$1B valuation Jan 2026 (adjacent, K8s automation); Sedai $20M B (Jun 2025); Shoreline to NVIDIA ~$100M (2024, reported); AutonomOps no funding disclosed; RunWhen $3M seed; Causely ~$14M; Parity appears pivoted (its YC page now shows CreativeMode, same founders), drop from the slide</td><td><span class="tag M">MEDIUM</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Group 3: shared-context and "multiplayer agent" layers</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Company</th><th>Funding</th><th>What it does</th><th>Incident-scoped?</th><th>Vets claims?</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Dust</strong></td><td>$40M Series B, 18 May 2026, co-led by Abstract and Sequoia; Snowflake Ventures and Datadog participated; &gt;3,000 organisations, &gt;300,000 agents</td><td class="q">"a shared system where humans and agents can work together in parallel, with the same context, tools, and aligned goals"</td><td>No, async, project-scoped</td><td>No</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>SageOx</strong></td><td>$15M seed, 6 May 2026, Canaan lead; A.Capital, Pioneer Square Labs, Founders' Co-op</td><td>"shared context infrastructure for AI-native teams": Team Context, Ledger of Work, Ox CLI</td><td>No</td><td>No</td><td><span class="tag M">MEDIUM (primaries 403)</span></td></tr>
+      <tr><td><strong>Glen</strong></td><td>YC Summer 2026 (not "YC 2026" generically); no priced round found</td><td>"Institutional learning layer" over Claude Code, Codex and Cursor sessions plus Slack, PRs, tickets, docs</td><td>No</td><td>No</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td><strong>Mosaic / Ocean</strong> (new, not in current docs)</td><td>YC Summer 2026; ~2,000 installs, 37 orgs syncing (self-reported, Sept 2026)</td><td>Real-time shared workspace syncing Claude Code, Codex and Cursor sessions; "investigations trapped in individual terminals". The closest thing to Landfall's G2 on the market</td><td>No</td><td>No</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td><strong>Glean</strong></td><td>$150M Series F at $7.2B, 10 Jun 2025 (Wellington); disclosed &gt;$100M ARR. "$300M ARR, +89%" is a Sacra estimate, not a company figure</td><td>Enterprise knowledge graph and agents</td><td>No</td><td>No (ranking)</td><td><span class="tag H">HIGH</span> / <span class="tag M">MEDIUM ARR</span></td></tr>
+      <tr><td>Endstack · mem0 · Letta · Zep</td><td colspan="4">Endstack YC Fall 2024 (collaborative cloud desktop); mem0 $24M (Oct 2025, Basis Set); Letta $10M seed (Sep 2024, Felicis; the "$70M post" in current docs is unverified); Zep YC W24. Memory plumbing to buy, not competitors</td><td><span class="tag M">MEDIUM</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Exit comps: what the category pays</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Date</th><th>Deal</th><th>Price</th><th>Read-across</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td class="num">Nov 2023</td><td>PagerDuty → Jeli</td><td class="num">$29.7M</td><td>Incident-analysis point tool</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td class="num">Mar 2024</td><td>Cisco → Splunk</td><td class="num">~$28B</td><td>Observability platform scale</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td class="num">Jun–Jul 2024</td><td>NVIDIA → Shoreline</td><td class="num">~$100M (reported)</td><td>Runbook automation</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td class="num">Aug 2024</td><td>FireHydrant → Blameless</td><td class="num">undisclosed</td><td>Coordination consolidates</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td class="num">Mar 2025</td><td>SolarWinds → Squadcast</td><td class="num">undisclosed</td><td>On-call into observability</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td class="num">May 2025</td><td>Datadog → Eppo; Datadog → Metaplane (Apr)</td><td class="num">~$220M (reported); undisclosed</td><td>Datadog buys adjacent categories</td><td><span class="tag M">MEDIUM</span></td></tr>
+      <tr><td class="num">1 Jan 2026</td><td>Freshworks → FireHydrant</td><td class="num">$88.7M cash</td><td>A well-known IR tool ≈ $85M net</td><td><span class="tag H">HIGH (10-Q)</span></td></tr>
+      <tr><td class="num">Jul 2026</td><td>Rootly → ThinkHive</td><td class="num">undisclosed</td><td>IR vendor buys agent reliability</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td class="num">21 Aug 2026</td><td>Elastic → Deductive AI</td><td class="num">~$70M cash</td><td>≈70× ARR for an AI-SRE seed</td><td><span class="tag H">HIGH (10-Q)</span></td></tr>
+      <tr><td class="num">Context</td><td>Resolve AI $1.5B (Apr 2026); Cast AI &gt;$1B (Jan 2026); BigPanda $1.2B (2022, no exit)</td><td></td><td>The &gt;$1B outcomes are agents and automation, not coordination tools</td><td><span class="tag H">HIGH</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>Read-across for the pitch: platforms pay $30M to $90M for a coordination or investigation startup with low-eight-figure ARR; the billion-dollar outcomes are pure-play agents. Landfall's answer to "why is this not a $90M outcome" has to be the compounding asset the coordinators lack: a memory of admitted claims that only exists where the incidents ran, plus the cost-of-coordination metric no incumbent can produce.</p>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://incident.io/pricing · https://incident.io/ai-sre · https://techcrunch.com/2025/04/10/incident-io-raises-62m-at-a-400m-valuation-to-help-it-teams-move-fast-when-things-break/ · https://rootly.com/pricing · https://github.com/Rootly-AI-Labs/Rootly-MCP-server · https://rootly.com/blog/why-rootly-acquired-thinkhive · https://firehydrant.com/pricing/ · https://www.freshworks.com/press-releases/freshworks-to-deepen-its-it-service-and-operations-portfolio-with-acquisition-of-firehydrants-ai-native-incident-management-and-reliability-platform/ · https://www.pagerduty.com/pricing/ · https://www.pagerduty.com/newsroom/pagerduty-operations-cloud-spring-2026-release/ · https://www.datadoghq.com/pricing/list/ · https://www.atlassian.com/software/opsgenie/migration · https://grafana.com/pricing/ · https://www.transposit.com/ · https://www.solarwinds.com/company/newsroom/press-releases/solarwinds-acquires-squadcast-unifying-observability-and-incident-response</li>
+    <li>https://resolve.ai/news/resolveai-raises-125-million-series-a · https://resolve.ai/news/Series-A-extension-and-Resolve-AI-Labs · https://www.traversal.com/blog/launch-announcement · https://www.datadoghq.com/about/latest-news/press-releases/datadog-launches-bits-ai-sre-agent-to-resolve-incidents-faster/ · https://www.globenewswire.com/news-release/2026/02/25/3244671/0/en/Komodor-Triples-Revenue-as-AI-Driven-Site-Reliability-Engineering-SRE-Reshapes-Cloud-Native-Operations.html · https://vvus.com/news/announcing-our-investment-in-cleric/ · https://www.harness.io/blog/harness-ai-january-2026-updates · https://learn.microsoft.com/en-us/azure/sre-agent/pricing-billing</li>
+    <li>https://dust.tt/blog/series-b-multiplayer-ai · https://www.finsmes.com/2026/05/sageox-raises-15m-in-seed-funding.html · https://www.ycombinator.com/companies/glen · https://wavect.io/blog/mosaic-yc-s26-shared-agent-sessions-review/ · https://news.crunchbase.com/venture/ai-powered-work-assistant-glean-valuation-jumps/ · https://sacra.com/c/glean/ · https://mem0.ai/series-a</li>
+    <li>https://newsroom.cisco.com/c/r/newsroom/en/us/a/y2024/m03/cisco-completes-acquisition-of-splunk.html · https://www.stocktitan.net/sec-filings/FRSH/10-q-freshworks-inc-quarterly-earnings-report-a3f5948c8cdd.html · https://techcrunch.com/2025/05/05/datadog-acquires-eppo-a-feature-flagging-and-experimentation-platform/ · https://www.bigpanda.io/press-release/190million-funding-leader-of-aiops/</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="investors">
+  <div class="kick">Question 8</div>
+  <h2>Investors: benchmarks, published theses, and who is already conflicted</h2>
+  <div class="answer"><p><strong>Short answer.</strong> A $2M raise is 10× the Israeli pre-seed median ($0.2M, stagnant since 2023) and two-thirds of the US and Israeli seed median ($3M), so it will be read as a seed and judged on seed-to-A odds of 14 to 24%. Capital is concentrating in fewer, larger AI rounds. The best published thesis for exactly this product is Y Combinator's Fall 2026 request for "Multiplayer AI"; Sequoia's own Traversal memo describes "dozens of people in a Slack war room" as the problem. Sequoia, Lightspeed, Greylock, Unusual and Kleiner hold AI SRE positions; Insight, Index, Point Nine, Menlo and Harmony hold coordinators. Hetz, Grove, Vertex Israel, Glilot and Boldstart have the thesis and no visible war-room bet.</p></div>
+
+  <h3>Fundraising benchmarks</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Metric</th><th>Figure</th><th>Source</th><th>Conf.</th></tr></thead>
+    <tbody>
+      <tr><td>US median seed, 2025; median Series A</td><td class="num">~$3M (Q1 $1M, Q3 $5.6M); $15M</td><td>Crunchbase News, 26 May 2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Seed → Series A graduation</td><td class="num">24% (2023 cohort), 16% (2024); 55%+ historically; &gt;2 years between rounds</td><td>Crunchbase News, 26 May 2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Global venture H1 2026; AI share</td><td class="num">$510B record; &gt;70% of Q2 to AI; OpenAI and Anthropic 43% of all H1 funding</td><td>Crunchbase News, 2 Jul 2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>US venture H1 2026</td><td class="num">&gt;$400B; "concentration at the top is masking contraction across most of the market"</td><td>PitchBook-NVCA Venture Monitor Q2 2026 (landing page; PDF 403). Seed and pre-seed medians not obtained</td><td><span class="tag H">HIGH for the sentence</span></td></tr>
+      <tr><td>Enterprise GenAI spend 2025; IT-ops slice</td><td class="num">$37B (3.2×); "IT operations tools reached $700 million as teams automated incident response"; 76% of use cases bought, not built</td><td>Menlo Ventures, <em>State of Generative AI in the Enterprise</em>, 9 Dec 2025, ~495 decision-makers</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Israel seed median 2025; early rounds</td><td class="num">$3M; $3.8B in 309 early rounds; Series A median $17M</td><td>IVC-LeumiTech Israeli Tech Review Q4/2025</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Israel pre-seed median; Seed–A median H1 2026</td><td class="num">$0.2M, "entirely stagnant since 2023"; $14M</td><td>IVC-LeumiTech Israeli Tech Review Q2/2026. Early-stage funding fell to $741M in Q2 2026 from a $1.3B quarterly average</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Israel Seed → A within 24 months; pre-seed backers</td><td class="num">17% baseline, 8% (2023 cohort), 14% (2024); unique pre-seed investors 190 (2016) → 45 (2025)</td><td>IVC-LeumiTech H1/2026</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Israel AI share of capital; dry powder</td><td class="num">89% of 2025 capital; $8.07B available (IVC model, Sept 2026)</td><td>IVC Insights</td><td><span class="tag H">HIGH</span></td></tr>
+      <tr><td>Not obtained</td><td colspan="2">Carta State of Pre-Seed (SAFE size, post-money cap, AI premium, solo-founder data): carta.com 403. Israel Innovation Authority Tnufa current terms: gov.il 403; the "up to ~NIS 200k, 85% of budget" recollection is unverified</td><td><span class="tag L">LOW</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Published theses that describe this product</h3>
+  <blockquote>"AI agents are the most powerful new tool a team has, but it's the one thing people still use by themselves." … "When you want to collaborate with your teammates and agents, the best you can do is send a link to a read-only transcript they can't touch." … "This turns the work a team does with agents into a shared, living thing instead of a thousand private threads."<span class="who">Y Combinator, Requests for Startups, "Multiplayer AI" (Aaron Epstein), Fall 2026 · ycombinator.com/rfs · HIGH</span></blockquote>
+  <blockquote>"Picture getting woken up at 3 a.m., gathering with dozens of people in a Slack war room and 'dumpster diving' through heaps of observability data to find the proverbial 'needle in a haystack' root cause."<span class="who">Sequoia, <em>Partnering with Traversal</em>, 18 Jun 2025 · Sequoia's own description of the room Landfall replaces · HIGH</span></blockquote>
+  <blockquote>"The hardest part of software engineering isn't writing code. It's running production. Problems rarely live in a single system, and the root cause is usually in the relationships between tools."<span class="who">Resolve AI Series A post (Lightspeed lead), 2026 · HIGH</span></blockquote>
+  <blockquote>"We will need AI not only within our tools, but also between them."<span class="who">Sequoia, <em>Partnering with Dust</em>, 3 Jul 2023 · HIGH</span></blockquote>
+  <p class="small">Not found in this sandbox (does not mean they do not exist): an a16z incident-response or AI-SRE thesis post, Heavybit's State of Developer Tools, Insight's AI-SRE map, Bessemer or Redpoint content on incident response. Search before citing.</p>
+
+  <h3>Cap-table map: who is conflicted, who has the thesis without the bet</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Company</th><th>Investors (verified)</th><th>Implication</th></tr></thead>
+    <tbody>
+      <tr><td>incident.io</td><td>Insight Partners (B lead), Index, Point Nine</td><td>Conflicted on the coordinator; Landfall is the context layer above the process tool</td></tr>
+      <tr><td>Rootly</td><td>Renegade (A lead), Google Gradient, XYZ, Y Combinator</td><td>Conflicted</td></tr>
+      <tr><td>FireHydrant</td><td>Harmony (B lead), Salesforce Ventures, Menlo, Work-Bench</td><td>Conflicted; Work-Bench knows the category</td></tr>
+      <tr><td>Resolve AI</td><td>Lightspeed (A lead), Greylock, Unusual, Artisanal, A*, DST, Salesforce Ventures</td><td>AI-SRE position; the pitch to them is "your agent needs a vetted room"</td></tr>
+      <tr><td>Traversal</td><td>Sequoia (seed), Kleiner Perkins (A), NFDG, Hanabi</td><td>AI-SRE position</td></tr>
+      <tr><td>Dust</td><td>Sequoia (A and B), Abstract (B), Snowflake Ventures, Datadog</td><td>Sequoia already holds "multiplayer" for project work; Datadog is on the cap table</td></tr>
+      <tr><td>Komodor</td><td>Tiger Global (B), Accel, NFX, Felicis, Pitango, Vine</td><td>Israeli ops-tooling bet</td></tr>
+      <tr><td>Glean</td><td>Sequoia, Lightspeed, Kleiner, General Catalyst, ICONIQ, Coatue, DST and others</td><td>Incumbent second brain</td></tr>
+      <tr><td>Cleric, SageOx</td><td>Not verified (Cleric: Vertex Ventures US per its own post; SageOx: Canaan per secondaries only)</td><td>Do not name other backers without a source</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Israeli seed funds with a stated infra or devtools thesis (homepages opened)</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Fund</th><th>In their words</th><th>Relevance</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Hetz Ventures</strong></td><td class="q">"Israel's seed fund for AI infrastructure and cyber"; "check size up to $10m"; leads 80% of its seed rounds; "20 days to term sheet"; the only Israeli VC in the Grafana, Databricks, Snowflake and Confluent partner programs</td><td>Explicit infra thesis and a Grafana relationship</td></tr>
+      <tr><td><strong>Grove Ventures</strong></td><td class="q">"We invest at pre-seed and seed"; Enterprise AI, AI Infra; $500M+ AUM</td><td>Pre-seed plus AI infra</td></tr>
+      <tr><td><strong>Vertex Ventures Israel</strong></td><td>Seed to Series B; AI, cyber; portfolio Firefly, Codefresh, ScyllaDB</td><td>DevOps portfolio</td></tr>
+      <tr><td><strong>Glilot Capital</strong></td><td class="q">"A founding team with first-hand technical, operational or industry knowledge of the problem."</td><td>Matches an ex-NOC/SOC builder</td></tr>
+      <tr><td><strong>Boldstart</strong></td><td class="q">"First checks for technical founders since 2010"; $500k to $15M; AI infra, agents; Snyk, Tessl</td><td>Inception-stage devtools</td></tr>
+      <tr><td>Aleph · TLV Partners · Cardumen · Entrée</td><td>Early-stage generalists with devtools in portfolio (daily.dev, Raftt, Svix at Aleph)</td><td></td></tr>
+      <tr><td>Fusion VC</td><td>$150k for 7.5%, 10-week bootcamp</td><td>Cheapest fast pre-seed; dilutive</td></tr>
+      <tr><td>Techstars Tel Aviv</td><td>Not listed among current Techstars accelerators</td><td>Treat as inactive</td></tr>
+    </tbody>
+  </table></div>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://news.crunchbase.com/seed/data-bigger-deals-longer-seriesa-2026/ · https://news.crunchbase.com/venture/global-startup-exits-ipo-ma-soar-ai-q2-h1-2026/ · https://nvca.org/pitchbook-nvca-venture-monitor/ · https://menlovc.com/2025-the-state-of-generative-ai-in-the-enterprise/ · https://www.ivc-online.com/Insights · IVC Q4/2025 PDF (fileticket=a697tLyG2vY%3d) · IVC Q2/2026 PDF (fileticket=Ch3Gajn6pn0%3d)</li>
+    <li>https://www.ycombinator.com/rfs · https://www.sequoiacap.com/article/partnering-with-traversal-because-every-engineer-remembers-their-first-time-troubleshooting/ · https://www.sequoiacap.com/article/partnering-with-dust-llm-powered-productivity/ · https://resolve.ai/blog/series-a-funding</li>
+    <li>https://techcrunch.com/2025/04/10/… (incident.io) · https://techcrunch.com/2023/08/10/… (Rootly) · https://techcrunch.com/2021/08/10/… (FireHydrant) · https://techcrunch.com/2024/06/27/… (Dust) · https://techcrunch.com/2022/05/12/… (Komodor) · https://www.glean.com/press</li>
+    <li>https://hetz.vc/ · https://www.grovevc.com/ · https://www.vertexventures.co.il/ · https://www.glilotcapital.com/ · https://boldstart.vc/ · https://aleph.vc/ · https://tlv.partners/ · https://www.fusion-vc.com/ · https://www.techstars.com/accelerators/tel-aviv</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="design-partners">
+  <div class="kick">Question 9</div>
+  <h2>Design partners: who, how, and the proof to ask them for</h2>
+  <div class="answer"><p><strong>Short answer.</strong> The one sourced playbook (Unusual Ventures) says: challengers of $20M to $250M revenue growing over 50% a year, in tech, media or finance, with urgency measured in days, feedback calls every two weeks in a shared Slack channel, and a written success metric that converts to a purchase. First Round frames design partners as the start of repeatable revenue, not free pilots. The folklore figures (3 to 5 partners, paid but discounted, LOI, 8 to 12 weeks) could not be sourced. Qualify on agent density: a team where responders already run five agents has the pain today.</p></div>
+
+  <div class="grid2">
+    <div class="card"><h4>The sourced rules</h4><ul>
+      <li>Unusual Ventures Field Guide, Module 4: <span class="q">"Challengers, not giants. Companies between $20M and $250M in revenue, growing &gt;50% annually"</span>; <span class="q">"30–45 minute feedback calls every two weeks"</span>; shared Slack channels; <span class="q">"Define success metrics for the customer to move forward with a purchase."</span> <span class="tag H">HIGH</span></li>
+      <li>First Round PMF Method, session 4: <span class="q">"Land your first design partners and begin to build repeatable revenue."</span> <span class="tag H">HIGH</span></li>
+      <li>Sequoia Arc, "Hair on Fire": <span class="q">"Your customers are actively wrestling with the problem, and likely comparing existing products to solve it."</span> <span class="tag H">HIGH</span></li>
+      <li>Lenny Rachitsky on first customers: almost every B2B company both works its personal network and goes where customers gather. <span class="tag H">HIGH</span></li>
+    </ul></div>
+    <div class="card"><h4>The archetype, with evidence</h4><ul>
+      <li>Slack-native, high incident volume, tech or fintech: the profile the coordinators grew on (incident.io: Netflix, Linear, Ramp, Etsy, ~250,000 incidents; Rootly: Canva, Nvidia, TripAdvisor, "over 60,000 incidents collectively each year").</li>
+      <li>Already letting agents act on production alerts: Carvana's public Claude Tag case study (<span class="q">"begin investigating as soon as the alert reaches Slack"</span>) is the archetype of a team with private agent investigations and no shared, vetted view.</li>
+      <li>Organisations that publish postmortems have mature incident cultures and will talk.</li>
+      <li>Israeli targets: fintech and cyber scale-ups (cyber was 43% of 2025 Israeli capital); the founder's regulated-fintech NOC/SOC background is the "first-hand knowledge" signal Glilot names.</li>
+    </ul></div>
+    <div class="card"><h4>Qualifying questions with a threshold</h4><ul>
+      <li>"How many AI agents does a typical responder run?" Five or more (the Temporal median) means the pain is present today; one means a demo they will admire and not buy.</li>
+      <li>"Where does status go during an incident?" If the answer is "someone relays it to the VP", the status-projection pillar lands.</li>
+      <li>"How long until the postmortem draft exists?" Days means archaeology; that is the timeline-as-projection pillar.</li>
+      <li>"Are you on Opsgenie?" End of support 5 April 2027 forces a decision.</li>
+    </ul></div>
+    <div class="card"><h4>The proof metric to write into the agreement</h4><ul>
+      <li>The thesis-native number the VC panel asked for: share of incident work happening inside the room passes 80%.</li>
+      <li>Cost of coordination, the VOID's own recommendation, reported per incident: responders engaged, teams, channels opened, status requests served without an interrupt, claims admitted versus rejected. No incumbent produces it.</li>
+      <li>Report-only mode as the pilot default for the admission gate; enforcement earned after the first clean postmortem.</li>
+    </ul></div>
+  </div>
+  <details><summary>Sources, this section</summary><ul>
+    <li>https://www.unusual.vc/field-guide/module-4-working-with-design-partners/ · https://www.firstround.com/pmf · https://www.sequoiacap.com/article/pmf-framework/ · https://www.lennysnewsletter.com/p/how-todays-fastest-growing-b2b-businesses · https://claude.com/customers/carvana · https://www.insightpartners.com/ideas/incident-io-raises-62m-to-build-ai-agents-that-resolve-incidents-with-you/ · https://techcrunch.com/2023/08/10/incident-response-management-platform-rootly-secures-12m/</li>
+  </ul></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="retire">
+  <div class="kick">Corrections</div>
+  <h2>Numbers and claims in the current documents to retire or fix</h2>
+  <p>Each row names the claim as it stands today, what the primary sources say, and where it lives. These become the edit list for MARKET_RESEARCH.md, COMPETITIVE_LANDSCAPE.md, PROJECT_GOALS.md, PITCH.md, the cost model and the deck once you approve.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Current claim</th><th>Finding</th><th>Replace with</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>"Recovering focus after an interruption takes ~23 minutes (Gloria Mark)"</td><td>From a 2006 interview; no paper contains it. CHI 2005 says 25 min 26 s elapsed; CHI 2008 found interrupted work finished faster with more stress</td><td>"~25 minutes elapsed before returning (Mark et al., CHI 2005)"; for developers, Parnin &amp; Rugaber 2011 and van Solingen 1998</td><td>pitch/INCIDENT_COST_MODEL.md, xlsx</td></tr>
+      <tr><td>"ITIC 2025 puts the median at ~$9,000 per minute; mid-market ~$2,400 per minute"; "Splunk ~$15,000/min"; "New Relic ~$2M/hour"</td><td>No ITIC 2025 or 2026 downtime edition exists; the $9,000 is Ponemon 2016 data-centre facility outages. Splunk 2026 and New Relic 2025 check out</td><td>New Relic 2025 median $2M/hour ($33,333/min); Splunk 2026 $15,000/min; ITIC 2024 &gt;$300k/hour for &gt;90%; Uptime 2026 1 in 5 over $1M</td><td>INCIDENT_COST_MODEL.md, xlsx</td></tr>
+      <tr><td>"Gartner: $5,600 per minute"</td><td>2014 blog, deleted, self-described high-variance average, likely a restatement of Ponemon 2010</td><td>Drop</td><td>Any deck or brief that still carries it</td></tr>
+      <tr><td>"Repeat incidents: 35 to 50% of all incidents"</td><td>No primary source</td><td>FAIL (ASE 2024): 85% of news-reported failures recur, 77% within one organisation, with caveat; or Splunk 2026: only 38% find root cause</td><td>INCIDENT_COST_MODEL.md, PROJECT_GOALS.md G5 framing</td></tr>
+      <tr><td>"Multi-agent collaboration ~50% lower success; 26% of failures are communication breakdown"</td><td>In no paper. MAST puts inter-agent misalignment at roughly a third of failures; Google/MIT: errors amplified 17.2× uncoordinated vs 4.4× centralised</td><td>The MAST and Google/MIT figures</td><td>MARKET_RESEARCH.md §1.2</td></tr>
+      <tr><td>Split-brain quote attributed to Rootly</td><td>It is incident.io's (8 Jan 2026). Rootly's line is "Do not allow discussions to split across side channels"</td><td>Re-attribute; add Rootly's own line</td><td>MARKET_RESEARCH.md §1.3 and Sources</td></tr>
+      <tr><td>"Resolve.ai is a $1B company (Dec 2025)"</td><td>$1B was 4 Feb 2026; $1.5B since 16 Apr 2026, &gt;$190M raised</td><td>"$1.5B, April 2026"</td><td>PITCH.md, COMPETITIVE_LANDSCAPE.md, deck why-now slide</td></tr>
+      <tr><td>"Glean $300M ARR, +89%"; "Series F 2026"</td><td>Sacra estimate; Glean disclosed &gt;$100M ARR; Series F was June 2025</td><td>"&gt;$100M ARR disclosed; $7.2B valuation, June 2025"</td><td>MARKET_RESEARCH.md §2</td></tr>
+      <tr><td>"Deductive AI: agreed June 2026, up to $85M"</td><td>Closed 21 Aug 2026, ~$70M cash (Elastic 10-Q)</td><td>Update</td><td>COMPETITIVE_LANDSCAPE.md update section</td></tr>
+      <tr><td>"Glen (YC 2026)"; Letta "$70M post"; Cleric "no writes"</td><td>YC S26; unverified; Cleric now reads by default with opt-in writes</td><td>Correct each</td><td>MARKET_RESEARCH.md, COMPETITIVE_LANDSCAPE.md</td></tr>
+      <tr><td>Group 3 list omits Mosaic / Ocean</td><td>YC S26, real-time shared Claude Code / Codex / Cursor sessions: the closest thing to G2 on the market</td><td>Add to the competitive map</td><td>MARKET_RESEARCH.md §2, §4</td></tr>
+      <tr><td>"incident.io / Rootly $19–20"; "$45 is a reframe"</td><td>incident.io $15 to $25 plus $10 to $20 on-call; Datadog Incident Response $40; incident.io Pro plus on-call = $45</td><td>$45 is the going rate for the room; anchor on Datadog $40 and incident.io $45, not Copilot $30</td><td>MARKET_RESEARCH.md §3</td></tr>
+      <tr><td>"Slack Business $15 after a 20% rise in Jan 2026"</td><td>Rise announced 17 Jun 2025 ($12.50 → $15 annual); effective date unverified</td><td>Fix date</td><td>MARKET_RESEARCH.md §3</td></tr>
+      <tr><td>"Gartner Market Guide for AI SRE, Jan 2026" cited as if 2025 in places; "Bits investigations doubled QoQ" stated as fact</td><td>It is the 2026 guide, 26 Jan 2026, via licensed reprints; the doubling is from a Q1 2026 call summary</td><td>Mark both MEDIUM; add Gartner's "90% will experience an AI-caused outage by 2029"</td><td>COMPETITIVE_LANDSCAPE.md update</td></tr>
+      <tr><td>"Nearly 70% of SREs say on-call stress causes burnout (Catchpoint 2025)"</td><td>Not in the report; only in Rootly's summary</td><td>Catchpoint: 14% more stressed after incidents; toil rose to 30%. PagerDuty 2026: incidents contribute to developer burnout (42%)</td><td>Anywhere used</td></tr>
+      <tr><td>"1.8 hours a day searching (McKinsey)"; "IDC 2.5 hours a day"; "9.5 minutes to refocus (Qatalog)"; "$37B unnecessary meetings"</td><td>Derivations or untraceable</td><td>McKinsey "19% of the week"; Qatalog "59 minutes a day"; Rogelberg/Otter $25k per employee per year</td><td>Any brief</td></tr>
+      <tr><td>Temporal "5 agents per engineer"</td><td>Report labels it per respondent (or team); n=554 including leads and architects</td><td>"median 5 agents per respondent"</td><td>PITCH.md, PROJECT_GOALS.md, deck</td></tr>
+      <tr><td>Amplify "89% of deployed agents can write data"</td><td>Of teams deploying agents; Notion's page says 90%</td><td>"about 9 in 10"</td><td>MARKET_RESEARCH.md §1.2</td></tr>
+      <tr><td>"PagerDuty exploring a sale" (if used)</td><td>Bloomberg, January 2024; no take-private</td><td>Use FY26 ARR +1%, NRR 98%, FY27 guide down, CEO change May 2026, 15% cut Aug 2026</td><td>Deck competitor slide</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="slide">
+  <div class="kick">Proposed investor slide</div>
+  <h2>One evidence slide for the deck</h2>
+  <p>Slot it after "The coordination problem just moved" in <code>pitch/one_pager/generate_pitch_deck.js</code>. Every number is HIGH confidence except the Gartner line (licensed reprint). The visual language matches the existing deck palette.</p>
+  <div class="slide">
+    <div class="sk">The evidence</div>
+    <h4>Diagnosis is getting cheap. The room is where the money still burns.</h4>
+    <div class="cols">
+      <div class="col">
+        <div class="n">$33,333</div><div class="t">per minute, median cost of a high-impact outage</div><div class="c">NEW RELIC OBSERVABILITY FORECAST 2025, N=1,700</div>
+        <div class="n" style="margin-top:16px">33%</div><div class="t">of engineering time spent fighting fires</div><div class="c">NEW RELIC 2025</div>
+        <div class="n" style="margin-top:16px">38%</div><div class="t">of tech executives consistently find the root cause</div><div class="c">SPLUNK / OXFORD ECONOMICS 2026, N=2,000</div>
+      </div>
+      <div class="col">
+        <div class="n">80.8%</div><div class="t">of engineers run AI agents daily, up from 47.3% in a year; median 5 agents each</div><div class="c">TEMPORAL, STATE OF DEVELOPMENT 2026</div>
+        <div class="n" style="margin-top:16px">41.1%</div><div class="t">hit agent problems daily; 96% do not fully trust AI output</div><div class="c">TEMPORAL 2026 · SONAR STATE OF CODE 2026</div>
+        <div class="n" style="margin-top:16px">10 min</div><div class="t">Google Cloud found its June 2025 root cause; stakeholders heard an hour later</div><div class="c">GOOGLE CLOUD INCIDENT REVIEW, 12 JUN 2025</div>
+      </div>
+      <div class="col">
+        <div class="n">5 of 5</div><div class="t">incident coordinators now ship their own agent and an MCP server. None vets what enters the shared context. None hosts the live bridge.</div><div class="c">INCIDENT.IO, ROOTLY, FIREHYDRANT, PAGERDUTY, DATADOG · PRICING AND DOCS, SEPT 2026</div>
+        <div class="n" style="margin-top:16px">+1%</div><div class="t">PagerDuty ARR growth; net retention 98%; FY27 guided below FY26</div><div class="c">PAGERDUTY FY2026 RESULTS</div>
+        <div class="n" style="margin-top:16px">90%</div><div class="t">of organisations will experience an AI-caused outage by 2029</div><div class="c">GARTNER, MARKET GUIDE FOR AI SRE TOOLING, JAN 2026</div>
+      </div>
+    </div>
+    <div class="foot">"MTTR has too much variance in the underlying data to be a measure of system reliability." The VOID's replacement metric is cost of coordination: people, teams, channels and tools per incident. No vendor reports it. Landfall produces it from its own timeline.</div>
+  </div>
+
+  <h3>Other deck edits this research supports</h3>
+  <ul class="plain">
+    <li><strong>Why-now slide:</strong> Resolve.ai to "$1.5B (April 2026)"; add "Every coordinator ships an MCP server" as the third tile instead of repeating the Dust/SageOx tile, and keep Dust/SageOx on the competitor slide with Mosaic added.</li>
+    <li><strong>Competitor slide:</strong> the two columns that stay empty for everyone, vetting and live voice, become the axes; name Datadog ($40 Incident Response seat, own agent, Dust investor) as the threat and answer it with neutrality.</li>
+    <li><strong>Market slide:</strong> replace any category TAM with the bottom-up worksheet (36.5M developers, 30–50% on-call as a stated assumption, $15–45 per seat, 10,641 US firms with 1,000+ employees, ~$320M US serviceable at PagerDuty's $32k per customer).</li>
+    <li><strong>Ask slide:</strong> present the $2M as a seed with the graduation metric written in: share of incident work in the room over 80% at every design partner, plus a cost-of-coordination report shipped in the postmortem.</li>
+    <li><strong>Quotes to add, in the incumbents' words:</strong> incident.io on split-brain; PagerDuty "join both the call, and Slack"; Sequoia's "dozens of people in a Slack war room"; YC's "a thousand private threads".</li>
+  </ul>
+</section>
+
+<footer class="small" style="padding-top:24px;border-top:1px solid var(--line);margin-top:24px">
+  Compiled 2026-09-14 from seven research streams. Raw stream files with every quote, sample size and URL are in the session scratchpad and will be committed alongside the document updates. Access limits this session: carta.com, pitchbook.com, gartner.com, G2, Gartner Peer Insights, TrustRadius, reddit.com returned 403 or were blocked; Stack Overflow 2026 results are not yet published; the VOID's site renders client-side.
+</footer>
+</div>
