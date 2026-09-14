@@ -236,6 +236,20 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         catalog entry for that organization. The whole model, including the query round-trip, is
         on <a href="/architecture/data-sources">Data sources architecture</a>.
       </p>
+      <p>
+        {/* specs/20260914-090029-edge-desktop-parity (T102; FR-036): the desktop app is an
+            integration surface too, and it follows the same rule as every connector above:
+            reach the harness through its own door, write nothing it did not ask for. */}
+        <a href="/edge">Landfall Edge</a> is the same idea pointed at the responder&apos;s own
+        machine. It attaches to a coding harness at one of three levels (running the agent
+        through Landfall&apos;s bundled ACP adapter, one journaled capture hook in the
+        harness&apos;s own configuration, or the <span className="mono">landfall</span> CLI&apos;s
+        tools unchanged), and for a third-party host such as Buzz Desktop it prepares an import
+        file the owner imports once, never writing into the host&apos;s files or holding its
+        identity. What it needs to run ships inside the app; the one thing it can install, the
+        CLI, is a pinned, checksum-verified release, and everything it placed is removed by the
+        same uninstaller the fleet path uses.
+      </p>
 
       <h2 id="mcp-source">Any MCP server as a source</h2>
       <p>

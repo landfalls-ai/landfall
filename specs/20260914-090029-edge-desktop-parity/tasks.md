@@ -573,11 +573,11 @@ user-mode removal; updater only when signed.
 
 ## Phase 10: Polish & Cross-Cutting
 
-- [ ] T102 [P] Update `apps/docs/src/pages/Edge.tsx` for the new shell, incident page, Attach
+- [X] T102 [P] Update `apps/docs/src/pages/Edge.tsx` for the new shell, incident page, Attach
       grid, self-install and one-action Buzz, with annotated screenshots captured over CDP
       (`edge-cdp-testing-recipe`); update `apps/docs/src/pages/integrations/Buzz.tsx` and add one
       paragraph to `apps/docs/src/pages/architecture/Integrations.tsx` (FR-036; Integration DoD 1, 4)
-- [ ] T103 [P] Update `specs/20260905-104436-buzz-acp-integration/contracts/edge-buzz-attach.md`
+- [X] T103 [P] Update `specs/20260905-104436-buzz-acp-integration/contracts/edge-buzz-attach.md`
       §4 with a superseded-by note pointing at `contracts/buzz-one-action.md`
 - [ ] T104 Run the full suites: `pnpm exec jest --config apps/edge/jest.config.ts --runInBand`
       (delete the `ai.landfalls.edge` Keychain item first if a live sign-in happened),
