@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260914-090029-edge-desktop-parity`  
 **Created**: 2026-09-14  
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PR #2241, awaiting merge) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: User description: "Deep research and review the entire desktop application. The desktop

@@ -584,11 +584,12 @@ user-mode removal; updater only when signed.
       `pnpm nx run-many -t typecheck,lint,test -p edge,web,warroom-ui,org-ui,docs`
       → 2026-09-14: edge 1027/1027, warroom-ui 455/455, org-ui 83/83, web 83/83; typecheck and
       lint green for all five.
-- [ ] T105 Run quickstart §8 regression and collect `verification-us{2,3,5,6,7}.md` into
+- [X] T105 Run quickstart §8 regression and collect `verification-us{2,3,5,6,7}.md` into
       `verification-deployed.md`; set spec.md `Status` to Implemented with the PR number
 - [ ] T106 Open the PR to `dev` (description ends with the attribution lines; `jhonny-landfalls`
       identity) and, after merge, update `CLAUDE.md`'s Active-plan pointer to this feature (the
       recorded rule: only once it ships)
+      → PR #2241 opened 2026-09-14 as `jhonny-landfalls`; the CLAUDE.md pointer waits for the merge.
 
 ---
 

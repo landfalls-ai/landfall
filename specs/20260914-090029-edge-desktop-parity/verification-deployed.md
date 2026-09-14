@@ -1,6 +1,6 @@
 # Verification: Landfall Edge Desktop Parity
 
-**Date**: 2026-09-14 · **Branch**: `20260914-090029-edge-desktop-parity` · **PR**: see spec.md Status.
+**Date**: 2026-09-14 · **Branch**: `20260914-090029-edge-desktop-parity` · **PR**: [#2241](https://github.com/landfalls-ai/landfall/pull/2241).
 
 Every user story was checked live on the operator's Mac against `app.landfalls.ai` /
 `api.landfalls.ai` with a packaged, unsigned DMG installed to `/Applications`, driven over CDP
@@ -19,9 +19,10 @@ The per-story records are the source; this file is the index and the list of wha
 
 ## Regression (quickstart §8)
 
-- `pnpm exec jest --config apps/edge/jest.config.ts --runInBand`: see T104 in `tasks.md` (run
-  after the last live sign-in's Keychain item was deleted).
-- `pnpm nx run-many -t typecheck,lint,test -p edge,web,warroom-ui,org-ui,docs`: see T104.
+- `pnpm exec jest --config apps/edge/jest.config.ts --runInBand`: 1027/1027 (after the last live
+  sign-in's Keychain item was deleted), re-run green after merging `origin/dev`.
+- `pnpm nx run-many -t typecheck,lint,test -p edge,web,warroom-ui,org-ui,docs`: green; warroom-ui
+  455, org-ui 83, web 83.
 - `apps/web` builds and its unit tests pass with the pages served from `libs/org-ui`.
 
 ## Found live and fixed on this branch (each has a spec now)
