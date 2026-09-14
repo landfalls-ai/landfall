@@ -377,7 +377,7 @@ body {
  *
  * ⚠️ THE VISUAL SEPARATION OF AGENT EVIDENCE FROM HUMAN VOTES IS A REQUIREMENT,
  * NOT A STYLE PREFERENCE. FR-024 and US4 AS4 ask for the two to be *visually and
- * structurally* distinct; `decisions-view.ts` owns the structural half (two
+ * structurally* distinct; the lib's own decisions rendering owns the structural half (two
  * lists, never merged) and the rules below are the visual half. The one that
  * matters: an agent signal is INDENTED, muted and sits under its own "not votes"
  * label, so it can never be scanned as another row in the tally. A confident
@@ -952,4 +952,37 @@ body {
   font-weight: 400;
   text-align: left;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* ── The incident page (specs/20260914-090029-edge-desktop-parity, T046) ──
+ * The shared war-room surface lays itself out (`warroom.css`'s `.wr-root`,
+ * `.wr-body`); the shell's job is only to give it the whole content pane
+ * rather than the 820px reading column the prose pages use. */
+.edge-shell__content--incident {
+  max-width: none;
+  gap: 0;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.edge-incident {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The mirror's age, beside the header — empty (renders nothing) while live. */
+.edge-incident__provenance:empty {
+  display: none;
+}
+
+.edge-incident__provenance {
+  padding: 0 16px 4px;
+}
+
+/* FR-005: the one line a guest sees where an org-only control would be. */
+.edge-incident__guest,
+.edge-incident__doc-note {
+  margin: 12px 0;
+  color: var(--t2);
+  font-size: 12px;
 }

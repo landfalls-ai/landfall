@@ -1,9 +1,8 @@
 // attention.spec.ts — the daemon's attention fold
 // (specs/20260914-090029-edge-desktop-parity, T040; data-model §6).
-import { projectProposals, requiredForMajority } from '@landfall/vetting';
+import { projectProposals } from '@landfall/vetting';
 
 import { foldAttention, proposalsAwaiting } from '../src/daemon/attention';
-import { buildDecisionsView } from '../src/panel/ui/decisions-view';
 
 const ME = 'human-me';
 const THEM = 'human-them';
@@ -84,13 +83,17 @@ describe('foldAttention', () => {
     expect(fold.urgentDeliveries).toBe(2);
   });
 
-  it('agrees with the panel fold on the same mirror (the badge and the page never disagree)', () => {
+  it('agrees with the lib projection on the same mirror (the badge and the page never disagree)', () => {
+    // The page derives "awaiting my vote" from `projectProposals` too
+    // (`libs/warroom-ui`'s governance surface); both read the same fold, so
+    // the numbers the Dock badge shows are the numbers the page shows.
     const entries = [opened(1, 'p1'), opened(2, 'p2'), voted(3, 'p2', ME), opened(4, 'p3'), voted(5, 'p3', THEM)];
     const proposals = projectProposals(entries);
-    const rows = buildDecisionsView({ proposals, joinedHumanCount: 2, viewerVoterKey: `human:${ME}`, requiredForMajority });
-    const panelAwaiting = rows.filter((r) => r.awaitingYourVote).map((r) => r.proposalId).sort();
-    const daemonAwaiting = proposalsAwaiting(proposals, ME).map((p) => p.proposalId).sort();
-    expect(daemonAwaiting).toEqual(panelAwaiting);
-    expect(daemonAwaiting).toEqual(['p1', 'p3']);
+    const expected = proposals
+      .filter((p) => p.state === 'open' && !p.votes.some((v) => v.actor.humanActorId === ME))
+      .map((p) => p.proposalId)
+      .sort();
+    expect(proposalsAwaiting(proposals, ME).map((p) => p.proposalId).sort()).toEqual(expected);
+    expect(expected).toEqual(['p1', 'p3']);
   });
 });

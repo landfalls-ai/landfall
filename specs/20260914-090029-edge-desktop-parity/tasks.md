@@ -245,48 +245,50 @@ age; guests get what the room grants them.
 
 ### The Edge composition (panel-navigation §2)
 
-- [ ] T042 [US2] Create `apps/edge/src/panel/ui/transport.ts`: `request()` (strip the origin
+- [X] T042 [US2] Create `apps/edge/src/panel/ui/transport.ts`: `request()` (strip the origin
       matched against `status.config.apiBase`, call `api.request`, rebuild a `Response` including
       blob bodies) and `realtime()` (loop `room.events` from `sinceSeq`/`presenceGeneration`,
       dispatch to handlers, backoff 1 s → 5 s, emit `connect`/`disconnect` from `connected`,
       `close()` stops the loop)
-- [ ] T043 [P] [US2] Create `apps/edge/test/transport.spec.ts` with a fake bridge: `Response`
+- [X] T043 [P] [US2] Create `apps/edge/test/transport.spec.ts` with a fake bridge: `Response`
       shape (`ok`, `status`, `json()`, `blob()`), error mapping, loop resumes from the last
       `asOfSeq`, `close()` ends the loop, backoff on verb failure
-- [ ] T044 [US2] In `apps/edge/src/panel/ui/main.tsx`, `configureWarRoomUi({ apiBase:
+- [X] T044 [US2] In `apps/edge/src/panel/ui/main.tsx`, `configureWarRoomUi({ apiBase:
       EDGE_SENTINEL_ORIGIN, getAccessToken: () => null, transport, href: <in-app builders>,
       handleLinkClick: <intercept WarRoomRoutes, open everything else via the existing
       window-open handler> })` **synchronously before the first render** — `EDGE_SENTINEL_ORIGIN`
       is the constant `https://landfall-edge.invalid` exported from `transport.ts`; the transport
       strips exactly that prefix, so no bridge read is needed at boot (analysis finding I1); keep
       `refreshSession` absent
-- [ ] T045 [US2] Replace `App.tsx`'s `page: NavPage` with the `Destination` union from
+- [X] T045 [US2] Replace `App.tsx`'s `page: NavPage` with the `Destination` union from
       data-model §4 in `apps/edge/src/panel/ui/App.tsx`; add `{ page: 'incident', incidentId, tab }`;
       route `org.openIncident` and a `/j/` join to it; `⌘[`/Back returns to the previous
       destination; persist the last destination per machine
-- [ ] T046 [US2] Create `apps/edge/src/panel/ui/pages/IncidentPage.tsx` composing the lib as
+- [X] T046 [US2] Create `apps/edge/src/panel/ui/pages/IncidentPage.tsx` composing the lib as
       `apps/web/src/pages/WarRoomPage.tsx` does: `WarRoomHeader` with `StageControl`/
       `ResolveControl`/`CategoryOverrideControl` slots, `RoomPanel`, `CanvasPanel` (+ `OnCallPanel`,
       `PagingActionsPanel`, `VettingPanel` in `extra`), `IncidentSubTabs` + `ContextView` for the
       Context tab, overlays (`VoicePanel`, `AgentShareDialog`, `ShareIncidentDialog`,
       `ConnectAssistantAction`); `viewerHumanActorId` from `status.viewer`; no `window.location`
-- [ ] T047 [US2] Guest mode in `IncidentPage.tsx`: when `status.viewer.source === 'incident'`,
+- [X] T047 [US2] Guest mode in `IncidentPage.tsx`: when `status.viewer.source === 'incident'`,
       render the governance-settings and admission-policy slots as a one-line "Sign in to use
       this" (`data-explains`) and hide admin-admit (spec FR-005; transport-seam §3 guest column);
       `StaleBadge` in the header from the envelope's `servedFrom`/`freshnessMs`
-- [ ] T048 [US2] Remove the panel's spooled vote path: delete `castVote`/`onVote` usage and the
+- [X] T048 [US2] Remove the panel's spooled vote path: delete `castVote`/`onVote` usage and the
       hand-written `IncidentHeader`/`OpenDecisions`/`DecisionsPanel`/`LineClaims`/`Presence`/
       `Timeline` composition from `apps/edge/src/panel/ui/App.tsx` once `IncidentPage` renders
       the lib; **delete** `apps/edge/src/panel/ui/DecisionsPanel.tsx`, `decisions-view.ts` and
       their specs (the daemon-side fold in T039 uses `@landfall/vetting` directly, not
       `decisions-view.ts`); keep `brief-order.ts` and its spec if `IncidentPage` still orders the
       brief with it, else delete with the same reasoning
-- [ ] T049 [P] [US2] Create `apps/edge/test/incident-page.spec.tsx` (server render with fixture
+      ↳ 2026-09-14: `brief-order.ts` KEPT — `us1-join-ordering.spec` and `sc015-first-run.spec` pin the FR-007
+      section order against it (the daemon's brief ordering rule); the page does not render it.
+- [X] T049 [P] [US2] Create `apps/edge/test/incident-page.spec.tsx` (server render with fixture
       props): header, chat column, canvas, five tabs present; Context/Postmortem/Comms/Status tab
       switch renders the right pane (Postmortem/Comms/Status render the "opens on the web" note
       until US5 T075 lands); guest slots show the sign-in line; stale badge shown when
       `servedFrom === 'mirror'` and freshness > 0
-- [ ] T050 [US2] Add `apps/edge/test/renderer-bundle.spec.ts`: build the renderer
+- [X] T050 [US2] Add `apps/edge/test/renderer-bundle.spec.ts`: build the renderer
       (`electron-vite build` renderer target into a temp dir) and assert `socket.io-client` is not
       in the output (transport-seam §7)
 - [ ] T051 [US2] Live check (quickstart §2 steps 1–4, 6; open the incident from Home's existing

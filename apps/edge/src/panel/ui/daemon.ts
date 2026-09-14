@@ -22,7 +22,6 @@ import type {
   StatusResult,
   WriteAck,
 } from '../../daemon/ipc/protocol';
-import type { TimelineRow } from '../../daemon/ipc/read-verbs';
 import type { DiscoveredHarness } from '../../daemon/harness/discover';
 
 /** The bridge `preload.ts` exposes. Declared rather than imported: importing
@@ -70,6 +69,10 @@ declare global {
  * field is a panel that goes blank mid-incident.
  */
 export interface PanelFrame {
+  /** The room's identity, added by the daemon's `frame` verb the moment it
+   * joins — before the first hydration lands (read-verbs.ts). */
+  incidentId?: string;
+  slug?: string;
   incident?: {
     title?: string | null;
     severity?: string | null;
@@ -150,39 +153,13 @@ export async function readFrame(): Promise<Aged<PanelFrame | null> | undefined> 
   return envelope.ok ? envelope.result : undefined;
 }
 
-export async function readTimeline(
-  sinceSeq: number,
-  limit?: number,
-): Promise<Aged<TimelineRow[]> | undefined> {
-  const envelope = await call<Aged<TimelineRow[]>>('timeline', {
-    sinceSeq,
-    ...(limit !== undefined ? { limit } : {}),
-  });
-  return envelope.ok ? envelope.result : undefined;
-}
-
-/**
- * Cast a vote (Landfall Edge T111/T112).
- *
- * ⚠️ THE PANEL NAMES NO VOTER. There is no `humanActorId` here and nowhere to
- * put one: the daemon's edge-session subject is the voter, verified server-side
- * as `req.user.sub`. This is the panel-side face of write-verb rule 1.
- *
- * ⚠️ AND IT RETURNS ACCEPTANCE, NOT A VERDICT. `WriteAck` says the daemon
- * durably queued the vote; whether the proposal passed arrives back through the
- * mirror like every other state change (rule 3). A caller that treated the
- * resolution of this promise as "the proposal is now decided" would be the
- * second source of truth the whole design refuses — which is why nothing is
- * returned from it.
- */
-export async function castVote(
-  proposalId: string,
-  position: 'support' | 'oppose',
-  idempotencyKey: string,
-): Promise<WriteAck | undefined> {
-  const envelope = await call<WriteAck>('vote', { proposalId, position, idempotencyKey });
-  return envelope.ok ? envelope.result : undefined;
-}
+// `readTimeline`/`castVote` used to live here for the hand-written war room.
+// Deleted 2026-09-14 (specs/20260914-090029-edge-desktop-parity, T048): the
+// incident page mounts the shared lib, whose reads and writes go through the
+// host transport (`transport.ts` → `api.request`), and a vote it casts gets
+// the server's answer or a visible failure rather than a spooled ack (spec
+// FR-009 as amended). The daemon's `timeline`/`vote` verbs remain for the
+// ACP/MCP surfaces and their tests.
 
 /** FR-043 discovery, read through the daemon (T129): the renderer has no
  * filesystem, so the probe runs there and the list arrives here. */

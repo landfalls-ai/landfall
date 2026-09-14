@@ -116,23 +116,12 @@ describe('api.request (transport-seam §2)', () => {
   it('a 401 on the org token gets one refresh and one retry', async () => {
     await client.call('org.signIn', {});
     const original = stub.orgHandoffAccessToken;
-    let calls = 0;
-    // First answer 401, then 200: the stub's routes are static, so flip the
-    // entry between calls through the recorded request count.
-    stub.routes.push({ method: 'GET', path: `${I}/governance`, status: 401, body: { message: 'expired' } });
-    const poll = setInterval(() => {
-      const seen = stub.requests.filter((r) => r === `GET ${I}/governance`).length;
-      if (seen > calls) {
-        calls = seen;
-        stub.routes[0] = { method: 'GET', path: `${I}/governance`, status: 200, body: { ok: 'after refresh' } };
-      }
-    }, 5);
-    try {
-      const result = await request({ method: 'GET', path: `${I}/governance` });
-      expect(result).toMatchObject({ outcome: 'answered', status: 200, body: { ok: 'after refresh' } });
-    } finally {
-      clearInterval(poll);
-    }
+    // First answer 401 (consumed), then 200.
+    stub.routes.push({ method: 'GET', path: `${I}/governance`, status: 401, body: { message: 'expired' }, once: true });
+    stub.routes.push({ method: 'GET', path: `${I}/governance`, status: 200, body: { ok: 'after refresh' } });
+
+    const result = await request({ method: 'GET', path: `${I}/governance` });
+    expect(result).toMatchObject({ outcome: 'answered', status: 200, body: { ok: 'after refresh' } });
     expect(stub.edgeRefreshCalls).toHaveLength(1);
     const attempts = stub.requests.map((r, i) => [r, i] as const).filter(([r]) => r === `GET ${I}/governance`);
     expect(attempts).toHaveLength(2);

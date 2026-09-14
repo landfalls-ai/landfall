@@ -94,7 +94,7 @@ export interface StubControlPlane {
    * extra routes the proxy may be pointed at, checked BEFORE the built-in
    * ones. Push `{ method, path, status, body }` and the stub answers it,
    * recording the request like every other. */
-  routes: Array<{ method: string; path: string; status: number; body: unknown }>;
+  routes: Array<{ method: string; path: string; status: number; body: unknown; once?: boolean }>;
   /** The authoritative timeline this stub serves. Mutate it directly. */
   events: StubEvent[];
   /** What `context/frame` returns for `brief`. */
@@ -196,7 +196,7 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     orgPostmortems: [] as Array<{ incidentId: string; number: number; title: string | null; postmortemStatus: string; postmortemUpdatedAt: string }>,
     orgMembers: [] as Array<{ userId: string; displayName: string; role: string }>,
     orgDataUnavailable: false,
-    routes: [] as Array<{ method: string; path: string; status: number; body: unknown }>,
+    routes: [] as Array<{ method: string; path: string; status: number; body: unknown; once?: boolean }>,
   };
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
@@ -225,6 +225,9 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
 
     const extra = state.routes.find((r) => r.method === req.method && r.path === url.pathname);
     if (extra) {
+      // A `once` route answers one request and is gone — the deterministic
+      // way to script "401, then 200 after the refresh".
+      if (extra.once) state.routes.splice(state.routes.indexOf(extra), 1);
       // Drain the body so a POST does not leave the socket half-read.
       readBody(() => json(extra.status, extra.body));
       return;
