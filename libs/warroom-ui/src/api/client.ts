@@ -83,12 +83,21 @@ async function maybeRefreshAndRetry(res: Response): Promise<boolean> {
   return refresh();
 }
 
+/**
+ * THE one network call in this module (and one of three in the lib —
+ * `apps/edge/test/lib-network-sites.spec.ts`). A host that supplies
+ * `transport` (the Edge panel) gets the identical `init` and answers with a
+ * real `Response`; every function above and below is unchanged by which path
+ * was taken (specs/20260914-090029-edge-desktop-parity, transport-seam §1).
+ */
 function request(url: string, options: FetchOptions): Promise<Response> {
-  return fetch(url, {
+  const init = {
     method: options.method ?? 'GET',
     headers: authHeaders(),
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  };
+  const transport = warRoomHost().transport;
+  return transport ? transport.request(url, init) : fetch(url, init);
 }
 
 /**

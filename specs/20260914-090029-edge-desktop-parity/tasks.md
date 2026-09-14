@@ -158,21 +158,21 @@ age; guests get what the room grants them.
 
 ### The seam in the shared lib (transport-seam §1)
 
-- [ ] T021 [US2] Add `WarRoomTransport`/`RealtimeConnection` types and the optional `transport`
+- [X] T021 [US2] Add `WarRoomTransport`/`RealtimeConnection` types and the optional `transport`
       field to `libs/warroom-ui/src/host.ts`; export from `libs/warroom-ui/src/index.ts`
-- [ ] T022 [US2] In `libs/warroom-ui/src/api/client.ts` `request()`, call
+- [X] T022 [US2] In `libs/warroom-ui/src/api/client.ts` `request()`, call
       `warRoomHost().transport?.request ?? fetch` (identical `init` shape)
-- [ ] T023 [P] [US2] In `libs/warroom-ui/src/api/warroom.ts` `fetchArtifactBlob`, use the same
+- [X] T023 [P] [US2] In `libs/warroom-ui/src/api/warroom.ts` `fetchArtifactBlob`, use the same
       transport; return `res.blob()` from the rebuilt `Response`
-- [ ] T024 [US2] In `libs/warroom-ui/src/warroom/hooks/useLiveRoom.ts`, extract the Socket.IO
+- [X] T024 [US2] In `libs/warroom-ui/src/warroom/hooks/useLiveRoom.ts`, extract the Socket.IO
       path into `socketIoRealtime()` loaded via dynamic `import('socket.io-client')` only when
       `transport` is undefined; when defined, call `transport.realtime(opts)` and wire the same
       handlers (`connect`, `disconnect`, `incident.event`, `presence.updated`, `voice.partial`,
       `incident.delivery`) and emits (`resync`, `incident.subscribe`)
-- [ ] T025 [P] [US2] Add `libs/warroom-ui/src/api/transport.spec.ts`: with a fake transport,
+- [X] T025 [P] [US2] Add `libs/warroom-ui/src/api/transport.test.ts` (the lib's `*.test.ts` convention): with a fake transport,
       `fetchJson` uses it and never calls global `fetch`; without one, behaviour is unchanged;
       `useLiveRoom` with a fake `realtime` receives events and never imports socket.io-client
-- [ ] T026 [P] [US2] Confirm `apps/web` unchanged: `pnpm nx run web:typecheck && pnpm nx run web:test`
+- [X] T026 [P] [US2] Confirm `apps/web` unchanged: `pnpm nx run web:typecheck && pnpm nx run web:test`
       green with `transport` unset
 
 ### The daemon side (transport-seam §2–§5)

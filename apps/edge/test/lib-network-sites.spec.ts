@@ -24,7 +24,10 @@ const LIB_SRC = resolve(__dirname, '..', '..', '..', 'libs', 'warroom-ui', 'src'
 const ALLOWED: ReadonlyArray<{ file: string; token: RegExp }> = [
   { file: 'api/client.ts', token: /\bfetch\(/ },
   { file: 'api/warroom.ts', token: /\bfetch\(/ },
-  { file: 'warroom/hooks/useLiveRoom.ts', token: /\bio\(/ },
+  // Moved out of `useLiveRoom.ts` on 2026-09-14 (T024) so the socket client
+  // loads through a dynamic `import()` only when the host supplies no
+  // `transport`; the hook itself no longer names `io` at all.
+  { file: 'warroom/hooks/socketIoRealtime.ts', token: /\bio\(/ },
 ];
 
 /** What a network site looks like. `refetch`/`prefetch`/`fetchStatus` are

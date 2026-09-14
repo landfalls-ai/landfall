@@ -83,6 +83,50 @@ export interface WarRoomHost {
    * which is the correct answer for a panel with no address bar.
    */
   handleLinkClick?(event: React.MouseEvent<HTMLAnchorElement>, href: string | undefined): void;
+  /**
+   * HOW the surface reaches the network, when it is not `fetch` and
+   * `socket.io-client` (specs/20260914-090029-edge-desktop-parity,
+   * contracts/transport-seam.md §1). Absent means today's behaviour, and
+   * `apps/web` sets nothing. The Edge panel supplies one that hands every
+   * request to its daemon over the local socket: the renderer never holds a
+   * token, an origin or a socket of its own (`connect-src 'none'`), and the
+   * daemon answers mirror-served reads without touching the network at all.
+   * Exactly three places in this lib consult it — `api/client.ts`'s
+   * `request()`, `api/warroom.ts`'s `fetchArtifactBlob` and
+   * `warroom/hooks/useLiveRoom.ts` — and `apps/edge/test/lib-network-sites.spec.ts`
+   * fails the build on a fourth.
+   */
+  transport?: WarRoomTransport;
+}
+
+/** A replacement for `fetch` + `socket.io-client`, supplied by a host whose
+ * renderer must not reach the network itself. See {@link WarRoomHost.transport}. */
+export interface WarRoomTransport {
+  /** The same `(url, init)` shape `fetch` receives from `api/client.ts`. Must
+   * resolve a real `Response` so `ok`/`status`/`json()`/`blob()` behave
+   * identically to the network path. */
+  request(
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: string },
+  ): Promise<Response>;
+  /** Open the live feed for one incident. `sinceSeq` is `null` on a fresh
+   * subscribe; the connection replays from it on a resync. */
+  realtime(opts: { slug: string; incidentId: string; sinceSeq: number | null }): RealtimeConnection;
+}
+
+/** The subset of a Socket.IO socket the war room actually uses. */
+export type RealtimeEvent =
+  | 'connect'
+  | 'disconnect'
+  | 'incident.event'
+  | 'presence.updated'
+  | 'voice.partial'
+  | 'incident.delivery';
+
+export interface RealtimeConnection {
+  on(event: RealtimeEvent, handler: (payload: unknown) => void): void;
+  emit(event: 'resync' | 'incident.subscribe', payload: { incidentId: string; sinceSeq?: number }): void;
+  close(): void;
 }
 
 /**
