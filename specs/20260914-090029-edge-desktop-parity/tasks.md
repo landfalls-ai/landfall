@@ -557,13 +557,15 @@ user-mode removal; updater only when signed.
       timeout keeps `pending`; detach unchanged; `draftCreate` no longer exported
 - [X] T099 [P] [US7] Update `apps/edge/src/daemon/ipc/protocol.ts` `hostAttach` result type
       (no `pasteValues` paste step; `instruction`, `snapshotPath`) and `apps/edge/src/panel/ui/daemon.ts`
-- [ ] T100 [US7] Live check with Buzz Desktop 0.5.23 (quickstart §7): importer accepts the
+- [X] T100 [US7] Live check with Buzz Desktop 0.5.23 (quickstart §7): importer accepts the
       `pubkey`-less file and mints identity? `agent_command_override` survives? Buzz spawns the
       in-bundle path? Record in `verification-us7.md`; if import cannot mint identity, implement the
       recorded fallback (paste step inside the sheet with copy buttons) and note the deviation in
       plan.md
 - [ ] T101 [P] [US7] File the upstream request with Block for a `--command`/`--args` flag on
       `buzz agents draft-create` (link it from `verification-us7.md`)
+      → Drafted in `verification-us7.md`; filing a public issue on `block/buzz` waits for the
+      operator's go-ahead (outward-facing action).
 
 **Checkpoint**: US7 acceptance scenarios 1–4 pass (or the fallback is recorded).
 
