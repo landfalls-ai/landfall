@@ -34,6 +34,7 @@ import { BuzzDoc } from './pages/integrations/Buzz';
 import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
 import { RemoteSourceDoc } from './pages/integrations/RemoteSource';
 import { RemoteSourceTriggeringDoc } from './pages/triggering/RemoteSource';
+import { VoiceDoc } from './pages/integrations/Voice';
 import { VendorStatusWatchDoc } from './pages/integrations/VendorStatusWatch';
 import { VendorStatusWatchTriggeringDoc } from './pages/triggering/VendorStatusWatch';
 import { HeartbeatsDoc } from './pages/reference/Heartbeats';
@@ -98,6 +99,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
   '/integrations/remote-source': () => <RemoteSourceDoc />,
   '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/integrations/voice': () => <VoiceDoc />,
   '/integrations/architecture-map': () => <ArchitectureMapDoc />,
   '/integrations/vendor-status-watch': () => <VendorStatusWatchDoc />,
   '/triggering/vendor-status-watch': () => <VendorStatusWatchTriggeringDoc />,
