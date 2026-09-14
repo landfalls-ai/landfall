@@ -26,6 +26,7 @@
 // file no longer claims the no-focus-steal or no-Dock-tile properties T004
 // proved; anything that still needs either has to re-earn it, not assume it
 // from this window's shape.
+import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -412,6 +413,41 @@ export function registerSettingsBridge(): void {
       // reflect `settings.json`, not throw.
     }
     return settings;
+  });
+  // Settings → Remove Landfall Edge… (specs/20260914-090029-edge-desktop-
+  // parity, T092; self-install §4). The renderer supplies ONE boolean; the
+  // program, its path and its argv are decided here.
+  ipcMain.handle('landfall-edge:remove', (_event, options: { dryRun?: unknown } | undefined) =>
+    runBundledUninstaller(options?.dryRun === true),
+  );
+}
+
+/**
+ * Run the bundled uninstaller (`dist/main/uninstall.js`, shipped as
+ * `Contents/Resources/uninstall.js` — the same program the
+ * `landfall-edge-uninstall` symlink points at) as this user, with `--json`,
+ * and hand back its report. The app's own binary runs it as Node, so a
+ * responder's machine needs no Node for this either. The bundle itself is
+ * not removed by the uninstaller (it is where this process runs from); the
+ * sheet says to move the app to the Trash afterwards.
+ */
+export function runBundledUninstaller(dryRun: boolean): Promise<unknown> {
+  const script = app.isPackaged ? join(process.resourcesPath, 'uninstall.js') : join(__dirname, 'uninstall.js');
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [script, '--json', ...(dryRun ? ['--dry-run'] : [])],
+      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 60_000, maxBuffer: 1024 * 1024 },
+      (error, stdout) => {
+        // The uninstaller exits 1 when something FAILED and still prints its
+        // report; the report is the answer either way.
+        try {
+          resolve(JSON.parse(String(stdout)));
+        } catch {
+          reject(error ?? new Error('the uninstaller printed no report'));
+        }
+      },
+    );
   });
 }
 

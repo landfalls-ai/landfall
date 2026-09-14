@@ -258,6 +258,54 @@ body {
   cursor: pointer;
 }
 
+/* Remove Landfall Edge… (T092): a danger action, set apart at the end of
+ * "This machine"; the sheet lists the uninstaller's own lines. */
+.edge-settings__remove-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+
+.edge-settings__danger {
+  color: var(--rd);
+  border-color: color-mix(in srgb, var(--rd) 50%, transparent);
+}
+
+.edge-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.edge-remove p {
+  margin: 0;
+}
+
+.edge-remove__lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.edge-remove__detail,
+.edge-remove__loading {
+  color: var(--t3);
+}
+
+.edge-remove__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* One label/value row inside a settings card (T018's control-plane row). */
 .edge-settings__row {
   display: flex;

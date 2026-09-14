@@ -99,8 +99,8 @@ contextBridge.exposeInMainWorld('landfallEdge', bridge);
  * .json` and `app.setLoginItemSettings` are Electron `app` APIs the panel's
  * own main process handles directly (see `protocol.ts`'s `IPC_VERBS` doc
  * comment for why the headless daemon structurally cannot). Still narrow
- * and named, same discipline as `landfallEdge` — exactly two methods, no
- * generic `invoke`.
+ * and named, same discipline as `landfallEdge` — three methods (`remove`
+ * since T092), no generic `invoke`.
  */
 export interface AppSettings {
   launchAtLogin: boolean;
@@ -109,11 +109,30 @@ export interface AppSettings {
 export interface EdgeSettingsBridge {
   get(): Promise<AppSettings>;
   set(next: Partial<AppSettings>): Promise<AppSettings>;
+  /**
+   * Settings → Remove Landfall Edge… (specs/20260914-090029-edge-desktop-
+   * parity, T092; self-install §4). Runs the bundled uninstaller
+   * (`uninstall.js`, the same program `landfall-edge-uninstall` is a symlink
+   * to) as this user, and returns its report. `dryRun` lists what WOULD go,
+   * for the confirmation sheet. The one argument is a boolean; the script
+   * path and its argv are the main process's.
+   */
+  remove(options: { dryRun: boolean }): Promise<UninstallReport>;
+}
+
+/** `src/uninstall/report.ts`'s JSON, declared rather than imported for the
+ * reason `AppSettings` is: the preload is a separate bundle. */
+export interface UninstallReport {
+  version: 1;
+  ok: boolean;
+  exitCode: 0 | 1;
+  outcomes: Array<{ displayName: string; status: string; detail?: string; path?: string; removedEntries?: number }>;
 }
 
 const settingsBridge: EdgeSettingsBridge = {
   get: () => ipcRenderer.invoke('landfall-edge:settings-get') as Promise<AppSettings>,
   set: (next) => ipcRenderer.invoke('landfall-edge:settings-set', next) as Promise<AppSettings>,
+  remove: (options) => ipcRenderer.invoke('landfall-edge:remove', { dryRun: options?.dryRun === true }) as Promise<UninstallReport>,
 };
 
 contextBridge.exposeInMainWorld('landfallEdgeSettings', settingsBridge);

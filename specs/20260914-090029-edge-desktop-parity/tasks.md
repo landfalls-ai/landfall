@@ -511,13 +511,13 @@ user-mode removal; updater only when signed.
 - [X] T090 [US6] Sheet affordances in `apps/edge/src/panel/ui/AttachSheet.tsx`: "Install the
       landfall CLI" with progress from `components`; third-party tiles say "Not installed — get it
       from <vendor>" with `obtainFrom`
-- [ ] T091 [US6] Add the user-mode layer 3 to `apps/edge/src/uninstall/index.ts` (bootout +
+- [X] T091 [US6] Add the user-mode layer 3 to `apps/edge/src/uninstall/index.ts` (bootout +
       per-user plist, app-support dir, run dir, managed CLI dir), the "no package receipt (DMG
       install)" line, and `left-in-place` for root-only artifacts when not root; extend
       `apps/edge/test/us5-uninstall-report.spec.ts` (the existing uninstaller spec) for the DMG
       case: no receipt → "no package receipt (DMG install)", per-user plist and app-support dir
       removed, root-only paths `left-in-place`
-- [ ] T092 [US6] Add "Remove Landfall Edge…" to `apps/edge/src/panel/ui/Settings.tsx` running the
+- [X] T092 [US6] Add "Remove Landfall Edge…" to `apps/edge/src/panel/ui/Settings.tsx` running the
       uninstaller via a new narrow main-process channel (`landfallEdgeSettings.remove()`), with a
       confirmation sheet (`data-explains`)
 - [ ] T093 [US6] Add `electron-updater` to `apps/edge/package.json`; in `apps/edge/src/panel/main.ts`

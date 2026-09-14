@@ -45,10 +45,26 @@ export interface EdgeBridgeApi {
 export interface EdgeSettingsBridgeApi {
   get(): Promise<AppSettings>;
   set(next: Partial<AppSettings>): Promise<AppSettings>;
+  /** Settings → Remove Landfall Edge… (T092): the bundled uninstaller's
+   * report; `dryRun` for the confirmation sheet. */
+  remove(options: { dryRun: boolean }): Promise<UninstallReport>;
 }
 
 export interface AppSettings {
   launchAtLogin: boolean;
+}
+
+export interface UninstallReport {
+  version: 1;
+  ok: boolean;
+  exitCode: 0 | 1;
+  outcomes: Array<{ displayName: string; status: string; detail?: string; path?: string; removedEntries?: number }>;
+}
+
+export async function removeEdge(options: { dryRun: boolean }): Promise<UninstallReport> {
+  const bridge = window.landfallEdgeSettings;
+  if (!bridge) throw new Error('This window has no bridge to Landfall Edge.');
+  return bridge.remove(options);
 }
 
 /** What the renderer tells the main process about where it is, so the
