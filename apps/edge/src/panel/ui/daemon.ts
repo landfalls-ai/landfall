@@ -235,9 +235,12 @@ export async function readOrgSession(): Promise<AgedOrg<OrgSessionSummary>> {
 }
 
 /** `org.list` — every organization this user belongs to (FR-006a). */
-export async function readOrgList(): Promise<OrgListItem[]> {
+export async function readOrgList(): Promise<{ orgs: OrgListItem[]; stale: boolean }> {
   const envelope = await call<AgedOrg<OrgListItem[]>>('org.list');
-  return envelope.ok ? envelope.result.value : [];
+  // `stale` is the daemon saying "I could not reach the control plane"; an
+  // empty list wearing it is NOT "you belong to no organization", and the
+  // picker must not say so (seen live after a 429 at sign-in, 2026-09-14).
+  return envelope.ok ? { orgs: envelope.result.value, stale: envelope.result.stale } : { orgs: [], stale: true };
 }
 
 /** Triggers the browser-handoff sign-in (research.md R1). Acceptance, never

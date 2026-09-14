@@ -1893,6 +1893,15 @@ export class EdgeDaemon {
       'org.list': async () => {
         try {
           const orgs = await this.getOrgClient().listMyOrganizations();
+          // Sign-in's single-org auto-activation is best-effort and can lose
+          // to a transient failure (a 429 at sign-in, seen live 2026-09-14,
+          // specs/20260914-090029-edge-desktop-parity T051); the picker's own
+          // list read is the natural retry, so a lone org is activated here
+          // too rather than shown as a one-item choice.
+          if (!this.orgSlug && this.orgAccessToken && orgs.length === 1) {
+            this.orgSlug = orgs[0]!.slug;
+            this.orgName = orgs[0]!.name;
+          }
           return { value: orgs, fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: false };
         } catch (error) {
           this.options.log?.('org.list: could not reach the control plane', error);

@@ -291,7 +291,7 @@ age; guests get what the room grants them.
 - [X] T050 [US2] Add `apps/edge/test/renderer-bundle.spec.ts`: build the renderer
       (`electron-vite build` renderer target into a temp dir) and assert `socket.io-client` is not
       in the output (transport-seam §7)
-- [ ] T051 [US2] Live check (quickstart §2 steps 1–4, 6; open the incident from Home's existing
+- [X] T051 [US2] Live check (quickstart §2 steps 1–4, 6; open the incident from Home's existing
       dashboard list — the Incidents destination arrives with US5): open one incident in Edge and the web,
       exchange message/vote/pin both ways within 5 s; Wi-Fi off → stale badge, composer failure
       visible; Wi-Fi on → catch-up; ⌘[ then reopen; guest join by link; record results in

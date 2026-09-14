@@ -986,3 +986,12 @@ body {
   color: var(--t2);
   font-size: 12px;
 }
+
+/* The org picker when the control plane could not be reached: a chip and a
+ * retry, never "no organizations" (which is a different fact). */
+.edge-org-switcher__retry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}

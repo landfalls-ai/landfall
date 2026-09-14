@@ -26,7 +26,7 @@
 // a "why" trigger rather than as prose on the page.
 import { useEffect, useState, type JSX } from 'react';
 
-import { Card, StatusDot } from '@landfall/warroom-ui';
+import { Card, Chip, StatusDot } from '@landfall/warroom-ui';
 import { readOrgList, orgSwitch, type OrgListItem, type OrgSessionSummary } from './daemon';
 
 export interface OrgSwitcherProps {
@@ -42,12 +42,18 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
   const [switching, setSwitching] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [why, setWhy] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    setLoading(true);
     void readOrgList()
-      .then(setOrgs)
+      .then(({ orgs: list, stale }) => {
+        setOrgs(list);
+        setUnreachable(stale && list.length === 0);
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [attempt]);
 
   const handleSwitch = async (slug: string): Promise<void> => {
     setSwitching(slug);
@@ -100,6 +106,13 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
       </div>
       {loading ? (
         <p className="edge-empty">Loading your organizations…</p>
+      ) : unreachable ? (
+        <div className="edge-org-switcher__retry">
+          <Chip tone="warning">Landfall could not be reached</Chip>
+          <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
       ) : orgs.length === 0 ? (
         <p className="edge-empty" data-content="">
           {onClose ? 'No other organizations found.' : 'No organizations yet — ask an admin to invite you.'}
