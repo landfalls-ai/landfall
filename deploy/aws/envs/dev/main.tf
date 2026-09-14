@@ -248,6 +248,17 @@ resource "random_password" "dev_service_login_token" {
   special = false
 }
 
+# 2026-09-14 real voice adapters — the API secret livekit-server signs room tokens with
+# AND the one core-api uses to build them. `special = false` because this value rides
+# inside the compose template's `LIVEKIT_KEYS: "$${LIVEKIT_API_KEY}: $${LIVEKIT_API_SECRET}"`
+# interpolation (docker-compose.yml.tftpl) — a YAML/shell-special character there would
+# corrupt that one-line "key: secret" pair rather than fail loudly. 40 chars: LiveKit's own
+# server logs "secret is too short" under 32, observed live at exactly 32.
+resource "random_password" "livekit_api_secret" {
+  length  = 40
+  special = false
+}
+
 locals {
   # ── Two roles, deliberately ────────────────────────────────────────────────────────
   # The application connects as `landfall_app`: NOSUPERUSER, NOBYPASSRLS, DML only.
@@ -397,6 +408,23 @@ module "secrets" {
     # is the opposite of what a public endpoint wants.
     MCP_CHATGPT_COMPAT = "false"
 
+    # 2026-09-14 real voice adapters (specs/20260914-real-voice-adapters/plan.md) —
+    # the war room's voice conversation, carried by a self-hosted LiveKit SFU
+    # (module.app_instance's docker-compose.yml.tftpl `livekit` service). Both
+    # default to the simulated token/mock engine in every OTHER environment (tests,
+    # CI, the autopilot); this is the one place a real media credential is set.
+    # LIVEKIT_API_SECRET is NOT here — it is a `random_password`, so it lives in
+    # `generated_values` below for the same reason MCP_TOKEN_SECRET does (this map
+    # is filtered by value, and that filter must only ever see plan-time-known
+    # values).
+    VOICE_MEDIA_PROVIDER = "livekit"
+    # Caddyfile.tftpl's `/rtc/*` handle proxies this path to the livekit container's
+    # signaling port; the actual media (RTP over ICE) never crosses Caddy — it
+    # reaches the instance directly on the ports network.aws_security_group.app_instance
+    # opens for exactly that.
+    LIVEKIT_URL     = "wss://api-dev.landfalls.ai/rtc"
+    LIVEKIT_API_KEY = "landfall"
+
     # Feature 044 — Keycloak for LANDFALL STAFF ONLY. Empty strings when the
     # instance is disabled, and the secrets module DROPS empty values outright,
     # so `dev`'s parameter set is unchanged until the operator turns this on.
@@ -458,6 +486,9 @@ module "secrets" {
     REDIS_URL       = module.cache.redis_url
     NATS_URL        = "nats://nats:4222"
     OPENFGA_API_URL = "http://openfga:8080"
+    # See VOICE_MEDIA_PROVIDER's comment above — generated because it's a
+    # random_password attribute, unknown before apply.
+    LIVEKIT_API_SECRET = random_password.livekit_api_secret.result
   }
 }
 
