@@ -26,16 +26,23 @@
 // file no longer claims the no-focus-steal or no-Dock-tile properties T004
 // proved; anything that still needs either has to re-earn it, not assume it
 // from this window's shape.
+import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
+import type { MenuItemConstructorOptions } from 'electron';
 
-import { LIFECYCLE_VERBS, ORG_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
+import { LIFECYCLE_VERBS, ORG_VERBS, PROXY_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
 import { socketPathFor } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from './rpc-client';
+import { applicationMenuTemplate, type MenuState } from './app-menu';
+import { INITIAL_ATTENTION_STATE, reduceAttention, type AttentionState } from './attention-surface';
+import type { Attention } from '../daemon/ipc/protocol';
+import type { Destination } from './ui/navigation';
 import { selfRegisterLaunchAgentIfNeeded } from './self-register';
+import { compiledAsSigned, readManagedUpdatesDisabled, readUpdateFeed, startUpdater, updaterDecision } from './updater';
 
 /** A regular app's default size — not a narrow column. `apps/web` renders the
  * same `@landfall/warroom-ui` components at full width already (`App.tsx`'s
@@ -353,15 +360,18 @@ function createTray(): Tray {
 export function registerRpcBridge(
   client: DaemonRpcClient = new DaemonRpcClient({ socketPath: socketPathFor() }),
 ): void {
-  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS]);
+  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS, ...PROXY_VERBS]);
   ipcMain.handle(
     'landfall-edge:rpc',
-    async (_event, verb: string, params: Record<string, unknown>) => {
+    async (_event, verb: string, params: Record<string, unknown>, options?: { timeoutMs?: unknown }) => {
       if (!allowed.has(verb)) {
         throw new Error(`unknown Landfall Edge verb: ${String(verb)}`);
       }
+      // T034: the renderer may ask for a longer wait (the `room.events`
+      // long-poll); `DaemonRpcClient` clamps it to its own ceiling.
+      const timeoutMs = typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) ? options.timeoutMs : undefined;
       try {
-        return { ok: true as const, result: await client.call(verb, params ?? {}) };
+        return { ok: true as const, result: await client.call(verb, params ?? {}, timeoutMs === undefined ? {} : { timeoutMs }) };
       } catch (error) {
         if (error instanceof DaemonUnavailableError) {
           return {
@@ -405,6 +415,117 @@ export function registerSettingsBridge(): void {
     }
     return settings;
   });
+  // Settings → Remove Landfall Edge… (specs/20260914-090029-edge-desktop-
+  // parity, T092; self-install §4). The renderer supplies ONE boolean; the
+  // program, its path and its argv are decided here.
+  ipcMain.handle('landfall-edge:remove', (_event, options: { dryRun?: unknown } | undefined) =>
+    runBundledUninstaller(options?.dryRun === true),
+  );
+}
+
+/**
+ * Run the bundled uninstaller (`dist/main/uninstall.js`, shipped with its
+ * sibling chunks as `Contents/Resources/main/` — the same program the
+ * `landfall-edge-uninstall` symlink points at) as this user, with `--json`,
+ * and hand back its report. The app's own binary runs it as Node, so a
+ * responder's machine needs no Node for this either. The bundle itself is
+ * not removed by the uninstaller (it is where this process runs from); the
+ * sheet says to move the app to the Trash afterwards.
+ */
+export function runBundledUninstaller(dryRun: boolean): Promise<unknown> {
+  const script = app.isPackaged ? join(process.resourcesPath, 'main', 'uninstall.js') : join(__dirname, 'uninstall.js');
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [script, '--json', ...(dryRun ? ['--dry-run'] : [])],
+      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 60_000, maxBuffer: 1024 * 1024 },
+      (error, stdout) => {
+        // The uninstaller exits 1 when something FAILED and still prints its
+        // report; the report is the answer either way.
+        try {
+          resolve(JSON.parse(String(stdout)));
+        } catch {
+          reject(error ?? new Error('the uninstaller printed no report'));
+        }
+      },
+    );
+  });
+}
+
+// ── Navigation bridge, application menu, attention surface ────────────────
+// (specs/20260914-090029-edge-desktop-parity, T052/T053/T057; panel-navigation
+// §3/§4.) The menu is DATA (`app-menu.ts`) rebuilt from the renderer's last
+// page report; a menu item or a notification click reaches the renderer as a
+// `Destination` over `landfall-edge:navigate`; the badge and notifications
+// come from a reducer (`attention-surface.ts`) over the daemon's `attention`.
+
+let pageReport: Omit<MenuState, 'dev'> = { page: 'home', admin: false, signedIn: false, canGoBack: false };
+
+/** Ask the renderer to go somewhere. Reveals the panel first: a notification
+ * click on a hidden window must show it, not navigate it in the dark. */
+export function sendNavigate(dest: Destination | { page: 'back' }): void {
+  revealPanel();
+  if (panel && !panel.isDestroyed()) panel.webContents.send('landfall-edge:navigate', dest);
+}
+
+export function installApplicationMenu(): void {
+  const template = applicationMenuTemplate(
+    { ...pageReport, dev: !app.isPackaged },
+    {
+      navigate: (dest) => sendNavigate(dest),
+      back: () => sendNavigate({ page: 'back' }),
+      openExternal: (url) => void shell.openExternal(url),
+    },
+  ) as MenuItemConstructorOptions[];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+export function registerNavBridge(): void {
+  ipcMain.on('landfall-edge:page', (_event, report: Partial<Omit<MenuState, 'dev'>> | undefined) => {
+    pageReport = {
+      page: typeof report?.page === 'string' ? report.page : 'home',
+      admin: Boolean(report?.admin),
+      signedIn: Boolean(report?.signedIn),
+      canGoBack: Boolean(report?.canGoBack),
+    };
+    installApplicationMenu();
+  });
+}
+
+export const ATTENTION_POLL_MS = 5_000;
+
+/**
+ * Poll `attention` and apply the reducer: badge on the Dock icon, one
+ * notification per newly waiting vote, click → that incident's Context tab.
+ * `unref()`'d: the surface must never be the reason the panel process stays
+ * alive after the window is gone.
+ */
+export function startAttentionSurface(
+  client: DaemonRpcClient = new DaemonRpcClient({ socketPath: socketPathFor() }),
+): NodeJS.Timeout {
+  let state: AttentionState = INITIAL_ATTENTION_STATE;
+  const tick = async (): Promise<void> => {
+    let attention: Attention;
+    try {
+      attention = await client.call<Attention>('attention', {});
+    } catch {
+      // Daemon absent or busy: leave the badge as it was; the next tick tries again.
+      return;
+    }
+    const effects = reduceAttention(state, attention, (id) => attention.votesWaiting.find((v) => v.incidentId === id)?.displayId);
+    state = effects.next;
+    if (effects.badgeChanged) app.dock?.setBadge(effects.badge);
+    if (!Notification.isSupported()) return;
+    for (const n of effects.notifications) {
+      const notification = new Notification({ title: n.title, body: n.body });
+      notification.on('click', () => sendNavigate({ page: 'incident', slug: n.slug, incidentId: n.incidentId, tab: 'context' }));
+      notification.show();
+    }
+  };
+  const timer = setInterval(() => void tick(), ATTENTION_POLL_MS);
+  timer.unref?.();
+  void tick();
+  return timer;
 }
 
 /**
@@ -415,6 +536,12 @@ export function registerSettingsBridge(): void {
  * on import could not be tested at all.
  */
 export function bootstrapPanel(): void {
+  // The app menu's first item and the About/Hide/Quit roles read `app.name`,
+  // which Electron takes from package.json's `name` ("edge") unless told
+  // otherwise — seen live as "About edge" / "Quit edge" (2026-09-14, T061).
+  // The bundle's display name is electron-builder's `productName`; say the
+  // same thing here.
+  app.setName('Landfall Edge');
   void app.whenReady().then(() => {
     // ⚠️ FIRST, BEFORE `registerRpcBridge()` COMPUTES A SOCKET PATH FROM IT.
     // `app.isPackaged` only — dev (`nx run edge:serve`) already has a
@@ -454,6 +581,9 @@ export function bootstrapPanel(): void {
 
     registerRpcBridge();
     registerSettingsBridge();
+    registerNavBridge();
+    installApplicationMenu();
+    startAttentionSurface();
     panel = createPanel();
     // ⚠️ SHOW IT. `createPanel`'s options set `show: false` (avoids a blank
     // flash while the renderer loads), and the ONLY other place anything
@@ -475,6 +605,22 @@ export function bootstrapPanel(): void {
     // is still built the same way: see `createTray`'s own note on why it
     // matters that this is wired at all, not just what it does.
     tray ??= createTray();
+
+    // T093 (self-install §5): in-place updates only where they can work — a
+    // build compiled as signed, packaged, not managed off, with a feed. The
+    // decision is logged either way so a machine with no updater says why.
+    const decision = updaterDecision({
+      signed: compiledAsSigned(),
+      packaged: app.isPackaged,
+      managedDisabled: readManagedUpdatesDisabled(),
+      feedUrl: readUpdateFeed(app.isPackaged ? process.resourcesPath : undefined),
+    });
+    process.stderr.write(`[landfall-edge panel] updater: ${decision.run ? 'on' : 'off'} (${decision.reason})\n`);
+    if (decision.run) {
+      startUpdater(readUpdateFeed(process.resourcesPath)!, (message, error) =>
+        process.stderr.write(`[landfall-edge panel] ${message}${error ? `: ${String(error)}` : ''}\n`),
+      );
+    }
   });
 
   // ⚠️ DO NOT QUIT WHEN THE WINDOW CLOSES, and do not quit the DAEMON when this

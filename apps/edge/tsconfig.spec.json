@@ -9,6 +9,11 @@
     // at runtime regardless of what the type-checker would allow, which is why
     // `eslint.config.mjs` enforces the process boundary rather than tsconfig.
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    // Page specs render `src/panel/ui/**/*.tsx` through `react-dom/server`
+    // (specs/20260914-090029-edge-desktop-parity, T002); the renderer's own
+    // program (electron-vite) has always compiled TSX — this program simply
+    // did not include it before.
+    "jsx": "react-jsx",
     "isolatedModules": true,
     "outDir": "../../dist/out-tsc",
     "types": ["node", "jest"],
@@ -17,5 +22,12 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": ["test/**/*.ts", "src/**/*.ts"]
+  "include": [
+    "test/**/*.ts",
+    "test/**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../../libs/warroom-ui/src/assets.d.ts",
+    "../../libs/org-ui/src/assets.d.ts"
+  ]
 }

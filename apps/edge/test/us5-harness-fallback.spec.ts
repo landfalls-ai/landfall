@@ -151,7 +151,7 @@ describe('the Minimum tier keeps working with Edge gone', () => {
     const claudeCode = discoverHarnesses().find((h) => h.id === 'claude-code')!;
     const minimum = claudeCode.tiers.find((t) => t.tier === 'minimum')!;
     expect(minimum.available).toBe(true);
-    expect(minimum.caveats.join(' ')).toContain('neither installs nor removes it');
+    expect(minimum.caveats.join(' ')).toContain('does not modify its registration');
   });
 });
 

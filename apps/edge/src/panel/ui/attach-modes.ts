@@ -42,7 +42,7 @@
 // those the investigator can fix in ten seconds. The picker shows every tier,
 // disabled ones included, carrying the reason discovery measured.
 import type { DiscoveredHarness, TierId } from '../../daemon/harness/discover';
-import type { AttachHostStatus, WriteAck } from '../../daemon/ipc/protocol';
+import type { AttachHostStatus, ComponentStatus, InstallableComponent, WriteAck } from '../../daemon/ipc/protocol';
 import { DEFAULT_TIER_GUARDRAIL_LIMITS } from '../../daemon/guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../../daemon/guardrails/pdp';
 
@@ -72,12 +72,20 @@ export interface AttachModeOption {
    * measurement.
    */
   guardrailEnforcement?: GuardrailEnforcement;
+  /** Set when the tier is unavailable ONLY because a component Edge can put
+   * on the machine is missing (self-install §3): the sheet offers the
+   * install in place of the reason. Today that is the Minimum tier and the
+   * `landfall` CLI. */
+  installable?: InstallableComponent;
 }
 
 export interface AttachModeView {
   harnessId: string;
   displayName: string;
   installed: boolean;
+  /** Where a person gets this harness when it is not installed
+   * (`components`' third-party rows; T090). Edge never fetches it. */
+  obtainFrom?: { vendor: string; url: string };
   configPath: string;
   options: AttachModeOption[];
   /** Present when no tier is selectable — the picker renders one honest sentence
@@ -197,6 +205,11 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
     ...(tier.available
       ? {}
       : { unavailableReason: tier.reason ?? 'not available on this machine' }),
+    // Discovery's own sentence for a missing CLI names the CLI; that is the
+    // one unavailability Edge can resolve itself (self-install §3).
+    ...(!tier.available && tier.tier === 'minimum' && /landfall CLI is not on your PATH/.test(tier.reason ?? '')
+      ? { installable: 'landfall-cli' as const }
+      : {}),
     measuredCaveats: tier.caveats,
     recommended: harness.bestTier === tier.tier,
     ...(tier.guardrailEnforcement ? { guardrailEnforcement: tier.guardrailEnforcement } : {}),
@@ -220,8 +233,16 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
   };
 }
 
-export function buildAttachModeViews(harnesses: readonly DiscoveredHarness[]): AttachModeView[] {
-  return harnesses.map(buildAttachModeView);
+export function buildAttachModeViews(
+  harnesses: readonly DiscoveredHarness[],
+  components: readonly ComponentStatus[] = [],
+): AttachModeView[] {
+  return harnesses.map((harness) => {
+    const view = buildAttachModeView(harness);
+    const component = components.find((c) => c.id === `harness:${harness.id}`);
+    const vendor = /get it from (.+)$/.exec(component?.reason ?? '')?.[1];
+    return component?.obtainFrom && vendor ? { ...view, obtainFrom: { vendor, url: component.obtainFrom } } : view;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -249,24 +270,22 @@ export interface AttachHostView {
   state: 'detached' | 'pending' | 'verified';
   stateLabel: string;
   channelId?: string;
-  channels: Array<{ id: string; name: string }>;
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
-  /** The exact strings to show beside a copy button, in the order the form
-   * asks for them. */
-  pasteLines: Array<{ label: string; value: string }>;
+  /** While pending (buzz-one-action §2): the one sentence and the file the
+   * "Show file" button reveals again. */
+  instruction?: string;
+  snapshotPath?: string;
   /** The owner's own step after a detach. */
   ownerStep?: string;
 }
 
 const HOST_STATE_LABELS: Record<AttachHostView['state'], string> = {
   detached: 'not attached',
-  pending: 'waiting for the owner to approve the drafted agent in Buzz Desktop',
+  pending: 'waiting for Buzz…',
   verified: 'attached: Buzz Desktop runs Landfall Edge for this agent',
 };
 
 export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
   const state: AttachHostView['state'] = status.attachment?.state ?? 'detached';
-  const pasteValues = status.pasteValues;
   return {
     hostId: status.hostId,
     displayName: status.displayName,
@@ -281,21 +300,14 @@ export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
       `${status.displayName} spawns Landfall Edge as the agent it runs. ` + TIER_SUMMARIES.full,
     tradeoffs: [
       ...TIER_TRADEOFFS.full,
-      'Landfall Edge writes nothing into Buzz: the owner approves a drafted agent in Buzz Desktop and pastes two ' +
-        'values into its form. Detaching removes the record here; the owner archives the agent in Buzz.',
+      'Landfall Edge writes nothing into Buzz: it prepares an import file and the owner imports it in Buzz Desktop, ' +
+        'once. Detaching removes the record here; the owner archives the agent in Buzz.',
     ],
     state,
     stateLabel: HOST_STATE_LABELS[state],
     ...(status.attachment?.channelId ? { channelId: status.attachment.channelId } : {}),
-    channels: status.channels ?? [],
-    ...(pasteValues ? { pasteValues } : {}),
-    pasteLines: pasteValues
-      ? [
-          { label: 'Agent command', value: pasteValues.agentCommand },
-          { label: 'Agent args', value: pasteValues.agentArgs.join(' ') },
-          { label: 'MCP command', value: pasteValues.mcpCommand || '(leave empty)' },
-        ]
-      : [],
+    ...(status.instruction ? { instruction: status.instruction } : {}),
+    ...(status.snapshotPath ? { snapshotPath: status.snapshotPath } : {}),
     ...(status.attachment?.agentPubkey
       ? { ownerStep: `buzz agents archive ${status.attachment.agentPubkey}` }
       : {}),
@@ -311,18 +323,19 @@ export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
  * from the panel. Only the ATTACH form needs the host to be present.
  */
 export function hostCardSections(
-  view: Pick<AttachHostView, 'installed' | 'state' | 'pasteLines'>,
+  view: Pick<AttachHostView, 'installed' | 'state'>,
 ): {
   unavailable: boolean;
   attachForm: boolean;
-  paste: boolean;
+  /** The one-sentence instruction and "Show file", while Buzz has the file. */
+  instruction: boolean;
   detach: boolean;
 } {
   const attached = view.state !== 'detached';
   return {
     unavailable: !view.installed,
     attachForm: view.installed && !attached,
-    paste: attached && view.pasteLines.length > 0,
+    instruction: view.state === 'pending',
     detach: attached,
   };
 }

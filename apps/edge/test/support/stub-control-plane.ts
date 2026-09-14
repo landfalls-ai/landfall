@@ -90,6 +90,11 @@ export interface StubControlPlane {
   /** Make the three org-data routes answer 503 until reset — drives the
    * dashboard's stale-on-unreachable path (FR-010). */
   orgDataUnavailable: boolean;
+  /** specs/20260914-090029-edge-desktop-parity (`api-request.spec.ts`):
+   * extra routes the proxy may be pointed at, checked BEFORE the built-in
+   * ones. Push `{ method, path, status, body }` and the stub answers it,
+   * recording the request like every other. */
+  routes: Array<{ method: string; path: string; status: number; body: unknown; once?: boolean }>;
   /** The authoritative timeline this stub serves. Mutate it directly. */
   events: StubEvent[];
   /** What `context/frame` returns for `brief`. */
@@ -191,6 +196,7 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     orgPostmortems: [] as Array<{ incidentId: string; number: number; title: string | null; postmortemStatus: string; postmortemUpdatedAt: string }>,
     orgMembers: [] as Array<{ userId: string; displayName: string; role: string }>,
     orgDataUnavailable: false,
+    routes: [] as Array<{ method: string; path: string; status: number; body: unknown; once?: boolean }>,
   };
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
@@ -216,6 +222,16 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
         }
       });
     };
+
+    const extra = state.routes.find((r) => r.method === req.method && r.path === url.pathname);
+    if (extra) {
+      // A `once` route answers one request and is gone — the deterministic
+      // way to script "401, then 200 after the refresh".
+      if (extra.once) state.routes.splice(state.routes.indexOf(extra), 1);
+      // Drain the body so a POST does not leave the socket half-read.
+      readBody(() => json(extra.status, extra.body));
+      return;
+    }
 
     if (req.method === 'POST' && url.pathname.endsWith('/edge/join')) {
       // The shipped `EdgeService.join` shape: the SERVER issues the instance id.
@@ -437,7 +453,14 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
         json(404, { message: 'organization not found' });
         return;
       }
-      json(200, { items: state.orgIncidents, nextCursor: null });
+      // The REAL wire shape: the shipped list route names the id `id`
+      // (verified live 2026-09-14, specs/20260914-090029-edge-desktop-parity
+      // T051). Tests seed `incidentId` for readability; the stub sends what
+      // core-api sends so the client's mapping is what is exercised.
+      json(200, {
+        items: state.orgIncidents.map(({ incidentId, ...rest }) => ({ id: incidentId, ...rest })),
+        nextCursor: null,
+      });
       return;
     }
 
@@ -480,6 +503,9 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     url: `http://127.0.0.1:${port}`,
     get events() {
       return state.events;
+    },
+    get routes() {
+      return state.routes;
     },
     get brief() {
       return state.brief;

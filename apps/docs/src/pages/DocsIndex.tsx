@@ -101,6 +101,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-title">landfall CLI</div>
           <div className="dc-desc">Every command, and where the CLI lives on GitHub.</div>
         </a>
+        <a className="doc-card" href="/edge">
+          <div className="dc-cap">Get started</div>
+          <div className="dc-title">Landfall Edge</div>
+          <div className="dc-desc">
+            Install the macOS app, attach your coding agent, sign in, and see every incident and
+            postmortem from the dashboard.
+          </div>
+        </a>
         <a className="doc-card" href="/deploy/edge">
           <div className="dc-cap">Deploy</div>
           <div className="dc-title">Landfall Edge for fleets</div>

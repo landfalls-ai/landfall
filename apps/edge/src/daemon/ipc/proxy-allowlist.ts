@@ -1,0 +1,238 @@
+// proxy-allowlist.ts — every HTTP call the shared war-room surface may make
+// through the daemon (specs/20260914-090029-edge-desktop-parity,
+// contracts/transport-seam.md §3; generated 2026-09-14 from
+// `libs/warroom-ui/src/api/*.ts`).
+//
+// ⚠️ THIS IS THE WHOLE SECURITY BOUNDARY OF `api.request`. The renderer is a
+// sandboxed process displaying text other people wrote; the daemon holds the
+// bearer. A proxy that forwarded any path would hand every prompt-injection
+// payload the org session. So a row here is the ONLY way a call leaves the
+// machine, and `apps/edge/test/proxy-allowlist.spec.ts` walks every exported
+// function in the lib's api modules and asserts each one matches exactly one
+// row — a new api function without a row fails the build, and a row nothing
+// calls is dead weight the same spec flags.
+//
+// THE GUEST COLUMN. A `/j/<code>` guest holds an 8-hour incident session
+// (`aud: landfall-edge`) that the control plane accepts on incident routes
+// only (`session-auth.guard.ts`, `policies.guard.ts`). Rows marked `'401'`
+// need an organization session and are refused LOCALLY for a guest, with the
+// reason the page shows ("sign in to use this") — never forwarded to fail
+// remotely with a message the user cannot act on. `'403'` is the one row that
+// needs `admin`, refused the same way.
+//
+// NO ROW APPROVES, EXECUTES OR PERMITS ANYTHING (FR-035, constitution
+// principle V). The remediation routes are not here and the spec asserts no
+// pattern matches `approve`, `execute`, `permit` or `/remediation/`.
+
+export type ProxyMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface ProxyRow {
+  method: ProxyMethod;
+  /** Matched against the PATHNAME only (no query, no fragment). */
+  pattern: RegExp;
+  /** `org`: needs the organization session. `incident-or-org`: an incident
+   * session is accepted too. */
+  session: 'org' | 'incident-or-org';
+  /** What a guest gets: proxied, or refused locally with this status. */
+  guest: 'ok' | '401' | '403';
+  /** Answered from the mirror when the daemon follows that incident. */
+  mirror?: true;
+  /** Where in the lib this row comes from — for the generator spec's report. */
+  source: string;
+}
+
+const SLUG = '[^/]+';
+const ID = '[^/]+';
+/** `I` = `/o/:slug/incidents/:id`. */
+const I = `/o/${SLUG}/incidents/${ID}`;
+
+const row = (
+  method: ProxyMethod,
+  pattern: string,
+  guest: ProxyRow['guest'],
+  source: string,
+  mirror?: true,
+): ProxyRow => ({
+  method,
+  pattern: new RegExp(`^${pattern}$`),
+  session: guest === 'ok' ? 'incident-or-org' : 'org',
+  guest,
+  ...(mirror ? { mirror } : {}),
+  source,
+});
+
+export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
+  // ---- me / assistants ----------------------------------------------------
+  row('GET', '/me/organizations', '401', 'me.ts'),
+  row('GET', '/me/assistants', '401', 'assistants.ts'),
+  row('DELETE', `/me/assistants/${ID}`, '401', 'assistants.ts'),
+  row('POST', '/mcp/authorize/decision', '401', 'assistants.ts'),
+  // ---- incidents (org-wide) ----------------------------------------------
+  row('GET', `/o/${SLUG}/incidents`, '401', 'incidents.ts'),
+  row('POST', `/o/${SLUG}/incidents`, '401', 'incidents.ts'),
+  // ---- the room itself ----------------------------------------------------
+  row('GET', `${I}/events`, 'ok', 'incidents.ts', true),
+  row('POST', `${I}/events`, 'ok', 'incidents.ts'),
+  row('GET', `${I}/state`, 'ok', 'incidents.ts'),
+  row('POST', `${I}/diagnose`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/live-metrics`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/edge/share-link`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/share`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/share/redeem`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/edge/presence`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/edge/summary`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/artifacts`, 'ok', 'warroom.ts'),
+  // `fetchArtifactBlob(openUrl)`: a server-derived path under the incident's
+  // artifacts — the one row whose tail is not a fixed literal.
+  row('GET', `${I}/artifacts/${ID}(?:/[A-Za-z0-9._~-]+)*`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/widgets/${ID}/data`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/widgets/data`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/postmortem`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/postmortem`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/postmortem/export`, 'ok', 'warroom.ts'),
+  // ---- vetting ------------------------------------------------------------
+  row('GET', `${I}/vetting`, 'ok', 'vetting.ts'),
+  row('GET', `${I}/vetting/feed`, 'ok', 'vetting.ts'),
+  row('GET', `${I}/vetting/paths`, 'ok', 'vetting.ts'),
+  row('GET', `${I}/vetting/attention`, 'ok', 'vetting.ts'),
+  row('POST', `${I}/vetting/(?:flag|vote|restore|override|path)`, 'ok', 'vetting.ts'),
+  // ---- admission (main-context governance) --------------------------------
+  row('GET', `${I}/claims`, 'ok', 'admission.ts'),
+  row('GET', `${I}/claims/${ID}/explanation`, 'ok', 'admission.ts'),
+  row('POST', `${I}/claims`, 'ok', 'admission.ts'),
+  row('POST', `${I}/claims/${ID}/(?:position|verify|withdraw|override)`, 'ok', 'admission.ts'),
+  row('POST', `${I}/claims/${ID}/admit`, '403', 'admission.ts'),
+  row('GET', `/o/${SLUG}/admission-policy`, '401', 'admission.ts'),
+  row('PATCH', `/o/${SLUG}/admission-policy`, '401', 'admission.ts'),
+  // ---- governance ---------------------------------------------------------
+  row('GET', `/o/${SLUG}/governance-settings`, '401', 'governance.ts'),
+  row('GET', `${I}/governance`, 'ok', 'governance.ts'),
+  row('POST', `${I}/edge/proposals/${ID}/vote`, 'ok', 'governance.ts'),
+  // ---- on-call ------------------------------------------------------------
+  row('GET', `${I}/oncall/join-states`, 'ok', 'oncall.ts'),
+  row('GET', `${I}/oncall/schedule-resolution`, 'ok', 'oncall.ts'),
+  row('POST', `${I}/oncall/schedule-resolution`, 'ok', 'oncall.ts'),
+  // ---- paging / comms -----------------------------------------------------
+  row('GET', `${I}/comms/paging-links`, 'ok', 'paging.ts'),
+  row('POST', `${I}/comms/messages`, 'ok', 'paging.ts'),
+  row('POST', `${I}/comms/messages/${ID}/(?:approve|send)`, 'ok', 'paging.ts'),
+  row('GET', `/o/${SLUG}/integrations/paging-writes`, '401', 'paging.ts'),
+  row('POST', `/o/${SLUG}/integrations/${ID}/write-enable`, '401', 'paging.ts'),
+  // ---- voice --------------------------------------------------------------
+  row('POST', `${I}/voice/token`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/recording/(?:start|stop)`, 'ok', 'voice.ts'),
+  row('GET', `${I}/voice/summary`, 'ok', 'voice.ts'),
+  // Real voice adapters (dev PR #2236, merged into this branch 2026-09-14):
+  // capabilities, the streaming transcript, and recording audio/transcribe.
+  row('GET', `${I}/voice/capabilities`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/stream/open`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/stream/[^/]+/(?:chunk|close)`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/recordings/[^/]+/(?:audio|transcribe)`, 'ok', 'voice.ts'),
+
+  // ---- the organization surface (libs/org-ui/src/api, T077) -------------
+  // Every row needs the organization session: a guest joined by link has no
+  // business on an org page (FR-005), and the control plane would refuse the
+  // incident session on these routes anyway (`session-auth.guard.ts`).
+  //
+  // NOT here, on purpose (the generator spec names each with its reason):
+  // `buzz/approve` (an approval — FR-035's word, and the web's job), the
+  // sign-in flows (`/auth/discover`, `/auth/cli-handoff`, `/invitations/accept`),
+  // and billing's writes (plan changes and the payment portal stay on the web;
+  // the standing no-billing-work directive).
+  row('GET', '/me', '401', 'me.ts'),
+  row('PATCH', '/me', '401', 'me.ts'),
+  row('GET', '/me/api-keys', '401', 'apiKeys.ts'),
+  row('POST', '/me/api-keys', '401', 'apiKeys.ts'),
+  row('DELETE', `/me/api-keys/${ID}`, '401', 'apiKeys.ts'),
+  row('GET', `/o/${SLUG}/agent-definition`, '401', 'agentDefinition.ts'),
+  row('PUT', `/o/${SLUG}/agent-definition`, '401', 'agentDefinition.ts'),
+  row('GET', `/o/${SLUG}/architecture-map`, '401', 'architectureMap.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/sources`, '401', 'architectureMap.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/sources`, '401', 'architectureMap.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/sources/${ID}`, '401', 'architectureMap.ts'),
+  row('DELETE', `/o/${SLUG}/architecture-map/sources/${ID}`, '401', 'architectureMap.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/sources/${ID}/download`, '401', 'architectureMap.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/elements`, '401', 'architectureMap.ts'),
+  row('PATCH', `/o/${SLUG}/architecture-map/elements/${ID}`, '401', 'architectureMap.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/relationships`, '401', 'architectureMap.ts'),
+  row('PATCH', `/o/${SLUG}/architecture-map/relationships/${ID}`, '401', 'architectureMap.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/conflicts/${ID}/resolve`, '401', 'architectureMap.ts'),
+  row('GET', `/o/${SLUG}/audit`, '401', 'audit.ts'),
+  row('GET', `/o/${SLUG}/audit/export`, '401', 'audit.ts'),
+  row('GET', `/o/${SLUG}/integrations/aws/role-setup`, '401', 'aws.ts'),
+  row('POST', `/o/${SLUG}/integrations/aws/role-setup`, '401', 'aws.ts'),
+  row('DELETE', `/o/${SLUG}/integrations/aws/role-setup`, '401', 'aws.ts'),
+  row('GET', `/o/${SLUG}/integrations/aws/role-setup/(?:permission-policy|trust-policy)`, '401', 'aws.ts'),
+  row('POST', `/o/${SLUG}/integrations/aws/role-setup/complete`, '401', 'aws.ts'),
+  row('POST', `/o/${SLUG}/integrations/aws/connections/${ID}/resource-access-check`, '401', 'aws.ts'),
+  row('GET', `/o/${SLUG}/billing/subscription`, '401', 'billing.ts'),
+  row('GET', `/o/${SLUG}/billing/plans`, '401', 'billing.ts'),
+  row('GET', `/o/${SLUG}/buzz`, '401', 'buzz.ts'),
+  row('POST', `/o/${SLUG}/buzz`, '401', 'buzz.ts'),
+  row('DELETE', `/o/${SLUG}/buzz`, '401', 'buzz.ts'),
+  row('POST', `/o/${SLUG}/buzz/(?:verify|rotate|attestation)`, '401', 'buzz.ts'),
+  row('DELETE', `/o/${SLUG}/buzz/attestation`, '401', 'buzz.ts'),
+  row('POST', `/o/${SLUG}/triggers/buzz-secret`, '401', 'buzz.ts'),
+  row('GET', `${I}/comms/status-update`, '401', 'comms.ts'),
+  row('GET', `${I}/comms/messages`, '401', 'comms.ts'),
+  row('POST', `/o/${SLUG}/demo/start`, '401', 'demo.ts'),
+  row('POST', `/o/${SLUG}/demo/${ID}/finish`, '401', 'demo.ts'),
+  row('PATCH', `/o/${SLUG}/governance-settings`, '401', 'governanceSettings.ts'),
+  row('GET', `/o/${SLUG}/guest-join`, '401', 'guestJoin.ts'),
+  row('PUT', `/o/${SLUG}/guest-join`, '401', 'guestJoin.ts'),
+  row('GET', `/o/${SLUG}/integrations`, '401', 'integrations.ts'),
+  row('GET', `/o/${SLUG}/integrations/github/install-url`, '401', 'integrations.ts'),
+  row('POST', `/o/${SLUG}/integrations/${ID}/(?:configure|health-check)`, '401', 'integrations.ts'),
+  row('PATCH', `/o/${SLUG}/integrations/${ID}/connections/${ID}/config`, '401', 'integrations.ts'),
+  row('DELETE', `/o/${SLUG}/integrations/${ID}/connections/${ID}`, '401', 'integrations.ts'),
+  row('GET', `/o/${SLUG}/invitations`, '401', 'invitations.ts'),
+  row('POST', `/o/${SLUG}/invitations`, '401', 'invitations.ts'),
+  row('DELETE', `/o/${SLUG}/invitations/${ID}`, '401', 'invitations.ts'),
+  row('GET', `/o/${SLUG}/maintenance-windows`, '401', 'maintenance-windows.ts'),
+  row('POST', `/o/${SLUG}/maintenance-windows`, '401', 'maintenance-windows.ts'),
+  row('GET', `/o/${SLUG}/maintenance-windows/(?:active|suppressed)`, '401', 'maintenance-windows.ts'),
+  row('PATCH', `/o/${SLUG}/maintenance-windows/${ID}`, '401', 'maintenance-windows.ts'),
+  row('DELETE', `/o/${SLUG}/maintenance-windows/${ID}`, '401', 'maintenance-windows.ts'),
+  row('GET', `/o/${SLUG}/marketplace`, '401', 'marketplace.ts'),
+  row('POST', `/o/${SLUG}/marketplace/${ID}/(?:install|uninstall)`, '401', 'marketplace.ts'),
+  row('GET', `/o/${SLUG}/metrics`, '401', 'metrics.ts'),
+  row('GET', `/o/${SLUG}/memory`, '401', 'org-memory.ts'),
+  row('POST', `/o/${SLUG}/memory`, '401', 'org-memory.ts'),
+  row('GET', `/o/${SLUG}/memory/entries`, '401', 'org-memory.ts'),
+  row('PATCH', `/o/${SLUG}/memory/${ID}`, '401', 'org-memory.ts'),
+  row('DELETE', `/o/${SLUG}/memory/${ID}`, '401', 'org-memory.ts'),
+  row('GET', `/o/${SLUG}/memory/${ID}/citations`, '401', 'org-memory.ts'),
+  row('GET', `/o/${SLUG}/organization`, '401', 'organizations.ts'),
+  row('GET', `/o/${SLUG}/admins`, '401', 'organizations.ts'),
+  row('GET', `/o/${SLUG}/auth/methods`, '401', 'orgAuth.ts'),
+  row('POST', `/o/${SLUG}/scim/(?:enable|disable)`, '401', 'scim.ts'),
+  row('GET', `/o/${SLUG}/scim/groups`, '401', 'scim.ts'),
+  row('PUT', `/o/${SLUG}/scim/groups`, '401', 'scim.ts'),
+  row('DELETE', `/o/${SLUG}/scim/groups`, '401', 'scim.ts'),
+  row('GET', `/o/${SLUG}/slo`, '401', 'slo.ts'),
+  row('GET', `/o/${SLUG}/sso`, '401', 'sso.ts'),
+  row('PUT', `/o/${SLUG}/sso`, '401', 'sso.ts'),
+  row('GET', `/o/${SLUG}/identity-provider`, '401', 'tenant-idp.ts'),
+  row('PUT', `/o/${SLUG}/identity-provider`, '401', 'tenant-idp.ts'),
+  row('DELETE', `/o/${SLUG}/identity-provider`, '401', 'tenant-idp.ts'),
+  row('POST', `/o/${SLUG}/identity-provider/(?:activate|disable|revalidate|rotate-secret|test)`, '401', 'tenant-idp.ts'),
+  row('GET', `/o/${SLUG}/sso-policy`, '401', 'tenant-idp.ts'),
+  row('PATCH', `/o/${SLUG}/sso-policy`, '401', 'tenant-idp.ts'),
+  row('GET', `/o/${SLUG}/domains`, '401', 'tenant-idp.ts'),
+  row('POST', `/o/${SLUG}/domains`, '401', 'tenant-idp.ts'),
+  row('DELETE', `/o/${SLUG}/domains/${ID}`, '401', 'tenant-idp.ts'),
+  row('POST', `/o/${SLUG}/domains/${ID}/verify`, '401', 'tenant-idp.ts'),
+  row('GET', `/o/${SLUG}/vendor-status/providers`, '401', 'vendorStatus.ts'),
+  row('PUT', `/o/${SLUG}/vendor-status/providers/${ID}`, '401', 'vendorStatus.ts'),
+  row('DELETE', `/o/${SLUG}/vendor-status/providers/${ID}`, '401', 'vendorStatus.ts'),
+  row('GET', `/o/${SLUG}/vendor-status/matches`, '401', 'vendorStatus.ts'),
+  row('POST', `/o/${SLUG}/vendor-status/matches/${ID}/declare`, '401', 'vendorStatus.ts'),
+  row('GET', `/o/${SLUG}/workflow-config`, '401', 'workflows.ts'),
+  row('PUT', `/o/${SLUG}/workflow-config`, '401', 'workflows.ts'),
+  row('GET', `/o/${SLUG}/workflow-config/operations`, '401', 'workflows.ts'),
+];
+
+/** The row for `(method, pathname)`, or `undefined` — the caller refuses. */
+export function matchProxyRow(method: string, pathname: string): ProxyRow | undefined {
+  return PROXY_ALLOWLIST.find((r) => r.method === method && r.pattern.test(pathname));
+}

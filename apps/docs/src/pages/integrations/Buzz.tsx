@@ -136,11 +136,12 @@ export function BuzzDoc(): React.ReactElement {
           <li>
             <h3>Landfall Edge → Attach → Buzz Desktop</h3>
             <p>
-              Pick the channel. Edge opens Buzz's own create-agent form, prefilled with the
-              Landfall persona, and shows the two values to paste: agent command{' '}
-              <span className="mono">landfall-edge</span> with argument{' '}
-              <span className="mono">acp</span>, and no MCP command (Edge declares its own tools).
-              Save in Buzz; Edge flips to verified when it sees the agent.
+              One click. Edge writes an import file for the Landfall agent (the persona, the
+              in-bundle command <span className="mono">landfall-edge acp</span>, no MCP command
+              because Edge declares its own tools, and no identity: Buzz mints that on import),
+              selects it in Finder and brings Buzz to the front. In Buzz, import{' '}
+              <span className="mono">landfall.agent.json</span>, pick the channel Buzz asks for,
+              Save. Edge flips to attached when it sees the agent; nothing is typed or pasted.
             </p>
             <figure>
               <div className="browser-frame">
@@ -152,7 +153,7 @@ export function BuzzDoc(): React.ReactElement {
                 </div>
                 <div className="screenshot-pending">
                   <span className="icon">🖼</span>
-                  <span className="label">Edge's attach picker with the Buzz Desktop row selected, the channel chosen, and the paste-these-values step showing landfall-edge and acp with copy buttons.</span>
+                  <span className="label">Edge's Attach page with the Buzz Desktop sheet open: one sentence, the import file's path, a Show file button.</span>
                 </div>
               </div>
               <figcaption>Screenshot pending: captured in the deployed walkthrough.</figcaption>

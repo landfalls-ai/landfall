@@ -116,10 +116,20 @@ function q(params: Record<string, string>): string {
 /** Internal link builders — the only place app URLs are assembled. */
 export const href = {
   org: (slug: string) => q({ org: '1', slug }),
+  // The org dashboard's tabs, as the rail links them (`&tab=…`), and the
+  // settings drawer's section — named builders so `@landfall/org-ui`'s
+  // `OrgRoutes` can be satisfied without string concatenation at call sites
+  // (specs/20260914-090029-edge-desktop-parity, P3b).
+  incidents: (slug: string) => q({ org: '1', slug, tab: 'incidents' }),
+  grandbo: (slug: string) => q({ org: '1', slug, tab: 'grandbo' }),
+  architecture: (slug: string) => q({ org: '1', slug, tab: 'architecture' }),
+  settings: (slug: string, section?: string | null) =>
+    q(section ? { org: '1', slug, tab: 'settings', section } : { org: '1', slug, tab: 'settings' }),
   me: (slug: string, tab?: string | null) => q(tab ? { me: '1', slug, tab } : { me: '1', slug }),
   warroom: (slug: string, incident: string, sub?: string | null) =>
     q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
-  integrations: (slug: string) => q({ integrations: '1', slug }),
+  integrations: (slug: string, section?: string | null) =>
+    q(section ? { org: '1', slug, tab: 'integrations', section } : { org: '1', slug, tab: 'integrations' }),
   security: (slug: string) => q({ security: '1', slug }),
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),

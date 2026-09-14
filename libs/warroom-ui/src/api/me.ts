@@ -39,3 +39,32 @@ export async function getMyOrganizations(): Promise<MyOrganization[]> {
 export function isAdminRole(role: string | null | undefined): boolean {
   return typeof role === 'string' && ADMIN_ROLES.has(role);
 }
+
+/** `GET /me` — one source for the profile (specs/20260914-090029-edge-desktop-
+ * parity, P3e). Used to live in `apps/web/src/api/me.ts` only, so the org
+ * surface's `useCurrentUser`/`useOrgName` could not move without copying it. */
+export interface MeProfile {
+  displayName: string | null;
+  email: string;
+  kind?: 'member' | 'guest';
+  /** Feature 038 — read-only, derived usage-analytics pseudonym (`lf_<16 hex>`).
+   * Absent when the server has no `ANALYTICS_ID_SALT` configured; never a raw
+   * id (contracts/analytics-events.md §4). */
+  analyticsId?: string;
+  /** Feature 045 (FR-023) — the organization THIS SESSION is pinned to,
+   * derived server-side from the token's `tid`. `null` for an unpinned
+   * (legacy native) session. */
+  sessionOrganization?: { slug: string; name: string } | null;
+}
+
+export interface UpdateProfileInput {
+  displayName: string;
+}
+
+export async function getMe(): Promise<MeProfile> {
+  return fetchJson(`${apiBase()}/me`);
+}
+
+export async function updateProfile(input: UpdateProfileInput): Promise<MeProfile> {
+  return fetchJson(`${apiBase()}/me`, { method: 'PATCH', body: input });
+}

@@ -40,6 +40,9 @@ export {
   warRoomHost,
   type WarRoomHost,
   type WarRoomRoutes,
+  type WarRoomTransport,
+  type RealtimeConnection,
+  type RealtimeEvent,
 } from './host';
 export { href, handleLinkClick } from './navigation';
 
@@ -81,6 +84,7 @@ export {
   apiBase,
   authHeaders,
   fetchJson,
+  fetchResponse,
   fetchVoid,
   incidentPath,
   orgPath,

@@ -10,14 +10,16 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",
-    "@modelcontextprotocol/sdk": "1.29.0",
     "@landfall/context-frame": "workspace:*",
     "@landfall/contracts": "workspace:*",
     "@landfall/edge-consolidation": "workspace:*",
     "@landfall/edge-redaction": "workspace:*",
+    "@landfall/org-ui": "workspace:*",
     "@landfall/vetting": "workspace:*",
     "@landfall/warroom-ui": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.29.0",
     "@tanstack/react-query": "^5.101.4",
+    "electron-updater": "6.8.9",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "socket.io-client": "4.8.3"
@@ -50,6 +52,10 @@
     "renderer": {
       "surface": "@landfall/warroom-ui",
       "why": "The panel renders the SAME war-room React surface apps/web renders, through the WarRoomHost seam (T015b) — not a reimplementation. react/react-dom/@tanstack/react-query are here because the RENDERER needs them; the daemon half of this app imports none of them, and eslint.config.mjs's src/daemon/** rule is what keeps that true. The versions match apps/web's exactly: two Reacts in one workspace is two reconcilers, and two @tanstack/react-query versions in one tree is a cache that silently does not invalidate — the same failure T015b avoided by keeping the query client off the host interface."
+    },
+    "updater": {
+      "pin": "6.8.9",
+      "why": "electron-updater is initialised ONLY in a build compiled with EDGE_SIGNED=true (specs/20260914-090029-edge-desktop-parity, T093; src/panel/updater.ts). An unsigned bundle cannot be updated in place on macOS (Squirrel.Mac refuses an unsigned or differently-signed replacement), so an unsigned build has no updater and no updater UI: it updates by downloading the new DMG, which the docs say. Bundled into dist/main like every other runtime dependency (electron.vite.config.ts externalizeDeps.exclude), never required from a node_modules the bundle does not ship."
     },
     "packaging": {
       "target": "package:mac",

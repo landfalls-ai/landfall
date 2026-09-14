@@ -108,6 +108,14 @@ export const PAGES: DocPage[] = [
       'How the landfall CLI’s MCP Edge Bridge gives every Claude Code session ten incident-scoped tools and a realtime link to the war room, without changing how you use Claude Code.',
   },
   {
+    path: '/edge',
+    label: 'Landfall Edge (macOS app)',
+    section: 'Get started',
+    title: 'Landfall Edge for macOS · Landfall Docs',
+    description:
+      'Install the Landfall Edge macOS app from its DMG, attach your coding agent, sign in to your organization, and use the dashboard to see every incident and postmortem without a browser.',
+  },
+  {
     path: '/deploy/edge',
     label: 'Landfall Edge for fleets (MDM)',
     section: 'Deploy',

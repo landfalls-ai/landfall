@@ -1,0 +1,142 @@
+// org-pages.spec.tsx — the organization's pages inside Edge
+// (specs/20260914-090029-edge-desktop-parity, T079; spec US5).
+//
+// The SAME components the web renders (`@landfall/org-ui`), server-rendered
+// through the Edge org host with the query cache seeded — no daemon, no
+// network. What is asserted is that each destination renders its page, that
+// a non-admin gets the managed-by-admins text on Settings, and that the
+// Incidents list is one page with "Load more".
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+import { configureWarRoomUi } from '../../../libs/warroom-ui/src/host';
+import { OrgDashboardPage, YourSettingsPage } from '@landfall/org-ui';
+import { installEdgeOrgHost, orgHostBindings } from '../src/panel/ui/org-host';
+import { destinationFromRoute, routeFor } from '../src/panel/ui/navigation';
+import { EDGE_SENTINEL_ORIGIN } from '../src/panel/ui/transport';
+
+configureWarRoomUi({
+  apiBase: EDGE_SENTINEL_ORIGIN,
+  getAccessToken: () => null,
+  href: {
+    org: () => routeFor({ page: 'home' }),
+    warroom: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'canvas' }),
+    postmortem: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'postmortem' }),
+    comms: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms' }),
+    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'status' }),
+    context: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'context' }),
+  },
+  transport: {
+    request: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    realtime: () => ({ on: () => undefined, emit: () => undefined, close: () => undefined }),
+  },
+});
+installEdgeOrgHost();
+
+const SLUG = 'acme';
+
+function seeded(role: string, incidents = 0): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['me'], { displayName: 'Ada', email: 'ada@example.test', sessionOrganization: { slug: SLUG, name: 'Acme' } });
+  client.setQueryData(['my-organizations'], [{ slug: SLUG, name: 'Acme', role }]);
+  client.setQueryData(['org-metrics', SLUG], {
+    mttrMs: 1000,
+    mttaMs: 500,
+    openIncidents: 1,
+    resolvedIncidents: 3,
+    totalIncidents: 4,
+    excludedIncidentCount: 0,
+    bySeverity: { sev2: 1 },
+    byStatus: { open: 1 },
+  });
+  client.setQueryData(['org-incidents', SLUG], {
+    pages: [
+      {
+        items: Array.from({ length: incidents }, (_, i) => ({
+          id: `inc-${i}`,
+          createdAt: '2026-09-14T10:00:00.000Z',
+          number: i + 1,
+          displayId: `Acme ${i + 1}`,
+          title: `Incident ${i + 1}`,
+          status: 'open',
+          severity: 'sev2',
+        })),
+        nextCursor: 'more',
+      },
+    ],
+    pageParams: [undefined],
+  });
+  client.setQueryData(['demo-status', SLUG], null);
+  return client;
+}
+
+function render(node: React.ReactElement, client: QueryClient): string {
+  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+beforeEach(() => {
+  orgHostBindings.signedIn = true;
+  orgHostBindings.webBase = 'https://app.landfalls.ai';
+  orgHostBindings.destination = { page: 'home' };
+});
+
+describe('the organization pages inside Edge (US5)', () => {
+  it('Home renders the overview (stats) — the same component as the web', () => {
+    const html = render(<OrgDashboardPage slug={SLUG} tab="overview" />, seeded('member'));
+    expect(html).toContain('od-root');
+    expect(html).toContain('MTTR');
+    expect(html).toContain('Resolved');
+  });
+
+  it('Incidents renders one page of rows and "Load more", never more than one page', () => {
+    const html = render(<OrgDashboardPage slug={SLUG} tab="incidents" />, seeded('member', 3));
+    expect((html.match(/class="od-row"/g) ?? []).length).toBe(3);
+    expect(html).toContain('Load more');
+    // Rows link to in-app incident destinations, never a real URL.
+    const link = /class="od-row" href="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&');
+    expect(link).toBeDefined();
+    expect(destinationFromRoute(link!)).toEqual({ page: 'incident', slug: SLUG, incidentId: 'inc-0', tab: 'canvas' });
+  });
+
+  it('Settings for a non-admin renders the managed-by-admins text; an admin gets the sections', () => {
+    const member = render(<OrgDashboardPage slug={SLUG} tab="settings" />, seeded('member'));
+    expect(member).toContain('data-testid="settings-managed-by-admins"');
+    expect(member).not.toContain('od-tabs');
+    expect(member).not.toContain('Audit log');
+    // "Your settings" links to an in-app destination.
+    expect(member).toContain(`href="${routeFor({ page: 'me' })}"`);
+    const admin = render(<OrgDashboardPage slug={SLUG} tab="settings" />, seeded('admin'));
+    expect(admin).toContain('Audit log');
+    expect(admin).toContain('Members');
+  });
+
+  it('the settings section comes from the destination query (the host seam), not the URL', () => {
+    orgHostBindings.destination = { page: 'settings', query: { section: 'audit' } };
+    const html = render(<OrgDashboardPage slug={SLUG} tab="settings" />, seeded('admin'));
+    expect(html).toMatch(/od-tab od-tab--active[^>]*>Audit log</);
+  });
+
+  it('Integrations, Grandbo and Architecture render their tab', () => {
+    for (const tab of ['integrations', 'grandbo', 'architecture'] as const) {
+      const html = render(<OrgDashboardPage slug={SLUG} tab={tab} />, seeded('admin'));
+      expect(html).toContain('od-root');
+      expect(html).toContain(tab === 'integrations' ? 'Integrations sections' : tab === 'grandbo' ? 'Grandbo' : 'Architecture');
+    }
+  });
+
+  it('Your settings renders with its tabs and the profile', () => {
+    const html = render(<YourSettingsPage slug={SLUG} tab="profile" />, seeded('member'));
+    expect(html).toContain('od-tab--active');
+    expect(html).toContain('ada@example.test');
+  });
+
+  it('every in-app route the host builds parses back to a destination', () => {
+    const { orgHost } = jest.requireActual<typeof import('@landfall/org-ui')>('@landfall/org-ui');
+    const h = orgHost().href;
+    for (const route of [h.org(SLUG), h.incidents(SLUG), h.integrations(SLUG, 'marketplace'), h.grandbo(SLUG), h.architecture(SLUG), h.settings(SLUG, 'audit'), h.me(SLUG, 'api-keys')]) {
+      expect(destinationFromRoute(route)).toBeDefined();
+    }
+    expect(destinationFromRoute(h.settings(SLUG, 'audit'))).toEqual({ page: 'settings', query: { section: 'audit' } });
+    expect(destinationFromRoute(h.me(SLUG, 'api-keys'))).toEqual({ page: 'me', query: { tab: 'api-keys' } });
+  });
+});
