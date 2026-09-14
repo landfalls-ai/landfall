@@ -340,7 +340,7 @@ badge and notifications, no prose on any page.
 - [X] T060 [US3] Mark the existing explanation surfaces with `data-explains`
       (`GuardrailIndicator` popover, `OrgSwitcher` page note, sheets) and content slots with
       `data-content` (`IncidentPage` chat/claims/timeline regions) so T059 is green
-- [ ] T061 [US3] Live check (quickstart §3): menu items, shortcuts, theme switch, badge +
+- [X] T061 [US3] Live check (quickstart §3): menu items, shortcuts, theme switch, badge +
       notification from a second account; append to `verification-us3.md`
 
 **Checkpoint**: US3 acceptance scenarios 1–4 pass; `no-prose.spec.tsx` green.

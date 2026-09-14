@@ -499,6 +499,12 @@ export function startAttentionSurface(
  * on import could not be tested at all.
  */
 export function bootstrapPanel(): void {
+  // The app menu's first item and the About/Hide/Quit roles read `app.name`,
+  // which Electron takes from package.json's `name` ("edge") unless told
+  // otherwise — seen live as "About edge" / "Quit edge" (2026-09-14, T061).
+  // The bundle's display name is electron-builder's `productName`; say the
+  // same thing here.
+  app.setName('Landfall Edge');
   void app.whenReady().then(() => {
     // ⚠️ FIRST, BEFORE `registerRpcBridge()` COMPUTES A SOCKET PATH FROM IT.
     // `app.isPackaged` only — dev (`nx run edge:serve`) already has a
