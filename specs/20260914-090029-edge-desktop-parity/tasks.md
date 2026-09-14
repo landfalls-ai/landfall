@@ -520,7 +520,7 @@ user-mode removal; updater only when signed.
 - [X] T092 [US6] Add "Remove Landfall Edge…" to `apps/edge/src/panel/ui/Settings.tsx` running the
       uninstaller via a new narrow main-process channel (`landfallEdgeSettings.remove()`), with a
       confirmation sheet (`data-explains`)
-- [ ] T093 [US6] Add `electron-updater` to `apps/edge/package.json`; in `apps/edge/src/panel/main.ts`
+- [X] T093 [US6] Add `electron-updater` to `apps/edge/package.json`; in `apps/edge/src/panel/main.ts`
       initialize it only when `process.env.EDGE_SIGNED === 'true'` at build (compile-time
       define in `electron.vite.config.ts`) and the managed preference does not force updates off;
       `.github/workflows/release-edge.yml` sets `EDGE_SIGNED` from `can_sign` and publishes

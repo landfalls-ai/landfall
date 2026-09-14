@@ -42,6 +42,7 @@ import { INITIAL_ATTENTION_STATE, reduceAttention, type AttentionState } from '.
 import type { Attention } from '../daemon/ipc/protocol';
 import type { Destination } from './ui/navigation';
 import { selfRegisterLaunchAgentIfNeeded } from './self-register';
+import { compiledAsSigned, readManagedUpdatesDisabled, readUpdateFeed, startUpdater, updaterDecision } from './updater';
 
 /** A regular app's default size — not a narrow column. `apps/web` renders the
  * same `@landfall/warroom-ui` components at full width already (`App.tsx`'s
@@ -604,6 +605,22 @@ export function bootstrapPanel(): void {
     // is still built the same way: see `createTray`'s own note on why it
     // matters that this is wired at all, not just what it does.
     tray ??= createTray();
+
+    // T093 (self-install §5): in-place updates only where they can work — a
+    // build compiled as signed, packaged, not managed off, with a feed. The
+    // decision is logged either way so a machine with no updater says why.
+    const decision = updaterDecision({
+      signed: compiledAsSigned(),
+      packaged: app.isPackaged,
+      managedDisabled: readManagedUpdatesDisabled(),
+      feedUrl: readUpdateFeed(app.isPackaged ? process.resourcesPath : undefined),
+    });
+    process.stderr.write(`[landfall-edge panel] updater: ${decision.run ? 'on' : 'off'} (${decision.reason})\n`);
+    if (decision.run) {
+      startUpdater(readUpdateFeed(process.resourcesPath)!, (message, error) =>
+        process.stderr.write(`[landfall-edge panel] ${message}${error ? `: ${String(error)}` : ''}\n`),
+      );
+    }
   });
 
   // ⚠️ DO NOT QUIT WHEN THE WINDOW CLOSES, and do not quit the DAEMON when this

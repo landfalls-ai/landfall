@@ -81,6 +81,17 @@ extraResources:
   - from: build/adapters/node_modules
     to: adapters/node_modules
 
+# The update feed (T093; self-install §5). `generic` means electron-builder
+# writes `latest-mac.yml` beside the DMG/zip and electron-updater reads it
+# from this URL; nothing is uploaded from here (`package:mac` passes
+# `--publish never`) — release-edge.yml copies the three files to the feed,
+# and only for a SIGNED build, because an unsigned bundle has no updater
+# (src/panel/updater.ts). The URL is the same `updateFeed` as
+# build/edge-config.json; updater.spec.ts asserts the two agree.
+publish:
+  provider: generic
+  url: https://edge-dl.landfalls.ai
+
 mac:
   category: public.app-category.developer-tools
   # A regular, Dock-visible, activating app since 2026-09-11 (operator

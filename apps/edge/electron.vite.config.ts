@@ -157,8 +157,17 @@ export default defineConfig({
           '@landfall/edge-redaction',
           '@landfall/vetting',
           '@landfall/context-frame',
+          // T093: bundled for the same reason; only ever required inside
+          // `startUpdater`, which only a signed build reaches.
+          'electron-updater',
         ],
       },
+    },
+    // T093: the ONE compile-time fact the updater is gated on. Set by
+    // release-edge.yml from its `can_sign` output; unset (false) everywhere
+    // else, so a local or unsigned build has no updater code path live.
+    define: {
+      __EDGE_SIGNED__: JSON.stringify(process.env.EDGE_SIGNED === 'true'),
     },
   },
   preload: {
