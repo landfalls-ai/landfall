@@ -30,27 +30,27 @@ repository-relative.
 **Purpose**: make React page specs and a second library possible in `apps/edge`; nothing here
 changes product behaviour.
 
-- [ ] T001 Extend `apps/edge/jest.config.ts`: `testMatch` also `**/*.spec.tsx`; `transform` also
+- [X] T001 Extend `apps/edge/jest.config.ts`: `testMatch` also `**/*.spec.tsx`; `transform` also
       `\.tsx$`; add `moduleNameMapper` for `\.(css|svg|otf)$` copied from
       `libs/warroom-ui/jest.config.ts:17-20`; keep `transformIgnorePatterns` allowing
       `@agentclientprotocol` (research R15)
-- [ ] T002 Extend `apps/edge/tsconfig.spec.json`: `include` `src/**/*.tsx`, `test/**/*.tsx`;
+- [X] T002 Extend `apps/edge/tsconfig.spec.json`: `include` `src/**/*.tsx`, `test/**/*.tsx`;
       `compilerOptions.jsx: "react-jsx"`; confirm `pnpm nx run edge:typecheck` still passes
-- [ ] T003 [P] Add `no-restricted-imports` to `apps/edge/eslint.config.mjs` forbidding
+- [X] T003 [P] Add `no-restricted-imports` to `apps/edge/eslint.config.mjs` forbidding
       `apps/web/**` and `@landfall/org-ui/src/**` deep imports from `apps/edge/src/**`, and add a
       root-level rule set (`eslint.config.mjs`) forbidding `apps/web/**` imports from `libs/**`
       (research R4 build wiring; senior review F21)
-- [ ] T004 [P] Create the `libs/org-ui` package skeleton: `package.json` (`@landfall/org-ui`,
+- [X] T004 [P] Create the `libs/org-ui` package skeleton: `package.json` (`@landfall/org-ui`,
       `main: src/index.ts`, deps on react, @tanstack/react-query, @landfall/warroom-ui),
       `project.json` (lint/typecheck/test targets mirroring `libs/warroom-ui/project.json`),
       `tsconfig.json`, `jest.config.ts` (copy of `libs/warroom-ui/jest.config.ts`),
       `src/index.ts` (empty barrel), `src/host.ts` stub exporting `OrgHost`/`OrgRoutes` types
-- [ ] T005 [P] Register `@landfall/org-ui` in `tsconfig.base.json` `paths` and in
+- [X] T005 [P] Register `@landfall/org-ui` in `tsconfig.base.json` `paths` and in
       `apps/edge/electron.vite.config.ts` renderer `alias` (subpath entry `@landfall/org-ui/src`
       first, then the anchored bare specifier — the `ENOTDIR` note at `:156-161`); `apps/web/
       vite.config.ts` has no `@landfall/*` aliases (it resolves through `tsconfig.base.json`), so
       no web change
-- [ ] T006 [P] Add a spec `apps/edge/test/lib-network-sites.spec.ts` that greps
+- [X] T006 [P] Add a spec `apps/edge/test/lib-network-sites.spec.ts` that greps
       `libs/warroom-ui/src` for `fetch(`, `io(`, `WebSocket`, `EventSource`, `sendBeacon` and
       asserts the only hits are `api/client.ts` `request()`, `api/warroom.ts` `fetchArtifactBlob`,
       and `warroom/hooks/useLiveRoom.ts` (transport-seam §1)

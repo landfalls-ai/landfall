@@ -162,6 +162,11 @@ export default defineConfig({
       alias: [
         { find: '@landfall/warroom-ui/src', replacement: r('../../libs/warroom-ui/src') },
         { find: /^@landfall\/warroom-ui$/, replacement: r('../../libs/warroom-ui/src/index.ts') },
+        // The organization-level surface (specs/20260914-090029-edge-desktop-
+        // parity, T005): same two-entry shape as warroom-ui, for the same
+        // ENOTDIR reason above — subpath first, anchored bare specifier second.
+        { find: '@landfall/org-ui/src', replacement: r('../../libs/org-ui/src') },
+        { find: /^@landfall\/org-ui$/, replacement: r('../../libs/org-ui/src/index.ts') },
         {
           find: /^@landfall\/edge-consolidation$/,
           replacement: r('../../libs/edge-consolidation/src/index.ts'),
