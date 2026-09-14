@@ -4,7 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
-**Most recently shipped (2026-09-14):** real voice adapters, `specs/20260914-real-voice-adapters/plan.md`:
+**Most recently shipped (2026-09-14, PR #2241):** Landfall Edge desktop parity,
+`specs/20260914-090029-edge-desktop-parity/plan.md`: the macOS app is a Slack-shaped, multi-page
+app that renders the web app's own pages (`libs/org-ui`, new) and war room (`libs/warroom-ui`)
+through one host seam (`WarRoomHost.transport` to the daemon's `api.request`/`room.events`), signs
+in by browser handoff, ships its Full-tier ACP adapters inside the bundle (no Node/npx on the
+machine), installs the `landfall` CLI in one click, removes itself in user mode, and attaches to
+Buzz Desktop in one owner action (an import snapshot Edge writes; it never holds a Buzz identity).
+The updater is compiled in only for a signed build. Live records: `verification-deployed.md`
+there. Still owed by the operator: the Buzz import itself, the upstream request to Block (drafted
+in `verification-us7.md`), the `landfall-cli` follow-up (write the absolute command path in
+`landfall install`), a clean-account run of quickstart §6, and Apple signing.
+
+**Shipped the same day:** real voice adapters, `specs/20260914-real-voice-adapters/plan.md`:
 LiveKit as the voice room's media transport and any OpenAI-compatible speech API as its engine, both
 chosen by `VOICE_MEDIA_PROVIDER`/`VOICE_STT_PROVIDER` and defaulting to the simulated/mock stand-ins
 everywhere except `dev`. Production wiring landed the same day (PR #2239): a self-hosted LiveKit
