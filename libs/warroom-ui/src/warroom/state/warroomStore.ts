@@ -22,6 +22,9 @@ interface WarroomUiState {
   subTab: string;
   /** Voice panel modal open. */
   voiceOpen: boolean;
+  /** 2026-09-13: the crew roster expanded to its full chip list (default: a
+   * compact one-line count, since a busy room's roster took the screen). */
+  crewExpanded: boolean;
   /** Widget id to flash on the canvas (chat "widget added" chips). */
   flashWidgetId: string | null;
   /**
@@ -52,6 +55,7 @@ interface WarroomUiState {
   toggleVideo: () => void;
   setSubTab: (subTab: string) => void;
   setVoiceOpen: (open: boolean) => void;
+  setCrewExpanded: (expanded: boolean) => void;
   flashWidget: (id: string) => void;
   clearFlash: () => void;
   setRealtimeConnected: (connected: boolean) => void;
@@ -66,6 +70,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   videoOpen: true,
   subTab: 'all',
   voiceOpen: false,
+  crewExpanded: false,
   flashWidgetId: null,
   realtimeConnected: false,
   attentionFocus: null,
@@ -84,6 +89,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   toggleVideo: () => set((s) => ({ videoOpen: !s.videoOpen })),
   setSubTab: (subTab) => set({ subTab }),
   setVoiceOpen: (voiceOpen) => set({ voiceOpen }),
+  setCrewExpanded: (crewExpanded) => set({ crewExpanded }),
   flashWidget: (flashWidgetId) => set({ flashWidgetId }),
   clearFlash: () => set({ flashWidgetId: null }),
   setRealtimeConnected: (realtimeConnected) => set({ realtimeConnected }),

@@ -152,7 +152,15 @@ use the real `landfall` MCP tools already available in-session
 (`mcp__landfall__join_war_room` etc.) directly — don't spawn a separate `landfall serve`
 process to simulate yourself; that mechanism is for the harness's own deterministic,
 non-LLM collaboration check (`libs/diagnosis-agent/local-harness/mcp-investigator.ts`), not
-for a real Claude session that's already a real MCP client.
+for a real Claude session that's already a real MCP client. **To test several people's agents
+sharing context in one room** (2026-09-13): `pnpm nx run diagnosis-agent:collab-harness --
+--users=3 --agents-per-user=1` puts N real org members, each with their own `landfall serve`
+agent(s) joined through their own share link, into one incident and asserts what crosses between
+them (ungated notes, gated findings held until an admin admits or another human corroborates,
+artifacts, presence, search) with publish-to-visible latency per observer. No model, about a
+minute, `--keep` leaves the fleet joined for manual debugging in the browser; needs a core-api
+with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
+`.specify/local-investigation-harness/COLLAB-QUICKSTART.md`.
 
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 - If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is *only* that resource.

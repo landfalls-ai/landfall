@@ -254,8 +254,9 @@ So it is enforced, not documented — `test/setup/global-setup.ts` runs
 git submodule update --init external/landfall-cli
 ```
 
-`assertCliSubmoduleAtPin()` additionally pins it to `4820f9b…`, the commit
-`test/fixtures/minimum-tier-tool-surface.json` was read from (re-pinned 2026-09-07,
+`assertCliSubmoduleAtPin()` additionally pins it to `c040288…`, the commit
+`test/fixtures/minimum-tier-tool-surface.json` was read from (re-pinned 2026-09-13 for
+`read_artifact`, landfall-cli#14; before that 2026-09-07,
 `20260907-cli-pin-drift-fix`, after the pin drifted past the fixture's original `6d8c3ba…` through
 two unrelated CLI-side changes). A fixture diffed against a different commit is not a regression
 check.

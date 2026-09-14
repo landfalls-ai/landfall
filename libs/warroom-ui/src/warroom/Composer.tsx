@@ -22,7 +22,7 @@ import { useWarroomStore } from './state/warroomStore';
 // Design revision 2026-09-03: one hint, not a row of chips plus a paragraph.
 // The guidance FR-005 asks for (address Beacon by name; Org Memory is a
 // different surface) is the same line, kept short.
-const HINT = 'Beacon, what changed in the last hour?';
+const HINT = 'What changed in the last hour?';
 
 interface ComposerProps {
   onSend: (text: string) => void;
@@ -50,7 +50,7 @@ export function Composer({ onSend, sending }: ComposerProps): React.ReactElement
           onKeyDown={(e) => {
             if (e.key === 'Enter') submit();
           }}
-          placeholder="Address Beacon by name, or reshape the canvas…"
+          placeholder="Ask Beacon anything, tell the room, or reshape the canvas…"
         />
         <button
           type="button"
@@ -76,7 +76,7 @@ export function Composer({ onSend, sending }: ComposerProps): React.ReactElement
           try: "{HINT}"
         </Chip>
         <span>
-          Start with <b>Beacon</b> to ask the agent directly · past incidents live in <b>Org Memory</b>, not here.
+          <b>Beacon</b> answers every message here · past incidents live in <b>Org Memory</b>, not here.
         </span>
       </div>
     </div>

@@ -44,7 +44,81 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   'line.released',
   'line.transferred',
   'line.ruled_out',
+  // 2026-09-13: what the humans SAID in the voice room. A final transcript
+  // segment is a substantive contribution from a named speaker; left off this
+  // list every agent working at task boundaries never heard the conversation
+  // (observed live: three segments on the timeline, zero in any delta).
+  'voice.segment',
 ]);
+
+/** The name an agent reads for the central agent's own rows. The web shows
+ * "Beacon" for every `agent.*` row; agents used to read "[Participant]". */
+export const CENTRAL_AGENT_NAME = 'Beacon';
+
+/** Display names the platform stamps on the central agent's staged claims. */
+const CENTRAL_AGENT_ALIASES: ReadonlySet<string> = new Set(['Diagnosis Agent', 'diagnosis-agent', 'Beacon']);
+
+/**
+ * Who an agent should read as the author of a row: the human (with their
+ * agent's label), the speaker of a voice segment, or Beacon for the central
+ * agent's own rows. Never a raw id. Shared by the delta, the search hits and
+ * the brief so the three surfaces cannot disagree.
+ */
+export function authorNameOf(e: FrameEvent): string {
+  const p = e.payload ?? {};
+  if (e.type === 'voice.segment') {
+    const speaker = p['speaker'];
+    return typeof speaker === 'string' && speaker.trim() ? speaker.trim() : 'a speaker';
+  }
+  const name = p['displayName'];
+  const label = p['edgeAgentLabel'];
+  if (typeof name === 'string' && name) {
+    if (CENTRAL_AGENT_ALIASES.has(name)) return CENTRAL_AGENT_NAME;
+    return typeof label === 'string' && label ? `${name} · ${label}` : name;
+  }
+  if (typeof label === 'string' && label) return label;
+  if (e.type.startsWith('agent.')) return CENTRAL_AGENT_NAME;
+  if (e.actorType === 'system' && !p['humanActorId']) return CENTRAL_AGENT_NAME;
+  return 'Participant';
+}
+
+/**
+ * 2026-09-13: rows that became visible to this viewer since `sinceVersion`
+ * although their own seq is at or below it — a gated finding or a staged claim
+ * that a human ADMITTED after the viewer's cursor had already passed it.
+ * Without this, an agent that polled while the item was still staged never
+ * receives it: the delta filtered on `seq > sinceVersion` alone, so the one
+ * kind of item the admission gate exists to deliver was the one it dropped
+ * (observed live 2026-09-13; a real agent's transcript shows the finding in
+ * `get_brief` and never in `get_updates`).
+ *
+ * `raw` is the full timeline (admission events included); `visible` is the
+ * viewer's admission-filtered projection. Returns visible rows, seq-ordered.
+ */
+export function newlyVisibleSince(raw: readonly FrameEvent[], visible: readonly FrameEvent[], sinceVersion: number): FrameEvent[] {
+  const admittedSince = new Set<number>();
+  for (const e of raw) {
+    if (e.type !== 'claim.admitted' || typeof e.seq !== 'number' || e.seq <= sinceVersion) continue;
+    const claimSeq = Number(e.payload?.['claimSeq']);
+    if (Number.isFinite(claimSeq)) admittedSince.add(claimSeq);
+  }
+  if (admittedSince.size === 0) return [];
+  // The rows an admitted claim unlocks: the claim's own staged row, and every
+  // gated source row its provenance cites (the finding the agent shared).
+  const unlocked = new Set<number>(admittedSince);
+  for (const e of raw) {
+    if (e.type !== 'claim.staged' || typeof e.seq !== 'number' || !admittedSince.has(e.seq)) continue;
+    const provenance = e.payload?.['provenance'];
+    if (!Array.isArray(provenance)) continue;
+    for (const ref of provenance) {
+      const src = (ref as { sourceSeq?: unknown })?.sourceSeq;
+      if (typeof src === 'number') unlocked.add(src);
+    }
+  }
+  return visible
+    .filter((e) => typeof e.seq === 'number' && e.seq <= sinceVersion && unlocked.has(e.seq))
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+}
 
 /**
  * FR-017's author check, and it is EXPORTED rather than private because
@@ -80,13 +154,7 @@ function summaryOf(e: FrameEvent): string {
   return s.length > 140 ? `${s.slice(0, 139)}…` : s;
 }
 
-function byNameOf(e: FrameEvent): string {
-  const p = e.payload ?? {};
-  const name = p['displayName'];
-  const label = p['edgeAgentLabel'];
-  if (typeof name === 'string' && name) return typeof label === 'string' && label ? `${name} · ${label}` : name;
-  return 'Participant';
-}
+const byNameOf = authorNameOf;
 
 export interface ClassifyDeltaOptions {
   /** The viewer's own display name(s) an `@mention` may use — display name and,

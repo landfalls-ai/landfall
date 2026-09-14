@@ -69,6 +69,10 @@ export interface SharedArtifact {
   sharer: SharerIdentity;
   /** ISO-8601 timestamp; also the timeline ordering. */
   sharedAt: string;
+  /** A bounded excerpt of a text-like file's words, so `search_context`
+   * reaches inside the file (2026-09-13). Absent for binary/html types.
+   * Untrusted data, like every other shared text. */
+  textExcerpt?: string;
 }
 
 /** A minimal timeline event shape the projection reads (subset of TimelineEventDto). */

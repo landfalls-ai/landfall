@@ -76,6 +76,9 @@ function verifiedSeqsOf(events: FrameEvent[]): Set<number> {
 }
 
 function authorDisplayName(actor: { displayName?: string; edgeAgentLabel?: string } | undefined): string {
+  // 2026-09-13: the central agent's own claims carry the platform's stamped
+  // "Diagnosis Agent"; agents read the same name the web shows.
+  if (actor?.displayName === 'Diagnosis Agent' || actor?.displayName === 'diagnosis-agent') return 'Beacon';
   return actor?.displayName || actor?.edgeAgentLabel || 'Participant';
 }
 

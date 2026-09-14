@@ -8,13 +8,26 @@ import { renderMessage, renderQueryGroup } from './messageRenderers';
 import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup } from './coalesceQueries';
+import { continuationFlags } from './authorKey';
 import { answersFor, attachAutoReplies } from './answers';
 import { WidgetBuildIndicator } from './WidgetBuildIndicator';
 import { deriveWidgetBuild } from './widgetBuild';
 
 // 20260903-223324 (US2): `edge.widget` left this list — a companion's widget is
 // folded into the one widget-build indicator, not rendered as a chat row.
-const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed'];
+const EDGE_STREAM = [
+  'edge.participant.joined',
+  'edge.finding',
+  'edge.query',
+  'edge.hypothesis',
+  'edge.action.proposed',
+];
+
+// 2026-09-13: what the humans SAID in the voice room is conversation, and a
+// recording's start and stop are moments the room should see in the feed
+// rather than only inside the voice modal. Partial (in-flight) transcripts are
+// never timeline rows, so only finals arrive here.
+export const VOICE_ROWS = ['voice.recording_started', 'voice.recording_stopped', 'voice.segment'];
 
 /**
  * feature 034: a claim reaches the MAIN FEED only once it has been ADMITTED.
@@ -56,22 +69,33 @@ function humanActorIdForSeq(events: readonly IncidentEvent[], seq: number | unde
   return source ? chatMessageHumanActorId(source) : '';
 }
 
-export function filterChatEvents(events: IncidentEvent[], subTab: string, admittedClaimSeqs?: Set<number>): IncidentEvent[] {
+export function filterChatEvents(
+  events: IncidentEvent[],
+  subTab: string,
+  admittedClaimSeqs?: Set<number>,
+): IncidentEvent[] {
   return events.filter((e) => {
     if (e.type === 'claim.staged') {
       if (!(admittedClaimSeqs?.has(e.seq ?? -1) ?? false)) return false;
-      return subTab === 'all' || String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
+      return (
+        subTab === 'all' ||
+        String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab
+      );
     }
     // 20260903-223324 (US2): no `agent.widget.*` row is a chat item any more —
     // feature 024's "being built" narration and the "✦ Added" chip are folded
     // into the single WidgetBuildIndicator below the rows.
     // 20260903-223324 (US1): `agent.remediation.proposed` is not a row either;
     // the promoted `remediation.proposed` is the one suggestion line.
-    const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.') && e.type !== 'agent.remediation.proposed';
+    const isAgentChat =
+      e.type.startsWith('agent.') &&
+      !e.type.startsWith('agent.widget.') &&
+      e.type !== 'agent.remediation.proposed';
     const isEdge = EDGE_STREAM.includes(e.type);
     // 20260903-223324 (US1): only a suggestion and the record that it was applied
     // outside Landfall are rows; approved/executing/executed/failed are historical.
-    const isRemediation = e.type === 'remediation.proposed' || e.type === 'remediation.applied-externally';
+    const isRemediation =
+      e.type === 'remediation.proposed' || e.type === 'remediation.applied-externally';
     const isChat = e.type === 'chat.message';
     // Feature 20260817-095429: pin/unpin system lines (FR-014).
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
@@ -86,8 +110,22 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     const isWorkflow = e.type === 'stage.changed' || e.type === 'workflow.finding';
     // 20260904-090804: a provider's repeat / recovery on an already-open room.
     const isTriggerFollowUp = e.type === 'trigger.repeated' || e.type === 'trigger.recovered';
-    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus && !isWorkflow && !isTriggerFollowUp) return false;
+    const isVoice = VOICE_ROWS.includes(e.type);
+    if (
+      !isAgentChat &&
+      !isEdge &&
+      !isRemediation &&
+      !isChat &&
+      !isPin &&
+      !isStatus &&
+      !isWorkflow &&
+      !isTriggerFollowUp &&
+      !isVoice
+    )
+      return false;
     if (subTab !== 'all') {
+      // The voice room is the whole room's; it belongs to no sub-investigation.
+      if (isVoice) return false;
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
       }
@@ -218,63 +256,77 @@ export function ChatStream({
           )}
         </div>
       )}
-      {groupChatRows(attachAutoReplies(chatEvents)).map((row, i) => {
-        // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
-        // expandable line; everything else renders as before.
-        if (isQueryGroup(row)) return renderQueryGroup(row);
-        const e = row;
-        const seq = e.seq ?? i;
-        const message = renderMessage(e, seq, {
-          onFlashWidget: flashWidget,
-          appliedExternally,
-          answers,
-          onJumpTo: jumpTo,
-          incidentOpen,
-        });
-        // #253 shadow mode: the row is HERE, and stays here — the badge says
-        // what an enabled gate would have done, in the subjunctive, so an
-        // operator can see the friction before anyone lives with it.
-        const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
-          <span className="wr-shadow-badge" title="The admission gate is in report-only mode for this organization. Nothing has been hidden.">
-            would be held in staging
-          </span>
-        ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
-          // Feature 20260904-095747 (D1): the agent's share is proposed to the
-          // main context; members see it here, other agents only once admitted.
-          <span className="wr-shadow-badge" data-testid="staged-badge" title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab.">
-            waiting for the room
-          </span>
-        ) : null;
-        if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
-          if (!shadowBadge) {
+      {(() => {
+        const rows = groupChatRows(attachAutoReplies(chatEvents));
+        // 2026-09-13: consecutive rows from one voice render as one turn —
+        // the avatar and name once, then the bubbles (CSS `.wr-row--cont`).
+        const cont = continuationFlags(rows);
+        return rows.map((row, i) => {
+          // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
+          // expandable line; everything else renders as before.
+          if (isQueryGroup(row)) return renderQueryGroup(row);
+          const e = row;
+          const seq = e.seq ?? i;
+          const contClass = cont[i] ? ' wr-row--cont' : '';
+          const message = renderMessage(e, seq, {
+            onFlashWidget: flashWidget,
+            appliedExternally,
+            answers,
+            onJumpTo: jumpTo,
+            incidentOpen,
+          });
+          // #253 shadow mode: the row is HERE, and stays here — the badge says
+          // what an enabled gate would have done, in the subjunctive, so an
+          // operator can see the friction before anyone lives with it.
+          const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
+            <span
+              className="wr-shadow-badge"
+              title="The admission gate is in report-only mode for this organization. Nothing has been hidden."
+            >
+              would be held in staging
+            </span>
+          ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
+            // Feature 20260904-095747 (D1): the agent's share is proposed to the
+            // main context; members see it here, other agents only once admitted.
+            <span
+              className="wr-shadow-badge"
+              data-testid="staged-badge"
+              title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab."
+            >
+              waiting for the room
+            </span>
+          ) : null;
+          if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
+            if (!shadowBadge) {
+              return (
+                <div key={`row-${seq}`} data-seq={e.seq} className={`wr-row${contClass}`}>
+                  {message}
+                </div>
+              );
+            }
             return (
-              <div key={`row-${seq}`} data-seq={e.seq} className="wr-row">
+              <div key={`sh-${seq}`} data-seq={e.seq} className={`wr-flaggable${contClass}`}>
                 {message}
+                {shadowBadge}
               </div>
             );
           }
           return (
-            <div key={`sh-${seq}`} data-seq={e.seq} className="wr-flaggable">
+            <div key={`fw-${seq}`} data-seq={e.seq} className={`wr-flaggable${contClass}`}>
               {message}
               {shadowBadge}
+              <button
+                type="button"
+                className="wr-flag-btn"
+                title="Flag as wrong / misleading context"
+                onClick={() => onFlag(e.seq as number, flagKindOf(e.type))}
+              >
+                ⚑ flag
+              </button>
             </div>
           );
-        }
-        return (
-          <div key={`fw-${seq}`} data-seq={e.seq} className="wr-flaggable">
-            {message}
-            {shadowBadge}
-            <button
-              type="button"
-              className="wr-flag-btn"
-              title="Flag as wrong / misleading context"
-              onClick={() => onFlag(e.seq as number, flagKindOf(e.type))}
-            >
-              ⚑ flag
-            </button>
-          </div>
-        );
-      })}
+        });
+      })()}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {investigation === 'running' && (
         <div className="wr-typing">✦ {AGENT_NAME} is investigating…</div>

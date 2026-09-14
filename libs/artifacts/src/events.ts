@@ -12,8 +12,7 @@ export const ARTIFACT_EVENT_TYPES = {
   shared: 'artifact.shared',
 } as const;
 
-export type ArtifactEventType =
-  (typeof ARTIFACT_EVENT_TYPES)[keyof typeof ARTIFACT_EVENT_TYPES];
+export type ArtifactEventType = (typeof ARTIFACT_EVENT_TYPES)[keyof typeof ARTIFACT_EVENT_TYPES];
 
 export interface BuiltArtifactEvent {
   type: string;
@@ -48,6 +47,10 @@ export function artifactSharedEvent(input: SharedArtifact): BuiltArtifactEvent {
       initials: input.sharer.initials,
       kind: input.sharer.kind,
       at: input.sharedAt,
+      // The file's own words, bounded, when the type is text-like — what
+      // makes a shared summary findable by search (2026-09-13). Omitted, not
+      // null, when there is none, so older readers see the same shape.
+      ...(input.textExcerpt ? { textExcerpt: input.textExcerpt } : {}),
     },
   };
 }

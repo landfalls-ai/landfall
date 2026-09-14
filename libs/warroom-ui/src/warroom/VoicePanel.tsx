@@ -1,14 +1,16 @@
-// VoicePanel — war-room voice controls (feature 020d). Join the (simulated)
-// voice room, consent-gate recording, and see the live transcript summary.
-// Recording is explicit + visible; the transcript is read-only.
+// VoicePanel — war-room voice controls (feature 020d). See the live transcript,
+// consent-gate a recording, leave. Recording is explicit + visible; the
+// transcript is read-only.
 //
-// #1050: `voice` is now a prop, not a hook called in here — this component
-// used to own `useVoice()` itself, so closing the dialog (the × button,
-// Escape, backdrop) unmounted it and silently discarded ALL join/recording
-// state with no leave of any kind. The controller now lives in WarRoomPage
-// (mounted for the incident's whole lifetime), so closing this modal is
-// JUST a visibility toggle — "still in the voice room" survives it, and the
-// only way to actually stop being in it is the explicit Leave button below.
+// #1050: `voice` is a prop, not a hook called in here — the controller lives in
+// WarRoomPage (mounted for the incident's whole lifetime), so closing this
+// modal is JUST a visibility toggle.
+//
+// 2026-09-13 (operator directive): joining is automatic on entering the
+// incident (useVoice autoJoin), so this panel no longer asks anyone to join.
+// It opens straight onto the transcript; the only button that changes any
+// server state is the consent-gated recording. A failed auto-join shows the
+// reason and one retry.
 import React from 'react';
 import { Button, Modal, SectionLabel, Well } from '../ds';
 import type { VoiceController } from './hooks/useVoice';
@@ -30,19 +32,8 @@ export function VoicePanel({ voice, onClose }: VoicePanelProps): React.ReactElem
     >
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
         {!voice.joined && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              void voice.join().then((joined) => {
-                // #1050: close automatically on a successful join — the
-                // thing this dialog exists to do is now done. A failed join
-                // leaves it open with the error message below, so the
-                // person can see what happened and retry.
-                if (joined) onClose();
-              });
-            }}
-          >
-            Join voice
+          <Button variant="primary" onClick={() => void voice.join()}>
+            Retry joining
           </Button>
         )}
         {voice.joined && !voice.recording && (
@@ -119,9 +110,9 @@ export function VoicePanel({ voice, onClose }: VoicePanelProps): React.ReactElem
         </div>
       )}
       <div className="ds-muted" style={{ fontSize: 11, marginTop: 12 }}>
-        Dev uses a simulated media room + mock transcription. Real voice/STT providers are
-        configured (with consent) via Integrations. The transcript is folded into the postmortem
-        draft.
+        Everyone in the incident is in the voice room. Dev uses a simulated media room + mock
+        transcription; real voice/STT providers are configured (with consent) via Integrations. The
+        transcript is folded into the postmortem draft.
       </div>
     </Modal>
   );

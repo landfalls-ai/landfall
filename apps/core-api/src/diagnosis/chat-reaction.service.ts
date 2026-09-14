@@ -112,7 +112,7 @@ export class ChatReactionService implements OnModuleInit {
       if (!slug) return;
 
       const status = await this.incidentStatus(slug, incidentId);
-      if (!shouldReact(event, status, this.config.chatReaction.mention)) return;
+      if (!shouldReact(event, status, this.config.chatReaction.mention, this.config.chatReaction.alwaysReply)) return;
       if (this.inFlight.has(incidentId)) return;
 
       this.inFlight.add(incidentId);

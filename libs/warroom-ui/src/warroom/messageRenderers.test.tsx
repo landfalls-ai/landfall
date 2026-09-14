@@ -35,18 +35,32 @@ describe('renderMessage — stage.changed / workflow.finding (feature 20260818)'
   });
 
   it('renders a successful workflow.finding', () => {
-    const html = render({ type: 'workflow.finding', payload: { stage: 'converging', integrationId: 'datadog', operation: 'query_metrics' } });
+    const html = render({
+      type: 'workflow.finding',
+      payload: { stage: 'converging', integrationId: 'datadog', operation: 'query_metrics' },
+    });
     expect(html).toContain('Workflow step');
     expect(html).toContain('datadog');
   });
 
   it('renders an unavailable workflow.finding distinctly', () => {
-    const html = render({ type: 'workflow.finding', payload: { stage: 'converging', integrationId: 'pagerduty', operation: 'x', unavailable: true } });
+    const html = render({
+      type: 'workflow.finding',
+      payload: {
+        stage: 'converging',
+        integrationId: 'pagerduty',
+        operation: 'x',
+        unavailable: true,
+      },
+    });
     expect(html).toContain('skipped — not connected');
   });
 
   it('renders a failed workflow.finding distinctly', () => {
-    const html = render({ type: 'workflow.finding', payload: { stage: 'converging', integrationId: 'datadog', operation: 'x', error: 'timeout' } });
+    const html = render({
+      type: 'workflow.finding',
+      payload: { stage: 'converging', integrationId: 'datadog', operation: 'x', error: 'timeout' },
+    });
     expect(html).toContain('failed');
     expect(html).toContain('timeout');
   });
@@ -59,7 +73,13 @@ describe('renderMessage — oncall.escalation.* (feature 056)', () => {
   it('renders an escalation page as a loud system line', () => {
     const html = render({
       type: 'oncall.escalation.paged',
-      payload: { resolutionSeq: 1, level: 2, responderIds: ['r2'], chainSource: 'org-fallback', policyRef: '' },
+      payload: {
+        resolutionSeq: 1,
+        level: 2,
+        responderIds: ['r2'],
+        chainSource: 'org-fallback',
+        policyRef: '',
+      },
     });
     expect(html).toContain('Escalated to Level 2');
     expect(html).toContain('r2');
@@ -171,14 +191,17 @@ describe('isIncidentOpen (mirrors reaction-policy.spec.ts, plus archived)', () =
   });
 });
 
-describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4)', () => {
-  it('shows the indicator for a plain undirected human message in an open incident', () => {
+describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4, retired 2026-09-13)', () => {
+  it('2026-09-13: no indicator on a plain human message — Beacon answers every message now', () => {
     const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), { incidentOpen: true });
-    expect(html).toContain('not addressed to Beacon');
+    expect(html).not.toContain('not addressed to Beacon');
+    expect(html).toContain('you didnt create a widget');
   });
 
   it('does NOT show the indicator for a message explicitly addressed to Beacon', () => {
-    const html = renderWithCtx(HUMAN_MSG('Beacon, what changed in the last hour?'), { incidentOpen: true });
+    const html = renderWithCtx(HUMAN_MSG('Beacon, what changed in the last hour?'), {
+      incidentOpen: true,
+    });
     expect(html).not.toContain('not addressed to Beacon');
   });
 
@@ -194,7 +217,12 @@ describe('renderMessage — chat.message "not directed at Beacon" indicator (Sto
 
   it('does NOT show the indicator under an agent/edge-authored chat.message, even if undirected', () => {
     const html = renderWithCtx(
-      { type: 'chat.message', actorType: 'system', actorId: 'agent', payload: { text: 'a system note' } },
+      {
+        type: 'chat.message',
+        actorType: 'system',
+        actorId: 'agent',
+        payload: { text: 'a system note' },
+      },
       { incidentOpen: true },
     );
     expect(html).not.toContain('not addressed to Beacon');
@@ -212,10 +240,19 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
   const proposed = (extra: Record<string, unknown> = {}): IncidentEvent => ({
     seq: 7,
     type: 'remediation.proposed',
-    payload: { remediationId: 'rem-fast', version: 'v1', track: 'fast-stabilization', kind: 'action', description: 'Roll the origin back', dryRunPreview: 'origin', agentInstanceId: 'diagnosis-agent', ...extra },
+    payload: {
+      remediationId: 'rem-fast',
+      version: 'v1',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Roll the origin back',
+      dryRunPreview: 'origin',
+      agentInstanceId: 'diagnosis-agent',
+      ...extra,
+    },
   });
 
-  it('renders the agent\'s track proposal as one suggestion line pointing at the Remediation widget', () => {
+  it("renders the agent's track proposal as one suggestion line pointing at the Remediation widget", () => {
     const html = render(proposed());
     expect(html).toContain('Beacon');
     expect(html).toContain('suggests (fast fix): Roll the origin back');
@@ -224,35 +261,68 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
   });
 
   it('names a workflow step and a member as the source', () => {
-    expect(render(proposed({ origin: 'workflow', agentInstanceId: undefined, track: undefined }))).toContain('A workflow step');
-    expect(render(proposed({ humanActorId: 'u-1', agentInstanceId: undefined, track: undefined }))).toContain('A member');
+    expect(
+      render(proposed({ origin: 'workflow', agentInstanceId: undefined, track: undefined })),
+    ).toContain('A workflow step');
+    expect(
+      render(proposed({ humanActorId: 'u-1', agentInstanceId: undefined, track: undefined })),
+    ).toContain('A member');
   });
 
   it('a no-action proposal is informational', () => {
-    const html = render(proposed({ kind: 'none', insufficientEvidence: true, dryRunPreview: '(no action)' }));
+    const html = render(
+      proposed({ kind: 'none', insufficientEvidence: true, dryRunPreview: '(no action)' }),
+    );
     expect(html).toContain('has no evidence-backed fix to suggest yet');
     expect(html).not.toContain('Remediation widget');
   });
 
   it('suffixes an applied-externally record when the room has one', () => {
-    const el = renderMessage(proposed(), 0, { ...CTX, appliedExternally: new Map([[7, { by: 'Dana Ops', seq: 9 }]]) });
+    const el = renderMessage(proposed(), 0, {
+      ...CTX,
+      appliedExternally: new Map([[7, { by: 'Dana Ops', seq: 9 }]]),
+    });
     expect(renderToStaticMarkup(el!)).toContain('applied externally by Dana Ops');
   });
 
   it('an edge companion suggestion is one line too', () => {
-    const html = render({ seq: 3, type: 'edge.action.proposed', payload: { description: 'Drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' } });
+    const html = render({
+      seq: 3,
+      type: 'edge.action.proposed',
+      payload: { description: 'Drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' },
+    });
     expect(html).toContain('suggests: Drain the pool');
     expect(html).not.toMatch(/Approve|needs approval|promote/);
   });
 
   it('the raw agent proposal, the historical approve/execute events and the widget rows render nothing', () => {
-    for (const type of ['agent.remediation.proposed', 'remediation.approved', 'remediation.executed', 'remediation.failed', 'agent.widget.requested', 'agent.widget.executed', 'edge.widget']) {
-      expect(render({ seq: 1, type, payload: { remediationId: 'r', widgetId: 'w', description: 'x', title: 't' } })).toBe('');
+    for (const type of [
+      'agent.remediation.proposed',
+      'remediation.approved',
+      'remediation.executed',
+      'remediation.failed',
+      'agent.widget.requested',
+      'agent.widget.executed',
+      'edge.widget',
+    ]) {
+      expect(
+        render({
+          seq: 1,
+          type,
+          payload: { remediationId: 'r', widgetId: 'w', description: 'x', title: 't' },
+        }),
+      ).toBe('');
     }
   });
 
   it('the applied-externally record says suggestion, not proposal', () => {
-    expect(render({ seq: 9, type: 'remediation.applied-externally', payload: { sourceSeq: 7, displayName: 'Dana Ops' } })).toContain('suggestion #7 was applied externally');
+    expect(
+      render({
+        seq: 9,
+        type: 'remediation.applied-externally',
+        payload: { sourceSeq: 7, displayName: 'Dana Ops' },
+      }),
+    ).toContain('suggestion #7 was applied externally');
   });
 });
 
@@ -260,18 +330,130 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
 describe('renderMessage — trigger.repeated / trigger.recovered (feature 20260904-090804)', () => {
   const ref = { system: 'datadog', id: 'datadog:alert:42', deliveryId: 'evt-2' };
   it('renders a repeat as one system line naming the provider', () => {
-    const html = render({ seq: 5, type: 'trigger.repeated', occurredAt: '2026-09-04T09:46:00Z', payload: { source: 'datadog', externalRef: ref, occurredAt: '2026-09-04T09:46:00Z', message: 'p99 still above 2s', kind: 'repeat' } });
+    const html = render({
+      seq: 5,
+      type: 'trigger.repeated',
+      occurredAt: '2026-09-04T09:46:00Z',
+      payload: {
+        source: 'datadog',
+        externalRef: ref,
+        occurredAt: '2026-09-04T09:46:00Z',
+        message: 'p99 still above 2s',
+        kind: 'repeat',
+      },
+    });
     expect(html).toContain('Datadog notified again');
     expect(html).toContain('p99 still above 2s');
   });
   it('renders no-data distinctly', () => {
-    const html = render({ seq: 6, type: 'trigger.repeated', payload: { source: 'cloudwatch', externalRef: ref, occurredAt: 'x', message: 'insufficient data', kind: 'no-data' } });
+    const html = render({
+      seq: 6,
+      type: 'trigger.repeated',
+      payload: {
+        source: 'cloudwatch',
+        externalRef: ref,
+        occurredAt: 'x',
+        message: 'insufficient data',
+        kind: 'no-data',
+      },
+    });
     expect(html).toContain('CloudWatch reports no data');
   });
   it('renders a recovery as a success line that says the room stays open', () => {
-    const html = render({ seq: 7, type: 'trigger.recovered', payload: { source: 'datadog', externalRef: ref, occurredAt: 'x', message: 'p99 back under 2s' } });
+    const html = render({
+      seq: 7,
+      type: 'trigger.recovered',
+      payload: {
+        source: 'datadog',
+        externalRef: ref,
+        occurredAt: 'x',
+        message: 'p99 back under 2s',
+      },
+    });
     expect(html).toContain('Datadog reports the alert recovered');
     expect(html).toContain('room still open');
     expect(html).toContain('wr-sysline--success');
+  });
+});
+
+// 2026-09-13 — an admitted claim renders under its author, not under Beacon.
+describe('renderMessage — claim.staged is attributed to its author', () => {
+  it("a human's claim renders as that human's contribution, never as Beacon's", () => {
+    const html = render({
+      seq: 9,
+      type: 'claim.staged',
+      actorType: 'human',
+      payload: {
+        humanActorId: 'h-carol',
+        agentInstanceId: 'a1',
+        displayName: 'collab-carol',
+        edgeAgentLabel: 'carol-1',
+        claimClass: 'observation',
+        statement: 'cache hit ratio collapsed',
+      },
+    } as unknown as IncidentEvent);
+    expect(html).toContain('collab-carol');
+    expect(html).toContain('cache hit ratio collapsed');
+    expect(html).not.toContain('>Beacon<');
+  });
+  it("the central agent's own claim still renders as Beacon", () => {
+    const html = render({
+      seq: 10,
+      type: 'claim.staged',
+      actorType: 'system',
+      payload: {
+        displayName: 'Diagnosis Agent',
+        claimClass: 'causal',
+        statement: 'the TTL change caused it',
+      },
+    } as unknown as IncidentEvent);
+    expect(html).toContain('Beacon');
+    expect(html).toContain('the TTL change caused it');
+  });
+});
+
+// 2026-09-13 — the voice room in the feed.
+describe('renderMessage — voice rows', () => {
+  it('a final segment renders under its speaker with the words', () => {
+    const html = render({
+      seq: 11,
+      type: 'voice.segment',
+      occurredAt: '2026-09-13T10:00:00Z',
+      payload: {
+        speaker: 'bob',
+        text: 'the CDN config was not touched',
+        startMs: 0,
+        endMs: 1200,
+        lang: 'en',
+      },
+    } as unknown as IncidentEvent);
+    expect(html).toContain('wr-voiceline');
+    expect(html).toContain('<b>bob</b>');
+    expect(html).toContain('the CDN config was not touched');
+  });
+  it('an empty segment renders nothing', () => {
+    expect(
+      render({
+        seq: 12,
+        type: 'voice.segment',
+        payload: { speaker: 'bob', text: '   ' },
+      } as unknown as IncidentEvent),
+    ).toBe('');
+  });
+  it('start and stop are system lines; stop names the kept chunks', () => {
+    expect(
+      render({
+        seq: 13,
+        type: 'voice.recording_started',
+        payload: { consent: true, startedBy: 'h1' },
+      } as unknown as IncidentEvent),
+    ).toContain('recording started');
+    const stopped = render({
+      seq: 14,
+      type: 'voice.recording_stopped',
+      payload: { stoppedBy: 'h1', chunkCount: 3 },
+    } as unknown as IncidentEvent);
+    expect(stopped).toContain('recording stopped');
+    expect(stopped).toContain('3 audio chunks kept');
   });
 });

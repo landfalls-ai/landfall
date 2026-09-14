@@ -42,13 +42,18 @@ describe('filterChatEvents — sub-tab visibility (feature 20260818-202035, US3)
     expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
   });
 
-  it("a non-\"all\" sub-tab now admits Beacon's real reply, resolved via inReplyToSeq to the source question's humanActorId (previously excluded entirely)", () => {
-    const events = [humanChat(0, 'user-1'), agentReply(1, 0), humanChat(2, 'user-2'), agentReply(3, 2)];
+  it('a non-"all" sub-tab now admits Beacon\'s real reply, resolved via inReplyToSeq to the source question\'s humanActorId (previously excluded entirely)', () => {
+    const events = [
+      humanChat(0, 'user-1'),
+      agentReply(1, 0),
+      humanChat(2, 'user-2'),
+      agentReply(3, 2),
+    ];
     expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0, 1]);
     expect(filterChatEvents(events, 'user-2').map((e) => e.seq)).toEqual([2, 3]);
   });
 
-  it('does NOT leak a reply to a DIFFERENT investigator\'s question into this tab (FR-008: no cross-trail leakage)', () => {
+  it("does NOT leak a reply to a DIFFERENT investigator's question into this tab (FR-008: no cross-trail leakage)", () => {
     const events = [humanChat(0, 'user-1'), agentReply(1, 0)];
     expect(filterChatEvents(events, 'user-2')).toEqual([]);
   });
@@ -60,7 +65,11 @@ describe('filterChatEvents — sub-tab visibility (feature 20260818-202035, US3)
   });
 
   it('regression guard: a chat.message with humanActorId only on payload (the wrong field this test caught) does NOT match — actorId is authoritative', () => {
-    const wrongShape: IncidentEvent = { seq: 0, type: 'chat.message', payload: { text: 'hi', humanActorId: 'user-1' } }; // no top-level actorId
+    const wrongShape: IncidentEvent = {
+      seq: 0,
+      type: 'chat.message',
+      payload: { text: 'hi', humanActorId: 'user-1' },
+    }; // no top-level actorId
     expect(filterChatEvents([wrongShape], 'user-1')).toEqual([]);
   });
 
@@ -76,11 +85,17 @@ describe('filterChatEvents — widget build rows are gone (feature 20260903-2233
     { seq: 0, type: 'agent.widget.requested', payload: { widgetId: 'w-a', title: 'a' } },
     { seq: 1, type: 'agent.widget.executed', payload: { widgetId: 'w-a', type: 'chart' } },
     { seq: 2, type: 'agent.widget.failed', payload: { widgetId: 'w-b', error: 'x' } },
-    { seq: 3, type: 'edge.widget', payload: { widgetId: 'e-1', title: 'p99', humanActorId: 'user-1' } },
+    {
+      seq: 3,
+      type: 'edge.widget',
+      payload: { widgetId: 'e-1', title: 'p99', humanActorId: 'user-1' },
+    },
   ];
 
   it('admits no agent.widget.* or edge.widget row on the all tab', () => {
-    expect(filterChatEvents([...widgetRows, humanChat(4, 'user-1')], 'all').map((e) => e.seq)).toEqual([4]);
+    expect(
+      filterChatEvents([...widgetRows, humanChat(4, 'user-1')], 'all').map((e) => e.seq),
+    ).toEqual([4]);
   });
 
   it('admits no edge.widget row on the member sub-tab either (it is counted, not listed)', () => {
@@ -96,7 +111,11 @@ describe('filterChatEvents — widget build rows are gone (feature 20260903-2233
 // 20260904-090804: provider repeats and recoveries are rows on the all tab.
 describe('filterChatEvents — trigger follow-ups (feature 20260904-090804)', () => {
   const rows: IncidentEvent[] = [
-    { seq: 0, type: 'trigger.repeated', payload: { source: 'datadog', kind: 'repeat', message: 'again' } },
+    {
+      seq: 0,
+      type: 'trigger.repeated',
+      payload: { source: 'datadog', kind: 'repeat', message: 'again' },
+    },
     { seq: 1, type: 'trigger.recovered', payload: { source: 'datadog', message: 'recovered' } },
   ];
   it('admits both on the all tab', () => {
@@ -104,5 +123,24 @@ describe('filterChatEvents — trigger follow-ups (feature 20260904-090804)', ()
   });
   it('keeps them off a member sub-tab (they are organization-level, not a member trail)', () => {
     expect(filterChatEvents(rows, 'user-1')).toEqual([]);
+  });
+});
+
+describe('filterChatEvents — voice rows (2026-09-13)', () => {
+  const rows: IncidentEvent[] = [
+    { seq: 0, type: 'voice.recording_started', payload: { consent: true, startedBy: 'h1' } },
+    {
+      seq: 1,
+      type: 'voice.segment',
+      payload: { speaker: 'bob', text: 'hello', startMs: 0, endMs: 10, lang: 'en' },
+    },
+    { seq: 2, type: 'voice.recording_stopped', payload: { stoppedBy: 'h1' } },
+    { seq: 3, type: 'voice.recording_expired', payload: { reason: 'retention' } },
+  ];
+  it('admits start, finals and stop on the all tab; retention housekeeping stays out', () => {
+    expect(filterChatEvents(rows, 'all').map((e) => e.seq)).toEqual([0, 1, 2]);
+  });
+  it('keeps them off a sub-investigation tab', () => {
+    expect(filterChatEvents(rows, 'h1')).toEqual([]);
   });
 });

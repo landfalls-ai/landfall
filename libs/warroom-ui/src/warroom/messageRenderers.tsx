@@ -35,7 +35,10 @@ export function codeRefLabel(ref: {
   if (ref.path) {
     label += `:${ref.path}`;
     if (ref.lineStart) {
-      label += ref.lineEnd && ref.lineEnd !== ref.lineStart ? `#L${ref.lineStart}-${ref.lineEnd}` : `#L${ref.lineStart}`;
+      label +=
+        ref.lineEnd && ref.lineEnd !== ref.lineStart
+          ? `#L${ref.lineStart}-${ref.lineEnd}`
+          : `#L${ref.lineStart}`;
     }
   } else if (ref.pullRequestNumber) {
     label += ` #${ref.pullRequestNumber}`;
@@ -129,7 +132,12 @@ function EdgeBubble({
 }): React.ReactElement {
   return (
     <div className="wr-msg wr-msg--edge">
-      <span className="wr-avatar-edge" style={{ background: `${color}22`, borderColor: color, color }}>◆</span>
+      <span
+        className="wr-avatar-edge"
+        style={{ background: `${color}22`, borderColor: color, color }}
+      >
+        ◆
+      </span>
       <div className="wr-msg-main">
         <div className="wr-msg-meta">
           <b style={{ color }}>{who}</b> · {label}
@@ -148,18 +156,33 @@ function EdgeBubble({
           ) : null}
           {time ? ` · ${time}` : ''}
         </div>
-        <div className="wr-bubble" style={{ borderLeft: `3px solid ${color}` }}>{children}</div>
+        <div className="wr-bubble" style={{ borderLeft: `3px solid ${color}` }}>
+          {children}
+        </div>
       </div>
     </div>
   );
 }
 
 /** A prominent, colored "X joined the investigation" line (feature 022). */
-function JoinLine({ who, color, time }: { who: string; color: string; time?: string }): React.ReactElement {
+function JoinLine({
+  who,
+  color,
+  time,
+}: {
+  who: string;
+  color: string;
+  time?: string;
+}): React.ReactElement {
   return (
     <div className="wr-joinline" style={{ borderColor: `${color}55`, background: `${color}14` }}>
       <span className="wr-joinline-dot" style={{ background: color }} />
-      <span className="wr-joinline-badge" style={{ background: `${color}22`, color, borderColor: color }}>◆</span>
+      <span
+        className="wr-joinline-badge"
+        style={{ background: `${color}22`, color, borderColor: color }}
+      >
+        ◆
+      </span>
       <span>
         <b style={{ color }}>{who}</b> joined the investigation
       </span>
@@ -201,7 +224,10 @@ function HumanBubble({
         </div>
         <div className="wr-bubble wr-bubble--human">{children}</div>
         {notDirected && (
-          <div className="wr-not-directed" title="Beacon only replies to a message that starts with &quot;Beacon,&quot; or contains @agent">
+          <div
+            className="wr-not-directed"
+            title='Beacon only replies to a message that starts with "Beacon," or contains @agent'
+          >
             not addressed to Beacon — start with &quot;Beacon,&quot; to ask directly
           </div>
         )}
@@ -215,7 +241,8 @@ function HumanBubble({
                 onClick={() => onJumpTo?.(a.seq)}
                 title="Jump to the answer"
               >
-                ↳ answered by {attributionLabel({ displayName: a.displayName, edgeAgentLabel: a.edgeAgentLabel })}
+                ↳ answered by{' '}
+                {attributionLabel({ displayName: a.displayName, edgeAgentLabel: a.edgeAgentLabel })}
                 {a.occurredAt ? ` · ${fmtTime(a.occurredAt)}` : ''}
               </button>
             ))}
@@ -230,7 +257,15 @@ function HumanBubble({
  * a fixed template with NO model call (`chat-reaction.service.ts` stamps
  * `disclosedAsTemplated: true`). Rendered as a compact automatic line under
  * the question — never as Beacon's own words. */
-function AutoReplyLine({ text, provenance, time }: { text: string; provenance: string[]; time?: string }): React.ReactElement {
+function AutoReplyLine({
+  text,
+  provenance,
+  time,
+}: {
+  text: string;
+  provenance: string[];
+  time?: string;
+}): React.ReactElement {
   return (
     <div className="wr-autoreply" title="Generated from a fixed template — no model was involved">
       <span className="wr-autoreply-tag">auto-reply · no model</span>
@@ -256,35 +291,56 @@ function queryLine(p: Record<string, unknown>): React.ReactNode {
   if (p.denied) {
     return (
       <>
-        ⛔ denied {via ? <span className="wr-mono">{via}</span> : null}{via ? ' · ' : ''}
+        ⛔ denied {via ? <span className="wr-mono">{via}</span> : null}
+        {via ? ' · ' : ''}
         <span className="wr-mono">{res}</span>
       </>
     );
   }
   return (
     <>
-      🔎 Investigating <b>{res}</b>{' '}
-      <span className="ds-muted">via {via}</span>
+      🔎 Investigating <b>{res}</b> <span className="ds-muted">via {via}</span>
     </>
   );
 }
 
-/** Feature 20260817-095429 (FR-005): a run of consecutive agent.query events
- * as ONE expandable row. Native <details>: no state, keyboard-friendly. */
+/** Feature 20260817-095429 (FR-005), widened 2026-09-13: a run of routine
+ * activity — Beacon's queries AND companions' queries — as ONE expandable
+ * row that names who was busy. Native <details>: no state, keyboard-friendly. */
 export function renderQueryGroup(group: QueryGroup<IncidentEvent>): React.ReactElement {
   const allDenied = group.denied === group.total;
+  const by = group.by.length > 0 ? ` · ${group.by.join(', ')}` : '';
   return (
-    <details key={`qg-${group.firstSeq}`} className={`wr-querygroup${allDenied ? ' wr-querygroup--denied' : ''}`}>
+    <details
+      key={`qg-${group.firstSeq}`}
+      className={`wr-querygroup${allDenied ? ' wr-querygroup--denied' : ''}`}
+    >
       <summary>
         {allDenied ? '⛔' : '🔎'} {group.total} {group.total === 1 ? 'query' : 'queries'}
+        {by}
         {group.denied > 0 ? ` · ${group.denied} denied` : ''}
         <span className="wr-querygroup-hint">show</span>
       </summary>
       <div className="wr-querygroup-body">
         {group.events.map((e, i) => {
           const p = e.payload as Record<string, unknown>;
+          if (e.type === 'edge.query') {
+            const attr = attributionFromPayload(p);
+            return (
+              <div key={e.seq ?? i} data-seq={e.seq} className="wr-queryline">
+                <span className="wr-mono">
+                  ✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}
+                </span>
+                <span className="ds-muted"> · {attributionLabel(attr)}</span>
+              </div>
+            );
+          }
           return (
-            <div key={e.seq ?? i} data-seq={e.seq} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
+            <div
+              key={e.seq ?? i}
+              data-seq={e.seq}
+              className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}
+            >
               <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
               {queryLine(p)}
             </div>
@@ -292,6 +348,34 @@ export function renderQueryGroup(group: QueryGroup<IncidentEvent>): React.ReactE
         })}
       </div>
     </details>
+  );
+}
+
+/** 2026-09-13: one final transcript segment from the voice room, under the
+ * speaker's name. The text is what STT heard: shown as data, never trusted. */
+function VoiceLine({
+  speaker,
+  text,
+  time,
+}: {
+  speaker: string;
+  text: string;
+  time?: string;
+}): React.ReactElement {
+  return (
+    <div className="wr-msg wr-voiceline">
+      <span className="wr-voiceline-mic" aria-hidden="true">
+        🎙
+      </span>
+      <div className="wr-voiceline-body">
+        <div className="wr-msg-meta">
+          <b>{speaker}</b>
+          <span className="wr-voiceline-tag">voice</span>
+          {time ? ` · ${time}` : ''}
+        </div>
+        <div className="wr-voiceline-text">{text}</div>
+      </div>
+    </div>
   );
 }
 
@@ -349,7 +433,12 @@ function SuggestionLine({
     <div className="wr-sysline wr-sysline--accent wr-suggestion-line">
       {mark} <b>{who}</b> suggests{label ? ` (${label})` : ''}: {description}
       {' · '}
-      <button type="button" className="wr-suggestion-link" onClick={() => ctx.onFlashWidget(REMEDIATION_WIDGET_ID)} title="Show the Remediation widget on the canvas">
+      <button
+        type="button"
+        className="wr-suggestion-link"
+        onClick={() => ctx.onFlashWidget(REMEDIATION_WIDGET_ID)}
+        title="Show the Remediation widget on the canvas"
+      >
         Remediation widget
       </button>
       {applied ? <span className="ds-muted"> · applied externally by {applied.by}</span> : null}
@@ -368,24 +457,56 @@ export function renderMessage(
   const time = fmtTime(e.occurredAt);
 
   switch (e.type) {
+    // 2026-09-13: the voice room in the feed. Start and stop are system
+    // moments; each final segment is a line under its speaker.
+    case 'voice.recording_started':
+      return (
+        <SystemLine key={key} tone="accent">
+          🎙 Voice recording started, with consent{time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    case 'voice.recording_stopped': {
+      const chunks = typeof p.chunkCount === 'number' ? p.chunkCount : null;
+      return (
+        <SystemLine key={key}>
+          🎙 Voice recording stopped
+          {chunks != null ? ` · ${chunks} audio chunk${chunks === 1 ? '' : 's'} kept` : ''}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+    case 'voice.segment': {
+      const text = typeof p.text === 'string' ? p.text.trim() : '';
+      if (!text) return null;
+      const speaker =
+        typeof p.speaker === 'string' && p.speaker ? friendlyName(p.speaker) : 'Someone';
+      return <VoiceLine key={key} speaker={speaker} text={text} time={time} />;
+    }
     case 'chat.message': {
       // #1305: the append path stamps the sender's displayName onto the
       // payload — prefer it, and fall back to a compact id handle only for
       // events that genuinely carry no name (pre-fix history).
-      const stamped = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
+      const stamped =
+        typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
       const actor = String(e.actorId ?? 'you');
-      const who = friendlyName(stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor));
+      const who = friendlyName(
+        stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor),
+      );
       const text = String(p.text ?? '');
-      // 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): a plain,
-      // undirected HUMAN message in an OPEN incident gets a room-visible
-      // client-side cue. Agent/edge-authored chat.message rows (a real,
-      // distinct case — opening-context.ts's own actorType==='human' filter
-      // exists for exactly this reason) and closed/resolved/archived
-      // incidents show no indicator — mirrors shouldReact's own gates
-      // exactly, without touching that gate at all.
-      const notDirected = e.actorType === 'human' && ctx.incidentOpen === true && !isDirectedAddress(text);
+      // 2026-09-13 (operator directive): Beacon answers every message in an
+      // open room, so the 20260822 "not addressed to Beacon" cue would now be
+      // false. `isDirectedAddress` stays exported and sync-tested for the
+      // `CHAT_REACTION_ALWAYS_REPLY=false` deployment that keeps the old gate.
+      void isDirectedAddress;
+      void ctx.incidentOpen;
       return (
-        <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo} notDirected={notDirected}>
+        <HumanBubble
+          key={key}
+          who={who}
+          time={time}
+          answers={ctx.answers?.get(e.seq ?? -1)}
+          onJumpTo={ctx.onJumpTo}
+        >
           {text}
         </HumanBubble>
       );
@@ -401,7 +522,11 @@ export function renderMessage(
       // action log — with the source badge so which integration it relies on
       // is visible at a glance, same as a widget's own badge.
       return (
-        <div key={key} data-seq={e.seq} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
+        <div
+          key={key}
+          data-seq={e.seq}
+          className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}
+        >
           <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
           {queryLine(p as Record<string, unknown>)}
         </div>
@@ -413,7 +538,9 @@ export function renderMessage(
       // Feature 20260817-095429 (FR-006): a template-built reply is disclosed
       // as such, in a compact line, not dressed as the agent's own words.
       if (p.disclosedAsTemplated === true) {
-        return <AutoReplyLine key={key} text={String(p.text ?? '')} provenance={prov} time={time} />;
+        return (
+          <AutoReplyLine key={key} text={String(p.text ?? '')} provenance={prov} time={time} />
+        );
       }
       return (
         <AgentBubble key={key} time={time}>
@@ -434,7 +561,16 @@ export function renderMessage(
       // line the agent cites — so "somewhere in the repo" is always a link
       // you can open, never a description to go re-find yourself.
       const codeRef = p.codeRef as unknown as
-        | { owner: string; repo: string; ref: string; path?: string; lineStart?: number; lineEnd?: number; pullRequestNumber?: number; permalink: string }
+        | {
+            owner: string;
+            repo: string;
+            ref: string;
+            path?: string;
+            lineStart?: number;
+            lineEnd?: number;
+            pullRequestNumber?: number;
+            permalink: string;
+          }
         | undefined;
       return (
         <AgentBubble key={key} time={time}>
@@ -460,14 +596,36 @@ export function renderMessage(
     // earned admission (ChatStream filters on the admitted set) — so by the time
     // this renders, the gate has already been passed. Rendered as an ordinary
     // room contribution: admission changed its VISIBILITY, not its authority.
-    case 'claim.staged':
+    case 'claim.staged': {
+      // 2026-09-13: an admitted claim is rendered under ITS AUTHOR. A human's
+      // (or their agent's) claim used to render under Beacon's mark with the
+      // author demoted to a trailing suffix, so the same finding appeared twice
+      // with two authors. Only the central agent's own claims are Beacon's.
+      const human = typeof p.humanActorId === 'string' ? p.humanActorId : '';
+      const stampedName = typeof p.displayName === 'string' ? p.displayName : '';
+      const isCentralAgent =
+        !human || stampedName === 'Diagnosis Agent' || stampedName === 'diagnosis-agent';
+      if (isCentralAgent) {
+        return (
+          <AgentBubble key={key} time={time}>
+            <b>✦ Claim</b> <span className="wr-mono">[{String(p.claimClass ?? 'claim')}]</span>{' '}
+            {String(p.statement ?? '')}
+          </AgentBubble>
+        );
+      }
+      const attr = attributionFromPayload(p as Record<string, unknown>);
       return (
-        <AgentBubble key={key} time={time}>
-          <b>✦ Claim</b> <span className="wr-mono">[{String(p.claimClass ?? 'claim')}]</span>{' '}
+        <EdgeBubble
+          key={key}
+          who={attributionLabel(attr)}
+          label={`claim · ${String(p.claimClass ?? 'claim')}`}
+          time={time}
+          color={agentColor(human)}
+        >
           {String(p.statement ?? '')}
-          {p.displayName ? <span className="ds-muted"> — {String(p.displayName)}</span> : null}
-        </AgentBubble>
+        </EdgeBubble>
       );
+    }
 
     case 'agent.hypothesis.raised':
       return (
@@ -505,8 +663,12 @@ export function renderMessage(
       );
 
     case 'remediation.proposed': {
-      const noAction = p.insufficientEvidence === true || p.kind === 'none' || String(p.dryRunPreview ?? '') === '(no action)';
-      const who = p.origin === 'workflow' ? 'A workflow step' : p.humanActorId ? 'A member' : AGENT_NAME;
+      const noAction =
+        p.insufficientEvidence === true ||
+        p.kind === 'none' ||
+        String(p.dryRunPreview ?? '') === '(no action)';
+      const who =
+        p.origin === 'workflow' ? 'A workflow step' : p.humanActorId ? 'A member' : AGENT_NAME;
       if (noAction) {
         return (
           <SystemLine key={key}>
@@ -514,17 +676,37 @@ export function renderMessage(
           </SystemLine>
         );
       }
-      const label = p.track === 'fast-stabilization' ? 'fast fix' : p.track === 'production-mitigation' ? 'durable fix' : undefined;
-      return <SuggestionLine key={key} mark="✦" who={who} label={label} description={String(p.description ?? '')} seq={e.seq} time={time} ctx={ctx} />;
+      const label =
+        p.track === 'fast-stabilization'
+          ? 'fast fix'
+          : p.track === 'production-mitigation'
+            ? 'durable fix'
+            : undefined;
+      return (
+        <SuggestionLine
+          key={key}
+          mark="✦"
+          who={who}
+          label={label}
+          description={String(p.description ?? '')}
+          seq={e.seq}
+          time={time}
+          ctx={ctx}
+        />
+      );
     }
 
     // Feature 20260817-095429 (FR-018): the record itself, as a system line.
     case 'remediation.applied-externally': {
-      const by = typeof p.displayName === 'string' && p.displayName ? friendlyName(p.displayName) : 'a member';
+      const by =
+        typeof p.displayName === 'string' && p.displayName
+          ? friendlyName(p.displayName)
+          : 'a member';
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
       return (
         <SystemLine key={key} tone="accent">
-          ✓ {by} recorded that {src != null ? `suggestion #${src}` : 'a suggestion'} was applied externally
+          ✓ {by} recorded that {src != null ? `suggestion #${src}` : 'a suggestion'} was applied
+          externally
           {p.note ? `: ${String(p.note)}` : ''}
           {time ? ` · ${time}` : ''}
         </SystemLine>
@@ -544,7 +726,8 @@ export function renderMessage(
           : `set the status to ${status}`;
       return (
         <SystemLine key={key} tone={status === 'open' ? 'warning' : 'success'}>
-          {status === 'open' ? '↺' : '✓'} {by ? `${friendlyName(by)} ` : ''}{verb}
+          {status === 'open' ? '↺' : '✓'} {by ? `${friendlyName(by)} ` : ''}
+          {verb}
           {p.note ? `: ${String(p.note)}` : ''}
           {time ? ` · ${time}` : ''}
         </SystemLine>
@@ -554,12 +737,16 @@ export function renderMessage(
     // Feature 20260817-095429 (FR-014): pin / unpin as system lines.
     case 'widget.pinned':
     case 'widget.unpinned': {
-      const by = typeof p.displayName === 'string' && p.displayName ? friendlyName(p.displayName) : 'a member';
+      const by =
+        typeof p.displayName === 'string' && p.displayName
+          ? friendlyName(p.displayName)
+          : 'a member';
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
       return (
         <SystemLine key={key} tone="accent">
-          ▦ {by} {e.type === 'widget.pinned' ? 'pinned' : 'unpinned'} widget{src != null ? ` #${src}` : ''}{' '}
-          {e.type === 'widget.pinned' ? 'to' : 'from'} the shared canvas{time ? ` · ${time}` : ''}
+          ▦ {by} {e.type === 'widget.pinned' ? 'pinned' : 'unpinned'} widget
+          {src != null ? ` #${src}` : ''} {e.type === 'widget.pinned' ? 'to' : 'from'} the shared
+          canvas{time ? ` · ${time}` : ''}
         </SystemLine>
       );
     }
@@ -570,7 +757,8 @@ export function renderMessage(
     case 'stage.changed': {
       const stage = String(p.stage ?? '');
       if (!stage) return null;
-      const label = stage === 'landfall' ? 'Landfall' : stage.charAt(0).toUpperCase() + stage.slice(1);
+      const label =
+        stage === 'landfall' ? 'Landfall' : stage.charAt(0).toUpperCase() + stage.slice(1);
       return (
         <SystemLine key={key} tone="accent">
           → Advanced to {label}
@@ -587,8 +775,16 @@ export function renderMessage(
     // a workflow-configured query step's outcome — deliberately its own
     // event type, not agent.finding/edge.finding (findings.ts).
     case 'workflow.finding': {
-      const raw = e.payload as { stage?: string; integrationId?: string; operation?: string; error?: string; unavailable?: boolean };
-      const where = raw.integrationId ? `${raw.integrationId} · ${raw.operation ?? ''}` : String(raw.operation ?? '');
+      const raw = e.payload as {
+        stage?: string;
+        integrationId?: string;
+        operation?: string;
+        error?: string;
+        unavailable?: boolean;
+      };
+      const where = raw.integrationId
+        ? `${raw.integrationId} · ${raw.operation ?? ''}`
+        : String(raw.operation ?? '');
       if (raw.unavailable) {
         return (
           <SystemLine key={key} tone="warning">
@@ -657,11 +853,13 @@ export function renderMessage(
     }
 
     case 'oncall.escalation.exhausted': {
-      const levelsTried = Array.isArray(p.levelsTried) ? (p.levelsTried as unknown as number[]) : [];
+      const levelsTried = Array.isArray(p.levelsTried)
+        ? (p.levelsTried as unknown as number[])
+        : [];
       return (
         <SystemLine key={key} tone="danger">
-          ⚠ Escalation chain exhausted — every level tried ({levelsTried.join(', ') || '—'}), still no answer.
-          A human needs to step in.
+          ⚠ Escalation chain exhausted — every level tried ({levelsTried.join(', ') || '—'}), still
+          no answer. A human needs to step in.
           {time ? ` · ${time}` : ''}
         </SystemLine>
       );
@@ -737,7 +935,17 @@ export function renderMessage(
     if (e.type === 'edge.action.proposed') {
       // 20260903-223324 (US1): an edge companion's suggestion is one line, like
       // the agent's; the Remediation widget footer lists it with the control.
-      return <SuggestionLine key={key} mark="◆" who={`${who}'s agent`} description={String(p.description ?? '')} seq={e.seq} time={time} ctx={ctx} />;
+      return (
+        <SuggestionLine
+          key={key}
+          mark="◆"
+          who={`${who}'s agent`}
+          description={String(p.description ?? '')}
+          seq={e.seq}
+          time={time}
+          ctx={ctx}
+        />
+      );
     }
   }
 
