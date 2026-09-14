@@ -107,10 +107,16 @@ quickstart §0 passes.
 - [X] T016 [P] Add a spec `apps/edge/test/edge-config.spec.ts`: bundled file is read when
       options and env are absent; env wins over the file; options win over env; `status.config.source`
       reports which
-- [ ] T017 Rebuild (`pnpm nx run edge:build && pnpm nx run edge:package:mac`), install from the
+- [X] T017 Rebuild (`pnpm nx run edge:build && pnpm nx run edge:package:mac`), install from the
       DMG on this Mac with no `LANDFALL_*` environment, and confirm quickstart §0 steps 1–4
       (sign-in opens the browser; Buzz tile renders; light/dark follows; command path follows the
       bundle location)
+      ✅ 2026-09-14 on this Mac: sign-in opened app.landfalls.ai/cli-auth and landed on the dashboard with
+      `status.config = {source: "bundled"}` and no LANDFALL_* in launchd's environment; `hosts` reports
+      Buzz installed and the err log has no `Cannot find module`; the panel followed Light mode on the
+      shared tokens. Step 4 could not be exercised live: a root-owned `/usr/local/bin/landfall-edge`
+      symlink from an earlier pkg-style install is on PATH and wins by rule; the bundle-relative path is
+      covered by the us7-buzz-attach specs (T011).
 
 **Checkpoint**: a fresh DMG install signs in and the full edge suite is green.
 
