@@ -539,23 +539,23 @@ user-mode removal; updater only when signed.
 
 **Independent Test**: quickstart §7 with Buzz Desktop 0.5.23.
 
-- [ ] T095 [US7] Create `apps/edge/src/daemon/harness/buzz-snapshot.ts`: write
+- [X] T095 [US7] Create `apps/edge/src/daemon/harness/buzz-snapshot.ts`: write
       `~/Library/Application Support/ai.landfalls.edge/buzz/landfall.agent.json` (0600) with the
       buzz-one-action §1 fields (`agent_command_override` from `resolvedAgentCommand()`,
       `system_prompt`/`display_name` from `buzz-persona.generated.ts`, `persona_source_version`
       from the pack commit); no `pubkey`/`auth_tag`/key fields
-- [ ] T096 [US7] In `apps/edge/src/daemon/main.ts` `attachHost()`: drop the `channelId`
+- [X] T096 [US7] In `apps/edge/src/daemon/main.ts` `attachHost()`: drop the `channelId`
       requirement; flow per buzz-one-action §2 (already-verified → `verified`; else write snapshot,
       `open -R <file>`, `open -a Buzz`, start the existing poll, return `pending` with the one
       sentence); delete `draftCreate`, `listChannels`, `BUZZ_PASTE_VALUES`'s paste UI from
       `apps/edge/src/daemon/harness/buzz-host.ts` (keep `buzzPasteValues()`/`resolvedAgentCommand()`)
-- [ ] T097 [US7] Update `apps/edge/src/panel/ui/HostCard.tsx`: remove the channel input and paste
+- [X] T097 [US7] Update `apps/edge/src/panel/ui/HostCard.tsx`: remove the channel input and paste
       list; show the single instruction with a "Show file" button; keep detach's owner step
-- [ ] T098 [P] [US7] Update `apps/edge/test/us7-buzz-attach.spec.ts` in the `createUs5Sandbox`:
+- [X] T098 [P] [US7] Update `apps/edge/test/us7-buzz-attach.spec.ts` in the `createUs5Sandbox`:
       snapshot written with the exact field set and no identity material; `attach { host: 'buzz' }`
       without `channelId` → `pending`; a managed-agents entry running `landfall-edge.sh` → `verified`;
       timeout keeps `pending`; detach unchanged; `draftCreate` no longer exported
-- [ ] T099 [P] [US7] Update `apps/edge/src/daemon/ipc/protocol.ts` `hostAttach` result type
+- [X] T099 [P] [US7] Update `apps/edge/src/daemon/ipc/protocol.ts` `hostAttach` result type
       (no `pasteValues` paste step; `instruction`, `snapshotPath`) and `apps/edge/src/panel/ui/daemon.ts`
 - [ ] T100 [US7] Live check with Buzz Desktop 0.5.23 (quickstart §7): importer accepts the
       `pubkey`-less file and mints identity? `agent_command_override` survives? Buzz spawns the

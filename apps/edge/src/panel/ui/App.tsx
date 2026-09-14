@@ -540,8 +540,8 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
                 components={components}
                 onInstallCli={onInstallCli}
                 onAttach={onAttachHarness}
-                onAttachHost={async (hostId, channelId) => {
-                  await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
+                onAttachHost={async (hostId) => {
+                  assertAttachAccepted(await attachHost(hostId, `panel-attach-host-${hostId}-${Date.now()}`));
                   await refresh();
                 }}
                 onDetachHost={async (hostId) => {

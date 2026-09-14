@@ -132,7 +132,9 @@ export interface HarnessDetachResult {
  * the write is accepted; the owner's approval arrives later, through `hosts`. */
 export interface HostAttachResult {
   outcome: 'pending' | 'verified' | 'failed';
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  /** buzz-one-action §2: the sentence and the snapshot, while pending. */
+  instruction?: string;
+  snapshotPath?: string;
   nextStep?: string;
   detail?: string;
 }
@@ -166,7 +168,7 @@ export interface WriteVerbDeps {
    * 20260905-104436). Optional for the same reason `attachHarness` is: absence
    * is an honest refusal, never a silent claim.
    */
-  attachHost?: (hostId: string, input: { channelId: string }) => Promise<HostAttachResult>;
+  attachHost?: (hostId: string, input: { channelId?: string }) => Promise<HostAttachResult>;
   detachHost?: (hostId: string) => HostDetachResult;
   /**
    * Self-install §3's one-click CLI install (specs/20260914-090029-edge-
@@ -358,11 +360,12 @@ async function attachThroughHost(
   if (tier !== 'full') {
     return rejected(idempotencyKey, `a session through ${host} runs at the full tier only, not "${tier}"`);
   }
+  // No channel is required (buzz-one-action §1): the owner picks it in Buzz
+  // at import time. One is carried through only if the panel had one.
   const channelId = typeof params.channelId === 'string' ? params.channelId.trim() : '';
-  if (!channelId) return rejected(idempotencyKey, 'attaching through a host needs the channel the agent is drafted into');
   if (!deps.attachHost) return rejected(idempotencyKey, 'this daemon cannot attach through a third-party host');
 
-  const result = await deps.attachHost(host, { channelId });
+  const result = await deps.attachHost(host, channelId ? { channelId } : {});
   if (result.outcome === 'failed') {
     return rejected(idempotencyKey, result.detail ?? `${host} could not be attached`);
   }
@@ -371,7 +374,8 @@ async function attachThroughHost(
     hostAttach: {
       hostId: host,
       state: result.outcome,
-      ...(result.pasteValues ? { pasteValues: result.pasteValues } : {}),
+      ...(result.instruction ? { instruction: result.instruction } : {}),
+      ...(result.snapshotPath ? { snapshotPath: result.snapshotPath } : {}),
       ...(result.nextStep ? { nextStep: result.nextStep } : {}),
       ...(result.detail ? { detail: result.detail } : {}),
     },

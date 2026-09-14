@@ -58,8 +58,6 @@ const buzz: AttachHostView = {
   tradeoffs: ['You work in Landfall’s interface.'],
   state: 'detached',
   stateLabel: 'not attached',
-  channels: [{ id: 'c1', name: 'general' }],
-  pasteLines: [],
 };
 
 const noop = async (): Promise<void> => undefined;
@@ -250,5 +248,43 @@ describe('AttachPage', () => {
     };
     await guard().catch((e: Error) => (reason = e.message));
     expect(reason).toBe('Landfall Edge is not running, so nothing can attach right now.');
+  });
+});
+
+describe('the Buzz host card is one action (T097; buzz-one-action §2)', () => {
+  const card = (view: AttachHostView): string =>
+    renderToStaticMarkup(
+      <AttachSheet selection={{ kind: 'host', hostId: 'buzz' }} views={[]} hosts={[view]} onAttach={noop} onAttachHost={noop} onDetachHost={noop} onClose={() => undefined} />,
+    );
+
+  it('detached: one button, no channel field, nothing to paste', () => {
+    const html = card(buzz);
+    expect(html).toContain('>Attach through Buzz Desktop<');
+    expect(html).not.toMatch(/<input|<select/);
+    expect(html).not.toMatch(/paste|channel id/i);
+    expect(html).not.toContain('>Detach<');
+  });
+
+  it('pending: the daemon\'s one sentence, the file, "Show file", and Detach to abandon', () => {
+    const html = card({
+      ...buzz,
+      state: 'pending',
+      stateLabel: 'waiting for Buzz…',
+      instruction: "In Buzz, import landfall.agent.json (it's selected in Finder), then Save.",
+      snapshotPath: '/Users/me/Library/Application Support/ai.landfalls.edge/buzz/landfall.agent.json',
+    });
+    expect(html).toContain('import landfall.agent.json');
+    expect(html).toContain('>Show file<');
+    expect(html).toContain('landfall.agent.json</code>');
+    expect(html).toContain('>Detach<');
+    expect(html).not.toContain('>Attach through Buzz Desktop<');
+    expect(html).not.toMatch(/<input|<select/);
+  });
+
+  it('verified: the owner\'s archive step beside Detach', () => {
+    const html = card({ ...buzz, state: 'verified', stateLabel: 'attached: Buzz Desktop runs Landfall Edge for this agent', ownerStep: 'buzz agents archive abc' });
+    expect(html).toContain('attached: full');
+    expect(html).toContain('buzz agents archive abc');
+    expect(html).not.toContain('>Show file<');
   });
 });

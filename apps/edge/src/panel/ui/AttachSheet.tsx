@@ -26,7 +26,7 @@ export interface AttachSheetProps {
   hosts: AttachHostView[];
   attached?: Record<string, TierId | 'detached'>;
   onAttach(harnessId: string, tier: TierId): Promise<void>;
-  onAttachHost(hostId: string, channelId: string): Promise<void>;
+  onAttachHost(hostId: string): Promise<void>;
   onDetachHost(hostId: string): Promise<void>;
   onClose(): void;
   /** Self-install §3 (T090): the CLI's `components` row and the install. */

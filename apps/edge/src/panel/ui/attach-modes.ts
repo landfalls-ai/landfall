@@ -270,24 +270,22 @@ export interface AttachHostView {
   state: 'detached' | 'pending' | 'verified';
   stateLabel: string;
   channelId?: string;
-  channels: Array<{ id: string; name: string }>;
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
-  /** The exact strings to show beside a copy button, in the order the form
-   * asks for them. */
-  pasteLines: Array<{ label: string; value: string }>;
+  /** While pending (buzz-one-action §2): the one sentence and the file the
+   * "Show file" button reveals again. */
+  instruction?: string;
+  snapshotPath?: string;
   /** The owner's own step after a detach. */
   ownerStep?: string;
 }
 
 const HOST_STATE_LABELS: Record<AttachHostView['state'], string> = {
   detached: 'not attached',
-  pending: 'waiting for the owner to approve the drafted agent in Buzz Desktop',
+  pending: 'waiting for Buzz…',
   verified: 'attached: Buzz Desktop runs Landfall Edge for this agent',
 };
 
 export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
   const state: AttachHostView['state'] = status.attachment?.state ?? 'detached';
-  const pasteValues = status.pasteValues;
   return {
     hostId: status.hostId,
     displayName: status.displayName,
@@ -302,21 +300,14 @@ export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
       `${status.displayName} spawns Landfall Edge as the agent it runs. ` + TIER_SUMMARIES.full,
     tradeoffs: [
       ...TIER_TRADEOFFS.full,
-      'Landfall Edge writes nothing into Buzz: the owner approves a drafted agent in Buzz Desktop and pastes two ' +
-        'values into its form. Detaching removes the record here; the owner archives the agent in Buzz.',
+      'Landfall Edge writes nothing into Buzz: it prepares an import file and the owner imports it in Buzz Desktop, ' +
+        'once. Detaching removes the record here; the owner archives the agent in Buzz.',
     ],
     state,
     stateLabel: HOST_STATE_LABELS[state],
     ...(status.attachment?.channelId ? { channelId: status.attachment.channelId } : {}),
-    channels: status.channels ?? [],
-    ...(pasteValues ? { pasteValues } : {}),
-    pasteLines: pasteValues
-      ? [
-          { label: 'Agent command', value: pasteValues.agentCommand },
-          { label: 'Agent args', value: pasteValues.agentArgs.join(' ') },
-          { label: 'MCP command', value: pasteValues.mcpCommand || '(leave empty)' },
-        ]
-      : [],
+    ...(status.instruction ? { instruction: status.instruction } : {}),
+    ...(status.snapshotPath ? { snapshotPath: status.snapshotPath } : {}),
     ...(status.attachment?.agentPubkey
       ? { ownerStep: `buzz agents archive ${status.attachment.agentPubkey}` }
       : {}),
@@ -332,18 +323,19 @@ export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
  * from the panel. Only the ATTACH form needs the host to be present.
  */
 export function hostCardSections(
-  view: Pick<AttachHostView, 'installed' | 'state' | 'pasteLines'>,
+  view: Pick<AttachHostView, 'installed' | 'state'>,
 ): {
   unavailable: boolean;
   attachForm: boolean;
-  paste: boolean;
+  /** The one-sentence instruction and "Show file", while Buzz has the file. */
+  instruction: boolean;
   detach: boolean;
 } {
   const attached = view.state !== 'detached';
   return {
     unavailable: !view.installed,
     attachForm: view.installed && !attached,
-    paste: attached && view.pasteLines.length > 0,
+    instruction: view.state === 'pending',
     detach: attached,
   };
 }

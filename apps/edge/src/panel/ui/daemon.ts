@@ -245,11 +245,13 @@ export async function attachHarness(harnessId: string, tier: string, idempotency
 }
 
 /**
- * Attach through a HOST (feature 20260905-104436, T039). The ack carries the
- * paste values the owner needs; the owner's approval arrives through `hosts`.
+ * Attach through a HOST (feature 20260905-104436, T039; one owner action
+ * since specs/20260914-090029-edge-desktop-parity, T099). No channel: the
+ * daemon writes its snapshot and reveals it; the owner's import arrives
+ * through `hosts`. Calling it again while pending reveals the file again.
  */
-export async function attachHost(hostId: string, channelId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
-  const envelope = await call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'full', host: hostId, channelId, idempotencyKey });
+export async function attachHost(hostId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'full', host: hostId, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
 }
 

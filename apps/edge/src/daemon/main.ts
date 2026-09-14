@@ -36,7 +36,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 import { IncidentDeliverySchema } from '@landfall/contracts';
 
@@ -71,12 +71,11 @@ import {
   buzzArchiveStep,
   buzzPasteValues,
   detectBuzz,
-  draftCreate,
-  listChannels,
   readManagedAgents,
   runsLandfallEdge,
 } from './harness/buzz-host';
-import { BUZZ_PERSONA_DISPLAY_NAME, BUZZ_PERSONA_PROMPT } from './harness/buzz-persona.generated';
+import { BUZZ_IMPORT_INSTRUCTION, writeBuzzSnapshot } from './harness/buzz-snapshot';
+import { BUZZ_PERSONA_DISPLAY_NAME, BUZZ_PERSONA_PROMPT, BUZZ_PERSONA_SOURCE_VERSION } from './harness/buzz-persona.generated';
 import { contribute, type ContributeInput } from './capture/contribute';
 import { ChangeJournal } from './harness/change-journal';
 import {
@@ -235,6 +234,10 @@ export interface DaemonOptions {
   edgeAgentLabel?: string;
   log?: (message: string, error?: unknown) => void;
   now?: () => Date;
+  /** `open …` (reveal a file in Finder, bring an app to the front) for the
+   * Buzz one-action attach (T096). Injected so a test records the argv
+   * instead of opening Finder on the machine running the suite. */
+  openExternal?: (argv: string[]) => void;
   reaperIntervalMs?: number;
 }
 
@@ -402,7 +405,7 @@ export class EdgeDaemon {
    * agent (feature 20260905-104436, T037). ONE at a time — a second `attach`
    * replaces it. Cleared on `verified`, on timeout and on detach.
    */
-  private hostAttachPoll?: { hostId: string; channelId: string; timer: NodeJS.Timeout; startedAt: number };
+  private hostAttachPoll?: { hostId: string; channelId: string; timer: NodeJS.Timeout; startedAt: number; snapshotPath?: string };
 
   readonly store: MirrorStore;
   readonly socketPath: string;
@@ -1462,7 +1465,16 @@ export class EdgeDaemon {
    * the mirror. Nothing is journaled because nothing Landfall-owned was written
    * into a third party's file (FR-036 by construction).
    */
-  async attachHost(hostId: string, input: { channelId: string }): Promise<HostAttachResult> {
+  /**
+   * Attach through Buzz Desktop in ONE owner action (specs/20260914-090029-
+   * edge-desktop-parity, T096; contracts/buzz-one-action.md §2).
+   *
+   * Edge writes its own import snapshot (no identity in it), reveals it in
+   * Finder, brings Buzz to the front and polls, read-only, for the agent the
+   * owner imports. No channel is asked for: the owner picks one in Buzz. No
+   * `draft-create`: the real CLI refuses it without a key Edge does not hold.
+   */
+  async attachHost(hostId: string, input: { channelId?: string }): Promise<HostAttachResult> {
     if (hostId !== BUZZ_HOST_ID) {
       return { outcome: 'failed', detail: `Landfall Edge cannot attach through ${hostId}` };
     }
@@ -1473,39 +1485,45 @@ export class EdgeDaemon {
         detail:
           detection.reason === 'cli-failed'
             ? `Buzz Desktop is installed but its buzz command did not run: ${detection.detail ?? 'unknown error'}`
-            : 'Buzz Desktop is not installed',
+            : 'Buzz Desktop is not installed — get it from Buzz (https://buzz.app)',
       };
     }
 
-    // Already approved on a previous attempt? Then there is nothing to draft.
+    // Already imported on a previous attempt? Then there is nothing to write.
     const already = readManagedAgents().find(runsLandfallEdge);
     if (already) {
-      this.recordHostAttachment(hostId, input.channelId, already.pubkey, already.displayName);
-      return { outcome: 'verified', pasteValues: buzzPasteValues() };
+      this.recordHostAttachment(hostId, input.channelId ?? '', already.pubkey, already.displayName);
+      return { outcome: 'verified' };
     }
 
-    const drafted = await draftCreate({
-      channelId: input.channelId,
-      displayName: BUZZ_PERSONA_DISPLAY_NAME,
+    const paste = buzzPasteValues();
+    const snapshotPath = writeBuzzSnapshot({
+      agentCommand: paste.agentCommand,
+      agentArgs: paste.agentArgs,
       systemPrompt: BUZZ_PERSONA_PROMPT,
+      displayName: BUZZ_PERSONA_DISPLAY_NAME,
+      personaSourceVersion: BUZZ_PERSONA_SOURCE_VERSION,
     });
-    if (!drafted.ok) {
-      // The form did not open. Still hand back the paste values: the owner can
-      // create the agent by hand from the same persona (the pack README's
-      // route), and the poll below will notice when they do.
-      this.options.log?.(`attach: buzz draft-create did not open the form: ${drafted.detail ?? 'unknown'}`);
+    this.openExternal(['-R', snapshotPath]);
+    this.openExternal(['-a', 'Buzz']);
+    this.startHostAttachPoll(hostId, input.channelId ?? '');
+    this.hostAttachPoll!.snapshotPath = snapshotPath;
+    return { outcome: 'pending', instruction: BUZZ_IMPORT_INSTRUCTION, snapshotPath, nextStep: 'import-in-buzz' };
+  }
+
+  /** `open` on macOS, detached; the test seam records instead. */
+  private openExternal(argv: string[]): void {
+    if (this.options.openExternal) {
+      this.options.openExternal(argv);
+      return;
     }
-    this.startHostAttachPoll(hostId, input.channelId);
-    return {
-      outcome: 'pending',
-      pasteValues: buzzPasteValues(),
-      nextStep: 'approve-in-buzz',
-      ...(drafted.ok
-        ? {}
-        : {
-            detail: `Buzz did not open its create-agent form (${drafted.detail ?? 'unknown'}); create the agent by hand with these values`,
-          }),
-    };
+    try {
+      const child = spawn('open', argv, { stdio: 'ignore', detached: true });
+      child.on('error', (error) => this.options.log?.(`attach: open ${argv[0] ?? ''} failed`, error));
+      child.unref();
+    } catch (error) {
+      this.options.log?.('attach: open failed', error);
+    }
   }
 
   private startHostAttachPoll(hostId: string, channelId: string): void {
@@ -1520,7 +1538,7 @@ export class EdgeDaemon {
           return;
         }
         if (Date.now() - startedAt > HOST_ATTACH_POLL_TIMEOUT_MS) {
-          this.options.log?.('attach: the Buzz agent was not approved within the poll window; the paste values still apply');
+          this.options.log?.('attach: the Buzz agent was not imported within the poll window; the snapshot and the instruction still apply');
           this.stopHostAttachPoll();
         }
       } catch (error) {
@@ -1569,13 +1587,13 @@ export class EdgeDaemon {
       const attachment = row
         ? {
             state: 'verified' as const,
-            channelId: row.channelId,
+            ...(row.channelId ? { channelId: row.channelId } : {}),
             agentPubkey: row.agentPubkey,
             displayName: row.displayName,
             ...(row.verifiedAt ? { verifiedAt: row.verifiedAt } : {}),
           }
         : pending
-          ? { state: 'pending' as const, channelId: this.hostAttachPoll!.channelId }
+          ? { state: 'pending' as const, ...(this.hostAttachPoll!.channelId ? { channelId: this.hostAttachPoll!.channelId } : {}) }
           : undefined;
       return {
         hostId: host.id,
@@ -1583,10 +1601,12 @@ export class EdgeDaemon {
         installed: host.installed,
         ...(host.reason ? { reason: host.reason } : {}),
         ...(attachment ? { attachment } : {}),
-        ...(host.id === BUZZ_HOST_ID
+        // buzz-one-action §2: while pending, the sentence and the file, so a
+        // panel reopened mid-flow shows the same thing the ack did.
+        ...(pending
           ? {
-              pasteValues: buzzPasteValues(),
-              channels: host.installed ? listChannels() : [],
+              instruction: BUZZ_IMPORT_INSTRUCTION,
+              ...(this.hostAttachPoll!.snapshotPath ? { snapshotPath: this.hostAttachPoll!.snapshotPath } : {}),
             }
           : {}),
       };

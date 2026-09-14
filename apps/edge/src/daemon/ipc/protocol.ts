@@ -822,17 +822,23 @@ export interface WriteParams {
 }
 
 /**
- * What an `attach` naming a host hands back (feature 20260905-104436, T037).
+ * What an `attach` naming a host hands back (feature 20260905-104436, T037;
+ * one owner action since specs/20260914-090029-edge-desktop-parity T099,
+ * contracts/buzz-one-action.md §2).
  *
  * `state` is `pending` until the daemon's read-only poll sees the owner's
- * approved agent naming `landfall-edge`, then `verified`. `pasteValues` are
- * the exact strings the owner types into the third party's create-agent form;
- * Edge never writes them anywhere itself (FR-036 by construction).
+ * imported agent naming `landfall-edge`, then `verified`. While pending, the
+ * daemon has written its own import snapshot (`snapshotPath`, revealed in
+ * Finder) and the sheet shows `instruction`, one sentence; nothing is typed.
+ * Edge never writes into the third party itself (FR-036 by construction).
  */
 export interface HostAttachAck {
   hostId: string;
   state: 'pending' | 'verified' | 'failed' | 'detached';
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  /** The one sentence the sheet shows while pending. */
+  instruction?: string;
+  /** Edge's own snapshot file, for the sheet's "Show file" button. */
+  snapshotPath?: string;
   nextStep?: string;
   /** On detach: the one command the OWNER runs, since Edge cannot and must not
    * stop a process the third party supervises. */
@@ -847,7 +853,8 @@ export interface AttachHostStatus {
   installed: boolean;
   /** Why not, when `installed` is false. */
   reason?: string;
-  /** The attachment on THIS machine, if any. */
+  /** The attachment on THIS machine, if any. `channelId` is filled only
+   * when the host's own file reports one (buzz-one-action §1). */
   attachment?: {
     state: 'pending' | 'verified';
     channelId?: string;
@@ -855,12 +862,10 @@ export interface AttachHostStatus {
     displayName?: string;
     verifiedAt?: string;
   };
-  /** What the owner pastes, repeated here so a panel reopened mid-flow can
-   * still show them. */
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
-  /** Channels the host could list for a picker. Empty when the host's CLI
-   * needs an identity Edge does not hold — the panel then asks for an id. */
-  channels?: Array<{ id: string; name: string }>;
+  /** While `pending`: the one sentence and the snapshot file, repeated here
+   * so a panel reopened mid-flow can still show them (buzz-one-action §2). */
+  instruction?: string;
+  snapshotPath?: string;
 }
 
 /** `search` — one query against the room, answered by the control plane's own

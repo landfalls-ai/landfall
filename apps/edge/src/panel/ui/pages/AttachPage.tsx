@@ -25,7 +25,7 @@ export interface AttachPageProps {
    * said, and the sheet says attaching is not possible right now. */
   daemonAbsent: boolean;
   onAttach(harnessId: string, tier: TierId): Promise<void>;
-  onAttachHost(hostId: string, channelId: string): Promise<void>;
+  onAttachHost(hostId: string): Promise<void>;
   onDetachHost(hostId: string): Promise<void>;
   /** Self-install §3 (T090): the `components` read, for the CLI row. */
   components?: ComponentStatus[];

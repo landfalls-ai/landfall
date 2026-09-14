@@ -56,7 +56,7 @@ export interface AttachModePickerProps {
    * its reason for the same reason an unavailable tier is (Rule 3).
    */
   hosts?: AttachHostView[];
-  onAttachHost?(hostId: string, channelId: string): Promise<void>;
+  onAttachHost?(hostId: string): Promise<void>;
   onDetachHost?(hostId: string): Promise<void>;
   /** The tier currently attached per harness, from `status.attach`. Absent means
    * detached, which is the honest first-run state. */

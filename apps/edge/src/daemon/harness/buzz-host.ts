@@ -8,12 +8,16 @@
 // fronts is still claude-code. So this file is not a ninth `HarnessDescriptor`
 // row; it describes the one third party that can spawn `landfall-edge acp`.
 //
-// ⚠️ EDGE WRITES NOTHING INTO BUZZ. Registration goes through Buzz's own
-// owner-reviewed flow (`buzz agents draft-create` opens a prefilled form in
-// Desktop and the OWNER saves it), the two values Edge cannot prefill are shown
-// for the owner to paste, and verification is a READ of the file Desktop writes.
-// There is therefore nothing to journal: FR-036's "zero-config" holds by
-// construction for this tier, the same way it does for the MCP declaration.
+// ⚠️ EDGE WRITES NOTHING INTO BUZZ. Registration is ONE owner action
+// (specs/20260914-090029-edge-desktop-parity, T096; contracts/buzz-one-
+// action.md): Edge writes its own import snapshot (`buzz-snapshot.ts`, in
+// Edge's directory, no identity in it), reveals it in Finder and brings Buzz
+// to the front; the OWNER imports it and saves; verification is a READ of the
+// file Desktop writes. The earlier `buzz agents draft-create` route is gone:
+// the real 0.5.23 CLI refuses it without `BUZZ_PRIVATE_KEY` (exit 3), which
+// Edge does not hold and must not (FR-031). There is nothing to journal:
+// FR-036's "zero-config" holds by construction for this tier, the same way it
+// does for the MCP declaration.
 //
 // ⚠️ THE ONE FILE READ IS PARSED AS AN ALLOW-LIST. Desktop's
 // `managed-agents.json` carries each managed agent's owner attestation beside
@@ -31,10 +35,10 @@
 // The same two `discover.ts` ported from `platform.go`: `HOME` redirects the
 // Application Support path, `LANDFALL_TEST_APP_ROOT` replaces `/Applications`.
 // Both re-read per call. A third, `LANDFALL_TEST_BUZZ_BIN`, names a stand-in for
-// the `buzz` CLI so the draft-create argv can be asserted without Buzz. A
-// fourth, `LANDFALL_TEST_RESOURCES_ROOT`, stands in for the running bundle's
+// the `buzz` CLI so detection can be asserted without Buzz. A fourth,
+// `LANDFALL_TEST_RESOURCES_ROOT`, stands in for the running bundle's
 // `Contents/Resources` (`resolvedAgentCommand` below).
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -44,12 +48,12 @@ import { appBundleCandidates, homeDir, isOnPath } from './discover';
 export const BUZZ_HOST_ID = 'buzz';
 export const BUZZ_DISPLAY_NAME = 'Buzz Desktop';
 
-/** What the OWNER types into Buzz's create-agent form. `mcpCommand` is empty
- * on purpose: Edge declares its own MCP server on `session/new` (T168), and a
- * second one from the form would shadow the `landfall` name.
+/** What the import snapshot carries for the command (`buzz-snapshot.ts`).
+ * `mcpCommand` is empty on purpose: Edge declares its own MCP server on
+ * `session/new` (T168), and a second one would shadow the `landfall` name.
  *
  * `agentCommand` here is the FALLBACK/documented value, not necessarily what
- * gets shown — see {@link buzzPasteValues}. It stays a bare literal because
+ * gets written — see {@link buzzPasteValues}. It stays a bare literal because
  * every existing test asserts against it directly and it is still exactly
  * right on a machine where the shim genuinely is on `PATH`. */
 export const BUZZ_PASTE_VALUES = {
@@ -231,95 +235,4 @@ export function readManagedAgents(path: string = managedAgentsPath()): ManagedAg
 export function runsLandfallEdge(agent: ManagedAgentSummary): boolean {
   const command = agent.agentCommandOverride.trim();
   return command === 'landfall-edge' || command.endsWith('/landfall-edge') || command.endsWith('/landfall-edge.sh');
-}
-
-export interface DraftCreateInput {
-  channelId: string;
-  displayName: string;
-  systemPrompt: string;
-}
-
-export interface DraftCreateResult {
-  ok: boolean;
-  /** stderr, when the CLI refused — shown to the investigator so "Buzz did not
-   * open the form" names why (a missing identity, a stale channel id). */
-  detail?: string;
-}
-
-/**
- * Ask Buzz Desktop to open its create-agent form, prefilled.
- *
- * ⚠️ THE PROMPT GOES OVER STDIN (`--system-prompt -`), NEVER ON THE COMMAND
- * LINE. A persona is a few kilobytes of prose; an argv that long is visible in
- * the process table and can exceed the platform limit.
- *
- * ⚠️ UNVERIFIED AGAINST A LIVE DESKTOP FORM: whether the form exposes the agent
- * command field for a DRAFTED agent is confirmed by the deployed walkthrough
- * (tasks T041). The fallback the panel offers is the same values pasted into
- * Desktop's edit-agent form.
- */
-export function draftCreate(input: DraftCreateInput): Promise<DraftCreateResult> {
-  const cli = buzzCliPath();
-  if (!cli) return Promise.resolve({ ok: false, detail: 'Buzz Desktop is not installed' });
-  return new Promise((resolve) => {
-    const child = spawn(
-      cli,
-      [
-        'agents',
-        'draft-create',
-        '--channel',
-        input.channelId,
-        '--display-name',
-        input.displayName,
-        '--system-prompt',
-        '-',
-      ],
-      { stdio: ['pipe', 'ignore', 'pipe'] },
-    );
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on('error', (error) => resolve({ ok: false, detail: error.message }));
-    child.on('exit', (code) => {
-      if (code === 0) resolve({ ok: true });
-      else resolve({ ok: false, detail: stderr.trim().slice(0, 500) || `buzz exited with code ${String(code)}` });
-    });
-    child.stdin.end(input.systemPrompt);
-  });
-}
-
-/**
- * List the channels the CLI can see, for a picker.
- *
- * ⚠️ USUALLY EMPTY, AND HONESTLY SO. `buzz channels list` needs a Nostr
- * identity (`BUZZ_PRIVATE_KEY`), and the only identity on this machine belongs
- * to Buzz Desktop — Edge holds no key and asks for none (FR-012). When the
- * environment carries one (a developer's own), the list works; otherwise the
- * panel asks the owner for the channel id, which Desktop shows.
- */
-export function listChannels(): Array<{ id: string; name: string }> {
-  const cli = buzzCliPath();
-  if (!cli) return [];
-  try {
-    const out = execFileSync(cli, ['channels', 'list', '--member', '--format', 'compact'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5_000,
-      env: process.env,
-    });
-    const parsed = JSON.parse(out) as unknown;
-    const rows = Array.isArray(parsed) ? parsed : Array.isArray((parsed as { channels?: unknown })?.channels) ? (parsed as { channels: unknown[] }).channels : [];
-    return rows
-      .map((row) => {
-        const r = (row ?? {}) as Record<string, unknown>;
-        const id = typeof r.id === 'string' ? r.id : typeof r.channel_id === 'string' ? r.channel_id : '';
-        const name = typeof r.name === 'string' ? r.name : id;
-        return id ? { id, name } : undefined;
-      })
-      .filter((row): row is { id: string; name: string } => row !== undefined);
-  } catch {
-    return [];
-  }
 }
