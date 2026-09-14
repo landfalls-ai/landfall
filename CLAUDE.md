@@ -6,9 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Most recently shipped (2026-09-14):** real voice adapters, `specs/20260914-real-voice-adapters/plan.md`:
 LiveKit as the voice room's media transport and any OpenAI-compatible speech API as its engine, both
-chosen by `VOICE_MEDIA_PROVIDER`/`VOICE_STT_PROVIDER` and defaulting to the simulated/mock stand-ins.
-Production wiring (an SFU service, UDP exposure, SSM parameters) is owed by the operator; the plan's
-"Not in this slice" lists it.
+chosen by `VOICE_MEDIA_PROVIDER`/`VOICE_STT_PROVIDER` and defaulting to the simulated/mock stand-ins
+everywhere except `dev`. Production wiring landed the same day (PR #2239): a self-hosted LiveKit
+container on the `dev` app instance, two new security-group ports for its media path, and a Caddy
+`/rtc` route on the existing domain — applied via a targeted `terraform apply` and verified live
+(`voice/capabilities` reports `simulatedMedia: false`, `voice/token` returns a real signed LiveKit
+JWT). STT stays on the mock engine in `dev` on purpose (operator directive: the conversation itself
+matters, not transcription derivatives) — no Whisper/OpenAI wiring exists yet.
 
 **Active plan:** `specs/20260906-204144-data-source-sdk/plan.md` (Data Source SDK: a typed
 `kind` — metrics/logs/changes/chat — on every telemetry operation, `MetricsSource`/`LogsSource`
