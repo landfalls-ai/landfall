@@ -30,9 +30,17 @@ in the 2026-09-14 review; values here are Landfall's):
 
 Explicitly absent: `pubkey`, `auth_tag`, `private_key`, `relay_url`, `team_id`, `slug`,
 `created_at`/`updated_at`, runtime fields — identity and ownership are Buzz's to mint on import
-(FR-012, FR-031). `mcp_command` stays empty because Edge declares its MCP server on `session/new`.
+(this spec's FR-031; the prior Buzz spec's FR-012 custody rule, unchanged). `mcp_command` stays
+empty because Edge declares its MCP server on `session/new`.
 
-## 2. The flow (daemon `attach { host: 'buzz', channelId }`)
+**No channel field, and `channelId` is no longer required.** `attachHost` today requires
+`channelId` (`main.ts:1290`, `:1323`) because `draft-create` needed one, and `listChannels()` could
+never list any without a Nostr key (`buzz-host.ts:268-272`). The snapshot carries no channel; the
+owner adds the agent to a channel in Buzz at import/save time. `attach { host: 'buzz' }` takes no
+`channelId`; the `attach_hosts.channel_id` column stays nullable and is filled only if Buzz's own
+file later reports one.
+
+## 2. The flow (daemon `attach { host: 'buzz' }`)
 
 | Step | Daemon | Panel shows |
 |---|---|---|
@@ -66,5 +74,10 @@ request for a `--command` flag on `buzz agents draft-create` is filed with Block
 
 - `buzz-host.ts:18-24` and the Buzz spec's research line 32: `managed-agents.json` no longer holds
   the private key on 0.5.23 (Keychain-backed); the allow-list parser stays.
-- `draftCreate`'s doc comment: it required `BUZZ_PRIVATE_KEY` + `BUZZ_AUTH_TAG` and could not run.
+- `draftCreate` (`buzz-host.ts:235-264`) is removed. Its own comment only says "UNVERIFIED AGAINST
+  A LIVE DESKTOP FORM"; the reason it goes is external to the repo and recorded in `research.md`
+  R12: the real `buzz` 0.5.23 CLI refuses `draft-create` without `BUZZ_PRIVATE_KEY` (exit 3,
+  `auth_error`) and drafts additionally need `BUZZ_AUTH_TAG`; Edge supplies neither and must not
+  (FR-031), so the call could never succeed on a responder's machine. `listChannels()`
+  (`:268-272`) already documents the same dependency and is removed with it.
 - `apps/docs/src/pages/integrations/Buzz.tsx` and `/edge`: the one-action flow with screenshots.

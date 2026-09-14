@@ -44,9 +44,15 @@ IncidentPage
 - Offline: `StaleBadge` in the header shows the mirror's age from the envelope (`servedFrom:
   'mirror'`); the composer stays enabled and its sends queue through the lib's normal request
   path (the daemon returns a network error the lib already surfaces).
-- Voice: `VoicePanel` mounts; microphone use requires `NSMicrophoneUsageDescription` in the
-  bundle's `Info.plist` and the `com.apple.security.device.audio-input` entitlement — added in
-  `electron-builder.yml`; verified last (research R8, spec Assumptions).
+- Voice: `VoicePanel` mounts as-is. The lib's voice is simulated (`api/voice.ts:12-18`:
+  `joinVoice` returns `{ simulated }`; no `getUserMedia`, `MediaRecorder` or WebRTC anywhere in
+  `libs/warroom-ui`), so no microphone entitlement or `Info.plist` usage string is added; parity is
+  the same panel and controls (senior review F16, spec Assumptions).
+- Guest (joined by link, signed out): the governance/admission-policy reads and admin-admit return
+  401/403 for the incident session (research R2); the page renders a one-line "Sign in to use
+  this" in those slots and everything else works (FR-005).
+- Viewer identity: the page takes `humanActorId` from `status.viewer` (transport-seam §5), never
+  from a token; nothing in the Edge composition reads `window.location`.
 
 ## 3. Application menu (`Menu.setApplicationMenu`, main process)
 
@@ -73,10 +79,17 @@ Menu → renderer via `landfallEdgeNav.onNavigate`; the renderer reports the cur
 ## 5. Sheets and popovers (the "no prose" rule)
 
 - A page shows **titles, labels, controls, values and status chips** only. Any sentence longer
-  than a label lives in an element marked `data-explains="<subject>"` inside a `Modal` sheet, a
-  popover anchored to the element it explains, or a tooltip.
+  than a label lives in an element marked `data-explains="<subject>"` (an attribute introduced by
+  this feature) inside a `Modal` sheet, a popover anchored to the element it explains, or a
+  tooltip. Content written by people or the room — chat messages, claim statements, timeline rows,
+  error strings — lives in slots marked `data-content` and is not chrome; the rule does not apply
+  to it.
 - Attach tiles: icon, name, found/not-found chip, attached-tier chip. The sheet holds
-  `HarnessCard`/`HostCard` unchanged (tradeoffs inline, FR-033).
+  `HarnessCard`/`HostCard` (exported from their modules first; both are module-private today)
+  with every tier's tradeoffs inline (FR-017/FR-018). This is a deliberate reversal of
+  `AttachModePicker.tsx:19-22`'s "not behind a disclosure" rule for the harness *choice* only —
+  the tradeoffs of the chosen harness stay unhidden — and that header comment is rewritten in the
+  same change (senior review F22).
 - Guardrail: the existing `GuardrailIndicator` dot + popover (unconditional dot, full text one click
   away).
 - Connection: the existing `ConnectionState` row (`Ready`/`Connected`/`Reconnecting…`); the

@@ -38,6 +38,10 @@
 ## Notes
 
 - Validation iteration 1 (2026-09-14): all items pass.
+- Validation iteration 2 (2026-09-14, after the senior design review): FR-009 amended (actions
+  surface failure, never queue — it contradicted FR-010 and the transport contract), FR-005
+  gained the guest-mode limit the route guards impose, the voice assumption corrected (the shared
+  voice surface is simulated; no microphone work). Still 16/16; no `[NEEDS CLARIFICATION]`.
 - The plan must sequence the stories by dependency (P1 sign-in before everything; the incident
   page depends on the architectural widening under review) and must carry the review's seven
   live bugs as its Phase 0 — they are fixes, not features, so they are not user stories here.

@@ -25,9 +25,16 @@
   native dependency would need signing and is a stop, not a warning).
 - Shipped via `extraResources` to `Contents/Resources/adapters/`.
 - `ADAPTER_PINS` (`src/daemon/acp/adapters.ts`) gains `launch: { kind: 'bundled', entry }` for the
-  two; `spawnAdapter()` (`acp/connect.ts`) runs
-  `ELECTRON_RUN_AS_NODE=1 <process.execPath> <Resources>/adapters/node_modules/<pkg>/<bin>` with
-  the investigator's env (FR-034 unchanged: their model credentials, never Landfall's).
+  two; `spawnAdapter()` (`acp/connect.ts:101-106`) runs
+  `ELECTRON_RUN_AS_NODE=1 <process.execPath> <Resources>/adapters/node_modules/<pkg>/<bin>` — the
+  same shape `install-hooks.ts:236-263` already uses — with the investigator's own env (their
+  model credentials, never Landfall's; spec Assumptions). `spawnAdapter` passes `env:
+  process.env` (`connect.ts:104`), which under launchd already carries `ELECTRON_RUN_AS_NODE=1`;
+  that variable is **removed from the env** for the native adapters (`cursor`, `gemini`,
+  `copilot`) so they are not run as Node.
+- **UNVERIFIABLE offline** (senior review F18): neither package is in the workspace, so their
+  `bin` entries and native dependencies are checked by `vendor-adapters.mjs`'s assertion at build
+  time — that assertion is the gate, and a `.node` file is a stop.
 - `discover.ts` `fullTier()`: until the bundled launch exists for a harness, precondition
   `isOnPath('npx')` with reason "needs Node and npx on your PATH" — shown disabled in the sheet.
 - Version parity: `ACP_CAPABILITIES` pins (`discover.ts:107-113`) must equal the vendored
@@ -35,6 +42,16 @@
   check.
 
 ## 3. One-click `landfall` CLI install
+
+**This is a recorded widening of the panel-verb rules.** `preload.ts:19-21` and `protocol.ts`'s
+`FORBIDDEN_VERBS` doc state that no panel-callable verb "executes a command, spawns a process, or
+writes to a harness's configuration". `installComponent { id }` downloads a binary and spawns the
+CLI's own installer. It is added to `protocol.ts` with the same kind of reasoned note `hosts`,
+`icons` and `ORG_VERBS` carry, and with these limits: `id` is a closed enum (`'landfall-cli'`
+only), the download URL, version and checksum source are compiled in, no path, URL or argument
+comes from the renderer, and the spawned command is the CLI's installer with a fixed argv. The
+name is not on the forbidden list, so `us6-contract-prohibited.spec.ts` gains an explicit case
+for it. (Senior review F6; plan.md Complexity Tracking.)
 
 | Step | Behaviour |
 |---|---|
@@ -52,15 +69,23 @@ follow-up in `landfalls-ai/landfall-cli` (write the absolute path it was invoked
 after this feature per the two-PR rhythm. Until it lands, the sheet says "installed; add
 `~/Library/Application Support/ai.landfalls.edge/bin` to your PATH" — one line, in the sheet.
 
-## 4. Removal (Settings → This machine → Remove Landfall Edge…)
+## 4. Removal (Settings → This machine → Remove Landfall Edge…) — net-new user-mode layer
 
-- Runs the bundled `uninstall.js` as the user: reverses every journaled harness change
-  (`change_journal`), removes `~/Library/LaunchAgents/ai.landfalls.edge.plist` after `bootout`,
-  removes `~/Library/Application Support/ai.landfalls.edge` and the run dir, prints the same four
-  statuses (`removed`, `left-in-place`, `not-installed`, `failed`).
-- Root-owned artifacts of a prior `.pkg` install (`/usr/local/bin/landfall-edge*`,
-  `/Library/LaunchAgents/ai.landfalls.edge.plist`) are reported `left-in-place` with the fleet
-  page's `sudo` command, never attempted.
+`src/uninstall/index.ts` today has exactly two layers — journal reversal (`:68-143`) and
+pkg-receipt removal (`:145-180`) — and on a DMG install (no receipt) reports
+`Landfall Edge application: not-installed`, a false clean (senior review F8). This feature **adds a
+third, user-mode layer** rather than "running the existing uninstaller in user mode":
+
+- Layer 1 (unchanged): reverse every journaled harness change (`change_journal`).
+- Layer 3 (new, user-mode): `launchctl bootout gui/<uid>/ai.landfalls.edge`, remove
+  `~/Library/LaunchAgents/ai.landfalls.edge.plist`, remove `~/Library/Application Support/
+  ai.landfalls.edge` and the run dir under `~/.local/state/landfall-edge`, remove the managed CLI
+  dir if present.
+- Layer 2 (unchanged, root-only): pkg receipt, `/usr/local/bin/landfall-edge*`,
+  `/Library/LaunchAgents/ai.landfalls.edge.plist`. When not root these are reported
+  `left-in-place` with the fleet page's `sudo` command, never attempted; when no receipt exists the
+  line reads `no package receipt (DMG install)`, never `not-installed`.
+- Same four statuses (`removed`, `left-in-place`, `not-installed`, `failed`); `--json` unchanged.
 - Docs (`/edge`) and `build/version-manifest.json` point DMG users here; the `.pkg`/MDM path is
   unchanged.
 

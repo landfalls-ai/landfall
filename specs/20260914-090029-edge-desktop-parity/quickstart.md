@@ -16,6 +16,9 @@ from the DMG. Nothing below sets an environment variable.
    contains no `Cannot find module './buzz-host'`.
 3. Switch the system appearance light ⇄ dark: the app follows within a second, palette matches the
    web app side by side.
+4. Drag the app to `~/Applications` instead of `/Applications`, relaunch, open the Buzz tile's
+   sheet: the agent command shown is the absolute path *inside that copy* of the bundle, not
+   `/Applications/…` (the `resolvedAgentCommand` fix, research R9).
 
 ## 1. Sign-in (US1)
 
@@ -38,8 +41,11 @@ from the DMG. Nothing below sets an environment variable.
    errors visibly, nothing hangs. Restore the network — the page catches up unaided.
 4. ⌘[ → Home. Reopen the incident → same room, no re-hydrate delay. Quit the app; the daemon's
    `status` still reports the room followed (`landfall-edge` mcp-serve or the CLI can confirm).
-5. Voice tab/panel: first use asks for microphone permission (macOS prompt); grant; a recording
-   round-trips to a transcript as on the web.
+5. Voice panel: the same simulated voice surface as the web (join, recording start/stop, summary)
+   works identically; no microphone prompt appears (the lib has no capture; spec Assumptions).
+6. Guest check: sign out, join by a `/j/<code>` link. Chat, votes, claims, comms and the canvas
+   work; the governance-settings and admission-policy slots show "Sign in to use this" and the
+   admin-admit control is absent; nothing errors (FR-005).
 
 ## 3. Native shell (US3)
 
@@ -82,9 +88,11 @@ On a clean Mac (no Homebrew, no Node, no `landfall`):
 
 ## 7. Buzz (US7)
 
-1. With Buzz Desktop installed: Attach → Buzz tile → choose a channel → Attach. Finder reveals
-   `landfall.agent.json`, Buzz comes to the front, the sheet shows one sentence.
-2. In Buzz: import the file, Save. Within 10 s the tile shows attached; no value was typed.
+1. With Buzz Desktop installed: Attach → Buzz tile → Attach (no channel is asked for). Finder
+   reveals `landfall.agent.json`, Buzz comes to the front, the sheet shows one sentence.
+2. In Buzz: import the file, pick the channel Buzz asks for, Save. Within 10 s the tile shows
+   attached; no value was typed. Record here whether Buzz accepted a file with no `pubkey` and
+   whether `agent_command_override` survived — this is the live check the prior feature never ran.
 3. Detach: the sheet names `buzz agents archive <pubkey>`; Buzz's files are untouched (compare
    `managed-agents.json` mtime).
 4. Buzz not installed: the tile says so with where to get it.

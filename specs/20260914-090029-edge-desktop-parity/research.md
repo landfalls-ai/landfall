@@ -1,13 +1,13 @@
 # Research: Landfall Edge Desktop Parity
 
-**Feature**: `specs/20260914-090029-edge-desktop-parity` | **Date**: 2026-09-14
-**Inputs**: the 2026-09-14 desktop review (four source-verified investigations of `apps/web`,
-`apps/edge`, Buzz 0.5.23, and the runtime dependency set), plus direct reads of the seam files
-cited below. Every file:line here was opened, not recalled.
+**Feature**: `specs/20260914-090029-edge-desktop-parity` | **Date**: 2026-09-14 (revised the same
+day after the senior design review — 13 must-fix and 9 should-fix findings applied; see the
+"Review corrections" section at the end for what changed and why)
+**Inputs**: the 2026-09-14 desktop review, direct reads of the seam files cited below, and the
+senior review's source verification. Every file:line here was opened, not recalled.
 
-Decisions are numbered R1–R15. Each states what was chosen, why, and what was rejected. Where a
-decision rests on something not yet verified live, it says so in a **Verify** line — those lines
-are the senior design review's checklist and become tasks.
+Decisions are numbered R1–R16. Each states what was chosen, why, and what was rejected. A
+**Verify** line marks something that still cannot be settled from source alone and becomes a task.
 
 ---
 
@@ -21,328 +21,349 @@ transport?: WarRoomTransport;   // { request(url, init) → Promise<Response>; r
 
 `libs/warroom-ui/src/api/client.ts:86-92` (`request()`) is the single place every `fetchJson`/
 `fetchVoid` call reaches the network; it becomes `(warRoomHost().transport?.request ?? fetch)(url, init)`.
-`libs/warroom-ui/src/api/warroom.ts:181` (a raw `fetch` for an artifact blob) uses the same
+`libs/warroom-ui/src/api/warroom.ts:181` (`fetchArtifactBlob`, a raw `fetch`) uses the same
 transport. `libs/warroom-ui/src/warroom/hooks/useLiveRoom.ts:49` (`io(...)`) becomes
-`transport?.realtime ?? socketIoRealtime` with the identical event surface (`connect`,
-`disconnect`, `incident.event`, `presence.updated`, `voice.partial`, `resync`, `incident.subscribe`).
-The web host omits `transport` and is byte-for-byte unchanged in behaviour.
+`transport?.realtime ?? socketIoRealtime`, where `socketIoRealtime` loads `socket.io-client` with a
+dynamic `import()` so the client is only in a bundle that uses it. The web host omits `transport`
+and is unchanged in behaviour.
 
-Edge's host (`apps/edge/src/panel/ui/main.tsx:39-61`) supplies a transport that routes over the
-existing preload bridge (`apps/edge/src/panel/preload.ts:53-84`) to two new daemon verbs (R2, R3).
-The renderer's CSP stays `connect-src 'none'` (`apps/edge/src/panel/ui/index.html:30-33`),
-`getAccessToken` stays `() => null`, and no verb returns a credential.
+**Confirmed by the review** (finding 24): exactly three network sites — `api/client.ts:87`,
+`api/warroom.ts:181`, `useLiveRoom.ts:49`; no `document.cookie`, `EventSource`, `WebSocket`,
+`sendBeacon`, or runtime `import.meta.env` anywhere in the lib. `localStorage` is used, guarded, in
+`warroom/state/{canvasLayout,canvasView,chatLayout}.ts` and `governance/seen.ts:135`, and the panel
+already uses `localStorage` under `file://` (`App.tsx:117-125`). One residual:
+`warroom/hooks/useLiveMetrics.ts:14` reads `window.location.search` for a `profile` override —
+always undefined in Edge, harmless.
 
-**Rationale**: the war room's components (`WarRoomHeader`, `RoomPanel`, `CanvasPanel`,
-`VettingPanel`, `OnCallPanel`, `PagingActionsPanel`, `VoicePanel`, `StageControl`,
-`ResolveControl`, `IncidentSubTabs`, `ContextView`, the widget renderer) already live in
-`libs/warroom-ui` (`src/index.ts:92-110`); `apps/web/src/pages/WarRoomPage.tsx` is a composition
-of them. They are unreachable from Edge for exactly three reasons (no base URL, no token, CSP) and
-all three are answered by one seam that hands the network to the daemon. Exactly **three call
-sites** touch the network outside `client.ts`'s `request()` — verified by grep on 2026-09-14 — so
-the seam is small and auditable.
+**What the lib does NOT provide and the Edge composition must** (finding 3):
+`apps/web/src/pages/WarRoomPage.tsx:200` derives the viewer's identity from the token
+(`tokenSubject(getAccessToken())`) and `:160` reads `window.location`; `getMe` is web-only
+(`apps/web/src/api/me.ts:29`). Edge's own `IncidentPage` (not the lib) takes the viewer's
+`humanActorId` from a new `status.viewer` field (R2) and never reads `window.location`.
 
-**Alternatives considered**:
-- *Give the panel a base URL and a token.* Rejected: violates the credential-free rule enforced at
-  `protocol.ts` `FORBIDDEN_VERBS` (`token`, `credential`, `session`), `preload.ts:14-18`, and the
-  tests `us6-contract-prohibited.spec.ts`/`panel-surface.spec.ts`; puts a bearer token in a
-  renderer that displays untrusted teammate and agent text.
-- *Re-implement the room in Edge from the mirror.* Rejected: it is the duplicate `libs/warroom-ui`
-  was extracted (T015) to prevent, and chat/canvas/vetting/paging are network-native surfaces the
-  mirror does not hold.
-- *Embed the web app in a webview with a session cookie.* Rejected: same token-in-renderer
-  problem, loses the native shell and the offline mirror, and doubles the realtime client.
-
-**Verify**: that no `libs/warroom-ui` component reads `window.location`/`document.cookie`, and
-that `apps/web`'s twenty re-exporting api modules (`apps/web/src/api/index.ts`) still compile when
-`transport` is optional.
+**Alternatives considered**: token + base URL in the panel (rejected: `FORBIDDEN_VERBS`,
+`preload.ts:14-18`, `us6-contract-prohibited.spec.ts`); re-implementing the room from the mirror
+(rejected: the duplicate T015 extracted the lib to prevent); a webview with a session cookie
+(rejected: token in an untrusted renderer, no native shell, second realtime client).
 
 ---
 
-## R2: The `api.request` verb — a guarded proxy, not a wildcard
+## R2: The `api.request` verb — a guarded proxy, and which session signs it
 
-**Decision**: a new panel-callable verb group `PROXY_VERBS = ['api.request']` in
-`apps/edge/src/daemon/ipc/protocol.ts`, added to the preload allow-list and the main-process
-allow-list (`apps/edge/src/panel/main.ts:356`). Params: `{ method, path, body?, headers? }` where
-`path` is **origin-less** (`/o/:slug/…`, `/me/…`, `/auth/…`); the daemon prepends its own
-`apiBase` (`resolveApiBase()`, `main.ts:698`). The daemon keeps an explicit allow-list of
-`(method, path-pattern)` pairs generated from the lib's api modules (`contracts/transport-seam.md`
-§3) and refuses anything else with `rejected-locally`. Token selection is by path: incident-scoped
-paths use the followed room's incident session; everything else uses `orgAccessToken`
-(`main.ts:318-326`); a 401 triggers the daemon's existing refresh (`recoverOrgSession`/
-`CliRefreshService` path) once, then surfaces. Response envelope: `{ status, ok, body, servedFrom:
-'network'|'mirror', freshnessMs? }`. Body size cap 8 MiB; `GET` results are never cached in the
-panel beyond react-query's own cache.
+**Decision**: new group `PROXY_VERBS = ['api.request']` in `apps/edge/src/daemon/ipc/protocol.ts`,
+added to both allow-lists (`preload.ts:44-51`, `panel/main.ts:356`). Params `{ method, path,
+body?, accept? }` with `path` origin-less; the daemon prepends `resolveApiBase()`. The allow-list is
+**generated from the lib's api modules** (`contracts/transport-seam.md` §3, regenerated by the
+review from `fetchJson`/`fetchVoid` call sites) and enforced with a build-time spec: every exported
+api function must match exactly one row.
 
-**A6 preservation for the incident**: when the daemon is following an incident, `GET
-/o/:slug/incidents/:id/events` and the frame read are answered **from the mirror** (`servedFrom:
-'mirror'`, with `freshnessMs`), so the incident page keeps working offline exactly as the current
-mirror-backed summary does. Organization-level reads (`/o/:slug/incidents` list, integrations,
-memory, settings) are network reads, as they are on the web; offline they fail into the lib's
-existing stale/empty handling with the age shown.
+**Session selection (corrected by finding 12)**: **use `orgAccessToken` whenever the responder is
+signed in.** A plain org session authorizes every incident route the lib calls — all are
+`@RequirePermission('member')` (`incidents.controller.ts:54`, `vetting.controller.ts:38`,
+`admission.controller.ts:51`, `edge.controller.ts:43`, `oncall.controller.ts:11`,
+`comms.controller.ts:15`, `voice.controller.ts:27`, `scribe.controller.ts:8`,
+`artifacts.controller.ts:33`, `dashboards.controller.ts:12`); the daemon already records this at
+`protocol.ts:303-313` and `org.openIncident` joins with the org token (`main.ts:1781-1786`). The
+incident-scoped session (`aud: landfall-edge`, from a `/j/` link) is used **only in guest mode**
+(signed out). A 401 on the org token triggers the existing refresh once
+(`/auth/edge-refresh`, `main.ts:945`); a 401 on the incident session has no refresh
+(`control-plane/auth.ts:52-77`, 8 h, re-sign-in) and surfaces as "re-join".
 
-**Rationale**: Principle II default-deny at the boundary the renderer can reach; the endpoint set
-is finite and already enumerated in `libs/warroom-ui/src/api/*.ts`. Path-only params mean a
-compromised renderer cannot aim the daemon at another origin.
+**Guest mode is partial, and the page says so** (finding 13): the edge session is accepted only
+where `slug` and `incidentId` params match (`session-auth.guard.ts:170-178`) and skips
+`PoliciesGuard` (`policies.guard.ts:118-126`); `admin` is not in `EDGE_SATISFIABLE_RELATIONS`
+(`policies.guard.ts:72`). So a guest gets 401 on `/me*`, `/mcp/authorize/decision`,
+`GET|POST /o/:slug/incidents`, `/o/:slug/governance-settings`, `/o/:slug/admission-policy`
+(asserted in `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts:222-225`),
+and 403 on `claims/:seq/admit`. Chat POST (human event types only, `incidents.controller.ts:115-117`),
+vetting, claims, comms, voice, postmortem, artifacts, widgets, and the `/edge/*` reads are
+accepted. The incident page's governance panel therefore degrades (reads unavailable, one status
+line) for a guest; FR-005 keeps its promise (the room works) and spec.md now states the limit.
 
-**Alternatives**: a per-endpoint verb for every API call (rejected: ~60 verbs, each a hand-written
-copy of a lib function); a wildcard proxy (rejected: Principle II).
+**A6 preservation for the incident**: when the daemon follows the room, `GET …/events` and the
+frame read are answered from the mirror (`servedFrom: 'mirror'`, `freshnessMs`); organization-level
+reads are network reads as on the web.
 
-**Verify**: which core-api routes accept the org session vs the incident session (the review must
-check `SessionAuthGuard` audiences for each pattern in the allow-list).
-
----
-
-## R3: Realtime without a second socket
-
-**Decision**: a long-poll **read** verb `room.events { incidentId, sinceSeq, timeoutMs ≤ 25000 }`
-that resolves with `{ events[], presenceChanged, voicePartials[], asOfSeq }` as soon as the mirror
-receives anything after `sinceSeq`, or with an empty page at timeout. The Edge transport's
-`realtime()` implementation loops on it and emits the same events `useLiveRoom` expects. The
-daemon's `LiveRoom` (`apps/edge/src/daemon/control-plane/live-room.ts:195-260`) already receives
-every `incident.event`, `presence.updated`, `incident.delivery` and writes the mirror; it only
-needs to notify waiters.
-
-**Rationale**: keeps `read-verbs.ts:4-13` ("nothing in this file may await a network call")
-literally true — the wait is on the mirror, not the network; requires no change to the IPC
-framing (request/response over the Unix socket, `ipc/server.ts`); no second Socket.IO client
-(`App.tsx:96-104`'s rule).
-
-**Alternatives**: server-initiated push over the Unix socket (rejected: protocol and test surface
-change for the same result); a second Socket.IO connection from the panel (rejected: CSP and the
-duplicate-client rule).
-
-**Verify**: `voice.partial` and `incident.delivery` are currently consumed daemon-side; confirm
-they are stored (or can be buffered) so the long-poll can carry them.
+**Verify**: `POST …/diagnose` (Start investigation) under the incident session — not in the
+review's accepted/rejected lists.
 
 ---
 
-## R4: Organization pages — extract, never copy
+## R3: Realtime without a second socket — what actually has to be built
 
-**Decision**: a new library `libs/org-ui` holding the organization-level pages and their API
-modules moved out of `apps/web`: Overview (`OrgDashboardPage` stats/SLO), Incidents list
-(`IncidentRow`, keyset paging, `CoverageBanner`, `MaintenanceWindowBanner`), `IntegrationsTabs` +
-panels, `GrandboPage`, `ArchitectureMapPage`, the Settings sections (`SETTINGS_SECTIONS`,
-`OrgDashboardPage.tsx:124-153`), `YourSettingsPage`, and the three incident documents
-(`DocShell`, `PostmortemPage`, `CommsPage`, `StatusPage`). Their api modules (`integrations`,
-`marketplace`, `vendorStatus`, `architectureMap`, `org-memory`, `metrics`, `slo`, `audit`,
-`workflows`, `maintenance-windows`, `guestJoin`, `apiKeys`, `comms`, `selfMonitoring`,
-`tenant-idp`, `scim`, `sso`, `organizations`, `demo`) move with them and are re-exported from
-`apps/web/src/api/index.ts` unchanged. The session half (`client.ts` token store, `auth`,
-`onboarding`, `invitations`, `billing`) stays web-only. `libs/org-ui` depends on
-`libs/warroom-ui`'s host seam for transport and on a small `OrgHost` (`href` for the rail's
-destinations, `useMyRole`).
+**Decision**: a long-poll **read** verb `room.events { incidentId, sinceSeq, timeoutMs }`. The
+senior review (findings 1, 5) showed the plan's "already there" claims were wrong; the mechanism
+is now:
 
-**Rationale**: FR-023 (no page in two implementations), Principle VI (shared code in monorepo
-libs), and the operator's decision that parity includes admin pages. `apps/web` re-exporting is
-the pattern `client.ts` already established (`client.ts:20-24`).
+1. **Per-call timeout on the RPC client.** `apps/edge/src/panel/rpc-client.ts:58`
+   `DEFAULT_RPC_TIMEOUT_MS = 5_000` is an *inactivity* timeout (`:108-118`); `panel/main.ts:354`
+   builds the client with no override. A 20 s poll would be reported as `socket-unusable`.
+   `DaemonRpcClient.call` gains `{ timeoutMs }` and `registerRpcBridge` passes it through; the poll
+   uses `timeoutMs = 20_000` with a 25 s socket timeout. Server side needs nothing:
+   `ipc/server.ts:140` dispatches each line as `void this.handleLine(...)`, so a held request does
+   not block other verbs on the connection.
+2. **A waiter registry in the daemon** (a small `EventEmitter` keyed by `incidentId`), notified by
+   `LiveRoom` after each mirror write (`live-room.ts:227` `incident.event` → `onEntries`) and
+   after `refreshFrame()` completes (`:255-258`, presence). Today `onEntries` (`:96`) is one
+   consumed callback and no emitter exists.
+3. **`incident.delivery`** is handed to `onDelivery` (`live-room.ts:244-246`) and held in memory
+   (`main.ts:1607` `deliveries()`), not in the mirror. The long-poll returns the in-memory pending
+   set and wakes on it.
+4. **`voice.partial` is not received by the daemon at all** (no handler in `live-room.ts`). Add
+   `socket.on('voice.partial')` with a bounded in-memory ring per incident (last 50), and wake.
+   This is a network-derived transient carried by a read verb; recorded in Complexity Tracking as
+   a stated exception to `read-verbs.ts:4-13` (it never *awaits* the network — it reads a buffer the
+   socket filled — but the buffer is not the mirror).
+5. **Presence** has no seq-bearing record (`presence.updated` → `refreshFrame()`); a per-incident
+   `presenceGeneration` counter bumped on each frame snapshot write gives waiters something to wake
+   on and the panel something to compare.
 
-**Alternatives**: copy pages into Edge (rejected by FR-023); "open in browser" from the rail
-(rejected by the operator's scope decision); one giant lib (rejected: `libs/warroom-ui` is
-incident-scoped by design — `host.ts:88-96` narrows `href` on purpose).
+**Rationale**: no second Socket.IO client (`App.tsx:96-104`), no IPC framing change, and the
+read-verb rule holds for everything except the voice ring, which is named.
 
-**Verify**: `useMyRole` and `useOrgName` (`apps/web/src/shell/AppRail.tsx`) depend on the
-`['me']` query and `apps/web`'s `me.ts`; confirm `libs/warroom-ui/src/api/me.ts` carries enough.
+**Alternatives**: server push over the Unix socket (rejected: framing + test surface); a second
+socket (rejected: CSP and the duplicate-client rule).
+
+---
+
+## R4: Organization pages — extract, never copy (kept in this feature; prerequisites named)
+
+**Decision (operator, after the review sized this as a second feature and chose to keep it)**:
+a new library `libs/org-ui` holding the organization-level pages and their API modules, moved out
+of `apps/web` and re-exported there. The review (finding 4) found four prerequisites the first
+draft omitted; they are now explicit work items, sequenced before any page moves:
+
+- **P3a — the session seam.** `apps/web/src/api/client.ts:4-14,16-80,105-156` holds `API_BASE`,
+  `SANDBOX_BASE`, `DOCS_BASE`, the `localStorage` token store and the `navigator.locks` refresh.
+  Six of the moving modules reach past the shared seam into it: `apiKeys.ts:2`, `tenant-idp.ts:7`,
+  `scim.ts:8` (import `API_BASE`); `audit.ts:5,66-70` and `architectureMap.ts:7,145-149`
+  (hand-rolled bearer); `marketplace.ts:6,54` (`refreshSession()` directly). They are rewritten
+  onto `libs/warroom-ui/src/api/client.ts`'s `apiBase()`/`authHeaders()`/`fetchJson`, and
+  `WarRoomHost` gains `docsBase?`/`sandboxBase?` for the two modules that need them.
+- **P3b — the routes port.** `WarRoomRoutes` (`host.ts:97-105`) deliberately lacks `integrations`,
+  `security`, `me`, settings sections; `AppRail` concatenates onto `href.org(slug)`;
+  `features/org/apiErrors.tsx:17` imports `app/routes` (15+ importers); `IntegrationsTabs.tsx:31-39`
+  calls `window.history.replaceState`. An `OrgRoutes` interface (superset of `WarRoomRoutes`) and
+  a host-supplied `setSection()` replace these; `apiErrors` takes `href` from the host.
+- **P3c — the DocShell inversion.** `features/shared/DocShell.tsx:14` imports `WarRoomPage`, which
+  imports `analytics/useViewOnce` and `features/demo-wizard/DemoWizard` (→ `SANDBOX_BASE`). The
+  three documents become lib components that receive the room frame as a prop; analytics and the
+  demo wizard are optional host hooks (`onView?`, `extraCanvas?`).
+- **P3d — the Incidents page does not exist as a file.** `IncidentRow` (`OrgDashboardPage.tsx:215`),
+  `CoverageBanner` (`:287`), `MaintenanceWindowBanner` (`:328`), keyset paging, and
+  `SETTINGS_SECTIONS` (`:125-153`, coupled to `window.location.search` via `:110-117`) are private
+  to a 670-line component. They are lifted into `IncidentsPage`/`OrgSettingsPage` with section
+  state as props.
+- **P3e — one `me`.** `useMyRole` (`apps/web/src/app/useMyRole.ts:43`) and `useOrgName`
+  (`features/org/useOrgName.ts:18`) are web-only; `libs/warroom-ui/src/api/me.ts` has only
+  `getMyOrganizations`/`ADMIN_ROLES`/`isAdminRole`, no `getMe`/`MeProfile`. `getMe`+`MeProfile` move
+  into the lib's `me.ts` (single source), the two hooks move into `libs/org-ui`, `apps/web`
+  imports them back.
+- **Build wiring** (finding 21): per-hop Vite aliases in `electron.vite.config.ts` (`:170-181`
+  records why; subpath entries first, `:156-161`), `tsconfig.base.json` paths, an Nx project, jest
+  `moduleNameMapper`, and an `eslint` `no-restricted-imports` rule so `libs/org-ui` cannot import
+  `apps/web` (today nothing enforces the boundary; a violation only fails in `package:mac`).
+
+**Rationale**: FR-023, Principle VI, the operator's scope decision. Sizing: the review's verdict
+that this is "a second feature" stands as a warning about effort, not a reason to omit it; the
+phase is gated on P3a–P3e landing first and the web's tests staying green throughout.
 
 ---
 
 ## R5: Native shell
 
-**Decision**:
-- `Menu.setApplicationMenu` with the standard roles (`appMenu` with Settings… `CmdOrCtrl+,`,
-  `editMenu`, `viewMenu`, `windowMenu`, `help`), plus `⌘1–⌘7` for Home / Incidents / Integrations /
-  Grandbo / Architecture / Settings / Your settings, sent to the renderer as a navigation message
-  over a new narrow preload channel `landfallEdgeNav` (`navigate(destination)`, and a `page`
-  callback so the main process can enable/disable items).
-- Theme: remove `data-theme="dark"` from `index.html:17` and `:root { color-scheme: dark }` from
-  `panel.css:20-22`; the renderer follows `prefers-color-scheme` exactly as the web does
-  (`tokens.css:101`). No `nativeTheme` plumbing needed.
-- Attention: a new read verb `attention` (votes waiting for this responder, undelivered urgent
-  deliveries) folded daemon-side from the mirror using the same `projectProposals`/
-  `requiredForMajority` fold `App.tsx:212-220` uses today. The panel's main process polls it on
-  its existing `DaemonRpcClient` and sets `app.dock.setBadge()` and posts a `Notification`
-  (Electron main) naming the incident; clicking the notification reveals the panel on that
-  incident.
-- Window: unchanged (regular, activating, 1160×800, `panel/main.ts:48-49,181-209`).
-
-**Rationale**: these are Electron primitives, no library; the only new surface is a one-method
-navigation channel, kept as narrow as the settings bridge (`preload.ts:96-110`).
-
-**Alternatives**: a global shortcut framework (rejected: menus are the macOS-native carrier for
-shortcuts and are discoverable); computing attention in the renderer (rejected: the renderer
-would need the whole timeline on every page; the daemon already holds it).
+**Decision** (confirmed: no application menu exists today — `Menu.buildFromTemplate` appears only
+in the tray context menu, `panel/main.ts:322-333`):
+- `Menu.setApplicationMenu` with `appMenu` (Settings… `CmdOrCtrl+,`), `editMenu`, `viewMenu`,
+  `windowMenu`, Help; `⌘1–⌘7` destinations, `⌘8` Attach, `⌘[` Back, via a narrow preload channel
+  `landfallEdgeNav` (`onNavigate`, `report`).
+- Theme: remove `data-theme="dark"` (`index.html:17`) and `color-scheme: dark` (`panel.css:20-22`);
+  follow `prefers-color-scheme` as the web does (`tokens.css:101`).
+- Attention: read verb `attention` folded from the mirror with the panel's existing fold
+  (`App.tsx:212-220`); polled by the main process; `app.dock.setBadge`, Electron `Notification`.
+- Window unchanged (`panel/main.ts:48-49,181-209`).
 
 ---
 
-## R6: Palette and type — adopt the shared tokens, delete the private ones
+## R6: Palette and type — adopt the shared tokens
 
-**Decision**: `apps/edge/src/panel/ui/panel.css` is rewritten against
-`libs/warroom-ui/src/ds/tokens.css` (`--bg --sf --sf2 --wl --hair --bd --t1 --t2 --t3 --ac
---on-ac --rd --am --gn`, fonts `--font-body --font-display --mono`) and keeps only layout rules.
-The nine undefined tokens it uses today (`--accent --border --bg-raised --fg --fg-muted --danger
---warning --font-sans --font-mono`) are removed along with their hardcoded fallbacks. Components
-reuse `Button`, `Card`, `Chip`, `Modal`, `SectionLabel`, `StatusDot`, `Toggle`, `UserIcon` from
-`libs/warroom-ui/src/ds`.
-
-**Rationale**: measured on 2026-09-14 — 9 of 10 tokens the panel references do not exist in the
-shared system, so the app renders on fallback hex. This is the concrete cause of "does not look
-like the web app".
+**Decision**: rewrite `panel.css` against `libs/warroom-ui/src/ds/tokens.css`; delete the nine
+private tokens. **Confirmed exactly** (finding 25): `panel.css` references `--accent --bg
+--bg-raised --border --danger --fg --fg-muted --font-mono --font-sans --warning`; `tokens.css`
+defines only `--bg` of those; `ds/fonts.css` loads local `.otf`, so `font-src 'self'` holds.
 
 ---
 
-## R7: Attach as an icon grid with a per-harness sheet
+## R7: Attach as an icon grid with a per-harness sheet (a recorded rule reversal)
 
-**Decision**: the Attach page reuses `FirstRun.tsx`'s tile grid (`HarnessTile`, monogram/icon,
-found/not-found) for harnesses **and** hosts (Buzz as a tile). Selecting a tile opens a `Modal`
-sheet containing the existing `HarnessCard` (or `HostCard`) unchanged — every tier, tradeoffs
-inline, recommended marked not preselected, unavailable disabled with reason (`AttachModePicker.tsx:
-10-29` rules). The Minimum-tier CLI paragraphs and the host paste instructions move inside the
-sheet; the tile carries none of them.
+**Decision**: tiles from `FirstRun.tsx`'s grid; a `Modal` sheet holding `HarnessCard`/`HostCard`
+with every tier's tradeoffs inline. **`HarnessTile` (`FirstRun.tsx:166`) and `HarnessCard`
+(`AttachModePicker.tsx:90`) are module-private and are exported first** (finding 22).
 
-**Rationale**: FR-033 says tradeoffs must be stated, not that eight harnesses' tradeoffs must be
-on one page. Choosing a harness is navigation, not a disclosure of a cost; within the chosen
-harness nothing is hidden. `sc015-first-run.spec.ts` tests `attach-modes.ts` data and keeps
-passing.
-
-**Alternatives**: accordion cards on one page (rejected: still a document); hiding tradeoffs behind
-"details" (rejected: FR-033).
+**This reverses a rule written in source** — `AttachModePicker.tsx:19-22`: "TRADEOFFS ARE NOT
+BEHIND A DISCLOSURE… A cost you have to click to see is a cost most people will not see." The spec
+authorizes the change (FR-017/FR-018: the tile is navigation; within the chosen harness nothing is
+hidden). The header comment is rewritten in the same change to say so, or the next reader will
+treat the refactor as a regression. `sc015-first-run.spec.ts` tests `attach-modes.ts` data and
+keeps passing.
 
 ---
 
 ## R8: The incident as a page
 
-**Decision**: navigation state in `App.tsx` gains `{ page: 'incident', incidentId, tab }`; an
-`IncidentPage` composes the lib the way `apps/web/src/pages/WarRoomPage.tsx` does (header slots
-for `StageControl`/`ResolveControl`/`CategoryOverrideControl`, `RoomPanel` left, `CanvasPanel` or
-the tab's document right, overlays). The lib's `href` builders (`WarRoomRoutes`) map to in-app
-navigation via `handleLinkClick`. The `NavRail` shows the incident as the active context with a
-Back-to-Home affordance; `⌘[` returns. Joining by `/j/` link and `org.openIncident` both land on
-this page. The daemon keeps following the room after the page is left (FR-016).
-
-**Rationale**: mirrors the web exactly ("incident controls live on the incident",
-`AppRail.tsx:17-26`); no new components.
+**Decision**: `Destination` state (`data-model.md` §4) with `{ page: 'incident', incidentId, tab }`;
+`IncidentPage` composed like `WarRoomPage.tsx`; `WarRoomRoutes` → in-app navigation via
+`handleLinkClick`; `⌘[` back; the daemon keeps following the room after the page is left (FR-016
+covers quitting; leaving the page is the same guarantee one level down).
 
 ---
 
-## R9: The shipped control-plane default
+## R9: The shipped control-plane default (corrected)
 
-**Decision**: `apps/edge/build/edge-config.json` (`{ apiBase, webBase, updateFeed? }`) shipped via
-`electron-builder.yml` `extraResources` and read by the daemon as the **lowest-priority** source:
-`options > env > bundled file`. Resolution of the bundle root is from `process.execPath`
-(`…/Landfall Edge.app/Contents/MacOS/Landfall Edge` → `…/Contents/Resources/edge-config.json`),
-the same derivation `resolvedAgentCommand()` uses, so it works under `ELECTRON_RUN_AS_NODE` where
-`process.resourcesPath` may be absent. Values: `https://api.landfalls.ai`, `https://app.landfalls.ai`.
-An MDM can override with a managed preference later; this feature ships the file.
+**Decision**: `apps/edge/build/edge-config.json` via `extraResources`, read by the daemon as the
+lowest-priority source (`options > env > bundled`), located at **`process.resourcesPath`** — which
+**is defined** under `ELECTRON_RUN_AS_NODE=1` (measured on the pinned Electron 44.0.0:
+`…/Contents/Resources`; finding 7). The earlier "may be absent" caveat was unfounded.
 
-**Rationale**: neither plist template sets the variables and subprocesses spawned by the harness
-would not inherit them anyway; a file inside the bundle reaches every process shape.
-
-**Verify**: `process.resourcesPath` under `ELECTRON_RUN_AS_NODE=1` — if defined, prefer it.
+**Phase 0 bug found by the review (finding 7)**: `resolvedAgentCommand()` (`buzz-host.ts:82`)
+derives the bundle from `appBundleCandidates('Landfall Edge')` = `join(LANDFALL_TEST_APP_ROOT ||
+'/Applications', 'Landfall Edge.app')` (`discover.ts:82-85`) — hardcoded `/Applications`, so a DMG
+dragged anywhere else yields a broken Buzz command. Fix: derive from `process.resourcesPath` (test
+seam: `LANDFALL_TEST_RESOURCES_ROOT`), and R12's snapshot inherits the fix.
 
 ---
 
 ## R10: The Full tier without Node, npx or the network
 
-**Decision**: at build time, install the two pinned adapters
-(`@agentclientprotocol/claude-agent-acp@0.70.0`, `@agentclientprotocol/codex-acp@1.7.0`,
-`apps/edge/src/daemon/acp/adapters.ts:64-100`) into `apps/edge/build/adapters/node_modules` and
-ship that directory via `extraResources`; `spawnAdapter()` (`acp/connect.ts:101-106`) runs them as
-`ELECTRON_RUN_AS_NODE=1 <execPath> <adapter bin>` instead of `npx --yes …`. Cursor, Gemini and
-Copilot keep their native commands. Until this lands, `fullTier()` in `discover.ts` gains an
-`isOnPath('npx')` precondition with a reason.
+**Decision**: vendor `@agentclientprotocol/claude-agent-acp@0.70.0` and `codex-acp@1.7.0` into
+`build/adapters/node_modules` at build (`npm install --omit=dev --ignore-scripts`; assert no
+`.node` binaries), ship via `extraResources`, spawn as `ELECTRON_RUN_AS_NODE=1 <execPath> <entry>`
+— the shape `install-hooks.ts:236-263` already uses (finding 18). `spawnAdapter` passes
+`env: process.env` (`acp/connect.ts:104`), which under launchd carries `ELECTRON_RUN_AS_NODE=1`;
+**scrub it for the native adapters** (`cursor`, `gemini`, `copilot`). Until vendoring lands,
+`fullTier()` gains an `isOnPath('npx')` precondition.
 
-**Rationale**: FR-024; the plist's claim "no Node runtime needed" becomes true. Installing a
-published, pinned package unchanged at build time is not the fork rule A4 forbids; it is
-recorded in Complexity Tracking because it widens A4's letter.
-
-**Alternatives**: bundle a Node binary (rejected: Electron already is one); keep npx (rejected:
-FR-024).
-
-**Verify**: each adapter's `bin` entry and whether either has native dependencies (notarization
-requires every executable in the bundle to be signed).
+**Verify (UNVERIFIABLE offline)**: neither package is installed in the workspace (only
+`@agentclientprotocol/sdk@1.4.0`); `bin` entries and native deps are checked by the build step's
+assertion, which is the gate.
 
 ---
 
 ## R11: One-click `landfall` CLI install
 
-**Decision**: the CLI-tier sheet offers **Install the landfall CLI**. The daemon downloads the
-GoReleaser release asset for the machine's arch from `landfalls-ai/landfall-cli` releases,
-verifies it against the release's `checksums.txt`, extracts to
-`~/Library/Application Support/ai.landfalls.edge/bin/landfall` (user-owned, no PATH edit, no
-root), and then runs the CLI's own installer (`landfall install --harness <id>`) so the harness
-registration the Minimum tier *is* (`{"command":"landfall","args":["serve"]}`) gets written by
-the CLI, not by Edge (FR-032 in the Edge spec: Edge neither installs nor removes that tier's
-registration). `discover.ts:304`'s `isOnPath('landfall')` widens to also accept the managed path.
+**Decision**: download the GoReleaser asset + `checksums.txt` for a pinned version, verify sha256,
+place at `~/Library/Application Support/ai.landfalls.edge/bin/landfall`, run the CLI's own
+`landfall install --harness <id>`. **Confirmed**: `discover.ts:305` gates the Minimum tier on
+`isOnPath('landfall')` → `minimumTier()` (`:315`, reason at `:487-493`); the single edit is `||
+existsSync(managedCliPath())`. `uninstall/marker.ts:63-67` keys "never removed by Edge" on the
+compiled-in `CLI_COMMAND = 'landfall'` — consistent with the tier staying CLI-owned.
 
-**Rationale**: no Homebrew, no brew prompt, no signing conflict (the binary lives outside the
-notarized bundle), and the tier stays CLI-owned.
+**Verify (UNVERIFIABLE here)**: `external/landfall-cli` is uninitialized in this worktree; whether
+`landfall install --harness` exists and whether it writes an absolute command path must be checked
+against the pinned submodule or a running binary. If it writes the bare name, the CLI needs a
+follow-up PR in `landfalls-ai/landfall-cli` (after this one) and the sheet says "add
+`…/bin` to your PATH" until then.
 
-**Verify**: whether `landfall install` writes an absolute command path when the binary is not on
-PATH; if not, the CLI needs a follow-up in `landfalls-ai/landfall-cli` (own PR, after this one).
+**Panel-callable install is a stated widening** (finding 6): `installComponent { id }` downloads a
+binary and spawns the CLI installer from a panel verb; `preload.ts:19-21` says no verb "executes a
+command, spawns a process, or writes to a harness's configuration". It is recorded in `protocol.ts`
+the way `hosts`/`icons`/`ORG_VERBS` were, with the mitigation that `id` is a closed enum and no
+path, URL or argument comes from the renderer.
 
 ---
 
-## R12: Buzz — one owner action
+## R12: Buzz — one owner action (corrected)
 
-**Decision**: Edge writes a complete import snapshot
-`~/Library/Application Support/ai.landfalls.edge/buzz/landfall.agent.json` using the field set
-observed in Buzz 0.5.23's `managed-agents.json` (`contracts/buzz-one-action.md`), with
-`agent_command_override` = `resolvedAgentCommand()`, `agent_args` = `["acp"]`, `acp_command`
-`buzz-acp`, `mcp_command` empty, `display_name`/`system_prompt` from the persona pack; reveals it
-(`open -R`) and activates Buzz (`open -a Buzz`); shows one sentence; verification is the existing
-read-only poll (`runsLandfallEdge`). `draftCreate()` is retired: it cannot succeed without
-`BUZZ_PRIVATE_KEY` and `BUZZ_AUTH_TAG`. FR-012's custody rule is unchanged; the stale "the file
-holds private keys" comment is corrected (keys are in the Keychain on 0.5.23). A request for a
-`--command` flag on `draft-create` is filed with Block in parallel.
+**Decision**: Edge writes a complete import snapshot (`contracts/buzz-one-action.md` §1) with
+`agent_command_override` = the corrected `resolvedAgentCommand()`; reveals it, activates Buzz,
+verifies by the existing read-only poll (`runsLandfallEdge` accepts the `.sh` suffix —
+**confirmed** `buzz-host.ts:205-208`).
 
-**Rationale**: the operator's decision; verified on the real CLI that no headless route exists.
+**Why `draftCreate()` is retired — stated correctly** (finding 17): `buzz-host.ts:235-264` does not
+mention environment keys; its own comment says "UNVERIFIED AGAINST A LIVE DESKTOP FORM". The
+reason is external to the repo: on 2026-09-14 the real `buzz` 0.5.23 CLI on the operator's Mac
+answered `draft-create` with `auth_error: BUZZ_PRIVATE_KEY is required` (exit 3) and its binary
+strings show drafts also require `BUZZ_AUTH_TAG`; Edge supplies neither, so the call cannot
+succeed on a normal machine. `listChannels()` (`:268-272`) has the same dependency and already
+documents it.
 
-**Verify (live, the T041 the Buzz spec never ran)**: that Desktop's snapshot importer accepts a
-file with no `pubkey` and mints a Keychain-held identity for it, and that
-`agent_command_override` survives import. If import cannot mint identity, the fallback is the
-current paste flow with the sheet's copy buttons — recorded, not hidden.
+**`channelId`** (finding 17): `attachHost` requires it (`main.ts:1290`, `:1323`) but the snapshot
+has no channel field and `listChannels()` is empty without a key. The channel is chosen **in Buzz**
+at import/save time; `attachHost { host: 'buzz' }` no longer requires `channelId`, and the
+`attach_hosts` row stores it only if Buzz's file later reports one.
+
+**Verify (live, needs Buzz Desktop)**: the importer accepts a `pubkey`-less snapshot and mints a
+Keychain identity; `agent_command_override`/`agent_args` survive import. Fallback if not: the
+prior contract's paste step inside the sheet, recorded as a deviation.
 
 ---
 
 ## R13: Updates
 
-**Decision**: `electron-updater` with a generic provider pointed at `edge-dl.landfalls.ai`,
-enabled **only** when the build is Developer-ID signed (gated by the same secret presence
-`release-edge.yml` already branches on); it disables itself under the managed preference the
-appcast README describes. Until signing exists the app shows no updater and the docs page says
-updates are manual.
-
-**Rationale**: Electron-native, no Sparkle framework to sign separately; honours FR-027.
+`electron-updater` (generic provider at `updateFeed`), compiled in only when the release is
+Developer-ID signed; self-disables under the managed preference. Unsigned builds show no updater.
 
 ---
 
-## R14: Removal without administrator rights
+## R14: Removal without administrator rights (corrected)
 
-**Decision**: Settings gains **Remove Landfall Edge…**, running the existing `uninstall.js` in
-user mode: reverse journaled harness changes, remove the per-user LaunchAgent, remove the app's
-own state, and report root-owned symlinks (a prior `.pkg` install) as `left-in-place` rather than
-failing. Docs and `version-manifest.json` point DMG users here instead of `/usr/local/bin`.
-
-**Verify**: `src/uninstall/index.ts` runs as root today; confirm its receipt-based bill of
-materials tolerates the DMG case (no receipt).
+`src/uninstall/index.ts` has two layers — journal reversal (`:68-143`) and pkg-receipt removal
+(`:145-180`) — and **nothing else** (finding 8): no LaunchAgent bootout, no `~/Library/
+LaunchAgents/ai.landfalls.edge.plist` removal, no app-support/run-dir removal; on a DMG install
+`readPkgReceipt().installed` is false and `:149-150` reports `not-installed`, a false clean.
+**Decision**: add a user-mode layer 3 (bootout + per-user plist, app support dir, run dir), make
+the no-receipt case report "no package receipt (DMG install)" rather than clean, and keep root-only
+steps (`pkgutil --forget`, `/usr/local/bin`) as `left-in-place` with the fleet command.
 
 ---
 
-## R15: "No free text" as a test, not a review
+## R15: "No free text" as a test (narrowed)
 
-**Decision**: a spec `no-prose.spec.tsx` server-renders every page component with
-`react-dom/server` against fixture props and asserts no `<p>`/text node over 140 characters
-outside elements marked `data-explains` (popover, sheet, tooltip). SC-004's gate.
+**Decision** (finding 20, 11): `no-prose.spec.tsx` server-renders each **page** component with
+fixture props whose content slots are stubbed, and asserts no text node > 140 characters in page
+chrome — outside `[data-explains]` (popover/sheet/tooltip, introduced by this feature) and outside
+`[data-content]` slots (chat stream, claim statements, timeline rows, error strings). Content is
+not chrome. **Jest work this requires**: `apps/edge/jest.config.ts:15` matches `*.spec.ts` only,
+transforms `\.ts$|\.js$` only, has no `moduleNameMapper` (the lib imports `.css`/`.svg`), and
+`tsconfig.spec.json` includes no `.tsx` and sets no `jsx` — so today no test renders a panel React
+component. Add `.tsx` matching and transform, `jsx: react-jsx`, and the css/asset stubs from
+`libs/warroom-ui/jest.config.ts:17-20`. `globalSetup` (`:14`) requires the CLI submodule to be
+initialized.
 
-**Rationale**: a rule enforced only by review is one a refactor reverses silently — the same
-reasoning `attach-modes.ts` and `guardrail-view.ts` record.
+---
+
+## R16: The IPC frame cap and the request body cap
+
+`ipc/server.ts:51` `MAX_FRAME_BYTES = 1 MiB` covers the whole JSON-RPC line and a breach destroys
+the socket (`:126-134`). `api.request` bodies are capped at **512 KiB serialized**; the artifact
+blob path (`accept: 'blob'`) returns base64 in the response, which is bounded by the same frame
+cap — artifacts over ~700 KB are opened externally (`shell.openExternal` to the signed
+`openUrl`) rather than proxied.
 
 ---
 
 ## Constitution-relevant evaluations (Principle I)
 
-- **Transport/proxy**: no OSS component fits — the seam is 30 lines in the lib and one verb; a
-  generic RPC framework would be plumbing for plumbing.
-- **Menus, theme, notifications, badge**: Electron primitives.
-- **Updater**: `electron-updater` adopted over Sparkle (native framework, separate signing).
-- **CLI download verification**: GoReleaser `checksums.txt` (already published) over a custom
-  manifest.
+- Transport/proxy: no OSS fits; ~30 lines in the lib and one verb.
+- Menus, theme, notifications, badge: Electron primitives.
+- Updater: `electron-updater` over Sparkle.
+- CLI verification: GoReleaser `checksums.txt`.
+
+## Review corrections (senior design review, 2026-09-14)
+
+Applied: F1 (RPC timeout), F2 (allow-list regenerated from source), F3 (viewer identity), F4
+(Phase 3 prerequisites P3a–P3e, kept in feature by operator decision), F5 (voice/deliveries/
+presence mechanisms), F6 (`installComponent` widening recorded), F7 (`process.resourcesPath`;
+`resolvedAgentCommand` `/Applications` bug → Phase 0), F8 (uninstall layer 3), F9 (FR numbering,
+fixed in plan/contracts), F10 (FR-009 amended: failures surface, nothing queues; the panel's
+spooled `vote`/`proposeOpen`/`lineClaim` paths become dead for the panel and are removed from
+`App.tsx` in Phase 2, the verbs stay for their tests), F11 (jest/tsconfig work), F12/F13 (session
+selection and guest column), F14 (body cap), F15 (lazy socket import), F16 (voice is simulated in
+the lib — `api/voice.ts:12-18` `joinVoice` returns `{ simulated }`; no `getUserMedia`, no mic
+entitlement work; parity means the same simulated surface), F17 (Buzz reasons and `channelId`),
+F18 (env scrub), F19 (CLI unverifiable), F20 (no-prose scope), F21 (aliases + lint boundary), F22
+(comment reversal + exports), F23 (`preload-surface.spec.ts` does not exist — `preload.ts:12` is
+stale; the guards are `panel-surface.spec.ts:150`, `us6-contract-prohibited.spec.ts:242-248`,
+`ipc-server.spec.ts:168`), F26 (stale build comments: `electron-builder.yml` LSUIElement claim,
+`electron.vite.config.ts:22` "six entries"). F27 (share/invite authorization gap) filed as
+`landfalls-ai/landfall#2238`, outside this feature.

@@ -87,7 +87,8 @@ same content as the web's tab.
    counts identically to a vote cast on the web, and the app never shows the vote as recorded
    before the room has.
 4. **Given** the network drops while the incident page is open, **Then** the page keeps showing
-   the last known state, visibly marked with its age, and never blanks or hangs; **When** the
+   the last known state, visibly marked with its age, and never blanks or hangs; a message the
+   responder sends is reported as not delivered at the composer, not shown as sent; **When** the
    network returns, the page catches up without the responder doing anything.
 5. **Given** the responder is in the incident page, **When** they choose Home in the navigation,
    **Then** they return to the organization home and can reopen the incident from there.
@@ -279,7 +280,11 @@ without any further input.
   session is revoked, and MUST return to a clear sign-in prompt when revoked.
 - **FR-004**: A responder in more than one organization MUST choose one on a dedicated screen
   before any organization-specific content is shown, and MUST be able to switch later.
-- **FR-005**: Joining a war room by link MUST keep working with no account, exactly as today.
+- **FR-005**: Joining a war room by link MUST keep working with no account, exactly as today. A
+  link-joined guest gets the incident page with everything the room grants a guest (chat, votes,
+  claims, comms, voice, postmortem, artifacts, widgets); the organization-level parts of the page
+  (governance settings, admission policy, admin admit) MUST show a one-line "sign in to use this"
+  state in place rather than an error, since a guest's access is scoped to the incident.
 
 **The incident page**
 
@@ -292,8 +297,11 @@ without any further input.
 - **FR-008**: Changes made in either the app or the web MUST appear in the other within 5 seconds
   while connected.
 - **FR-009**: While disconnected, the incident page MUST keep showing the last known state marked
-  with its age, MUST queue the responder's own actions for delivery, and MUST catch up
-  automatically on reconnect.
+  with its age, MUST report the responder's own actions as not delivered (clearly, at the point of
+  action, never silently dropped and never shown as recorded), and MUST catch up automatically on
+  reconnect. *(Amended 2026-09-14: the first draft said actions are queued; the incident page uses
+  the same request path the web uses, which answers or fails — queuing would have made the app
+  show a vote as cast before the room recorded it, contradicting FR-010.)*
 - **FR-010**: The app MUST never present a responder's action as recorded before the room has
   recorded it.
 
@@ -429,8 +437,10 @@ without any further input.
   so rather than promising them.
 - Organization pages that exist only in the web app are moved into shared code rather than
   duplicated; the web app keeps working unchanged through that move.
-- Voice on the incident page requires the app to request microphone permission; it is in scope
-  but verified last, and is not a gate on the rest of the incident page.
+- Voice on the incident page means the same voice surface the web has today, which is a
+  simulated one (no microphone capture exists in the shared code); parity is the same panel and
+  the same recording/summary controls, and no microphone permission is requested. *(Corrected
+  2026-09-14 by the senior review; the first draft assumed real capture.)*
 - Third-party products the responder owns (editors, Buzz Desktop, the responder's own model
   credentials) are never installed or supplied by the app.
 - Fleet-managed installs continue to be governed by the fleet's configuration; nothing here
