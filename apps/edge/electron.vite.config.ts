@@ -211,6 +211,9 @@ export default defineConfig({
       // subpath entry is listed FIRST because entries are matched in order, and
       // the bare specifier is anchored so it can only match itself.
       alias: [
+        // No media transport in this renderer (CSP `connect-src 'none'`); see
+        // the stub's header and `renderer-bundle.spec.ts`.
+        { find: /^livekit-client$/, replacement: r('src/panel/ui/stubs/livekit-client.ts') },
         { find: '@landfall/warroom-ui/src', replacement: r('../../libs/warroom-ui/src') },
         { find: /^@landfall\/warroom-ui$/, replacement: r('../../libs/warroom-ui/src/index.ts') },
         // The organization-level surface (specs/20260914-090029-edge-desktop-

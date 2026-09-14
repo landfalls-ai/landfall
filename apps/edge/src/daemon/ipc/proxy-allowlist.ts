@@ -122,6 +122,12 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/voice/token`, 'ok', 'voice.ts'),
   row('POST', `${I}/voice/recording/(?:start|stop)`, 'ok', 'voice.ts'),
   row('GET', `${I}/voice/summary`, 'ok', 'voice.ts'),
+  // Real voice adapters (dev PR #2236, merged into this branch 2026-09-14):
+  // capabilities, the streaming transcript, and recording audio/transcribe.
+  row('GET', `${I}/voice/capabilities`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/stream/open`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/stream/[^/]+/(?:chunk|close)`, 'ok', 'voice.ts'),
+  row('POST', `${I}/voice/recordings/[^/]+/(?:audio|transcribe)`, 'ok', 'voice.ts'),
 
   // ---- the organization surface (libs/org-ui/src/api, T077) -------------
   // Every row needs the organization session: a guest joined by link has no
