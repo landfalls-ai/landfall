@@ -85,6 +85,7 @@ import { Settings } from './Settings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { Welcome } from './Welcome';
 import { NavRail, type NavPage } from './NavRail';
+import { selectView } from './view-selection';
 
 const EMPTY_DASHBOARD: DashboardSnapshot = {
   incidents: { value: [], stale: false },
@@ -309,27 +310,10 @@ export function App({ onJoin }: AppProps): JSX.Element {
   }
 
   // ── View selection (revised 2026-09-13, operator directive: a Slack-like
-  // multi-page flow instead of one long scroll) ───────────────────────────
-  //
-  // Three destinations past FirstRun, and the ORDER below is the rule:
-  //   'welcome'    — nobody is signed in and no incident is open. One clear
-  //                  action (sign in), plus the join-by-link path FR-008
-  //                  still guarantees works with no account at all.
-  //   'org-picker' — signed in, more than one org, none chosen, and NOT
-  //                  already mid-incident. `orgSignIn()`'s own v1 policy
-  //                  (main.ts) never auto-picks among several orgs, so this
-  //                  is the one state a plain sign-in can leave someone in.
-  //   'shell'      — everything else: a chosen org, OR no org needed because
-  //                  a direct `/j/<code>` link already did the joining
-  //                  (quickstart.md's own "signed in AND mid-incident via a
-  //                  direct link simultaneously" edge case takes this path
-  //                  precisely because `!joined` is false).
-  const view: 'welcome' | 'org-picker' | 'shell' =
-    !orgSession.signedIn && !joined
-      ? 'welcome'
-      : orgSession.signedIn && !orgSession.orgSlug && !joined
-        ? 'org-picker'
-        : 'shell';
+  // multi-page flow instead of one long scroll; the rule itself moved to
+  // `view-selection.ts` on 2026-09-14 so `org-picker-view.spec.tsx` can
+  // drive it with fixture sessions — that file's header is the rule) ────
+  const view = selectView({ orgSession, joined });
 
   const warRoomContent = joined ? (
     <>
@@ -431,6 +415,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
             ) : page === 'settings' ? (
               <Settings
                 session={orgSession}
+                config={state.kind === 'connected' ? state.status.config : undefined}
                 onSignIn={onOrgSignIn}
                 onSignOut={onOrgSignOut}
                 onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}

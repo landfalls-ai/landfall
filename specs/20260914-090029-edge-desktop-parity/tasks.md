@@ -133,12 +133,12 @@ Most of this story is delivered by Phase 2 (T007/T008) plus the Welcome page and
 already exist. What remains is making the signed-in state honest and the picker a first-class
 screen.
 
-- [ ] T018 [P] [US1] Show `status.config` in `apps/edge/src/panel/ui/Settings.tsx` "This machine"
+- [X] T018 [P] [US1] Show `status.config` in `apps/edge/src/panel/ui/Settings.tsx` "This machine"
       as "Connected to `<webBase>`" with "set by your organization" when `source !== 'bundled'`
-- [ ] T019 [P] [US1] In `apps/edge/src/panel/ui/App.tsx`, keep the `'org-picker'` view mandatory
+- [X] T019 [P] [US1] In `apps/edge/src/panel/ui/App.tsx`, keep the `'org-picker'` view mandatory
       and make its `OrgSwitcher` page mode a full page (title, one list, no dismiss) with a
       `data-explains` note only in a popover (panel-navigation §5, §7)
-- [ ] T020 [US1] Add `apps/edge/test/org-picker-view.spec.tsx` (server-render `App`-level view
+- [X] T020 [US1] Add `apps/edge/test/org-picker-view.spec.tsx` (server-render `App`-level view
       selection with fixture `orgSession`): signed out + not joined → welcome; signed in +
       several orgs + no slug → org picker; joined by link while signed out → shell in guest mode;
       a session that flips to `signedIn: false` mid-run (revoked) → welcome, never stale org

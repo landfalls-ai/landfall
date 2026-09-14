@@ -19,6 +19,11 @@
 // Same list, same `orgSwitch` call, same mismatch handling either way —
 // nothing about HOW an org gets activated changes with WHY this is on
 // screen.
+//
+// Page mode is a real page (specs/20260914-090029-edge-desktop-parity,
+// T019; panel-navigation §5/§7): a title, one list, no dismiss control, and
+// the only sentence of explanation lives in a `data-explains` popover behind
+// a "why" trigger rather than as prose on the page.
 import { useEffect, useState, type JSX } from 'react';
 
 import { Card, StatusDot } from '@landfall/warroom-ui';
@@ -36,6 +41,7 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [why, setWhy] = useState(false);
 
   useEffect(() => {
     void readOrgList()
@@ -66,20 +72,37 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
   return (
     <div className={onClose ? 'edge-org-switcher' : 'edge-org-switcher edge-org-switcher--page'}>
       <div className="edge-org-switcher__header">
-        <span>{onClose ? 'Switch organization' : 'Choose an organization to continue'}</span>
+        <span>{onClose ? 'Switch organization' : 'Choose an organization'}</span>
         {onClose ? (
           <button type="button" onClick={onClose}>
             Close
           </button>
-        ) : null}
+        ) : (
+          <>
+            <button
+              type="button"
+              className="edge-org-switcher__why"
+              aria-label="Why am I choosing an organization?"
+              aria-expanded={why}
+              onClick={() => setWhy((v) => !v)}
+            >
+              ?
+            </button>
+            {why ? (
+              <div className="edge-org-switcher__popover" role="dialog" data-explains="org-picker">
+                Your account belongs to more than one organization. Landfall Edge never picks one for
+                you, because incidents, members and postmortems are all scoped to the organization you
+                choose here. You can switch later from the sidebar or Settings.
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
       {loading ? (
         <p className="edge-empty">Loading your organizations…</p>
       ) : orgs.length === 0 ? (
-        <p className="edge-empty">
-          {onClose
-            ? 'No other organizations found.'
-            : "You're not a member of any organization yet. Ask an admin to invite you."}
+        <p className="edge-empty" data-content="">
+          {onClose ? 'No other organizations found.' : 'No organizations yet — ask an admin to invite you.'}
         </p>
       ) : (
         orgs.map((org) => (
