@@ -516,6 +516,8 @@ export function WarRoomPage({
             speakingHumanActorId={speakingHumanActorId}
             onVoice={() => setVoiceOpen(true)}
             voiceJoined={voice.joined}
+            voiceParticipants={voice.voiceParticipants}
+            speakingIdentities={voice.speakingIdentities}
             voiceRecording={voice.recording}
           />
           {view !== 'canvas' ? (

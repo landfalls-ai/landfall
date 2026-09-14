@@ -72,7 +72,14 @@ so the autopilot would never wire a real credential.
   "Transcribe recording" sends them through the engine (zero words: the fake stream is silence).
   On the SFU, both browsers' tokens are accepted, the room is created and each participant is
   marked active on the signal connection.
-- **Not verified on this machine: the media hop itself.** Every ICE candidate pair the server
+- **Verified end to end, 2026-09-14, after the operator allowed `livekit-server` through the macOS
+  firewall:** the operator's real Chrome (alice) and a Firefox with a microphone (bob) both reached
+  "Audio is live through the livekit room"; Chrome played bob's remote audio track (`readyState 4`,
+  not paused); the roster line read "2 people" with both initials; and the SFU's speaker detection
+  lit "collab-alice · speaking" from room noise on the Chrome microphone. The paragraph below
+  records the diagnosis before that exception, kept because it is the first thing a
+  stealth-firewalled Mac hits.
+- **Before the exception, not provable on this machine: the media hop itself.** Every ICE candidate pair the server
   logged shows its checks sent and nothing received. The macOS application firewall is on with
   stealth mode, which drops unsolicited UDP to unsigned local processes (LiveKit and the test
   browsers); only loopback is exempt, Chromium never gathers loopback candidates, and Playwright's
@@ -89,3 +96,5 @@ so the autopilot would never wire a real credential.
 - Diarization of a shared recording: one track is one speaker (the browser that recorded it).
 - Web Speech API in headless test browsers: not available anywhere headless; verify live captions
   in a real Chrome.
+- People in the voice room without a joined agent were invisible on the roster line; fixed in the
+  follow-up PR (voice participants from the SFU, with the speaking ring), same day.

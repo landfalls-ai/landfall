@@ -96,6 +96,8 @@ export interface VoiceController {
   mediaConnected: boolean;
   /** Human actor ids the SFU currently hears speaking (identity = actor id). */
   speakingIdentities: string[];
+  /** Everyone in the SFU room right now, this viewer included (actor ids). */
+  voiceParticipants: string[];
   micMuted: boolean;
   toggleMic: () => Promise<void>;
   /** Whether this browser can produce live captions itself (Web Speech API). */
@@ -155,6 +157,7 @@ export function useVoice(
   const [message, setMessage] = useState<string | null>(null);
   const [mediaConnected, setMediaConnected] = useState(false);
   const [speakingIdentities, setSpeakingIdentities] = useState<string[]>([]);
+  const [voiceParticipants, setVoiceParticipants] = useState<string[]>([]);
   const [micMuted, setMicMuted] = useState(false);
   const [lastRecordingId, setLastRecordingId] = useState<string | null>(null);
   const autoJoin = options.autoJoin ?? true;
@@ -183,6 +186,7 @@ export function useVoice(
     attemptRef.current = null;
     setMediaConnected(false);
     setSpeakingIdentities([]);
+    setVoiceParticipants([]);
     if (m) await m.disconnect().catch(() => undefined);
   };
 
@@ -213,6 +217,9 @@ export function useVoice(
           token: t.token,
           onSpeakers: (ids) => {
             if (attemptRef.current === attempt) setSpeakingIdentities(ids);
+          },
+          onParticipants: (ids) => {
+            if (attemptRef.current === attempt) setVoiceParticipants(ids);
           },
           onDisconnected: () => {
             if (attemptRef.current !== attempt) return;
@@ -435,6 +442,7 @@ export function useVoice(
     capabilities: capabilities ?? null,
     mediaConnected,
     speakingIdentities,
+    voiceParticipants,
     micMuted,
     toggleMic: async () => {
       const m = media.current;
