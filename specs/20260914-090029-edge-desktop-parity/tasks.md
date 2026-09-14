@@ -453,7 +453,7 @@ prerequisites (research R4 P3a–P3e); each keeps `apps/web` green.
 - [X] T080 [US5] `pnpm nx run-many -t typecheck,test,lint -p web,org-ui,warroom-ui,edge` green;
       confirm no component exists in two copies (`git grep -n "export function IncidentRow"` etc.
       returns one file each)
-- [ ] T081 [US5] Live check (quickstart §5): every destination side by side as the same user;
+- [X] T081 [US5] Live check (quickstart §5): every destination side by side as the same user;
       non-admin Settings; append to `verification-us5.md`
 
 **Checkpoint**: US5 acceptance scenarios 1–3 pass; web app unchanged in behaviour.
