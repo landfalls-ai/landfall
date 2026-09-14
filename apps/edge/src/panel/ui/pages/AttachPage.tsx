@@ -10,6 +10,7 @@
 import { useState, type JSX } from 'react';
 
 import type { TierId } from '../../../daemon/harness/discover';
+import type { ComponentStatus } from '../../../daemon/ipc/protocol';
 import type { AttachHostView, AttachModeView } from '../attach-modes';
 import { AttachGrid, type AttachSelection } from '../AttachGrid';
 import { AttachSheet } from '../AttachSheet';
@@ -26,11 +27,14 @@ export interface AttachPageProps {
   onAttach(harnessId: string, tier: TierId): Promise<void>;
   onAttachHost(hostId: string, channelId: string): Promise<void>;
   onDetachHost(hostId: string): Promise<void>;
+  /** Self-install §3 (T090): the `components` read, for the CLI row. */
+  components?: ComponentStatus[];
+  onInstallCli?(harnessId: string): Promise<void>;
   /** Test seam: open with a tile already selected. */
   initialSelection?: AttachSelection;
 }
 
-export function AttachPage({ views, hosts, attached, icons, ready, daemonAbsent, onAttach, onAttachHost, onDetachHost, initialSelection }: AttachPageProps): JSX.Element {
+export function AttachPage({ views, hosts, attached, icons, ready, daemonAbsent, onAttach, onAttachHost, onDetachHost, components, onInstallCli, initialSelection }: AttachPageProps): JSX.Element {
   const [selection, setSelection] = useState<AttachSelection | undefined>(initialSelection);
   const guard = <T extends unknown[]>(fn: (...args: T) => Promise<void>) =>
     async (...args: T): Promise<void> => {
@@ -50,6 +54,8 @@ export function AttachPage({ views, hosts, attached, icons, ready, daemonAbsent,
           onAttachHost={guard(onAttachHost)}
           onDetachHost={guard(onDetachHost)}
           onClose={() => setSelection(undefined)}
+          cli={components?.find((c) => c.id === 'landfall-cli')}
+          {...(onInstallCli ? { onInstallCli: guard(onInstallCli) } : {})}
         />
       ) : null}
     </div>

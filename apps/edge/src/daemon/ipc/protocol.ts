@@ -115,6 +115,16 @@ export const READ_VERBS = [
    * never disagree. Local, credential-free, per call.
    */
   'attention',
+  /**
+   * `components` — what this install carries, what it can install, and what
+   * only a vendor can provide (specs/20260914-090029-edge-desktop-parity,
+   * self-install §3; data-model §7). The bundled config and adapters, the
+   * `landfall` CLI (installable: `absent → installing → present | failed`),
+   * the updater (signed builds only), and the third-party pieces with where to
+   * get them. A local read like `harnesses`: paths and versions, never the
+   * network, never a credential.
+   */
+  'components',
 ] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
@@ -220,7 +230,23 @@ export interface Attention {
  * during a partition is exactly the false reassurance FR-009 rules out.
  * `vote`/`proposeOpen`/`proposeWithdraw`/`lineClaim`/`lineRelease`/
  * `lineTransferConfirm` stay here for the ACP/MCP surfaces and their tests;
- * `attach`/`detach` are the panel's. */
+ * `attach`/`detach` are the panel's.
+ *
+ * ⚠️ `installComponent` IS A RECORDED WIDENING OF THE PANEL-VERB RULES
+ * (specs/20260914-090029-edge-desktop-parity, self-install §3; senior review
+ * F6). `preload.ts` and `FORBIDDEN_VERBS` say no panel-callable verb
+ * "executes a command, spawns a process, or writes to a harness's
+ * configuration"; this one downloads a binary and runs the CLI's own
+ * installer. It is admitted with the same kind of reasoned note `hosts`,
+ * `icons` and `ORG_VERBS` carry, and with these limits, each asserted by
+ * `cli-install.spec.ts` and `us6-contract-prohibited.spec.ts`: `id` is a
+ * closed enum (`'landfall-cli'` only); the release URL, the version and the
+ * checksum source are compiled in (`harness/cli-install.ts`); no path, URL
+ * or argument comes from the renderer beyond a harness id that must match
+ * discovery's registry; the spawned command is the CLI's installer with a
+ * fixed argv. Not spooled — it is local, not outbound — it is
+ * accepted-then-progress, acknowledged `{ outcome: 'accepted' }` and
+ * observed through `components`. */
 export const WRITE_VERBS = [
   'vote',
   'proposeOpen',
@@ -230,8 +256,35 @@ export const WRITE_VERBS = [
   'lineTransferConfirm',
   'attach',
   'detach',
+  'installComponent',
 ] as const;
 export type WriteVerb = (typeof WRITE_VERBS)[number];
+
+/** The one component the panel may ask to be installed (self-install §3). */
+export const INSTALLABLE_COMPONENTS = ['landfall-cli'] as const;
+export type InstallableComponent = (typeof INSTALLABLE_COMPONENTS)[number];
+
+/** data-model §7. Reported by `components`. */
+export interface ComponentStatus {
+  id:
+    | 'control-plane-config'
+    | 'adapter:claude-code'
+    | 'adapter:codex'
+    | InstallableComponent
+    | 'updater'
+    | 'buzz-desktop'
+    | `harness:${string}`;
+  kind: 'bundled' | 'installable' | 'third-party';
+  state: 'present' | 'absent' | 'installing' | 'failed';
+  displayName: string;
+  version?: string;
+  path?: string;
+  /** Why `absent`/`failed`, or a caveat on `present` (the managed CLI is not
+   * on the harness's PATH). Short, non-sensitive. */
+  reason?: string;
+  /** Third-party: where a person gets it. Never fetched by Edge. */
+  obtainFrom?: string;
+}
 
 /**
  * Lifecycle verbs — what the DAEMON is attached to, not what the room contains.
@@ -763,6 +816,9 @@ export interface WriteParams {
     channelId?: string;
   };
   detach: { harnessId: string; idempotencyKey: string; host?: string };
+  /** Self-install §3. `harnessId` names which harness the CLI registers
+   * itself with once placed; omitted, it registers none (the binary only). */
+  installComponent: { id: InstallableComponent; harnessId?: string; idempotencyKey: string };
 }
 
 /**

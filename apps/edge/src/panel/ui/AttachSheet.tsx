@@ -14,6 +14,7 @@ import type { JSX } from 'react';
 import { Modal } from '@landfall/warroom-ui';
 
 import type { TierId } from '../../daemon/harness/discover';
+import type { ComponentStatus } from '../../daemon/ipc/protocol';
 import type { AttachHostView, AttachModeView } from './attach-modes';
 import { HarnessCard } from './AttachModePicker';
 import { HostCard } from './HostCard';
@@ -28,16 +29,24 @@ export interface AttachSheetProps {
   onAttachHost(hostId: string, channelId: string): Promise<void>;
   onDetachHost(hostId: string): Promise<void>;
   onClose(): void;
+  /** Self-install §3 (T090): the CLI's `components` row and the install. */
+  cli?: ComponentStatus;
+  onInstallCli?(harnessId: string): Promise<void>;
 }
 
-export function AttachSheet({ selection, views, hosts, attached, onAttach, onAttachHost, onDetachHost, onClose }: AttachSheetProps): JSX.Element | null {
+export function AttachSheet({ selection, views, hosts, attached, onAttach, onAttachHost, onDetachHost, onClose, cli, onInstallCli }: AttachSheetProps): JSX.Element | null {
   if (selection.kind === 'harness') {
     const view = views.find((v) => v.harnessId === selection.harnessId);
     if (!view) return null;
     return (
       <Modal title={view.displayName} onClose={onClose} width={640}>
         <div className="edge-attach-sheet" data-explains={`attach-${view.harnessId}`}>
-          <HarnessCard view={view} attached={attached?.[view.harnessId]} onAttach={onAttach} />
+          <HarnessCard
+            view={view}
+            attached={attached?.[view.harnessId]}
+            onAttach={onAttach}
+            {...(onInstallCli ? { cli, onInstallCli: () => onInstallCli(view.harnessId) } : {})}
+          />
         </div>
       </Modal>
     );

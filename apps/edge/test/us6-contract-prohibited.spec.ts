@@ -19,7 +19,7 @@ import { join } from 'node:path';
 
 import { ADAPTER_PINS, ADAPTER_SCOPE } from '../src/daemon/acp/adapters';
 import { LANDFALL_MCP_SERVER_NAME, landfallMcpServer, withLandfallMcpServer } from '../src/daemon/acp/mcp-servers';
-import { FORBIDDEN_VERBS, IPC_VERBS } from '../src/daemon/ipc/protocol';
+import { FORBIDDEN_VERBS, INSTALLABLE_COMPONENTS, IPC_VERBS } from '../src/daemon/ipc/protocol';
 import { wireHarness } from './support/acp-harness';
 
 const SRC = join(__dirname, '..', 'src');
@@ -253,6 +253,28 @@ describe("§8 — no agent-callable surface reaches remediation approve's corrob
     }
     expect(IPC_VERBS as readonly string[]).not.toContain('approve');
     expect(IPC_VERBS as readonly string[]).not.toContain('allowAction');
+  });
+
+  it('`installComponent` is the recorded widening, and it is boxed in (self-install §3)', () => {
+    // specs/20260914-090029-edge-desktop-parity: the one panel-callable verb
+    // that downloads a binary and spawns the CLI's installer. Admitted with
+    // its reason beside the constant; boxed in by these four properties.
+    expect(IPC_VERBS as readonly string[]).toContain('installComponent');
+    expect(FORBIDDEN_VERBS as readonly string[]).not.toContain('installComponent');
+    // 1. A closed enum of what can be installed.
+    expect([...INSTALLABLE_COMPONENTS]).toEqual(['landfall-cli']);
+    const install = code(join(SRC, 'daemon', 'harness', 'cli-install.ts'));
+    // 2. The release origin, the version and the checksum source are compiled in.
+    expect(install).toContain("LANDFALL_CLI_RELEASES = 'https://github.com/landfalls-ai/landfall-cli/releases/download'");
+    expect(install).toMatch(/LANDFALL_CLI_VERSION = '\d+\.\d+\.\d+'/);
+    expect(install).toContain("'checksums.txt'");
+    // 3. The verb hands the installer a harness id and nothing else; no path,
+    //    URL or argument from the renderer reaches a spawn.
+    const verbs = code(join(SRC, 'daemon', 'ipc', 'write-verbs.ts'));
+    expect(verbs).toMatch(/deps\.installComponent\(id as InstallableComponent, harnessId\)/);
+    expect(verbs).not.toMatch(/params\.(url|path|command|args)/);
+    // 4. The spawned command is the CLI's own installer with a fixed argv.
+    expect(install).toContain("['install', '--yes', '--only', harnessId]");
   });
 
   it('nothing in src/ calls a remediation approval or a corroboration override', () => {

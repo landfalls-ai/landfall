@@ -481,29 +481,34 @@ user-mode removal; updater only when signed.
 - [X] T084 [P] [US6] Extend `apps/edge/test/us6-fallback.spec.ts`: `ACP_CAPABILITIES` pins equal
       the vendored manifest versions; bundled launch argv shape; native adapters' env lacks
       `ELECTRON_RUN_AS_NODE`
-- [ ] T085 [US6] Add `components` to `READ_VERBS` and `installComponent` (with the recorded
+- [X] T085 [US6] Add `components` to `READ_VERBS` and `installComponent` (with the recorded
       widening note, self-install §3) to `apps/edge/src/daemon/ipc/protocol.ts`; add the
       `ComponentStatus` type (data-model §7); update `ipc-server.spec.ts:168`,
       `panel-surface.spec.ts`, and add an explicit `installComponent` case to
       `us6-contract-prohibited.spec.ts`
-- [ ] T086 [US6] Create `apps/edge/src/daemon/harness/cli-install.ts`: pinned version constant;
+- [X] T086 [US6] Create `apps/edge/src/daemon/harness/cli-install.ts`: pinned version constant;
       download the GoReleaser asset for `process.arch` + `checksums.txt` from
       `github.com/landfalls-ai/landfall-cli/releases`; verify sha256; place at
       `~/Library/Application Support/ai.landfalls.edge/bin/landfall` (0755, quarantine cleared);
       run `landfall install --harness <id>`; report progress through `components`
-- [ ] T087 [US6] Implement `components` and `installComponent` handlers in `read-verbs.ts`/
+- [X] T087 [US6] Implement `components` and `installComponent` handlers in `read-verbs.ts`/
       `main.ts` (bundled: config, adapters; installable: `landfall-cli`; third-party: harness
       binaries and Buzz with `obtainFrom`); widen `apps/edge/src/daemon/harness/discover.ts:305` to
       `isOnPath('landfall') || existsSync(managedCliPath())`
-- [ ] T088 [P] [US6] Create `apps/edge/test/cli-install.spec.ts` with a stub release server:
+- [X] T088 [P] [US6] Create `apps/edge/test/cli-install.spec.ts` with a stub release server:
       checksum match → present; mismatch → failed, nothing extracted; installer argv; managed path
       accepted by discovery; `components` state transitions
-- [ ] T089 [US6] Verify against the pinned CLI (initialize `external/landfall-cli` in the
+- [X] T089 [US6] Verify against the pinned CLI (initialize `external/landfall-cli` in the
       worktree: `git submodule update --init external/landfall-cli`, or run the installed binary)
       whether `landfall install --harness` exists and writes an absolute command path when the
       binary is off PATH; if not, open the follow-up issue in `landfalls-ai/landfall-cli` and make
       the sheet show the one-line PATH note (self-install §3 Open)
-- [ ] T090 [US6] Sheet affordances in `apps/edge/src/panel/ui/AttachSheet.tsx`: "Install the
+      → Verified against v0.7.5 and the submodule at `c040288`: the command is `landfall install
+      --yes --only <id>` (no `--harness`), it writes the BARE `landfall` command
+      (`internal/install/harnesses.go:288`), and it needs the CLI's own session first (opens the
+      browser). Discovery accepts the managed path with `MANAGED_CLI_PATH_CAVEAT`; the sheet says
+      the browser may open. The CLI follow-up issue is filed in T105 with the PR.
+- [X] T090 [US6] Sheet affordances in `apps/edge/src/panel/ui/AttachSheet.tsx`: "Install the
       landfall CLI" with progress from `components`; third-party tiles say "Not installed — get it
       from <vendor>" with `obtainFrom`
 - [ ] T091 [US6] Add the user-mode layer 3 to `apps/edge/src/uninstall/index.ts` (bootout +

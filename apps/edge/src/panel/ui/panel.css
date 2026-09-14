@@ -348,6 +348,32 @@ body {
   margin: 6px 0 0;
 }
 
+/* The one-click CLI install (T090): the button, then the daemon's own
+ * progress line under it. `data-state` mirrors `components`' state so a
+ * failure reads in the same red as a declined attach. */
+.edge-attach__install {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.edge-attach__install-note {
+  color: var(--t3);
+  font-size: 12px;
+  margin: 0;
+}
+
+.edge-attach__install[data-state='failed'] .edge-attach__install-note {
+  color: var(--rd);
+}
+
+.edge-attach__obtain {
+  color: var(--t2);
+  font-size: 12px;
+  margin: 4px 0 8px;
+}
+
 .edge-line-claim,
 .edge-presence,
 .edge-entry {

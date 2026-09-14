@@ -17,7 +17,9 @@ import type {
   Aged,
   AgedOrg,
   AttachHostStatus,
+  ComponentStatus,
   EdgeRpcEnvelope,
+  InstallableComponent,
   IpcVerb,
   StatusResult,
   WriteAck,
@@ -200,6 +202,24 @@ export async function readHosts(): Promise<AttachHostStatus[]> {
 export async function readHarnessIcons(): Promise<Record<string, string>> {
   const envelope = await call<Aged<Record<string, string>>>('icons');
   return envelope.ok ? envelope.result.value : {};
+}
+
+/** What this install carries, can install, or must get from a vendor
+ * (specs/20260914-090029-edge-desktop-parity, T087/T090; data-model §7). */
+export async function readComponents(): Promise<ComponentStatus[]> {
+  const envelope = await call<Aged<ComponentStatus[]>>('components');
+  return envelope.ok ? envelope.result.value : [];
+}
+
+/** Self-install §3: start the one-click install. Acceptance, never a
+ * verdict — progress arrives through `components`. */
+export async function installComponent(
+  id: InstallableComponent,
+  harnessId: string | undefined,
+  idempotencyKey: string,
+): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('installComponent', { id, ...(harnessId ? { harnessId } : {}), idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
 }
 
 /** Attach a harness at a tier (T130). Acceptance, never a verdict. */

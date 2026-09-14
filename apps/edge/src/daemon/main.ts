@@ -60,6 +60,9 @@ import type { ToolCallShape } from './guardrails/classify';
 import { proposeFinding, type ProposeFindingInput, type ProposeFindingResult } from './capture/finding';
 import { normalizeGateEvent, normalizeHookEvent } from './capture/hooks';
 import { discoverHarnesses, discoverHosts, HARNESSES, type DiscoveredHarness } from './harness/discover';
+import { CliInstaller } from './harness/cli-install';
+import { componentStatuses } from './harness/components';
+import { resolveOnPath } from './acp/adapters';
 import { harnessIcons } from './harness/icons';
 import { resolveLoginShellPath } from './harness/shell-path';
 import {
@@ -114,6 +117,7 @@ import {
 } from './single-instance';
 import type {
   AttachHostStatus,
+  ComponentStatus,
   ContributeAck,
   HookGateVerdictResult,
   SearchResult,
@@ -652,6 +656,38 @@ export class EdgeDaemon {
    * landed: it says nothing was found, which is exactly what a failed probe
    * knows.
    */
+  /** Self-install §3's one-click CLI install (T086/T087). One per daemon so
+   * a second click joins the running install rather than starting another. */
+  private readonly cliInstaller = new CliInstaller({
+    knownHarnessIds: () => HARNESSES.map((h) => h.id),
+    log: (message, error) => this.options.log?.(message, error),
+  });
+
+  /** `components` (data-model §7): a fold over the same probes `harnesses`
+   * and `hosts` use, plus the bundle's own contents. */
+  components(): ComponentStatus[] {
+    try {
+      return componentStatuses({
+        config: () => {
+          const summary = this.configSummary();
+          const path =
+            this.options.bundledConfigPath ??
+            (process.resourcesPath ? join(process.resourcesPath, 'edge-config.json') : undefined);
+          return { source: summary.source, ...(path && existsSync(path) ? { path } : {}) };
+        },
+        cli: () => this.cliInstaller.status(resolveOnPath('landfall')),
+        harnesses: () => this.discoverHarnesses(),
+        buzz: () => detectBuzz(),
+        // T093 wires the signed-build updater; an unsigned build has none,
+        // and says how it updates instead.
+        updater: () => ({ present: false, reason: 'unsigned build: update by downloading the new DMG' }),
+      });
+    } catch (error) {
+      this.options.log?.('components: probe failed', error);
+      return [];
+    }
+  }
+
   discoverHarnesses(): DiscoveredHarness[] {
     try {
       return discoverHarnesses();
@@ -1768,6 +1804,9 @@ export class EdgeDaemon {
         // `harnessIcons`'s own doc comment on why this one is cached rather
         // than probed per call the way `harnesses`/`hosts` are.
         icons: () => this.harnessIcons(),
+        // specs/20260914-090029-edge-desktop-parity (T087): what this install
+        // carries, can install, or must get from a vendor. Probed per call.
+        components: () => this.components(),
         ...(this.options.now ? { now: () => this.options.now!().getTime() } : {}),
       }),
 
@@ -1829,6 +1868,10 @@ export class EdgeDaemon {
         detachHarness: (harnessId) => this.detachHarness(harnessId),
         attachHost: (hostId, input) => this.attachHost(hostId, input),
         detachHost: (hostId) => this.detachHost(hostId),
+        // Self-install §3: accepted-then-progress; `components` is the
+        // progress. The id is validated in `write-verbs.ts` against the
+        // closed enum; only the CLI is installable.
+        installComponent: (_id, harnessId) => this.cliInstaller.begin(harnessId),
       }),
 
       /**

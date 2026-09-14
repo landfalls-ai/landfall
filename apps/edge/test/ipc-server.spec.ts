@@ -181,6 +181,9 @@ describe('the verb surface is the contract', () => {
       // and in-memory buffers, never the network — see the constant's doc.
       'room.events',
       'attention',
+      // self-install §3 (T085): what this install carries, can install, or
+      // must get from a vendor. Local, like `harnesses`.
+      'components',
     ]);
   });
 
@@ -194,6 +197,9 @@ describe('the verb surface is the contract', () => {
       'lineTransferConfirm',
       'attach',
       'detach',
+      // self-install §3 (T085): the recorded widening — see the constant's
+      // own note and `us6-contract-prohibited.spec.ts`'s explicit case.
+      'installComponent',
     ]);
   });
 

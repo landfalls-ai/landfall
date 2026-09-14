@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { AttachGrid } from '../src/panel/ui/AttachGrid';
 import { AttachSheet } from '../src/panel/ui/AttachSheet';
 import { AttachPage } from '../src/panel/ui/pages/AttachPage';
-import type { AttachHostView, AttachModeView } from '../src/panel/ui/attach-modes';
+import { buildAttachModeViews, type AttachHostView, type AttachModeView } from '../src/panel/ui/attach-modes';
+import type { ComponentStatus } from '../src/daemon/ipc/protocol';
 
 const claude: AttachModeView = {
   harnessId: 'claude-code',
@@ -125,6 +126,94 @@ describe('AttachSheet — the chosen harness, every tier, tradeoffs inline (FR-0
     );
     expect(host).toContain('Buzz Desktop');
     expect(host).toContain('data-explains="attach-host-buzz"');
+  });
+});
+
+describe('the sheet offers what Edge can install, and says where the rest comes from (T090, self-install §3)', () => {
+  const installable: AttachModeView = {
+    ...claude,
+    options: claude.options.map((o) => (o.tier === 'minimum' ? { ...o, installable: 'landfall-cli' as const } : o)),
+  };
+  const cliRow = (state: ComponentStatus['state'], reason?: string): ComponentStatus => ({
+    id: 'landfall-cli',
+    kind: 'installable',
+    displayName: 'landfall CLI',
+    state,
+    ...(reason ? { reason } : {}),
+  });
+  const sheet = (cli?: ComponentStatus, withInstall = true): string =>
+    renderToStaticMarkup(
+      <AttachSheet
+        selection={{ kind: 'harness', harnessId: 'claude-code' }}
+        views={[installable]}
+        hosts={[]}
+        onAttach={noop}
+        onAttachHost={noop}
+        onDetachHost={noop}
+        onClose={() => undefined}
+        cli={cli}
+        {...(withInstall ? { onInstallCli: noop } : {})}
+      />,
+    );
+
+  it('the Minimum tier with the CLI missing shows "Install the landfall CLI" instead of the brew line', () => {
+    const html = sheet(cliRow('absent'));
+    expect(html).toContain('>Install the landfall CLI<');
+    expect(html).not.toContain('brew install');
+    // Said before the click: the CLI's registration may open the browser.
+    expect(html).toContain('your browser may open once');
+  });
+
+  it('progress and failure come from the daemon\'s components row, never from the click', () => {
+    const installing = sheet(cliRow('installing', 'downloading'));
+    expect(installing).toContain('Installing the landfall CLI…');
+    expect(installing).toMatch(/<button[^>]*disabled[^>]*>Installing the landfall CLI…/);
+    expect(installing).toContain('>downloading<');
+    const failed = sheet(cliRow('failed', 'checksum mismatch'));
+    expect(failed).toContain('data-state="failed"');
+    expect(failed).toContain('checksum mismatch');
+    expect(failed).toContain('>Install the landfall CLI<');
+  });
+
+  it('without the install seam the reason stays (the mechanism is optional, never a silent no-op)', () => {
+    const html = sheet(undefined, false);
+    expect(html).not.toContain('Install the landfall CLI');
+    expect(html).toContain('brew install');
+  });
+
+  it('a third-party harness that is not here says where to get it, on the tile and in the sheet', () => {
+    const absent: AttachModeView = { ...cursor, obtainFrom: { vendor: 'Cursor', url: 'https://cursor.com' } };
+    const tile = renderToStaticMarkup(<AttachGrid views={[absent]} hosts={[]} icons={{}} ready onSelect={() => undefined} />);
+    expect(tile).toContain('Not installed — get it from Cursor');
+    expect(tile).not.toContain('Not found');
+    expect(tile).not.toContain('href=');
+    const card = renderToStaticMarkup(
+      <AttachSheet selection={{ kind: 'harness', harnessId: 'cursor' }} views={[absent]} hosts={[]} onAttach={noop} onAttachHost={noop} onDetachHost={noop} onClose={() => undefined} />,
+    );
+    expect(card).toMatch(/<a href="https:\/\/cursor\.com"[^>]*>get it from Cursor<\/a>/);
+  });
+
+  it('the view builder marks the CLI-missing Minimum tier installable and carries obtainFrom from `components`', () => {
+    const harness = {
+      id: 'cursor',
+      displayName: 'Cursor',
+      installed: false,
+      configPath: '/x',
+      tiers: [
+        { tier: 'full', available: false, reason: 'Cursor is not installed', caveats: [] },
+        { tier: 'default', available: false, reason: 'Cursor is not installed', caveats: [] },
+        { tier: 'minimum', available: false, reason: 'the landfall CLI is not on your PATH (`brew install landfalls-ai/landfall/landfall`)', caveats: [] },
+      ],
+    } as never;
+    const [view] = buildAttachModeViews(
+      [harness],
+      [{ id: 'harness:cursor', kind: 'third-party', displayName: 'Cursor', state: 'absent', reason: 'Not installed — get it from Cursor', obtainFrom: 'https://cursor.com' }],
+    );
+    expect(view!.obtainFrom).toEqual({ vendor: 'Cursor', url: 'https://cursor.com' });
+    expect(view!.options.find((o) => o.tier === 'minimum')!.installable).toBe('landfall-cli');
+    expect(view!.options.find((o) => o.tier === 'full')!.installable).toBeUndefined();
+    // Without the components read: no vendor, and the tier is still honest.
+    expect(buildAttachModeViews([harness])[0]!.obtainFrom).toBeUndefined();
   });
 });
 

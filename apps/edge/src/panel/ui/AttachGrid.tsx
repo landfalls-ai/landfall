@@ -63,7 +63,15 @@ export function AttachGrid({ views, hosts, attached, icons, ready, onSelect }: A
             <HarnessIcon harnessId={view.harnessId} displayName={view.displayName} iconUrl={icons[view.harnessId]} />
             <span className="edge-attach-grid__name">{view.displayName}</span>
             <span className="edge-attach-grid__chips">
-              {view.installed ? <Chip tone="neutral">Found</Chip> : <Chip>Not found</Chip>}
+              {/* T090: a third-party tile says where it comes from (the link
+                  itself is in the sheet; a tile is one button). */}
+              {view.installed ? (
+                <Chip tone="neutral">Found</Chip>
+              ) : view.obtainFrom ? (
+                <Chip>Not installed — get it from {view.obtainFrom.vendor}</Chip>
+              ) : (
+                <Chip>Not found</Chip>
+              )}
               {tier && tier !== 'detached' ? <Chip tone="success">{TIER_LABEL[tier]}</Chip> : null}
             </span>
           </button>

@@ -42,7 +42,7 @@
 // those the investigator can fix in ten seconds. The picker shows every tier,
 // disabled ones included, carrying the reason discovery measured.
 import type { DiscoveredHarness, TierId } from '../../daemon/harness/discover';
-import type { AttachHostStatus, WriteAck } from '../../daemon/ipc/protocol';
+import type { AttachHostStatus, ComponentStatus, InstallableComponent, WriteAck } from '../../daemon/ipc/protocol';
 import { DEFAULT_TIER_GUARDRAIL_LIMITS } from '../../daemon/guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../../daemon/guardrails/pdp';
 
@@ -72,12 +72,20 @@ export interface AttachModeOption {
    * measurement.
    */
   guardrailEnforcement?: GuardrailEnforcement;
+  /** Set when the tier is unavailable ONLY because a component Edge can put
+   * on the machine is missing (self-install §3): the sheet offers the
+   * install in place of the reason. Today that is the Minimum tier and the
+   * `landfall` CLI. */
+  installable?: InstallableComponent;
 }
 
 export interface AttachModeView {
   harnessId: string;
   displayName: string;
   installed: boolean;
+  /** Where a person gets this harness when it is not installed
+   * (`components`' third-party rows; T090). Edge never fetches it. */
+  obtainFrom?: { vendor: string; url: string };
   configPath: string;
   options: AttachModeOption[];
   /** Present when no tier is selectable — the picker renders one honest sentence
@@ -197,6 +205,11 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
     ...(tier.available
       ? {}
       : { unavailableReason: tier.reason ?? 'not available on this machine' }),
+    // Discovery's own sentence for a missing CLI names the CLI; that is the
+    // one unavailability Edge can resolve itself (self-install §3).
+    ...(!tier.available && tier.tier === 'minimum' && /landfall CLI is not on your PATH/.test(tier.reason ?? '')
+      ? { installable: 'landfall-cli' as const }
+      : {}),
     measuredCaveats: tier.caveats,
     recommended: harness.bestTier === tier.tier,
     ...(tier.guardrailEnforcement ? { guardrailEnforcement: tier.guardrailEnforcement } : {}),
@@ -220,8 +233,16 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
   };
 }
 
-export function buildAttachModeViews(harnesses: readonly DiscoveredHarness[]): AttachModeView[] {
-  return harnesses.map(buildAttachModeView);
+export function buildAttachModeViews(
+  harnesses: readonly DiscoveredHarness[],
+  components: readonly ComponentStatus[] = [],
+): AttachModeView[] {
+  return harnesses.map((harness) => {
+    const view = buildAttachModeView(harness);
+    const component = components.find((c) => c.id === `harness:${harness.id}`);
+    const vendor = /get it from (.+)$/.exec(component?.reason ?? '')?.[1];
+    return component?.obtainFrom && vendor ? { ...view, obtainFrom: { vendor, url: component.obtainFrom } } : view;
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -45,6 +45,7 @@ import { Card, Chip, SectionLabel } from '@landfall/warroom-ui';
 
 import type { AttachHostView, AttachModeOption, AttachModeView } from './attach-modes';
 import type { TierId } from '../../daemon/harness/discover';
+import type { ComponentStatus } from '../../daemon/ipc/protocol';
 import { HostCard } from './HostCard';
 
 export interface AttachModePickerProps {
@@ -103,10 +104,17 @@ export function HarnessCard({
   view,
   attached,
   onAttach,
+  cli,
+  onInstallCli,
 }: {
   view: AttachModeView;
   attached?: TierId | 'detached';
   onAttach: AttachModePickerProps['onAttach'];
+  /** The `landfall-cli` row of `components` (self-install §3, T090): the
+   * install's progress, read from the daemon, never from the click. */
+  cli?: ComponentStatus;
+  /** Start the one-click CLI install for this harness. */
+  onInstallCli?(): Promise<void>;
 }): JSX.Element {
   const [pending, setPending] = useState(false);
   // ⚠️ A REJECTED ATTACH IS NOT A SILENT NO-OP. Found live (2026-09-11) via
@@ -134,6 +142,19 @@ export function HarnessCard({
     }
   };
 
+  const install = async (): Promise<void> => {
+    if (!onInstallCli) return;
+    setPending(true);
+    setError(undefined);
+    try {
+      await onInstallCli();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The install was declined.');
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
     <Card>
       <header className="edge-attach__harness">
@@ -141,6 +162,17 @@ export function HarnessCard({
         {view.installed ? null : <Chip>not installed</Chip>}
         {attached && attached !== 'detached' ? <Chip tone="success">attached: {attached}</Chip> : null}
       </header>
+
+      {/* T090: a harness that is not here says where it comes from. Edge never
+          fetches a third-party harness; the link opens in the browser. */}
+      {!view.installed && view.obtainFrom ? (
+        <p className="edge-attach__obtain">
+          Not installed —{' '}
+          <a href={view.obtainFrom.url} target="_blank" rel="noopener noreferrer">
+            get it from {view.obtainFrom.vendor}
+          </a>
+        </p>
+      ) : null}
 
       {/* Shown for every harness, not only the Default tier: an investigator
           deciding whether to let Landfall write anything should be able to see
@@ -170,6 +202,7 @@ export function HarnessCard({
             option={option}
             pending={pending}
             onAttach={() => void attach(option.tier)}
+            {...(option.installable === 'landfall-cli' && onInstallCli ? { cli, onInstall: () => void install() } : {})}
           />
         ))
       )}
@@ -186,10 +219,15 @@ function TierOption({
   option,
   pending,
   onAttach,
+  cli,
+  onInstall,
 }: {
   option: AttachModeOption;
   pending: boolean;
   onAttach: () => void;
+  /** Present when this tier's one missing piece is the CLI Edge can install. */
+  cli?: ComponentStatus;
+  onInstall?: () => void;
 }): JSX.Element {
   return (
     <div className={`edge-attach__tier edge-attach__tier--${option.tier}`}>
@@ -231,6 +269,24 @@ function TierOption({
         <button type="button" disabled={pending} onClick={onAttach}>
           Attach at this level
         </button>
+      ) : onInstall ? (
+        /* T090 (self-install §3): the one unavailability Edge resolves itself.
+           The button is the offer; the line under it is the daemon's own
+           progress (`components`), never this component's guess. The
+           registration step is the CLI's, and it may open the browser once to
+           sign the CLI in — said before the click, not discovered after. */
+        <div className="edge-attach__install" data-state={cli?.state ?? 'absent'}>
+          <button type="button" disabled={pending || cli?.state === 'installing'} onClick={onInstall}>
+            {cli?.state === 'installing' ? 'Installing the landfall CLI…' : 'Install the landfall CLI'}
+          </button>
+          <p className="edge-attach__install-note">
+            {cli?.state === 'installing'
+              ? cli.reason ?? 'working'
+              : cli?.state === 'failed'
+                ? cli.reason ?? 'the install failed'
+                : 'Downloads the pinned release and registers it with this harness; your browser may open once so the CLI can sign in.'}
+          </p>
+        </div>
       ) : (
         <p className="edge-attach__unavailable">{option.unavailableReason}</p>
       )}

@@ -38,7 +38,7 @@ import type { MirrorStore } from '../mirror/store';
 import { MEANINGFULNESS_RULE } from '../capture/meaningfulness';
 import { aged } from '../mirror/freshness';
 import { buildDaemonHealth, type DaemonHealthReport } from '../verify/health';
-import type { Aged, Attention, ReadVerb, RoomEventsResult, StatusResult } from './protocol';
+import type { Aged, Attention, ComponentStatus, ReadVerb, RoomEventsResult, StatusResult } from './protocol';
 import type { VerbHandler } from './server';
 import type { RoomWaiters, VoiceRing } from './room-waiters';
 import { foldAttention } from '../attention';
@@ -88,6 +88,10 @@ export interface ReadVerbDeps {
    * — so `main.ts`'s implementation caches the result rather than re-running
    * `sips` four times a second for artwork that never moves. */
   icons?: () => Record<string, string>;
+  /** What this install carries, can install, or must get from a vendor
+   * (specs/20260914-090029-edge-desktop-parity, T087; `harness/components.ts`).
+   * Probed per call like `harnesses`: an install in progress changes it. */
+  components?: () => ComponentStatus[];
   /**
    * ⚠️ THE GUARDRAIL RULE SET ITSELF (T161), for the Full tier's PDP — which
    * runs in a DIFFERENT PROCESS from this daemon, because the ACP proxy is
@@ -380,6 +384,9 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
      * rationale; this handler is a thin pass-through, same shape as
      * `harnesses`/`hosts`, not a second cache. */
     icons: (): Aged<Record<string, string>> => aged(deps.icons?.() ?? {}, context()),
+
+    /** `components` — self-install §3; see `ReadVerbDeps.components`. */
+    components: (): Aged<ComponentStatus[]> => aged(deps.components?.() ?? [], context()),
 
     /**
      * `guardrails` — the rule set the Full tier's PDP enforces (T161).

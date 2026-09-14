@@ -38,6 +38,7 @@ import { join } from 'node:path';
 import { CAPTURE_HOSTS, type CaptureHost } from '../capture/classify';
 import { readCodexHooksFlag } from '../capture/hooks';
 import { bundledAdapterEntry, pinFor } from '../acp/adapters';
+import { managedCliPath } from './managed-paths';
 import { readAllowRulePrecondition, type AllowRulePrecondition } from '../acp/capabilities';
 import { defaultTierEnforcement } from '../guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../guardrails/pdp';
@@ -280,6 +281,10 @@ export interface DiscoverOptions {
   /** Read a harness's own config file. Injected so a test can drive Codex's
    * feature flag without a real `~/.codex/config.toml`; production reads disk. */
   readConfig?: (path: string) => string | undefined;
+  /** Where Edge's one-click install places the CLI (`cli-install.ts`'s
+   * `managedCliPath()`), accepted as "installed" beside PATH (self-install
+   * §3). Defaults to the real managed path. */
+  managedCliPath?: string;
 }
 
 function readFileOrUndefined(path: string): string | undefined {
@@ -302,7 +307,11 @@ function readFileOrUndefined(path: string): string | undefined {
  */
 export function discoverHarnesses(options: DiscoverOptions = {}): DiscoveredHarness[] {
   const readConfig = options.readConfig ?? readFileOrUndefined;
-  const cliInstalled = isOnPath('landfall');
+  // Self-install §3: the CLI counts as installed on PATH or at Edge's managed
+  // path. Only the second case carries the PATH caveat (`minimumTier`).
+  const cliOnPath = isOnPath('landfall');
+  const cliManaged = !cliOnPath && existsSync(options.managedCliPath ?? managedCliPath());
+  const cli: CliPresence = cliOnPath ? 'on-path' : cliManaged ? 'managed' : 'absent';
 
   return HARNESSES.map((descriptor) => {
     const installed = descriptor.detect();
@@ -312,7 +321,7 @@ export function discoverHarnesses(options: DiscoverOptions = {}): DiscoveredHarn
     const tiers: TierAvailability[] = [
       fullTier(descriptor, installed, acp),
       defaultTier(descriptor, installed, configPath, readConfig),
-      minimumTier(descriptor, installed, cliInstalled),
+      minimumTier(descriptor, installed, cli),
     ];
 
     const best = TIERS.find((tier) => tiers.find((t) => t.tier === tier)?.available);
@@ -484,10 +493,17 @@ function defaultTier(
   return { tier: 'default', available: true, caveats, guardrailEnforcement: enforcement };
 }
 
+type CliPresence = 'on-path' | 'managed' | 'absent';
+
+/** The one-line note the sheet shows while the CLI writes a bare `landfall`
+ * into the harness's registration (`cli-install.ts`'s header, point 2). */
+export const MANAGED_CLI_PATH_CAVEAT =
+  'the landfall CLI is installed by Landfall Edge; add ~/Library/Application Support/ai.landfalls.edge/bin to your PATH so your harness can run it';
+
 function minimumTier(
   descriptor: HarnessDescriptor,
   installed: boolean,
-  cliInstalled: boolean,
+  cli: CliPresence,
 ): TierAvailability {
   if (!descriptor.inCliRegistry) {
     return {
@@ -500,7 +516,7 @@ function minimumTier(
   if (!installed) {
     return { tier: 'minimum', available: false, reason: `${descriptor.displayName} is not installed`, caveats: [] };
   }
-  if (!cliInstalled) {
+  if (cli === 'absent') {
     return {
       tier: 'minimum',
       available: false,
@@ -512,11 +528,13 @@ function minimumTier(
     tier: 'minimum',
     available: true,
     caveats: [
+      ...(cli === 'managed' ? [MANAGED_CLI_PATH_CAVEAT] : []),
       // ⚠️ EDGE DOES NOT OWN THIS TIER AND MUST NOT CLAIM TO. FR-032: the
       // Minimum tier is the CLI's existing stdio-MCP server, unmodified. Edge
-      // neither installs nor uninstalls it, which is precisely why the
-      // uninstaller reports a CLI-owned registration `left-in-place`.
-      'This tier is the landfall CLI, unchanged. Landfall Edge neither installs nor removes it.',
+      // can put the CLI binary on the machine (self-install §3) and removes
+      // only that copy with itself; the registration is the CLI's own, which
+      // is precisely why the uninstaller reports it `left-in-place`.
+      'This tier is the landfall CLI, unchanged. Landfall Edge does not modify its registration.',
       'Your agent pulls context when it chooses to; nothing is captured automatically.',
     ],
   };

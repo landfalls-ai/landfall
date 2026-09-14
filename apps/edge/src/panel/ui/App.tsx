@@ -31,7 +31,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JS
 import type { IncidentTab } from '@landfall/warroom-ui';
 import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
 
-import type { Aged } from '../../daemon/ipc/protocol';
+import type { Aged, ComponentStatus } from '../../daemon/ipc/protocol';
 import type { TierId } from '../../daemon/harness/discover';
 import { ConnectionState } from './ConnectionState';
 import { FirstRun } from './FirstRun';
@@ -49,9 +49,11 @@ import {
   attachHarness,
   attachHost,
   detachHost,
+  installComponent,
   orgOpenIncident,
   orgSignIn,
   orgSignOut,
+  readComponents,
   readFrame,
   readHarnesses,
   readHarnessIcons,
@@ -144,6 +146,10 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);
   const [hostViews, setHostViews] = useState<AttachHostView[]>([]);
   const [harnessIcons, setHarnessIcons] = useState<Record<string, string>>({});
+  // specs/20260914-090029-edge-desktop-parity (T090): what this install
+  // carries and can install, polled with discovery so an install's progress
+  // and a newly placed CLI show without a click.
+  const [components, setComponents] = useState<ComponentStatus[]>([]);
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
@@ -211,7 +217,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   }, [navigate, goBack]);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession] =
+    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession, nextComponents] =
       await Promise.all([
         readStatus(),
         readFrame(),
@@ -224,10 +230,12 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
         // on the same local-socket cadence as everything else here — never a
         // second network client (research.md R4).
         readOrgSession(),
+        readComponents(),
       ]);
     setState(nextState);
     setFrame(nextFrame);
-    setAttachViews(buildAttachModeViews(harnesses));
+    setComponents(nextComponents);
+    setAttachViews(buildAttachModeViews(harnesses, nextComponents));
     setHostViews(buildAttachHostViews(hosts));
     setHarnessIcons(icons);
     setOrgSession(nextOrgSession.value);
@@ -281,6 +289,18 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
       const ack = await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
       // Throws on a rejection or a missing answer — see `assertAttachAccepted`'s
       // own doc comment for why this line is the fix for a real, reported bug.
+      assertAttachAccepted(ack);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  // Self-install §3 (T090): accepted-then-progress; `components` on the next
+  // polls is the progress, and the Minimum tier flips on its own once
+  // discovery sees the managed binary.
+  const onInstallCli = useCallback(
+    async (harnessId: string): Promise<void> => {
+      const ack = await installComponent('landfall-cli', harnessId, `panel-install-cli-${harnessId}-${Date.now()}`);
       assertAttachAccepted(ack);
       await refresh();
     },
@@ -517,6 +537,8 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
                 icons={harnessIcons}
                 ready={discoveryReady}
                 daemonAbsent={state.kind !== 'connected'}
+                components={components}
+                onInstallCli={onInstallCli}
                 onAttach={onAttachHarness}
                 onAttachHost={async (hostId, channelId) => {
                   await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
