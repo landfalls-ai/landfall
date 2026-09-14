@@ -1093,3 +1093,17 @@ body {
   max-height: 70vh;
   overflow-y: auto;
 }
+
+/* ── The organization pages (specs/20260914-090029-edge-desktop-parity, T078)
+ * `@landfall/org-ui`'s pages lay themselves out for the web's fixed rail
+ * (`.shell-main` carries the rail's left margin there); inside the panel's
+ * shell the rail is a flex sibling, so the margin goes and the page takes
+ * the whole content pane. */
+.edge-shell__content--org {
+  max-width: none;
+}
+
+.edge-shell__content--org .shell-main {
+  margin-left: 0;
+  min-height: 0;
+}

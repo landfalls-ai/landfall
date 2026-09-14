@@ -340,6 +340,9 @@ importers:
       '@landfall/edge-redaction':
         specifier: workspace:*
         version: link:../../libs/edge-redaction
+      '@landfall/org-ui':
+        specifier: workspace:*
+        version: link:../../libs/org-ui
       '@landfall/vetting':
         specifier: workspace:*
         version: link:../../libs/vetting

@@ -442,15 +442,15 @@ prerequisites (research R4 P3a–P3e); each keeps `apps/web` green.
 - [X] T077 [US5] Append the moved modules' routes to `PROXY_ALLOWLIST`
       (`apps/edge/src/daemon/ipc/proxy-allowlist.ts`) with `guest: '401'`; extend
       `apps/edge/test/proxy-allowlist.spec.ts` to import `libs/org-ui/src/api/*.ts` too
-- [ ] T078 [US5] Create `apps/edge/src/panel/ui/pages/{HomePage,IncidentsPage,IntegrationsPage,
+- [X] T078 [US5] Create `apps/edge/src/panel/ui/pages/{HomePage,IncidentsPage,IntegrationsPage,
       GrandboPage,ArchitecturePage,OrgSettingsPage,YourSettingsPage}.tsx` mounting the
       `@landfall/org-ui` pages with an `OrgHost` built from the transport and the in-app routes;
       replace the "opens on the web" placeholders from T055; `Destination` gains the section/tab
       fields from data-model §4
-- [ ] T079 [P] [US5] Create `apps/edge/test/org-pages.spec.tsx`: each page renders with fixture
+- [X] T079 [P] [US5] Create `apps/edge/test/org-pages.spec.tsx`: each page renders with fixture
       data; Settings for a non-admin renders the managed-by-admins text; Incidents renders "Load
       more" and never more than one page
-- [ ] T080 [US5] `pnpm nx run-many -t typecheck,test,lint -p web,org-ui,warroom-ui,edge` green;
+- [X] T080 [US5] `pnpm nx run-many -t typecheck,test,lint -p web,org-ui,warroom-ui,edge` green;
       confirm no component exists in two copies (`git grep -n "export function IncidentRow"` etc.
       returns one file each)
 - [ ] T081 [US5] Live check (quickstart §5): every destination side by side as the same user;

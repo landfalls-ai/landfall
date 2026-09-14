@@ -42,6 +42,7 @@ import { App } from './App';
 import { call } from './daemon';
 import { destinationFromRoute, routeFor, type Destination } from './navigation';
 import { createEdgeTransport, EDGE_SENTINEL_ORIGIN } from './transport';
+import { installEdgeOrgHost } from './org-host';
 import './panel.css';
 
 /** The one transport, shared by the lib (through the host) and the page
@@ -84,6 +85,11 @@ configureWarRoomUi({
     if (href) window.open(href, '_blank', 'noopener');
   },
 });
+
+// The organization surface's host (`@landfall/org-ui`), configured before the
+// first render like the war-room host; `App.tsx` keeps its live bindings
+// current (`org-host.ts`).
+installEdgeOrgHost();
 
 const queryClient = new QueryClient({
   defaultOptions: {

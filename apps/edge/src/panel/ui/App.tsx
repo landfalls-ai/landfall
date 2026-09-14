@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 
 import type { IncidentTab } from '@landfall/warroom-ui';
+import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
 
 import type { Aged } from '../../daemon/ipc/protocol';
 import type { TierId } from '../../daemon/harness/discover';
@@ -55,29 +56,21 @@ import {
   readHarnesses,
   readHarnessIcons,
   readHosts,
-  readOrgDashboard,
   readOrgSession,
   readStatus,
-  type DashboardSnapshot,
   type OrgSessionSummary,
   type PanelDaemonState,
   type PanelFrame,
 } from './daemon';
-import { Dashboard } from './Dashboard';
 import { Settings } from './Settings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { Welcome } from './Welcome';
 import { isAdmin, NavRail } from './NavRail';
 import { selectView } from './view-selection';
 import { IncidentPage } from './pages/IncidentPage';
-import { destinationFromRoute, HOME, readLastDestination, routeFor, sameDestination, writeLastDestination, type Destination } from './navigation';
+import { destinationFromRoute, readLastDestination, routeFor, sameDestination, writeLastDestination, type Destination } from './navigation';
 import type { EdgeTransport, Freshness } from './transport';
-
-const EMPTY_DASHBOARD: DashboardSnapshot = {
-  incidents: { value: [], stale: false },
-  postmortems: { value: [], stale: false },
-  members: { value: [], stale: false },
-};
+import { orgHostBindings } from './org-host';
 
 /**
  * How often the panel re-reads the daemon.
@@ -89,6 +82,17 @@ const EMPTY_DASHBOARD: DashboardSnapshot = {
  * exists to avoid.
  */
 const POLL_MS = 1_000;
+
+/** The destinations `@landfall/org-ui`'s dashboard renders, and its tab for each. */
+const ORG_TAB: Partial<Record<Destination['page'], 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture'>> = {
+  home: 'overview',
+  incidents: 'incidents',
+  integrations: 'integrations',
+  grandbo: 'grandbo',
+  architecture: 'architecture',
+  settings: 'settings',
+};
+const ORG_PAGES: ReadonlySet<string> = new Set([...Object.keys(ORG_TAB), 'me']);
 
 /**
  * Per-machine, per-viewer only — never a fact this or any other investigator's
@@ -143,7 +147,6 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
-  const [dashboard, setDashboard] = useState<DashboardSnapshot>(EMPTY_DASHBOARD);
   // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3),
   // extended 2026-09-13 into a real page-nav state (`page`) rather than a
   // single settings boolean, so Home/Attach/Settings are distinct
@@ -208,7 +211,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   }, [navigate, goBack]);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession, nextDashboard] =
+    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession] =
       await Promise.all([
         readStatus(),
         readFrame(),
@@ -221,7 +224,6 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
         // on the same local-socket cadence as everything else here — never a
         // second network client (research.md R4).
         readOrgSession(),
-        readOrgDashboard(),
       ]);
     setState(nextState);
     setFrame(nextFrame);
@@ -229,7 +231,6 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
     setHostViews(buildAttachHostViews(hosts));
     setHarnessIcons(icons);
     setOrgSession(nextOrgSession.value);
-    setDashboard(nextDashboard);
     // Set once and never back to false — "looked, found nothing" and "never
     // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
     // `ready` prop), and a later poll finding zero harnesses must not revert a
@@ -258,10 +259,18 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   useEffect(() => {
     if (roomIncidentId && roomSlug && destinationRef.current.page !== 'incident') {
       navigate({ page: 'incident', slug: roomSlug, incidentId: roomIncidentId, tab: 'canvas' });
-    } else if (!joined && destinationRef.current.page === 'incident') {
-      navigate(HOME);
     }
-  }, [joined, roomIncidentId, roomSlug, navigate]);
+  }, [roomIncidentId, roomSlug, navigate]);
+  // The other direction (US5): an incident destination the daemon is not
+  // following yet — a row on the Incidents page, a lib link — asks the daemon
+  // to open it, so the mirror, the long-poll and the guardrails follow the
+  // room the page shows. The page renders meanwhile through `api.request`.
+  const wantedIncident = destination.page === 'incident' ? destination.incidentId : undefined;
+  const openIncidentRef = useRef<(incidentId: string) => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    if (!wantedIncident || wantedIncident === roomIncidentId || !orgSession.signedIn) return;
+    void openIncidentRef.current(wantedIncident).catch(() => undefined);
+  }, [wantedIncident, roomIncidentId, orgSession.signedIn]);
 
   const attached = state.kind === 'connected'
     ? Object.fromEntries(state.status.attach.map((a) => [a.harnessId, a.tier]))
@@ -299,6 +308,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
 
   const onOpenIncident = useCallback(
     async (incidentId: string): Promise<void> => {
+      // A room the daemon already follows needs no second `openIncident`.
       const ack = await orgOpenIncident(incidentId, `panel-open-incident-${incidentId}-${Date.now()}`);
       if (!ack || ack.outcome === 'rejected-locally') {
         throw new Error(ack?.reason ?? 'That incident could not be opened.');
@@ -310,6 +320,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
     },
     [refresh],
   );
+  openIncidentRef.current = onOpenIncident;
 
   if (!firstRunDone) {
     // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
@@ -342,8 +353,8 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   // drive it with fixture sessions — that file's header is the rule) ────
   const view = selectView({ orgSession, joined, destinationPage: destination.page });
   const canGoBack = backStack.length > 0;
-  const page: 'home' | 'attach' | 'settings' = destination.page === 'attach' ? 'attach' : destination.page === 'settings' ? 'settings' : 'home';
-  const inIncident = destination.page === 'incident' && joined;
+  const page = destination.page;
+  const inIncident = destination.page === 'incident';
   // Report where we are so the menu can enable/disable its items (T054).
   useEffect(() => {
     window.landfallEdgeNav?.report({
@@ -353,9 +364,47 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
       canGoBack,
     });
   }, [destination.page, orgSession, canGoBack]);
-  // An `external` rail item (US5 brings these pages inside): the same page on
-  // the web, through the host's window-open handler (`panel/main.ts`).
+  // The org-ui host's live bindings (`org-host.ts`): the pages read the
+  // destination, the session and the web origin per call; `docFrame` wraps a
+  // document view in this incident page (P3c).
+  const patchQuery = useCallback((patch: Record<string, string | undefined>): void => {
+    setDestinationState((current) => {
+      const query = { ...(current.query ?? {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === '') delete query[k];
+        else query[k] = v;
+      }
+      const next = { ...current, ...(Object.keys(query).length ? { query } : {}) } as Destination;
+      if (!Object.keys(query).length) delete (next as { query?: unknown }).query;
+      writeLastDestination(next);
+      return next;
+    });
+  }, []);
   const webBase = state.kind === 'connected' ? state.status.config?.webBase : undefined;
+  const viewer = state.kind === 'connected' ? state.status.viewer : undefined;
+  orgHostBindings.destination = destination;
+  orgHostBindings.signedIn = orgSession.signedIn;
+  orgHostBindings.webBase = webBase ?? '';
+  orgHostBindings.navigate = navigate;
+  orgHostBindings.patchQuery = patchQuery;
+  orgHostBindings.signIn = () => void onOrgSignIn();
+  orgHostBindings.docFrame = ({ slug, incident, tab, doc }: DocFrameProps) => (
+    <IncidentPage
+      slug={slug}
+      incidentId={incident}
+      tab={tab}
+      viewer={viewer}
+      orgName={orgSession.orgName ?? null}
+      freshness={freshness}
+      onNavigateTab={(nextTab: IncidentTab, sub?: string) =>
+        navigate({ page: 'incident', slug, incidentId: incident, tab: nextTab, ...(sub ? { sub } : {}) })
+      }
+      doc={doc}
+    />
+  );
+
+  // An `external` rail item (none today; US5 brought every page inside): the
+  // same page on the web, through the host's window-open handler (`panel/main.ts`).
   const openOnWeb = (page: Destination['page']): void => {
     if (!webBase || !orgSession.orgSlug) return;
     const slug = encodeURIComponent(orgSession.orgSlug);
@@ -426,20 +475,36 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
             onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
             onSignIn={orgSession.signedIn ? undefined : onOrgSignIn}
           />
-          <div className={inIncident ? 'edge-shell__content edge-shell__content--incident' : 'edge-shell__content'}>
+          <div
+            className={
+              inIncident
+                ? 'edge-shell__content edge-shell__content--incident'
+                : ORG_PAGES.has(page)
+                  ? 'edge-shell__content edge-shell__content--org'
+                  : 'edge-shell__content'
+            }
+          >
             {inIncident && destination.page === 'incident' ? (
-              <IncidentPage
-                slug={destination.slug}
-                incidentId={destination.incidentId}
-                tab={destination.tab}
-                {...(destination.sub ? { sub: destination.sub } : {})}
-                viewer={state.kind === 'connected' ? state.status.viewer : undefined}
-                orgName={orgSession.orgName ?? null}
-                freshness={freshness}
-                onNavigateTab={(tab: IncidentTab, sub?: string) =>
-                  navigate({ page: 'incident', slug: destination.slug, incidentId: destination.incidentId, tab, ...(sub ? { sub } : {}) })
-                }
-              />
+              destination.tab === 'postmortem' ? (
+                <PostmortemPage slug={destination.slug} incident={destination.incidentId} />
+              ) : destination.tab === 'comms' ? (
+                <CommsPage slug={destination.slug} incident={destination.incidentId} />
+              ) : destination.tab === 'status' ? (
+                <StatusPage slug={destination.slug} incident={destination.incidentId} />
+              ) : (
+                <IncidentPage
+                  slug={destination.slug}
+                  incidentId={destination.incidentId}
+                  tab={destination.tab}
+                  {...(destination.sub ? { sub: destination.sub } : {})}
+                  viewer={viewer}
+                  orgName={orgSession.orgName ?? null}
+                  freshness={freshness}
+                  onNavigateTab={(tab: IncidentTab, sub?: string) =>
+                    navigate({ page: 'incident', slug: destination.slug, incidentId: destination.incidentId, tab, ...(sub ? { sub } : {}) })
+                  }
+                />
+              )
             ) : page === 'attach' ? (
               /* FR-033 / FR-043 / US4: how Landfall attaches, per harness, as a
                  grid of tiles with a sheet per tile (`pages/AttachPage.tsx`).
@@ -462,7 +527,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
                   await refresh();
                 }}
               />
-            ) : page === 'settings' ? (
+            ) : page === 'app-settings' ? (
               <Settings
                 session={orgSession}
                 config={state.kind === 'connected' ? state.status.config : undefined}
@@ -470,18 +535,23 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
                 onSignOut={onOrgSignOut}
                 onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
               />
+            ) : orgSession.signedIn && orgSession.orgSlug ? (
+              /* US5: the organization's pages — the SAME components the web
+                 renders (`@landfall/org-ui`), through the org host
+                 (`org-host.ts`): every read and write goes through
+                 `api.request`, every link is an in-app destination. */
+              page === 'me' ? (
+                <YourSettingsPage slug={orgSession.orgSlug} tab={destination.query?.tab ?? null} />
+              ) : (
+                <>
+                  <OrgDashboardPage slug={orgSession.orgSlug} tab={ORG_TAB[page] ?? 'overview'} />
+                  {page === 'home' ? <JoinFlow onJoin={onJoin} /> : null}
+                </>
+              )
             ) : (
-              <>
-                {/* specs/20260911-153730-org-signin-dashboard, T040/T041: the
-                    org-wide home surface — shown once an org is active. A
-                    signed-out or not-yet-chosen-org viewer never reaches
-                    'shell' without `joined` being true (see `view` above), so
-                    this branch is reached only with a real org active. */}
-                {orgSession.signedIn && orgSession.orgSlug ? (
-                  <Dashboard dashboard={dashboard} onOpenIncident={onOpenIncident} />
-                ) : null}
-                <JoinFlow onJoin={onJoin} />
-              </>
+              /* Signed out (a guest joined by link, then left the room): the
+                 org pages need an organization session. */
+              <JoinFlow onJoin={onJoin} />
             )}
           </div>
           {showOrgSwitcher ? (

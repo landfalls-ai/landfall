@@ -15,7 +15,11 @@ import type { IncidentTab } from '@landfall/warroom-ui';
 
 export type OrgSettingsSection = 'general' | 'members' | 'governance' | 'security' | 'billing';
 
-export type Destination =
+/** A page's own query state — its section, a filter — the way the web keeps
+ * `&section=` in the address (`OrgHost.readQuery`/`writeQuery`). */
+export type DestinationQuery = Record<string, string>;
+
+export type Destination = (
   | { page: 'home' }
   | { page: 'incidents' }
   | { page: 'integrations'; section?: 'catalog' | 'marketplace' | 'vendor-status' }
@@ -24,7 +28,10 @@ export type Destination =
   | { page: 'settings'; section?: OrgSettingsSection }
   | { page: 'me'; tab?: 'profile' | 'assistants' | 'api-keys' }
   | { page: 'attach' }
-  | { page: 'incident'; slug: string; incidentId: string; tab: IncidentTab; sub?: string };
+  /** Landfall Edge's own settings — this machine, the account (Settings… ⌘,). */
+  | { page: 'app-settings' }
+  | { page: 'incident'; slug: string; incidentId: string; tab: IncidentTab; sub?: string }
+) & { query?: DestinationQuery };
 
 export const HOME: Destination = { page: 'home' };
 
@@ -34,13 +41,17 @@ export const HOME: Destination = { page: 'home' };
 export const ROUTE_SCHEME = 'landfall-edge:';
 
 export function routeFor(dest: Destination): string {
+  const query = new URLSearchParams(dest.query ?? {});
   switch (dest.page) {
     case 'incident': {
-      const q = new URLSearchParams({ tab: dest.tab, ...(dest.sub ? { sub: dest.sub } : {}) });
-      return `${ROUTE_SCHEME}//incident/${encodeURIComponent(dest.slug)}/${encodeURIComponent(dest.incidentId)}?${q}`;
+      query.set('tab', dest.tab);
+      if (dest.sub) query.set('sub', dest.sub);
+      return `${ROUTE_SCHEME}//incident/${encodeURIComponent(dest.slug)}/${encodeURIComponent(dest.incidentId)}?${query}`;
     }
-    default:
-      return `${ROUTE_SCHEME}//${dest.page}`;
+    default: {
+      const q = query.toString();
+      return `${ROUTE_SCHEME}//${dest.page}${q ? `?${q}` : ''}`;
+    }
   }
 }
 
@@ -57,18 +68,40 @@ export function destinationFromRoute(route: string): Destination | undefined {
   const pathPart = cut === -1 ? rest : rest.slice(0, cut);
   const query = cut === -1 ? '' : rest.slice(cut + 1);
   const segments = pathPart.split('/').filter(Boolean);
+  const q = new URLSearchParams(query);
   if (segments[0] === 'incident' && segments[1] && segments[2]) {
-    const q = new URLSearchParams(query);
     const tab = q.get('tab') ?? 'canvas';
     const sub = q.get('sub');
+    q.delete('tab');
+    q.delete('sub');
+    const rest = Object.fromEntries(q.entries());
     return {
       page: 'incident',
       slug: decodeURIComponent(segments[1]),
       incidentId: decodeURIComponent(segments[2]),
       tab: (TABS.has(tab) ? tab : 'canvas') as IncidentTab,
       ...(sub ? { sub } : {}),
+      ...(Object.keys(rest).length ? { query: rest } : {}),
     };
   }
+  // The web addresses the dashboard's tabs as `home&tab=…` (the lib's own
+  // back link builds `href.org(slug) + '&tab=incidents'`); those are
+  // destinations of their own here.
+  const HOME_TABS: Record<string, Destination['page']> = {
+    incidents: 'incidents',
+    integrations: 'integrations',
+    grandbo: 'grandbo',
+    architecture: 'architecture',
+    settings: 'settings',
+  };
+  if (segments[0] === 'home' && q.get('tab') && HOME_TABS[q.get('tab')!]) {
+    const page = HOME_TABS[q.get('tab')!]!;
+    q.delete('tab');
+    segments[0] = page;
+  }
+  const pageQuery = Object.fromEntries(q.entries());
+  const withQuery = (page: Destination['page']): Destination =>
+    ({ page, ...(Object.keys(pageQuery).length ? { query: pageQuery } : {}) }) as Destination;
   switch (segments[0]) {
     case 'home':
     case 'incidents':
@@ -78,7 +111,8 @@ export function destinationFromRoute(route: string): Destination | undefined {
     case 'settings':
     case 'me':
     case 'attach':
-      return { page: segments[0] } as Destination;
+    case 'app-settings':
+      return withQuery(segments[0]);
     default:
       return undefined;
   }

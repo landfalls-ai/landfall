@@ -51,13 +51,12 @@ describe('NavRail — seven destinations in web order, then Attach', () => {
     expect(render(admin, { page: 'incident', slug: 'acme', incidentId: 'i1', tab: 'canvas' })).not.toContain('data-active="true"');
   });
 
-  it('destinations not yet inside Edge are marked external and say so in the tooltip, not in prose', () => {
+  it('every destination is inside Edge (US5): nothing is marked external, and the mechanism stays', () => {
     const html = render(admin);
-    expect(html).toMatch(/data-page="incidents"[^>]*data-external="true"/);
-    expect(html).toContain('title="Incidents — opens on the web"');
-    expect(html).not.toMatch(/data-page="home"[^>]*data-external/);
-    expect(html).not.toMatch(/data-page="attach"[^>]*data-external/);
-    expect(html).not.toContain('opens on the web</');
+    expect(html).not.toContain('data-external');
+    expect(html).not.toContain('opens on the web');
+    // The footer carries Landfall Edge's own settings (Settings… ⌘,).
+    expect(html).toMatch(/data-page="app-settings"/);
   });
 
   it('collapse is a data attribute the CSS reads, and the persisted default is expanded', () => {

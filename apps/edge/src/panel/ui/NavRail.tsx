@@ -15,9 +15,10 @@
 // marks or 196 px of marks with labels, persisted per machine the way the
 // web persists `landfall.railExpanded`.
 //
-// Destinations not yet backed inside Edge (US5 brings them) are marked
-// `external`: the item opens the same page on the web through the host's
-// window-open handler, and says so in its tooltip rather than in prose.
+// Every destination is inside Edge since US5 (`@landfall/org-ui`); the
+// `external` flag stays for a future item that is not, and opens the same
+// page on the web through the host's window-open handler with a tooltip
+// saying so rather than prose.
 //
 // Settings (the org's configuration drawer) is for owners and admins;
 // everyone gets "Your settings" — the web rail's own gating. A guest joined
@@ -45,12 +46,12 @@ export const ADMIN_ROLES: ReadonlySet<string> = new Set(['owner', 'admin']);
 /** The web's rail order, then Attach. */
 export const RAIL_ITEMS: readonly RailItem[] = [
   { page: 'home', label: 'Home', glyph: '⌂' },
-  { page: 'incidents', label: 'Incidents', glyph: '◉', external: true },
-  { page: 'integrations', label: 'Integrations', glyph: '⇄', external: true },
-  { page: 'grandbo', label: 'Grandbo', glyph: '✧', external: true },
-  { page: 'architecture', label: 'Architecture', glyph: '⌬', external: true },
-  { page: 'settings', label: 'Settings', glyph: '⚙', adminOnly: true, external: true },
-  { page: 'me', label: 'Your settings', glyph: '☺', external: true },
+  { page: 'incidents', label: 'Incidents', glyph: '◉' },
+  { page: 'integrations', label: 'Integrations', glyph: '⇄' },
+  { page: 'grandbo', label: 'Grandbo', glyph: '✧' },
+  { page: 'architecture', label: 'Architecture', glyph: '⌬' },
+  { page: 'settings', label: 'Settings', glyph: '⚙', adminOnly: true },
+  { page: 'me', label: 'Your settings', glyph: '☺' },
   { page: 'attach', label: 'Attach', glyph: '⚡' },
 ];
 
@@ -176,6 +177,19 @@ export function NavRail({ destination, onNavigate, onOpenExternal, session, onOp
         <div className="edge-nav-rail__footer" title={session.email ?? 'Signed in'}>
           <StatusDot tone={session.expiresSoon ? 'warning' : 'success'} />
           <span className="edge-nav-rail__label edge-nav-rail__email">{session.email ?? 'Signed in'}</span>
+          {/* Landfall Edge's own settings (this machine, the account) — the
+              same page as the menu's Settings… ⌘,. */}
+          <button
+            type="button"
+            className="edge-nav-rail__app-settings"
+            data-page="app-settings"
+            data-active={active === 'app-settings'}
+            title="Landfall Edge settings"
+            aria-label="Landfall Edge settings"
+            onClick={() => onNavigate('app-settings')}
+          >
+            ⚙
+          </button>
         </div>
       ) : null}
     </nav>

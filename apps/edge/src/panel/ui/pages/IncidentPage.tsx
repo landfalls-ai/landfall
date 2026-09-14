@@ -86,6 +86,10 @@ export interface IncidentPageProps {
   /** The last proxied read's provenance, for the header's stale badge. */
   freshness: Freshness;
   onNavigateTab(tab: IncidentTab, sub?: string): void;
+  /** A document view's content (Postmortem, Comms, Status — `@landfall/org-ui`
+   * pages through `OrgHost.docFrame`, P3c): rendered in the column beside the
+   * chat, with its note and actions on the tab strip. */
+  doc?: { note?: React.ReactNode; actions?: React.ReactNode; width?: number; children: React.ReactNode };
 }
 
 /** "{org name} {number}" — the web's `formatIncidentDisplayId`, whose raw
@@ -101,7 +105,7 @@ export function formatIncidentDisplayId(orgName: string | null | undefined, numb
 
 const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
 
-export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub, viewer, orgName, freshness, onNavigateTab }: IncidentPageProps): React.ReactElement {
+export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub, viewer, orgName, freshness, onNavigateTab, doc }: IncidentPageProps): React.ReactElement {
   const guest = viewer?.source === 'incident';
   const viewerHumanActorId = viewer?.humanActorId ?? undefined;
 
@@ -319,9 +323,21 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         />
         {tab !== 'canvas' ? (
           <main className="wr-canvas" data-testid={`${tab}-tab`}>
-            <IncidentSubTabs slug={slug} incident={incident} active={tab} />
+            <IncidentSubTabs
+              slug={slug}
+              incident={incident}
+              active={tab}
+              trailing={
+                doc && (doc.note || doc.actions) ? (
+                  <>
+                    {doc.note && <span className="doc-note">{doc.note}</span>}
+                    {doc.actions}
+                  </>
+                ) : undefined
+              }
+            />
             <div className="wr-context">
-              <div className={tab === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner'}>
+              <div className={tab === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner'} style={tab !== 'context' ? { maxWidth: doc?.width ?? 780 } : undefined}>
                 {tab === 'context' ? (
                   <>
                     {guest ? (
@@ -333,9 +349,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
                     ) : null}
                     <ContextView slug={slug} incident={incident} canVote={!guest} viewerHumanActorId={viewerHumanActorId} />
                   </>
+                ) : doc ? (
+                  <div data-content="">{doc.children}</div>
                 ) : (
-                  // Postmortem / Comms / Status arrive with US5 (T075); until
-                  // then the tab names where the document lives today.
+                  // Reached only if a document tab is rendered without its
+                  // page (App.tsx mounts the org-ui page for these tabs).
                   <p className="edge-incident__doc-note" data-explains={`${tab}-on-web`}>
                     Opens on the web
                   </p>

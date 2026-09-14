@@ -78,8 +78,8 @@ export function applicationMenuTemplate(state: MenuState, actions: MenuActions):
           label: 'Settings…',
           accelerator: 'CmdOrCtrl+,',
           // The app's own Settings page (this machine + account) — always
-          // reachable; the ORG settings drawer is the View item above.
-          click: () => actions.navigate({ page: 'settings' }),
+          // reachable; the ORG settings drawer is the View item below.
+          click: () => actions.navigate({ page: 'app-settings' }),
         },
         { type: 'separator' },
         { role: 'services' },

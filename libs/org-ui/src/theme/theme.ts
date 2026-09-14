@@ -21,7 +21,10 @@ export function getStoredChoice(): ThemeChoice {
 export function effectiveTheme(): 'light' | 'dark' {
   const choice = getStoredChoice();
   if (choice !== 'system') return choice;
-  const prefersDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  // Render-safe without a window (server render, the Edge panel's specs):
+  // "system" resolves to light until a real `matchMedia` says otherwise.
+  const prefersDark =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
   return prefersDark ? 'dark' : 'light';
 }
 

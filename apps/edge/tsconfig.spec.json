@@ -27,6 +27,7 @@
     "test/**/*.tsx",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "../../libs/warroom-ui/src/assets.d.ts"
+    "../../libs/warroom-ui/src/assets.d.ts",
+    "../../libs/org-ui/src/assets.d.ts"
   ]
 }

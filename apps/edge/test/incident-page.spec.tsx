@@ -61,13 +61,18 @@ describe('IncidentPage — the same room as the web (US2)', () => {
 
   it('every tab switch renders the right pane', () => {
     for (const tab of ['context', 'postmortem', 'comms', 'status'] as IncidentTab[]) {
-      const html = render({ tab });
+      const html = render({ tab, ...(tab === 'context' ? {} : { doc: { note: 'Draft', children: <p data-testid="doc-body">The document</p> } }) });
       expect(html).toContain(`data-testid="${tab}-tab"`);
       expect(html).toContain('data-tab="' + tab + '"');
       if (tab === 'context') {
         expect(html).not.toContain('Opens on the web');
       } else {
-        expect(html).toContain(`data-explains="${tab}-on-web"`);
+        // A document view (Postmortem/Comms/Status — `@landfall/org-ui`'s
+        // pages through `OrgHost.docFrame`) renders in the column beside the
+        // chat, its note on the tab strip.
+        expect(html).toContain('data-testid="doc-body"');
+        expect(html).toContain('doc-note');
+        expect(html).not.toContain('Opens on the web');
       }
     }
     expect(render({ tab: 'canvas' })).not.toContain('-tab"');
@@ -83,7 +88,8 @@ describe('IncidentPage — the same room as the web (US2)', () => {
     // still an in-app route, never a real URL.
     const back = /href="(landfall-edge:[^"]*)">← Incidents/.exec(html)?.[1]?.replace(/&amp;/g, '&');
     expect(back).toBeDefined();
-    expect(destinationFromRoute(back!)).toEqual({ page: 'home' });
+    // The web addresses it as `home&tab=incidents`; here that IS the Incidents destination.
+    expect(destinationFromRoute(back!)).toEqual({ page: 'incidents' });
     expect(html).not.toContain('https://app.landfalls.ai');
     expect(html).not.toContain(EDGE_SENTINEL_ORIGIN);
   });
