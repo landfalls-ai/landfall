@@ -51,3 +51,44 @@ configureWarRoomUi({
     context: (slug, incident) => q({ context: '1', slug, incident }),
   },
 });
+
+// The org-level host, faked the same way (specs/20260914-090029-edge-desktop-
+// parity, research R4): routes that build the web's query-string addresses,
+// an in-memory query map for sections and filters, no session, and a doc
+// frame that just renders the document.
+import React from 'react';
+import { configureOrgUi } from './src/host';
+
+const query = new Map<string, string>();
+configureOrgUi({
+  href: {
+    org: (slug) => q({ org: '1', slug }),
+    warroom: (slug, incident, sub) => q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
+    postmortem: (slug, incident) => q({ postmortem: '1', slug, incident }),
+    comms: (slug, incident) => q({ comms: '1', slug, incident }),
+    status: (slug, incident) => q({ status: '1', slug, incident }),
+    context: (slug, incident) => q({ context: '1', slug, incident }),
+    incidents: (slug) => q({ org: '1', slug, tab: 'incidents' }),
+    integrations: (slug, section) => q({ org: '1', slug, tab: 'integrations', section }),
+    grandbo: (slug) => q({ org: '1', slug, tab: 'grandbo' }),
+    architecture: (slug) => q({ org: '1', slug, tab: 'architecture' }),
+    settings: (slug, section) => q({ org: '1', slug, tab: 'settings', section }),
+    me: (slug, tab) => q({ me: '1', slug, tab }),
+    signIn: (returnTo) => q({ returnTo }),
+  },
+  handleLinkClick: () => undefined,
+  navigate: () => undefined,
+  openExternal: () => undefined,
+  readQuery: (key) => query.get(key),
+  readSearch: () => [...query.entries()].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'),
+  writeQuery: (patch) => {
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) query.delete(k);
+      else query.set(k, v);
+    }
+  },
+  appOrigin: () => 'http://org-ui.test',
+  sessionAvailable: () => false,
+  onSessionExpired: () => undefined,
+  docFrame: ({ doc }) => React.createElement('div', { 'data-testid': 'doc-frame' }, doc.children),
+});

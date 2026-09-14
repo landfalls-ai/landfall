@@ -6,10 +6,12 @@
   "types": "src/index.ts",
   "description": "The organization-level React surface (home, incidents, integrations, memory, architecture, settings), shared by apps/web and the Landfall Edge panel.",
   "dependencies": {
+    "@landfall/contracts": "workspace:*",
     "@landfall/warroom-ui": "workspace:*",
     "@tanstack/react-query": "^5.101.4",
     "react": "^18.3.0",
-    "react-dom": "^18.3.0"
+    "react-dom": "^18.3.0",
+    "simple-icons": "16.28.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.0",

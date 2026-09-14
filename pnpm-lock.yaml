@@ -460,6 +460,9 @@ importers:
       '@dnd-kit/utilities':
         specifier: ^3.2.2
         version: 3.2.2(react@18.3.1)
+      '@landfall/org-ui':
+        specifier: workspace:*
+        version: link:../../libs/org-ui
       '@landfall/warroom-ui':
         specifier: workspace:*
         version: link:../../libs/warroom-ui
@@ -803,6 +806,9 @@ importers:
 
   libs/org-ui:
     dependencies:
+      '@landfall/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@landfall/warroom-ui':
         specifier: workspace:*
         version: link:../warroom-ui
@@ -815,6 +821,9 @@ importers:
       react-dom:
         specifier: ^18.3.0
         version: 18.3.1(react@18.3.1)
+      simple-icons:
+        specifier: 16.28.0
+        version: 16.28.0
     devDependencies:
       '@types/react':
         specifier: ^18.3.0

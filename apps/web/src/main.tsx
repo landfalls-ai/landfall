@@ -8,7 +8,7 @@ import { App } from './App';
 import { initTheme } from './theme/theme';
 import { applyRailWidth } from './shell/railWidth';
 import { queryClient } from './app/queryClient';
-import { installWarRoomUiHost } from './app/warroomUiHost';
+import { installOrgUiHost, installWarRoomUiHost } from './app/warroomUiHost';
 import { initAnalytics } from './analytics/client';
 import { useAnalytics } from './analytics/useAnalytics';
 // The design system moved into `@landfall/warroom-ui` with the war-room
@@ -24,6 +24,7 @@ import '@landfall/warroom-ui/src/ds/ds.css';
 // (Landfall Edge T015b). The lib throws rather than defaulting when
 // unconfigured, so this must precede the first import that reaches it.
 installWarRoomUiHost();
+installOrgUiHost();
 
 // Apply the stored/OS theme and rail width before first paint.
 initTheme();

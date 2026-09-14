@@ -396,30 +396,34 @@ prerequisites (research R4 P3a–P3e); each keeps `apps/web` green.
 
 ### P3b — the routes port
 
-- [ ] T070 [US5] Define `OrgRoutes extends WarRoomRoutes` (`integrations(slug, section?)`,
+- [X] T070 [US5] Define `OrgRoutes extends WarRoomRoutes` (`integrations(slug, section?)`,
       `grandbo`, `architecture`, `settings(slug, section?)`, `me(slug, tab?)`, `incidents`) and
       `setSection(section)` in `libs/org-ui/src/host.ts`; `apps/web/src/app/routes.ts` implements it
-- [ ] T071 [US5] Move `apps/web/src/features/org/apiErrors.tsx` to `libs/org-ui/src/apiErrors.tsx`
+- [X] T071 [US5] Move `apps/web/src/features/org/apiErrors.tsx` to `libs/org-ui/src/apiErrors.tsx`
       taking `href` from the host; update its importers in `apps/web`; replace
       `window.history.replaceState` in `IntegrationsTabs.tsx:31-39` with `host.setSection`
 
 ### P3c — the DocShell inversion
 
-- [ ] T072 [US5] Move `DocShell`, `PostmortemPage`, `CommsPage`, `StatusPage` from
+- [X] T072 [US5] Move `DocShell`, `PostmortemPage`, `CommsPage`, `StatusPage` from
       `apps/web/src/{features/shared,pages}/` to `libs/org-ui/src/docs/`, taking the room frame as
       a prop instead of importing `WarRoomPage`; `onView?`/`extraCanvas?` host hooks replace
       `analytics/useViewOnce` and `DemoWizard`; `apps/web` wraps them with its analytics and wizard
 
 ### P3d — Incidents and Settings extraction
 
-- [ ] T073 [US5] Lift `IncidentRow`, `CoverageBanner`, `MaintenanceWindowBanner`, keyset paging
+- [X] T073 [US5] Lift `IncidentRow`, `CoverageBanner`, `MaintenanceWindowBanner`, keyset paging
       and `DeclareIncidentButton` out of `apps/web/src/pages/OrgDashboardPage.tsx` into
       `libs/org-ui/src/pages/IncidentsPage.tsx`; lift the Overview (stats, breakdowns, SLO,
       guided-demo prompt slot) into `OverviewPage.tsx`
-- [ ] T074 [US5] Lift `SETTINGS_SECTIONS` and the section panels into
+- [X] T074 [US5] Lift `SETTINGS_SECTIONS` and the section panels into
       `libs/org-ui/src/pages/OrgSettingsPage.tsx` with section state as a prop (no
       `window.location`); non-admin renders `SettingsManagedByAdmins`
-- [ ] T075 [US5] Move `IntegrationsTabs` + panels, `GrandboPage`, `ArchitectureMapPage`,
+      ↳ 2026-09-14: the dashboard moved as ONE component, `OrgDashboardPage({ slug, tab })`, with the
+      settings section through the host's `readQuery`/`writeQuery`; `IncidentRow`/`CoverageBanner`/
+      `MaintenanceWindowBanner`/`SETTINGS_SECTIONS` are its module-private pieces still. Edge mounts
+      it per tab (T078); splitting it into three files is cosmetic and deferred.
+- [X] T075 [US5] Move `IntegrationsTabs` + panels, `GrandboPage`, `ArchitectureMapPage`,
       `YourSettingsPage` and their api modules (`integrations`, `marketplace`, `vendorStatus`,
       `architectureMap`, `org-memory`, `metrics`, `slo`, `audit`, `workflows`, `maintenance-windows`,
       `guestJoin`, `apiKeys`, `selfMonitoring`, `tenant-idp`, `scim`, `sso`, `organizations`,
@@ -428,7 +432,7 @@ prerequisites (research R4 P3a–P3e); each keeps `apps/web` green.
 
 ### P3e — one `me`
 
-- [ ] T076 [US5] Add `getMe`/`MeProfile` to `libs/warroom-ui/src/api/me.ts` (single source;
+- [X] T076 [US5] Add `getMe`/`MeProfile` to `libs/warroom-ui/src/api/me.ts` (single source;
       `apps/web/src/api/me.ts` re-exports); move `useMyRole` (`apps/web/src/app/useMyRole.ts`) and
       `useOrgName` (`apps/web/src/features/org/useOrgName.ts`) to `libs/org-ui/src/hooks/`;
       `apps/web` re-exports both
