@@ -69,10 +69,10 @@ materially changed (R12); the CLI install touches the Minimum tier. Items 2–5 
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| 1. Docs-site setup guide + annotated screenshots | PLANNED | `/edge` and `integrations/Buzz.tsx` updated with the one-action flow and screenshots (FR-036, `contracts/buzz-one-action.md` §5). |
+| 1. Docs-site setup guide + annotated screenshots | DONE (T102) | `/edge` rewritten for the shell, Attach, self-install and removal with eight CDP screenshots under `apps/docs/public/images/edge/`; `integrations/Buzz.tsx` carries the one-action flow (its screenshot is owed by the deployed walkthrough, with the Buzz import itself). |
 | 2. Dynamic agent access via the signal catalog | UNCHANGED | Edge is a client, not a telemetry source. |
 | 3. Can open an incident from its own signal | UNCHANGED | Buzz triggering exists (`apps/docs/src/pages/triggering/Buzz.tsx`). |
-| 4. Shared "Integrations Architecture" page updated | PLANNED | One paragraph on the prepared-import attach. |
+| 4. Shared "Integrations Architecture" page updated | DONE (T102) | One paragraph under "Dynamic agent access" on Edge's three attach levels, the prepared-import Buzz attach and the pinned CLI install. |
 | 5. Locally runnable with no real credentials | PASS (inherited) | `test/support/fake-buzz-acp.ts`, `installFakeBuzzCli`; the snapshot writer is Edge's own file, testable in the same sandbox. |
 
 **Post-design re-check (after Phase 1 and the senior review)**: PASS, with the three Complexity

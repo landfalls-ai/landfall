@@ -579,9 +579,11 @@ user-mode removal; updater only when signed.
       paragraph to `apps/docs/src/pages/architecture/Integrations.tsx` (FR-036; Integration DoD 1, 4)
 - [X] T103 [P] Update `specs/20260905-104436-buzz-acp-integration/contracts/edge-buzz-attach.md`
       §4 with a superseded-by note pointing at `contracts/buzz-one-action.md`
-- [ ] T104 Run the full suites: `pnpm exec jest --config apps/edge/jest.config.ts --runInBand`
+- [X] T104 Run the full suites: `pnpm exec jest --config apps/edge/jest.config.ts --runInBand`
       (delete the `ai.landfalls.edge` Keychain item first if a live sign-in happened),
       `pnpm nx run-many -t typecheck,lint,test -p edge,web,warroom-ui,org-ui,docs`
+      → 2026-09-14: edge 1027/1027, warroom-ui 455/455, org-ui 83/83, web 83/83; typecheck and
+      lint green for all five.
 - [ ] T105 Run quickstart §8 regression and collect `verification-us{2,3,5,6,7}.md` into
       `verification-deployed.md`; set spec.md `Status` to Implemented with the PR number
 - [ ] T106 Open the PR to `dev` (description ends with the attribution lines; `jhonny-landfalls`
