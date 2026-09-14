@@ -160,6 +160,22 @@ export default defineConfig({
           // T093: bundled for the same reason; only ever required inside
           // `startUpdater`, which only a signed build reaches.
           'electron-updater',
+          // T094 (found live 2026-09-14): the three runtime packages the
+          // entries run OUTSIDE the asar need. `acp-agent.js` (Buzz's
+          // `landfall-edge acp`) required `@agentclientprotocol/sdk` and
+          // `mcp-serve.js` required `@modelcontextprotocol/sdk` by bare name,
+          // and from `Contents/Resources/main/` Node's resolution never
+          // reaches the asar's node_modules — both threw `Cannot find module`
+          // on their first real run. `socket.io-client` is bundled for
+          // consistency: `bundle-layout.spec.ts` asserts no shipped entry has
+          // a bare require left at all.
+          '@agentclientprotocol/sdk',
+          '@modelcontextprotocol/sdk',
+          // ...and the two the MCP SDK's compiled validators require at run
+          // time by bare name (`ajv/dist/runtime/*`, `ajv-formats/dist/formats`).
+          'ajv',
+          'ajv-formats',
+          'socket.io-client',
         ],
       },
     },

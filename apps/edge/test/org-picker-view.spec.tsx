@@ -35,6 +35,9 @@ describe('selectView — the top-level screen (US1 scenarios 1–4)', () => {
 
   it('asking for Attach while signed out opens the shell in guest mode (FR-008; ⌘8)', () => {
     expect(selectView({ orgSession: { signedIn: false }, joined: false, destinationPage: 'attach' })).toBe('shell');
+    // And the app's own Settings page (Settings… ⌘,): machine-level, like Attach (FR-009 scenario 3; T094).
+    expect(selectView({ orgSession: { signedIn: false }, joined: false, destinationPage: 'app-settings' })).toBe('shell');
+    expect(selectView({ orgSession: { signedIn: false }, joined: false, destinationPage: 'settings' })).toBe('welcome');
     expect(selectView({ orgSession: { signedIn: false }, joined: false, destinationPage: 'settings' })).toBe('welcome');
   });
 

@@ -424,8 +424,8 @@ export function registerSettingsBridge(): void {
 }
 
 /**
- * Run the bundled uninstaller (`dist/main/uninstall.js`, shipped as
- * `Contents/Resources/uninstall.js` — the same program the
+ * Run the bundled uninstaller (`dist/main/uninstall.js`, shipped with its
+ * sibling chunks as `Contents/Resources/main/` — the same program the
  * `landfall-edge-uninstall` symlink points at) as this user, with `--json`,
  * and hand back its report. The app's own binary runs it as Node, so a
  * responder's machine needs no Node for this either. The bundle itself is
@@ -433,7 +433,7 @@ export function registerSettingsBridge(): void {
  * sheet says to move the app to the Trash afterwards.
  */
 export function runBundledUninstaller(dryRun: boolean): Promise<unknown> {
-  const script = app.isPackaged ? join(process.resourcesPath, 'uninstall.js') : join(__dirname, 'uninstall.js');
+  const script = app.isPackaged ? join(process.resourcesPath, 'main', 'uninstall.js') : join(__dirname, 'uninstall.js');
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,

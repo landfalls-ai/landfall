@@ -70,7 +70,7 @@ describe('the bridge behind it stays narrow', () => {
     expect(main).toContain("ipcMain.handle('landfall-edge:remove'");
     expect(main).toContain('runBundledUninstaller(options?.dryRun === true)');
     expect(main).toMatch(/\[script, '--json', \.\.\.\(dryRun \? \['--dry-run'\] : \[\]\)\]/);
-    expect(main).toContain("join(process.resourcesPath, 'uninstall.js')");
+    expect(main).toContain("join(process.resourcesPath, 'main', 'uninstall.js')");
     expect(main).toContain("ELECTRON_RUN_AS_NODE: '1'");
   });
 });

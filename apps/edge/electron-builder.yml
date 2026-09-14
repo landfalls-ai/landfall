@@ -56,23 +56,33 @@ extraResources:
   # never reach them.
   - from: build/edge-config.json
     to: edge-config.json
-  # The uninstaller lives INSIDE the bundle and is reached through a symlink at
-  # /usr/local/bin/landfall-edge-uninstall (installed by the pkg's postinstall).
-  # In the bundle so an upgrade replaces it; addressed by a stable path so Jamf,
+  # The whole `dist/main` tree, as `Contents/Resources/main/` (T094, found
+  # live 2026-09-14). electron-vite splits code shared between its entries
+  # into sibling chunks (`./rpc-client-<hash>.js`, `./reverse-<hash>.js`,
+  # ...), and every entry a third party runs OUTSIDE the asar — the
+  # uninstaller, `acp-agent.js` (Buzz's `landfall-edge acp`), `mcp-serve.js`
+  # — requires those chunks by relative path. Copying the three files alone,
+  # as this block used to, shipped scripts that threw `Cannot find module
+  # './reverse-….js'` on the first run. So the directory is copied whole and
+  # the shim (`build/landfall-edge.sh`), the postinstall symlink and the
+  # Settings removal all address `Resources/main/<entry>.js`.
+  #
+  # The uninstaller lives INSIDE the bundle and is reached through a symlink
+  # at /usr/local/bin/landfall-edge-uninstall (installed by the pkg's
+  # postinstall); Settings → Remove Landfall Edge… runs the same file. In the
+  # bundle so an upgrade replaces it; addressed by a stable path so Jamf,
   # Kandji and Munki can be pointed at it once. See src/uninstall/index.ts.
-  - from: dist/main/uninstall.js
-    to: uninstall.js
+  #
   # The `landfall-edge` command (build/landfall-edge.sh, symlinked at
-  # /usr/local/bin/landfall-edge by postinstall) and the two entries it
-  # dispatches to. OUTSIDE the asar on purpose: a third-party ACP client (Buzz
-  # Desktop's buzz-acp) spawns `landfall-edge acp` per session, and the shim
-  # needs a real file path to hand the bundled Node, not an asar member.
+  # /usr/local/bin/landfall-edge by postinstall) dispatches to `main/
+  # acp-agent.js` and `main/mcp-serve.js`. OUTSIDE the asar on purpose: a
+  # third-party ACP client (Buzz Desktop's buzz-acp) spawns `landfall-edge
+  # acp` per session, and the shim needs a real file path to hand the bundled
+  # Node, not an asar member.
   - from: build/landfall-edge.sh
     to: landfall-edge.sh
-  - from: dist/main/acp-agent.js
-    to: acp-agent.js
-  - from: dist/main/mcp-serve.js
-    to: mcp-serve.js
+  - from: dist/main
+    to: main
   # The Full-tier ACP adapters (T082; contracts/self-install.md §2), installed
   # at build time by build/vendor-adapters.mjs at the versions
   # build/adapters/package.json pins. OUTSIDE the asar so the daemon's own

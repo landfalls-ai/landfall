@@ -525,7 +525,7 @@ user-mode removal; updater only when signed.
       define in `electron.vite.config.ts`) and the managed preference does not force updates off;
       `.github/workflows/release-edge.yml` sets `EDGE_SIGNED` from `can_sign` and publishes
       `latest-mac.yml` + the DMG/zip to the `updateFeed`; unsigned builds have no updater UI
-- [ ] T094 [US6] Live check (quickstart §6) on a clean macOS user account or VM without
+- [X] T094 [US6] Live check (quickstart §6) on a clean macOS user account or VM without
       Homebrew/Node: Full attach, CLI one-click, third-party tile copy, no updater on the unsigned
       build, removal; append to `verification-us6.md`
 

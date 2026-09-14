@@ -20,8 +20,12 @@ export interface ViewInputs {
    * opening an incident from the dashboard. */
   joined: boolean;
   /** Where the person asked to go. Attach is machine-level (FR-008: a guest
-   * can attach a harness; the menu's ⌘8 is enabled signed out), so asking
-   * for it opens the shell in guest mode rather than staying on Welcome. */
+   * can attach a harness; the menu's ⌘8 is enabled signed out), and so is
+   * the app's own Settings page (Settings… ⌘,: launch at login, the control
+   * plane, Remove Landfall Edge… — FR-009's "machine-level settings stay
+   * available regardless of sign-in"; found live 2026-09-14, T094), so
+   * asking for either opens the shell in guest mode rather than staying on
+   * Welcome. */
   destinationPage?: string;
 }
 
@@ -42,7 +46,7 @@ export interface ViewInputs {
  */
 export function selectView({ orgSession, joined, destinationPage }: ViewInputs): PanelView {
   if (joined) return 'shell';
-  if (destinationPage === 'attach') return 'shell';
+  if (destinationPage === 'attach' || destinationPage === 'app-settings') return 'shell';
   if (!orgSession.signedIn) return 'welcome';
   if (!orgSession.orgSlug) return 'org-picker';
   return 'shell';
