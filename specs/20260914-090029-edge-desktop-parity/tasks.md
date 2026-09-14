@@ -439,7 +439,7 @@ prerequisites (research R4 P3a–P3e); each keeps `apps/web` green.
 
 ### Wiring and the pages in Edge
 
-- [ ] T077 [US5] Append the moved modules' routes to `PROXY_ALLOWLIST`
+- [X] T077 [US5] Append the moved modules' routes to `PROXY_ALLOWLIST`
       (`apps/edge/src/daemon/ipc/proxy-allowlist.ts`) with `guest: '401'`; extend
       `apps/edge/test/proxy-allowlist.spec.ts` to import `libs/org-ui/src/api/*.ts` too
 - [ ] T078 [US5] Create `apps/edge/src/panel/ui/pages/{HomePage,IncidentsPage,IntegrationsPage,
