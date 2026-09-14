@@ -177,67 +177,67 @@ age; guests get what the room grants them.
 
 ### The daemon side (transport-seam §2–§5)
 
-- [ ] T027 [US2] Add `PROXY_VERBS = ['api.request'] as const` and the `ApiRequestParams`/
+- [X] T027 [US2] Add `PROXY_VERBS = ['api.request'] as const` and the `ApiRequestParams`/
       `ApiRequestResult` types to `apps/edge/src/daemon/ipc/protocol.ts`; add `room.events`,
       `attention` to `READ_VERBS`; add `status.viewer: { humanActorId, source }` to `StatusResult`;
       annotate `WRITE_VERBS` `vote`/`proposeOpen`/`proposeWithdraw`/`lineClaim`/`lineRelease`/
       `lineTransferConfirm` as "not used by the panel after the incident page mounts the lib"
-- [ ] T028 [US2] Create `apps/edge/src/daemon/ipc/proxy-allowlist.ts`: the §3 rows as
+- [X] T028 [US2] Create `apps/edge/src/daemon/ipc/proxy-allowlist.ts`: the §3 rows as
       `{ method, pattern: RegExp, session: 'org' | 'incident-or-org', guest: 'ok' | '401' | '403',
       mirror?: true }`, exported as `PROXY_ALLOWLIST`
-- [ ] T029 [P] [US2] Create `apps/edge/test/proxy-allowlist.spec.ts` — the generator spec: import
+- [X] T029 [P] [US2] Create `apps/edge/test/proxy-allowlist.spec.ts` — the generator spec: import
       every `libs/warroom-ui/src/api/*.ts` module, stub `warRoomHost()` with a recording
       transport, call every exported function with placeholder args, and assert each recorded
       `(method, path)` matches exactly one `PROXY_ALLOWLIST` row (transport-seam §3); also assert
       no row's pattern matches `approve`, `execute`, `permit` or `/remediation/` (FR-035; analysis
       finding C3)
-- [ ] T030 [US2] Create `apps/edge/src/daemon/ipc/proxy-verbs.ts` implementing `api.request`
+- [X] T030 [US2] Create `apps/edge/src/daemon/ipc/proxy-verbs.ts` implementing `api.request`
       (rules §2.1–§2.7): origin from `resolveApiBase()`; path validation; allow-list check →
       `rejected-locally`; session selection (org token when signed in; incident session only in
       guest mode, and only `guest: 'ok'` rows); 401 → org refresh once / incident `reason:
       'rejoin'`; envelope `{ status, ok, body, servedFrom, freshnessMs }`; body ≤ 512 KiB; `accept:
       'blob'` base64 with the ~700 KB `open externally` refusal (research R16); one audit log line
       per rejection
-- [ ] T031 [US2] Mirror-serve `GET I/events` and the frame read inside `proxy-verbs.ts` when the
+- [X] T031 [US2] Mirror-serve `GET I/events` and the frame read inside `proxy-verbs.ts` when the
       daemon follows that incident (`servedFrom: 'mirror'`, `freshnessMs`), reusing
       `read-verbs.ts`'s `timeline`/`frame` handlers
-- [ ] T032 [US2] Register `proxy-verbs.ts` in `apps/edge/src/daemon/main.ts` `verbs()`; populate
+- [X] T032 [US2] Register `proxy-verbs.ts` in `apps/edge/src/daemon/main.ts` `verbs()`; populate
       `status.viewer` from the org session subject or the incident session subject
-- [ ] T033 [P] [US2] Create `apps/edge/test/api-request.spec.ts` against a stub HTTP server
+- [X] T033 [P] [US2] Create `apps/edge/test/api-request.spec.ts` against a stub HTTP server
       (`test/support` pattern from `org-session.spec.ts`): allowed row proxied with the org token;
       disallowed path rejected locally with an audit line; guest with an incident session → 401 row
       rejected locally with `'sign in to use this'`; 401 on org token → one refresh then retry; 401
       on incident session → `reason: 'rejoin'`; body over cap rejected; blob over cap → `open
       externally`; mirror-served events never hit the stub; nothing token-shaped in any envelope
       (extend `apps/edge/test/us6-contract-prohibited.spec.ts` for `status.viewer`)
-- [ ] T034 [US2] Add per-call timeout to `apps/edge/src/panel/rpc-client.ts` (`call(verb, params,
+- [X] T034 [US2] Add per-call timeout to `apps/edge/src/panel/rpc-client.ts` (`call(verb, params,
       { timeoutMs })`, default unchanged at 5 s) and pass it through `registerRpcBridge` in
       `apps/edge/src/panel/main.ts` (~`:354`); add `apps/edge/test/rpc-client-timeout.spec.ts`
       (no dedicated `DaemonRpcClient` spec exists today — `panel-join-flow.spec.ts` is the closest)
       with a stub daemon that answers after 12 s: default call → `socket-unusable`; `{ timeoutMs:
       20_000 }` → answered
-- [ ] T035 [US2] Create `apps/edge/src/daemon/ipc/room-waiters.ts`: a per-incident
+- [X] T035 [US2] Create `apps/edge/src/daemon/ipc/room-waiters.ts`: a per-incident
       `EventEmitter` registry with `wait(incidentId, { sinceSeq, presenceGeneration, timeoutMs })`
-- [ ] T036 [US2] In `apps/edge/src/daemon/control-plane/live-room.ts`: notify waiters after each
+- [X] T036 [US2] In `apps/edge/src/daemon/control-plane/live-room.ts`: notify waiters after each
       mirror write (`incident.event`, ~`:227`), bump a per-incident `presenceGeneration` after
       `refreshFrame()` (~`:255-258`), notify on `onDelivery` (~`:244`), and add
       `socket.on('voice.partial')` feeding a bounded ring (50) per incident (research R3)
-- [ ] T037 [US2] Implement `room.events` in `apps/edge/src/daemon/ipc/read-verbs.ts` per
+- [X] T037 [US2] Implement `room.events` in `apps/edge/src/daemon/ipc/read-verbs.ts` per
       transport-seam §4 (mirror entries after `sinceSeq`, `presenceGeneration`, in-memory
       deliveries from `main.ts` `deliveries()`, the voice ring, `connected`, `freshnessMs`; resolves
       immediately when data exists, else waits ≤ `timeoutMs` ≤ 20 s); never awaits the network
-- [ ] T038 [P] [US2] Create `apps/edge/test/room-events.spec.ts`: immediate return when entries
+- [X] T038 [P] [US2] Create `apps/edge/test/room-events.spec.ts`: immediate return when entries
       exist; wake on a mirror write; wake on presence generation; wake on delivery; voice ring
       bounded at 50; timeout returns an empty page; a stub control-plane outage does not delay the
       call (read-verb rule)
-- [ ] T039 [US2] Implement `attention` in `read-verbs.ts` using the `projectProposals`/
+- [X] T039 [US2] Implement `attention` in `read-verbs.ts` using the `projectProposals`/
       `requiredForMajority` fold from `App.tsx:212-220` (move that fold into
       `apps/edge/src/daemon/attention.ts` so the panel and daemon share it) plus pending
       deliveries; honour the lib's `seen.ts` marks passed via params
-- [ ] T040 [P] [US2] Create `apps/edge/test/attention.spec.ts`: a proposal awaiting this
+- [X] T040 [P] [US2] Create `apps/edge/test/attention.spec.ts`: a proposal awaiting this
       responder's vote counts; one already voted does not; deliveries counted; folded numbers
       equal the panel's fold on the same mirror
-- [ ] T041 [US2] Update the allow-lists: `apps/edge/src/panel/preload.ts` `ALLOWED` gains
+- [X] T041 [US2] Update the allow-lists: `apps/edge/src/panel/preload.ts` `ALLOWED` gains
       `...PROXY_VERBS`; `apps/edge/src/panel/main.ts` ~`:356` the same; update
       `apps/edge/test/panel-surface.spec.ts:150`, `apps/edge/test/us6-contract-prohibited.spec.ts:242-248`
       (add an explicit case that `api.request` never returns a token), and

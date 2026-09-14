@@ -95,10 +95,130 @@ export const READ_VERBS = [
    * rule `FirstRun.tsx`'s monogram fallback already follows.
    */
   'icons',
+  /**
+   * `room.events` — the LONG-POLL behind the shared war-room surface's live
+   * feed (specs/20260914-090029-edge-desktop-parity, transport-seam §4). The
+   * panel's transport loops it in place of a Socket.IO client: mirror entries
+   * after `sinceSeq`, the presence generation, pending deliveries and the
+   * voice-partial ring, resolved immediately when anything is newer than the
+   * caller's cursors and otherwise held open up to `timeoutMs` (≤ 20 s). A
+   * read like every other here — served from the mirror and two in-memory
+   * buffers, never awaiting the control plane — that merely takes its time
+   * answering when there is nothing new to say.
+   */
+  'room.events',
+  /**
+   * `attention` — what this room is waiting on FROM THIS RESPONDER
+   * (transport-seam §5, data-model §6): proposals awaiting their vote and
+   * deliveries not yet surfaced, folded from the mirror with the same
+   * `@landfall/vetting` fold the page uses, so the Dock badge and the page can
+   * never disagree. Local, credential-free, per call.
+   */
+  'attention',
 ] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
-/** Write verbs. Enqueued to the outbound spool; see rule 2 above. */
+/**
+ * ⚠️ THE PROXY (specs/20260914-090029-edge-desktop-parity, transport-seam §2).
+ * One verb, `api.request`, through which the shared war-room surface makes
+ * every HTTP call it would have made with `fetch` in the browser. The daemon
+ * — never the panel — supplies the origin (`resolveApiBase()`) and the
+ * bearer (the org session when signed in, the incident session for a guest),
+ * checks `(method, path)` against `proxy-allowlist.ts`, and hands back an
+ * envelope carrying status, ok and body and NOTHING ELSE: no token, no
+ * cookie, no header other than the content type. `FORBIDDEN_VERBS` below is
+ * unaffected because nothing here approves, executes or permits — the
+ * allow-list has no row for any of those and `proxy-allowlist.spec.ts`
+ * asserts it stays that way.
+ *
+ * Panel-callable (`panel/main.ts`'s bridge and `preload.ts`'s `ALLOWED` both
+ * spread it). Not a read (it reaches the network — except for the rows the
+ * mirror answers) and not a write (no spool, no idempotency key: the lib gets
+ * the server's answer or a visible failure, spec FR-009 as amended).
+ */
+export const PROXY_VERBS = ['api.request'] as const;
+export type ProxyVerb = (typeof PROXY_VERBS)[number];
+
+export interface ApiRequestParams {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** MUST start with `/`; MUST NOT contain `://`, `..` or a fragment. The
+   * origin is the daemon's. */
+  path: string;
+  /** JSON body; ≤ 512 KiB serialized (`ipc/server.ts` caps the frame at 1 MiB). */
+  body?: unknown;
+  /** `blob` ⇒ the body comes back base64; over ~700 KB is refused with
+   * `open externally` (research R16). */
+  accept?: 'json' | 'blob';
+}
+
+/** The proxied answer, or the daemon's own refusal. Both are ORDINARY RESULTS
+ * rather than JSON-RPC errors, because the panel's transport rebuilds a
+ * `Response` from either and the lib's `fetchJson` already knows what to do
+ * with a 401 or a 403 — a refusal is a status, not an outage. */
+export type ApiRequestResult =
+  | {
+      outcome: 'answered';
+      status: number;
+      ok: boolean;
+      body: unknown | { base64: string; contentType: string };
+      servedFrom: 'network' | 'mirror';
+      /** Present when `servedFrom === 'mirror'`. */
+      freshnessMs?: number;
+      /** A 401 on the incident session (there is no refresh for it, 8 h TTL):
+       * the page shows the join affordance. */
+      reason?: 'rejoin';
+    }
+  | {
+      outcome: 'rejected-locally';
+      /** 403 for a path outside the allow-list; 401 for a guest on a row that
+       * needs an organization session; 413 for a body or blob over its cap. */
+      status: 401 | 403 | 413;
+      reason: 'not an allowed Landfall call' | 'sign in to use this' | 'body too large' | 'open externally';
+    };
+
+export interface RoomEventsParams {
+  incidentId: string;
+  /** Entries after this seq are returned; `-1` for everything. */
+  sinceSeq: number;
+  /** The `generation` from the previous answer. Anything that changed the
+   * room since — an entry, a frame refresh, a delivery, a voice partial —
+   * bumps it, and a call whose value is behind resolves at once. */
+  generation?: number;
+  /** ≤ 20 000; the panel's RPC client passes a matching longer timeout. */
+  timeoutMs?: number;
+}
+
+export interface RoomEventsResult {
+  /** Mirror entries after `sinceSeq`, in the lib's `IncidentEvent` shape. */
+  events: Array<{ seq: number; type: string; actorType?: string; actorId?: string; payload: Record<string, unknown>; occurredAt: string }>;
+  asOfSeq: number;
+  generation: number;
+  presenceGeneration: number;
+  deliveries: unknown[];
+  voicePartials: Array<{ voiceSeq: number; payload: unknown }>;
+  connected: boolean;
+  freshnessMs: number;
+}
+
+/** data-model §6. */
+export interface Attention {
+  votesWaiting: Array<{ incidentId: string; slug: string; proposalId: string; statement: string }>;
+  urgentDeliveries: number;
+  asOfSeq: number;
+  freshnessMs: number;
+}
+
+/** Write verbs. Enqueued to the outbound spool; see rule 2 above.
+ *
+ * ⚠️ THE FIRST SIX ARE NOT USED BY THE PANEL ONCE THE INCIDENT PAGE MOUNTS THE
+ * SHARED LIB (specs/20260914-090029-edge-desktop-parity, transport-seam §2
+ * rule 7; spec FR-009 as amended). The lib's own write paths go through
+ * `api.request` and get the server's answer or a visible failure — nothing is
+ * spooled on the page's behalf, because a vote that "succeeded" into a queue
+ * during a partition is exactly the false reassurance FR-009 rules out.
+ * `vote`/`proposeOpen`/`proposeWithdraw`/`lineClaim`/`lineRelease`/
+ * `lineTransferConfirm` stay here for the ACP/MCP surfaces and their tests;
+ * `attach`/`detach` are the panel's. */
 export const WRITE_VERBS = [
   'vote',
   'proposeOpen',
@@ -340,6 +460,7 @@ export const IPC_VERBS = [
   ...ACP_VERBS,
   ...TOOL_VERBS,
   ...ORG_VERBS,
+  ...PROXY_VERBS,
 ] as const;
 export type IpcVerb = (typeof IPC_VERBS)[number];
 
@@ -504,6 +625,20 @@ export interface StatusResult {
     apiBase?: string;
     webBase?: string;
     source: 'options' | 'env' | 'bundled' | 'unset';
+  };
+  /**
+   * WHO THE PANEL IS, as a SUBJECT and never a credential (transport-seam §5).
+   * The shared surface derives "me" from the token in the browser
+   * (`WarRoomPage.tsx`); the panel has no token, so the daemon states the
+   * subject of whichever session it holds — the same `humanActorId` every
+   * participant row already carries. `org` when signed in (that session
+   * authorizes every call), `incident` for a guest joined by link, `null`
+   * for neither. `us6-contract-prohibited.spec.ts` asserts nothing
+   * token-shaped ever appears here.
+   */
+  viewer?: {
+    humanActorId: string | null;
+    source: 'org' | 'incident' | null;
   };
 }
 

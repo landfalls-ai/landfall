@@ -175,6 +175,12 @@ describe('the verb surface is the contract', () => {
       'health',
       'hosts',
       'icons',
+      // specs/20260914-090029-edge-desktop-parity (transport-seam §4/§5):
+      // the long-poll behind the shared surface's live feed, and what the
+      // room is waiting on from this responder. Both served from the mirror
+      // and in-memory buffers, never the network — see the constant's doc.
+      'room.events',
+      'attention',
     ]);
   });
 

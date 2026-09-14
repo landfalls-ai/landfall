@@ -44,6 +44,8 @@ import { IpcServer, type VerbHandler } from './ipc/server';
 import { socketPathFor, workspaceKey } from './ipc/socket-path';
 import { createReadVerbs, type RoomSnapshot } from './ipc/read-verbs';
 import { createWriteVerbs } from './ipc/write-verbs';
+import { createProxyVerbs } from './ipc/proxy-verbs';
+import { RoomWaiters, VoiceRing } from './ipc/room-waiters';
 import { createAcpVerbs } from './ipc/acp-verbs';
 import { CapturePipeline } from './capture/pipeline';
 import type { HarnessEvent } from './capture/classify';
@@ -347,6 +349,20 @@ export class EdgeDaemon {
    * startup rather than inside any room-join path (research.md R4). */
   private orgClient?: ControlPlaneClient;
   private readonly credentialStore: CredentialStore;
+  /** The org session's SUBJECT (`sub` claim) — `status.viewer` for a signed-in
+   * panel (transport-seam §5). A subject, never a credential. */
+  private orgSubject?: string;
+  /** The incident session's subject, from the `/j/<code>` grant — `status.viewer`
+   * for a guest. Cleared with the room. */
+  private incidentHumanActorId?: string;
+  /** `room.events`' wake-ups and the voice-partial ring (transport-seam §4). */
+  private readonly roomWaiters = new RoomWaiters();
+  private readonly voiceRing = new VoiceRing(50);
+  private readonly presenceGenerations = new Map<string, number>();
+  /** One in-flight org refresh shared by every `api.request` that hit a 401
+   * at the same moment — a burst of parallel page reads must not rotate the
+   * refresh token N times. */
+  private orgRefreshInFlight?: Promise<boolean>;
   /** FR-010: the last successfully fetched value for each dashboard
    * sub-view, so a failed sub-fetch can answer with "last known, marked
    * stale" instead of an empty list wearing a `stale: true` badge — an empty
@@ -808,8 +824,10 @@ export class EdgeDaemon {
       if (payloadB64) {
         const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
           email?: string;
+          sub?: string;
         };
         if (payload.email) this.orgEmail = payload.email;
+        if (typeof payload.sub === 'string' && payload.sub) this.orgSubject = payload.sub;
       }
     } catch {
       // Fail soft — see doc comment.
@@ -1045,6 +1063,30 @@ export class EdgeDaemon {
       // valid for a while yet, and a transient failure often clears quickly.
       this.scheduleOrgRefresh(this.options.orgRefreshRetryIntervalMs ?? 2 * 60 * 1000);
     }
+  }
+
+  /**
+   * ONE refresh for `api.request`'s 401 path (transport-seam §2 rule 4):
+   * resolves `true` when a new access token is in place and the call should
+   * be retried. Concurrent callers share the in-flight attempt.
+   */
+  private refreshOrgSessionOnce(): Promise<boolean> {
+    if (!this.orgRefreshInFlight) {
+      const before = this.orgAccessToken;
+      this.orgRefreshInFlight = this.runOrgRefresh()
+        .then(() => this.orgAccessToken !== undefined && this.orgAccessToken !== before)
+        .finally(() => {
+          this.orgRefreshInFlight = undefined;
+        });
+    }
+    return this.orgRefreshInFlight;
+  }
+
+  /** `status.viewer` (transport-seam §5): the subject of the held session. */
+  private viewer(): { humanActorId: string | null; source: 'org' | 'incident' | null } {
+    if (this.orgAccessToken) return { humanActorId: this.orgSubject ?? null, source: 'org' };
+    if (this.room && this.accessToken) return { humanActorId: this.incidentHumanActorId ?? null, source: 'incident' };
+    return { humanActorId: null, source: null };
   }
 
   /** T023: startup recovery — see `start()`'s call site. */
@@ -1599,6 +1641,9 @@ export class EdgeDaemon {
           code,
           typeof params.guestDisplayName === 'string' ? params.guestDisplayName : undefined,
         );
+        // The guest's SUBJECT for `status.viewer` — the same string the
+        // room's participant rows carry, never the token.
+        this.incidentHumanActorId = grant.humanActorId;
         await this.joinRoom({
           apiBase,
           slug: grant.slug,
@@ -1626,6 +1671,12 @@ export class EdgeDaemon {
         daemon: () => ({ version: this.version, startedAt: this.startedAt, pid: process.pid }),
         controlPlane: () => this.connection,
         config: () => this.configSummary(),
+        viewer: () => this.viewer(),
+        live: {
+          waiters: this.roomWaiters,
+          voice: this.voiceRing,
+          presenceGeneration: (incidentId) => this.presenceGenerations.get(incidentId) ?? 0,
+        },
         // T170/T171: `attach` and `guardrail` are now REAL, and each still
         // reports the honest value rather than an optimistic one. `attach` is
         // the state machine's own tier — `detached` when nothing is attached,
@@ -1691,6 +1742,41 @@ export class EdgeDaemon {
       // same crash-safety, the same idempotency key and the same retention
       // window as a finding — instead of a second, thinner path that would have
       // to re-earn all three.
+      // specs/20260914-090029-edge-desktop-parity: `api.request`, the proxy
+      // the shared war-room surface makes every HTTP call through
+      // (`ipc/proxy-verbs.ts`'s header is the contract).
+      ...createProxyVerbs({
+        apiBase: () => this.resolveApiBase(),
+        session: () => {
+          if (this.orgAccessToken) return { kind: 'org', token: this.orgAccessToken };
+          if (this.room && this.accessToken) return { kind: 'incident', token: this.accessToken };
+          return undefined;
+        },
+        refreshOrgSession: () => this.refreshOrgSessionOnce(),
+        mirror: (_row, pathname, query) => {
+          const room = this.room;
+          if (!room) return undefined;
+          const m = /^\/o\/([^/]+)\/incidents\/([^/]+)\/events$/.exec(pathname);
+          if (!m || decodeURIComponent(m[2]!) !== room.snapshot.incidentId) return undefined;
+          const sinceSeq = Number(query.get('sinceSeq') ?? '-1');
+          const entries = this.store.entriesSince(room.snapshot.incidentId, Number.isFinite(sinceSeq) ? sinceSeq : -1);
+          const lastSyncedAtMs = room.snapshot.lastSyncedAtMs;
+          const now = (this.options.now?.() ?? new Date()).getTime();
+          return {
+            events: entries.map((entry) => ({
+              seq: entry.seq,
+              type: entry.type,
+              ...(typeof entry.actor.actorType === 'string' ? { actorType: entry.actor.actorType } : {}),
+              ...(typeof entry.actor.actorId === 'string' ? { actorId: entry.actor.actorId } : {}),
+              payload: entry.payload,
+              occurredAt: entry.createdAt,
+            })),
+            freshnessMs: lastSyncedAtMs === undefined ? Number.MAX_SAFE_INTEGER : Math.max(0, now - lastSyncedAtMs),
+          };
+        },
+        log: (message) => this.options.log?.(message),
+      }),
+
       ...createWriteVerbs({
         spool: this.spool,
         room: () => this.room?.snapshot,
@@ -2039,6 +2125,23 @@ export class EdgeDaemon {
         // an investigator who reopens their laptop mid-incident does not wait
         // out a poll interval before their teammates see what they found.
         if (state.connected) void this.drainSpool();
+        // `room.events` reports `connected`; a poller waiting through a
+        // transition should learn of it now, not at its timeout.
+        this.roomWaiters.notify(options.incidentId);
+      },
+      // transport-seam §4: everything that changes the room wakes the
+      // long-poll — a mirrored entry, a frame refresh (presence), a delivery
+      // (below, after validation) and a voice partial.
+      onEntries: () => {
+        this.roomWaiters.notify(options.incidentId);
+      },
+      onFrame: () => {
+        this.presenceGenerations.set(options.incidentId, (this.presenceGenerations.get(options.incidentId) ?? 0) + 1);
+        this.roomWaiters.notify(options.incidentId);
+      },
+      onVoicePartial: (partial) => {
+        this.voiceRing.push(options.incidentId, partial);
+        this.roomWaiters.notify(options.incidentId);
       },
       // ⚠️ VALIDATED BEFORE IT IS BELIEVED. This arrives off a socket, and the
       // surface's whole contract is that what it receives is already decided —
@@ -2054,6 +2157,7 @@ export class EdgeDaemon {
           return;
         }
         this.delivery.receive(parsed.data);
+        this.roomWaiters.notify(options.incidentId);
       },
       ...(this.options.now ? { now: this.options.now } : {}),
       log: (message, error) => this.options.log?.(message, error),
@@ -2154,9 +2258,17 @@ export class EdgeDaemon {
    * readable, and deleting it here would make "I closed the incident view" and
    * "I lost my investigation" the same action. */
   leaveRoom(): void {
+    const leaving = this.room?.snapshot.incidentId;
     this.room?.live.stop();
     this.room = undefined;
+    this.incidentHumanActorId = undefined;
     this.connection = { connected: false, reason: 'not joined' };
+    if (leaving) {
+      this.voiceRing.clear(leaving);
+      // A `room.events` poll held open on this room answers now, with
+      // nothing, rather than at its timeout with a room that no longer exists.
+      this.roomWaiters.release(leaving);
+    }
   }
 
   /** The attached room's parts. Exposed for the write verbs later phases add

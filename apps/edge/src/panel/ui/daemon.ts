@@ -32,6 +32,8 @@ export interface EdgeBridgeApi {
   call<T = unknown>(
     verb: IpcVerb,
     params?: Record<string, unknown>,
+    /** T034: a longer wait for the `room.events` long-poll; clamped in main. */
+    options?: { timeoutMs?: number },
   ): Promise<EdgeRpcEnvelope<T>>;
   verbs(): readonly string[];
 }
@@ -115,11 +117,15 @@ const NO_BRIDGE: EdgeRpcEnvelope<never> = {
     'This window is not running inside Landfall Edge, so it has no way to reach the daemon.',
 };
 
-async function call<T>(verb: IpcVerb, params?: Record<string, unknown>): Promise<EdgeRpcEnvelope<T>> {
+export async function call<T>(
+  verb: IpcVerb,
+  params?: Record<string, unknown>,
+  options?: { timeoutMs?: number },
+): Promise<EdgeRpcEnvelope<T>> {
   const bridge = window.landfallEdge;
   if (!bridge) return NO_BRIDGE;
   try {
-    return await bridge.call<T>(verb, params);
+    return await bridge.call<T>(verb, params, options);
   } catch (error) {
     // The bridge itself rejected — an unknown verb, or a non-cloneable param.
     // A panel bug, not a daemon state, and reported as such rather than as

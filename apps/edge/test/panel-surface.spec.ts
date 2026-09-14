@@ -28,7 +28,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, panelWindowOptions } from '../src/panel/main';
-import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS, TOOL_VERBS, ORG_VERBS } from '../src/daemon/ipc/protocol';
+import { READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS, TOOL_VERBS, ORG_VERBS, PROXY_VERBS } from '../src/daemon/ipc/protocol';
 
 const BOUNDS = { x: 200, y: 100, width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT };
 
@@ -162,13 +162,14 @@ describe('the preload bridge', () => {
   it('admits none of the tool verbs: the panel is not the MCP tool server (20260906-204144-data-source-sdk)', () => {
     // `search`, `contribute`, `signals.catalog` and `signals.query` are called
     // by `landfall-edge mcp-serve` on the agent's behalf. The panel's bridge
-    // builds its allow-list from READ + WRITE + LIFECYCLE + ORG only
+    // builds its allow-list from READ + WRITE + LIFECYCLE + ORG + PROXY only
     // (specs/20260911-153730-org-signin-dashboard added ORG_VERBS — panel-
-    // callable, unlike TOOL_VERBS), so a renderer cannot list or query
-    // telemetry through it.
+    // callable, unlike TOOL_VERBS; specs/20260914-090029-edge-desktop-parity
+    // added PROXY_VERBS, the `api.request` proxy), so a renderer cannot list
+    // or query telemetry through it.
     const panelMain = readFileSync(join(__dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
     expect(panelMain).toMatch(
-      /\[\.\.\.READ_VERBS, \.\.\.WRITE_VERBS, \.\.\.LIFECYCLE_VERBS, \.\.\.ORG_VERBS\]/,
+      /\[\.\.\.READ_VERBS, \.\.\.WRITE_VERBS, \.\.\.LIFECYCLE_VERBS, \.\.\.ORG_VERBS, \.\.\.PROXY_VERBS\]/,
     );
     expect(panelMain).not.toContain('TOOL_VERBS');
     for (const verb of TOOL_VERBS) {
@@ -178,7 +179,7 @@ describe('the preload bridge', () => {
   });
 
   it('exposes NO verb that returns a credential, runs a command, or writes config', () => {
-    const surface = [...READ_VERBS, ...WRITE_VERBS, ...ORG_VERBS];
+    const surface = [...READ_VERBS, ...WRITE_VERBS, ...ORG_VERBS, ...PROXY_VERBS];
     for (const forbidden of FORBIDDEN_VERBS) {
       expect(surface).not.toContain(forbidden);
       // And no bridge method by that name either.

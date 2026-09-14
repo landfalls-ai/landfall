@@ -32,7 +32,7 @@ import { join } from 'node:path';
 
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
 
-import { LIFECYCLE_VERBS, ORG_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
+import { LIFECYCLE_VERBS, ORG_VERBS, PROXY_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
 import { socketPathFor } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from './rpc-client';
 import { selfRegisterLaunchAgentIfNeeded } from './self-register';
@@ -353,15 +353,18 @@ function createTray(): Tray {
 export function registerRpcBridge(
   client: DaemonRpcClient = new DaemonRpcClient({ socketPath: socketPathFor() }),
 ): void {
-  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS]);
+  const allowed = new Set<string>([...READ_VERBS, ...WRITE_VERBS, ...LIFECYCLE_VERBS, ...ORG_VERBS, ...PROXY_VERBS]);
   ipcMain.handle(
     'landfall-edge:rpc',
-    async (_event, verb: string, params: Record<string, unknown>) => {
+    async (_event, verb: string, params: Record<string, unknown>, options?: { timeoutMs?: unknown }) => {
       if (!allowed.has(verb)) {
         throw new Error(`unknown Landfall Edge verb: ${String(verb)}`);
       }
+      // T034: the renderer may ask for a longer wait (the `room.events`
+      // long-poll); `DaemonRpcClient` clamps it to its own ceiling.
+      const timeoutMs = typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) ? options.timeoutMs : undefined;
       try {
-        return { ok: true as const, result: await client.call(verb, params ?? {}) };
+        return { ok: true as const, result: await client.call(verb, params ?? {}, timeoutMs === undefined ? {} : { timeoutMs }) };
       } catch (error) {
         if (error instanceof DaemonUnavailableError) {
           return {

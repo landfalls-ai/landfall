@@ -27,6 +27,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   LIFECYCLE_VERBS,
   ORG_VERBS,
+  PROXY_VERBS,
   READ_VERBS,
   WRITE_VERBS,
   type EdgeRpcEnvelope,
@@ -48,6 +49,11 @@ const ALLOWED: ReadonlySet<string> = new Set<IpcVerb>([
   // specs/20260911-153730-org-signin-dashboard: room-independent, but still
   // panel-only — `ORG_VERBS`'s own doc comment in protocol.ts.
   ...ORG_VERBS,
+  // specs/20260914-090029-edge-desktop-parity: `api.request`, the proxy the
+  // shared war-room surface makes every HTTP call through. The daemon
+  // supplies origin and bearer; this bridge forwards `(method, path, body)`
+  // and receives status/body — `PROXY_VERBS`'s own doc comment.
+  ...PROXY_VERBS,
 ]);
 
 export interface EdgeBridge {
@@ -61,20 +67,23 @@ export interface EdgeBridge {
   call<T = unknown>(
     verb: IpcVerb,
     params?: Record<string, unknown>,
+    options?: { timeoutMs?: number },
   ): Promise<EdgeRpcEnvelope<T>>;
   /** The verbs this build exposes, so the UI can degrade rather than guess. */
   verbs(): readonly string[];
 }
 
 const bridge: EdgeBridge = {
-  async call<T>(verb: IpcVerb, params?: Record<string, unknown>): Promise<EdgeRpcEnvelope<T>> {
+  async call<T>(verb: IpcVerb, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<EdgeRpcEnvelope<T>> {
     if (!ALLOWED.has(verb)) {
       throw new Error(`unknown Landfall Edge verb: ${String(verb)}`);
     }
     // Structured-cloneable params only. Anything else throws in `invoke`, which
     // is the correct outcome: a function or a proxy crossing this boundary would
-    // be a capability leak.
-    return (await ipcRenderer.invoke(CHANNEL, verb, params ?? {})) as EdgeRpcEnvelope<T>;
+    // be a capability leak. `timeoutMs` (T034) is the one option: a number the
+    // main process clamps, for the `room.events` long-poll.
+    const timeoutMs = typeof options?.timeoutMs === 'number' ? options.timeoutMs : undefined;
+    return (await ipcRenderer.invoke(CHANNEL, verb, params ?? {}, timeoutMs === undefined ? {} : { timeoutMs })) as EdgeRpcEnvelope<T>;
   },
   verbs() {
     return [...ALLOWED];

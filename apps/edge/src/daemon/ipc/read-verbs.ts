@@ -38,8 +38,10 @@ import type { MirrorStore } from '../mirror/store';
 import { MEANINGFULNESS_RULE } from '../capture/meaningfulness';
 import { aged } from '../mirror/freshness';
 import { buildDaemonHealth, type DaemonHealthReport } from '../verify/health';
-import type { Aged, ReadVerb, StatusResult } from './protocol';
+import type { Aged, Attention, ReadVerb, RoomEventsResult, StatusResult } from './protocol';
 import type { VerbHandler } from './server';
+import type { RoomWaiters, VoiceRing } from './room-waiters';
+import { foldAttention } from '../attention';
 
 /** What the daemon knows about the room it is attached to. `undefined` before
  * any incident has been joined — a first-run state the panel renders as "not
@@ -118,8 +120,26 @@ export interface ReadVerbDeps {
    * build the verbs without a daemon; the panel treats a missing field as
    * "unknown", never as a localhost default. */
   config?: () => StatusResult['config'];
+  /** `status.viewer` — the subject of the held session (transport-seam §5).
+   * Absent in tests that build the verbs without a daemon. */
+  viewer?: () => StatusResult['viewer'];
+  /**
+   * What `room.events` waits on and drains (transport-seam §4). Absent means
+   * the verb answers from the mirror alone and never waits — the shape a
+   * unit test without a live room gets.
+   */
+  live?: {
+    waiters: RoomWaiters;
+    voice: VoiceRing;
+    presenceGeneration(incidentId: string): number;
+  };
   now?: () => number;
 }
+
+/** `room.events`' hard ceiling: longer than this and the panel's RPC client
+ * (25 s socket timeout, T034) would give up first and report the daemon as
+ * unusable when it was merely waiting. */
+export const MAX_ROOM_EVENTS_WAIT_MS = 20_000;
 
 /** What `status.capture` reports before any capture pipeline is attached. Zeros
  * rather than `undefined`: a panel that has to distinguish "no field" from "zero"
@@ -201,7 +221,75 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
         capture: deps.capture?.() ?? EMPTY_CAPTURE_STATS,
         ...(deps.retention?.() ? { retention: deps.retention()! } : {}),
         ...(deps.config ? { config: deps.config() } : {}),
+        ...(deps.viewer ? { viewer: deps.viewer() } : {}),
       };
+    },
+
+    /**
+     * `room.events` — the long-poll (transport-seam §4). Answers at once when
+     * the caller is behind on anything (entries past `sinceSeq`, or a
+     * `generation` older than the room's), otherwise holds for up to
+     * `timeoutMs` and then answers with whatever is there — possibly nothing,
+     * which the panel treats as "still connected, nothing new". Never waits
+     * on the control plane: `connected` is reported, not awaited.
+     */
+    'room.events': async (params: Record<string, unknown>): Promise<RoomEventsResult> => {
+      const incidentId = typeof params.incidentId === 'string' ? params.incidentId : '';
+      const sinceSeq = asSeq(params.sinceSeq);
+      const sinceGeneration = typeof params.generation === 'number' && Number.isFinite(params.generation) ? params.generation : -1;
+      const timeoutMs = Math.min(
+        MAX_ROOM_EVENTS_WAIT_MS,
+        typeof params.timeoutMs === 'number' && params.timeoutMs >= 0 ? params.timeoutMs : MAX_ROOM_EVENTS_WAIT_MS,
+      );
+      const sinceVoice = asSeq(params.sinceVoiceSeq);
+
+      const page = (): RoomEventsResult => {
+        const ctx = context();
+        const following = ctx.incidentId === incidentId && incidentId !== '';
+        const rows = following ? deps.store.entriesSince(incidentId, sinceSeq).slice(0, MAX_TIMELINE_ROWS) : [];
+        return {
+          events: rows.map((entry) => ({
+            seq: entry.seq,
+            type: entry.type,
+            ...(typeof entry.actor.actorType === 'string' ? { actorType: entry.actor.actorType } : {}),
+            ...(typeof entry.actor.actorId === 'string' ? { actorId: entry.actor.actorId } : {}),
+            payload: entry.payload,
+            occurredAt: entry.createdAt,
+          })),
+          asOfSeq: following ? ctx.asOfSeq : -1,
+          generation: deps.live?.waiters.generation(incidentId) ?? 0,
+          presenceGeneration: deps.live?.presenceGeneration(incidentId) ?? 0,
+          deliveries: deps.deliveries?.() ?? [],
+          voicePartials: deps.live?.voice.since(incidentId, sinceVoice) ?? [],
+          connected: ctx.connected,
+          freshnessMs: aged(null, ctx).freshnessMs,
+        };
+      };
+
+      const first = page();
+      if (first.events.length > 0 || first.generation > sinceGeneration || !deps.live) return first;
+      await deps.live.waiters.wait(incidentId, sinceGeneration, timeoutMs);
+      return page();
+    },
+
+    /** `attention` — data-model §6, folded by `daemon/attention.ts`. */
+    attention: (params: Record<string, unknown>): Attention => {
+      const ctx = context();
+      const room = deps.room();
+      const base = { asOfSeq: ctx.asOfSeq, freshnessMs: aged(null, ctx).freshnessMs };
+      if (!ctx.incidentId) return { votesWaiting: [], urgentDeliveries: 0, ...base };
+      const seen = Array.isArray(params.seenProposalIds)
+        ? params.seenProposalIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const fold = foldAttention({
+        incidentId: ctx.incidentId,
+        slug: room?.slug ?? '',
+        entries: deps.store.entriesSince(ctx.incidentId, -1),
+        viewerHumanActorId: deps.viewer?.()?.humanActorId ?? null,
+        pendingDeliveries: (deps.deliveries?.() ?? []) as Array<{ tier: string }>,
+        seenProposalIds: seen,
+      });
+      return { ...fold, ...base };
     },
 
     /**
