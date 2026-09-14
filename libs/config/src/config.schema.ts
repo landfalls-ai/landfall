@@ -155,7 +155,10 @@ export const configSchema = z.object({
   // `ARTIFACTS_BUCKET` is the single bucket (tenancy/incident scoping is by key
   // prefix); `MAX_ARTIFACT_BYTES` caps a single upload (default 5 MiB).
   ARTIFACTS_BUCKET: z.string().default('landfall-artifacts'),
-  MAX_ARTIFACT_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
+  MAX_ARTIFACT_BYTES: z.coerce
+    .number()
+    .int()
+    .default(5 * 1024 * 1024),
 
   // Audio recording egress + retention for voice (feature 051, GitHub issue
   // #124). Ships DEFAULT-OFF: when false the audio upload/list/playback/
@@ -164,14 +167,40 @@ export const configSchema = z.object({
   // Audio reuses ARTIFACTS_BUCKET above under a distinct key prefix; there is
   // deliberately no separate bucket setting.
   VOICE_AUDIO_ENABLED: z.string().default('false'),
+  // Real voice adapters (2026-09-14). Both DEFAULT to the dev/test stand-ins:
+  // a simulated media token and the mock STT. A real provider is chosen by
+  // config only, never by the presence of a credential, so the autopilot and
+  // CI keep wiring no real media or STT credential (feature 020 SC-003).
+  //   VOICE_MEDIA_PROVIDER=livekit  needs LIVEKIT_URL (the SFU's websocket
+  //     URL the browser connects to), LIVEKIT_API_KEY and LIVEKIT_API_SECRET
+  //     (the pair core-api signs room tokens with; `devkey`/`secret` are the
+  //     server's own placeholder pair in --dev mode, see deploy/docker).
+  //   VOICE_STT_PROVIDER=openai-compatible  needs VOICE_STT_URL, the base of
+  //     an OpenAI-compatible speech API (`<url>/audio/transcriptions`): OpenAI
+  //     itself, or a local Whisper server (speaches, faster-whisper-server,
+  //     LocalAI) with no key at all. VOICE_STT_MODEL defaults to whisper-1.
+  VOICE_MEDIA_PROVIDER: z.enum(['simulated', 'livekit']).default('simulated'),
+  LIVEKIT_URL: z.string().optional(),
+  LIVEKIT_API_KEY: z.string().optional(),
+  LIVEKIT_API_SECRET: z.string().optional(),
+  VOICE_STT_PROVIDER: z.enum(['mock', 'openai-compatible']).default('mock'),
+  VOICE_STT_URL: z.string().optional(),
+  VOICE_STT_API_KEY: z.string().optional(),
+  VOICE_STT_MODEL: z.string().default('whisper-1'),
   // Platform default / ceiling retention window, in days (FR-022/FR-023). No
   // tenant setting may exceed the max — there is no representable "keep
   // forever" value anywhere in this feature (SC-008).
   VOICE_RETENTION_DAYS_DEFAULT: z.coerce.number().int().default(30),
   VOICE_RETENTION_DAYS_MAX: z.coerce.number().int().default(90),
   // Per-chunk / per-recording byte caps (FR-008) — refused, never truncated.
-  VOICE_MAX_AUDIO_CHUNK_BYTES: z.coerce.number().int().default(8 * 1024 * 1024),
-  VOICE_MAX_RECORDING_BYTES: z.coerce.number().int().default(512 * 1024 * 1024),
+  VOICE_MAX_AUDIO_CHUNK_BYTES: z.coerce
+    .number()
+    .int()
+    .default(8 * 1024 * 1024),
+  VOICE_MAX_RECORDING_BYTES: z.coerce
+    .number()
+    .int()
+    .default(512 * 1024 * 1024),
 
   // Feature 054 (Org Memory, FR-008): the on-demand read path's timeout. A
   // failed or slow lookup MUST be treated as "nothing on record" — this bound
@@ -208,7 +237,10 @@ export const configSchema = z.object({
   // natural "next event" to retry on, unlike OrgMemoryExtractionService's own
   // abandoned-marker idiom) — deliberately generous (documents can be large,
   // vision extraction slower than text), not a tuned SLA.
-  ARCHITECTURE_INGEST_ABANDON_AFTER_MS: z.coerce.number().int().default(10 * 60_000),
+  ARCHITECTURE_INGEST_ABANDON_AFTER_MS: z.coerce
+    .number()
+    .int()
+    .default(10 * 60_000),
 
   // #1035: without a bound, a diagnosis run that never converges (the engine
   // keeps repeating the same handful of queries without ever calling
@@ -501,7 +533,9 @@ export const configSchema = z.object({
   /** Phase 0 — the investigator's model provider. Replaces the raw LANDFALL_AGENT_PROVIDER
    *  reads (research R3/R5). Unset ⇒ the legacy LANDFALL_AGENT_PROVIDER value ⇒ `ollama`;
    *  see AppConfigService.modelProvider for the alias rule (both set and different fails). */
-  MODEL_PROVIDER: z.enum(['ollama', 'bedrock', 'anthropic', 'openai-compatible', 'memory']).optional(),
+  MODEL_PROVIDER: z
+    .enum(['ollama', 'bedrock', 'anthropic', 'openai-compatible', 'memory'])
+    .optional(),
   /** Legacy alias of MODEL_PROVIDER, accepted for one release. */
   LANDFALL_AGENT_PROVIDER: z.string().optional(),
   OLLAMA_BASE_URL: z.string().default('http://localhost:11434/v1'),
@@ -579,9 +613,7 @@ export function validate(config: Record<string, unknown>): AppConfig {
     const issues = result.error.issues
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('\n');
-    throw new Error(
-      `Invalid environment configuration:\n${issues}`,
-    );
+    throw new Error(`Invalid environment configuration:\n${issues}`);
   }
 
   return result.data;
