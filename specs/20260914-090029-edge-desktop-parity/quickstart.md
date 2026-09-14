@@ -30,10 +30,14 @@ from the DMG. Nothing below sets an environment variable.
    org content; choose; switch later from the rail monogram.
 4. Sign out. Paste a `/j/<code>` link on Welcome → the incident page opens with the rail in guest
    mode (Attach + Sign in only).
+5. Revocation (FR-003): while signed in with Home open, revoke this account's membership from
+   the web app as an admin (or shorten the session TTL in a test environment). Within one refresh
+   the app returns to Welcome; no organization content remains on screen and nothing hangs.
 
 ## 2. The incident page (US2)
 
-1. Home → Incidents → open one. Expect header (display id, severity, status, elapsed, Start
+1. Home → open an incident from the dashboard list (the Incidents destination arrives with US5).
+   Expect header (display id, severity, status, elapsed, Start
    investigation, Share), chat left, canvas right, tabs Canvas / Context / Postmortem / Comms / Status.
 2. Open the same incident on the web. Send a message from each side; cast a vote from each; pin a
    widget from each. Each appears on the other side within 5 s.

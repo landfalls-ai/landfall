@@ -47,8 +47,9 @@ changes product behaviour.
       `src/index.ts` (empty barrel), `src/host.ts` stub exporting `OrgHost`/`OrgRoutes` types
 - [ ] T005 [P] Register `@landfall/org-ui` in `tsconfig.base.json` `paths` and in
       `apps/edge/electron.vite.config.ts` renderer `alias` (subpath entry `@landfall/org-ui/src`
-      first, then the anchored bare specifier — the `ENOTDIR` note at `:156-161`); add the same
-      alias to `apps/web/vite.config.ts` if it aliases `@landfall/warroom-ui` there
+      first, then the anchored bare specifier — the `ENOTDIR` note at `:156-161`); `apps/web/
+      vite.config.ts` has no `@landfall/*` aliases (it resolves through `tsconfig.base.json`), so
+      no web change
 - [ ] T006 [P] Add a spec `apps/edge/test/lib-network-sites.spec.ts` that greps
       `libs/warroom-ui/src` for `fetch(`, `io(`, `WebSocket`, `EventSource`, `sendBeacon` and
       asserts the only hits are `api/client.ts` `request()`, `api/warroom.ts` `fetchArtifactBlob`,
@@ -92,9 +93,11 @@ quickstart §0 passes.
 - [ ] T013 [P] Remove `data-theme="dark"` from `apps/edge/src/panel/ui/index.html` and
       `:root { color-scheme: dark }` from `panel.css` so the renderer follows
       `prefers-color-scheme` (panel-navigation §6)
-- [ ] T014 [P] Update `apps/docs/src/pages/Edge.tsx` "Remove it" section and
-      `apps/edge/build/version-manifest.json` uninstall command to point DMG users at
-      Settings → Remove Landfall Edge (T098) instead of `/usr/local/bin/landfall-edge-uninstall`
+- [ ] T014 [P] Update `apps/docs/src/pages/Edge.tsx`: the "Remove it" section points DMG users
+      at Settings → Remove Landfall Edge (T092) instead of `/usr/local/bin/landfall-edge-uninstall`,
+      and the "Updates" section says "update by downloading the new DMG" (the updater is a stub
+      until T093; analysis finding C2); make the same two changes in
+      `apps/edge/build/version-manifest.json`'s uninstall/update fields
 - [ ] T015 [P] Correct stale comments: `apps/edge/src/panel/ui/JoinFlow.tsx:77-80` (the window is
       a regular activating window since 2026-09-11); `apps/edge/src/daemon/harness/buzz-host.ts:18-24`
       (keys are Keychain-held on Buzz 0.5.23); `apps/edge/electron-builder.yml` `mac` block
@@ -131,8 +134,9 @@ screen.
       `data-explains` note only in a popover (panel-navigation §5, §7)
 - [ ] T020 [US1] Add `apps/edge/test/org-picker-view.spec.tsx` (server-render `App`-level view
       selection with fixture `orgSession`): signed out + not joined → welcome; signed in +
-      several orgs + no slug → org picker; joined by link while signed out → shell in guest mode
-      (spec US1 scenarios 3–4)
+      several orgs + no slug → org picker; joined by link while signed out → shell in guest mode;
+      a session that flips to `signedIn: false` mid-run (revoked) → welcome, never stale org
+      content (spec US1 scenarios 3–4, FR-003; analysis finding C1)
 
 **Checkpoint**: US1 acceptance scenarios 1–4 pass on a fresh install.
 
@@ -178,7 +182,9 @@ age; guests get what the room grants them.
 - [ ] T029 [P] [US2] Create `apps/edge/test/proxy-allowlist.spec.ts` — the generator spec: import
       every `libs/warroom-ui/src/api/*.ts` module, stub `warRoomHost()` with a recording
       transport, call every exported function with placeholder args, and assert each recorded
-      `(method, path)` matches exactly one `PROXY_ALLOWLIST` row (transport-seam §3)
+      `(method, path)` matches exactly one `PROXY_ALLOWLIST` row (transport-seam §3); also assert
+      no row's pattern matches `approve`, `execute`, `permit` or `/remediation/` (FR-035; analysis
+      finding C3)
 - [ ] T030 [US2] Create `apps/edge/src/daemon/ipc/proxy-verbs.ts` implementing `api.request`
       (rules §2.1–§2.7): origin from `resolveApiBase()`; path validation; allow-list check →
       `rejected-locally`; session selection (org token when signed in; incident session only in
@@ -200,8 +206,10 @@ age; guests get what the room grants them.
       (extend `apps/edge/test/us6-contract-prohibited.spec.ts` for `status.viewer`)
 - [ ] T034 [US2] Add per-call timeout to `apps/edge/src/panel/rpc-client.ts` (`call(verb, params,
       { timeoutMs })`, default unchanged at 5 s) and pass it through `registerRpcBridge` in
-      `apps/edge/src/panel/main.ts` (~`:354`); extend `apps/edge/test/rpc-client.spec.ts` (or the
-      spec that covers `DaemonRpcClient`) with a 20 s call that is not reported `socket-unusable`
+      `apps/edge/src/panel/main.ts` (~`:354`); add `apps/edge/test/rpc-client-timeout.spec.ts`
+      (no dedicated `DaemonRpcClient` spec exists today — `panel-join-flow.spec.ts` is the closest)
+      with a stub daemon that answers after 12 s: default call → `socket-unusable`; `{ timeoutMs:
+      20_000 }` → answered
 - [ ] T035 [US2] Create `apps/edge/src/daemon/ipc/room-waiters.ts`: a per-incident
       `EventEmitter` registry with `wait(incidentId, { sinceSeq, presenceGeneration, timeoutMs })`
 - [ ] T036 [US2] In `apps/edge/src/daemon/control-plane/live-room.ts`: notify waiters after each
@@ -240,9 +248,12 @@ age; guests get what the room grants them.
       shape (`ok`, `status`, `json()`, `blob()`), error mapping, loop resumes from the last
       `asOfSeq`, `close()` ends the loop, backoff on verb failure
 - [ ] T044 [US2] In `apps/edge/src/panel/ui/main.tsx`, `configureWarRoomUi({ apiBase:
-      <status.config.apiBase read at boot via the bridge>, getAccessToken: () => null, transport,
-      href: <in-app builders>, handleLinkClick: <intercept WarRoomRoutes, open everything else via
-      the existing window-open handler> })`; keep `refreshSession` absent
+      EDGE_SENTINEL_ORIGIN, getAccessToken: () => null, transport, href: <in-app builders>,
+      handleLinkClick: <intercept WarRoomRoutes, open everything else via the existing
+      window-open handler> })` **synchronously before the first render** — `EDGE_SENTINEL_ORIGIN`
+      is the constant `https://landfall-edge.invalid` exported from `transport.ts`; the transport
+      strips exactly that prefix, so no bridge read is needed at boot (analysis finding I1); keep
+      `refreshSession` absent
 - [ ] T045 [US2] Replace `App.tsx`'s `page: NavPage` with the `Destination` union from
       data-model §4 in `apps/edge/src/panel/ui/App.tsx`; add `{ page: 'incident', incidentId, tab }`;
       route `org.openIncident` and a `/j/` join to it; `⌘[`/Back returns to the previous
@@ -260,9 +271,10 @@ age; guests get what the room grants them.
 - [ ] T048 [US2] Remove the panel's spooled vote path: delete `castVote`/`onVote` usage and the
       hand-written `IncidentHeader`/`OpenDecisions`/`DecisionsPanel`/`LineClaims`/`Presence`/
       `Timeline` composition from `apps/edge/src/panel/ui/App.tsx` once `IncidentPage` renders
-      the lib; keep `apps/edge/src/panel/ui/DecisionsPanel.tsx` and `decisions-view.ts` only if
-      another surface still imports them, else delete with their specs (`decisions-view.spec.ts`
-      stays if it guards the daemon-side fold moved in T039)
+      the lib; **delete** `apps/edge/src/panel/ui/DecisionsPanel.tsx`, `decisions-view.ts` and
+      their specs (the daemon-side fold in T039 uses `@landfall/vetting` directly, not
+      `decisions-view.ts`); keep `brief-order.ts` and its spec if `IncidentPage` still orders the
+      brief with it, else delete with the same reasoning
 - [ ] T049 [P] [US2] Create `apps/edge/test/incident-page.spec.tsx` (server render with fixture
       props): header, chat column, canvas, five tabs present; Context/Postmortem/Comms/Status tab
       switch renders the right pane (Postmortem/Comms/Status render the "opens on the web" note
@@ -271,7 +283,8 @@ age; guests get what the room grants them.
 - [ ] T050 [US2] Add `apps/edge/test/renderer-bundle.spec.ts`: build the renderer
       (`electron-vite build` renderer target into a temp dir) and assert `socket.io-client` is not
       in the output (transport-seam §7)
-- [ ] T051 [US2] Live check (quickstart §2 steps 1–4, 6): open one incident in Edge and the web,
+- [ ] T051 [US2] Live check (quickstart §2 steps 1–4, 6; open the incident from Home's existing
+      dashboard list — the Incidents destination arrives with US5): open one incident in Edge and the web,
       exchange message/vote/pin both ways within 5 s; Wi-Fi off → stale badge, composer failure
       visible; Wi-Fi on → catch-up; ⌘[ then reopen; guest join by link; record results in
       `specs/20260914-090029-edge-desktop-parity/verification-us2.md`
@@ -484,7 +497,9 @@ user-mode removal; updater only when signed.
 - [ ] T091 [US6] Add the user-mode layer 3 to `apps/edge/src/uninstall/index.ts` (bootout +
       per-user plist, app-support dir, run dir, managed CLI dir), the "no package receipt (DMG
       install)" line, and `left-in-place` for root-only artifacts when not root; extend
-      `apps/edge/test/us5-uninstall.spec.ts` (or the existing uninstaller spec) for the DMG case
+      `apps/edge/test/us5-uninstall-report.spec.ts` (the existing uninstaller spec) for the DMG
+      case: no receipt → "no package receipt (DMG install)", per-user plist and app-support dir
+      removed, root-only paths `left-in-place`
 - [ ] T092 [US6] Add "Remove Landfall Edge…" to `apps/edge/src/panel/ui/Settings.tsx` running the
       uninstaller via a new narrow main-process channel (`landfallEdgeSettings.remove()`), with a
       confirmation sheet (`data-explains`)

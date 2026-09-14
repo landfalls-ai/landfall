@@ -151,8 +151,10 @@ mirrors `status.controlPlane.connected`.
 
 ## 7. Edge transport (apps/edge/src/panel/ui/transport.ts)
 
-- `request(url, init)`: strips the origin (matched against `status.config.apiBase`, never used to
-  fetch), calls `api.request`, rebuilds a `Response`.
+- `request(url, init)`: strips the sentinel origin `https://landfall-edge.invalid`
+  (`EDGE_SENTINEL_ORIGIN`, the `apiBase` the panel configures synchronously before first render —
+  no bridge read at boot; analysis finding I1), calls `api.request` with the remaining path, and
+  rebuilds a `Response`. The real origin is known only to the daemon.
 - `realtime(opts)`: loops `room.events` from `sinceSeq`/`presenceGeneration`; `close()` stops it;
   backoff 1 s → 5 s on verb failure; emits `connect`/`disconnect` from `connected`.
 - No `fetch`, `WebSocket`, `io` in `apps/edge/src/panel/**` **and** none of `socket.io-client` in

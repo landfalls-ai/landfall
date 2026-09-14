@@ -45,8 +45,9 @@ never await the network (`read-verbs.ts` rule; one named exception for the voice
 daemon survives panel quit (FR-016), suggest-only remediation, no Nostr key in Landfall's custody
 (FR-031), no Apple signing yet (T001), IPC frame cap 1 MiB (R16)  
 **Scale/Scope**: one responder per machine; organizations with hundreds of incidents (paged);
-9 destinations, 5 incident tabs, 8 harnesses + 1 host; 27 allow-list rows for the incident
-surface plus the org modules' rows in Phase 3
+9 destinations, 5 incident tabs, 8 harnesses + 1 host; about 26 allow-list rows for the incident
+surface (generated from source, `contracts/transport-seam.md` §3) plus the org modules' rows in
+Phase 3
 
 ## Constitution Check
 
