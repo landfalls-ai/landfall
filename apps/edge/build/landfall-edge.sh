@@ -65,7 +65,9 @@ if [ -n "${LANDFALL_EDGE_APP_ROOT:-}" ]; then
   VERSION_FILE="${LANDFALL_EDGE_APP_ROOT}/package.json"
 else
   APP_ROOT="$(cd -P "${SELF_DIR}/../.." && pwd)"
-  ENTRY_DIR="${APP_ROOT}/Contents/Resources"
+  # `Resources/main/`: the whole dist/main tree, chunks included (see
+  # electron-builder.yml's extraResources note).
+  ENTRY_DIR="${APP_ROOT}/Contents/Resources/main"
   VERSION_FILE="${APP_ROOT}/Contents/Info.plist"
 fi
 

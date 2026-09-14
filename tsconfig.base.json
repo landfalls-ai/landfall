@@ -59,6 +59,7 @@
       "@landfall/tenant-idp": ["libs/tenant-idp/src/index.ts"],
       "@landfall/triggers": ["libs/triggers/src/index.ts"],
       "@landfall/warroom-ui": ["libs/warroom-ui/src/index.ts"],
+      "@landfall/org-ui": ["libs/org-ui/src/index.ts"],
       "@landfall/widget-catalog": ["libs/widget-catalog/src/index.ts"],
       "@landfall/vetting": ["libs/vetting/src/index.ts"],
       "@landfall/voice": ["libs/voice/src/index.ts"],

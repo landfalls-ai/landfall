@@ -12,19 +12,9 @@
 // same (see `api/slo.ts`). They mirror `libs/contracts/src/dto/tenant-idp.ts`
 // and `dto/auth.ts`.
 
-import { API_BASE, fetchJson, orgPath } from './client';
+import { API_BASE, fetchJson } from './client';
 
-export type OrgAuthMethodView =
-  | { kind: 'password' }
-  | { kind: 'sso'; startUrl: string }
-  | { kind: 'keycloak'; startUrl: string };
-
-export interface OrgAuthMethodsView {
-  /** Whether this deployment mounts customer federation (`TENANT_IDP_ENABLED`). */
-  federationAvailable?: boolean;
-  /** Empty ⇒ sign-in is unavailable for this organization (FR-003). */
-  methods: OrgAuthMethodView[];
-}
+export { getOrgAuthMethods, type OrgAuthMethodView, type OrgAuthMethodsView } from '@landfall/org-ui/src/api/orgAuth';
 
 export interface SwitchOrganizationView {
   accessToken: string | null;
@@ -44,9 +34,6 @@ export interface SwitchOrganizationView {
  * recall list: an organization that has enabled SSO since the last visit must
  * not get a password form (FR-005, SC-009).
  */
-export async function getOrgAuthMethods(slug: string): Promise<OrgAuthMethodsView> {
-  return fetchJson(`${orgPath(slug)}/auth/methods`);
-}
 
 /**
  * Move this session to another organization (FR-025). Distinct from signing

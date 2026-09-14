@@ -272,6 +272,19 @@ ${api_domains} {
 		}
 	}
 
+	# 2026-09-14 real voice adapters — LiveKit's signaling websocket. `handle`, not
+	# `handle_path`: the path is preserved, and livekit-client's SDK already connects at
+	# exactly `/rtc` on whatever host it's given (LIVEKIT_URL=wss://<this domain>/rtc), so
+	# there is no prefix to strip. Only signaling crosses this proxy — the actual media
+	# (RTP over ICE) reaches the instance directly on the two ports
+	# network.aws_security_group.app_instance opens for it; Caddy never carries audio.
+	handle /rtc/* {
+		reverse_proxy livekit:7880 {
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
+	}
+
 	# sandbox-worker (dashboard widget codegen/execution)
 	handle /sandbox/* {
 		reverse_proxy sandbox-worker:3005 {

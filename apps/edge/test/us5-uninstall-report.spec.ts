@@ -13,6 +13,9 @@
 // The vocabulary is `external/landfall-cli/internal/install/report.go:17-25`
 // verbatim, because two tools uninstall Landfall things from the same machine
 // and an operator should not have to learn two words for one outcome.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   UNINSTALL_STATUSES,
   exitCodeFor,
@@ -21,6 +24,8 @@ import {
   reportJson,
   type UninstallOutcome,
 } from '../src/uninstall/report';
+import { runUninstall, userModePaths } from '../src/uninstall';
+import { createUs5Sandbox, fakePkgutil, type Us5Sandbox } from './support/us5-sandbox';
 
 const removed: UninstallOutcome = {
   displayName: '.claude/settings.json',
@@ -117,5 +122,92 @@ describe('--json, for an MDM uninstall script', () => {
     const doc = reportJson(outcomes);
     outcomes.push(failed);
     expect(doc.outcomes).toHaveLength(1);
+  });
+});
+
+describe('the DMG install: no receipt, the user-mode layer (T091; self-install §4)', () => {
+  let sandbox: Us5Sandbox;
+  beforeEach(() => {
+    sandbox = createUs5Sandbox();
+  });
+  afterEach(() => sandbox.cleanup());
+
+  function recordingRunner(): { run: (argv: string[]) => { status: number; stdout: string; stderr: string }; calls: string[][] } {
+    const calls: string[][] = [];
+    const pkgutil = fakePkgutil({ installed: false });
+    return {
+      calls,
+      run: (argv) => {
+        calls.push(argv);
+        return argv[0] === 'pkgutil' ? pkgutil(argv) : { status: 0, stdout: '', stderr: '' };
+      },
+    };
+  }
+
+  it('reports "no package receipt (DMG install)" and removes the per-user plist, the state and the app-support directory', () => {
+    const paths = userModePaths();
+    // Everything under the sandbox home: the redirect is HOME, the same seam
+    // every other home-relative probe uses.
+    expect(paths.perUserPlist.startsWith(sandbox.home)).toBe(true);
+    expect(paths.stateDir.startsWith(sandbox.home)).toBe(true);
+    expect(paths.appSupportDir.startsWith(sandbox.home)).toBe(true);
+    for (const p of [paths.perUserPlist, join(paths.stateDir, 'mirror', 'k.db'), paths.managedCli]) {
+      mkdirSync(join(p, '..'), { recursive: true });
+      writeFileSync(p, 'x');
+    }
+    const runner = recordingRunner();
+    const result = runUninstall({ journals: [sandbox.userJournal], run: runner.run, uid: 501 });
+
+    const byName = new Map(result.outcomes.map((o) => [o.displayName, o]));
+    expect(byName.get('Landfall Edge application')).toMatchObject({ status: 'not-installed', detail: 'no package receipt (DMG install)' });
+    expect(byName.get('Landfall Edge LaunchAgent (per user)')).toMatchObject({ status: 'removed', path: paths.perUserPlist });
+    expect(byName.get('Landfall Edge state (mirror, spool, sockets)')).toMatchObject({ status: 'removed', path: paths.stateDir });
+    expect(byName.get('Landfall Edge application support')).toMatchObject({
+      status: 'removed',
+      path: paths.appSupportDir,
+      detail: 'including the landfall CLI Landfall Edge installed',
+    });
+    for (const p of [paths.perUserPlist, paths.stateDir, paths.appSupportDir]) expect(existsSync(p)).toBe(false);
+    // The job is booted out BEFORE its plist goes, for this user's domain.
+    expect(runner.calls).toContainEqual(['launchctl', 'bootout', 'gui/501/ai.landfalls.edge']);
+    expect(result.exitCode).toBe(0);
+  });
+
+  it('root-only artifacts are left in place, with the sudo line, when the run is not root; removed when it is', () => {
+    const paths = userModePaths();
+    expect(paths.rootOnly.every((p) => p.startsWith(sandbox.systemRoot))).toBe(true);
+    const systemPlist = paths.rootOnly[0]!;
+    mkdirSync(join(systemPlist, '..'), { recursive: true });
+    writeFileSync(systemPlist, 'x');
+
+    const user = runUninstall({ journals: [sandbox.userJournal], run: recordingRunner().run, uid: 501 });
+    const left = user.outcomes.find((o) => o.path === systemPlist)!;
+    expect(left).toMatchObject({ status: 'left-in-place' });
+    expect(left.detail).toContain('sudo');
+    expect(existsSync(systemPlist)).toBe(true);
+    // Not a failure: exit 0, the CLI's own rule for left-in-place.
+    expect(user.exitCode).toBe(0);
+
+    const root = runUninstall({ journals: [sandbox.userJournal], run: recordingRunner().run, uid: 0 });
+    expect(root.outcomes.find((o) => o.path === systemPlist)).toMatchObject({ status: 'removed' });
+    expect(existsSync(systemPlist)).toBe(false);
+  });
+
+  it('a dry run reports the same lines and removes nothing', () => {
+    const paths = userModePaths();
+    mkdirSync(join(paths.perUserPlist, '..'), { recursive: true });
+    writeFileSync(paths.perUserPlist, 'x');
+    const runner = recordingRunner();
+    const result = runUninstall({ journals: [sandbox.userJournal], run: runner.run, uid: 501, dryRun: true });
+    expect(result.outcomes.find((o) => o.path === paths.perUserPlist)).toMatchObject({ status: 'removed' });
+    expect(existsSync(paths.perUserPlist)).toBe(true);
+    expect(runner.calls.some((c) => c[0] === 'launchctl')).toBe(false);
+  });
+
+  it('a clean machine reports every user-mode artifact not-installed', () => {
+    const result = runUninstall({ journals: [sandbox.userJournal], run: recordingRunner().run, uid: 501 });
+    for (const name of ['Landfall Edge LaunchAgent (per user)', 'Landfall Edge state (mirror, spool, sockets)', 'Landfall Edge application support']) {
+      expect(result.outcomes.find((o) => o.displayName === name)).toMatchObject({ status: 'not-installed' });
+    }
   });
 });

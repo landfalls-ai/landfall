@@ -83,12 +83,21 @@ async function maybeRefreshAndRetry(res: Response): Promise<boolean> {
   return refresh();
 }
 
+/**
+ * THE one network call in this module (and one of three in the lib —
+ * `apps/edge/test/lib-network-sites.spec.ts`). A host that supplies
+ * `transport` (the Edge panel) gets the identical `init` and answers with a
+ * real `Response`; every function above and below is unchanged by which path
+ * was taken (specs/20260914-090029-edge-desktop-parity, transport-seam §1).
+ */
 function request(url: string, options: FetchOptions): Promise<Response> {
-  return fetch(url, {
+  const init = {
     method: options.method ?? 'GET',
     headers: authHeaders(),
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  };
+  const transport = warRoomHost().transport;
+  return transport ? transport.request(url, init) : fetch(url, init);
 }
 
 /**
@@ -106,6 +115,23 @@ export async function fetchJson<T>(url: string, options: FetchOptions = {}): Pro
     throw new Error(options.mapError ? options.mapError(res.status, message) : message);
   }
   return (await res.json()) as T;
+}
+
+/**
+ * The raw `Response`, with the same auth header and the same one-refresh-
+ * on-401 the JSON helpers apply — for the few routes that stream a file or
+ * whose non-2xx body is data rather than a message (audit/architecture
+ * exports, the marketplace uninstall's 409). Goes through the host transport
+ * like everything else (specs/20260914-090029-edge-desktop-parity, P3a): a
+ * module that called `fetch` with a hand-rolled bearer would bypass the seam
+ * and, in the Edge renderer, the CSP.
+ */
+export async function fetchResponse(url: string, options: FetchOptions = {}): Promise<Response> {
+  let res = await request(url, options);
+  if (!res.ok && (await maybeRefreshAndRetry(res))) {
+    res = await request(url, options);
+  }
+  return res;
 }
 
 export async function fetchVoid(url: string, options: FetchOptions = {}): Promise<void> {

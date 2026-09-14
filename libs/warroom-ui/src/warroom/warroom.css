@@ -1933,3 +1933,15 @@
     min-height: 40vh;
   }
 }
+
+/* 2026-09-14: who is in the voice room, on the roster line; the one the
+   media server hears speaking carries the speaking ring. */
+.wr-crew-voice-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+.wr-crew-voice-people .wr-crew-avatar {
+  margin: 0;
+}

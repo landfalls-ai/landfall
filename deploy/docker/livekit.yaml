@@ -1,0 +1,20 @@
+# LiveKit SFU for local development only (2026-09-14). The `devkey`/`secret`
+# pair is LiveKit's own documented placeholder for --dev mode; core-api signs
+# room tokens with it when VOICE_MEDIA_PROVIDER=livekit. Never use these keys
+# outside a laptop. One UDP port (7882) is multiplexed for every participant
+# so Docker Desktop on macOS can map it; ICE over TCP (7881) is the fallback.
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  # Inside Docker the server would advertise its container address as its ICE
+  # candidate, which a browser on the host cannot reach; the mapped ports on
+  # localhost are what it can reach.
+  node_ip: 127.0.0.1
+keys:
+  devkey: secret
+logging:
+  level: info

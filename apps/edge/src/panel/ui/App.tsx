@@ -4,53 +4,40 @@
 // carrying the mirror's age. Thin shell only — the war-room React surface is
 // reused, not reimplemented."
 //
-// ⚠️ WHAT "REUSED" MEANS HERE, STATED RATHER THAN LEFT TO LOOK LIKE A SHORTFALL.
-// The panel reuses `@landfall/warroom-ui`'s DESIGN SYSTEM and its presentation
-// helpers, and it deliberately does NOT mount its data hooks
-// (`useIncidentEvents`, `usePresence`, `useLiveRoom`, …). Those hooks FETCH, and
-// two binding rules say the panel must not:
+// ⚠️ WHAT "REUSED" MEANS HERE (revised 2026-09-14,
+// specs/20260914-090029-edge-desktop-parity). The panel mounts
+// `@landfall/warroom-ui`'s WHOLE war-room surface — the same header, room,
+// canvas, tabs and overlays `apps/web` renders — as `pages/IncidentPage.tsx`,
+// and its data hooks DO run here. What changed to make that safe is the host
+// `transport` (`transport.ts`): every read and write those hooks make goes to
+// the daemon over the local socket (`api.request`, `room.events`), which
+// holds the session, supplies the origin, and answers mirror-served reads
+// without the network. Two binding rules still hold, now by construction:
 //
-//   • Appendix A6 — every read is served from the LOCAL MIRROR, never the
-//     network. A control-plane partition degrades a read to stale-marked-with-
-//     its-age, never a hang and never an empty view (US1 AS4, FR-004). A hook
-//     that fetched would spin during a partition, which is precisely the
-//     behaviour the requirement rules out.
+//   • Appendix A6 — `GET …/events` is served from the LOCAL MIRROR while the
+//     daemon follows the room, and the long-poll drains the mirror; a
+//     control-plane partition shows as a stale badge, never a hang.
 //   • `contracts/panel-daemon-ipc.md` — no verb returns a token or a
-//     credential; the panel authenticates to the daemon by filesystem
-//     permission. It HAS no bearer token, so `warRoomHost().getAccessToken()`
-//     would return null and every one of those hooks would 401.
+//     credential. The lib's `getAccessToken()` returns null and it never
+//     needs more: the bearer is attached daemon-side.
 //
-// The daemon is the one process with a control-plane connection, and it writes
-// what it learns into the mirror these reads come from. That is the whole shape
-// of the local-first design, and the renderer's own CSP (`index.html`,
-// `connect-src 'none'`) makes it a property of the document rather than a
-// convention this file follows.
-//
-// So the reuse is real and it is at the layer where reuse is correct: one design
-// system, one set of tones and chips and dots, one `describeAge`, one
-// attribution rule — rather than one Socket.IO client and one resync protocol
-// written twice, which is what T015 extracted `libs/warroom-ui` to prevent.
-import { useCallback, useEffect, useState, type JSX } from 'react';
+// This file is the SHELL: view selection (`view-selection.ts`), the
+// destinations (`navigation.ts`), the rail, and the pages. Nothing about the
+// incident is rendered by hand here any more — the hand-written timeline,
+// decisions panel and presence list that predated the seam were deleted with
+// it (T048).
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 
-import { Card, Chip, SectionLabel, StatusDot, statusTone } from '@landfall/warroom-ui';
-import { projectLineClaims, type LineClaimEntry } from '@landfall/edge-consolidation';
-import { projectProposals, requiredForMajority } from '@landfall/vetting';
+import type { IncidentTab } from '@landfall/warroom-ui';
+import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
 
-import type { Aged } from '../../daemon/ipc/protocol';
-import type { TimelineRow } from '../../daemon/ipc/read-verbs';
+import type { Aged, ComponentStatus } from '../../daemon/ipc/protocol';
 import type { TierId } from '../../daemon/harness/discover';
-import {
-  BRIEF_SECTION_LABELS,
-  BRIEF_SECTION_ORDER,
-  BRIEF_SECTION_TONES,
-} from './brief-order';
-import { ConnectionState, StaleBadge } from './ConnectionState';
-import { DecisionsPanel } from './DecisionsPanel';
-import { buildDecisionsView } from './decisions-view';
+import { ConnectionState } from './ConnectionState';
 import { FirstRun } from './FirstRun';
-import { GuardrailStatus } from './GuardrailStatus';
+import { GuardrailIndicator } from './GuardrailIndicator';
 import { JoinFlow } from './JoinFlow';
-import { AttachModePicker } from './AttachModePicker';
+import { AttachPage } from './pages/AttachPage';
 import {
   assertAttachAccepted,
   buildAttachHostViews,
@@ -61,35 +48,31 @@ import {
 import {
   attachHarness,
   attachHost,
-  castVote,
   detachHost,
+  installComponent,
   orgOpenIncident,
   orgSignIn,
   orgSignOut,
+  readComponents,
   readFrame,
   readHarnesses,
   readHarnessIcons,
   readHosts,
-  readOrgDashboard,
   readOrgSession,
   readStatus,
-  readTimeline,
-  type BriefItem,
-  type DashboardSnapshot,
   type OrgSessionSummary,
   type PanelDaemonState,
   type PanelFrame,
 } from './daemon';
-import { OrgSessionBar } from './OrgSessionBar';
-import { Dashboard } from './Dashboard';
 import { Settings } from './Settings';
 import { OrgSwitcher } from './OrgSwitcher';
-
-const EMPTY_DASHBOARD: DashboardSnapshot = {
-  incidents: { value: [], stale: false },
-  postmortems: { value: [], stale: false },
-  members: { value: [], stale: false },
-};
+import { Welcome } from './Welcome';
+import { isAdmin, NavRail } from './NavRail';
+import { selectView } from './view-selection';
+import { IncidentPage } from './pages/IncidentPage';
+import { destinationFromRoute, readLastDestination, routeFor, sameDestination, writeLastDestination, type Destination } from './navigation';
+import type { EdgeTransport, Freshness } from './transport';
+import { orgHostBindings } from './org-host';
 
 /**
  * How often the panel re-reads the daemon.
@@ -101,6 +84,17 @@ const EMPTY_DASHBOARD: DashboardSnapshot = {
  * exists to avoid.
  */
 const POLL_MS = 1_000;
+
+/** The destinations `@landfall/org-ui`'s dashboard renders, and its tab for each. */
+const ORG_TAB: Partial<Record<Destination['page'], 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture'>> = {
+  home: 'overview',
+  incidents: 'incidents',
+  integrations: 'integrations',
+  grandbo: 'grandbo',
+  architecture: 'architecture',
+  settings: 'settings',
+};
+const ORG_PAGES: ReadonlySet<string> = new Set([...Object.keys(ORG_TAB), 'me']);
 
 /**
  * Per-machine, per-viewer only — never a fact this or any other investigator's
@@ -136,34 +130,97 @@ export interface AppProps {
   /** Redeem a join link. Supplied by the host so a test can render this surface
    * without a daemon behind it. */
   onJoin(code: string): Promise<void>;
+  /** The host transport — for the incident page's stale badge. Optional so a
+   * test can render the shell without one. */
+  transport?: Pick<EdgeTransport, 'subscribeFreshness' | 'getFreshness'>;
+  /** A lib link asked to navigate in-app (`main.tsx`'s `handleLinkClick`). */
+  onLibNavigate?(listener: (dest: Destination) => void): () => void;
 }
 
-export function App({ onJoin }: AppProps): JSX.Element {
+const NO_FRESHNESS: Freshness = { servedFrom: null, freshnessMs: 0, daemonDown: false };
+const noopSubscribe = (): (() => void) => () => undefined;
+
+export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
   const [state, setState] = useState<PanelDaemonState>({ kind: 'no-bridge' });
   const [frame, setFrame] = useState<Aged<PanelFrame | null> | undefined>();
-  const [timeline, setTimeline] = useState<Aged<TimelineRow[]> | undefined>();
   const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);
   const [hostViews, setHostViews] = useState<AttachHostView[]>([]);
   const [harnessIcons, setHarnessIcons] = useState<Record<string, string>>({});
+  // specs/20260914-090029-edge-desktop-parity (T090): what this install
+  // carries and can install, polled with discovery so an install's progress
+  // and a newly placed CLI show without a click.
+  const [components, setComponents] = useState<ComponentStatus[]>([]);
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
-  const [dashboard, setDashboard] = useState<DashboardSnapshot>(EMPTY_DASHBOARD);
-  // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3):
-  // per-machine, per-viewer navigation only — never a fact the daemon's
-  // mirror depends on, same reasoning `firstRunDone` above already
-  // documents for exactly this class of state.
-  const [showSettings, setShowSettings] = useState(false);
+  // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3),
+  // extended 2026-09-13 into a real page-nav state (`page`) rather than a
+  // single settings boolean, so Home/Attach/Settings are distinct
+  // destinations behind `NavRail` instead of one long scroll. Both remain
+  // per-machine, per-viewer only — never a fact the daemon's mirror depends
+  // on, same reasoning `firstRunDone` above already documents.
+  // Revised again 2026-09-14 (data-model §4): a `Destination` union with a
+  // Back stack, so the incident is a page you can leave and return to while
+  // the daemon keeps following the room (FR-016).
+  const [destination, setDestinationState] = useState<Destination>(readLastDestination);
+  const [backStack, setBackStack] = useState<Destination[]>([]);
   const [showOrgSwitcher, setShowOrgSwitcher] = useState(false);
+  const freshness = useSyncExternalStore(transport?.subscribeFreshness ?? noopSubscribe, transport?.getFreshness ?? (() => NO_FRESHNESS));
+
+  const navigate = useCallback((next: Destination): void => {
+    setDestinationState((current) => {
+      if (sameDestination(current, next)) return current;
+      setBackStack((stack) => [...stack.slice(-19), current]);
+      writeLastDestination(next);
+      return next;
+    });
+  }, []);
+  const goBack = useCallback((): void => {
+    setBackStack((stack) => {
+      const previous = stack.at(-1);
+      if (!previous) return stack;
+      setDestinationState(previous);
+      writeLastDestination(previous);
+      return stack.slice(0, -1);
+    });
+  }, []);
+  useEffect(() => onLibNavigate?.(navigate), [onLibNavigate, navigate]);
+  // ⌘[ — Back, the same key the web's browser gives it (panel-navigation §3;
+  // the application menu wires the same accelerator in US3).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey && e.key === '[') {
+        e.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [goBack]);
+  // The application menu, a `⌘n` shortcut or a notification click (T054):
+  // the main process sends a destination (or the `back` sentinel); it is
+  // validated through the same parser a lib link goes through, so a
+  // malformed payload is ignored rather than rendered.
+  useEffect(() => {
+    const nav = window.landfallEdgeNav;
+    if (!nav) return undefined;
+    return nav.onNavigate((raw) => {
+      const dest = raw as { page?: unknown } | undefined;
+      if (dest?.page === 'back') {
+        goBack();
+        return;
+      }
+      if (!dest || typeof dest.page !== 'string') return;
+      const parsed = destinationFromRoute(routeFor(dest as Destination));
+      if (parsed) navigate(parsed);
+    });
+  }, [navigate, goBack]);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, nextTimeline, harnesses, hosts, icons, nextOrgSession, nextDashboard] =
+    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession, nextComponents] =
       await Promise.all([
         readStatus(),
         readFrame(),
-        // The last 200 entries. A war room this narrow shows a tail, and the
-        // daemon holds the whole incident for anything that needs more.
-        readTimeline(-1, 200),
         readHarnesses(),
         readHosts(),
         // Cheap on repeat: the daemon memoizes this (`harnessIcons`'s own doc
@@ -173,16 +230,15 @@ export function App({ onJoin }: AppProps): JSX.Element {
         // on the same local-socket cadence as everything else here — never a
         // second network client (research.md R4).
         readOrgSession(),
-        readOrgDashboard(),
+        readComponents(),
       ]);
     setState(nextState);
     setFrame(nextFrame);
-    setTimeline(nextTimeline);
-    setAttachViews(buildAttachModeViews(harnesses));
+    setComponents(nextComponents);
+    setAttachViews(buildAttachModeViews(harnesses, nextComponents));
     setHostViews(buildAttachHostViews(hosts));
     setHarnessIcons(icons);
     setOrgSession(nextOrgSession.value);
-    setDashboard(nextDashboard);
     // Set once and never back to false — "looked, found nothing" and "never
     // looked" are different sentences on a blank screen (`FirstRun.tsx`'s own
     // `ready` prop), and a later poll finding zero harnesses must not revert a
@@ -197,40 +253,32 @@ export function App({ onJoin }: AppProps): JSX.Element {
   }, [refresh]);
 
   const joined = frame?.value != null;
-  const claims = timeline ? projectLineClaims(timeline.value.map(toEdgeEvent)) : [];
-
-  // ⚠️ THE DECISIONS VIEW IS FOLDED FROM THE MIRROR, USING THE SAME `libs/vetting`
-  // FOLD AND THE SAME MAJORITY RULE THE SERVER USES (T111). A panel that counted
-  // votes its own way would show a majority the server does not agree exists,
-  // during the one moment somebody is deciding whether to act.
-  //
-  // The DENOMINATOR is the frame's participant list restricted to humans — what
-  // the daemon last learned from the control plane. It is a MIRROR of FR-030's
-  // denominator, not a second computation of presence: when it is stale the
-  // header's stale badge already says so, and the server's own verdict is the
-  // one that lands on the timeline.
-  const decisions = timeline
-    ? buildDecisionsView({
-        proposals: projectProposals(timeline.value.map(toEdgeEvent)),
-        joinedHumanCount: (frame?.value?.participants ?? []).filter(
-          (p) => p.kind !== 'agent' && p.active !== false,
-        ).length,
-        requiredForMajority,
-      })
-    : [];
-
-  const onVote = useCallback(
-    async (proposalId: string, position: 'support' | 'oppose'): Promise<void> => {
-      // A CLIENT-GENERATED key, minted per click. A retry of the same click
-      // carries the same key and lands once; a genuinely changed mind is a new
-      // click with a new key and replaces the earlier vote (FR-028).
-      await castVote(proposalId, position, `panel-${proposalId}-${position}-${Date.now()}`);
-      // Refresh from the mirror rather than flipping the row locally: the
-      // verdict has exactly one path by which it becomes true.
-      await refresh();
-    },
-    [refresh],
-  );
+  const room = frame?.value;
+  // A room the daemon follows — by `/j/<code>` or by opening an incident from
+  // Home — becomes the incident destination the moment its frame arrives; a
+  // room left behind (frame gone) takes the page with it.
+  // Keyed on the ROOM's identity only: `⌘[` must be able to leave the page
+  // while the daemon keeps following, so a destination change alone does not
+  // re-run this. The current destination is read through a ref for that reason.
+  const destinationRef = useRef(destination);
+  destinationRef.current = destination;
+  const roomIncidentId = room?.incidentId;
+  const roomSlug = room?.slug;
+  useEffect(() => {
+    if (roomIncidentId && roomSlug && destinationRef.current.page !== 'incident') {
+      navigate({ page: 'incident', slug: roomSlug, incidentId: roomIncidentId, tab: 'canvas' });
+    }
+  }, [roomIncidentId, roomSlug, navigate]);
+  // The other direction (US5): an incident destination the daemon is not
+  // following yet — a row on the Incidents page, a lib link — asks the daemon
+  // to open it, so the mirror, the long-poll and the guardrails follow the
+  // room the page shows. The page renders meanwhile through `api.request`.
+  const wantedIncident = destination.page === 'incident' ? destination.incidentId : undefined;
+  const openIncidentRef = useRef<(incidentId: string) => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    if (!wantedIncident || wantedIncident === roomIncidentId || !orgSession.signedIn) return;
+    void openIncidentRef.current(wantedIncident).catch(() => undefined);
+  }, [wantedIncident, roomIncidentId, orgSession.signedIn]);
 
   const attached = state.kind === 'connected'
     ? Object.fromEntries(state.status.attach.map((a) => [a.harnessId, a.tier]))
@@ -241,6 +289,18 @@ export function App({ onJoin }: AppProps): JSX.Element {
       const ack = await attachHarness(harnessId, tier, `panel-attach-${harnessId}-${tier}-${Date.now()}`);
       // Throws on a rejection or a missing answer — see `assertAttachAccepted`'s
       // own doc comment for why this line is the fix for a real, reported bug.
+      assertAttachAccepted(ack);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  // Self-install §3 (T090): accepted-then-progress; `components` on the next
+  // polls is the progress, and the Minimum tier flips on its own once
+  // discovery sees the managed binary.
+  const onInstallCli = useCallback(
+    async (harnessId: string): Promise<void> => {
+      const ack = await installComponent('landfall-cli', harnessId, `panel-install-cli-${harnessId}-${Date.now()}`);
       assertAttachAccepted(ack);
       await refresh();
     },
@@ -268,6 +328,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
 
   const onOpenIncident = useCallback(
     async (incidentId: string): Promise<void> => {
+      // A room the daemon already follows needs no second `openIncident`.
       const ack = await orgOpenIncident(incidentId, `panel-open-incident-${incidentId}-${Date.now()}`);
       if (!ack || ack.outcome === 'rejected-locally') {
         throw new Error(ack?.reason ?? 'That incident could not be opened.');
@@ -279,6 +340,7 @@ export function App({ onJoin }: AppProps): JSX.Element {
     },
     [refresh],
   );
+  openIncidentRef.current = onOpenIncident;
 
   if (!firstRunDone) {
     // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
@@ -305,58 +367,97 @@ export function App({ onJoin }: AppProps): JSX.Element {
     );
   }
 
-  if (showSettings) {
-    // ⚠️ THE WHOLE SCREEN, same reasoning `FirstRun`'s early return uses:
-    // one decision at a time. `showOrgSwitcher` renders ON TOP of it rather
-    // than replacing it, since switching is a sub-action of the account
-    // cluster, not a separate destination.
-    return (
-      <div className="edge-panel">
-        <div className="edge-settings__nav">
-          <button type="button" onClick={() => setShowSettings(false)}>
-            ← Back
-          </button>
-        </div>
-        <Settings
-          session={orgSession}
-          onSignIn={onOrgSignIn}
-          onSignOut={onOrgSignOut}
-          onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
-        />
-        {showOrgSwitcher ? (
-          <OrgSwitcher session={orgSession} onClose={() => setShowOrgSwitcher(false)} onSwitched={refresh} />
-        ) : null}
-      </div>
-    );
-  }
+  // ── View selection (revised 2026-09-13, operator directive: a Slack-like
+  // multi-page flow instead of one long scroll; the rule itself moved to
+  // `view-selection.ts` on 2026-09-14 so `org-picker-view.spec.tsx` can
+  // drive it with fixture sessions — that file's header is the rule) ────
+  const view = selectView({ orgSession, joined, destinationPage: destination.page });
+  const canGoBack = backStack.length > 0;
+  const page = destination.page;
+  const inIncident = destination.page === 'incident';
+  // Report where we are so the menu can enable/disable its items (T054).
+  useEffect(() => {
+    window.landfallEdgeNav?.report({
+      page: destination.page,
+      admin: isAdmin(orgSession),
+      signedIn: orgSession.signedIn,
+      canGoBack,
+    });
+  }, [destination.page, orgSession, canGoBack]);
+  // The org-ui host's live bindings (`org-host.ts`): the pages read the
+  // destination, the session and the web origin per call; `docFrame` wraps a
+  // document view in this incident page (P3c).
+  const patchQuery = useCallback((patch: Record<string, string | undefined>): void => {
+    setDestinationState((current) => {
+      const query = { ...(current.query ?? {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === '') delete query[k];
+        else query[k] = v;
+      }
+      const next = { ...current, ...(Object.keys(query).length ? { query } : {}) } as Destination;
+      if (!Object.keys(query).length) delete (next as { query?: unknown }).query;
+      writeLastDestination(next);
+      return next;
+    });
+  }, []);
+  const webBase = state.kind === 'connected' ? state.status.config?.webBase : undefined;
+  const viewer = state.kind === 'connected' ? state.status.viewer : undefined;
+  orgHostBindings.destination = destination;
+  orgHostBindings.signedIn = orgSession.signedIn;
+  orgHostBindings.webBase = webBase ?? '';
+  orgHostBindings.navigate = navigate;
+  orgHostBindings.patchQuery = patchQuery;
+  orgHostBindings.signIn = () => void onOrgSignIn();
+  orgHostBindings.docFrame = ({ slug, incident, tab, doc }: DocFrameProps) => (
+    <IncidentPage
+      slug={slug}
+      incidentId={incident}
+      tab={tab}
+      viewer={viewer}
+      orgName={orgSession.orgName ?? null}
+      freshness={freshness}
+      onNavigateTab={(nextTab: IncidentTab, sub?: string) =>
+        navigate({ page: 'incident', slug, incidentId: incident, tab: nextTab, ...(sub ? { sub } : {}) })
+      }
+      doc={doc}
+    />
+  );
+
+  // An `external` rail item (none today; US5 brought every page inside): the
+  // same page on the web, through the host's window-open handler (`panel/main.ts`).
+  const openOnWeb = (page: Destination['page']): void => {
+    if (!webBase || !orgSession.orgSlug) return;
+    const slug = encodeURIComponent(orgSession.orgSlug);
+    const path: Record<string, string> = {
+      incidents: `/?org=1&slug=${slug}&tab=incidents`,
+      integrations: `/?integrations=1&slug=${slug}`,
+      grandbo: `/?org=1&slug=${slug}&tab=grandbo`,
+      architecture: `/?org=1&slug=${slug}&tab=architecture`,
+      settings: `/?security=1&slug=${slug}`,
+      me: `/?me=1&slug=${slug}`,
+    };
+    window.open(`${webBase.replace(/\/+$/, '')}${path[page] ?? `/?org=1&slug=${slug}`}`, '_blank', 'noopener');
+  };
 
   return (
     <div className="edge-panel">
-      <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
-
-      {/* specs/20260911-153730-org-signin-dashboard, T024/T025/T045-T047:
-          additive, rendered whenever the daemon is reachable — never a gate
-          on the join-by-link or harness-attach flows below (FR-008). The
-          full account/org cluster and org-switcher live in Settings
-          (opened via the gear button here); this bar is the minimal,
-          always-visible US1 surface. */}
-      {state.kind === 'connected' ? (
-        <div className="edge-org-session-row">
-          <OrgSessionBar session={orgSession} onSignIn={onOrgSignIn} onSignOut={onOrgSignOut} />
-          <button type="button" onClick={() => setShowSettings(true)} aria-label="Settings">
-            ⚙ Settings
-          </button>
-        </div>
-      ) : null}
-
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
-          "not joined". Guardrails are TENANT configuration, not incident state
-          (`data-model.md` §11), and the one thing this surface must never do is
-          let its absence be read as reassurance: a local PDP is only as strong
-          as the process running it, and FR-040/SC-012 REQUIRE that an
-          investigator can quit Edge and keep working. Hiding it until somebody
-          joins a room would mean the panel says nothing about guardrails at
-          exactly the moment somebody is deciding whether to rely on them. */}
+          "not joined", "not signed in", and mid-onboarding — REVISED
+          2026-09-13 into a compact status row rather than a pinned-open
+          paragraph. Guardrails are TENANT configuration, not incident state
+          (`data-model.md` §11), and the one thing this surface must never do
+          is let its absence be read as reassurance: a local PDP is only as
+          strong as the process running it, and FR-040/SC-012 REQUIRE that an
+          investigator can quit Edge and keep working. The binding
+          requirement is "never hidden, never inferred" — satisfied by
+          `GuardrailIndicator`'s dot being unconditional and identical on
+          every page, not by the full explanation being force-printed on all
+          of them; that text is one click away (`GuardrailIndicator.tsx`'s
+          own header has the full reasoning), same as every macOS menu-bar
+          status item works. Stays above the `view`/`page` branching below,
+          not inside any one destination, for the same reason it always did:
+          nothing about guardrail visibility should depend on which page is
+          selected. */}
       {/* ⚠️ THE WHOLE `guardrail` OBJECT IS PASSED, `enforcement` INCLUDED. It
           used to pass `state` alone, so `buildGuardrailView` fell back to its
           (then optimistic) default and rendered "Guardrails active … refused
@@ -364,223 +465,124 @@ export function App({ onJoin }: AppProps): JSX.Element {
           which refused nothing. The daemon measures enforcement from the
           harness's own settings file; the panel renders it rather than assuming
           it. */}
-      <GuardrailStatus
-        guardrail={
-          state.kind === 'connected'
-            ? state.status.guardrail
-            : { state: 'inactive', enforcement: 'advisory' }
-        }
-        daemonAbsent={state.kind !== 'connected'}
-      />
-
-      {!joined ? (
-        <>
-          {/* specs/20260911-153730-org-signin-dashboard, T040/T041: the
-              org-wide home surface, shown alongside — never instead of —
-              the existing join-by-link flow below (FR-008). A user who has
-              never signed in, or belongs to more than one org and hasn't
-              chosen one yet, sees only JoinFlow, exactly as today. */}
-          {orgSession.signedIn && orgSession.orgSlug ? (
-            <Dashboard dashboard={dashboard} onOpenIncident={onOpenIncident} />
-          ) : null}
-          <JoinFlow onJoin={onJoin} />
-        </>
-      ) : (
-        <>
-          <IncidentHeader frame={frame.value} aged={frame} />
-          <OpenDecisions frame={frame.value} />
-          {/* US4: proposals with their human votes and — kept structurally
-              apart — the agents' evidence. Placed above the line claims because
-              an open proposal is the thing in this panel that is waiting on a
-              person. */}
-          <DecisionsPanel rows={decisions} onVote={onVote} />
-          <LineClaims claims={claims} />
-          <Presence frame={frame.value} />
-          <Timeline rows={timeline?.value ?? []} />
-        </>
-      )}
-
-      {/* FR-033 / FR-043: how Landfall attaches, per harness, plus the hosts
-          that can spawn it (feature 20260905-104436, T039). Rendered whenever
-          the daemon is reachable — attaching is a machine-level choice, not an
-          incident-level one, and Buzz's owner approves the drafted agent before
-          any incident exists. */}
-      {state.kind === 'connected' ? (
-        <AttachModePicker
-          views={attachViews}
-          hosts={hostViews}
-          attached={attached}
-          onAttach={onAttachHarness}
-          onAttachHost={async (hostId, channelId) => {
-            await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
-            await refresh();
-          }}
-          onDetachHost={async (hostId) => {
-            await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
-            await refresh();
-          }}
+      <div className="edge-status-bar">
+        <ConnectionState state={state} />
+        <GuardrailIndicator
+          guardrail={
+            state.kind === 'connected'
+              ? state.status.guardrail
+              : { state: 'inactive', enforcement: 'advisory' }
+          }
+          daemonAbsent={state.kind !== 'connected'}
         />
-      ) : null}
+      </div>
+
+      {view === 'welcome' ? (
+        <div className="edge-panel__prose">
+          <Welcome onSignIn={onOrgSignIn} onJoin={onJoin} />
+        </div>
+      ) : view === 'org-picker' ? (
+        <div className="edge-panel__prose">
+          <OrgSwitcher session={orgSession} onSwitched={refresh} />
+        </div>
+      ) : (
+        <div className="edge-shell" data-can-go-back={canGoBack}>
+          <NavRail
+            destination={destination}
+            onNavigate={(next) => navigate({ page: next } as Destination)}
+            onOpenExternal={openOnWeb}
+            session={orgSession}
+            onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
+            onSignIn={orgSession.signedIn ? undefined : onOrgSignIn}
+          />
+          <div
+            className={
+              inIncident
+                ? 'edge-shell__content edge-shell__content--incident'
+                : ORG_PAGES.has(page)
+                  ? 'edge-shell__content edge-shell__content--org'
+                  : 'edge-shell__content'
+            }
+          >
+            {inIncident && destination.page === 'incident' ? (
+              destination.tab === 'postmortem' ? (
+                <PostmortemPage slug={destination.slug} incident={destination.incidentId} />
+              ) : destination.tab === 'comms' ? (
+                <CommsPage slug={destination.slug} incident={destination.incidentId} />
+              ) : destination.tab === 'status' ? (
+                <StatusPage slug={destination.slug} incident={destination.incidentId} />
+              ) : (
+                <IncidentPage
+                  slug={destination.slug}
+                  incidentId={destination.incidentId}
+                  tab={destination.tab}
+                  {...(destination.sub ? { sub: destination.sub } : {})}
+                  viewer={viewer}
+                  orgName={orgSession.orgName ?? null}
+                  freshness={freshness}
+                  onNavigateTab={(tab: IncidentTab, sub?: string) =>
+                    navigate({ page: 'incident', slug: destination.slug, incidentId: destination.incidentId, tab, ...(sub ? { sub } : {}) })
+                  }
+                />
+              )
+            ) : page === 'attach' ? (
+              /* FR-033 / FR-043 / US4: how Landfall attaches, per harness, as a
+                 grid of tiles with a sheet per tile (`pages/AttachPage.tsx`).
+                 Attaching is a machine-level choice, not an incident-level
+                 one — reachable here regardless of sign-in state. */
+              <AttachPage
+                views={attachViews}
+                hosts={hostViews}
+                attached={attached}
+                icons={harnessIcons}
+                ready={discoveryReady}
+                daemonAbsent={state.kind !== 'connected'}
+                components={components}
+                onInstallCli={onInstallCli}
+                onAttach={onAttachHarness}
+                onAttachHost={async (hostId) => {
+                  assertAttachAccepted(await attachHost(hostId, `panel-attach-host-${hostId}-${Date.now()}`));
+                  await refresh();
+                }}
+                onDetachHost={async (hostId) => {
+                  await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
+                  await refresh();
+                }}
+              />
+            ) : page === 'app-settings' ? (
+              <Settings
+                session={orgSession}
+                config={state.kind === 'connected' ? state.status.config : undefined}
+                onSignIn={onOrgSignIn}
+                onSignOut={onOrgSignOut}
+                onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
+              />
+            ) : orgSession.signedIn && orgSession.orgSlug ? (
+              /* US5: the organization's pages — the SAME components the web
+                 renders (`@landfall/org-ui`), through the org host
+                 (`org-host.ts`): every read and write goes through
+                 `api.request`, every link is an in-app destination. */
+              page === 'me' ? (
+                <YourSettingsPage slug={orgSession.orgSlug} tab={destination.query?.tab ?? null} />
+              ) : (
+                <>
+                  <OrgDashboardPage slug={orgSession.orgSlug} tab={ORG_TAB[page] ?? 'overview'} />
+                  {page === 'home' ? <JoinFlow onJoin={onJoin} /> : null}
+                </>
+              )
+            ) : (
+              /* Signed out (a guest joined by link, then left the room): the
+                 org pages need an organization session. */
+              <JoinFlow onJoin={onJoin} />
+            )}
+          </div>
+          {showOrgSwitcher ? (
+            <div className="edge-org-switcher-overlay">
+              <OrgSwitcher session={orgSession} onClose={() => setShowOrgSwitcher(false)} onSwitched={refresh} />
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
-}
-
-/** Adapt a mirror row to the shape `@landfall/edge-consolidation`'s folds read.
- * `createdAt` is carried as `occurredAt` for display only — the fold orders by
- * `seq` and nothing here changes that (T057). */
-function toEdgeEvent(row: TimelineRow): {
-  seq: number;
-  type: string;
-  occurredAt: string;
-  payload: Record<string, unknown>;
-} {
-  return { seq: row.seq, type: row.type, occurredAt: row.createdAt, payload: row.payload };
-}
-
-function IncidentHeader({
-  frame,
-  aged,
-}: {
-  frame: PanelFrame | null;
-  aged: Aged<PanelFrame | null>;
-}): JSX.Element {
-  const incident = frame?.incident;
-  return (
-    <header className="edge-panel__header">
-      <StatusDot tone={statusTone(incident?.status)} pulse={!aged.stale} />
-      <h1>{incident?.title ?? 'Incident'}</h1>
-      {incident?.severity ? <Chip tone="danger">{incident.severity}</Chip> : null}
-      {/* T053's "visible stale badge carrying the mirror's age". */}
-      <StaleBadge stale={aged.stale} freshnessMs={aged.freshnessMs} />
-    </header>
-  );
-}
-
-/**
- * ⚠️ ESTABLISHED AND RULED-OUT FIRST, WORKING THEORIES LAST — FR-007 and US1
- * AS5, and the ORDER IS THE REQUIREMENT, not a layout preference.
- *
- * The order itself lives in `brief-order.ts` as a named, tested constant rather
- * than in the sequence of four elements below, because an ordering expressed
- * only as JSX is one any refactor can reverse silently. Nothing here sorts and
- * nothing iterates `Object.keys(brief)` — `ContextFrame`'s own field order puts
- * `workingTheory` ahead of `disproved`, which would satisfy no requirement at
- * all.
- */
-function OpenDecisions({ frame }: { frame: PanelFrame | null }): JSX.Element | null {
-  const brief = frame?.brief;
-  if (!brief) return null;
-  return (
-    <>
-      {BRIEF_SECTION_ORDER.map((key) => (
-        <BriefSection
-          key={key}
-          label={BRIEF_SECTION_LABELS[key]}
-          items={brief[key]}
-          tone={BRIEF_SECTION_TONES[key]}
-        />
-      ))}
-    </>
-  );
-}
-
-function BriefSection({
-  label,
-  items,
-  tone,
-}: {
-  label: string;
-  items: BriefItem[] | undefined;
-  tone: 'success' | 'neutral' | 'accent' | 'warning';
-}): JSX.Element | null {
-  if (!items || items.length === 0) return null;
-  return (
-    <section>
-      <SectionLabel>{label}</SectionLabel>
-      {items.map((item) => (
-        <Card key={item.seq ?? item.statement}>
-          <p>{item.statement}</p>
-          <footer>
-            <Chip tone={tone}>{item.basis ?? label}</Chip>
-            {/* A display NAME, never a raw id — the codebase's own rule
-                (`libs/vetting/src/appendix.ts`), and the frame already carries
-                the resolved name so nothing here needs to look one up. */}
-            <span>{item.by ?? 'Participant'}</span>
-          </footer>
-        </Card>
-      ))}
-    </section>
-  );
-}
-
-/** Who owns which line (FR-007). Only HELD claims: a released line is not
- * somebody's, and showing it as theirs is how two people end up on one line. */
-function LineClaims({ claims }: { claims: LineClaimEntry[] }): JSX.Element | null {
-  const held = claims.filter((c) => c.state === 'held');
-  if (held.length === 0) return null;
-  return (
-    <section>
-      <SectionLabel>Lines being worked</SectionLabel>
-      {held.map((claim) => (
-        <div key={claim.claimId} className="edge-line-claim">
-          <Chip tone="accent">{claim.label}</Chip>
-          <span>{claim.holder.displayName}</span>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-function Presence({ frame }: { frame: PanelFrame | null }): JSX.Element | null {
-  const participants = frame?.participants ?? [];
-  if (participants.length === 0) return null;
-  return (
-    <section>
-      <SectionLabel>In the room</SectionLabel>
-      {participants.map((p) => (
-        <div key={`${p.humanActorId ?? ''}:${p.displayName ?? ''}`} className="edge-presence">
-          {/* `active === undefined` means PRESENCE UNKNOWN, which is NOT the
-              same as known-inactive — `FrameParticipant`'s own doc says never
-              to collapse the two, because the presence store being unreachable
-              would otherwise render as "everybody left". */}
-          <StatusDot tone={p.active === undefined ? 'neutral' : p.active ? 'success' : 'warning'} />
-          <span>{p.displayName ?? 'Participant'}</span>
-          {p.doing ? <span className="edge-presence__doing">{p.doing}</span> : null}
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/** The tail of the timeline. Newest last, in `seq` order, exactly as the mirror
- * returns it — see `read-verbs.ts` on why nothing re-sorts by time. */
-function Timeline({ rows }: { rows: TimelineRow[] }): JSX.Element {
-  return (
-    <section>
-      <SectionLabel>Timeline</SectionLabel>
-      {rows.length === 0 ? (
-        <p className="edge-empty">Nothing mirrored yet.</p>
-      ) : (
-        rows.map((row) => (
-          <div key={row.seq} className="edge-entry">
-            <Chip>{row.type}</Chip>
-            <span>{summarize(row)}</span>
-          </div>
-        ))
-      )}
-    </section>
-  );
-}
-
-/** The one readable line out of a timeline payload. Falls back to the type
- * rather than to `JSON.stringify`: a raw payload dump in a narrow panel is
- * unreadable, and it is also the shape most likely to put something the
- * redaction pass removed from a SUMMARY back on screen from a nested field. */
-function summarize(row: TimelineRow): string {
-  const p = row.payload;
-  for (const key of ['summary', 'text', 'statement', 'description', 'title'] as const) {
-    const value = p[key];
-    if (typeof value === 'string' && value.trim()) return value;
-  }
-  return row.type;
 }

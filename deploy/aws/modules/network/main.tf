@@ -99,10 +99,18 @@ resource "aws_route_table_association" "private" {
 
 # ---- Security groups ----
 
-# App instance: only 80/443 inbound, no port 22 anywhere (research.md Decision 9 — SSM Session
-# Manager instead of SSH). All outbound allowed (Bedrock, SSM, package updates, Let's Encrypt).
+# App instance: 80/443 inbound plus two narrow ports for the self-hosted LiveKit media
+# server (2026-09-14 real voice adapters) — no port 22 anywhere (research.md Decision 9 —
+# SSM Session Manager instead of SSH). All outbound allowed (Bedrock, SSM, package updates,
+# Let's Encrypt).
 resource "aws_security_group" "app_instance" {
-  name        = "landfall-${var.environment}-app-instance"
+  name = "landfall-${var.environment}-app-instance"
+  # NOT changed to mention LiveKit below: `description` is immutable on
+  # aws_security_group — editing it forces a full replace, which cascades into
+  # every OTHER security group whose ingress references this one by id (cache,
+  # database, keycloak, observability) plus the instance's own attachment.
+  # Caught in the targeted plan for this change (2026-09-14) before applying;
+  # the two new ingress rules below need no such replacement on their own.
   description = "Landfall app instance - public HTTP/HTTPS only, no SSH"
   vpc_id      = aws_vpc.main.id
 
@@ -119,6 +127,28 @@ resource "aws_security_group" "app_instance" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  # LiveKit's signaling websocket itself rides the existing HTTPS site (Caddy proxies
+  # /rtc/* to the livekit container over the compose network) — these two are only for
+  # the actual media path, which Caddy cannot proxy: a browser's ICE candidates must
+  # reach the instance directly. One TCP port (ICE-over-TCP fallback) and one UDP port
+  # (the muxed RTP port every participant shares — `UDP_PORT` in the compose template),
+  # matching the pair verified locally (specs/20260914-real-voice-adapters/plan.md).
+  ingress {
+    description = "LiveKit RTC over TCP (ICE fallback)"
+    from_port   = 7881
+    to_port     = 7881
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "LiveKit RTC media (muxed UDP)"
+    from_port   = 7882
+    to_port     = 7882
+    protocol    = "udp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 

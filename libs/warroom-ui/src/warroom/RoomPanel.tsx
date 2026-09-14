@@ -39,6 +39,8 @@ interface RoomPanelProps {
   /** 2026-09-13: the voice control on the roster line (moved out of the header). */
   onVoice?: () => void;
   voiceJoined?: boolean;
+  voiceParticipants?: string[];
+  speakingIdentities?: string[];
   voiceRecording?: boolean;
 }
 
@@ -60,6 +62,8 @@ export function RoomPanel({
   speakingHumanActorId = null,
   onVoice,
   voiceJoined = false,
+  voiceParticipants,
+  speakingIdentities,
   voiceRecording = false,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
@@ -134,6 +138,8 @@ export function RoomPanel({
         speakingHumanActorId={speakingHumanActorId}
         onVoice={onVoice}
         voiceJoined={voiceJoined}
+        voiceParticipants={voiceParticipants}
+        speakingIdentities={speakingIdentities}
         voiceRecording={voiceRecording}
       />
       <ChatStream

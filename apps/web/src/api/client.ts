@@ -196,8 +196,10 @@ async function doRefresh(): Promise<boolean> {
 // handled, the disagreement would surface as one of them silently signing a
 // responder out mid-incident.
 export {
+  apiBase,
   authHeaders,
   fetchJson,
+  fetchResponse,
   fetchVoid,
   incidentPath,
   orgPath,

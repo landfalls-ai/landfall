@@ -36,7 +36,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 import { IncidentDeliverySchema } from '@landfall/contracts';
 
@@ -44,6 +44,8 @@ import { IpcServer, type VerbHandler } from './ipc/server';
 import { socketPathFor, workspaceKey } from './ipc/socket-path';
 import { createReadVerbs, type RoomSnapshot } from './ipc/read-verbs';
 import { createWriteVerbs } from './ipc/write-verbs';
+import { createProxyVerbs } from './ipc/proxy-verbs';
+import { RoomWaiters, VoiceRing } from './ipc/room-waiters';
 import { createAcpVerbs } from './ipc/acp-verbs';
 import { CapturePipeline } from './capture/pipeline';
 import type { HarnessEvent } from './capture/classify';
@@ -58,20 +60,22 @@ import type { ToolCallShape } from './guardrails/classify';
 import { proposeFinding, type ProposeFindingInput, type ProposeFindingResult } from './capture/finding';
 import { normalizeGateEvent, normalizeHookEvent } from './capture/hooks';
 import { discoverHarnesses, discoverHosts, HARNESSES, type DiscoveredHarness } from './harness/discover';
+import { CliInstaller } from './harness/cli-install';
+import { componentStatuses } from './harness/components';
+import { resolveOnPath } from './acp/adapters';
 import { harnessIcons } from './harness/icons';
 import { resolveLoginShellPath } from './harness/shell-path';
 import {
   BUZZ_DISPLAY_NAME,
   BUZZ_HOST_ID,
-  BUZZ_PASTE_VALUES,
   buzzArchiveStep,
+  buzzPasteValues,
   detectBuzz,
-  draftCreate,
-  listChannels,
   readManagedAgents,
   runsLandfallEdge,
 } from './harness/buzz-host';
-import { BUZZ_PERSONA_DISPLAY_NAME, BUZZ_PERSONA_PROMPT } from './harness/buzz-persona.generated';
+import { BUZZ_IMPORT_INSTRUCTION, writeBuzzSnapshot } from './harness/buzz-snapshot';
+import { BUZZ_PERSONA_DISPLAY_NAME, BUZZ_PERSONA_PROMPT, BUZZ_PERSONA_SOURCE_VERSION } from './harness/buzz-persona.generated';
 import { contribute, type ContributeInput } from './capture/contribute';
 import { ChangeJournal } from './harness/change-journal';
 import {
@@ -112,6 +116,7 @@ import {
 } from './single-instance';
 import type {
   AttachHostStatus,
+  ComponentStatus,
   ContributeAck,
   HookGateVerdictResult,
   SearchResult,
@@ -184,6 +189,14 @@ export interface DaemonOptions {
    * to `LANDFALL_WEB_BASE`, mirroring `apiBase`'s own `LANDFALL_API_BASE`
    * convention. Never defaulted to localhost, same reasoning as `apiBase`. */
   webBase?: string;
+  /** Where the bundled control-plane config lives
+   * (specs/20260914-090029-edge-desktop-parity, T008; contracts/self-install.md
+   * §1). Defaults to `<process.resourcesPath>/edge-config.json`, which is where
+   * electron-builder's `extraResources` puts `build/edge-config.json`. It is the
+   * LOWEST-priority source: `apiBase`/`webBase` above win, then
+   * `LANDFALL_API_BASE`/`LANDFALL_WEB_BASE`, then this file. Injected so a test
+   * can point the daemon at a fixture instead of a real bundle. */
+  bundledConfigPath?: string;
   /** Opens a URL in the user's default browser. Injected so this daemon
    * (which must not import `electron`) can be handed a real implementation
    * (`execFile('/usr/bin/open', …)`) and a test can be handed a spy —
@@ -205,12 +218,26 @@ export interface DaemonOptions {
    * test can observe both a failure AND its recovery without a real 2-minute
    * wait. */
   orgRefreshRetryIntervalMs?: number;
+  /**
+   * How long `org.dashboard` reuses its last answer before going back to the
+   * control plane. Defaults to 10 s. The panel polls the daemon every second
+   * (`App.tsx`'s `POLL_MS`), and until 2026-09-14 every poll made three org
+   * requests — 3 req/s from one laptop, which the edge's 60-per-10 s limit
+   * turned into 429s within a minute of signing in (seen live,
+   * specs/20260914-090029-edge-desktop-parity T051). `0` in tests that
+   * toggle the stub between two calls.
+   */
+  orgDashboardMinIntervalMs?: number;
   /** How this daemon names itself in the room (`edge.participant.joined`'s
    * `edgeAgentLabel`). Shown beside the investigator's own name, so it says
    * which tool is speaking rather than pretending to be the person. */
   edgeAgentLabel?: string;
   log?: (message: string, error?: unknown) => void;
   now?: () => Date;
+  /** `open …` (reveal a file in Finder, bring an app to the front) for the
+   * Buzz one-action attach (T096). Injected so a test records the argv
+   * instead of opening Finder on the machine running the suite. */
+  openExternal?: (argv: string[]) => void;
   reaperIntervalMs?: number;
 }
 
@@ -327,6 +354,10 @@ export class EdgeDaemon {
   private orgEmail?: string;
   private orgSlug?: string;
   private orgName?: string;
+  /** The member's role in the active org (`owner`/`admin`/`member`), from the
+   * same `/me/organizations` row that named it — the panel gates the org
+   * Settings destination on it (specs/20260914-090029-edge-desktop-parity, T055). */
+  private orgRole?: string;
   private orgExpiresAt?: string;
   /** Set only while a background refresh is actively failing (FR-011, R8) —
    * distinct from "never signed in": the panel shows a different message for
@@ -339,6 +370,20 @@ export class EdgeDaemon {
    * startup rather than inside any room-join path (research.md R4). */
   private orgClient?: ControlPlaneClient;
   private readonly credentialStore: CredentialStore;
+  /** The org session's SUBJECT (`sub` claim) — `status.viewer` for a signed-in
+   * panel (transport-seam §5). A subject, never a credential. */
+  private orgSubject?: string;
+  /** The incident session's subject, from the `/j/<code>` grant — `status.viewer`
+   * for a guest. Cleared with the room. */
+  private incidentHumanActorId?: string;
+  /** `room.events`' wake-ups and the voice-partial ring (transport-seam §4). */
+  private readonly roomWaiters = new RoomWaiters();
+  private readonly voiceRing = new VoiceRing(50);
+  private readonly presenceGenerations = new Map<string, number>();
+  /** One in-flight org refresh shared by every `api.request` that hit a 401
+   * at the same moment — a burst of parallel page reads must not rotate the
+   * refresh token N times. */
+  private orgRefreshInFlight?: Promise<boolean>;
   /** FR-010: the last successfully fetched value for each dashboard
    * sub-view, so a failed sub-fetch can answer with "last known, marked
    * stale" instead of an empty list wearing a `stale: true` badge — an empty
@@ -348,6 +393,9 @@ export class EdgeDaemon {
     postmortems: PostmortemSummary[];
     members: MemberSummary[];
   } = { incidents: [], postmortems: [], members: [] };
+  /** The last full `org.dashboard` answer and when it was fetched, so the
+   * panel's 1 s poll does not become 3 org requests per second. */
+  private orgDashboardLast?: { at: number; slug: string; value: Awaited<ReturnType<EdgeDaemon['orgDashboard']>> };
   private connection: StatusResult['controlPlane'] = {
     connected: false,
     reason: 'not joined',
@@ -357,7 +405,7 @@ export class EdgeDaemon {
    * agent (feature 20260905-104436, T037). ONE at a time — a second `attach`
    * replaces it. Cleared on `verified`, on timeout and on detach.
    */
-  private hostAttachPoll?: { hostId: string; channelId: string; timer: NodeJS.Timeout; startedAt: number };
+  private hostAttachPoll?: { hostId: string; channelId: string; timer: NodeJS.Timeout; startedAt: number; snapshotPath?: string };
 
   readonly store: MirrorStore;
   readonly socketPath: string;
@@ -611,6 +659,38 @@ export class EdgeDaemon {
    * landed: it says nothing was found, which is exactly what a failed probe
    * knows.
    */
+  /** Self-install §3's one-click CLI install (T086/T087). One per daemon so
+   * a second click joins the running install rather than starting another. */
+  private readonly cliInstaller = new CliInstaller({
+    knownHarnessIds: () => HARNESSES.map((h) => h.id),
+    log: (message, error) => this.options.log?.(message, error),
+  });
+
+  /** `components` (data-model §7): a fold over the same probes `harnesses`
+   * and `hosts` use, plus the bundle's own contents. */
+  components(): ComponentStatus[] {
+    try {
+      return componentStatuses({
+        config: () => {
+          const summary = this.configSummary();
+          const path =
+            this.options.bundledConfigPath ??
+            (process.resourcesPath ? join(process.resourcesPath, 'edge-config.json') : undefined);
+          return { source: summary.source, ...(path && existsSync(path) ? { path } : {}) };
+        },
+        cli: () => this.cliInstaller.status(resolveOnPath('landfall')),
+        harnesses: () => this.discoverHarnesses(),
+        buzz: () => detectBuzz(),
+        // T093 wires the signed-build updater; an unsigned build has none,
+        // and says how it updates instead.
+        updater: () => ({ present: false, reason: 'unsigned build: update by downloading the new DMG' }),
+      });
+    } catch (error) {
+      this.options.log?.('components: probe failed', error);
+      return [];
+    }
+  }
+
   discoverHarnesses(): DiscoveredHarness[] {
     try {
       return discoverHarnesses();
@@ -685,8 +765,64 @@ export class EdgeDaemon {
   // R1/R2/R3/R4/R6/R8; data-model.md §1)
   // ---------------------------------------------------------------------
 
+  /**
+   * The bundled `edge-config.json` (T008), read once and cached. Tolerant on
+   * purpose: a missing or malformed file reads as "nothing bundled", and the
+   * resolvers below then throw their own named error — the same failure a
+   * developer build without the file has always produced. A packaged DMG
+   * install used to hit exactly that error on its first sign-in click, because
+   * nothing in the bundle, the LaunchAgent or the release workflow set the
+   * environment (review finding 01, 2026-09-14).
+   */
+  private bundledConfigCache: { apiBase?: string; webBase?: string; updateFeed?: string } | undefined;
+
+  private bundledConfig(): { apiBase?: string; webBase?: string; updateFeed?: string } {
+    if (this.bundledConfigCache) return this.bundledConfigCache;
+    const path =
+      this.options.bundledConfigPath ??
+      (process.resourcesPath ? join(process.resourcesPath, 'edge-config.json') : undefined);
+    let parsed: { apiBase?: string; webBase?: string; updateFeed?: string } = {};
+    if (path && existsSync(path)) {
+      try {
+        const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+        parsed = {
+          ...(typeof raw.apiBase === 'string' && raw.apiBase ? { apiBase: raw.apiBase } : {}),
+          ...(typeof raw.webBase === 'string' && raw.webBase ? { webBase: raw.webBase } : {}),
+          ...(typeof raw.updateFeed === 'string' && raw.updateFeed ? { updateFeed: raw.updateFeed } : {}),
+        };
+      } catch {
+        parsed = {};
+      }
+    }
+    this.bundledConfigCache = parsed;
+    return parsed;
+  }
+
+  /**
+   * Which control plane this daemon talks to and where the answer came from
+   * (T008). On `status.config` so the panel's Settings page can show the
+   * investigator what they are signed into and an operator can tell an MDM
+   * override from a developer's environment from the shipped default.
+   * `unset` is a real, reportable state — it is what every resolver below
+   * throws on — rather than something masked by a localhost default.
+   */
+  configSummary(): { apiBase?: string; webBase?: string; source: 'options' | 'env' | 'bundled' | 'unset' } {
+    const bundled = this.bundledConfig();
+    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE || bundled.apiBase;
+    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE || bundled.webBase;
+    const source: 'options' | 'env' | 'bundled' | 'unset' =
+      this.options.apiBase || this.options.webBase
+        ? 'options'
+        : process.env.LANDFALL_API_BASE || process.env.LANDFALL_WEB_BASE
+          ? 'env'
+          : bundled.apiBase || bundled.webBase
+            ? 'bundled'
+            : 'unset';
+    return { ...(apiBase ? { apiBase } : {}), ...(webBase ? { webBase } : {}), source };
+  }
+
   private resolveWebBase(): string {
-    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE;
+    const webBase = this.options.webBase || process.env.LANDFALL_WEB_BASE || this.bundledConfig().webBase;
     if (!webBase) {
       throw new Error(
         'Landfall Edge does not know which web app to open for sign-in. Set LANDFALL_WEB_BASE.',
@@ -696,7 +832,7 @@ export class EdgeDaemon {
   }
 
   private resolveApiBase(): string {
-    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE;
+    const apiBase = this.options.apiBase || process.env.LANDFALL_API_BASE || this.bundledConfig().apiBase;
     if (!apiBase) {
       throw new Error('Landfall Edge does not know which control plane to use. Set LANDFALL_API_BASE.');
     }
@@ -744,8 +880,10 @@ export class EdgeDaemon {
       if (payloadB64) {
         const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
           email?: string;
+          sub?: string;
         };
         if (payload.email) this.orgEmail = payload.email;
+        if (typeof payload.sub === 'string' && payload.sub) this.orgSubject = payload.sub;
       }
     } catch {
       // Fail soft — see doc comment.
@@ -795,6 +933,7 @@ export class EdgeDaemon {
       if (orgs.length === 1) {
         this.orgSlug = orgs[0].slug;
         this.orgName = orgs[0].name;
+        this.orgRole = orgs[0].role;
       }
     } catch (error) {
       // Sign-in itself still succeeded; org resolution can be retried by the
@@ -827,6 +966,7 @@ export class EdgeDaemon {
     this.orgEmail = undefined;
     this.orgSlug = undefined;
     this.orgName = undefined;
+    this.orgRole = undefined;
     this.orgExpiresAt = undefined;
     this.orgRefreshFailing = false;
   }
@@ -890,6 +1030,7 @@ export class EdgeDaemon {
         if (match) {
           this.orgSlug = match.slug;
           this.orgName = match.name;
+          this.orgRole = match.role;
           this.scheduleOrgRefresh();
           return { outcome: 'accepted' };
         }
@@ -926,6 +1067,7 @@ export class EdgeDaemon {
       if (match) {
         this.orgSlug = match.slug;
         this.orgName = match.name;
+        this.orgRole = match.role;
       }
     } catch (error) {
       this.options.log?.('org session: could not confirm the switched organization', error);
@@ -983,6 +1125,30 @@ export class EdgeDaemon {
     }
   }
 
+  /**
+   * ONE refresh for `api.request`'s 401 path (transport-seam §2 rule 4):
+   * resolves `true` when a new access token is in place and the call should
+   * be retried. Concurrent callers share the in-flight attempt.
+   */
+  private refreshOrgSessionOnce(): Promise<boolean> {
+    if (!this.orgRefreshInFlight) {
+      const before = this.orgAccessToken;
+      this.orgRefreshInFlight = this.runOrgRefresh()
+        .then(() => this.orgAccessToken !== undefined && this.orgAccessToken !== before)
+        .finally(() => {
+          this.orgRefreshInFlight = undefined;
+        });
+    }
+    return this.orgRefreshInFlight;
+  }
+
+  /** `status.viewer` (transport-seam §5): the subject of the held session. */
+  private viewer(): { humanActorId: string | null; source: 'org' | 'incident' | null } {
+    if (this.orgAccessToken) return { humanActorId: this.orgSubject ?? null, source: 'org' };
+    if (this.room && this.accessToken) return { humanActorId: this.incidentHumanActorId ?? null, source: 'incident' };
+    return { humanActorId: null, source: null };
+  }
+
   /** T023: startup recovery — see `start()`'s call site. */
   private async recoverOrgSession(): Promise<void> {
     const refreshToken = this.safeReadRefreshToken();
@@ -1002,6 +1168,7 @@ export class EdgeDaemon {
     email?: string;
     orgName?: string;
     orgSlug?: string;
+    role?: string;
     expiresAt?: string;
     expiresSoon?: boolean;
   } {
@@ -1011,6 +1178,7 @@ export class EdgeDaemon {
       ...(this.orgEmail ? { email: this.orgEmail } : {}),
       ...(this.orgName ? { orgName: this.orgName } : {}),
       ...(this.orgSlug ? { orgSlug: this.orgSlug } : {}),
+      ...(this.orgRole ? { role: this.orgRole } : {}),
       ...(this.orgExpiresAt ? { expiresAt: this.orgExpiresAt } : {}),
       ...(this.orgRefreshFailing ? { expiresSoon: true } : {}),
     };
@@ -1043,6 +1211,14 @@ export class EdgeDaemon {
       return { incidents: empty(), postmortems: empty(), members: empty() };
     }
     const slug = this.orgSlug;
+    const nowMs = (this.options.now?.() ?? new Date()).getTime();
+    const minInterval = this.options.orgDashboardMinIntervalMs ?? 10_000;
+    const last = this.orgDashboardLast;
+    if (last && last.slug === slug && nowMs - last.at < minInterval) {
+      const age = nowMs - last.at;
+      const aged = <T extends { freshnessMs: number }>(sub: T): T => ({ ...sub, freshnessMs: sub.freshnessMs + age });
+      return { incidents: aged(last.value.incidents), postmortems: aged(last.value.postmortems), members: aged(last.value.members) };
+    }
     const fetchSub = async <T>(
       fn: () => Promise<T[]>,
       cacheKey: keyof typeof this.orgDashboardCache,
@@ -1064,7 +1240,9 @@ export class EdgeDaemon {
       fetchSub(() => this.getOrgClient().listOrgPostmortems(slug), 'postmortems'),
       fetchSub(() => this.getOrgClient().listOrgMembers(slug), 'members'),
     ]);
-    return { incidents, postmortems, members };
+    const value = { incidents, postmortems, members };
+    this.orgDashboardLast = { at: nowMs, slug, value };
+    return value;
   }
 
   /**
@@ -1287,7 +1465,16 @@ export class EdgeDaemon {
    * the mirror. Nothing is journaled because nothing Landfall-owned was written
    * into a third party's file (FR-036 by construction).
    */
-  async attachHost(hostId: string, input: { channelId: string }): Promise<HostAttachResult> {
+  /**
+   * Attach through Buzz Desktop in ONE owner action (specs/20260914-090029-
+   * edge-desktop-parity, T096; contracts/buzz-one-action.md §2).
+   *
+   * Edge writes its own import snapshot (no identity in it), reveals it in
+   * Finder, brings Buzz to the front and polls, read-only, for the agent the
+   * owner imports. No channel is asked for: the owner picks one in Buzz. No
+   * `draft-create`: the real CLI refuses it without a key Edge does not hold.
+   */
+  async attachHost(hostId: string, input: { channelId?: string }): Promise<HostAttachResult> {
     if (hostId !== BUZZ_HOST_ID) {
       return { outcome: 'failed', detail: `Landfall Edge cannot attach through ${hostId}` };
     }
@@ -1298,39 +1485,45 @@ export class EdgeDaemon {
         detail:
           detection.reason === 'cli-failed'
             ? `Buzz Desktop is installed but its buzz command did not run: ${detection.detail ?? 'unknown error'}`
-            : 'Buzz Desktop is not installed',
+            : 'Buzz Desktop is not installed — get it from Buzz (https://buzz.app)',
       };
     }
 
-    // Already approved on a previous attempt? Then there is nothing to draft.
+    // Already imported on a previous attempt? Then there is nothing to write.
     const already = readManagedAgents().find(runsLandfallEdge);
     if (already) {
-      this.recordHostAttachment(hostId, input.channelId, already.pubkey, already.displayName);
-      return { outcome: 'verified', pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] } };
+      this.recordHostAttachment(hostId, input.channelId ?? '', already.pubkey, already.displayName);
+      return { outcome: 'verified' };
     }
 
-    const drafted = await draftCreate({
-      channelId: input.channelId,
-      displayName: BUZZ_PERSONA_DISPLAY_NAME,
+    const paste = buzzPasteValues();
+    const snapshotPath = writeBuzzSnapshot({
+      agentCommand: paste.agentCommand,
+      agentArgs: paste.agentArgs,
       systemPrompt: BUZZ_PERSONA_PROMPT,
+      displayName: BUZZ_PERSONA_DISPLAY_NAME,
+      personaSourceVersion: BUZZ_PERSONA_SOURCE_VERSION,
     });
-    if (!drafted.ok) {
-      // The form did not open. Still hand back the paste values: the owner can
-      // create the agent by hand from the same persona (the pack README's
-      // route), and the poll below will notice when they do.
-      this.options.log?.(`attach: buzz draft-create did not open the form: ${drafted.detail ?? 'unknown'}`);
+    this.openExternal(['-R', snapshotPath]);
+    this.openExternal(['-a', 'Buzz']);
+    this.startHostAttachPoll(hostId, input.channelId ?? '');
+    this.hostAttachPoll!.snapshotPath = snapshotPath;
+    return { outcome: 'pending', instruction: BUZZ_IMPORT_INSTRUCTION, snapshotPath, nextStep: 'import-in-buzz' };
+  }
+
+  /** `open` on macOS, detached; the test seam records instead. */
+  private openExternal(argv: string[]): void {
+    if (this.options.openExternal) {
+      this.options.openExternal(argv);
+      return;
     }
-    this.startHostAttachPoll(hostId, input.channelId);
-    return {
-      outcome: 'pending',
-      pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] },
-      nextStep: 'approve-in-buzz',
-      ...(drafted.ok
-        ? {}
-        : {
-            detail: `Buzz did not open its create-agent form (${drafted.detail ?? 'unknown'}); create the agent by hand with these values`,
-          }),
-    };
+    try {
+      const child = spawn('open', argv, { stdio: 'ignore', detached: true });
+      child.on('error', (error) => this.options.log?.(`attach: open ${argv[0] ?? ''} failed`, error));
+      child.unref();
+    } catch (error) {
+      this.options.log?.('attach: open failed', error);
+    }
   }
 
   private startHostAttachPoll(hostId: string, channelId: string): void {
@@ -1345,7 +1538,7 @@ export class EdgeDaemon {
           return;
         }
         if (Date.now() - startedAt > HOST_ATTACH_POLL_TIMEOUT_MS) {
-          this.options.log?.('attach: the Buzz agent was not approved within the poll window; the paste values still apply');
+          this.options.log?.('attach: the Buzz agent was not imported within the poll window; the snapshot and the instruction still apply');
           this.stopHostAttachPoll();
         }
       } catch (error) {
@@ -1394,13 +1587,13 @@ export class EdgeDaemon {
       const attachment = row
         ? {
             state: 'verified' as const,
-            channelId: row.channelId,
+            ...(row.channelId ? { channelId: row.channelId } : {}),
             agentPubkey: row.agentPubkey,
             displayName: row.displayName,
             ...(row.verifiedAt ? { verifiedAt: row.verifiedAt } : {}),
           }
         : pending
-          ? { state: 'pending' as const, channelId: this.hostAttachPoll!.channelId }
+          ? { state: 'pending' as const, ...(this.hostAttachPoll!.channelId ? { channelId: this.hostAttachPoll!.channelId } : {}) }
           : undefined;
       return {
         hostId: host.id,
@@ -1408,10 +1601,12 @@ export class EdgeDaemon {
         installed: host.installed,
         ...(host.reason ? { reason: host.reason } : {}),
         ...(attachment ? { attachment } : {}),
-        ...(host.id === BUZZ_HOST_ID
+        // buzz-one-action §2: while pending, the sentence and the file, so a
+        // panel reopened mid-flow shows the same thing the ack did.
+        ...(pending
           ? {
-              pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] },
-              channels: host.installed ? listChannels() : [],
+              instruction: BUZZ_IMPORT_INSTRUCTION,
+              ...(this.hostAttachPoll!.snapshotPath ? { snapshotPath: this.hostAttachPoll!.snapshotPath } : {}),
             }
           : {}),
       };
@@ -1517,19 +1712,14 @@ export class EdgeDaemon {
       join: async (params: Record<string, unknown>) => {
         const code = typeof params.code === 'string' ? params.code : '';
         if (!code) throw new Error('a join code is required');
-        const apiBase =
-          (typeof params.apiBase === 'string' && params.apiBase) ||
-          this.options.apiBase ||
-          process.env.LANDFALL_API_BASE;
-        if (!apiBase) {
-          // Named rather than defaulted to localhost, for the reason
-          // `libs/warroom-ui`'s `warRoomHost()` throws instead of defaulting: a
-          // host that boots and quietly talks to nothing surfaces as an empty
-          // war room during an incident.
-          throw new Error(
-            'Landfall Edge does not know which control plane to use. Set LANDFALL_API_BASE.',
-          );
-        }
+        // The daemon decides which control plane, never the caller (T008): a
+        // `params.apiBase` used to be honoured here, which let any local
+        // process that could reach the socket point the join at a host of its
+        // choosing. `resolveApiBase()` is named rather than defaulted to
+        // localhost, for the reason `libs/warroom-ui`'s `warRoomHost()` throws
+        // instead of defaulting: a host that boots and quietly talks to
+        // nothing surfaces as an empty war room during an incident.
+        const apiBase = this.resolveApiBase();
         const client = new ControlPlaneClient({
           apiBase,
           // No token: `/j/:code/redeem` is unauthenticated by the shipped
@@ -1540,6 +1730,9 @@ export class EdgeDaemon {
           code,
           typeof params.guestDisplayName === 'string' ? params.guestDisplayName : undefined,
         );
+        // The guest's SUBJECT for `status.viewer` — the same string the
+        // room's participant rows carry, never the token.
+        this.incidentHumanActorId = grant.humanActorId;
         await this.joinRoom({
           apiBase,
           slug: grant.slug,
@@ -1566,6 +1759,19 @@ export class EdgeDaemon {
         room: () => this.room?.snapshot,
         daemon: () => ({ version: this.version, startedAt: this.startedAt, pid: process.pid }),
         controlPlane: () => this.connection,
+        config: () => this.configSummary(),
+        viewer: () => this.viewer(),
+        displayIdFor: (incidentId) => {
+          const row = this.orgDashboardCache.incidents.find((i) => i.incidentId === incidentId);
+          if (!row) return undefined;
+          const name = (this.orgName ?? '').replace(/\s+/g, ' ').trim() || 'Incident';
+          return `${name} ${row.number}`;
+        },
+        live: {
+          waiters: this.roomWaiters,
+          voice: this.voiceRing,
+          presenceGeneration: (incidentId) => this.presenceGenerations.get(incidentId) ?? 0,
+        },
         // T170/T171: `attach` and `guardrail` are now REAL, and each still
         // reports the honest value rather than an optimistic one. `attach` is
         // the state machine's own tier — `detached` when nothing is attached,
@@ -1618,6 +1824,9 @@ export class EdgeDaemon {
         // `harnessIcons`'s own doc comment on why this one is cached rather
         // than probed per call the way `harnesses`/`hosts` are.
         icons: () => this.harnessIcons(),
+        // specs/20260914-090029-edge-desktop-parity (T087): what this install
+        // carries, can install, or must get from a vendor. Probed per call.
+        components: () => this.components(),
         ...(this.options.now ? { now: () => this.options.now!().getTime() } : {}),
       }),
 
@@ -1631,6 +1840,41 @@ export class EdgeDaemon {
       // same crash-safety, the same idempotency key and the same retention
       // window as a finding — instead of a second, thinner path that would have
       // to re-earn all three.
+      // specs/20260914-090029-edge-desktop-parity: `api.request`, the proxy
+      // the shared war-room surface makes every HTTP call through
+      // (`ipc/proxy-verbs.ts`'s header is the contract).
+      ...createProxyVerbs({
+        apiBase: () => this.resolveApiBase(),
+        session: () => {
+          if (this.orgAccessToken) return { kind: 'org', token: this.orgAccessToken };
+          if (this.room && this.accessToken) return { kind: 'incident', token: this.accessToken };
+          return undefined;
+        },
+        refreshOrgSession: () => this.refreshOrgSessionOnce(),
+        mirror: (_row, pathname, query) => {
+          const room = this.room;
+          if (!room) return undefined;
+          const m = /^\/o\/([^/]+)\/incidents\/([^/]+)\/events$/.exec(pathname);
+          if (!m || decodeURIComponent(m[2]!) !== room.snapshot.incidentId) return undefined;
+          const sinceSeq = Number(query.get('sinceSeq') ?? '-1');
+          const entries = this.store.entriesSince(room.snapshot.incidentId, Number.isFinite(sinceSeq) ? sinceSeq : -1);
+          const lastSyncedAtMs = room.snapshot.lastSyncedAtMs;
+          const now = (this.options.now?.() ?? new Date()).getTime();
+          return {
+            events: entries.map((entry) => ({
+              seq: entry.seq,
+              type: entry.type,
+              ...(typeof entry.actor.actorType === 'string' ? { actorType: entry.actor.actorType } : {}),
+              ...(typeof entry.actor.actorId === 'string' ? { actorId: entry.actor.actorId } : {}),
+              payload: entry.payload,
+              occurredAt: entry.createdAt,
+            })),
+            freshnessMs: lastSyncedAtMs === undefined ? Number.MAX_SAFE_INTEGER : Math.max(0, now - lastSyncedAtMs),
+          };
+        },
+        log: (message) => this.options.log?.(message),
+      }),
+
       ...createWriteVerbs({
         spool: this.spool,
         room: () => this.room?.snapshot,
@@ -1644,6 +1888,10 @@ export class EdgeDaemon {
         detachHarness: (harnessId) => this.detachHarness(harnessId),
         attachHost: (hostId, input) => this.attachHost(hostId, input),
         detachHost: (hostId) => this.detachHost(hostId),
+        // Self-install §3: accepted-then-progress; `components` is the
+        // progress. The id is validated in `write-verbs.ts` against the
+        // closed enum; only the CLI is installable.
+        installComponent: (_id, harnessId) => this.cliInstaller.begin(harnessId),
       }),
 
       /**
@@ -1724,6 +1972,16 @@ export class EdgeDaemon {
       'org.list': async () => {
         try {
           const orgs = await this.getOrgClient().listMyOrganizations();
+          // Sign-in's single-org auto-activation is best-effort and can lose
+          // to a transient failure (a 429 at sign-in, seen live 2026-09-14,
+          // specs/20260914-090029-edge-desktop-parity T051); the picker's own
+          // list read is the natural retry, so a lone org is activated here
+          // too rather than shown as a one-item choice.
+          if (!this.orgSlug && this.orgAccessToken && orgs.length === 1) {
+            this.orgSlug = orgs[0]!.slug;
+            this.orgName = orgs[0]!.name;
+            this.orgRole = orgs[0]!.role;
+          }
           return { value: orgs, fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: false };
         } catch (error) {
           this.options.log?.('org.list: could not reach the control plane', error);
@@ -1979,6 +2237,23 @@ export class EdgeDaemon {
         // an investigator who reopens their laptop mid-incident does not wait
         // out a poll interval before their teammates see what they found.
         if (state.connected) void this.drainSpool();
+        // `room.events` reports `connected`; a poller waiting through a
+        // transition should learn of it now, not at its timeout.
+        this.roomWaiters.notify(options.incidentId);
+      },
+      // transport-seam §4: everything that changes the room wakes the
+      // long-poll — a mirrored entry, a frame refresh (presence), a delivery
+      // (below, after validation) and a voice partial.
+      onEntries: () => {
+        this.roomWaiters.notify(options.incidentId);
+      },
+      onFrame: () => {
+        this.presenceGenerations.set(options.incidentId, (this.presenceGenerations.get(options.incidentId) ?? 0) + 1);
+        this.roomWaiters.notify(options.incidentId);
+      },
+      onVoicePartial: (partial) => {
+        this.voiceRing.push(options.incidentId, partial);
+        this.roomWaiters.notify(options.incidentId);
       },
       // ⚠️ VALIDATED BEFORE IT IS BELIEVED. This arrives off a socket, and the
       // surface's whole contract is that what it receives is already decided —
@@ -1994,6 +2269,7 @@ export class EdgeDaemon {
           return;
         }
         this.delivery.receive(parsed.data);
+        this.roomWaiters.notify(options.incidentId);
       },
       ...(this.options.now ? { now: this.options.now } : {}),
       log: (message, error) => this.options.log?.(message, error),
@@ -2094,9 +2370,17 @@ export class EdgeDaemon {
    * readable, and deleting it here would make "I closed the incident view" and
    * "I lost my investigation" the same action. */
   leaveRoom(): void {
+    const leaving = this.room?.snapshot.incidentId;
     this.room?.live.stop();
     this.room = undefined;
+    this.incidentHumanActorId = undefined;
     this.connection = { connected: false, reason: 'not joined' };
+    if (leaving) {
+      this.voiceRing.clear(leaving);
+      // A `room.events` poll held open on this room answers now, with
+      // nothing, rather than at its timeout with a room that no longer exists.
+      this.roomWaiters.release(leaving);
+    }
   }
 
   /** The attached room's parts. Exposed for the write verbs later phases add

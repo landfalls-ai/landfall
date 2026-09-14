@@ -1,6 +1,7 @@
 // War-room data plane: diagnosis runs, edge presence/activity, live widget
 // data, the approval-gated remediation executor, and the postmortem draft.
 import { apiBase, authHeaders, fetchJson, fetchVoid, incidentPath, parseError } from './client';
+import { warRoomHost } from '../host';
 // The post-incident record's shape, from the lib that PRODUCES it — see the
 // `Postmortem` declaration below for the drift class this removes (T189).
 // Type-only: erased at compile time, so no runtime module enters the bundle.
@@ -178,7 +179,14 @@ export async function listArtifacts(
  * embeds it without a cookie. `openUrl` is a server-derived path.
  */
 export async function fetchArtifactBlob(openUrl: string): Promise<Blob> {
-  const res = await fetch(`${apiBase()}${openUrl}`, { headers: authHeaders() });
+  // The second of the lib's three network sites (transport-seam §1): a host
+  // transport gets the same GET and answers with a `Response` whose `blob()`
+  // is the bytes — Edge's daemon returns them base64 and the panel's
+  // transport rebuilds the body.
+  const url = `${apiBase()}${openUrl}`;
+  const init = { method: 'GET', headers: authHeaders() };
+  const transport = warRoomHost().transport;
+  const res = await (transport ? transport.request(url, init) : fetch(url, init));
   if (!res.ok) throw new Error(await parseError(res));
   return res.blob();
 }

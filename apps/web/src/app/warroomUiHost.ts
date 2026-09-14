@@ -18,10 +18,14 @@
 // context, and `main.tsx`'s existing `QueryClientProvider` is what supplies it.
 // Passing it through this seam as well would invite a second client, and two
 // query clients in one tree is a cache that silently does not invalidate.
+import React from 'react';
 import { configureWarRoomUi } from '@landfall/warroom-ui';
+import { configureOrgUi, type DocFrameProps } from '@landfall/org-ui';
 
-import { API_BASE, getAccessToken, refreshSession } from '../api/client';
-import { handleLinkClick } from './navigate';
+import { API_BASE, DOCS_BASE, SANDBOX_BASE, getAccessToken, refreshSession } from '../api/client';
+import { handleLinkClick, navigate } from './navigate';
+import { track } from '../analytics/client';
+import { WarRoomPage } from '../pages/WarRoomPage';
 import { href } from './routes';
 
 /** Install this app as the war-room surface's host. Idempotent. */
@@ -41,6 +45,11 @@ export function installWarRoomUiHost(): void {
     // the panel learns its endpoint at sign-in instead.
     wsBase: (import.meta.env.VITE_WS_BASE as string | undefined) ?? API_BASE,
     wsPath: import.meta.env.VITE_WS_PATH as string | undefined,
+    // specs/20260914-090029-edge-desktop-parity (P3a): the org surfaces that
+    // link to the docs site and the LocalStack sandbox read these from the
+    // host now, not from `import.meta.env` — which the Edge panel has none of.
+    docsBase: DOCS_BASE,
+    sandboxBase: SANDBOX_BASE,
     // Narrowed to the five routes the war room links to — see `WarRoomRoutes`.
     // Passing the whole `href` object would let the lib link to sign-in or
     // billing, which is not its business.
@@ -53,5 +62,69 @@ export function installWarRoomUiHost(): void {
       context: href.context,
     },
     handleLinkClick,
+  });
+}
+
+/** Which page views have been reported this session — `useViewOnce`'s
+ * claim-once rule, now behind the host's `onView` (P3c). */
+const viewed = new Set<string>();
+
+/**
+ * The organization surface's host (specs/20260914-090029-edge-desktop-parity,
+ * research R4). Everything `@landfall/org-ui`'s pages used to reach for in
+ * this app's shell — routes, `navigate`, the URL, the stored session, the
+ * analytics client, `WarRoomPage` — supplied here, once, at startup.
+ */
+export function installOrgUiHost(): void {
+  configureOrgUi({
+    href: {
+      org: href.org,
+      warroom: href.warroom,
+      postmortem: href.postmortem,
+      comms: href.comms,
+      status: href.status,
+      context: href.context,
+      incidents: href.incidents,
+      integrations: (slug, section) => href.integrations(slug, section),
+      grandbo: href.grandbo,
+      architecture: href.architecture,
+      settings: (slug, section) => href.settings(slug, section),
+      me: (slug, tab) => href.me(slug, tab),
+      signIn: href.signIn,
+    },
+    handleLinkClick,
+    navigate: (to) => navigate(to),
+    openExternal: (url) => {
+      window.location.href = url;
+    },
+    readQuery: (key) => new URLSearchParams(window.location.search).get(key) ?? undefined,
+    readSearch: () => window.location.search.replace(/^\?/, ''),
+    writeQuery: (patch) => {
+      // Without a navigation (which would remount the page), the way the
+      // pages always wrote their section and filters.
+      const p = new URLSearchParams(window.location.search);
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === '') p.delete(k);
+        else p.set(k, v);
+      }
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?${p.toString()}`);
+    },
+    appOrigin: () => window.location.origin,
+    sessionAvailable: () => Boolean(getAccessToken()),
+    onSessionExpired: () => {
+      // Sign in again from the current page, so authenticating returns the
+      // reader exactly here.
+      const destination = window.location.pathname + window.location.search;
+      window.location.href = href.signIn(destination);
+    },
+    docFrame: ({ slug, incident, tab, doc }: DocFrameProps) =>
+      React.createElement(WarRoomPage, { slug, incident, view: tab, doc }),
+    track,
+    onView: (page, props) => {
+      const key = `${page}:${String(props?.incidentId ?? '')}`;
+      if (viewed.has(key)) return;
+      viewed.add(key);
+      if (page === 'postmortem') track('postmortem.viewed', {});
+    },
   });
 }
