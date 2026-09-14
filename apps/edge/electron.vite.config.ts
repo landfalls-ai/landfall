@@ -32,6 +32,23 @@ const r = (...segments: string[]) => resolve(__dirname, ...segments);
 
 export default defineConfig({
   main: {
+    // The same transitive-resolution problem the renderer's aliases solve
+    // (below), now on the daemon side (specs/20260914-090029-edge-desktop-
+    // parity, T039): `daemon/attention.ts` imports `@landfall/vetting`, whose
+    // `summary.ts` imports `@landfall/edge-consolidation`, which pnpm never
+    // links into libs/vetting/node_modules — so Rollup fails to resolve it
+    // from THAT file even though apps/edge itself depends on it. Each hop
+    // gets an explicit alias, anchored so only the bare specifier matches.
+    resolve: {
+      alias: [
+        { find: /^@landfall\/edge-consolidation$/, replacement: r('../../libs/edge-consolidation/src/index.ts') },
+        { find: /^@landfall\/vetting$/, replacement: r('../../libs/vetting/src/index.ts') },
+        { find: /^@landfall\/contracts$/, replacement: r('../../libs/contracts/src/index.ts') },
+        { find: /^@landfall\/widget-catalog$/, replacement: r('../../libs/widget-catalog/src/index.ts') },
+        { find: /^@landfall\/context-frame$/, replacement: r('../../libs/context-frame/src/index.ts') },
+        { find: /^@landfall\/edge-redaction$/, replacement: r('../../libs/edge-redaction/src/index.ts') },
+      ],
+    },
     build: {
       outDir: 'dist/main',
       lib: {

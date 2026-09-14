@@ -215,6 +215,16 @@ export interface DaemonOptions {
    * test can observe both a failure AND its recovery without a real 2-minute
    * wait. */
   orgRefreshRetryIntervalMs?: number;
+  /**
+   * How long `org.dashboard` reuses its last answer before going back to the
+   * control plane. Defaults to 10 s. The panel polls the daemon every second
+   * (`App.tsx`'s `POLL_MS`), and until 2026-09-14 every poll made three org
+   * requests — 3 req/s from one laptop, which the edge's 60-per-10 s limit
+   * turned into 429s within a minute of signing in (seen live,
+   * specs/20260914-090029-edge-desktop-parity T051). `0` in tests that
+   * toggle the stub between two calls.
+   */
+  orgDashboardMinIntervalMs?: number;
   /** How this daemon names itself in the room (`edge.participant.joined`'s
    * `edgeAgentLabel`). Shown beside the investigator's own name, so it says
    * which tool is speaking rather than pretending to be the person. */
@@ -372,6 +382,9 @@ export class EdgeDaemon {
     postmortems: PostmortemSummary[];
     members: MemberSummary[];
   } = { incidents: [], postmortems: [], members: [] };
+  /** The last full `org.dashboard` answer and when it was fetched, so the
+   * panel's 1 s poll does not become 3 org requests per second. */
+  private orgDashboardLast?: { at: number; slug: string; value: Awaited<ReturnType<EdgeDaemon['orgDashboard']>> };
   private connection: StatusResult['controlPlane'] = {
     connected: false,
     reason: 'not joined',
@@ -1149,6 +1162,14 @@ export class EdgeDaemon {
       return { incidents: empty(), postmortems: empty(), members: empty() };
     }
     const slug = this.orgSlug;
+    const nowMs = (this.options.now?.() ?? new Date()).getTime();
+    const minInterval = this.options.orgDashboardMinIntervalMs ?? 10_000;
+    const last = this.orgDashboardLast;
+    if (last && last.slug === slug && nowMs - last.at < minInterval) {
+      const age = nowMs - last.at;
+      const aged = <T extends { freshnessMs: number }>(sub: T): T => ({ ...sub, freshnessMs: sub.freshnessMs + age });
+      return { incidents: aged(last.value.incidents), postmortems: aged(last.value.postmortems), members: aged(last.value.members) };
+    }
     const fetchSub = async <T>(
       fn: () => Promise<T[]>,
       cacheKey: keyof typeof this.orgDashboardCache,
@@ -1170,7 +1191,9 @@ export class EdgeDaemon {
       fetchSub(() => this.getOrgClient().listOrgPostmortems(slug), 'postmortems'),
       fetchSub(() => this.getOrgClient().listOrgMembers(slug), 'members'),
     ]);
-    return { incidents, postmortems, members };
+    const value = { incidents, postmortems, members };
+    this.orgDashboardLast = { at: nowMs, slug, value };
+    return value;
   }
 
   /**

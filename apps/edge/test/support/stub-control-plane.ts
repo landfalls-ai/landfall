@@ -453,7 +453,14 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
         json(404, { message: 'organization not found' });
         return;
       }
-      json(200, { items: state.orgIncidents, nextCursor: null });
+      // The REAL wire shape: the shipped list route names the id `id`
+      // (verified live 2026-09-14, specs/20260914-090029-edge-desktop-parity
+      // T051). Tests seed `incidentId` for readability; the stub sends what
+      // core-api sends so the client's mapping is what is exercised.
+      json(200, {
+        items: state.orgIncidents.map(({ incidentId, ...rest }) => ({ id: incidentId, ...rest })),
+        nextCursor: null,
+      });
       return;
     }
 

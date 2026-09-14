@@ -48,6 +48,9 @@ describe('org.dashboard (US2)', () => {
       credentialStore: new InMemoryCredentialStore(),
       openBrowser: () => undefined,
       socketFactory: fakeSocketFactory().factory,
+      // Each `it` below drives two calls against a stub it flips in between;
+      // the production throttle (10 s) would serve the second from memory.
+      orgDashboardMinIntervalMs: 0,
     });
     await daemon.start();
     client = new DaemonRpcClient({ socketPath: daemon.socketPath });
@@ -139,5 +142,30 @@ describe('org.dashboard (US2)', () => {
     const dashboard = await client.call<DashboardSnapshot>('org.dashboard');
     expect(dashboard.incidents.value).toEqual([]);
     expect(dashboard.incidents.stale).toBe(false);
+  });
+
+  it('reuses its answer within the min interval so a 1 s panel poll is not 3 org requests per second (T051)', async () => {
+    await daemon.stop();
+    daemon = new EdgeDaemon({
+      socketPath: join(dir, 'run', 'w.sock'),
+      lockPath: join(dir, 'run', 'w.pid'),
+      dbPath: join(dir, 'mirror', 'w.db'),
+      spoolDir: join(dir, 'spool2'),
+      keyStore: new InMemoryMirrorKeyStore(),
+      apiBase: stub.url,
+      webBase: 'https://app.example.test',
+      credentialStore: new InMemoryCredentialStore(),
+      openBrowser: () => undefined,
+      socketFactory: fakeSocketFactory().factory,
+      orgDashboardMinIntervalMs: 60_000,
+    });
+    await daemon.start();
+    client = new DaemonRpcClient({ socketPath: daemon.socketPath });
+    await client.call('org.signIn', {});
+    const before = stub.requests.filter((r) => r.includes('/members')).length;
+    await client.call('org.dashboard');
+    await client.call('org.dashboard');
+    await client.call('org.dashboard');
+    expect(stub.requests.filter((r) => r.includes('/members')).length).toBe(before + 1);
   });
 });
