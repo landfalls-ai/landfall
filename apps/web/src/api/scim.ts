@@ -5,7 +5,7 @@
 // design review R17/S8) — a raw path segment cannot safely carry a name
 // containing `/`, `.`, or spaces.
 
-import { API_BASE, fetchJson, fetchVoid } from './client';
+import { apiBase, fetchJson, fetchVoid } from './client';
 
 /** Returned once, at enable/rotate time — never re-fetchable. */
 export interface EnabledScim {
@@ -23,15 +23,15 @@ export interface ScimGroupRoleMappingView {
 
 /** Enables SCIM (or rotates, if already enabled). The raw token is shown once. */
 export async function enableScim(slug: string): Promise<EnabledScim> {
-  return fetchJson(`${API_BASE}/o/${slug}/scim/enable`, { method: 'POST' });
+  return fetchJson(`${apiBase()}/o/${slug}/scim/enable`, { method: 'POST' });
 }
 
 export async function disableScim(slug: string): Promise<void> {
-  await fetchVoid(`${API_BASE}/o/${slug}/scim/disable`, { method: 'POST' });
+  await fetchVoid(`${apiBase()}/o/${slug}/scim/disable`, { method: 'POST' });
 }
 
 export async function listGroupMappings(slug: string): Promise<ScimGroupRoleMappingView[]> {
-  return fetchJson(`${API_BASE}/o/${slug}/scim/groups`);
+  return fetchJson(`${apiBase()}/o/${slug}/scim/groups`);
 }
 
 /** Create-or-update. `groupName` travels in the body, never a path segment. */
@@ -40,7 +40,7 @@ export async function setGroupMapping(
   groupName: string,
   roleKey: string,
 ): Promise<ScimGroupRoleMappingView> {
-  return fetchJson(`${API_BASE}/o/${slug}/scim/groups`, {
+  return fetchJson(`${apiBase()}/o/${slug}/scim/groups`, {
     method: 'PUT',
     body: { groupName, roleKey },
   });
@@ -49,7 +49,7 @@ export async function setGroupMapping(
 /** `groupName` travels as a query parameter, never a path segment. */
 export async function removeGroupMapping(slug: string, groupName: string): Promise<void> {
   await fetchVoid(
-    `${API_BASE}/o/${slug}/scim/groups?groupName=${encodeURIComponent(groupName)}`,
+    `${apiBase()}/o/${slug}/scim/groups?groupName=${encodeURIComponent(groupName)}`,
     { method: 'DELETE' },
   );
 }

@@ -117,6 +117,23 @@ export async function fetchJson<T>(url: string, options: FetchOptions = {}): Pro
   return (await res.json()) as T;
 }
 
+/**
+ * The raw `Response`, with the same auth header and the same one-refresh-
+ * on-401 the JSON helpers apply — for the few routes that stream a file or
+ * whose non-2xx body is data rather than a message (audit/architecture
+ * exports, the marketplace uninstall's 409). Goes through the host transport
+ * like everything else (specs/20260914-090029-edge-desktop-parity, P3a): a
+ * module that called `fetch` with a hand-rolled bearer would bypass the seam
+ * and, in the Edge renderer, the CSP.
+ */
+export async function fetchResponse(url: string, options: FetchOptions = {}): Promise<Response> {
+  let res = await request(url, options);
+  if (!res.ok && (await maybeRefreshAndRetry(res))) {
+    res = await request(url, options);
+  }
+  return res;
+}
+
 export async function fetchVoid(url: string, options: FetchOptions = {}): Promise<void> {
   let res = await request(url, options);
   if (!res.ok && (await maybeRefreshAndRetry(res))) {

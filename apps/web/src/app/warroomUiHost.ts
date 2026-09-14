@@ -20,7 +20,7 @@
 // query clients in one tree is a cache that silently does not invalidate.
 import { configureWarRoomUi } from '@landfall/warroom-ui';
 
-import { API_BASE, getAccessToken, refreshSession } from '../api/client';
+import { API_BASE, DOCS_BASE, SANDBOX_BASE, getAccessToken, refreshSession } from '../api/client';
 import { handleLinkClick } from './navigate';
 import { href } from './routes';
 
@@ -41,6 +41,11 @@ export function installWarRoomUiHost(): void {
     // the panel learns its endpoint at sign-in instead.
     wsBase: (import.meta.env.VITE_WS_BASE as string | undefined) ?? API_BASE,
     wsPath: import.meta.env.VITE_WS_PATH as string | undefined,
+    // specs/20260914-090029-edge-desktop-parity (P3a): the org surfaces that
+    // link to the docs site and the LocalStack sandbox read these from the
+    // host now, not from `import.meta.env` — which the Edge panel has none of.
+    docsBase: DOCS_BASE,
+    sandboxBase: SANDBOX_BASE,
     // Narrowed to the five routes the war room links to — see `WarRoomRoutes`.
     // Passing the whole `href` object would let the lib link to sign-in or
     // billing, which is not its business.

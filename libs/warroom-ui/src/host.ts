@@ -71,6 +71,14 @@ export interface WarRoomHost {
   /** A non-default Socket.IO `path`, when the deployment's reverse proxy needs
    * one (`apps/web`'s `VITE_WS_PATH`). */
   wsPath?: string;
+  /**
+   * Origins of the docs site and the LocalStack sandbox, for the two org
+   * surfaces that link to them (specs/20260914-090029-edge-desktop-parity,
+   * P3a): `apps/web` reads `VITE_DOCS_BASE`/`VITE_SANDBOX_BASE`; the Edge
+   * panel supplies neither and those links simply do not render.
+   */
+  docsBase?: string;
+  sandboxBase?: string;
   /** In-app URL builders. See {@link WarRoomRoutes}. */
   href: WarRoomRoutes;
   /**

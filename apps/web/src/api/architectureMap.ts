@@ -4,7 +4,7 @@
 // client). `downloadArchitectureSource` mirrors `audit.ts`'s `exportAudit`
 // for the one route in this controller that is admin-only for READING too
 // (M4/S4/S10 — the raw original bytes, not the redacted map content).
-import { fetchJson, fetchVoid, getAccessToken, orgPath } from './client';
+import { fetchJson, fetchResponse, fetchVoid, orgPath } from './client';
 import type { MemoryConfidence } from './org-memory';
 
 export type ArchitectureElementType = 'service' | 'component' | 'data_store' | 'external_dependency';
@@ -138,14 +138,12 @@ export async function deleteArchitectureSource(slug: string, sourceId: string): 
   await fetchVoid(`${architectureMapPath(slug)}/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' });
 }
 
-/** M4/S4/S10: admin-only, the raw original bytes — mirrors `exportAudit`'s own
- * manual-fetch-with-bearer-token shape (`fetchJson` assumes a JSON body; this
- * route streams a file with a `Content-Disposition` filename instead). */
+/** M4/S4/S10: admin-only, the raw original bytes — the same shape as
+ * `exportAudit` (`fetchJson` assumes a JSON body; this route streams a file
+ * with a `Content-Disposition` filename), through the shared client's
+ * `fetchResponse` so the bearer and the host transport apply (P3a). */
 export async function downloadArchitectureSource(slug: string, sourceId: string): Promise<{ blob: Blob; filename: string }> {
-  const token = getAccessToken();
-  const res = await fetch(`${architectureMapPath(slug)}/sources/${encodeURIComponent(sourceId)}/download`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const res = await fetchResponse(`${architectureMapPath(slug)}/sources/${encodeURIComponent(sourceId)}/download`);
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   const disposition = res.headers.get('content-disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);

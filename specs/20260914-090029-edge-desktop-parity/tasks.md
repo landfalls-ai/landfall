@@ -386,10 +386,10 @@ prerequisites (research R4 P3a–P3e); each keeps `apps/web` green.
 
 ### P3a — the session seam
 
-- [ ] T068 [US5] Add `docsBase?` and `sandboxBase?` to `WarRoomHost` in
+- [X] T068 [US5] Add `docsBase?` and `sandboxBase?` to `WarRoomHost` in
       `libs/warroom-ui/src/host.ts`; `apps/web/src/app/warroomUiHost.ts` supplies `DOCS_BASE`/
       `SANDBOX_BASE`
-- [ ] T069 [US5] Rewrite `apps/web/src/api/{apiKeys,tenant-idp,scim,audit,architectureMap,marketplace}.ts`
+- [X] T069 [US5] Rewrite `apps/web/src/api/{apiKeys,tenant-idp,scim,audit,architectureMap,marketplace}.ts`
       onto `libs/warroom-ui/src/api/client.ts` (`apiBase()`, `authHeaders()`, `fetchJson`) —
       removing direct `API_BASE`, hand-rolled bearer headers, and direct `refreshSession()` calls;
       `pnpm nx run web:test` green

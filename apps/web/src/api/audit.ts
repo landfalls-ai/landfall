@@ -2,7 +2,7 @@
 // `GET /o/:slug/audit`; feature 20260904-091743 adds the paged view and the
 // export). `listAudit` keeps the original bare-array shape for
 // GitHubConnection.tsx, which filters entries client-side.
-import { fetchJson, getAccessToken, orgPath } from './client';
+import { fetchJson, fetchResponse, orgPath } from './client';
 
 export interface AuditLogEntry {
   id?: string;
@@ -63,10 +63,9 @@ export async function exportAudit(
 ): Promise<{ blob: Blob; filename: string; capped: boolean }> {
   const usp = filterParams(filter);
   usp.set('format', format);
-  const token = getAccessToken();
-  const res = await fetch(`${orgPath(slug)}/audit/export?${usp.toString()}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  // Through the shared client (P3a): same bearer, same 401 refresh, and the
+  // host transport in Edge — never a hand-rolled `fetch`.
+  const res = await fetchResponse(`${orgPath(slug)}/audit/export?${usp.toString()}`);
   if (!res.ok) throw new Error(`Export failed (${res.status})`);
   const disposition = res.headers.get('content-disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);

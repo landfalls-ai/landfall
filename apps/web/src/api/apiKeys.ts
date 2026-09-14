@@ -1,5 +1,5 @@
 // apiKeys.ts — personal CLI/API keys (feature 103). contracts/api-keys.md.
-import { API_BASE, fetchJson, fetchVoid } from './client';
+import { apiBase, fetchJson, fetchVoid } from './client';
 
 export interface ApiKeySummary {
   id: string;
@@ -18,13 +18,13 @@ export interface CreatedApiKey extends ApiKeySummary {
 
 export async function listApiKeys(orgSlug: string): Promise<ApiKeySummary[]> {
   const res = await fetchJson<{ keys: ApiKeySummary[] }>(
-    `${API_BASE}/me/api-keys?orgSlug=${encodeURIComponent(orgSlug)}`,
+    `${apiBase()}/me/api-keys?orgSlug=${encodeURIComponent(orgSlug)}`,
   );
   return res.keys;
 }
 
 export async function createApiKey(orgSlug: string, name: string): Promise<CreatedApiKey> {
-  return fetchJson<CreatedApiKey>(`${API_BASE}/me/api-keys`, {
+  return fetchJson<CreatedApiKey>(`${apiBase()}/me/api-keys`, {
     method: 'POST',
     body: { orgSlug, name },
   });
@@ -32,7 +32,7 @@ export async function createApiKey(orgSlug: string, name: string): Promise<Creat
 
 export async function revokeApiKey(orgSlug: string, id: string): Promise<void> {
   await fetchVoid(
-    `${API_BASE}/me/api-keys/${encodeURIComponent(id)}?orgSlug=${encodeURIComponent(orgSlug)}`,
+    `${apiBase()}/me/api-keys/${encodeURIComponent(id)}?orgSlug=${encodeURIComponent(orgSlug)}`,
     { method: 'DELETE' },
   );
 }

@@ -3,7 +3,7 @@
 // uninstall are admin writes, and an uninstall is refused with a 409 while a
 // configured connection of that source still exists.
 import type { MarketplaceListing } from '@landfall/contracts';
-import { authHeaders, fetchJson, orgPath, refreshSession } from './client';
+import { fetchJson, fetchResponse, orgPath } from './client';
 
 export type { MarketplaceListing } from '@landfall/contracts';
 
@@ -49,11 +49,9 @@ export async function installSource(slug: string, sourceId: string): Promise<{ i
  */
 export async function uninstallSource(slug: string, sourceId: string): Promise<{ installed: boolean }> {
   const url = `${orgPath(slug)}/marketplace/${encodeURIComponent(sourceId)}/uninstall`;
-  const request = (): Promise<Response> => fetch(url, { method: 'POST', headers: authHeaders() });
-  let res = await request();
-  if (res.status === 401 && (await refreshSession())) {
-    res = await request();
-  }
+  // `fetchResponse` carries the bearer and the one silent refresh on a 401
+  // (P3a) — the same behaviour the hand-rolled pair here used to duplicate.
+  const res = await fetchResponse(url, { method: 'POST' });
   if (res.status === 409) {
     let count = 0;
     try {

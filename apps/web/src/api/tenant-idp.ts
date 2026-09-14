@@ -4,7 +4,7 @@
 // type has no such field, so there is nothing to render and nothing to
 // accidentally log to the console (FR-004).
 
-import { API_BASE, fetchJson, fetchVoid } from './client';
+import { apiBase, fetchJson, fetchVoid } from './client';
 
 export type TenantIdpStatus = 'draft' | 'verified' | 'active' | 'disabled';
 
@@ -65,11 +65,11 @@ export interface DiscoverIdpView {
 }
 
 export async function discoverIdp(email: string): Promise<DiscoverIdpView> {
-  return fetchJson(`${API_BASE}/auth/discover`, { method: 'POST', body: { email } });
+  return fetchJson(`${apiBase()}/auth/discover`, { method: 'POST', body: { email } });
 }
 
 export async function getIdentityProvider(slug: string): Promise<TenantIdpView> {
-  return fetchJson(`${API_BASE}/o/${slug}/identity-provider`);
+  return fetchJson(`${apiBase()}/o/${slug}/identity-provider`);
 }
 
 export async function setIdentityProvider(
@@ -77,68 +77,68 @@ export async function setIdentityProvider(
   input: SetTenantIdpInput,
   replace = false,
 ): Promise<TenantIdpView> {
-  return fetchJson(`${API_BASE}/o/${slug}/identity-provider${replace ? '?replace=true' : ''}`, {
+  return fetchJson(`${apiBase()}/o/${slug}/identity-provider${replace ? '?replace=true' : ''}`, {
     method: 'PUT',
     body: input,
   });
 }
 
 export async function startProviderTest(slug: string): Promise<{ redirectUrl: string }> {
-  return fetchJson(`${API_BASE}/o/${slug}/identity-provider/test`, { method: 'POST' });
+  return fetchJson(`${apiBase()}/o/${slug}/identity-provider/test`, { method: 'POST' });
 }
 
 export async function activateProvider(slug: string): Promise<TenantIdpView> {
-  return fetchJson(`${API_BASE}/o/${slug}/identity-provider/activate`, { method: 'POST' });
+  return fetchJson(`${apiBase()}/o/${slug}/identity-provider/activate`, { method: 'POST' });
 }
 
 export async function revalidateProvider(slug: string): Promise<TenantIdpView> {
-  return fetchJson(`${API_BASE}/o/${slug}/identity-provider/revalidate`, { method: 'POST' });
+  return fetchJson(`${apiBase()}/o/${slug}/identity-provider/revalidate`, { method: 'POST' });
 }
 
 export async function disableProvider(slug: string): Promise<TenantIdpView> {
-  return fetchJson(`${API_BASE}/o/${slug}/identity-provider/disable`, { method: 'POST' });
+  return fetchJson(`${apiBase()}/o/${slug}/identity-provider/disable`, { method: 'POST' });
 }
 
 export async function rotateProviderSecret(slug: string, clientSecret: string): Promise<void> {
-  await fetchVoid(`${API_BASE}/o/${slug}/identity-provider/rotate-secret`, {
+  await fetchVoid(`${apiBase()}/o/${slug}/identity-provider/rotate-secret`, {
     method: 'POST',
     body: { clientSecret },
   });
 }
 
 export async function deleteProvider(slug: string): Promise<void> {
-  await fetchVoid(`${API_BASE}/o/${slug}/identity-provider`, { method: 'DELETE' });
+  await fetchVoid(`${apiBase()}/o/${slug}/identity-provider`, { method: 'DELETE' });
 }
 
 export async function listDomainClaims(slug: string): Promise<DomainClaimView[]> {
-  return fetchJson(`${API_BASE}/o/${slug}/domains`);
+  return fetchJson(`${apiBase()}/o/${slug}/domains`);
 }
 
 export async function claimDomain(slug: string, domain: string): Promise<DomainClaimView> {
-  return fetchJson(`${API_BASE}/o/${slug}/domains`, { method: 'POST', body: { domain } });
+  return fetchJson(`${apiBase()}/o/${slug}/domains`, { method: 'POST', body: { domain } });
 }
 
 export async function verifyDomain(slug: string, domain: string): Promise<DomainClaimView> {
-  return fetchJson(`${API_BASE}/o/${slug}/domains/${encodeURIComponent(domain)}/verify`, {
+  return fetchJson(`${apiBase()}/o/${slug}/domains/${encodeURIComponent(domain)}/verify`, {
     method: 'POST',
   });
 }
 
 export async function revokeDomain(slug: string, domain: string): Promise<void> {
-  await fetchVoid(`${API_BASE}/o/${slug}/domains/${encodeURIComponent(domain)}`, {
+  await fetchVoid(`${apiBase()}/o/${slug}/domains/${encodeURIComponent(domain)}`, {
     method: 'DELETE',
   });
 }
 
 export async function getSsoPolicy(slug: string): Promise<SsoPolicyView> {
-  return fetchJson(`${API_BASE}/o/${slug}/sso-policy`);
+  return fetchJson(`${apiBase()}/o/${slug}/sso-policy`);
 }
 
 export async function setSsoPolicy(
   slug: string,
   input: Partial<Pick<SsoPolicyView, 'ssoRequired' | 'jitProvisioningEnabled' | 'defaultRoleId'>>,
 ): Promise<SsoPolicyView> {
-  return fetchJson(`${API_BASE}/o/${slug}/sso-policy`, { method: 'PATCH', body: input });
+  return fetchJson(`${apiBase()}/o/${slug}/sso-policy`, { method: 'PATCH', body: input });
 }
 
 /**
@@ -161,7 +161,7 @@ export async function cliHandoff(
   orgSlug?: string,
   nonce?: string,
 ): Promise<{ accessToken: string; expiresAt: string; orgSlug: string | null }> {
-  return fetchJson(`${API_BASE}/auth/cli-handoff`, {
+  return fetchJson(`${apiBase()}/auth/cli-handoff`, {
     method: 'POST',
     body: { port, orgSlug, nonce },
   });
