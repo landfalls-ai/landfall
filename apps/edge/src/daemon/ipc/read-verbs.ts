@@ -133,6 +133,9 @@ export interface ReadVerbDeps {
     voice: VoiceRing;
     presenceGeneration(incidentId: string): number;
   };
+  /** "Landfall 153" for an incident the daemon knows by number (the org
+   * dashboard cache); `undefined` otherwise. For `attention`'s rows. */
+  displayIdFor?: (incidentId: string) => string | undefined;
   now?: () => number;
 }
 
@@ -289,7 +292,12 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
         pendingDeliveries: (deps.deliveries?.() ?? []) as Array<{ tier: string }>,
         seenProposalIds: seen,
       });
-      return { ...fold, ...base };
+      const displayId = deps.displayIdFor?.(ctx.incidentId);
+      return {
+        ...fold,
+        votesWaiting: fold.votesWaiting.map((v) => ({ ...v, ...(displayId ? { displayId } : {}) })),
+        ...base,
+      };
     },
 
     /**

@@ -53,10 +53,7 @@ export function Welcome({ onSignIn, onJoin }: WelcomeProps): JSX.Element {
           L
         </div>
         <h1 className="edge-welcome__title">Welcome to Landfall</h1>
-        <p className="edge-welcome__lede">
-          Sign in to see every incident and postmortem your organization has, without opening a
-          browser. Your harness and any war room you join by link work the same either way.
-        </p>
+        <p className="edge-welcome__lede">Your organization's incidents and postmortems, in one window. A link works without an account.</p>
         <button type="button" className="edge-welcome__primary" disabled={pending} onClick={() => void handleSignIn()}>
           {pending ? 'Opening your browser…' : 'Sign in to your organization'}
         </button>

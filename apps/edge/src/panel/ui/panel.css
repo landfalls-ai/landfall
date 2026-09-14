@@ -777,12 +777,44 @@ body {
 }
 
 .edge-nav-rail {
-  flex: 0 0 168px;
+  /* 196 px expanded, 56 px collapsed — the web rail's two widths
+   * (T055); the toggle persists like `landfall.railExpanded`. */
+  flex: 0 0 196px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   border-right: 1px solid var(--hair);
   padding-right: 12px;
+  position: relative;
+}
+
+.edge-nav-rail[data-expanded='false'] {
+  flex-basis: 56px;
+  padding-right: 8px;
+}
+
+.edge-nav-rail[data-expanded='false'] .edge-nav-rail__label,
+.edge-nav-rail[data-expanded='false'] .edge-nav-rail__external {
+  display: none;
+}
+
+.edge-nav-rail__toggle {
+  align-self: flex-end;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--hair);
+  background: transparent;
+  color: var(--t2);
+  font: inherit;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.edge-nav-rail__external {
+  margin-left: auto;
+  color: var(--t3);
+  font-size: 11px;
 }
 
 .edge-nav-rail__org {

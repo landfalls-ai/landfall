@@ -309,35 +309,35 @@ badge and notifications, no prose on any page.
 
 **Independent Test**: quickstart §3.
 
-- [ ] T052 [US3] Add the `landfallEdgeNav` bridge to `apps/edge/src/panel/preload.ts` (exactly
+- [X] T052 [US3] Add the `landfallEdgeNav` bridge to `apps/edge/src/panel/preload.ts` (exactly
       `onNavigate(cb)` and `report(page)`), and its `ipcMain` handlers in
       `apps/edge/src/panel/main.ts`; extend `apps/edge/test/panel-surface.spec.ts` to assert the
       bridge exposes exactly those two methods
-- [ ] T053 [US3] Build the application menu in `apps/edge/src/panel/main.ts` per
+- [X] T053 [US3] Build the application menu in `apps/edge/src/panel/main.ts` per
       panel-navigation §3 (`appMenu` with Settings… `CmdOrCtrl+,`, `editMenu`, View with `⌘1–⌘7`
       destinations + `⌘8` Attach + `⌘[` Back, `windowMenu`, Help → docs `/edge`);
       `Menu.setApplicationMenu`; Settings item disabled when `report(page)` says non-admin
-- [ ] T054 [US3] Wire `landfallEdgeNav.onNavigate` into `App.tsx`'s `Destination` state and
+- [X] T054 [US3] Wire `landfallEdgeNav.onNavigate` into `App.tsx`'s `Destination` state and
       `report(page)` on every change (`apps/edge/src/panel/ui/App.tsx`, `apps/edge/src/panel/ui/daemon.ts`)
-- [ ] T055 [P] [US3] Extend `apps/edge/src/panel/ui/NavRail.tsx` to the seven destinations in
+- [X] T055 [P] [US3] Extend `apps/edge/src/panel/ui/NavRail.tsx` to the seven destinations in
       web order (Home, Incidents, Integrations, Grandbo, Architecture, Settings [admin only],
       Your settings) + Attach, collapse toggle (56 ⇄ 196 px, persisted like the web's
       `landfall.railExpanded`), org monogram, user footer; destinations not yet backed (US5) show
       "opens on the web" and open the browser via the existing window-open handler
-- [ ] T056 [P] [US3] Create `apps/edge/test/nav-rail.spec.tsx`: order, admin gating, guest mode,
+- [X] T056 [P] [US3] Create `apps/edge/test/nav-rail.spec.tsx`: order, admin gating, guest mode,
       active item derived from the destination, collapse persistence
-- [ ] T057 [US3] Attention surface in `apps/edge/src/panel/main.ts`: poll `attention` on the
+- [X] T057 [US3] Attention surface in `apps/edge/src/panel/main.ts`: poll `attention` on the
       main-process `DaemonRpcClient` every 5 s; `app.dock.setBadge()` = votes + urgent
       deliveries (cleared at zero); Electron `Notification` per new item titled with the incident
       display id, clicking reveals the panel on that incident's Context tab via `landfallEdgeNav`
-- [ ] T058 [P] [US3] Add `apps/edge/test/attention-surface.spec.ts` for the badge/notification
+- [X] T058 [P] [US3] Add `apps/edge/test/attention-surface.spec.ts` for the badge/notification
       reducer (pure function extracted to `apps/edge/src/panel/attention-surface.ts`): new item →
       one notification; seen item → none; zero → badge cleared
-- [ ] T059 [US3] Create `apps/edge/test/no-prose.spec.tsx`: server-render every page component
+- [X] T059 [US3] Create `apps/edge/test/no-prose.spec.tsx`: server-render every page component
       under `apps/edge/src/panel/ui/pages/` and `Welcome`, `NavRail`, `Settings`, `OrgSwitcher`
       with fixture props whose content slots are stubbed; fail on any text node > 140 characters
       outside `[data-explains]` and `[data-content]` (panel-navigation §5; research R15)
-- [ ] T060 [US3] Mark the existing explanation surfaces with `data-explains`
+- [X] T060 [US3] Mark the existing explanation surfaces with `data-explains`
       (`GuardrailIndicator` popover, `OrgSwitcher` page note, sheets) and content slots with
       `data-content` (`IncidentPage` chat/claims/timeline regions) so T059 is green
 - [ ] T061 [US3] Live check (quickstart §3): menu items, shortcuts, theme switch, badge +

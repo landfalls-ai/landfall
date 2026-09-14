@@ -30,11 +30,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
+import type { MenuItemConstructorOptions } from 'electron';
 
 import { LIFECYCLE_VERBS, ORG_VERBS, PROXY_VERBS, READ_VERBS, WRITE_VERBS } from '../daemon/ipc/protocol';
 import { socketPathFor } from '../daemon/ipc/socket-path';
 import { DaemonRpcClient, DaemonUnavailableError } from './rpc-client';
+import { applicationMenuTemplate, type MenuState } from './app-menu';
+import { INITIAL_ATTENTION_STATE, reduceAttention, type AttentionState } from './attention-surface';
+import type { Attention } from '../daemon/ipc/protocol';
+import type { Destination } from './ui/navigation';
 import { selfRegisterLaunchAgentIfNeeded } from './self-register';
 
 /** A regular app's default size — not a narrow column. `apps/web` renders the
@@ -410,6 +415,82 @@ export function registerSettingsBridge(): void {
   });
 }
 
+// ── Navigation bridge, application menu, attention surface ────────────────
+// (specs/20260914-090029-edge-desktop-parity, T052/T053/T057; panel-navigation
+// §3/§4.) The menu is DATA (`app-menu.ts`) rebuilt from the renderer's last
+// page report; a menu item or a notification click reaches the renderer as a
+// `Destination` over `landfall-edge:navigate`; the badge and notifications
+// come from a reducer (`attention-surface.ts`) over the daemon's `attention`.
+
+let pageReport: Omit<MenuState, 'dev'> = { page: 'home', admin: false, signedIn: false, canGoBack: false };
+
+/** Ask the renderer to go somewhere. Reveals the panel first: a notification
+ * click on a hidden window must show it, not navigate it in the dark. */
+export function sendNavigate(dest: Destination | { page: 'back' }): void {
+  revealPanel();
+  if (panel && !panel.isDestroyed()) panel.webContents.send('landfall-edge:navigate', dest);
+}
+
+export function installApplicationMenu(): void {
+  const template = applicationMenuTemplate(
+    { ...pageReport, dev: !app.isPackaged },
+    {
+      navigate: (dest) => sendNavigate(dest),
+      back: () => sendNavigate({ page: 'back' }),
+      openExternal: (url) => void shell.openExternal(url),
+    },
+  ) as MenuItemConstructorOptions[];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+export function registerNavBridge(): void {
+  ipcMain.on('landfall-edge:page', (_event, report: Partial<Omit<MenuState, 'dev'>> | undefined) => {
+    pageReport = {
+      page: typeof report?.page === 'string' ? report.page : 'home',
+      admin: Boolean(report?.admin),
+      signedIn: Boolean(report?.signedIn),
+      canGoBack: Boolean(report?.canGoBack),
+    };
+    installApplicationMenu();
+  });
+}
+
+export const ATTENTION_POLL_MS = 5_000;
+
+/**
+ * Poll `attention` and apply the reducer: badge on the Dock icon, one
+ * notification per newly waiting vote, click → that incident's Context tab.
+ * `unref()`'d: the surface must never be the reason the panel process stays
+ * alive after the window is gone.
+ */
+export function startAttentionSurface(
+  client: DaemonRpcClient = new DaemonRpcClient({ socketPath: socketPathFor() }),
+): NodeJS.Timeout {
+  let state: AttentionState = INITIAL_ATTENTION_STATE;
+  const tick = async (): Promise<void> => {
+    let attention: Attention;
+    try {
+      attention = await client.call<Attention>('attention', {});
+    } catch {
+      // Daemon absent or busy: leave the badge as it was; the next tick tries again.
+      return;
+    }
+    const effects = reduceAttention(state, attention, (id) => attention.votesWaiting.find((v) => v.incidentId === id)?.displayId);
+    state = effects.next;
+    if (effects.badgeChanged) app.dock?.setBadge(effects.badge);
+    if (!Notification.isSupported()) return;
+    for (const n of effects.notifications) {
+      const notification = new Notification({ title: n.title, body: n.body });
+      notification.on('click', () => sendNavigate({ page: 'incident', slug: n.slug, incidentId: n.incidentId, tab: 'context' }));
+      notification.show();
+    }
+  };
+  const timer = setInterval(() => void tick(), ATTENTION_POLL_MS);
+  timer.unref?.();
+  void tick();
+  return timer;
+}
+
 /**
  * Wire the app lifecycle.
  *
@@ -457,6 +538,9 @@ export function bootstrapPanel(): void {
 
     registerRpcBridge();
     registerSettingsBridge();
+    registerNavBridge();
+    installApplicationMenu();
+    startAttentionSurface();
     panel = createPanel();
     // ⚠️ SHOW IT. `createPanel`'s options set `show: false` (avoids a blank
     // flash while the renderer loads), and the ONLY other place anything

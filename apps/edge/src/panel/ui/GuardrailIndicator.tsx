@@ -62,7 +62,7 @@ export function GuardrailIndicator(props: GuardrailIndicatorProps): JSX.Element 
         <span>{view.label}</span>
       </button>
       {open ? (
-        <div className="edge-guardrail-indicator__popover" role="dialog" aria-label="Guardrail status">
+        <div className="edge-guardrail-indicator__popover" role="dialog" aria-label="Guardrail status" data-explains="guardrails">
           <GuardrailStatus {...props} />
         </div>
       ) : null}

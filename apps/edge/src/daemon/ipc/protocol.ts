@@ -202,7 +202,9 @@ export interface RoomEventsResult {
 
 /** data-model §6. */
 export interface Attention {
-  votesWaiting: Array<{ incidentId: string; slug: string; proposalId: string; statement: string }>;
+  /** `displayId` ("Landfall 153") when the daemon can name the incident
+   * without a raw id — the badge and the notification never show a UUID. */
+  votesWaiting: Array<{ incidentId: string; slug: string; proposalId: string; statement: string; displayId?: string }>;
   urgentDeliveries: number;
   asOfSeq: number;
   freshnessMs: number;

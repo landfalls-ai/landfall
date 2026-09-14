@@ -347,6 +347,10 @@ export class EdgeDaemon {
   private orgEmail?: string;
   private orgSlug?: string;
   private orgName?: string;
+  /** The member's role in the active org (`owner`/`admin`/`member`), from the
+   * same `/me/organizations` row that named it — the panel gates the org
+   * Settings destination on it (specs/20260914-090029-edge-desktop-parity, T055). */
+  private orgRole?: string;
   private orgExpiresAt?: string;
   /** Set only while a background refresh is actively failing (FR-011, R8) —
    * distinct from "never signed in": the panel shows a different message for
@@ -890,6 +894,7 @@ export class EdgeDaemon {
       if (orgs.length === 1) {
         this.orgSlug = orgs[0].slug;
         this.orgName = orgs[0].name;
+        this.orgRole = orgs[0].role;
       }
     } catch (error) {
       // Sign-in itself still succeeded; org resolution can be retried by the
@@ -922,6 +927,7 @@ export class EdgeDaemon {
     this.orgEmail = undefined;
     this.orgSlug = undefined;
     this.orgName = undefined;
+    this.orgRole = undefined;
     this.orgExpiresAt = undefined;
     this.orgRefreshFailing = false;
   }
@@ -985,6 +991,7 @@ export class EdgeDaemon {
         if (match) {
           this.orgSlug = match.slug;
           this.orgName = match.name;
+          this.orgRole = match.role;
           this.scheduleOrgRefresh();
           return { outcome: 'accepted' };
         }
@@ -1021,6 +1028,7 @@ export class EdgeDaemon {
       if (match) {
         this.orgSlug = match.slug;
         this.orgName = match.name;
+        this.orgRole = match.role;
       }
     } catch (error) {
       this.options.log?.('org session: could not confirm the switched organization', error);
@@ -1121,6 +1129,7 @@ export class EdgeDaemon {
     email?: string;
     orgName?: string;
     orgSlug?: string;
+    role?: string;
     expiresAt?: string;
     expiresSoon?: boolean;
   } {
@@ -1130,6 +1139,7 @@ export class EdgeDaemon {
       ...(this.orgEmail ? { email: this.orgEmail } : {}),
       ...(this.orgName ? { orgName: this.orgName } : {}),
       ...(this.orgSlug ? { orgSlug: this.orgSlug } : {}),
+      ...(this.orgRole ? { role: this.orgRole } : {}),
       ...(this.orgExpiresAt ? { expiresAt: this.orgExpiresAt } : {}),
       ...(this.orgRefreshFailing ? { expiresSoon: true } : {}),
     };
@@ -1695,6 +1705,12 @@ export class EdgeDaemon {
         controlPlane: () => this.connection,
         config: () => this.configSummary(),
         viewer: () => this.viewer(),
+        displayIdFor: (incidentId) => {
+          const row = this.orgDashboardCache.incidents.find((i) => i.incidentId === incidentId);
+          if (!row) return undefined;
+          const name = (this.orgName ?? '').replace(/\s+/g, ' ').trim() || 'Incident';
+          return `${name} ${row.number}`;
+        },
         live: {
           waiters: this.roomWaiters,
           voice: this.voiceRing,
@@ -1901,6 +1917,7 @@ export class EdgeDaemon {
           if (!this.orgSlug && this.orgAccessToken && orgs.length === 1) {
             this.orgSlug = orgs[0]!.slug;
             this.orgName = orgs[0]!.name;
+            this.orgRole = orgs[0]!.role;
           }
           return { value: orgs, fetchedAt: new Date().toISOString(), freshnessMs: 0, stale: false };
         } catch (error) {

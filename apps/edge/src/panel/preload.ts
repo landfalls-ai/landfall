@@ -119,3 +119,36 @@ const settingsBridge: EdgeSettingsBridge = {
 contextBridge.exposeInMainWorld('landfallEdgeSettings', settingsBridge);
 
 export { CHANNEL as EDGE_RPC_CHANNEL, ALLOWED as EDGE_ALLOWED_VERBS };
+
+/**
+ * Navigation (specs/20260914-090029-edge-desktop-parity, T052;
+ * panel-navigation §3/§4) — a THIRD bridge, as narrow as the other two:
+ * exactly `onNavigate(cb)` (the application menu, a `⌘n` shortcut or a
+ * notification click asks the renderer to go somewhere) and `report(page)`
+ * (the renderer says where it is, so the menu can enable/disable items).
+ * Nothing here reaches the daemon; both channels are main-process-only.
+ * The destination payload is data the renderer validates
+ * (`navigation.ts`'s `destinationFromRoute` shape), never a callback.
+ */
+export interface EdgeNavBridge {
+  onNavigate(cb: (dest: unknown) => void): () => void;
+  report(report: { page: string; admin: boolean; signedIn: boolean; canGoBack: boolean }): void;
+}
+
+const navBridge: EdgeNavBridge = {
+  onNavigate(cb) {
+    const listener = (_event: unknown, dest: unknown): void => cb(dest);
+    ipcRenderer.on('landfall-edge:navigate', listener);
+    return () => ipcRenderer.removeListener('landfall-edge:navigate', listener);
+  },
+  report(report) {
+    ipcRenderer.send('landfall-edge:page', {
+      page: String(report.page),
+      admin: Boolean(report.admin),
+      signedIn: Boolean(report.signedIn),
+      canGoBack: Boolean(report.canGoBack),
+    });
+  },
+};
+
+contextBridge.exposeInMainWorld('landfallEdgeNav', navBridge);

@@ -67,10 +67,10 @@ import { Dashboard } from './Dashboard';
 import { Settings } from './Settings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { Welcome } from './Welcome';
-import { NavRail, type NavPage } from './NavRail';
+import { isAdmin, NavRail } from './NavRail';
 import { selectView } from './view-selection';
 import { IncidentPage } from './pages/IncidentPage';
-import { HOME, readLastDestination, sameDestination, writeLastDestination, type Destination } from './navigation';
+import { destinationFromRoute, HOME, readLastDestination, routeFor, sameDestination, writeLastDestination, type Destination } from './navigation';
 import type { EdgeTransport, Freshness } from './transport';
 
 const EMPTY_DASHBOARD: DashboardSnapshot = {
@@ -188,6 +188,24 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [goBack]);
+  // The application menu, a `⌘n` shortcut or a notification click (T054):
+  // the main process sends a destination (or the `back` sentinel); it is
+  // validated through the same parser a lib link goes through, so a
+  // malformed payload is ignored rather than rendered.
+  useEffect(() => {
+    const nav = window.landfallEdgeNav;
+    if (!nav) return undefined;
+    return nav.onNavigate((raw) => {
+      const dest = raw as { page?: unknown } | undefined;
+      if (dest?.page === 'back') {
+        goBack();
+        return;
+      }
+      if (!dest || typeof dest.page !== 'string') return;
+      const parsed = destinationFromRoute(routeFor(dest as Destination));
+      if (parsed) navigate(parsed);
+    });
+  }, [navigate, goBack]);
 
   const refresh = useCallback(async (): Promise<void> => {
     const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession, nextDashboard] =
@@ -324,8 +342,33 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   // drive it with fixture sessions — that file's header is the rule) ────
   const view = selectView({ orgSession, joined });
   const canGoBack = backStack.length > 0;
-  const page: NavPage = destination.page === 'attach' ? 'attach' : destination.page === 'settings' ? 'settings' : 'home';
+  const page: 'home' | 'attach' | 'settings' = destination.page === 'attach' ? 'attach' : destination.page === 'settings' ? 'settings' : 'home';
   const inIncident = destination.page === 'incident' && joined;
+  // Report where we are so the menu can enable/disable its items (T054).
+  useEffect(() => {
+    window.landfallEdgeNav?.report({
+      page: destination.page,
+      admin: isAdmin(orgSession),
+      signedIn: orgSession.signedIn,
+      canGoBack,
+    });
+  }, [destination.page, orgSession, canGoBack]);
+  // An `external` rail item (US5 brings these pages inside): the same page on
+  // the web, through the host's window-open handler (`panel/main.ts`).
+  const webBase = state.kind === 'connected' ? state.status.config?.webBase : undefined;
+  const openOnWeb = (page: Destination['page']): void => {
+    if (!webBase || !orgSession.orgSlug) return;
+    const slug = encodeURIComponent(orgSession.orgSlug);
+    const path: Record<string, string> = {
+      incidents: `/?org=1&slug=${slug}&tab=incidents`,
+      integrations: `/?integrations=1&slug=${slug}`,
+      grandbo: `/?org=1&slug=${slug}&tab=grandbo`,
+      architecture: `/?org=1&slug=${slug}&tab=architecture`,
+      settings: `/?security=1&slug=${slug}`,
+      me: `/?me=1&slug=${slug}`,
+    };
+    window.open(`${webBase.replace(/\/+$/, '')}${path[page] ?? `/?org=1&slug=${slug}`}`, '_blank', 'noopener');
+  };
 
   return (
     <div className="edge-panel">
@@ -376,11 +419,11 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
       ) : (
         <div className="edge-shell" data-can-go-back={canGoBack}>
           <NavRail
-            page={page}
-            onNavigate={(next) => navigate({ page: next })}
+            destination={destination}
+            onNavigate={(next) => navigate({ page: next } as Destination)}
+            onOpenExternal={openOnWeb}
             session={orgSession}
             onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
-            inWarRoom={inIncident}
             onSignIn={orgSession.signedIn ? undefined : onOrgSignIn}
           />
           <div className={inIncident ? 'edge-shell__content edge-shell__content--incident' : 'edge-shell__content'}>

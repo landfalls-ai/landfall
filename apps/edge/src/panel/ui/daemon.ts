@@ -49,10 +49,29 @@ export interface AppSettings {
   launchAtLogin: boolean;
 }
 
+/** What the renderer tells the main process about where it is, so the
+ * application menu can enable/disable items (panel-navigation §3). */
+export interface PageReport {
+  page: string;
+  admin: boolean;
+  signedIn: boolean;
+  canGoBack: boolean;
+}
+
+/** The navigation bridge `preload.ts` exposes
+ * (specs/20260914-090029-edge-desktop-parity, T052): exactly two methods. A
+ * menu item or a notification click arrives as a `Destination` (or the
+ * `back` sentinel); the renderer reports its page after every change. */
+export interface EdgeNavBridgeApi {
+  onNavigate(cb: (dest: unknown) => void): () => void;
+  report(report: PageReport): void;
+}
+
 declare global {
   interface Window {
     landfallEdge?: EdgeBridgeApi;
     landfallEdgeSettings?: EdgeSettingsBridgeApi;
+    landfallEdgeNav?: EdgeNavBridgeApi;
   }
 }
 
@@ -212,6 +231,9 @@ export interface OrgSessionSummary {
   email?: string;
   orgName?: string;
   orgSlug?: string;
+  /** `owner`/`admin`/`member` in the active org; gates the org Settings
+   * destination (`NavRail`), never a permission the daemon enforces. */
+  role?: string;
   expiresAt?: string;
   expiresSoon?: boolean;
 }

@@ -199,6 +199,20 @@ describe('the preload bridge', () => {
     }
   });
 
+  it('exposes the navigation bridge with exactly onNavigate and report (specs/20260914-090029-edge-desktop-parity, T052)', () => {
+    expect(source).toContain("contextBridge.exposeInMainWorld('landfallEdgeNav'");
+    const block = source.slice(source.indexOf('const navBridge'), source.indexOf("exposeInMainWorld('landfallEdgeNav'"));
+    const methods = [...block.matchAll(/^  ([a-zA-Z]+)\(/gm)].map((m) => m[1]);
+    expect(methods).toEqual(['onNavigate', 'report']);
+    // Two channels, both main-process-only: nothing here names the daemon's socket.
+    expect(block).toContain("'landfall-edge:navigate'");
+    expect(block).toContain("'landfall-edge:page'");
+    expect(block).not.toContain('landfall-edge:rpc');
+    // The report is coerced field by field: no object the renderer built is
+    // forwarded as-is.
+    expect(block).toContain('page: String(report.page)');
+  });
+
   it('never exposes require, process or a module loader to the renderer', () => {
     for (const leak of ['exposeInMainWorld(\'require\'', 'window.require', 'process.binding']) {
       expect(source).not.toContain(leak);

@@ -294,7 +294,9 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
       <div className="edge-incident__provenance" data-testid="provenance">
         <StaleBadge stale={stale} freshnessMs={freshness.freshnessMs} />
       </div>
-      <div className="wr-body">
+      {/* panel-navigation §5: chat, claims and the timeline are content the
+          room wrote, never this page's chrome — `no-prose.spec.tsx` skips it. */}
+      <div className="wr-body" data-content="">
         <RoomPanel
           events={events}
           presence={presence}
