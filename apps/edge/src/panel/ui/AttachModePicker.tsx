@@ -2,12 +2,25 @@
 // harness (Landfall Edge T130; FR-033, US5 AS3).
 //
 // ⚠️ THE COPY AND THE RULES ARE IN `attach-modes.ts`; THIS FILE IS THE VISUAL
-// HALF. Same split as `DecisionsPanel.tsx`/`decisions-view.ts`, for the same
-// reason: FR-033's "including loss of the harness's native interface" is a
-// requirement, and a requirement that lives only in a JSX string is one a
+// HALF. Same split as `attach-modes.ts`/`guardrail-view.ts` record, for the
+// same reason: FR-033's "including loss of the harness's native interface" is
+// a requirement, and a requirement that lives only in a JSX string is one a
 // refactor deletes without failing anything.
 //
-// The visual decisions, and why each is what it is:
+// ⚠️ REVISED 2026-09-14 (specs/20260914-090029-edge-desktop-parity, T062;
+// panel-navigation §5; senior review F22). This file used to say "TRADEOFFS
+// ARE NOT BEHIND A DISCLOSURE" and render every harness's every tier on one
+// long page. That rule is now HALF reversed, deliberately: CHOOSING A
+// HARNESS is navigation — the Attach page is a grid of tiles
+// (`AttachGrid.tsx`), and a tile opens a sheet (`AttachSheet.tsx`) — but the
+// CHOSEN harness's tradeoffs stay exactly as unhidden as before: inside the
+// sheet, `HarnessCard` below renders every tier with its tradeoffs inline,
+// on every tier, including the recommended one (FR-017/FR-018). What a person
+// must not have to click to see is the cost of the tier they are about to
+// pick; what they should not have to scroll past is eight harnesses' worth of
+// it to find their own.
+//
+// The other visual decisions, unchanged:
 //
 //   • PER HARNESS, ALWAYS. FR-033 says the choice is per harness, and it has to
 //     be: an investigator can reasonably run Claude Code through Landfall and
@@ -16,10 +29,6 @@
 //   • AN UNAVAILABLE TIER IS SHOWN, DISABLED, WITH ITS REASON. Hiding it turns
 //     "your Codex hooks are switched off" into "Landfall does not support
 //     Codex". One of those is a ten-second fix.
-//   • TRADEOFFS ARE NOT BEHIND A DISCLOSURE. They render inline, on every tier,
-//     including the recommended one. A cost you have to click to see is a cost
-//     most people will not see, and this is the screen where somebody decides
-//     whether to hand Landfall their terminal.
 //   • THE RECOMMENDED TIER IS MARKED, NOT PRESELECTED. Nothing here is chosen on
 //     the investigator's behalf: attaching changes where they work and, at the
 //     Default tier, writes to a file they own.
@@ -27,6 +36,9 @@
 //     not accept embedded context" is a fact about THIS machine (T002 probed it)
 //     and belongs next to the Full option on the Cursor card, not in a footnote
 //     about ACP.
+//
+// `AttachModePicker` itself (the one-long-page composition) is kept for
+// `FirstRun`-era callers and tests; the Attach page no longer mounts it.
 import { useState, type JSX } from 'react';
 
 import { Card, Chip, SectionLabel } from '@landfall/warroom-ui';
@@ -87,7 +99,7 @@ export function AttachModePicker({
   );
 }
 
-function HarnessCard({
+export function HarnessCard({
   view,
   attached,
   onAttach,

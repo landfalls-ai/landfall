@@ -36,7 +36,7 @@ import { ConnectionState } from './ConnectionState';
 import { FirstRun } from './FirstRun';
 import { GuardrailIndicator } from './GuardrailIndicator';
 import { JoinFlow } from './JoinFlow';
-import { AttachModePicker } from './AttachModePicker';
+import { AttachPage } from './pages/AttachPage';
 import {
   assertAttachAccepted,
   buildAttachHostViews,
@@ -441,28 +441,27 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
                 }
               />
             ) : page === 'attach' ? (
-              /* FR-033 / FR-043: how Landfall attaches, per harness, plus the
-                 hosts that can spawn it (feature 20260905-104436, T039).
+              /* FR-033 / FR-043 / US4: how Landfall attaches, per harness, as a
+                 grid of tiles with a sheet per tile (`pages/AttachPage.tsx`).
                  Attaching is a machine-level choice, not an incident-level
                  one — reachable here regardless of sign-in state. */
-              state.kind === 'connected' ? (
-                <AttachModePicker
-                  views={attachViews}
-                  hosts={hostViews}
-                  attached={attached}
-                  onAttach={onAttachHarness}
-                  onAttachHost={async (hostId, channelId) => {
-                    await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
-                    await refresh();
-                  }}
-                  onDetachHost={async (hostId) => {
-                    await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
-                    await refresh();
-                  }}
-                />
-              ) : (
-                <p className="edge-empty">Landfall Edge is not running, so nothing can attach right now.</p>
-              )
+              <AttachPage
+                views={attachViews}
+                hosts={hostViews}
+                attached={attached}
+                icons={harnessIcons}
+                ready={discoveryReady}
+                daemonAbsent={state.kind !== 'connected'}
+                onAttach={onAttachHarness}
+                onAttachHost={async (hostId, channelId) => {
+                  await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
+                  await refresh();
+                }}
+                onDetachHost={async (hostId) => {
+                  await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
+                  await refresh();
+                }}
+              />
             ) : page === 'settings' ? (
               <Settings
                 session={orgSession}

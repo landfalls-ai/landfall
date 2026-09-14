@@ -144,7 +144,7 @@ function SkeletonGrid(): JSX.Element {
  * (`daemon/harness/icons.ts`) — one fixed-size box, two possible contents,
  * so a tile never resizes depending on which it got (`panel.css`'s shared
  * `.edge-firstrun__monogram, .edge-firstrun__icon` sizing rule). */
-function HarnessIcon({ harnessId, displayName, iconUrl }: {
+export function HarnessIcon({ harnessId, displayName, iconUrl }: {
   harnessId: string;
   displayName: string;
   iconUrl: string | undefined;
@@ -163,7 +163,7 @@ function HarnessIcon({ harnessId, displayName, iconUrl }: {
   );
 }
 
-function HarnessTile({
+export function HarnessTile({
   view,
   installedTier,
   iconUrl,

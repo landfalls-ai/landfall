@@ -1027,3 +1027,69 @@ body {
   justify-content: center;
   gap: 10px;
 }
+
+/* ── Attach page (specs/20260914-090029-edge-desktop-parity, T063–T065) ──
+ * A grid of tiles — icon, name, found/not found, attached tier — and a sheet
+ * per tile. Same tile shape as FirstRun's, as a button. */
+.edge-attach-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.edge-attach-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.edge-attach-grid__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--sf);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edge-attach-grid__tile:hover {
+  background: var(--sf2);
+  border-color: var(--bd);
+}
+
+.edge-attach-grid__tile[data-found='false'] {
+  opacity: 0.6;
+}
+
+.edge-attach-grid__tile--skeleton {
+  min-height: 112px;
+  background: var(--sf2);
+  cursor: default;
+}
+
+.edge-attach-grid__name {
+  font-size: 14px;
+  font-weight: 500;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-attach-grid__chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.edge-attach-sheet {
+  max-height: 70vh;
+  overflow-y: auto;
+}

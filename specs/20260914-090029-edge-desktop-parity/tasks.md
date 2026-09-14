@@ -353,20 +353,20 @@ badge and notifications, no prose on any page.
 
 **Independent Test**: quickstart §4.
 
-- [ ] T062 [P] [US4] Export `HarnessTile` from `apps/edge/src/panel/ui/FirstRun.tsx` and
+- [X] T062 [P] [US4] Export `HarnessTile` from `apps/edge/src/panel/ui/FirstRun.tsx` and
       `HarnessCard` from `apps/edge/src/panel/ui/AttachModePicker.tsx` (both module-private today);
       rewrite `AttachModePicker.tsx:19-22`'s header to record the FR-017/FR-018 rule reversal
       (choosing a harness is navigation; the chosen harness's tradeoffs stay inline)
-- [ ] T063 [US4] Create `apps/edge/src/panel/ui/AttachGrid.tsx`: one `HarnessTile` per
+- [X] T063 [US4] Create `apps/edge/src/panel/ui/AttachGrid.tsx`: one `HarnessTile` per
       `AttachModeView` plus one tile per `AttachHostView` (Buzz), with found/not-found and
       attached-tier chips only; selection state local
-- [ ] T064 [US4] Create `apps/edge/src/panel/ui/AttachSheet.tsx`: a `Modal` (from
+- [X] T064 [US4] Create `apps/edge/src/panel/ui/AttachSheet.tsx`: a `Modal` (from
       `@landfall/warroom-ui`) holding `HarnessCard` or `HostCard` for the selected tile; the
       Minimum-tier CLI copy and host instructions live inside the sheet under `data-explains`
-- [ ] T065 [US4] Create `apps/edge/src/panel/ui/pages/AttachPage.tsx` wiring grid + sheet to
+- [X] T065 [US4] Create `apps/edge/src/panel/ui/pages/AttachPage.tsx` wiring grid + sheet to
       `attachHarness`/`attachHost`/`detachHost` from `daemon.ts`; replace the `'attach'` branch in
       `App.tsx`; `FirstRun.tsx` unchanged
-- [ ] T066 [P] [US4] Create `apps/edge/test/attach-grid.spec.tsx`: tiles carry only icon/name/
+- [X] T066 [P] [US4] Create `apps/edge/test/attach-grid.spec.tsx`: tiles carry only icon/name/
       state; sheet lists every tier with tradeoffs present in the rendered output; recommended
       marked not preselected; unavailable disabled with reason; declined attach shows the reason
 - [ ] T067 [US4] Confirm `pnpm exec jest --config apps/edge/jest.config.ts sc015-first-run` and

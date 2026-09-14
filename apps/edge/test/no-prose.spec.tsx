@@ -18,6 +18,7 @@ import { Settings } from '../src/panel/ui/Settings';
 import { OrgSwitcher } from '../src/panel/ui/OrgSwitcher';
 import { GuardrailIndicator } from '../src/panel/ui/GuardrailIndicator';
 import { IncidentPage } from '../src/panel/ui/pages/IncidentPage';
+import { AttachPage } from '../src/panel/ui/pages/AttachPage';
 import { EDGE_SENTINEL_ORIGIN } from '../src/panel/ui/transport';
 import { routeFor } from '../src/panel/ui/navigation';
 
@@ -88,6 +89,71 @@ const PAGES: Record<string, () => string> = {
   'OrgSwitcher (voluntary)': () => renderToStaticMarkup(<OrgSwitcher session={session} onClose={() => undefined} onSwitched={noop} />),
   GuardrailIndicator: () =>
     renderToStaticMarkup(<GuardrailIndicator guardrail={{ state: 'inactive', enforcement: 'advisory' }} daemonAbsent={false} />),
+  AttachPage: () =>
+    renderToStaticMarkup(
+      <AttachPage
+        views={[
+          {
+            harnessId: 'claude-code',
+            displayName: 'Claude Code',
+            installed: true,
+            configPath: '/Users/me/.claude/settings.json',
+            preconditions: [],
+            options: [
+              {
+                tier: 'default',
+                label: 'Default',
+                summary: 'A sentence that is long enough to be prose if it ever escaped the sheet, which it must not, because tiles carry no copy at all.',
+                tradeoffs: ['x'],
+                selectable: true,
+                measuredCaveats: [],
+                recommended: true,
+              },
+            ],
+          },
+        ]}
+        hosts={[]}
+        icons={{}}
+        ready
+        daemonAbsent={false}
+        onAttach={noop}
+        onAttachHost={noop}
+        onDetachHost={noop}
+      />,
+    ),
+  'AttachPage (sheet open)': () =>
+    renderToStaticMarkup(
+      <AttachPage
+        views={[
+          {
+            harnessId: 'claude-code',
+            displayName: 'Claude Code',
+            installed: true,
+            configPath: '/Users/me/.claude/settings.json',
+            preconditions: [],
+            options: [
+              {
+                tier: 'default',
+                label: 'Default',
+                summary: 'A sentence that is long enough to be prose if it ever escaped the sheet, which it must not, because the sheet is the explanation surface.',
+                tradeoffs: ['x'],
+                selectable: true,
+                measuredCaveats: [],
+                recommended: true,
+              },
+            ],
+          },
+        ]}
+        hosts={[]}
+        icons={{}}
+        ready
+        daemonAbsent={false}
+        onAttach={noop}
+        onAttachHost={noop}
+        onDetachHost={noop}
+        initialSelection={{ kind: 'harness', harnessId: 'claude-code' }}
+      />,
+    ),
   IncidentPage: () =>
     renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
