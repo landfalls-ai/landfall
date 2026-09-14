@@ -21,10 +21,12 @@ import { ATTACH_HOSTS, discoverHosts } from '../src/daemon/harness/discover';
 import {
   BUZZ_PASTE_VALUES,
   buzzArchiveStep,
+  buzzPasteValues,
   detectBuzz,
   draftCreate,
   managedAgentsPath,
   readManagedAgents,
+  resolvedAgentCommand,
   runsLandfallEdge,
 } from '../src/daemon/harness/buzz-host';
 import { BUZZ_PERSONA_PROMPT } from '../src/daemon/harness/buzz-persona.generated';
@@ -154,6 +156,55 @@ describe('T034 — detection and the allow-list parser', () => {
     const result = await draftCreate({ channelId: 'c', displayName: 'Landfall', systemPrompt: 'p' });
     expect(result.ok).toBe(false);
     expect(result.detail).toMatch(/exited with code 3/);
+  });
+});
+
+// The DMG install has no postinstall script (electron-builder.yml), so nothing
+// symlinks `landfall-edge` onto `/usr/local/bin` the way the `.pkg`'s
+// postinstall.sh does — and self-register.ts deliberately does not attempt
+// that symlink itself, because /usr/local/bin is root-owned on a stock macOS
+// install and a DMG install runs with no elevation at all. These specs cover
+// the fallback that keeps Buzz attach working anyway.
+describe('resolvedAgentCommand — the DMG fallback when nothing put the shim on PATH', () => {
+  let sandbox: Us5Sandbox;
+  beforeEach(() => {
+    sandbox = createUs5Sandbox();
+  });
+  afterEach(() => {
+    sandbox.cleanup();
+  });
+
+  it('falls back to the bare name when neither PATH nor this machine’s own bundle has the shim', () => {
+    expect(resolvedAgentCommand()).toBe('landfall-edge');
+    expect(buzzPasteValues()).toEqual({ agentCommand: 'landfall-edge', agentArgs: ['acp'], mcpCommand: '' });
+  });
+
+  it('prefers the bare name once something (the `.pkg` path) puts it on PATH', () => {
+    sandbox.installBinary('landfall-edge');
+    expect(resolvedAgentCommand()).toBe('landfall-edge');
+  });
+
+  it('falls back to the absolute in-bundle shim path on a DMG-only install', () => {
+    const shim = join(sandbox.appRoot, 'Landfall Edge.app', 'Contents', 'Resources', 'landfall-edge.sh');
+    mkdirSync(join(shim, '..'), { recursive: true });
+    writeFileSync(shim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+    expect(resolvedAgentCommand()).toBe(shim);
+    expect(buzzPasteValues()).toEqual({ agentCommand: shim, agentArgs: ['acp'], mcpCommand: '' });
+    // The owner pastes this into Buzz's form; the verification poll must
+    // recognize it as Edge exactly like it recognizes the bare name.
+    expect(
+      runsLandfallEdge({ pubkey: PUBKEY, agentCommandOverride: shim, displayName: 'Landfall', relayUrl: '' }),
+    ).toBe(true);
+  });
+
+  it('PATH wins over the bundle shim when, unusually, both exist', () => {
+    sandbox.installBinary('landfall-edge');
+    const shim = join(sandbox.appRoot, 'Landfall Edge.app', 'Contents', 'Resources', 'landfall-edge.sh');
+    mkdirSync(join(shim, '..'), { recursive: true });
+    writeFileSync(shim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+    expect(resolvedAgentCommand()).toBe('landfall-edge');
   });
 });
 

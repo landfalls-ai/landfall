@@ -8,6 +8,17 @@
 // rather than silently activating the wrong org — this component just
 // displays whatever reason the daemon returns, verbatim, since the daemon
 // is the one that knows which case occurred.
+//
+// ⚠️ TWO PRESENTATIONS, ONE COMPONENT (revised 2026-09-13). `onClose` absent
+// means MANDATORY: `App.tsx` renders this full-screen, with no way to
+// dismiss it, for the one state where org selection genuinely blocks
+// everything else — signed in, more than one org, none chosen yet, and no
+// incident already open by direct link (that edge case bypasses this
+// entirely; see `App.tsx`'s own view-selection comment). `onClose` present
+// means the familiar voluntary switcher, opened from `NavRail`/`Settings`.
+// Same list, same `orgSwitch` call, same mismatch handling either way —
+// nothing about HOW an org gets activated changes with WHY this is on
+// screen.
 import { useEffect, useState, type JSX } from 'react';
 
 import { Card, StatusDot } from '@landfall/warroom-ui';
@@ -15,7 +26,8 @@ import { readOrgList, orgSwitch, type OrgListItem, type OrgSessionSummary } from
 
 export interface OrgSwitcherProps {
   session: OrgSessionSummary;
-  onClose(): void;
+  /** Omit to render the mandatory, full-screen picker (no dismiss). */
+  onClose?: () => void;
   onSwitched(): Promise<void>;
 }
 
@@ -43,7 +55,7 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
         throw new Error(ack?.reason ?? 'That organization could not be activated.');
       }
       await onSwitched();
-      onClose();
+      onClose?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That organization could not be activated.');
     } finally {
@@ -52,17 +64,23 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
   };
 
   return (
-    <div className="edge-org-switcher">
+    <div className={onClose ? 'edge-org-switcher' : 'edge-org-switcher edge-org-switcher--page'}>
       <div className="edge-org-switcher__header">
-        <span>Switch organization</span>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
+        <span>{onClose ? 'Switch organization' : 'Choose an organization to continue'}</span>
+        {onClose ? (
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        ) : null}
       </div>
       {loading ? (
         <p className="edge-empty">Loading your organizations…</p>
       ) : orgs.length === 0 ? (
-        <p className="edge-empty">No other organizations found.</p>
+        <p className="edge-empty">
+          {onClose
+            ? 'No other organizations found.'
+            : "You're not a member of any organization yet. Ask an admin to invite you."}
+        </p>
       ) : (
         orgs.map((org) => (
           <Card key={org.slug}>

@@ -40,14 +40,34 @@ body {
   flex-direction: column;
   gap: 12px;
   height: 100%;
-  /* A comfortable reading width, centered — see this file's header. 720px
-   * keeps a timeline entry or a decision card from stretching into an
-   * unreadably long line, the same reason a book column isn't full-bleed. */
-  max-width: 720px;
-  margin: 0 auto;
+  /* ⚠️ NO max-width HERE (corrected 2026-09-13). It used to cap the whole
+   * panel at 720px, which — because CSS max-width on a parent clips every
+   * child regardless of the child's OWN max-width — silently capped
+   * `.edge-shell` at 720px too despite its stated 1100px, and `.edge-firstrun`
+   * at 720px despite its stated 900px. Found by actually measuring
+   * `getBoundingClientRect()` against a running window, not by reading the
+   * two child rules and assuming they applied. The reading-width cap that
+   * belongs to PROSE content (Welcome, the org picker) is `.edge-panel__prose`
+   * below, applied only where it is wanted, so it can no longer clip a
+   * sibling that asked for more room. */
+  width: 100%;
   padding: 24px;
   overflow-y: auto;
   box-sizing: border-box;
+}
+
+/* A comfortable reading column, centered — for screens that are prose, not a
+ * rail+content layout: Welcome, the mandatory org picker. 720px keeps a
+ * paragraph or a decision card from stretching into an unreadably long line,
+ * the same reason a book column isn't full-bleed. */
+.edge-panel__prose {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  flex: 1 1 auto;
 }
 
 .edge-panel__header {
@@ -78,18 +98,76 @@ body {
   white-space: nowrap;
 }
 
+/* ── Status bar (revised 2026-09-13) — one slim, native-toolbar-height row
+ * at the top of EVERY page: connection state on the left, the guardrail
+ * indicator on the right. Replaces two things that used to each print a
+ * paragraph on every screen (`ConnectionState`'s old "not joined" line,
+ * `GuardrailStatus` pinned open) with two compact, always-present facts and
+ * nothing else — see `GuardrailIndicator.tsx`'s header for why that still
+ * satisfies the binding "never hidden" requirement. `ConnectionState`'s
+ * BANNER branches (daemon absent, socket unusable, …) still render their
+ * full explanation here — those are real, actionable problems and stay
+ * exactly as visible as they always were; only the "everything is fine"
+ * branch got quieter. */
+.edge-status-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 20px;
+}
+
 .edge-connection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .edge-connection__row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.edge-guardrail-indicator {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.edge-guardrail-indicator__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #2a2f38);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.edge-guardrail-indicator__trigger:hover {
+  background: var(--bg-raised, #171a20);
+}
+
+.edge-guardrail-indicator__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-width: calc(100vw - 48px);
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #2a2f38);
+  background: var(--bg, #0d0f13);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 /* specs/20260911-153730-org-signin-dashboard, T024/T025 — deliberately a
@@ -159,22 +237,6 @@ body {
   white-space: nowrap;
 }
 
-/* specs/20260911-153730-org-signin-dashboard, T045-T047 — Settings.tsx,
- * OrgSwitcher.tsx, and App.tsx's settings nav. */
-.edge-org-session-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.edge-org-session-row .edge-org-session {
-  flex: 1 1 auto;
-}
-
-.edge-settings__nav {
-  padding-bottom: 8px;
-}
-
 .edge-settings {
   display: flex;
   flex-direction: column;
@@ -226,6 +288,12 @@ body {
   padding: 10px 12px;
   font-size: 12px;
   border: 1px solid currentColor;
+  /* Sits inside `.edge-status-bar` beside the guardrail indicator — takes the
+   * remaining width rather than shrinking to its content, so a real problem
+   * (the only time this renders instead of the compact `.edge-connection`
+   * row) stays the widest, most obvious thing in the strip. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .edge-banner--warn {
@@ -575,4 +643,269 @@ body {
   .edge-firstrun__skeleton-block {
     animation: none;
   }
+}
+
+/* ── Welcome (App.tsx's `welcome` view, revised 2026-09-13) ──────────────
+ * A hero screen, not a status bar — see Welcome.tsx's own header. Still
+ * inside `.edge-panel`'s centered 720px column: unlike FirstRun's harness
+ * grid, a single vertical stack of hero content has no reason to claim the
+ * window's full width. */
+
+.edge-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex: 1 1 auto;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.edge-welcome__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.edge-welcome__mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--accent, #7aa2f7);
+  color: #0d0f13;
+  font-size: 26px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edge-welcome__title {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.edge-welcome__lede {
+  margin: 0;
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 13px;
+}
+
+.edge-welcome__primary {
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 28px;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent, #7aa2f7);
+  color: #0d0f13;
+  cursor: pointer;
+  margin-top: 4px;
+}
+
+.edge-welcome__primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.edge-welcome__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 280px;
+  color: var(--fg-muted, #9aa1ac);
+  font-size: 12px;
+}
+
+.edge-welcome__divider::before,
+.edge-welcome__divider::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border, #2a2f38);
+}
+
+.edge-welcome__join {
+  width: 100%;
+  max-width: 320px;
+  text-align: left;
+}
+
+/* ── Shell (App.tsx's `shell` view: NavRail + a switchable content pane,
+ * revised 2026-09-13, operator directive: "settings, area, side menu, just
+ * like the web application"). Uses the panel's full width — a rail+content
+ * layout has nothing to gain from a reading-width cap designed for prose,
+ * and now (see `.edge-panel`'s own correction above) actually gets it. */
+
+.edge-shell {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  gap: 20px;
+}
+
+.edge-shell__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* The reading-width cap lives HERE, not on `.edge-shell` — the rail is
+   * fixed-width and shouldn't be part of what's being kept narrow; a
+   * decision card or a timeline entry is. Left-aligned under the rail
+   * (no `margin: 0 auto`) rather than centered in the remaining space,
+   * matching Slack/Mail's own content pane: it starts where the rail ends. */
+  max-width: 820px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 8px;
+}
+
+.edge-nav-rail {
+  flex: 0 0 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--border, #2a2f38);
+  padding-right: 12px;
+}
+
+.edge-nav-rail__org {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #2a2f38);
+  background: var(--bg-raised, #171a20);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.edge-nav-rail__org-monogram {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--accent, #7aa2f7);
+  color: #0d0f13;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edge-nav-rail__org-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.edge-nav-rail__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edge-nav-rail__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edge-nav-rail__item:hover {
+  background: var(--bg-raised, #171a20);
+}
+
+.edge-nav-rail__item[data-active='true'] {
+  background: var(--bg-raised, #171a20);
+  font-weight: 600;
+}
+
+.edge-nav-rail__glyph {
+  flex: 0 0 auto;
+  width: 18px;
+  text-align: center;
+}
+
+.edge-nav-rail__footer {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--fg-muted, #9aa1ac);
+  border-top: 1px solid var(--border, #2a2f38);
+}
+
+.edge-nav-rail__email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* The voluntary switcher, opened from `NavRail`'s org button or Settings'
+ * "Switch organization" — a centered overlay on top of the shell, closable,
+ * unlike the mandatory page-mode picker below it. */
+.edge-org-switcher-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 64px;
+  background: rgba(13, 15, 19, 0.6);
+  z-index: 10;
+}
+
+.edge-org-switcher-overlay .edge-org-switcher {
+  width: 100%;
+  max-width: 420px;
+  margin: 0;
+  border-top: none;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--bg, #0d0f13);
+  border: 1px solid var(--border, #2a2f38);
+}
+
+/* The mandatory, full-screen org picker (`OrgSwitcher` with no `onClose`) —
+ * same list markup as the modal, centered and given room to breathe since
+ * nothing else is on screen with it. */
+.edge-org-switcher--page {
+  max-width: 420px;
+  margin: 32px auto 0;
+  border-top: none;
+  padding-top: 0;
+}
+
+.edge-org-switcher--page .edge-org-switcher__header {
+  font-size: 16px;
+  justify-content: center;
+  margin-bottom: 8px;
 }

@@ -63,8 +63,8 @@ import { resolveLoginShellPath } from './harness/shell-path';
 import {
   BUZZ_DISPLAY_NAME,
   BUZZ_HOST_ID,
-  BUZZ_PASTE_VALUES,
   buzzArchiveStep,
+  buzzPasteValues,
   detectBuzz,
   draftCreate,
   listChannels,
@@ -1306,7 +1306,7 @@ export class EdgeDaemon {
     const already = readManagedAgents().find(runsLandfallEdge);
     if (already) {
       this.recordHostAttachment(hostId, input.channelId, already.pubkey, already.displayName);
-      return { outcome: 'verified', pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] } };
+      return { outcome: 'verified', pasteValues: buzzPasteValues() };
     }
 
     const drafted = await draftCreate({
@@ -1323,7 +1323,7 @@ export class EdgeDaemon {
     this.startHostAttachPoll(hostId, input.channelId);
     return {
       outcome: 'pending',
-      pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] },
+      pasteValues: buzzPasteValues(),
       nextStep: 'approve-in-buzz',
       ...(drafted.ok
         ? {}
@@ -1410,7 +1410,7 @@ export class EdgeDaemon {
         ...(attachment ? { attachment } : {}),
         ...(host.id === BUZZ_HOST_ID
           ? {
-              pasteValues: { ...BUZZ_PASTE_VALUES, agentArgs: [...BUZZ_PASTE_VALUES.agentArgs] },
+              pasteValues: buzzPasteValues(),
               channels: host.installed ? listChannels() : [],
             }
           : {}),

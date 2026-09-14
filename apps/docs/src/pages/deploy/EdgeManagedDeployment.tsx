@@ -243,9 +243,10 @@ export function EdgeManagedDeploymentDoc(): React.ReactElement {
         when that happens.
       </p>
       <p>
-        Landfall Edge also has a built-in updater for unmanaged, personally-owned Macs. It{' '}
-        <strong>disables itself</strong> when it detects a managed preference forcing it off, so
-        a machine you manage does not update itself underneath you.
+        Landfall Edge also has a built-in updater for{' '}
+        <a href="/edge">unmanaged, personally-owned Macs</a>. It <strong>disables itself</strong>{' '}
+        when it detects a managed preference forcing it off, so a machine you manage does not
+        update itself underneath you.
       </p>
 
       <h2 id="endpoint-security">For your endpoint-security team</h2>

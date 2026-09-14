@@ -32,7 +32,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { appBundleCandidates, homeDir } from './discover';
+import { appBundleCandidates, homeDir, isOnPath } from './discover';
 
 /** The host id, the string `attach {host}` and `attach_hosts.host_id` carry. */
 export const BUZZ_HOST_ID = 'buzz';
@@ -40,12 +40,59 @@ export const BUZZ_DISPLAY_NAME = 'Buzz Desktop';
 
 /** What the OWNER types into Buzz's create-agent form. `mcpCommand` is empty
  * on purpose: Edge declares its own MCP server on `session/new` (T168), and a
- * second one from the form would shadow the `landfall` name. */
+ * second one from the form would shadow the `landfall` name.
+ *
+ * `agentCommand` here is the FALLBACK/documented value, not necessarily what
+ * gets shown — see {@link buzzPasteValues}. It stays a bare literal because
+ * every existing test asserts against it directly and it is still exactly
+ * right on a machine where the shim genuinely is on `PATH`. */
 export const BUZZ_PASTE_VALUES = {
   agentCommand: 'landfall-edge',
   agentArgs: ['acp'],
   mcpCommand: '',
 } as const;
+
+/**
+ * The command to hand the owner, resolved against what this machine can
+ * actually run rather than assumed.
+ *
+ * ⚠️ THE BARE `landfall-edge` NAME ONLY WORKS WHEN SOMETHING PUT IT ON
+ * `PATH`. The `.pkg`/MDM install does, via `postinstall.sh`'s
+ * `/usr/local/bin/landfall-edge` symlink. A DMG install has no postinstall
+ * script (electron-builder.yml's own header) and `self-register.ts`
+ * deliberately does not attempt that symlink itself: `/usr/local/bin` is
+ * root-owned on a stock macOS install (verified: `root:wheel`, mode `755`,
+ * no group-write even for an admin user) and an unprivileged panel process
+ * cannot create anything there. Silently handing the owner a command that
+ * will not resolve would make Buzz attach fail with no visible reason.
+ *
+ * So: prefer the bare name when it is genuinely on `PATH` (`isOnPath`, the
+ * same primitive every other harness probe in `discover.ts` uses); otherwise
+ * fall back to the absolute path of the `landfall-edge.sh` shim inside THIS
+ * machine's own installed bundle (`extraResources` in electron-builder.yml
+ * puts it at `Contents/Resources/landfall-edge.sh`, unconditionally, on
+ * every install shape). That needs no elevation and no `PATH` at all — Buzz
+ * Desktop spawns whatever `agent_command_override` names, absolute or not.
+ * Re-read on every call, never cached: the two probes below are cheap
+ * (`isOnPath`) or a single `existsSync`, and a shim installed by a later
+ * `.pkg` update on top of a DMG install must be picked up without a restart.
+ */
+export function resolvedAgentCommand(): string {
+  if (isOnPath('landfall-edge')) return 'landfall-edge';
+  const shim = join(appBundleCandidates('Landfall Edge')[0]!, 'Contents', 'Resources', 'landfall-edge.sh');
+  return existsSync(shim) ? shim : BUZZ_PASTE_VALUES.agentCommand;
+}
+
+/** {@link BUZZ_PASTE_VALUES}, with `agentCommand` resolved for this machine —
+ * what `attachHost`/`hostsForPanel` actually hand the panel. A fresh object
+ * each call, matching `resolvedAgentCommand`'s own re-read-per-call rule. */
+export function buzzPasteValues(): { agentCommand: string; agentArgs: string[]; mcpCommand: string } {
+  return {
+    agentCommand: resolvedAgentCommand(),
+    agentArgs: [...BUZZ_PASTE_VALUES.agentArgs],
+    mcpCommand: BUZZ_PASTE_VALUES.mcpCommand,
+  };
+}
 
 /** The owner's detach step. Edge cannot stop a process Desktop supervises and
  * must not touch its key file, so the owner archives the identity. */
@@ -151,11 +198,13 @@ export function readManagedAgents(path: string = managedAgentsPath()): ManagedAg
   return out;
 }
 
-/** Does this agent entry run Edge? The owner may have typed a bare name or a
- * full path; either ends in the shim's name. */
+/** Does this agent entry run Edge? The owner may have pasted the bare name, a
+ * `/usr/local/bin/landfall-edge` symlink path (the `.pkg` shape), or the
+ * absolute in-bundle `landfall-edge.sh` path {@link resolvedAgentCommand}
+ * falls back to on a DMG install — all three must verify an attachment. */
 export function runsLandfallEdge(agent: ManagedAgentSummary): boolean {
   const command = agent.agentCommandOverride.trim();
-  return command === 'landfall-edge' || command.endsWith('/landfall-edge');
+  return command === 'landfall-edge' || command.endsWith('/landfall-edge') || command.endsWith('/landfall-edge.sh');
 }
 
 export interface DraftCreateInput {

@@ -48,7 +48,7 @@ import { ConnectionState, StaleBadge } from './ConnectionState';
 import { DecisionsPanel } from './DecisionsPanel';
 import { buildDecisionsView } from './decisions-view';
 import { FirstRun } from './FirstRun';
-import { GuardrailStatus } from './GuardrailStatus';
+import { GuardrailIndicator } from './GuardrailIndicator';
 import { JoinFlow } from './JoinFlow';
 import { AttachModePicker } from './AttachModePicker';
 import {
@@ -80,10 +80,11 @@ import {
   type PanelDaemonState,
   type PanelFrame,
 } from './daemon';
-import { OrgSessionBar } from './OrgSessionBar';
 import { Dashboard } from './Dashboard';
 import { Settings } from './Settings';
 import { OrgSwitcher } from './OrgSwitcher';
+import { Welcome } from './Welcome';
+import { NavRail, type NavPage } from './NavRail';
 
 const EMPTY_DASHBOARD: DashboardSnapshot = {
   incidents: { value: [], stale: false },
@@ -149,11 +150,13 @@ export function App({ onJoin }: AppProps): JSX.Element {
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
   const [dashboard, setDashboard] = useState<DashboardSnapshot>(EMPTY_DASHBOARD);
-  // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3):
-  // per-machine, per-viewer navigation only — never a fact the daemon's
-  // mirror depends on, same reasoning `firstRunDone` above already
-  // documents for exactly this class of state.
-  const [showSettings, setShowSettings] = useState(false);
+  // specs/20260911-153730-org-signin-dashboard, T045-T047 (User Story 3),
+  // extended 2026-09-13 into a real page-nav state (`page`) rather than a
+  // single settings boolean, so Home/Attach/Settings are distinct
+  // destinations behind `NavRail` instead of one long scroll. Both remain
+  // per-machine, per-viewer only — never a fact the daemon's mirror depends
+  // on, same reasoning `firstRunDone` above already documents.
+  const [page, setPage] = useState<NavPage>('home');
   const [showOrgSwitcher, setShowOrgSwitcher] = useState(false);
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -305,58 +308,63 @@ export function App({ onJoin }: AppProps): JSX.Element {
     );
   }
 
-  if (showSettings) {
-    // ⚠️ THE WHOLE SCREEN, same reasoning `FirstRun`'s early return uses:
-    // one decision at a time. `showOrgSwitcher` renders ON TOP of it rather
-    // than replacing it, since switching is a sub-action of the account
-    // cluster, not a separate destination.
-    return (
-      <div className="edge-panel">
-        <div className="edge-settings__nav">
-          <button type="button" onClick={() => setShowSettings(false)}>
-            ← Back
-          </button>
-        </div>
-        <Settings
-          session={orgSession}
-          onSignIn={onOrgSignIn}
-          onSignOut={onOrgSignOut}
-          onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
-        />
-        {showOrgSwitcher ? (
-          <OrgSwitcher session={orgSession} onClose={() => setShowOrgSwitcher(false)} onSwitched={refresh} />
-        ) : null}
-      </div>
-    );
-  }
+  // ── View selection (revised 2026-09-13, operator directive: a Slack-like
+  // multi-page flow instead of one long scroll) ───────────────────────────
+  //
+  // Three destinations past FirstRun, and the ORDER below is the rule:
+  //   'welcome'    — nobody is signed in and no incident is open. One clear
+  //                  action (sign in), plus the join-by-link path FR-008
+  //                  still guarantees works with no account at all.
+  //   'org-picker' — signed in, more than one org, none chosen, and NOT
+  //                  already mid-incident. `orgSignIn()`'s own v1 policy
+  //                  (main.ts) never auto-picks among several orgs, so this
+  //                  is the one state a plain sign-in can leave someone in.
+  //   'shell'      — everything else: a chosen org, OR no org needed because
+  //                  a direct `/j/<code>` link already did the joining
+  //                  (quickstart.md's own "signed in AND mid-incident via a
+  //                  direct link simultaneously" edge case takes this path
+  //                  precisely because `!joined` is false).
+  const view: 'welcome' | 'org-picker' | 'shell' =
+    !orgSession.signedIn && !joined
+      ? 'welcome'
+      : orgSession.signedIn && !orgSession.orgSlug && !joined
+        ? 'org-picker'
+        : 'shell';
+
+  const warRoomContent = joined ? (
+    <>
+      <IncidentHeader frame={frame!.value} aged={frame!} />
+      <OpenDecisions frame={frame!.value} />
+      {/* US4: proposals with their human votes and — kept structurally
+          apart — the agents' evidence. Placed above the line claims because
+          an open proposal is the thing in this panel that is waiting on a
+          person. */}
+      <DecisionsPanel rows={decisions} onVote={onVote} />
+      <LineClaims claims={claims} />
+      <Presence frame={frame!.value} />
+      <Timeline rows={timeline?.value ?? []} />
+    </>
+  ) : null;
 
   return (
     <div className="edge-panel">
-      <ConnectionState state={state} freshnessMs={frame?.freshnessMs} />
-
-      {/* specs/20260911-153730-org-signin-dashboard, T024/T025/T045-T047:
-          additive, rendered whenever the daemon is reachable — never a gate
-          on the join-by-link or harness-attach flows below (FR-008). The
-          full account/org cluster and org-switcher live in Settings
-          (opened via the gear button here); this bar is the minimal,
-          always-visible US1 surface. */}
-      {state.kind === 'connected' ? (
-        <div className="edge-org-session-row">
-          <OrgSessionBar session={orgSession} onSignIn={onOrgSignIn} onSignOut={onOrgSignOut} />
-          <button type="button" onClick={() => setShowSettings(true)} aria-label="Settings">
-            ⚙ Settings
-          </button>
-        </div>
-      ) : null}
-
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
-          "not joined". Guardrails are TENANT configuration, not incident state
-          (`data-model.md` §11), and the one thing this surface must never do is
-          let its absence be read as reassurance: a local PDP is only as strong
-          as the process running it, and FR-040/SC-012 REQUIRE that an
-          investigator can quit Edge and keep working. Hiding it until somebody
-          joins a room would mean the panel says nothing about guardrails at
-          exactly the moment somebody is deciding whether to rely on them. */}
+          "not joined", "not signed in", and mid-onboarding — REVISED
+          2026-09-13 into a compact status row rather than a pinned-open
+          paragraph. Guardrails are TENANT configuration, not incident state
+          (`data-model.md` §11), and the one thing this surface must never do
+          is let its absence be read as reassurance: a local PDP is only as
+          strong as the process running it, and FR-040/SC-012 REQUIRE that an
+          investigator can quit Edge and keep working. The binding
+          requirement is "never hidden, never inferred" — satisfied by
+          `GuardrailIndicator`'s dot being unconditional and identical on
+          every page, not by the full explanation being force-printed on all
+          of them; that text is one click away (`GuardrailIndicator.tsx`'s
+          own header has the full reasoning), same as every macOS menu-bar
+          status item works. Stays above the `view`/`page` branching below,
+          not inside any one destination, for the same reason it always did:
+          nothing about guardrail visibility should depend on which page is
+          selected. */}
       {/* ⚠️ THE WHOLE `guardrail` OBJECT IS PASSED, `enforcement` INCLUDED. It
           used to pass `state` alone, so `buildGuardrailView` fell back to its
           (then optimistic) default and rendered "Guardrails active … refused
@@ -364,63 +372,90 @@ export function App({ onJoin }: AppProps): JSX.Element {
           which refused nothing. The daemon measures enforcement from the
           harness's own settings file; the panel renders it rather than assuming
           it. */}
-      <GuardrailStatus
-        guardrail={
-          state.kind === 'connected'
-            ? state.status.guardrail
-            : { state: 'inactive', enforcement: 'advisory' }
-        }
-        daemonAbsent={state.kind !== 'connected'}
-      />
-
-      {!joined ? (
-        <>
-          {/* specs/20260911-153730-org-signin-dashboard, T040/T041: the
-              org-wide home surface, shown alongside — never instead of —
-              the existing join-by-link flow below (FR-008). A user who has
-              never signed in, or belongs to more than one org and hasn't
-              chosen one yet, sees only JoinFlow, exactly as today. */}
-          {orgSession.signedIn && orgSession.orgSlug ? (
-            <Dashboard dashboard={dashboard} onOpenIncident={onOpenIncident} />
-          ) : null}
-          <JoinFlow onJoin={onJoin} />
-        </>
-      ) : (
-        <>
-          <IncidentHeader frame={frame.value} aged={frame} />
-          <OpenDecisions frame={frame.value} />
-          {/* US4: proposals with their human votes and — kept structurally
-              apart — the agents' evidence. Placed above the line claims because
-              an open proposal is the thing in this panel that is waiting on a
-              person. */}
-          <DecisionsPanel rows={decisions} onVote={onVote} />
-          <LineClaims claims={claims} />
-          <Presence frame={frame.value} />
-          <Timeline rows={timeline?.value ?? []} />
-        </>
-      )}
-
-      {/* FR-033 / FR-043: how Landfall attaches, per harness, plus the hosts
-          that can spawn it (feature 20260905-104436, T039). Rendered whenever
-          the daemon is reachable — attaching is a machine-level choice, not an
-          incident-level one, and Buzz's owner approves the drafted agent before
-          any incident exists. */}
-      {state.kind === 'connected' ? (
-        <AttachModePicker
-          views={attachViews}
-          hosts={hostViews}
-          attached={attached}
-          onAttach={onAttachHarness}
-          onAttachHost={async (hostId, channelId) => {
-            await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
-            await refresh();
-          }}
-          onDetachHost={async (hostId) => {
-            await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
-            await refresh();
-          }}
+      <div className="edge-status-bar">
+        <ConnectionState state={state} />
+        <GuardrailIndicator
+          guardrail={
+            state.kind === 'connected'
+              ? state.status.guardrail
+              : { state: 'inactive', enforcement: 'advisory' }
+          }
+          daemonAbsent={state.kind !== 'connected'}
         />
-      ) : null}
+      </div>
+
+      {view === 'welcome' ? (
+        <div className="edge-panel__prose">
+          <Welcome onSignIn={onOrgSignIn} onJoin={onJoin} />
+        </div>
+      ) : view === 'org-picker' ? (
+        <div className="edge-panel__prose">
+          <OrgSwitcher session={orgSession} onSwitched={refresh} />
+        </div>
+      ) : (
+        <div className="edge-shell">
+          <NavRail
+            page={page}
+            onNavigate={setPage}
+            session={orgSession}
+            onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
+            inWarRoom={joined}
+            onSignIn={orgSession.signedIn ? undefined : onOrgSignIn}
+          />
+          <div className="edge-shell__content">
+            {joined ? (
+              warRoomContent
+            ) : page === 'attach' ? (
+              /* FR-033 / FR-043: how Landfall attaches, per harness, plus the
+                 hosts that can spawn it (feature 20260905-104436, T039).
+                 Attaching is a machine-level choice, not an incident-level
+                 one — reachable here regardless of sign-in state. */
+              state.kind === 'connected' ? (
+                <AttachModePicker
+                  views={attachViews}
+                  hosts={hostViews}
+                  attached={attached}
+                  onAttach={onAttachHarness}
+                  onAttachHost={async (hostId, channelId) => {
+                    await attachHost(hostId, channelId, `panel-attach-host-${hostId}-${Date.now()}`);
+                    await refresh();
+                  }}
+                  onDetachHost={async (hostId) => {
+                    await detachHost(hostId, `panel-detach-host-${hostId}-${Date.now()}`);
+                    await refresh();
+                  }}
+                />
+              ) : (
+                <p className="edge-empty">Landfall Edge is not running, so nothing can attach right now.</p>
+              )
+            ) : page === 'settings' ? (
+              <Settings
+                session={orgSession}
+                onSignIn={onOrgSignIn}
+                onSignOut={onOrgSignOut}
+                onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
+              />
+            ) : (
+              <>
+                {/* specs/20260911-153730-org-signin-dashboard, T040/T041: the
+                    org-wide home surface — shown once an org is active. A
+                    signed-out or not-yet-chosen-org viewer never reaches
+                    'shell' without `joined` being true (see `view` above), so
+                    this branch is reached only with a real org active. */}
+                {orgSession.signedIn && orgSession.orgSlug ? (
+                  <Dashboard dashboard={dashboard} onOpenIncident={onOpenIncident} />
+                ) : null}
+                <JoinFlow onJoin={onJoin} />
+              </>
+            )}
+          </div>
+          {showOrgSwitcher ? (
+            <div className="edge-org-switcher-overlay">
+              <OrgSwitcher session={orgSession} onClose={() => setShowOrgSwitcher(false)} onSwitched={refresh} />
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

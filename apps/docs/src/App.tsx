@@ -3,6 +3,7 @@ import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
 import { GettingStarted } from './pages/GettingStarted';
 import { ClaudeCode } from './pages/ClaudeCode';
+import { EdgeDoc } from './pages/Edge';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { DatadogDoc } from './pages/integrations/Datadog';
@@ -67,6 +68,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
   '/getting-started': () => <GettingStarted />,
   '/claude-code': () => <ClaudeCode />,
+  '/edge': () => <EdgeDoc />,
   '/cli': () => <CliReference />,
   '/deploy/edge': () => <EdgeManagedDeploymentDoc />,
   '/integrations/coralogix': () => <CoralogixDoc />,
