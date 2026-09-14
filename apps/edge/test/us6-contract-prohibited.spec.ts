@@ -70,8 +70,15 @@ describe('§8 — Landfall Edge is NEVER the agent (A2, FR-034)', () => {
     // investigator's model credentials — and must therefore not STRIP the
     // environment that carries them either. A filtered env is an adapter that
     // cannot authenticate, presented to the investigator as "Landfall broke my
-    // harness".
-    expect(code(join(ACP_DIR, 'connect.ts'))).toContain('env: process.env');
+    // harness". Since T083 the environment is the parent's SPREAD plus the
+    // launch's additions; the only variable ever removed is Electron's own
+    // `ELECTRON_RUN_AS_NODE` (a native adapter must not be run as Node).
+    const connect = code(join(ACP_DIR, 'connect.ts'));
+    expect(connect).toContain('...base, ...launch.env');
+    for (const removal of connect.matchAll(/delete\s+env(?:\.|\[)([A-Za-z_'"]+)/g)) {
+      expect(removal[1]).toBe('ELECTRON_RUN_AS_NODE');
+    }
+    expect(connect).not.toMatch(/API_KEY|TOKEN|SECRET/);
   });
 });
 

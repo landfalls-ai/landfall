@@ -467,18 +467,18 @@ user-mode removal; updater only when signed.
 
 **Independent Test**: quickstart §6 on a clean Mac.
 
-- [ ] T082 [US6] Create `apps/edge/build/vendor-adapters.mjs`: `npm install --omit=dev
+- [X] T082 [US6] Create `apps/edge/build/vendor-adapters.mjs`: `npm install --omit=dev
       --ignore-scripts` of `@agentclientprotocol/claude-agent-acp@0.70.0` and
       `@agentclientprotocol/codex-acp@1.7.0` into `apps/edge/build/adapters/node_modules`; assert
       no `.node` file exists (stop on any); wire it into the `edge:build` target in
       `apps/edge/project.json` and ship `build/adapters/` via `extraResources` in
       `apps/edge/electron-builder.yml`
-- [ ] T083 [US6] In `apps/edge/src/daemon/acp/adapters.ts` add `launch: { kind: 'bundled', entry }`
+- [X] T083 [US6] In `apps/edge/src/daemon/acp/adapters.ts` add `launch: { kind: 'bundled', entry }`
       for the two pins; in `apps/edge/src/daemon/acp/connect.ts` `spawnAdapter()` run bundled
       adapters as `ELECTRON_RUN_AS_NODE=1 <process.execPath> <resourcesPath>/adapters/…/<bin>`
       and delete `ELECTRON_RUN_AS_NODE` from the env for native adapters (cursor, gemini,
       copilot); remove the T010 `npx` precondition for the bundled pair
-- [ ] T084 [P] [US6] Extend `apps/edge/test/us6-fallback.spec.ts`: `ACP_CAPABILITIES` pins equal
+- [X] T084 [P] [US6] Extend `apps/edge/test/us6-fallback.spec.ts`: `ACP_CAPABILITIES` pins equal
       the vendored manifest versions; bundled launch argv shape; native adapters' env lacks
       `ELECTRON_RUN_AS_NODE`
 - [ ] T085 [US6] Add `components` to `READ_VERBS` and `installComponent` (with the recorded

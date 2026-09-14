@@ -35,6 +35,16 @@
 - **UNVERIFIABLE offline** (senior review F18): neither package is in the workspace, so their
   `bin` entries and native dependencies are checked by `vendor-adapters.mjs`'s assertion at build
   time — that assertion is the gate, and a `.node` file is a stop.
+- **Measured at implementation (T082, 2026-09-14)**: a plain `npm install` of the two pins is
+  611 MB, because each adapter's SDK declares the harness's own native binary as a per-platform
+  optional dependency (`@anthropic-ai/claude-agent-sdk-darwin-arm64`, 292 MB; `@openai/codex-darwin-arm64`,
+  258 MB), and both adapters resolve that copy first. Shipping it would put a second, unsigned copy
+  of a harness the Full tier already requires installed into every DMG. So the install is
+  `--omit=optional` (61 MB), the script also stops on any harness platform package, and the adapter
+  is pointed at the installed harness through the env var it honours (`claude-agent-acp`:
+  `CLAUDE_CODE_EXECUTABLE`; `codex-acp`: `CODEX_PATH`), resolved on PATH at spawn
+  (`AdapterPin.launch.harnessPathEnv`). `launchFor` falls back to `npx` only when the build carries
+  no adapter (a source checkout), and `discover.ts` keeps the npx precondition for that case only.
 - `discover.ts` `fullTier()`: until the bundled launch exists for a harness, precondition
   `isOnPath('npx')` with reason "needs Node and npx on your PATH" — shown disabled in the sheet.
 - Version parity: `ACP_CAPABILITIES` pins (`discover.ts:107-113`) must equal the vendored

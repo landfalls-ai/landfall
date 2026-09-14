@@ -73,6 +73,13 @@ extraResources:
     to: acp-agent.js
   - from: dist/main/mcp-serve.js
     to: mcp-serve.js
+  # The Full-tier ACP adapters (T082; contracts/self-install.md §2), installed
+  # at build time by build/vendor-adapters.mjs at the versions
+  # build/adapters/package.json pins. OUTSIDE the asar so the daemon's own
+  # binary can run them as Node (`ELECTRON_RUN_AS_NODE=1 <app> <entry>`), which
+  # is what removes the npx-on-PATH precondition from the Full tier.
+  - from: build/adapters/node_modules
+    to: adapters/node_modules
 
 mac:
   category: public.app-category.developer-tools

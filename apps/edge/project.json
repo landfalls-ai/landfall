@@ -17,8 +17,11 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "node build/embed-persona.mjs && electron-vite build",
+        "command": "node build/vendor-adapters.mjs && node build/embed-persona.mjs && electron-vite build",
         "cwd": "apps/edge"
+      },
+      "metadata": {
+        "description": "vendor-adapters.mjs (T082) installs the two Full-tier ACP adapters into build/adapters/node_modules at their pinned versions (idempotent, offline once done) so the bundle needs no Node or npx on the responder's machine; electron-builder ships that directory as Contents/Resources/adapters."
       }
     },
     "lint": {

@@ -37,6 +37,7 @@ import { join } from 'node:path';
 
 import { CAPTURE_HOSTS, type CaptureHost } from '../capture/classify';
 import { readCodexHooksFlag } from '../capture/hooks';
+import { bundledAdapterEntry, pinFor } from '../acp/adapters';
 import { readAllowRulePrecondition, type AllowRulePrecondition } from '../acp/capabilities';
 import { defaultTierEnforcement } from '../guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../guardrails/pdp';
@@ -338,10 +339,6 @@ export function discoverHarnesses(options: DiscoverOptions = {}): DiscoveredHarn
   });
 }
 
-/** The harnesses whose pinned ACP adapter (`acp/adapters.ts`) is launched as
- * `npx …` rather than as a native binary. Kept beside `fullTier` rather than
- * derived from `ADAPTER_PINS` to avoid an import cycle; T090 retires both. */
-const NPX_LAUNCHED: ReadonlySet<string> = new Set(['claude-code', 'codex']);
 
 function fullTier(
   descriptor: HarnessDescriptor,
@@ -359,17 +356,17 @@ function fullTier(
   if (!installed) {
     return { tier: 'full', available: false, reason: `${descriptor.displayName} is not installed`, caveats: [] };
   }
-  // The two adapters `ADAPTER_PINS` launches through `npx` need Node on the
-  // machine, which the Edge bundle does not provide to a child process it
-  // did not spawn itself (specs/20260914-090029-edge-desktop-parity, T010).
-  // Until T090 vendors the adapters into the bundle, an install without
-  // `npx` has no Full tier for them, and the honest place to say so is
-  // here rather than as a spawn failure on the first session.
-  if (NPX_LAUNCHED.has(descriptor.id) && !isOnPath('npx')) {
+  // The two npm adapters ship inside the bundle (T083; `acp/adapters.ts`'s
+  // header), so a packaged install needs nothing on PATH for them. A source
+  // checkout that never ran `build/vendor-adapters.mjs` falls back to `npx`,
+  // and without that either there is no Full tier; the honest place to say so
+  // is here rather than as a spawn failure on the first session.
+  const pin = pinFor(descriptor.id);
+  if (pin?.launch && !bundledAdapterEntry(descriptor.id) && !isOnPath('npx')) {
     return {
       tier: 'full',
       available: false,
-      reason: `${descriptor.displayName}'s ACP adapter needs Node and npx on your PATH`,
+      reason: `${descriptor.displayName}'s ACP adapter is not in this build and npx is not on your PATH`,
       caveats: [],
     };
   }

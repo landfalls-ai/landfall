@@ -11,7 +11,7 @@
 // `embeddedContext` is false on Cursor, and steering is true on Claude and Codex
 // only. Those measurements are what this file asserts are actually reaching the
 // investigator.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -177,6 +177,16 @@ describe('a tier that is unavailable says WHY', () => {
 
     sandbox.installBinary('npx');
     expect(find('claude-code').tiers.find((t) => t.tier === 'full')!.available).toBe(true);
+  });
+
+  it('a build that carries the adapter needs neither Node nor npx (T083)', () => {
+    sandbox.installBinary('claude');
+    const entry = join(sandbox.resourcesRoot, 'adapters', 'node_modules', '@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js');
+    mkdirSync(join(entry, '..'), { recursive: true });
+    writeFileSync(entry, '// adapter\n');
+    const full = find('claude-code').tiers.find((t) => t.tier === 'full')!;
+    expect(full.available).toBe(true);
+    expect(full.reason).toBeUndefined();
   });
 
   it('a natively-launched adapter does not need npx (T010)', () => {
