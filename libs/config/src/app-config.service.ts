@@ -137,7 +137,12 @@ export class AppConfigService {
   }
 
   /** Feature 026: chat-reactive agent settings. */
-  get chatReaction(): { enabled: boolean; maxPerMin: number; mention: string; alwaysReply: boolean } {
+  get chatReaction(): {
+    enabled: boolean;
+    maxPerMin: number;
+    mention: string;
+    alwaysReply: boolean;
+  } {
     return {
       enabled: this.get('CHAT_REACTION_ENABLED') === 'true',
       maxPerMin: this.get('CHAT_REACTION_MAX_PER_MIN'),
@@ -402,9 +407,7 @@ export class AppConfigService {
     return {
       region,
       ...(endpoint ? { endpoint } : {}),
-      ...(accessKeyId && secretAccessKey
-        ? { credentials: { accessKeyId, secretAccessKey } }
-        : {}),
+      ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
     };
   }
 
@@ -430,6 +433,33 @@ export class AppConfigService {
    * after the DI container is built. Audio bytes reuse `artifacts.bucket`
    * under a distinct key prefix; there is no separate bucket setting.
    */
+  /**
+   * Which media transport and speech engine the voice room uses (2026-09-14).
+   * Defaults are the simulated token and the mock engine; a real provider is
+   * an explicit choice in config. The token pair and the STT key are read
+   * here, never by the adapters themselves, so the one place a credential
+   * enters the voice path is this getter.
+   */
+  get voiceProviders(): {
+    media: { provider: 'simulated' | 'livekit'; url?: string; apiKey?: string; apiSecret?: string };
+    stt: { provider: 'mock' | 'openai-compatible'; url?: string; apiKey?: string; model: string };
+  } {
+    return {
+      media: {
+        provider: this.get('VOICE_MEDIA_PROVIDER'),
+        url: this.get('LIVEKIT_URL'),
+        apiKey: this.get('LIVEKIT_API_KEY'),
+        apiSecret: this.get('LIVEKIT_API_SECRET'),
+      },
+      stt: {
+        provider: this.get('VOICE_STT_PROVIDER'),
+        url: this.get('VOICE_STT_URL'),
+        apiKey: this.get('VOICE_STT_API_KEY'),
+        model: this.get('VOICE_STT_MODEL'),
+      },
+    };
+  }
+
   get voiceAudio(): {
     enabled: boolean;
     retentionDaysDefault: number;
@@ -612,7 +642,9 @@ export class AppConfigService {
     // An unparseable override must not silently widen the window; fall back to
     // the compiled-in deadline rather than to "open forever".
     const closesAt =
-      parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(BROKER_WINDOW_DEFAULT_CLOSES_AT);
+      parsed && !Number.isNaN(parsed.getTime())
+        ? parsed
+        : new Date(BROKER_WINDOW_DEFAULT_CLOSES_AT);
     return { open: Date.now() < closesAt.getTime(), closesAt };
   }
 
@@ -724,7 +756,9 @@ export class AppConfigService {
     if (explicit) name = explicit;
     else if (legacy) {
       if (!(names as readonly string[]).includes(legacy)) {
-        throw new Error(`LANDFALL_AGENT_PROVIDER=${legacy} is not a known model provider (accepted: ${names.join(', ')})`);
+        throw new Error(
+          `LANDFALL_AGENT_PROVIDER=${legacy} is not a known model provider (accepted: ${names.join(', ')})`,
+        );
       }
       name = legacy as (typeof names)[number];
     }
@@ -757,7 +791,11 @@ export class AppConfigService {
   }
 
   /** Phase 1: widget executor selector and its sandbox-worker companions. */
-  get widgetExecutor(): { executor: 'inprocess' | 'sandbox-worker' | 'memory'; workerUrl: string; workerToken: string } {
+  get widgetExecutor(): {
+    executor: 'inprocess' | 'sandbox-worker' | 'memory';
+    workerUrl: string;
+    workerToken: string;
+  } {
     return {
       executor: this.get('WIDGET_EXECUTOR'),
       workerUrl: this.get('SANDBOX_WORKER_URL'),
@@ -783,12 +821,25 @@ export class AppConfigService {
   /** Phase 3: audit sink selector and fan-out list. */
   get auditSink(): { primary: 'postgres' | 'memory'; fanout: string[] } {
     const raw = this.get('AUDIT_SINK_FANOUT').trim();
-    return { primary: this.get('AUDIT_SINK'), fanout: raw === '' ? [] : raw.split(',').map((s) => s.trim()).filter(Boolean) };
+    return {
+      primary: this.get('AUDIT_SINK'),
+      fanout:
+        raw === ''
+          ? []
+          : raw
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+    };
   }
 
   /** Phase 3: OpenFeature provider selector and flagd companions. */
   get featureFlags(): { provider: 'builtin' | 'flagd'; flagdHost: string; flagdPort: number } {
-    return { provider: this.get('FEATURE_FLAGS_PROVIDER'), flagdHost: this.get('FLAGD_HOST'), flagdPort: this.get('FLAGD_PORT') };
+    return {
+      provider: this.get('FEATURE_FLAGS_PROVIDER'),
+      flagdHost: this.get('FLAGD_HOST'),
+      flagdPort: this.get('FLAGD_PORT'),
+    };
   }
 
   /** Phase 3: workflow runner selector. */
@@ -803,7 +854,11 @@ export class AppConfigService {
 
   /** Phase 0: companions for INTEGRATION_SECRETS_BACKEND=vault (OpenBao/Vault KV v2). */
   get vault(): { addr: string; token: string; mount: string } {
-    return { addr: this.get('VAULT_ADDR'), token: this.get('VAULT_TOKEN'), mount: this.get('VAULT_KV_MOUNT') };
+    return {
+      addr: this.get('VAULT_ADDR'),
+      token: this.get('VAULT_TOKEN'),
+      mount: this.get('VAULT_KV_MOUNT'),
+    };
   }
 
   get diagnosisExecution(): 'inline' | 'queue' {

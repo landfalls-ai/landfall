@@ -279,6 +279,23 @@ services:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/sandbox-worker
 
+  # 2026-09-14 real voice adapters: self-hosted LiveKit SFU. No mounted config file (the
+  # SSM Advanced param this whole compose file lives in is capped at 8192 bytes) — every
+  # setting is one of livekit-server's own generated env vars. Signaling (port 7880) rides
+  # the compose network only, reached via Caddy's /rtc/* proxy on the existing HTTPS site;
+  # the two published ports below are the actual media path, which Caddy cannot proxy —
+  # network.aws_security_group.app_instance opens the matching pair on the instance itself.
+  livekit:
+    image: livekit/livekit-server:v1.13.6
+    environment:
+      LIVEKIT_KEYS: "$${LIVEKIT_API_KEY}: $${LIVEKIT_API_SECRET}"
+      LIVEKIT_RTC_USE_EXTERNAL_IP: "true"
+      UDP_PORT: "7882"
+    ports:
+      - "7881:7881"
+      - "7882:7882/udp"
+    restart: unless-stopped
+
   nats:
     image: nats:2.10-alpine
     command: ["-js"]

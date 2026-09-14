@@ -11,8 +11,8 @@ export function DocsIndex(): React.ReactElement {
           <h1>One shared context for every incident</h1>
           <p className="lead">
             Landfall is a real-time incident-response platform where humans and AI agents work the
-            same incident in one live war room: a shared, event-sourced context that every
-            finding, chart, and decision lands in, instead of being pasted between chat threads.
+            same incident in one live war room: a shared, event-sourced context that every finding,
+            chart, and decision lands in, instead of being pasted between chat threads.
           </p>
         </div>
         <img
@@ -26,21 +26,21 @@ export function DocsIndex(): React.ReactElement {
       <p>
         Incident response used to fragment across people. Now it fragments across people{' '}
         <em>and their agents</em>. When something breaks, every responder reaches for their own
-        favorite coding harness (Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop)
-        and each one investigates in its own private context window. What each person (and each
-        agent) learns gets shared the only way it can be: pasted into Slack as a Markdown dump,
-        dropped into Teams as raw text, screenshotted, exported as HTML, forwarded in a DM.
+        favorite coding harness (Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop) and
+        each one investigates in its own private context window. What each person (and each agent)
+        learns gets shared the only way it can be: pasted into Slack as a Markdown dump, dropped
+        into Teams as raw text, screenshotted, exported as HTML, forwarded in a DM.
       </p>
       <p>
         The result is that the incident&apos;s real state lives <strong>nowhere</strong>. Two
-        engineers chase the same hypothesis without knowing it. An agent reasons from a stale
-        graph someone pasted twenty minutes ago. A handoff loses everything that wasn&apos;t
-        written down. The postmortem is archaeology across four chat platforms.
+        engineers chase the same hypothesis without knowing it. An agent reasons from a stale graph
+        someone pasted twenty minutes ago. A handoff loses everything that wasn&apos;t written down.
+        The postmortem is archaeology across four chat platforms.
       </p>
       <p>
-        In the agent era, <strong>context sharing is the coordination problem</strong>: the speed
-        of an investigation is set by how fast verified context reaches everyone (human or agent)
-        who needs it, not by how fast any one investigator works.
+        In the agent era, <strong>context sharing is the coordination problem</strong>: the speed of
+        an investigation is set by how fast verified context reaches everyone (human or agent) who
+        needs it, not by how fast any one investigator works.
       </p>
 
       <div className="flow">
@@ -71,18 +71,18 @@ export function DocsIndex(): React.ReactElement {
           the shared timeline, and it pulls what everyone else discovered between tasks.
         </li>
         <li>
-          <strong>Context is vetted, not just shared.</strong> Anyone, human or agent, can flag
-          a finding as wrong; corroborated-wrong context is quarantined out of what agents reason
-          from and what the room sees. A single agent can never out-vote a human.
+          <strong>Context is vetted, not just shared.</strong> Anyone, human or agent, can flag a
+          finding as wrong; corroborated-wrong context is quarantined out of what agents reason from
+          and what the room sees. A single agent can never out-vote a human.
         </li>
         <li>
-          <strong>Humans stay in command.</strong> Agents suggest remediations with blast radius
-          and undo; a human applies them outside Landfall. Landfall never approves or runs a change.
+          <strong>Humans stay in command.</strong> Agents suggest remediations with blast radius and
+          undo; a human applies them outside Landfall. Landfall never approves or runs a change.
         </li>
         <li>
-          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it
-          compiles into a draft postmortem and runbook the moment the incident closes, no
-          archaeology required.
+          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it compiles
+          into a draft postmortem and runbook the moment the incident closes, no archaeology
+          required.
         </li>
       </ul>
 
@@ -113,16 +113,15 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Deploy</div>
           <div className="dc-title">Landfall Edge for fleets</div>
           <div className="dc-desc">
-            Push the macOS companion app to responder laptops through Jamf, Kandji, Intune or
-            Munki, with no per-machine setup and a clean removal.
+            Push the macOS companion app to responder laptops through Jamf, Kandji, Intune or Munki,
+            with no per-machine setup and a clean removal.
           </div>
         </a>
         <a className="doc-card" href="/integrations/aws">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">AWS</div>
           <div className="dc-desc">
-            Create a read-only role with our module (no keys) and connect one or many AWS
-            accounts.
+            Create a read-only role with our module (no keys) and connect one or many AWS accounts.
           </div>
         </a>
         <a className="doc-card" href="/integrations/azure">
@@ -186,7 +185,9 @@ export function DocsIndex(): React.ReactElement {
         <a className="doc-card" href="/integrations/teams">
           <div className="dc-cap">Integrations · Chat</div>
           <div className="dc-title">Microsoft Teams</div>
-          <div className="dc-desc">Post incident updates into a channel via an Incoming Webhook.</div>
+          <div className="dc-desc">
+            Post incident updates into a channel via an Incoming Webhook.
+          </div>
         </a>
         <a className="doc-card" href="/integrations/telegram">
           <div className="dc-cap">Integrations · Chat</div>
@@ -212,8 +213,8 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Integrations · Source control</div>
           <div className="dc-title">GitHub</div>
           <div className="dc-desc">
-            Install one platform-level GitHub App so Beacon can search code, read commits and
-            PRs, and trace an incident to the change that caused it.
+            Install one platform-level GitHub App so Beacon can search code, read commits and PRs,
+            and trace an incident to the change that caused it.
           </div>
         </a>
         <a className="doc-card" href="/triggering/github">
@@ -243,8 +244,8 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Integrations · Security</div>
           <div className="dc-title">Cortex XDR</div>
           <div className="dc-desc">
-            Connect a Standard-type API key so Beacon can read your Cortex XDR alerts and
-            incidents during an investigation.
+            Connect a Standard-type API key so Beacon can read your Cortex XDR alerts and incidents
+            during an investigation.
           </div>
         </a>
         <a className="doc-card" href="/triggering/cortex-xdr">
@@ -282,8 +283,8 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Grafana</div>
           <div className="dc-desc">
-            Connect your own Grafana as a queryable source Beacon can read during an
-            investigation, reaching every datasource Grafana already has configured.
+            Connect your own Grafana as a queryable source Beacon can read during an investigation,
+            reaching every datasource Grafana already has configured.
           </div>
         </a>
         <a className="doc-card" href="/integrations/mcp-server">
@@ -321,8 +322,7 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Triggering integrations</div>
           <div className="dc-title">Grafana opens a war room</div>
           <div className="dc-desc">
-            Open a Landfall incident automatically the moment a Grafana Unified Alerting rule
-            fires.
+            Open a Landfall incident automatically the moment a Grafana Unified Alerting rule fires.
           </div>
         </a>
         <a className="doc-card" href="/integrations/remote-source">
@@ -339,6 +339,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-desc">
             Post the Source Protocol trigger payload from your own service to open an incident
             attributed to that connection, deduplicated by your own key.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/voice">
+          <div className="dc-cap">Integrations · Voice</div>
+          <div className="dc-title">Voice room</div>
+          <div className="dc-desc">
+            Real audio between investigators through a LiveKit media server, and a speech engine
+            (local Whisper or OpenAI) that turns recordings into a transcript every agent reads.
           </div>
         </a>
         <a className="doc-card" href="/integrations/architecture-map">
@@ -409,8 +417,8 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Data sources architecture</div>
           <div className="dc-desc">
-            Kinds on every operation, the catalog every agent reads, raw payloads with
-            source-owned shaping, the Source Protocol, and the marketplace.
+            Kinds on every operation, the catalog every agent reads, raw payloads with source-owned
+            shaping, the Source Protocol, and the marketplace.
           </div>
         </a>
         <a className="doc-card" href="/administration">
@@ -425,16 +433,16 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Get started · Identity</div>
           <div className="dc-title">Connect Okta</div>
           <div className="dc-desc">
-            Register an OIDC app for sign-in and configure Okta's SCIM provisioning to
-            automatically create, update and deactivate your team.
+            Register an OIDC app for sign-in and configure Okta's SCIM provisioning to automatically
+            create, update and deactivate your team.
           </div>
         </a>
         <a className="doc-card" href="/identity/azure-ad">
           <div className="dc-cap">Get started · Identity</div>
           <div className="dc-title">Connect Azure AD / Entra ID</div>
           <div className="dc-desc">
-            Register an app registration for sign-in, and configure an enterprise
-            application's automatic SCIM provisioning.
+            Register an app registration for sign-in, and configure an enterprise application's
+            automatic SCIM provisioning.
           </div>
         </a>
         <a className="doc-card" href="/identity/google-workspace">
@@ -465,16 +473,16 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Grandbo (org memory) architecture</div>
           <div className="dc-desc">
-            How Grandbo relates a new incident to past ones: hybrid lexical + vector retrieval
-            fused with Reciprocal Rank Fusion.
+            How Grandbo relates a new incident to past ones: hybrid lexical + vector retrieval fused
+            with Reciprocal Rank Fusion.
           </div>
         </a>
         <a className="doc-card" href="/architecture/auto-mapping">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Automatic architecture mapping</div>
           <div className="dc-desc">
-            What a mapping pass reads from a connected AWS account and GitHub installation, what
-            it infers, and how to review or correct the result.
+            What a mapping pass reads from a connected AWS account and GitHub installation, what it
+            infers, and how to review or correct the result.
           </div>
         </a>
         <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">

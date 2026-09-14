@@ -3,6 +3,17 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
+
+**Most recently shipped (2026-09-14):** real voice adapters, `specs/20260914-real-voice-adapters/plan.md`:
+LiveKit as the voice room's media transport and any OpenAI-compatible speech API as its engine, both
+chosen by `VOICE_MEDIA_PROVIDER`/`VOICE_STT_PROVIDER` and defaulting to the simulated/mock stand-ins
+everywhere except `dev`. Production wiring landed the same day (PR #2239): a self-hosted LiveKit
+container on the `dev` app instance, two new security-group ports for its media path, and a Caddy
+`/rtc` route on the existing domain — applied via a targeted `terraform apply` and verified live
+(`voice/capabilities` reports `simulatedMedia: false`, `voice/token` returns a real signed LiveKit
+JWT). STT stays on the mock engine in `dev` on purpose (operator directive: the conversation itself
+matters, not transcription derivatives) — no Whisper/OpenAI wiring exists yet.
+
 **Active plan:** `specs/20260906-204144-data-source-sdk/plan.md` (Data Source SDK: a typed
 `kind` — metrics/logs/changes/chat — on every telemetry operation, `MetricsSource`/`LogsSource`
 canonical capabilities with source-owned shape adapters (raw stays on the wire; constitution
@@ -89,9 +100,10 @@ The platform was rebranded Situ → **Landfall** and now has a real deployment p
 **Why:** the operator's personal GitHub account (`pickjonathan`, real name, personal email) was previously the committer/owner of record on `landfalls-ai`'s public repos (`landfall-cli`, `homebrew-landfall`, `landfall-aws-onboarding`), directly de-anonymizing them. `landfalls-ai` org ownership was transferred to `jhonny-landfalls` (now co-owner alongside `pickjonathan`), and the entire prior git history of the three public repos was rewritten (author/committer, commit-message `Co-authored-by:` trailers, stale `pickjonathan/landfall` path references in file content) to show only the `Jhonny` identity, then force-pushed. GitHub-native content that isn't a git object (PR/issue "opened by", comments) was cleaned up where the API allows it (comments deletable; PR authorship itself is NOT reassignable or deletable by anyone — a hard platform limit, not a choice).
 
 **How to apply:**
+
 - Before committing in `external/landfall-cli` or `external/homebrew-landfall`, confirm `git config user.email` resolves to `jhonny@landfalls.ai` (already set locally in both as of 2026-08-17). If working anywhere else under `landfalls-ai` (including this monorepo's own history, and any new `landfalls-ai` repo), set it explicitly the same way before the first commit — don't rely on a global/personal git default.
-- For `gh` CLI actions (PRs, issues, comments, releases) against any `landfalls-ai` repo, prefer an active `gh auth` session logged in as `jhonny-landfalls`. If only a `pickjonathan`-authenticated session is available, the resulting Git *content* (commits) is still fine as long as author/committer identity is set correctly per the point above — but avoid `pickjonathan`-authored PRs/issues/comments on `landfalls-ai` repos, since that authorship is permanent and cannot be fixed after the fact.
-- The private `landfall` repo's *past* history was left untouched (not public, operator-accepted), but new commits there should follow the same identity rule going forward for consistency.
+- For `gh` CLI actions (PRs, issues, comments, releases) against any `landfalls-ai` repo, prefer an active `gh auth` session logged in as `jhonny-landfalls`. If only a `pickjonathan`-authenticated session is available, the resulting Git _content_ (commits) is still fine as long as author/committer identity is set correctly per the point above — but avoid `pickjonathan`-authored PRs/issues/comments on `landfalls-ai` repos, since that authorship is permanent and cannot be fixed after the fact.
+- The private `landfall` repo's _past_ history was left untouched (not public, operator-accepted), but new commits there should follow the same identity rule going forward for consistency.
 
 ## Autopilot Safeguards & Optimizations (2026-08-11)
 
@@ -99,12 +111,14 @@ The platform was rebranded Situ → **Landfall** and now has a real deployment p
 
 **Blockers cleared (2026-08-11)** — PR #1613 merged (unblocked 056/058); 051 gated to skip e2e (CI doesn't run it); `parallelWorkers` 1→2. Commit `a87c187`.
 
-**Webhooks deployed (2026-08-11 14:35 UTC, Phase 1+2 COMPLETE)** — 6 routines now trigger on GitHub events instead of cron polling via `RemoteTrigger create_webhook_trigger`: 
+**Webhooks deployed (2026-08-11 14:35 UTC, Phase 1+2 COMPLETE)** — 6 routines now trigger on GitHub events instead of cron polling via `RemoteTrigger create_webhook_trigger`:
+
 - Phase 1 (PR routing): `PR-review` on `pull_request.synchronize`/`.labeled`; `pr-shepherd` on `pull_request_review.submitted`/`pull_request.labeled`; `feature-validation` on `issues.labeled`/`.opened`
 - Phase 1 (Spec delivery): `story-spec-planner` on `issues.labeled` (validated:accepted), `pipeline-tracer` on `workflow_run.completed`, `ticket-implementer` on `issues.labeled` (ready)
 - Expected: **50% token reduction** ($0.115→$0.058/week), **36x faster feedback** (3h→<5min). Cron cadences stay as fallback.
 
 **Lean pipeline cleanup (2026-08-11 15:52 UTC)** — reviewed all 15+ routines; disabled 15 low-value/stale:
+
 - **4 removed from autopilot scope** (non-blockers): `story-closer` (6h sweep, $0.003/week), `board-digest` (weekday digest, $0.002/week), `integration-scout` (enhancement discovery, $0.015/week), `onboarding-ux-auditor` (UX audit, $0.008/week)
 - **11 stale send_later reminders** (one-shot from 2026-08-08, already fired) — all disabled
 - **Result: 6 core routines remain** (PR-review, pr-shepherd, ticket-implementer, feature-validation, story-spec-planner, pipeline-tracer, unblock-sweeper) — high-velocity, zero noise. Total: ~$0.030/week (vs. $0.115 pre-cleanup). Constitution Check: PASS, no deviations.
@@ -113,7 +127,7 @@ Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,
 
 ## What this repo is
 
-**Landfall** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
+**Landfall** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates _in the conversation_, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
 
 **Naming:** the project/platform is **Landfall**; a single per-incident workspace inside it is a **war room**. (The repo directory is still `war-room`.)
 
@@ -163,8 +177,9 @@ with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 `.specify/local-investigation-harness/COLLAB-QUICKSTART.md`.
 
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
-- If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is *only* that resource.
-- Real application code changes belong in a PR merged to `dev` — `deploy-aws-dev.yml` builds/pushes images and redeploys on that push. It is deliberately a *lightweight* redeploy: it does **not** re-render `.env` from SSM (a routine code deploy changes no SSM parameter), so a new/changed secret still needs the targeted `terraform apply` above to actually reach the running container.
+
+- If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is _only_ that resource.
+- Real application code changes belong in a PR merged to `dev` — `deploy-aws-dev.yml` builds/pushes images and redeploys on that push. It is deliberately a _lightweight_ redeploy: it does **not** re-render `.env` from SSM (a routine code deploy changes no SSM parameter), so a new/changed secret still needs the targeted `terraform apply` above to actually reach the running container.
 - Before running any `terraform apply` in `deploy/aws/envs/{dev,prod}`, `git fetch && git log --oneline HEAD..origin/dev` — if the local checkout is behind, `app_source_revision` will show stale and an untargeted apply will trigger the local build regardless of what you actually changed.
 - Also note: `render-env.sh.tftpl`/`user_data.sh.tftpl` hardcode `NODE_ENV=production` on **every** AWS environment including `dev` — that's Node's own runtime mode, unrelated to the Terraform `environment` var (`dev`/`prod`), and it means any gate written as `NODE_ENV !== 'production'` (e.g. `DevServiceLoginModule`) can never open on live AWS `dev` either. **Correction (2026-08-12, feature 20260812-010632):** the app now does have such a variable — `DEPLOY_ENV=${environment}`, threaded by the same two `.tftpl` files (`render-env.sh.tftpl:58`), unset outside AWS. First read in `DevServiceLoginModule` (issue #306); `SelfMonReconcileService` now reads it too, to scope its CloudWatch sweep to its own environment's alarms instead of querying every environment's. An unset `DEPLOY_ENV` (local dev, CI, integration tests) must never be read as a claim about which environment you're in — both existing call sites fall back safely rather than guessing.
 
@@ -175,6 +190,7 @@ with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 CI runs a **three-tier pipeline** to minimize minutes while maintaining quality gates:
 
 ### Tier 1: Feature Branches (Minimal) ⚡
+
 - **Trigger:** Push to `NNN-*` branches (e.g., `102-cli-api-key-auth`)
 - **Cost:** ~3-5 minutes (lint + typecheck only)
 - **File:** `.github/workflows/verify-feature.yml`
@@ -182,6 +198,7 @@ CI runs a **three-tier pipeline** to minimize minutes while maintaining quality 
 - **Skip:** docs, specs, `*.md` files (path-ignore)
 
 ### Tier 2: PR to `dev`/`main` (Full Verify) ✅
+
 - **Trigger:** `pull_request` to `dev` or `main`
 - **Cost:** ~10-15 minutes (lint + typecheck + unit tests)
 - **File:** `.github/workflows/ci.yml`
@@ -189,6 +206,7 @@ CI runs a **three-tier pipeline** to minimize minutes while maintaining quality 
 - **Note:** No build (done by deploy workflow independently), no integration tests (manual only)
 
 ### Tier 3: Integration Tests (On-Demand) 🧪
+
 - **Trigger:** `workflow_dispatch` only (manual)
 - **Cost:** ~20-30 minutes (Testcontainers: Postgres + Redis + NATS + OpenFGA + MailHog)
 - **File:** `.github/workflows/ci.yml` (integration job)
@@ -218,7 +236,7 @@ Features are built by invoking the `speckit-*` skills (slash commands `/speckit.
 2. `/speckit.specify` — create the feature spec. Creates a feature branch + `specs/NNN-short-name/spec.md`.
 3. `/speckit.clarify` — resolve underspecified areas (up to 5 targeted questions encoded back into the spec).
 4. `/speckit.plan` — generate design artifacts (`plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md`).
-4.5. **Mandatory senior design review** (constitution v1.3.0, binding, added 2026-08-18): before `/speckit.tasks`, have a model more capable than the plan's author review `spec.md`+`plan.md` (+ `research.md`/`data-model.md`/`contracts/`), explicitly checking its reuse/mechanism claims against the live source, not just internal consistency. Fix every finding (or record why one is deliberately deferred) before proceeding. Not a formality — its first run caught seven must-fix errors a same-model self-review missed entirely (see the constitution's v1.3.0 Sync Impact Report and `specs/20260818-github-repo-integration/research.md`'s revision note for the concrete example).
+   4.5. **Mandatory senior design review** (constitution v1.3.0, binding, added 2026-08-18): before `/speckit.tasks`, have a model more capable than the plan's author review `spec.md`+`plan.md` (+ `research.md`/`data-model.md`/`contracts/`), explicitly checking its reuse/mechanism claims against the live source, not just internal consistency. Fix every finding (or record why one is deliberately deferred) before proceeding. Not a formality — its first run caught seven must-fix errors a same-model self-review missed entirely (see the constitution's v1.3.0 Sync Impact Report and `specs/20260818-github-repo-integration/research.md`'s revision note for the concrete example).
 5. `/speckit.tasks` — generate the dependency-ordered `tasks.md`.
 6. `/speckit.analyze` — cross-artifact consistency check across spec/plan/tasks (non-destructive).
 7. `/speckit.implement` — execute the tasks.
@@ -228,6 +246,7 @@ Supporting skills: `/speckit.checklist` (custom quality checklists) and `/specki
 ### Per-feature layout
 
 Each feature lives in `specs/NNN-short-name/` on a matching branch `NNN-short-name` (sequential 3+ digit prefix; timestamp form `YYYYMMDD-HHMMSS-name` also valid). Scripts in `.specify/scripts/bash/` resolve paths and enforce this:
+
 - `create-new-feature.sh` — creates the branch, feature dir, and seeds `spec.md` from the template.
 - `common.sh` — path/branch resolution (`get_feature_paths`, `check_feature_branch`); repo root is located by the `.specify/` marker, not git.
 - `check-prerequisites.sh` / `setup-plan.sh` — validate/prepare prerequisites for a phase.
@@ -237,6 +256,7 @@ Templates for each artifact live in `.specify/templates/` (resolved through an o
 ## Git automation (important)
 
 The **git extension** (`.specify/extensions/git/`, configured in `.specify/extensions.yml`) auto-runs hooks around every speckit phase:
+
 - `before_specify` → creates a **feature branch** automatically.
 - `before_*` / `after_*` for every phase → **auto-commit** outstanding changes (most are `optional: true`, so they prompt).
 
@@ -251,6 +271,7 @@ Landfall builds itself. A continuous **idea → validate → build → review �
 **The label ↔ board contract.** Remote routines can't write Projects v2 fields, so they express decisions as GitHub labels (`validated:accepted`, `priority:p0|p1|p2`, `review:passed`, `review:changes-requested`, `needs-human`, `needs-rebase`). `.specify/autopilot/board-sync.mjs` — run locally, every local-loop iteration, before work selection — projects those labels onto board `pickjonathan/2`'s `Status` column (including a manually-added `Needs Human` option, since `gh project`/the Projects-v2 API has no way to script adding a Status option or a workflow). This deliberately avoids ever putting a Projects-v2-scoped PAT in a repo secret.
 
 **Remote routines** (cadence and model can drift — re-list before trusting a specific value):
+
 - `feature-validation` (stage 2, Sonnet, `13 */2 * * *`) — validates ideate-stage suggestions, labels `validated:accepted` + priority.
 - `story-spec-planner` (Sonnet, `30 */4 * * *`) — turns accepted stories into `spec.md`/`tasks.md`.
 - `ticket-implementer` (Sonnet, `50 */2 * * *`, WIP cap 5) — clears its own `review:changes-requested` PRs first, then implements agent-ok'd tasks as `claude/issue-*` PRs.
@@ -265,22 +286,22 @@ Landfall builds itself. A continuous **idea → validate → build → review �
 - Plus up to 4 disabled one-shot `send_later` PR check-in reminders at any given time — ad hoc, not part of the steady-state cadence.
 
 **Local loop** (`com.landfall.autopilot`, launchd, hourly `StartInterval=3600`, `AbandonProcessGroup=true` so backgrounded workers survive the parent process exiting):
+
 1. Fail-closed guards, in order: toolchain present → no overlapping run (`shlock`, since macOS ships no `flock(1)`) → AC power only → network reachable → a durable `blockedOn` sentinel kept **outside** the worktree (so it survives the next guard's `git reset --hard`) → worktree reset to `origin/dev` in an isolated clone at `~/.landfall-autopilot/wt` (never the human's own checkout — the loop used to stall for 12h reading whatever branch a human had left checked out) → dependency reinstall only on lockfile change → `state.json.localLoopEnabled` kill switch + `state.json.blockedOn`.
 2. `board-sync.mjs` — labels → board, run before work selection so a just-validated item is eligible immediately.
 3. `consolidate.sh` (stage 5, merge) — merges approved (`review:passed` + CI green) PRs **one at a time**, re-testing every remaining PR against the new `dev` after each merge (clean rebase → force-push, let CI re-run; conflict → `needs-rebase` label, never auto-resolved).
 
-**Every base in the local loop is `dev`, never `main` (2026-09-04).** The loop's worktree, `worker.sh`'s worktree and its phase-A diff ranges, and `consolidate.sh`'s rebase base and merge target all track `origin/dev` — the branch this project deploys and treats as production. `main` is a release branch nothing deploys from and is months behind. Because every script the loop runs is read **out of that worktree**, basing it on `main` meant running months-old automation against today's PRs: on 2026-09-04 the consolidate stage force-pushed two open PRs rebased onto the August release commit, and both had to be restored with `git push --force-with-lease=<branch>:<remote sha>`. If a base ever needs to change again, change it in `local-loop.sh` first — that one file decides which copy of every other script executes.
-4. `revise.sh` (stage 4.5) — fixes PRs carrying `review:changes-requested` *before* any new work starts (closes a dead-end the pipeline originally had — nothing ever revisited a rejected PR; PR #114 and later #262 sat rejected for days before this existed). Two-attempt circuit breaker → `needs-human`, and if this stage did work this iteration, the loop stops there rather than also starting new work.
-5. Fan out **N parallel workers** (`state.json.parallelWorkers`, currently 1, capped at 6) via `worker.sh <slot>` — each owns its own worktree and atomically claims one `Ready` board item (`mkdir` is the claim, deliberately not board `Status`, because the read→write gap over the network is exactly where a double-claim happens). Each worker runs one full SDD cycle end to end: Specify → Clarify → Plan → Tasks → Implement → Verify (gate, must be green) → PR → merge per `state.json.mergeGate` (default `green-required`) → record every decision to `decisions.md` → stage the next roadmap entry. **Model-tiered**: Phase A (spec/plan/tasks — judgment-heavy: architecture, buy-vs-build evidence, what NOT to build) runs on a capable model; Phase B (implement once a good `tasks.md` exists — largely mechanical) runs on a cheaper one. The handoff is the artifacts on disk, which the SDD workflow was already structured around.
+**Every base in the local loop is `dev`, never `main` (2026-09-04).** The loop's worktree, `worker.sh`'s worktree and its phase-A diff ranges, and `consolidate.sh`'s rebase base and merge target all track `origin/dev` — the branch this project deploys and treats as production. `main` is a release branch nothing deploys from and is months behind. Because every script the loop runs is read **out of that worktree**, basing it on `main` meant running months-old automation against today's PRs: on 2026-09-04 the consolidate stage force-pushed two open PRs rebased onto the August release commit, and both had to be restored with `git push --force-with-lease=<branch>:<remote sha>`. If a base ever needs to change again, change it in `local-loop.sh` first — that one file decides which copy of every other script executes. 4. `revise.sh` (stage 4.5) — fixes PRs carrying `review:changes-requested` _before_ any new work starts (closes a dead-end the pipeline originally had — nothing ever revisited a rejected PR; PR #114 and later #262 sat rejected for days before this existed). Two-attempt circuit breaker → `needs-human`, and if this stage did work this iteration, the loop stops there rather than also starting new work. 5. Fan out **N parallel workers** (`state.json.parallelWorkers`, currently 1, capped at 6) via `worker.sh <slot>` — each owns its own worktree and atomically claims one `Ready` board item (`mkdir` is the claim, deliberately not board `Status`, because the read→write gap over the network is exactly where a double-claim happens). Each worker runs one full SDD cycle end to end: Specify → Clarify → Plan → Tasks → Implement → Verify (gate, must be green) → PR → merge per `state.json.mergeGate` (default `green-required`) → record every decision to `decisions.md` → stage the next roadmap entry. **Model-tiered**: Phase A (spec/plan/tasks — judgment-heavy: architecture, buy-vs-build evidence, what NOT to build) runs on a capable model; Phase B (implement once a good `tasks.md` exists — largely mechanical) runs on a cheaper one. The handoff is the artifacts on disk, which the SDD workflow was already structured around.
 
 **Escalation convention**, shared by every routine and the local loop: a step that can't proceed safely — a genuine design fork with no reasonable default, 2-3 failed autonomous attempts on the same point, an external credential, irreversible infra — applies label `needs-human` **and** posts a comment starting with the exact literal `❓ needs-human:` (unified after a real bug where one routine used different wording and was invisible to every routine that greps for that prefix). `unblock-sweeper` is the only thing that clears the label. The board's `Needs Human` Status column makes this visible without opening GitHub.
 
 **Git-flow** (since 2026-08-05): `dev` is a real branch — PRs target it, merging auto-deploys to the dev AWS environment — `main` is the manually-promoted release branch (no prod AWS environment exists yet, so promotion is conceptual, not an actual deploy). `integration` (Testcontainers) runs ONLY on `push: branches: ['dev']` (the same event `deploy-aws-dev.yml` reacts to) or `workflow_dispatch` — never on a PR, never on a push to `main`. `verify` (lint/typecheck/test/build, nx-affected-scoped) is the only thing that gates a PR.
 
 **Guardrails on the pipeline itself:**
+
 - Hard stops, never auto-overridden: a phase can't complete, verify is red, the Constitution Check fails, 2× repeated failure on the same feature, a genuine design-fork decision, a budget/iteration cap reached — write `state.json.blockedOn`, STOP.
 - Never weaken the product's own guardrails (suggest-only remediation, the comms approval gate, the credential proxy, tenant isolation, the sandbox) to force a feature to pass.
-- `pickjonathan/landfall` is a **private** repo, capped at 2,000 free GitHub Actions minutes/month — hit that cap 3× in one week before being raised to a $10/mo hard-capped budget. This is *why* `integration`/`e2e` are gated to the `dev` push instead of running on every PR, and why routine cadences and `ticket-implementer`'s WIP cap were tuned down from their original values.
+- `pickjonathan/landfall` is a **private** repo, capped at 2,000 free GitHub Actions minutes/month — hit that cap 3× in one week before being raised to a $10/mo hard-capped budget. This is _why_ `integration`/`e2e` are gated to the `dev` push instead of running on every PR, and why routine cadences and `ticket-implementer`'s WIP cap were tuned down from their original values.
 - Every routine and both `worker.sh`/`local-loop.sh` treat a still-`needs-human`-labeled item as an unconditional skip — only `unblock-sweeper` decides otherwise.
 
 **Known open gaps** (recorded, not fixed): nothing watches raw GitHub Actions-minutes consumption directly (only the hard $10 budget cap backstops it); no routine detects a PR stuck on a pre-migration base branch as a class (the git-flow migration's stragglers were only caught because a human noticed live); `pr-shepherd`'s story-closing signal and `story-closer`'s actual close are two separate routines coordinating only through GitHub's own state, with no shared store between them.
@@ -307,10 +328,10 @@ These constrain every feature spec and implementation. A `/speckit` plan must co
 
 Honor these design commitments so the eventual product stays coherent:
 
-- **Event-sourced incident state** — the timeline *is* the source of truth; current state is a projection (enables replay/audit/postmortem-for-free). Fits `@nestjs/cqrs`.
+- **Event-sourced incident state** — the timeline _is_ the source of truth; current state is a projection (enables replay/audit/postmortem-for-free). Fits `@nestjs/cqrs`.
 - **Generative UI over a portable spec** — agents and users emit a validated `widgets + layout + data descriptors` spec, never freeform HTML. Data is resolved on demand at render time through a guardrailed proxy, enforced per-viewer.
-- **Two-way MCP** — *inbound*: each observability/infra system (Datadog, CloudWatch/AWS, Coralogix, Grafana, Slack, PagerDuty, k8s, CI/CD) is a tool adapter with read/write tools separated for guardrails; *outbound*: a Landfall MCP server + `warroom` CLI lets external coding agents join a live incident.
+- **Two-way MCP** — _inbound_: each observability/infra system (Datadog, CloudWatch/AWS, Coralogix, Grafana, Slack, PagerDuty, k8s, CI/CD) is a tool adapter with read/write tools separated for guardrails; _outbound_: a Landfall MCP server + `warroom` CLI lets external coding agents join a live incident.
 - **Suggest only, never execute** (constitution v2.0.0, 2026-09-03) — Landfall never approves or runs a state-changing action. Agents suggest a remediation with blast radius and undo; a human applies it outside Landfall and records it as applied externally. The comms gate (a human approves a drafted stakeholder update before it is sent) is the one approval in the product.
 - **Realtime sync** — WebSocket/SSE bus pushes state + UI updates to all room members and agents; must support multi-node fan-out (e.g. Redis pub/sub adapter) from the start.
-- **Stack** (§6): NestJS/Node backend (Go permitted for two cases, per constitution v1.5.0: a narrow profiled hot path, **or** a distributed single-binary CLI an end user installs and runs — which is what `external/landfall-cli` is. Its Go rationale is *distribution*, not performance: one static binary with no runtime dependency for somebody who `brew install`s it. Feature `20260822-golang-cli-rewrite` is the record); Postgres (event store) + Redis + pgvector; Claude via the Anthropic SDK (Opus for orchestration/diagnosis, Haiku for high-frequency tasks); React + typed widget renderer frontend using the `dataviz` design system.
+- **Stack** (§6): NestJS/Node backend (Go permitted for two cases, per constitution v1.5.0: a narrow profiled hot path, **or** a distributed single-binary CLI an end user installs and runs — which is what `external/landfall-cli` is. Its Go rationale is _distribution_, not performance: one static binary with no runtime dependency for somebody who `brew install`s it. Feature `20260822-golang-cli-rewrite` is the record); Postgres (event store) + Redis + pgvector; Claude via the Anthropic SDK (Opus for orchestration/diagnosis, Haiku for high-frequency tasks); React + typed widget renderer frontend using the `dataviz` design system.
 - **Build/demo/eval without a real outage** — Phase 0 runs entirely on the **LocalStack** simulation harness driven by a scenario engine (§13); scenarios double as deterministic evals. The canonical scenario is the CloudFront 5xx / origin-rollback story used across the plan, mockup, and eval.
