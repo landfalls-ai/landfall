@@ -369,7 +369,7 @@ badge and notifications, no prose on any page.
 - [X] T066 [P] [US4] Create `apps/edge/test/attach-grid.spec.tsx`: tiles carry only icon/name/
       state; sheet lists every tier with tradeoffs present in the rendered output; recommended
       marked not preselected; unavailable disabled with reason; declined attach shows the reason
-- [ ] T067 [US4] Confirm `pnpm exec jest --config apps/edge/jest.config.ts sc015-first-run` and
+- [X] T067 [US4] Confirm `pnpm exec jest --config apps/edge/jest.config.ts sc015-first-run` and
       `us5-attach-modes` stay green; run quickstart §4
 
 **Checkpoint**: US4 acceptance scenarios 1–4 pass.

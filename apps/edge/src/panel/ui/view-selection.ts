@@ -19,6 +19,10 @@ export interface ViewInputs {
   /** Whether a war room is open (a frame exists) — by `/j/<code>` link or by
    * opening an incident from the dashboard. */
   joined: boolean;
+  /** Where the person asked to go. Attach is machine-level (FR-008: a guest
+   * can attach a harness; the menu's ⌘8 is enabled signed out), so asking
+   * for it opens the shell in guest mode rather than staying on Welcome. */
+  destinationPage?: string;
 }
 
 /**
@@ -36,8 +40,9 @@ export interface ViewInputs {
  *                  link simultaneously" edge case takes this path precisely
  *                  because `!joined` is false).
  */
-export function selectView({ orgSession, joined }: ViewInputs): PanelView {
+export function selectView({ orgSession, joined, destinationPage }: ViewInputs): PanelView {
   if (joined) return 'shell';
+  if (destinationPage === 'attach') return 'shell';
   if (!orgSession.signedIn) return 'welcome';
   if (!orgSession.orgSlug) return 'org-picker';
   return 'shell';

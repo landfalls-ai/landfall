@@ -340,7 +340,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   // multi-page flow instead of one long scroll; the rule itself moved to
   // `view-selection.ts` on 2026-09-14 so `org-picker-view.spec.tsx` can
   // drive it with fixture sessions — that file's header is the rule) ────
-  const view = selectView({ orgSession, joined });
+  const view = selectView({ orgSession, joined, destinationPage: destination.page });
   const canGoBack = backStack.length > 0;
   const page: 'home' | 'attach' | 'settings' = destination.page === 'attach' ? 'attach' : destination.page === 'settings' ? 'settings' : 'home';
   const inIncident = destination.page === 'incident' && joined;

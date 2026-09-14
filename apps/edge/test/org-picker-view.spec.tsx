@@ -33,6 +33,11 @@ describe('selectView — the top-level screen (US1 scenarios 1–4)', () => {
     expect(selectView({ orgSession: { signedIn: true }, joined: true })).toBe('shell');
   });
 
+  it('asking for Attach while signed out opens the shell in guest mode (FR-008; ⌘8)', () => {
+    expect(selectView({ orgSession: { signedIn: false }, joined: false, destinationPage: 'attach' })).toBe('shell');
+    expect(selectView({ orgSession: { signedIn: false }, joined: false, destinationPage: 'settings' })).toBe('welcome');
+  });
+
   it('a session that flips to signedIn: false mid-run → welcome on the next read, never stale org content (FR-003)', () => {
     const before = selectView({ orgSession: { signedIn: true, orgSlug: 'acme' }, joined: false });
     expect(before).toBe('shell');
