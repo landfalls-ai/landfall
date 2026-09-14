@@ -32,10 +32,20 @@ interface CrewFilterProps {
   onVoice?: () => void;
   voiceJoined?: boolean;
   voiceRecording?: boolean;
+  /** 2026-09-14: who is in the voice room right now (actor ids from the media
+   * server, this viewer included) and which of them it hears speaking. A
+   * person in the voice room with no agent joined is not in the edge roster,
+   * so they are shown from here. */
+  voiceParticipants?: string[];
+  speakingIdentities?: string[];
 }
 
 /** Counts a person once, however many agent sessions they run. */
-export function rosterCounts(roster: readonly RosterEntry[]): { humans: number; agents: number; left: number } {
+export function rosterCounts(roster: readonly RosterEntry[]): {
+  humans: number;
+  agents: number;
+  left: number;
+} {
   const live = roster.filter((p) => p.state !== 'left');
   const humans = new Set(live.map((p) => p.humanActorId)).size;
   const agents = live.filter((p) => Boolean(p.edgeAgentLabel)).length;
@@ -51,6 +61,8 @@ export function CrewFilter({
   onVoice,
   voiceJoined = false,
   voiceRecording = false,
+  voiceParticipants = [],
+  speakingIdentities = [],
 }: CrewFilterProps): React.ReactElement | null {
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
@@ -59,10 +71,21 @@ export function CrewFilter({
   const [showLeft, setShowLeft] = React.useState(false);
   // Feature 20260817-095429 (FR-012): every investigator who contributed edge
   // activity, present/away/left — not only whoever is connected right now.
-  const roster = React.useMemo(() => projectInvestigators(events, presence, Date.now()), [events, presence]);
+  const roster = React.useMemo(
+    () => projectInvestigators(events, presence, Date.now()),
+    [events, presence],
+  );
   if (roster.length === 0 && summary.length === 0 && !onVoice) return null;
 
   const counts = rosterCounts(roster);
+  // People = everyone with a live agent session OR in the voice room.
+  const livePeople = new Set(roster.filter((p) => p.state !== 'left').map((p) => p.humanActorId));
+  for (const id of voiceParticipants) livePeople.add(id);
+  counts.humans = livePeople.size;
+  const nameOf = (id: string): string => {
+    const entry = roster.find((p) => p.humanActorId === id);
+    return entry ? participantName(entry) : 'someone';
+  };
   const live = roster.filter((p) => p.state !== 'left');
   const gone = roster.filter((p) => p.state === 'left');
   const selected = subTab !== 'all' ? roster.find((p) => p.humanActorId === subTab) : undefined;
@@ -70,7 +93,8 @@ export function CrewFilter({
   const chip = (p: RosterEntry): React.ReactElement => {
     const color = agentColor(p.humanActorId);
     const active = subTab === p.humanActorId;
-    const speaking = speakingHumanActorId != null && p.humanActorId === speakingHumanActorId && p.state !== 'left';
+    const speaking =
+      speakingHumanActorId != null && p.humanActorId === speakingHumanActorId && p.state !== 'left';
     // feature 115 (US2 bug fix, research.md R4): keyed by the compound
     // `humanActorId::agentInstanceId` so simultaneous sessions of one person
     // render as distinct rows; clicking any sets the shared humanActorId.
@@ -80,7 +104,11 @@ export function CrewFilter({
         key={sessionKey}
         type="button"
         className={`wr-crew-chip${active ? ' wr-crew-chip--active' : ''}${speaking ? ' wr-crew-chip--speaking' : ''}`}
-        style={{ borderColor: color, color: active ? '#fff' : color, background: active ? color : `${color}18` }}
+        style={{
+          borderColor: color,
+          color: active ? '#fff' : color,
+          background: active ? color : `${color}18`,
+        }}
         onClick={() => setSubTab(p.humanActorId)}
         title={`${p.state === 'present' ? 'Connected now' : p.state === 'away' ? 'Connected, silent' : 'Left the room'}${p.agentInstanceId ? ` · session ${p.agentInstanceId.slice(0, 8)}` : ''}${speaking ? ' · speaking' : ''}`}
         data-state={p.state}
@@ -88,7 +116,12 @@ export function CrewFilter({
       >
         <span
           className={`wr-crew-avatar${speaking ? ' wr-crew-avatar--speaking' : ''}`}
-          style={{ background: `${color}22`, borderColor: color, color, opacity: p.state === 'present' ? 1 : 0.5 }}
+          style={{
+            background: `${color}22`,
+            borderColor: color,
+            color,
+            opacity: p.state === 'present' ? 1 : 0.5,
+          }}
         >
           {initials(participantName(p))}
         </span>
@@ -109,7 +142,9 @@ export function CrewFilter({
     .join(' · ');
   // Whoever is speaking shows on the line itself, expanded or not — that is
   // the one presence signal the room needs at a glance.
-  const speaker = speakingHumanActorId ? live.find((p) => p.humanActorId === speakingHumanActorId) : undefined;
+  const speaker = speakingHumanActorId
+    ? live.find((p) => p.humanActorId === speakingHumanActorId)
+    : undefined;
 
   return (
     <div className="wr-crew" data-expanded={expanded ? 'true' : 'false'}>
@@ -130,11 +165,42 @@ export function CrewFilter({
             {expanded ? '▾' : '▸'}
           </span>
         </button>
-        {speaker && !expanded && (
-          <span className="wr-crew-speaking" title={`${participantName(speaker)} is speaking`} data-testid="crew-speaking">
+        {voiceParticipants.length > 0 && (
+          <span
+            className="wr-crew-voice-people"
+            data-testid="crew-voice-people"
+            title="In the voice room"
+          >
+            {voiceParticipants.map((id) => {
+              const color = agentColor(id);
+              const talking = speakingIdentities.includes(id);
+              return (
+                <span
+                  key={id}
+                  className={`wr-crew-avatar${talking ? ' wr-crew-avatar--speaking' : ''}`}
+                  style={{ background: `${color}22`, borderColor: color, color }}
+                  title={`${nameOf(id)}${talking ? ' · speaking' : ' · in the voice room'}`}
+                  data-speaking={talking ? 'true' : undefined}
+                >
+                  {initials(nameOf(id))}
+                </span>
+              );
+            })}
+          </span>
+        )}
+        {speaker && !expanded && voiceParticipants.length === 0 && (
+          <span
+            className="wr-crew-speaking"
+            title={`${participantName(speaker)} is speaking`}
+            data-testid="crew-speaking"
+          >
             <span
               className="wr-crew-avatar wr-crew-avatar--speaking"
-              style={{ background: `${agentColor(speaker.humanActorId)}22`, borderColor: agentColor(speaker.humanActorId), color: agentColor(speaker.humanActorId) }}
+              style={{
+                background: `${agentColor(speaker.humanActorId)}22`,
+                borderColor: agentColor(speaker.humanActorId),
+                color: agentColor(speaker.humanActorId),
+              }}
             >
               {initials(participantName(speaker))}
             </span>
@@ -147,8 +213,18 @@ export function CrewFilter({
               type="button"
               className="wr-crew-voice-btn"
               onClick={onVoice}
-              aria-label={voiceJoined ? 'Voice room (joined) — transcript and recording' : 'Voice room — transcript and recording'}
-              title={voiceRecording ? 'Recording in the voice room · open the transcript' : voiceJoined ? 'In the voice room · open the transcript' : 'Open the voice room'}
+              aria-label={
+                voiceJoined
+                  ? 'Voice room (joined) — transcript and recording'
+                  : 'Voice room — transcript and recording'
+              }
+              title={
+                voiceRecording
+                  ? 'Recording in the voice room · open the transcript'
+                  : voiceJoined
+                    ? 'In the voice room · open the transcript'
+                    : 'Open the voice room'
+              }
             >
               🎙
             </button>
@@ -164,7 +240,12 @@ export function CrewFilter({
         {!expanded && selected && (
           <span className="wr-crew-selected">
             {chip(selected)}
-            <button type="button" className="wr-crew-clear" onClick={() => setSubTab('all')} title="Show everyone's trail">
+            <button
+              type="button"
+              className="wr-crew-clear"
+              onClick={() => setSubTab('all')}
+              title="Show everyone's trail"
+            >
               show all
             </button>
           </span>
@@ -196,13 +277,17 @@ export function CrewFilter({
       )}
       {expanded && summary.length > 0 && (
         <div className="wr-activity">
-          <b>Who's doing what:</b> {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
+          <b>Who's doing what:</b>{' '}
+          {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
         </div>
       )}
       {expanded && subTab !== 'all' && (
         <div className="wr-subtab-note">
-          Showing <b>{participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}</b>'s
-          sub-tab (their edge-agent trail).{' '}
+          Showing{' '}
+          <b>
+            {participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}
+          </b>
+          's sub-tab (their edge-agent trail).{' '}
           <button type="button" onClick={() => setSubTab('all')}>
             show all
           </button>
