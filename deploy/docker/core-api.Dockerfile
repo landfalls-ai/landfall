@@ -73,6 +73,16 @@ RUN pnpm exec prisma generate --schema prisma/schema.prisma
 # src/index.mjs) needs to be physically present.
 COPY --from=builder /app/libs/diagnosis-agent ./node_modules/@landfall/diagnosis-agent
 
+# @landfall/widget-catalog is a real dependency of @landfall/diagnosis-agent
+# (tools.mjs imports its generated `src/widget-type-table.cjs` snapshot directly,
+# a plain CommonJS file with no further requires) — but it's a workspace
+# dependency of a package that ITSELF is never bundled by webpack (see above),
+# so it needs the same physical-copy treatment, not just an entry in the
+# generated package.json. Missing this produced a live "Cannot find package
+# '@landfall/widget-catalog'" failure in ChatReactionService, silently falling
+# back to a templated non-answer on every chat message (2026-09-17).
+COPY --from=builder /app/libs/widget-catalog ./node_modules/@landfall/widget-catalog
+
 # 038: apply pending migrations before the app starts — see entrypoint script for why
 # this is safe to run unconditionally on every boot. `prisma` is a real (non-dev)
 # dependency of @landfall/persistence, so it's already present in this image's
