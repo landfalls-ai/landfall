@@ -44,6 +44,14 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
  * distinct names.
  *
+ * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.9): landfalls-ai/landfall-cli#19
+ * (v0.7.9) joins in the person's own session (no fork), adds a person-facing
+ * queue behind the status count, an OS notification for addressed chat, and an
+ * OPTIONAL `kind` argument on share_with_room. `git diff cd15b06..c2ba637
+ * --stat` touches tools.go only for that one optional property and the
+ * instructions text — no tool added, removed or renamed — so the counts stay
+ * 17 / 19 / 12 / 20 and only the pin moves.
+ *
  * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.8): landfalls-ai/landfall-cli#18
  * (v0.7.8) makes the Claude Code status line refresh while idle
  * (`refreshInterval: 5`) and count only non-plumbing events. `git diff
@@ -69,7 +77,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = 'cd15b068ea05d0152f6a5fc36e57554938626d06';
+export const CLI_PINNED_COMMIT = 'c2ba637dca8953a8f00e6f677e2310e575f705f3';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
