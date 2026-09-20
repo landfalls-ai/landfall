@@ -78,6 +78,33 @@ describe('<ContextTimeline>', () => {
     expect(opened).not.toContain('data-testid="item-history"');
   });
 
+  // Feature 20260920-132909 (US1/FR-004): found live, 2026-09-20 — the badge
+  // was originally added to ItemRow (ItemList.tsx), which NOTHING in the app
+  // actually mounts. ContextTimeline is the real, only card-rendering path a
+  // viewer sees (it reuses ItemControls/ItemDetail from ItemList.tsx, but
+  // renders its own card header) — this pins the badge to the component that
+  // is actually reachable.
+  it('shows a tool-error badge on a tainted item once opened, and not otherwise', () => {
+    const entries = buildTimelineEntries({
+      items: [{ ...view.items[0], ref: { kind: 'finding', seq: 7 }, state: 'waiting', taintedByToolError: true }],
+      transitions: [],
+    });
+    const closed = render({ entries });
+    expect(closed).not.toContain('tool error');
+    const opened = render({ entries, open: new Set(entries.map((e) => e.key)) });
+    expect(opened).toContain('ds-badge--danger');
+    expect(opened).toContain('⚠ tool error');
+  });
+
+  it('renders no tool-error badge for an untainted item', () => {
+    const entries = buildTimelineEntries({
+      items: [{ ...view.items[0], ref: { kind: 'finding', seq: 7 }, state: 'waiting', taintedByToolError: false }],
+      transitions: [],
+    });
+    const opened = render({ entries, open: new Set(entries.map((e) => e.key)) });
+    expect(opened).not.toContain('tool error');
+  });
+
   it('points without an item (declaration, stage, withdrawal) render as one plain line, never a card', () => {
     const html = render();
     expect(html).toContain('gov-tl-point');
