@@ -33,7 +33,6 @@ import {
   ShareIncidentDialog,
   StageControl,
   VettingPanel,
-  VoicePanel,
   WarRoomHeader,
   countFindings,
   findEdgeWidgetBySeq,
@@ -126,8 +125,6 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
     const reason = window.prompt('Why is this context wrong or misleading?') ?? '';
     if (reason.trim()) vetting.flag(targetSeq, kind, reason.trim());
   };
-  const voiceOpen = useWarroomStore((s) => s.voiceOpen);
-  const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
   const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
@@ -317,9 +314,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           shadowExcludedSeqs={admission.shadowExcludedSeqs}
           stagedSourceSeqs={admission.stagedSourceSeqs}
           speakingHumanActorId={speakingHumanActorId}
-          onVoice={() => setVoiceOpen(true)}
+          onVoice={voice.onMicClick}
           voiceJoined={voice.joined}
-          voiceRecording={voice.recording}
+          voiceMicMuted={voice.micMuted}
+          voiceParticipants={voice.voiceParticipants}
+          speakingIdentities={voice.speakingIdentities}
         />
         {tab !== 'canvas' ? (
           <main className="wr-canvas" data-testid={`${tab}-tab`}>
@@ -394,7 +393,6 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           />
         )}
       </div>
-      {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
       {shareOpen && <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />}
       {shareIncidentOpen && <ShareIncidentDialog slug={slug} incident={incident} onClose={() => setShareIncidentOpen(false)} />}
       {connectAssistantOpen && (

@@ -110,17 +110,24 @@ describe('SC-011 — exactly one ObjectStore binding exists across the applicati
     expect(hits).toEqual([]);
   });
 
-  it('imports no real STT/media provider SDK anywhere in the app or the voice lib, except the one media adapter behind the port', () => {
+  it('imports no real STT/media provider SDK anywhere in the app or the voice lib, except the media/egress adapters behind their ports', () => {
     // 2026-09-14 (real voice adapters): the SFU token signer is the ONE place
     // a media SDK may be imported, and it is chosen by VOICE_MEDIA_PROVIDER,
     // never by a credential's presence; the default stays the simulated
     // adapter. The speech engine deliberately has no SDK at all (a multipart
     // POST over fetch), so the STT half of this list stays absolute.
+    // 2026-09-19 (all-participants recording): a second file joins the
+    // allow-list — livekit-egress.adapter.ts, the ONE place the recording
+    // path may import the same SDK, behind the EgressAdapter port
+    // (libs/voice/src/egress.ts), same "chosen by config" rule.
     const hits = grep(
       APP_DIRS,
       /from\s+['"](@aws-sdk\/client-transcribe|@deepgram\/sdk|assemblyai|@google-cloud\/speech|openai|livekit-server-sdk)['"]/,
     );
-    expect(hits.map((h) => h.file)).toEqual(['apps/core-api/src/voice/livekit-media.adapter.ts']);
+    expect(hits.map((h) => h.file).sort()).toEqual([
+      'apps/core-api/src/voice/livekit-egress.adapter.ts',
+      'apps/core-api/src/voice/livekit-media.adapter.ts',
+    ]);
   });
 });
 

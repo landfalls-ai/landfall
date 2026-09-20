@@ -135,15 +135,35 @@ services:
   # LiveKit — the OSS WebRTC SFU the voice room's real media transport uses
   # (feature 020's "adopted SFU", wired 2026-09-14). Off the app's path unless
   # VOICE_MEDIA_PROVIDER=livekit; the placeholder key pair lives in livekit.yaml.
+  # `network_mode: host` (2026-09-19): the media path is real WebRTC (UDP/ICE)
+  # regardless of container networking mode, and Docker Desktop's NAT breaks
+  # it the same way it always has here — host networking works on OrbStack
+  # and modern Docker Desktop; where it doesn't, run `livekit-server --dev`
+  # natively instead (same docs page's existing recommendation).
   livekit:
     image: livekit/livekit-server:latest
     command: ['--config', '/etc/livekit.yaml']
+    network_mode: host
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
-    ports:
-      - '7880:7880' # signalling websocket (LIVEKIT_URL=ws://localhost:7880)
-      - '7881:7881' # ICE over TCP
-      - '7882:7882/udp' # ICE over UDP (one multiplexed port)
+    restart: unless-stopped
+
+  # LiveKit Egress — mixes every participant's microphone server-side into
+  # one recording (2026-09-19, specs/20260919-voice-passive-presence),
+  # replacing the old per-browser MediaRecorder path that could only ever
+  # capture one person. Talks to `livekit` over Redis (`egress.yaml`), and
+  # needs the same real WebRTC media path `livekit` does — same host-
+  # networking note applies.
+  egress:
+    image: livekit/egress:latest
+    network_mode: host
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+    volumes:
+      - ./egress.yaml:/etc/egress.yaml:ro
+    depends_on:
+      - livekit
+      - valkey
     restart: unless-stopped
 
   # LocalStack — emulated AWS for the read-only telemetry adapters + simulation

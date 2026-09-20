@@ -661,6 +661,11 @@ module "app_instance" {
   # is untouched by this change.
   containerized_db  = false
   use_managed_cache = true
+  # 2026-09-20 (specs/20260919-voice-passive-presence): the bare `host:port` LiveKit's
+  # REDIS_HOST env var and Egress's config-body need — module.cache's own redis_url output
+  # is a full `redis://...` URL (core-api's REDIS_URL shape), not this shape, and this
+  # module has no direct dependency on module.cache to compute it itself.
+  redis_host_port = "${module.cache.endpoint}:${module.cache.port}"
   # Dev keeps the landfall_app/landfall least-privilege role split even on RDS (RLS enforcement
   # — see the "Two roles, deliberately" comment above; prod does NOT set this, since prod
   # connects as the master user directly and has nothing to rotate). See

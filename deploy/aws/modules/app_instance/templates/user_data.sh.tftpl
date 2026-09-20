@@ -95,6 +95,9 @@ for p in params:
   # OTHER env-identifying values that genuinely belong at first-boot.
   # T037: mirrors render-env.sh.tftpl's copy — see that file for the finding.
   echo "ARTIFACTS_BUCKET=${artifacts_bucket}"
+  # 2026-09-20 (specs/20260919-voice-passive-presence): mirrors render-env.sh.tftpl's
+  # own new line — same T037 sync requirement.
+  echo "LIVEKIT_EGRESS_S3_ROLE_ARN=${voice_egress_s3_role_arn}"
 %{ if deploy_keycloak ~}
   echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
 %{ endif ~}
