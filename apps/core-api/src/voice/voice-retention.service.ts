@@ -37,6 +37,7 @@ interface ExpirableRow {
   totalBytes: bigint | number;
   contentType: string | null;
   expiresAt: Date;
+  outputKey: string | null;
 }
 
 /** `GET`-shaped retention view (contracts/voice-retention-admin-api.md). */
@@ -134,11 +135,18 @@ export class VoiceRetentionService implements ScheduledJob {
    * `false` (no-op) when the row was already deleted by a prior pass.
    */
   async expireOne(tenantId: string, recording: ExpirableRow, reason: 'retention' | 'admin-expire'): Promise<boolean> {
-    const ext = recording.contentType ? extForAudioType(recording.contentType) : null;
-    if (ext) {
-      for (let seq = 0; seq < recording.chunkCount; seq++) {
-        const key = recordingObjectKey(tenantId, recording.incidentId, recording.id, seq, ext);
-        await this.objectStore.delete(key);
+    if (recording.outputKey) {
+      // Egress recording — one mixed-down file at a known key, not a
+      // per-chunk sequence. Mirrors the read side's own outputKey-first
+      // branch (VoiceRecordingService.fetchChunk/fetchFullAudio).
+      await this.objectStore.delete(recording.outputKey);
+    } else {
+      const ext = recording.contentType ? extForAudioType(recording.contentType) : null;
+      if (ext) {
+        for (let seq = 0; seq < recording.chunkCount; seq++) {
+          const key = recordingObjectKey(tenantId, recording.incidentId, recording.id, seq, ext);
+          await this.objectStore.delete(key);
+        }
       }
     }
 
