@@ -172,10 +172,13 @@ agents (User Story 1 + User Story 2 interaction).
       residual where an edge session omitting `agentInstanceId` would otherwise pass a bare
       human check), append `autonomousModeEnabledEvent`, then `await
       this.reconcile(slug, incidentId)`; add `disableAutonomousMode(slug, incidentId,
-      humanActorId, body: { agentInstanceId? })` — resolve actor, `assertHumanDecision` ONLY (no
-      admin check — disabling only ever restores the stricter default), append
-      `autonomousModeDisabledEvent`, then `reconcile()` (data-model.md "Guarding the two new
-      endpoints")
+      humanActorId, body: { agentInstanceId? })` — fetch timeline, `assertOpen` (analysis-pass
+      correction: this is an engagement-wide policy toggle, the same category as `tighten()`,
+      which gates on `assertOpen` — not a per-claim correction like `override()`, which
+      deliberately doesn't; both new methods follow `tighten()`'s precedent for consistency),
+      resolve actor, `assertHumanDecision` ONLY (no admin check — disabling only ever restores
+      the stricter default), append `autonomousModeDisabledEvent`, then `reconcile()`
+      (data-model.md "Guarding the two new endpoints")
 - [ ] T021 [US2] In `apps/core-api/src/vetting/admission.controller.ts`: add
       `POST .../claims/autonomous-mode/enable` and `POST .../claims/autonomous-mode/disable`
       routes, same guard stack as the rest of the controller (`SessionAuthGuard`+`PoliciesGuard`,
@@ -239,6 +242,14 @@ durable, attributed removal that survives re-evaluation.
       invalid as a human; confirm it stops being presented as accepted context, the removal is
       attributed with a reason, and it is NOT silently re-admitted on a later re-evaluation
       (spec.md Acceptance Scenarios)
+- [ ] T030a [US3] New unit test in `libs/vetting/test/admission.spec.ts` (analysis-pass
+      addition — the US2×US3 interaction had no dedicated coverage): a claim autonomously
+      admitted (`trigger: 'autonomous-mode'`) and then human-demoted via `override` stays
+      demoted on the NEXT `projectClaims` fold even though `isAutonomousModeOn` is still true
+      and the same agents still corroborate it — i.e. `acc.override` short-circuits before
+      `outcome.admit`/`autonomousAdmit` is ever consulted, exactly as it already does for a
+      `bar-met` admission (existing INVARIANT 2 mechanism; this is a regression guard specific
+      to the new trigger, not new behavior)
 
 **Checkpoint**: All three user stories independently functional.
 
