@@ -44,6 +44,12 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
  * distinct names.
  *
+ * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.8): landfalls-ai/landfall-cli#18
+ * (v0.7.8) makes the Claude Code status line refresh while idle
+ * (`refreshInterval: 5`) and count only non-plumbing events. `git diff
+ * c4bae81..cd15b06 --stat` touches internal/hooks only — no tool-registration
+ * file — so the counts stay 17 / 19 / 12 / 20 and only the pin moves.
+ *
  * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.7): landfalls-ai/landfall-cli#17
  * (v0.7.7) makes the Stop and prompt hooks ignore room plumbing and files a
  * hand-off addressed to a person as a note. `git diff 5a04cc9..c4bae81 --stat`
@@ -63,7 +69,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = 'c4bae8198a2af99b7c6623a2c4c7c71c922ea9ee';
+export const CLI_PINNED_COMMIT = 'cd15b068ea05d0152f6a5fc36e57554938626d06';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
