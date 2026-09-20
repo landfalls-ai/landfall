@@ -12,8 +12,11 @@ import type { TypistEvent } from './types';
 export interface TerminalOptions {
   session: string;
   cwd: string;
-  /** The full command asciinema runs — the agent binary and its flags. */
-  command: string;
+  /** The command asciinema runs — the agent binary and its flags, as argv.
+   * Quoted per token when it is flattened: asciinema's `-c` hands its argument
+   * to a shell of its own, so a value with a space, `;` or `$()` in it must
+   * arrive as one shell word there too. */
+  argv: string[];
   castPath: string;
   cols?: number;
   rows?: number;
@@ -58,6 +61,8 @@ export class Terminal {
   private readonly snapsDir: string;
   private watcher: NodeJS.Timeout | null = null;
   permissionPromptsSeen = 0;
+  /** A prompt still on screen at the next poll is the same prompt, not a new one. */
+  private permissionPromptOnScreen = false;
 
   constructor(private readonly opts: TerminalOptions) {
     this.eventsPath = join(opts.runDir, 'typist.events.jsonl');
@@ -77,15 +82,19 @@ export class Terminal {
   }
 
   start(): void {
-    const { session, cwd, command, castPath } = this.opts;
+    const { session, cwd, argv, castPath } = this.opts;
     try {
       this.tmux('kill-session', '-t', session);
     } catch {
       /* no stale session */
     }
+    // Two shells see this: tmux's (the whole `inner` line) and asciinema's own
+    // (the `-c` argument). Every argv token is quoted for the inner one, then
+    // the whole inner command is quoted once more for the outer one.
+    const command = argv.map(shellQuote).join(' ');
     const inner = `asciinema rec --overwrite -c ${shellQuote(command)} ${shellQuote(castPath)}; echo RECORDING_ENDED; sleep 600`;
     this.tmux('new-session', '-d', '-s', session, '-x', String(this.opts.cols ?? 150), '-y', String(this.opts.rows ?? 45), '-c', cwd, inner);
-    this.record('note', `started: ${command}`);
+    this.record('note', `started: ${argv.join(' ')}`);
     // Background snapshots every 5s: the cast is the record, these are the index into it.
     this.watcher = setInterval(() => {
       try {
@@ -193,13 +202,17 @@ export class Terminal {
         continue;
       }
       if (PERMISSION_MARKERS.some((m) => pane.includes(m))) {
-        this.permissionPromptsSeen += 1;
-        this.record('prompt-answered', pane.split('\n').filter((l) => l.trim()).slice(-8).join(' | '));
-        this.opts.log('permission prompt on screen — recorded as an interruption, accepting the default');
-        this.keys('Enter');
+        if (!this.permissionPromptOnScreen) {
+          this.permissionPromptOnScreen = true;
+          this.permissionPromptsSeen += 1;
+          this.record('prompt-answered', pane.split('\n').filter((l) => l.trim()).slice(-8).join(' | '));
+          this.opts.log('permission prompt on screen — recorded as an interruption, accepting the default');
+          this.keys('Enter');
+        }
         await sleep(1_500);
         continue;
       }
+      this.permissionPromptOnScreen = false;
       const bottom = tail(pane);
       const busy = BUSY_MARKERS.some((m) => bottom.includes(m));
       if (!busy && bottom.includes('❯')) {

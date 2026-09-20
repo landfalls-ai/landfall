@@ -2,7 +2,7 @@
 // investigator's share link, Beacon, and the injections whose journey to the
 // terminal is what gets measured.
 import { api } from '../bootstrap';
-import { readTimeline } from '../collab/incident';
+import { corroborate, readTimeline } from '../collab/incident';
 import type { AgentHandle, Investigator } from '../collab/types';
 import type { Injection } from './types';
 
@@ -74,13 +74,12 @@ export async function injectFinding(
     const events = (await readTimeline(unlockBy.accessToken, orgSlug, incidentId)) as Array<{ seq?: number; type?: string; payload?: Record<string, unknown> }>;
     const claim = events.find((e) => e.type === 'claim.staged' && String(e.payload?.['statement'] ?? '').includes(needle));
     if (claim?.seq !== undefined) {
-      const res = await api(`/o/${orgSlug}/incidents/${incidentId}/claims/${claim.seq}/position`, {
-        method: 'POST',
-        token: unlockBy.accessToken,
-        body: { position: 'corroborate', reason: `terminal harness: ${unlockBy.name} corroborates ${id}` },
-      });
-      if (res.ok) log(`room: ${unlockBy.name} corroborated ${agent.investigator.name}'s finding (claim ${claim.seq}); it is now visible to alice's agent`);
-      else log(`room: corroboration of claim ${claim.seq} failed (${res.status}); the finding stays gated`);
+      try {
+        await corroborate(unlockBy, orgSlug, incidentId, claim.seq, `terminal harness: ${unlockBy.name} corroborates ${id}`);
+        log(`room: ${unlockBy.name} corroborated ${agent.investigator.name}'s finding (claim ${claim.seq}); it is now visible to alice's agent`);
+      } catch (err) {
+        log(`room: ${String(err instanceof Error ? err.message : err)}; the finding stays gated`);
+      }
       return { id, kind: 'finding', as: agent.investigator.name, text, postedAt: Date.now(), seq: claim.seq };
     }
     await new Promise((r) => setTimeout(r, 500));

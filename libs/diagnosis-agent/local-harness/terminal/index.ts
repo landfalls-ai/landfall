@@ -25,7 +25,7 @@
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { ensureInvestigators, spawnAgent, stopAgents } from '../collab/fleet';
@@ -74,12 +74,15 @@ function landfallVersion(bin: string): string {
   }
 }
 
-function claudeCommand(bin: string, mcpConfig: string, mode: PermissionMode, model?: string): string {
-  const parts = [bin, '--mcp-config', mcpConfig, '--strict-mcp-config'];
-  if (mode === 'default') parts.push('--permission-mode', 'default');
-  if (mode === 'skip') parts.push('--dangerously-skip-permissions');
-  if (model) parts.push('--model', model);
-  return parts.join(' ');
+/** The agent's launch command as argv; `Terminal` quotes each token for the
+ * shells it passes through, so a `--model` value (or a path) with a space or
+ * shell metacharacters stays one argument. */
+function claudeArgv(bin: string, mcpConfig: string, mode: PermissionMode, model?: string): string[] {
+  const argv = [bin, '--mcp-config', mcpConfig, '--strict-mcp-config'];
+  if (mode === 'default') argv.push('--permission-mode', 'default');
+  if (mode === 'skip') argv.push('--dangerously-skip-permissions');
+  if (model) argv.push('--model', model);
+  return argv;
 }
 
 async function main(): Promise<void> {
@@ -109,7 +112,7 @@ async function main(): Promise<void> {
   const log = (line: string): void => {
     const stamped = `${new Date().toISOString()} ${line}`;
     process.stdout.write(`${stamped}\n`);
-    writeFileSync(logPath, `${stamped}\n`, { flag: 'a' });
+    appendFileSync(logPath, `${stamped}\n`);
   };
 
   // Preflight: the API, the CLI, the agent host, tmux and asciinema.
@@ -192,7 +195,7 @@ async function main(): Promise<void> {
     term = new Terminal({
       session: `lf-${startedAt.toString(36)}`,
       cwd: workspace,
-      command: claudeCommand(claudeBin, mcpConfig, permissionMode, model),
+      argv: claudeArgv(claudeBin, mcpConfig, permissionMode, model),
       castPath,
       runDir,
       log,
