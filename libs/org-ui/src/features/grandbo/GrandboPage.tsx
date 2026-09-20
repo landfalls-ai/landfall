@@ -188,7 +188,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
   if (error) return <ApiErrorNotice error={error} fallback="Could not load organization memory." what="org memory" />;
 
   return (
-    <div className="card">
+    <div className="card" style={{ maxWidth: 'none' }}>
       <div className="ds-figurehead">
         <div className="ds-figurehead-text">
           {/* Same eyebrow the marketing site's org-memory section leads with

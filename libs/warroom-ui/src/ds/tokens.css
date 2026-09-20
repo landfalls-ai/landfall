@@ -14,6 +14,18 @@
  */
 
 :root {
+  /* Page layout (2026-09-21 layout alignment). Every authenticated page reads
+     these instead of its own literal px values, so the top bar, the tab strip
+     and the body gutter line up from one page to the next. Content is fluid
+     (no page max-width): the app is information-dense, and a fixed column
+     left a third of a wide monitor blank. Long-form prose keeps a readable
+     measure through `--prose-max`, not through the page. */
+  --page-header-h: 52px; /* top bar height, dashboard and war room alike */
+  --page-pad-x: 24px; /* horizontal gutter: bars, tab strips, body */
+  --page-pad-y: 20px; /* body top padding under a bar */
+  --prose-max: 80ch; /* measure for running text inside a fluid page */
+  --form-max: 720px; /* settings cards: a form wider than this reads worse */
+
   /* Surfaces */
   --bg: #ffffff; /* app background */
   --sf: #ffffff; /* card / surface */

@@ -243,6 +243,74 @@ button.ds-chip:hover {
   margin-right: 5px;
 }
 
+/* ---- Page header + body (2026-09-21 layout alignment) ----
+   The one top bar every in-shell page uses: dashboard tabs, Your settings,
+   Security, and (by sharing the same tokens) the war room's `.wr-header`.
+   Title left, optional meta beside it, actions pinned right. Fixed height so
+   the bar's baseline is at the same y on every page; sticky so the title and
+   the primary action stay in reach while the body scrolls. */
+.ds-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--page-header-h);
+  padding: 0 var(--page-pad-x);
+  background: var(--sf);
+  border-bottom: 1px solid var(--hair);
+}
+.ds-page-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-page-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--t3);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-page-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* The page's scrolling body: fluid width, one gutter. */
+.ds-page-body {
+  padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + 12px);
+  min-width: 0;
+}
+/* Content-level page titles (the h1 inside a document or a branded page
+   head), one size everywhere: 26px. The bar title above stays 16px — it says
+   where you are; this says what you are reading. */
+.ds-content-title,
+.ds-figurehead h1 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+@media (max-width: 720px) {
+  :root {
+    --page-pad-x: 16px;
+    --page-pad-y: 16px;
+  }
+}
+
 /* ---- Branded page head (figure + text) ----
    Ported from the docs site's `.docs-hero` (apps/docs/src/ds/base.css:281-306)
    — same shape, same `image-rendering: pixelated`, same column-reverse

@@ -22,6 +22,7 @@ export function railSectionFor(route: Route): RailSection {
       return TAB_SECTION[tab] ?? 'home';
     }
     case 'warroom':
+    case 'context':
     case 'postmortem':
     case 'comms':
     case 'status':

@@ -28,10 +28,12 @@
   font-size: 12px;
   color: var(--t3);
 }
+/* 2026-09-21: the document title is a `.ds-content-title` (26px, one size
+   with the branded page heads), not its own 30px. */
 .doc-title {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 30px;
+  font-size: 26px;
   letter-spacing: -0.01em;
   line-height: 1.15;
 }
@@ -66,10 +68,13 @@
   font-size: 16px;
   margin-bottom: 6px;
 }
+/* The document column is fluid (2026-09-21); running text keeps a readable
+   measure on its own, while meta grids, tiles and ledger rows use the width. */
 .doc-prose {
   font-size: 13.5px;
   line-height: 1.65;
   color: var(--t2);
+  max-width: var(--prose-max);
 }
 .doc-exec {
   border-left: 3px solid var(--acbd);

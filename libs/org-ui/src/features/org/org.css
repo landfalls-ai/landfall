@@ -8,21 +8,10 @@
   background: var(--bg);
   color: var(--t1);
 }
-/* Feature 048: replaces the old `.od-header` (Brand wordmark, raw slug,
- * SwitchOrgMenu, theme button — all now owned by `AppRail`). Holds the tab
- * nav and the persistent "Declare incident" action side by side. */
-.od-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 22px;
-  border-bottom: 1px solid var(--hair);
-  background: var(--sf);
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
+/* Feature 048 replaced the old `.od-header` (Brand wordmark, raw slug,
+ * SwitchOrgMenu, theme button — all now owned by `AppRail`) with `.od-topbar`;
+ * 2026-09-21 replaced that in turn with the shared `PageHeader`
+ * (`.ds-page-header` in ds.css), which every in-shell page now uses. */
 .od-tabs {
   display: flex;
   gap: 4px;
@@ -48,22 +37,19 @@
   color: var(--ac);
   border-bottom-color: var(--ac);
 }
+/* 2026-09-21: the body is fluid — padding comes from `.ds-page-body`, and the
+   980px column that used to centre here is gone (it left a third of a wide
+   screen blank on every tab). Lists, stat rows, grids and the architecture
+   map take the width they are given; only forms are clamped, below. */
 .od-main {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 22px;
-}
-/* In the top bar the title sits inline with the primary action. */
-.od-h1--bar {
-  margin: 0;
-  font-size: 16px;
-  padding: 8px 0;
+  min-width: 0;
 }
 /* The settings/admin cards were sized for the 400px auth column
-   (`styles.css`'s `.card`); inside the 980px dashboard body that starved
-   their tables into wrapping mid-word ("mi/n 1"). */
+   (`styles.css`'s `.card`); in a fluid body they need a ceiling of their own —
+   a settings form stretched across a 1600px viewport is harder to scan than
+   one at a readable width. `--form-max` is that ceiling. */
 .od-main .card {
-  max-width: 640px;
+  max-width: var(--form-max);
 }
 /* #988: stacked Settings cards had 0px gaps between them — every card's own
    border was the only thing separating one section from the next (e.g.
@@ -72,12 +58,6 @@
    above them, so this is the one place to add breathing room. */
 .od-main .card + .card {
   margin-top: 20px;
-}
-.od-h1 {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 20px;
-  margin: 0 0 14px;
 }
 .od-lede {
   color: var(--t3);
