@@ -24,7 +24,7 @@
 // the 1s fallback while it is down, so a degraded room degrades rather than
 // freezes.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { adminAdmitClaim, positionClaim, stageClaim, type ClaimClass } from '../api/admission';
+import { adminAdmitClaim, overrideClaim, positionClaim, stageClaim, type ClaimClass } from '../api/admission';
 import { getGovernance, voteProposal, type ContextItem, type ContextItemKind, type GovernanceProjection, type ProposalVotePosition } from '../api/governance';
 import { flagContext, restoreContext, voteContext, type ContextItemKind as VettingTargetKind } from '../api/vetting';
 import { claimsKey } from '../warroom/hooks/useAdmission';
@@ -69,6 +69,12 @@ export interface GovernanceCalls {
    * the server's guard asks for the org `admin` relation there, and answers
    * 409 naming the setting when direct admission is off. */
   adminAdmit: (seq: number, reason: string) => Promise<void>;
+  /** Feature 20260920-132909 (US3): a human durably marks an already-admitted
+   * CLAIM invalid, with a required reason — `AdmissionService.override
+   * ({decision:'demote'})`, distinct from `voteOut`'s multi-party quorum
+   * above (029). Human-only server-side, no admin relation required — any
+   * member may demote, unlike `adminAdmit`. */
+  demoteClaim: (seq: number, reason: string) => Promise<void>;
 }
 
 /** The action → route mapping, with no React in it. The hook wraps each of
@@ -76,6 +82,7 @@ export interface GovernanceCalls {
 export function governanceCalls(slug: string, incident: string): GovernanceCalls {
   return {
     adminAdmit: (seq, reason) => adminAdmitClaim(slug, incident, seq, reason),
+    demoteClaim: (seq, reason) => overrideClaim(slug, incident, seq, { decision: 'demote', reason }),
     supportFinding: (seq, reason) => positionClaim(slug, incident, seq, { position: 'corroborate', ...(reason ? { reason } : {}) }),
     contestFinding: (seq, reason) => positionClaim(slug, incident, seq, { position: 'contest', ...(reason ? { reason } : {}) }),
     voteProposal: async (proposalId, position, reason) => {
@@ -107,6 +114,7 @@ export interface UseGovernance {
   restoreItem: (anchorSeq: number, reason: string) => void;
   stage: (statement: string, claimClass: ClaimClass, confidence?: number) => void;
   adminAdmit: (seq: number, reason: string) => void;
+  demoteClaim: (seq: number, reason: string) => void;
 }
 
 export function useGovernance(slug: string, incident: string): UseGovernance {
@@ -147,5 +155,6 @@ export function useGovernance(slug: string, incident: string): UseGovernance {
     restoreItem: (anchorSeq, reason) => action.mutate(() => calls.restoreItem(anchorSeq, reason)),
     stage: (statement, claimClass, confidence) => action.mutate(() => calls.stage(statement, claimClass, confidence)),
     adminAdmit: (seq, reason) => action.mutate(() => calls.adminAdmit(seq, reason)),
+    demoteClaim: (seq, reason) => action.mutate(() => calls.demoteClaim(seq, reason)),
   };
 }

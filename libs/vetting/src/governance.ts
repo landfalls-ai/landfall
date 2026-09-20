@@ -151,6 +151,10 @@ export interface ContextItem {
   entry?: EntryTrail;
   removals: RemovalTrail[];
   pulls: PullSummary[];
+  /** Feature 20260920-132909 (US1/FR-004): true when this claim's evidence is
+   * tainted by a failed tool call — visible to anyone deciding whether to
+   * corroborate a still-waiting item, not just discoverable after the fact. */
+  taintedByToolError?: boolean;
   closenessToDecision: number;
   /** The voter keys of everyone whose durable act contributed to this item —
    * author, corroborators, verifier-triggering staging — for FR-021's
@@ -622,6 +626,7 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
     ...(entry ? { entry } : {}),
     removals,
     pulls: [],
+    ...(claim.outcome?.shortfall?.missing?.toolErrorTaint ? { taintedByToolError: true } : {}),
     closenessToDecision: state === 'waiting' ? Math.min(1, bar.corroborators > 0 ? Math.max(0, tally.for - tally.against) / bar.corroborators : 1) : 1,
     contributorKeys: [...new Set(contributorKeys)].sort(),
   };

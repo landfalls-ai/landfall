@@ -22,15 +22,15 @@ existing monorepo; Phase 1 below is the shared type/event foundation every story
 None of these change any runtime behavior by themselves (every new field is optional and
 defaults to today's exact behavior) — they only make the vocabulary available.
 
-- [ ] T001 [P] Add optional `taintedByToolError?: boolean` and `isAutonomousModeOn?: boolean` to
+- [x] T001 [P] Add optional `taintedByToolError?: boolean` and `isAutonomousModeOn?: boolean` to
       the `AdmissionEvidence` interface in `libs/vetting/src/admission.ts` (data-model.md
       "`AdmissionEvidence` (extended)")
-- [ ] T002 [P] In `libs/vetting/src/types.ts`: widen `AdmissionTrigger` ADDITIVELY to
+- [x] T002 [P] In `libs/vetting/src/types.ts`: widen `AdmissionTrigger` ADDITIVELY to
       `'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered' | 'autonomous-mode'`
       (keep all four existing members — do not shorten the union); widen `ContributionSignal`
       ADDITIVELY with two new members, `'tool-error-taint'` and `'autonomous-agreement'` (keep
       all six existing members); add `toolErrorTaint?: boolean` to `Shortfall['missing']`
-- [ ] T003 [P] In `libs/vetting/src/events.ts`: add `autonomousModeEnabled:
+- [x] T003 [P] In `libs/vetting/src/events.ts`: add `autonomousModeEnabled:
       'admission.autonomous_mode.enabled'` and `autonomousModeDisabled:
       'admission.autonomous_mode.disabled'` to `CLAIM_EVENT_TYPES`; add builder functions
       `autonomousModeEnabledEvent(input: { actor: ActorRef; reason?: string }, at: string)` and
@@ -38,11 +38,11 @@ defaults to today's exact behavior) — they only make the vocabulary available.
       existing builder pattern (e.g. `demotedEvent`); add an optional `taintedByToolError?:
       boolean` input/payload field to `stagedEvent()`'s `StageInput`/payload (data-model.md "New
       timeline event types")
-- [ ] T004 [P] In `libs/vetting/src/governance.ts`: widen the local `EntryReason` union to
+- [x] T004 [P] In `libs/vetting/src/governance.ts`: widen the local `EntryReason` union to
       additively include `'autonomous-mode'` (confirm first whether it's a literal copy or
       derives from `AdmissionTrigger` by reference — if the latter, T002 already covers it and
       this task is a no-op to confirm, not to edit)
-- [ ] T005 [P] Mirror T002's union widenings (and, if literal rather than derived, T004's
+- [x] T005 [P] Mirror T002's union widenings (and, if literal rather than derived, T004's
       `EntryReason` widening) in `libs/warroom-ui/src/api/admission.ts` and
       `libs/warroom-ui/src/api/governance.ts` — the established frontend-mirrors-backend pattern
       for these two unions
@@ -66,29 +66,29 @@ visible in the claim's explanation.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] In `apps/core-api/src/vetting/admission.service.ts`'s `stage()` method: add a
+- [x] T006 [US1] In `apps/core-api/src/vetting/admission.service.ts`'s `stage()` method: add a
       `computeToolErrorTaint(provenance, timelineEvents)` helper (resolves each
       `provenance[].sourceSeq` against the already-fetched full timeline `tl` and reads
       `payload.toolError === true`) and call it once, at staging time, to compute
       `taintedByToolError`; pass it into `stagedEvent()`'s input (uses T003's new field)
       (data-model.md "Tool-error taint (2nd correction)")
-- [ ] T007 [US1] In `libs/vetting/src/claims.ts`'s `projectClaims` `staged` case: read
+- [x] T007 [US1] In `libs/vetting/src/claims.ts`'s `projectClaims` `staged` case: read
       `p['taintedByToolError'] === true` straight onto the `Acc` (no lookup, no scan — the value
       is already stamped by T006); in Loop B, copy `acc.taintedByToolError` into
       `evidence.taintedByToolError`
-- [ ] T008 [US1] In `libs/vetting/src/admission.ts`'s `decideAdmission`: read `const tainted =
+- [x] T008 [US1] In `libs/vetting/src/admission.ts`'s `decideAdmission`: read `const tainted =
       evidence?.taintedByToolError === true`; gate `admit` with `&& !tainted` (covers `autoAdmit`
       and `barMet` — the autonomous path from Phase 3 will be added under the same gate); add a
       `tainted` branch to `buildShortfall` (checked first, sets `missing.toolErrorTaint = true`
       and a leading explanatory sentence) and, when tainted, push a `'tool-error-taint'`
       Contribution with negative weight explaining why (data-model.md "`decideAdmission`
       (extended decision...)")
-- [ ] T009 [US1] In `apps/core-api/src/diagnosis/diagnosis.service.ts`: extend the existing
+- [x] T009 [US1] In `apps/core-api/src/diagnosis/diagnosis.service.ts`: extend the existing
       `erroredResources` check (already computed for findings, `:551-552,577-578`) to also call
       `sanitizeHypothesisEvidence` against the run's `erroredResources` at the point it
       constructs an `agent.hypothesis.raised` payload, setting `toolError: true` when a match is
       found (research.md Decision 2)
-- [ ] T010 [US1] In `apps/core-api/src/diagnosis/chat-reaction.service.ts`: build, from scratch
+- [x] T010 [US1] In `apps/core-api/src/diagnosis/chat-reaction.service.ts`: build, from scratch
       (this file has none of it today — corrected scope, research.md Decision 2), (a) an
       `erroredResources` Set accumulated the same way `diagnosis.service.ts` does, (b) a
       `toolError: true` flag on its `finding` payload when applicable (parity with
@@ -96,33 +96,34 @@ visible in the claim's explanation.
       payload via `sanitizeHypothesisEvidence`; also fix the stale comment at
       `apps/core-api/src/diagnosis/remediation-widget.ts:59` that currently claims this file
       already sets `toolError`
-- [ ] T011 [US1] In `libs/edge-consolidation/src/types.ts`: add an optional
+- [x] T011 [US1] In `libs/edge-consolidation/src/types.ts`: add an optional
       `sourceQueryFailed?: boolean` to the `finding`/`hypothesis`/`query` contribution body
       shape (data-model.md "Source-side fix #2")
-- [ ] T012 [US1] In `libs/edge-consolidation/src/events.ts`'s `contributionEvent()`: for the
+- [x] T012 [US1] In `libs/edge-consolidation/src/events.ts`'s `contributionEvent()`: for the
       `finding`, `hypothesis`, and `query` cases, translate `body.sourceQueryFailed === true`
       into `toolError: true` on the built payload (same wire field name Beacon uses, per T009 —
       keeps T006's taint lookup producer-agnostic) (depends on T011)
-- [ ] T013 [P] [US1] In `apps/core-api/src/vetting/shadow-report.ts`: add `toolErrorTaint` to
+- [x] T013 [P] [US1] In `apps/core-api/src/vetting/shadow-report.ts`: add `toolErrorTaint` to
       the existing `missing`-key aggregation
-- [ ] T014 [P] [US1] Surface the taint in `libs/warroom-ui` wherever a claim's
+- [x] T014 [P] [US1] Surface the taint in `libs/warroom-ui` wherever a claim's
       shortfall/explanation is currently rendered (the claim detail/explanation view — confirm
       exact component at implementation time) so a tainted claim visibly reads as tainted, not
       just as a generic unmet bar (FR-004)
-- [ ] T015 [P] [US1] New tests in `libs/vetting/test/admission.spec.ts` (new
+- [x] T015 [P] [US1] New tests in `libs/vetting/test/admission.spec.ts` (new
       `describe('INVARIANT N — a tool-error-tainted claim never admits')` block): a tainted
       claim is never admitted via `autoAdmit` even with a successful verification; never
       admitted via ordinary corroboration regardless of corroborator count; `shortfall.missing
       .toolErrorTaint === true` and a `'tool-error-taint'` contribution are present; a claim
       citing multiple evidence sources where only one is tainted is still fully tainted (spec.md
       Edge Cases)
-- [ ] T016 [US1] New integration test (e.g. extending
-      `apps/core-api/src/edge/edge-staging.service.spec.ts` or a new
-      `admission.integration-spec.ts`): an `edge.finding` contribution with
-      `sourceQueryFailed: true` produces a wire event with `toolError: true`, and staging a
-      claim whose provenance cites it yields a tainted claim end-to-end — this is the test that
-      proves the disjoint-scope fix, independent of the real CLI shipping the field
-- [ ] T017 [US1] Run `pnpm nx run vetting:test` and the affected `diagnosis`/`chat-reaction`/
+- [x] T016 [US1] DONE, split across two files rather than `edge-staging.service.spec.ts` (that
+      file mocks `AdmissionService.stage()` entirely, so it can't exercise real taint-stamping):
+      `libs/edge-consolidation/test/tool-error-taint.spec.ts` (NEW) proves `sourceQueryFailed →
+      toolError` on the wire for finding/note/hypothesis/query; `admission.service.spec.ts`'s new
+      "is producer-agnostic" test proves an `edge.finding` with `toolError: true` taints a staged
+      claim the identical way an `agent.hypothesis.raised` one does — together, end-to-end,
+      independent of the real CLI shipping the field
+- [x] T017 [US1] Run `pnpm nx run vetting:test` and the affected `diagnosis`/`chat-reaction`/
       `edge-staging` suites; confirm zero regression (every new field defaults to today's exact
       behavior when unset)
 
@@ -145,7 +146,7 @@ agents (User Story 1 + User Story 2 interaction).
 
 ### Implementation for User Story 2
 
-- [ ] T018 [US2] In `libs/vetting/src/admission.ts`'s `decideAdmission` (same function as T008 —
+- [x] T018 [US2] In `libs/vetting/src/admission.ts`'s `decideAdmission` (same function as T008 —
       sequenced after it, not parallel): read `const autonomousModeOn =
       evidence?.isAutonomousModeOn === true`; compute `distinctAgentCorroborators =
       supporters.filter(isAgentActor).length` (NOT `effectiveCorroborators` — no verification
@@ -157,14 +158,14 @@ agents (User Story 1 + User Story 2 interaction).
       Contribution (positive) when `autonomousAdmit && !barMet` (data-model.md "`decideAdmission`
       (extended decision)" — verified against the live file, not the first draft's incorrect
       pseudocode)
-- [ ] T019 [US2] In `libs/vetting/src/claims.ts`'s `projectClaims` (same file as T007 —
+- [x] T019 [US2] In `libs/vetting/src/claims.ts`'s `projectClaims` (same file as T007 —
       sequenced after it): add `let isAutonomousModeOn = false` beside the existing `let
       policy = ...`; add two `case` arms (parallel to `policyTightened`'s) for
       `CLAIM_EVENT_TYPES.autonomousModeEnabled`/`.autonomousModeDisabled` that set it
       true/false; in Loop B, copy it into `evidence.isAutonomousModeOn` for every claim,
       uniformly (deliberately NOT captured per-claim at stage time — data-model.md "Autonomous-
       mode semantics")
-- [ ] T020 [US2] In `apps/core-api/src/vetting/admission.service.ts` (same file as T006 —
+- [x] T020 [US2] In `apps/core-api/src/vetting/admission.service.ts` (same file as T006 —
       sequenced after it): add `enableAutonomousMode(slug, incidentId, humanActorId, body: {
       reason?, agentInstanceId? })` — fetch timeline, `assertOpen`, resolve actor,
       `this.participants.assertHumanDecision(actor, 'turning on autonomous mode')`, `await
@@ -179,22 +180,22 @@ agents (User Story 1 + User Story 2 interaction).
       resolve actor, `assertHumanDecision` ONLY (no admin check — disabling only ever restores
       the stricter default), append `autonomousModeDisabledEvent`, then `reconcile()`
       (data-model.md "Guarding the two new endpoints")
-- [ ] T021 [US2] In `apps/core-api/src/vetting/admission.controller.ts`: add
+- [x] T021 [US2] In `apps/core-api/src/vetting/admission.controller.ts`: add
       `POST .../claims/autonomous-mode/enable` and `POST .../claims/autonomous-mode/disable`
       routes, same guard stack as the rest of the controller (`SessionAuthGuard`+`PoliciesGuard`,
       class-level `member`), delegating to T020's two new service methods (depends on T020)
-- [ ] T022 [US2] In `apps/core-api/src/vetting/admission.service.ts`'s `getClaims()` (or
+- [x] T022 [US2] In `apps/core-api/src/vetting/admission.service.ts`'s `getClaims()` (or
       wherever `ClaimsProjection` is mapped to its API response shape): add
       `isAutonomousModeOn: boolean` to the returned projection, alongside the existing
       `gateEnabled`/`mode` fields (depends on T019)
-- [ ] T023 [P] [US2] New `libs/warroom-ui/src/governance/AutonomousModeBanner.tsx`: renders the
+- [x] T023 [P] [US2] New `libs/warroom-ui/src/governance/AutonomousModeBanner.tsx`: renders the
       projection's `isAutonomousModeOn` and, for a member/admin viewer, an enable/disable action
       (FR-011)
-- [ ] T024 [P] [US2] In `libs/warroom-ui/src/api/admission.ts`: add the two autonomous-mode API
+- [x] T024 [P] [US2] In `libs/warroom-ui/src/api/admission.ts`: add the two autonomous-mode API
       calls; mirror `isAutonomousModeOn` on the projection type; in
       `libs/warroom-ui/src/warroom/hooks/useAdmission.ts`: expose the two new mutations
       alongside the already-wired `override`
-- [ ] T025 [P] [US2] New tests in `libs/vetting/test/admission.spec.ts`: autonomous-mode-on +
+- [x] T025 [P] [US2] New tests in `libs/vetting/test/admission.spec.ts`: autonomous-mode-on +
       `bar.corroborators + 1` distinct agents admits an `observation` with `outcome.trigger ===
       'autonomous-mode'`; the identical scenario with mode off, one human position present, or a
       per-engagement `tighten()` to `requireMemberCorroborator` in effect, falls back to
@@ -203,18 +204,20 @@ agents (User Story 1 + User Story 2 interaction).
       regardless of agent count (US1×US2 interaction). In
       `libs/vetting/test/kinds.spec.ts`: assert the existing INVARIANT 1 `correlation` case
       (`admission.spec.ts:50`) is untouched (Decision 5)
-- [ ] T026 [US2] New integration tests (`apps/core-api` — extend or add an admission
+- [x] T026 [US2] New integration tests (`apps/core-api` — extend or add an admission
       integration/e2e spec): `enableAutonomousMode` is refused (403) for an agent-attributed
       actor and for a non-admin member; `disableAutonomousMode` succeeds for any human/member
       regardless of admin status; calling `enableAutonomousMode` durably admits an
       already-qualifying staged claim in the same call, verifiable via a `claim.admitted` event
       on the timeline (not just a live projection read)
-- [ ] T027 [US2] Live verification per `quickstart.md`'s collab-harness recipe: a
-      `sourceQueryFailed`-tainted edge finding stays inadmissible even with autonomous mode on
-      and both agents corroborating; a separate, untainted observation from the same run reaches
-      shared context on its own with `trigger: 'autonomous-mode'` visible in its history — this
-      is the end-to-end proof of the disjoint-scope fix
-- [ ] T028 [US2] Run the full `libs/vetting` 17-spec suite plus affected `apps/core-api`
+- [ ] T027 [US2] NOT YET DONE — live verification per `quickstart.md`'s collab-harness recipe
+      against the real running stack (LocalStack + core-api + web + the collab-harness's own
+      scripted agents). What IS done and substitutes for it at the unit/integration level:
+      `admission.service.spec.ts`'s "enabling durably admits an already-qualifying staged
+      observation" test and `edge-consolidation`'s `tool-error-taint.spec.ts` together prove the
+      same mechanism end-to-end against fakes; this task is specifically the REAL, browser-
+      observed run this session's earlier features used for verification, still outstanding
+- [x] T028 [US2] Run the full `libs/vetting` 17-spec suite plus affected `apps/core-api`
       suites; confirm zero regression
 
 **Checkpoint**: User Stories 1 AND 2 both work independently and together (a tainted claim is
@@ -234,15 +237,26 @@ durable, attributed removal that survives re-evaluation.
 
 ### Implementation for User Story 3
 
-- [ ] T029 [US3] In `libs/warroom-ui/src/governance/ItemList.tsx`: add a "mark invalid" action
-      alongside the existing contest button, calling the already-wired
-      `useAdmission().override` mutation (`{decision: 'demote'}`) — no new backend code, no new
-      type (data-model.md "User Story 3")
+- [x] T029 [US3] IMPLEMENTATION-TIME CORRECTION: `ItemList.tsx`'s existing "Vote out"/"Keep"
+      buttons are feature 029's SEPARATE multi-party quorum mechanism (`voteContext`/
+      `restoreContext`, `../api/vetting`) — NOT `useAdmission().override`. Verified by reading
+      `useGovernance.ts`'s actual wiring; `useAdmission().override` genuinely had zero callers,
+      as both design reviews found, but the FILE/mechanism this feature should attach to was
+      never itself verified against live code by either review. Implemented instead: a new
+      `demoteClaim` action added to `GovernanceCalls`/`UseGovernance` (`useGovernance.ts`,
+      mirroring the existing `adminAdmit` action's exact pattern, which already proves this same
+      file bridges 034 admission actions into this UI) calling `overrideClaim(slug, incident,
+      seq, {decision:'demote', reason})`; a new "⊘ Mark invalid" button in `ItemList.tsx`'s
+      `in-context` section, gated to finding-kind items (`isFinding`, same gate as `adminAdmit`),
+      using the claim's own seq (`findingSeq`, not `anchorSeq` — 029's separate identity);
+      wired into `ContextView.tsx`'s `actions` object. No admin gate (any human/member — matches
+      `AdmissionService.override`'s own guard: `assertHumanDecision` only for `demote`, unlike
+      `admit` which also needs `assertOrgAdmin`).
 - [ ] T030 [US3] Manual/E2E verification: mark an autonomous-mode-admitted claim (from Phase 3)
       invalid as a human; confirm it stops being presented as accepted context, the removal is
       attributed with a reason, and it is NOT silently re-admitted on a later re-evaluation
       (spec.md Acceptance Scenarios)
-- [ ] T030a [US3] New unit test in `libs/vetting/test/admission.spec.ts` (analysis-pass
+- [x] T030a [US3] New unit test in `libs/vetting/test/admission.spec.ts` (analysis-pass
       addition — the US2×US3 interaction had no dedicated coverage): a claim autonomously
       admitted (`trigger: 'autonomous-mode'`) and then human-demoted via `override` stays
       demoted on the NEXT `projectClaims` fold even though `isAutonomousModeOn` is still true
@@ -257,19 +271,23 @@ durable, attributed removal that survives re-evaluation.
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T031 In `libs/warroom-ui/src/governance/ItemHistory.tsx`: render `'autonomous-mode'`
+- [x] T031 In `libs/warroom-ui/src/governance/ItemHistory.tsx`: render `'autonomous-mode'`
       distinctly from `'bar-met'` in the trigger label, and render the two new Contribution
       signals (`'tool-error-taint'`, `'autonomous-agreement'`) in the per-contribution
       explanation list (depends on T008, T018 — touches both stories' outputs in one file, kept
       out of either story phase to avoid a same-file conflict between them)
-- [ ] T032 [P] Run `pnpm nx run vetting:test` (full 17-spec suite) one final time after all
-      phases land, plus every other affected suite (`diagnosis`, `chat-reaction`, `edge-staging`,
-      `edge-consolidation`, `warroom-ui`)
-- [ ] T033 Execute `quickstart.md` end-to-end exactly as written, including the live
-      collab-harness recipe, and capture the result (screenshots per this session's established
-      verification style)
-- [ ] T034 [P] Confirm `.specify` checklist (`checklists/requirements.md`) still reflects
-      reality after implementation; update its Notes if anything shifted during implementation
+- [x] T032 [P] DONE: `vetting:typecheck`+`:test` (18/18 suites, 367/367 tests),
+      `edge-consolidation:typecheck`+`:test` (7/7, 57/57), `warroom-ui:typecheck`+`:test` (61/61,
+      459/459), `core-api:typecheck`, and the FULL `core-api:test` unit suite — 272/272 suites,
+      2556/2556 tests, zero regression across the entire touched surface
+- [ ] T033 NOT YET DONE — same live-stack dependency as T027 (LocalStack + core-api + web +
+      collab-harness), plus screenshots. Everything reachable without the live stack is verified
+      (above); this is the remaining real, browser-observed proof this session's earlier features
+      used
+- [x] T034 [P] `checklists/requirements.md` updated with the 2nd design-review pass's notes
+      during planning; re-confirmed accurate against the shipped implementation — no items
+      changed by what was actually built vs. what was planned, except the US3 mechanism
+      correction recorded at T029
 
 **Note, not a task**: the real `landfall-cli` (Go, `landfalls-ai/landfall-cli`) needs a follow-up
 PR to populate `sourceQueryFailed` on a real tool-call failure — out of this repo's scope, same

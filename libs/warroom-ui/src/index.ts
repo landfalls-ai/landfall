@@ -118,6 +118,7 @@ export { statusLine, gateNotice, sectionOf } from './governance/status';
 export { loadSeen, saveSeen, markerFor, unseenSince, unseenText, type SeenMarker } from './governance/seen';
 export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
 export { ItemHistory } from './governance/ItemHistory';
+export { AutonomousModeBanner, type AutonomousModeBannerProps } from './governance/AutonomousModeBanner';
 export { PullRoster } from './governance/PullRoster';
 export * from './warroom/investigators';
 export * from './warroom/speaking';

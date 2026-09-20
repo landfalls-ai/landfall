@@ -19,6 +19,8 @@ import { withdrawClaim } from '../api/admission';
 import { getGovernanceSettings, type ContextItemRef } from '../api/governance';
 import { getMyOrganizations, isAdminRole, MY_ORGANIZATIONS_KEY } from '../api/me';
 import { useWarroomStore } from '../warroom/state/warroomStore';
+import { useAdmission } from '../warroom/hooks/useAdmission';
+import { AutonomousModeBanner } from './AutonomousModeBanner';
 import { ContextTimeline, TONES, TONE_LABEL, buildTimelineEntries, countByTone, toneOf, type TimelineTone } from './ContextTimeline';
 import { type ItemActions } from './ItemList';
 import { ProposeForm } from './ProposeForm';
@@ -45,6 +47,11 @@ export interface ContextViewProps {
 
 export function ContextView({ slug, incident, canVote = true, viewerHumanActorId, now, initialSpotlight = null, initialSeen, markSeenOnOpen = true }: ContextViewProps): React.ReactElement {
   const gov = useGovernance(slug, incident);
+  // Feature 20260920-132909 (US2/FR-011): a separate hook (034's own claims
+  // projection), consumed here only for its always-visible on/off fact and
+  // the two toggle mutations — shares its query cache with any other
+  // `useAdmission` call in the room via the same queryKey.
+  const admission = useAdmission(slug, incident);
   const qc = useQueryClient();
   const selectedRef = useWarroomStore((s) => s.selectedGovernanceRef);
   const setSelectedRef = useWarroomStore((s) => s.setSelectedGovernanceRef);
@@ -121,6 +128,7 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
       restoreItem: gov.restoreItem,
       withdrawFinding: (seq) => withdraw.mutate(seq),
       adminAdmit: gov.adminAdmit,
+      demoteClaim: gov.demoteClaim,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [slug, incident],
@@ -175,6 +183,13 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
           {notice}
         </p>
       )}
+      <AutonomousModeBanner
+        isAutonomousModeOn={admission.isAutonomousModeOn}
+        viewerIsAdmin={viewerIsAdmin}
+        canVote={canVote}
+        onEnable={admission.enableAutonomousMode}
+        onDisable={admission.disableAutonomousMode}
+      />
       {gov.error && (
         <p style={{ fontSize: 12, margin: 0, color: 'var(--danger, #b42318)' }}>
           {gov.error.message}

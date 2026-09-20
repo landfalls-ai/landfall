@@ -20,6 +20,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   admittedEvent,
+  autonomousModeDisabledEvent,
+  autonomousModeEnabledEvent,
   buildConsideredNotAdmitted,
   CLAIM_EVENT_TYPES,
   demotedEvent,
@@ -58,6 +60,11 @@ export const ADMIN_ADMIT_OFF_MESSAGE = 'Direct admission by admins is off for th
 /** The refusal a non-admin sees on an admit decision, through EITHER route
  * (feature 20260904-095747, D2: "non-admins never see it"). */
 export const ADMIN_ADMIT_FORBIDDEN_MESSAGE = 'admitting an item directly is reserved for an organization admin';
+// Feature 20260920-132909 (US2): enabling is the bar-WEAKENING direction (the
+// same tier as override({decision:'admit'})); disabling only ever restores
+// the stricter default and needs no admin check, mirroring tighten()'s own
+// loosen-vs-tighten asymmetry.
+export const AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE = 'turning on autonomous mode is reserved for an organization admin';
 
 // The gate resolution itself moved to AdmissionGateService — see that file's
 // header for why. Re-exported here so existing importers are unaffected.
@@ -120,6 +127,7 @@ export class AdmissionService {
       );
       if (existing) return { ok: true, claimSeq: existing.seq, state: 'staged', reused: true };
     }
+    const provenance = sanitizeProvenance(body.provenance);
     const ev = stagedEvent(
       {
         // FR-018 / research.md D11: an ABSENT class is inferred CONSERVATIVELY —
@@ -127,7 +135,12 @@ export class AdmissionService {
         // observation's cheap bar simply by omitting the field.
         claimClass: inferClass(body.claimClass, statement),
         statement,
-        provenance: sanitizeProvenance(body.provenance),
+        provenance,
+        // Feature 20260920-132909 (US1): computed ONCE, here, against the full
+        // raw timeline this method already fetched — never re-derived on a
+        // later read (a downstream, possibly-filtered events array would give
+        // a different answer; see data-model.md's "Tool-error taint" section).
+        taintedByToolError: computeToolErrorTaint(provenance, tl as unknown as VettingEvent[]),
         ...(body.descriptorRef ? { descriptorRef: sanitizeText(body.descriptorRef, 200) } : {}),
         contradicts: (body.contradicts ?? []).map(Number).filter((n) => Number.isFinite(n)),
         // Main-Context Governance FR-004: the proposer's stated confidence rides
@@ -239,6 +252,66 @@ export class AdmissionService {
     return { ok: true, state: body.decision === 'admit' ? 'admitted' : 'staged' };
   }
 
+  /**
+   * ENABLE autonomous mode (feature 20260920-132909, US2, FR-005/FR-007): a
+   * human explicitly, durably turns on agent-only admission of plain
+   * `observation` claims for this room. Never inferred from activity, timing,
+   * or presence — this is the only way it turns on. Bar-WEAKENING, so it
+   * gets the SAME guard tier as `override({decision:'admit'})` above
+   * (`assertHumanDecision` + `assertOrgAdmin`) — an edge session that omits
+   * `agentInstanceId` resolves to `kind: 'member'` and would pass a bare
+   * human check, but can never satisfy `admin`, closing the residual
+   * `ParticipantActorService` documents. Reconciling immediately after the
+   * toggle (rather than leaving it for the next unrelated write) makes any
+   * ALREADY-qualifying staged claim admit durably and attributedly in this
+   * same call — the deliberate, honest effect of the toggle, not a silent
+   * side effect discovered on a later read.
+   */
+  async enableAutonomousMode(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { reason?: string; agentInstanceId?: string },
+  ): Promise<{ ok: true }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    this.participants.assertHumanDecision(actor, 'turning on autonomous mode');
+    await this.assertOrgAdmin(slug, humanActorId, AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE);
+    const reason = sanitizeText(body.reason, 500);
+    const ev = autonomousModeEnabledEvent({ actor, ...(reason ? { reason } : {}) }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.reconcile(slug, incidentId);
+    return { ok: true };
+  }
+
+  /**
+   * DISABLE autonomous mode. Any human/member may do this regardless of admin
+   * status — disabling only ever restores the stricter default, the same
+   * loosen-vs-tighten asymmetry `tighten()` already establishes. Gated on
+   * `assertOpen` like `tighten()` (an engagement-wide policy toggle, not a
+   * per-claim correction like `override()`, which deliberately isn't).
+   * Reconciling here is a no-op for anything already durably admitted (the
+   * sticky mechanism — `liveAdmitEvent` never re-derives from a live
+   * recomputation once a `claim.admitted` event exists) and correctly drops
+   * anything that was only ever a live, not-yet-reconciled computation.
+   */
+  async disableAutonomousMode(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { agentInstanceId?: string },
+  ): Promise<{ ok: true }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    this.participants.assertHumanDecision(actor, 'turning off autonomous mode');
+    const ev = autonomousModeDisabledEvent({ actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.reconcile(slug, incidentId);
+    return { ok: true };
+  }
+
   /** Per-engagement policy tightening (FR-030). STRICTER ONLY — a loosening
    * payload is accepted and then ignored by the projection, so there is no way
    * to weaken this engagement's bar by writing an event. */
@@ -291,6 +364,8 @@ export class AdmissionService {
       mode: projection.mode,
       wouldExcludeSeqs: projection.wouldExcludeSeqs,
       policy: projection.policy,
+      // Feature 20260920-132909 (US2/FR-011): always visible, never hidden.
+      isAutonomousModeOn: projection.isAutonomousModeOn,
     };
   }
 
@@ -402,12 +477,12 @@ export class AdmissionService {
    * one relation, and an invited `responder`/member is not. Default-deny: an
    * unknown slug, a guest subject (no tuple) or an FGA error all refuse.
    */
-  private async assertOrgAdmin(slug: string, humanActorId: string): Promise<void> {
+  private async assertOrgAdmin(slug: string, humanActorId: string, message: string = ADMIN_ADMIT_FORBIDDEN_MESSAGE): Promise<void> {
     const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
     const allowed = tenantId
       ? await this.authz.check(userSubject(humanActorId), 'admin', orgObject(tenantId))
       : false;
-    if (!allowed) throw new ForbiddenException(ADMIN_ADMIT_FORBIDDEN_MESSAGE);
+    if (!allowed) throw new ForbiddenException(message);
   }
 
   /**
@@ -502,6 +577,25 @@ function sanitizeProvenance(raw: unknown): ProvenanceRef[] {
       ...(Number.isFinite(Number(o['sourceSeq'])) ? { sourceSeq: Number(o['sourceSeq']) } : {}),
       quote: sanitizeText(o['quote'], 300),
     };
+  });
+}
+
+/**
+ * Feature 20260920-132909 (US1): does any provenance entry cite a timeline
+ * event whose payload is marked `toolError: true`? Called ONCE, at
+ * claim-staging time, against the full raw timeline this method already
+ * fetched — the result is stamped onto the claim's own `claim.staged`
+ * payload (`stagedEvent`'s `taintedByToolError` input) and never re-derived
+ * later. Producer-agnostic by construction: it doesn't care whether the
+ * cited event is Beacon's own `agent.hypothesis.raised` or an external
+ * harness agent's self-reported `edge.finding`/`edge.hypothesis` — both set
+ * the identical `toolError` field name.
+ */
+function computeToolErrorTaint(provenance: readonly ProvenanceRef[], timelineEvents: readonly VettingEvent[]): boolean {
+  return provenance.some((p) => {
+    if (p.sourceSeq === undefined) return false;
+    const event = timelineEvents.find((e) => e.seq === p.sourceSeq);
+    return (event?.payload as Record<string, unknown> | undefined)?.['toolError'] === true;
   });
 }
 
