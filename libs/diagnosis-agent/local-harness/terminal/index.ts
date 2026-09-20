@@ -25,7 +25,7 @@
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { ensureInvestigators, spawnAgent, stopAgents } from '../collab/fleet';
@@ -34,7 +34,7 @@ import type { AgentHandle } from '../collab/types';
 import { acquireLock, releaseLock } from '../lock';
 import { startBrowserRecording, type BrowserRecorder } from './browser';
 import { buildLedger, countLandfallLines, renderMarkdown } from './ledger';
-import { headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
+import { freshenSessions, headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
 import { SCRIPTS } from './scripts';
 import { Terminal, sleep, which } from './tmux';
 import { deliveries, findSessionFile, parseSession } from './transcript';
@@ -85,6 +85,23 @@ function claudeArgv(bin: string, mcpConfig: string, mode: PermissionMode, model?
   return argv;
 }
 
+/** Resolve once `path` has not grown for three seconds, or after `maxMs`. */
+async function settled(path: string, maxMs: number): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  let last = -1;
+  let stableSince = Date.now();
+  while (Date.now() < deadline) {
+    const size = statSync(path).size;
+    if (size !== last) {
+      last = size;
+      stableSince = Date.now();
+    } else if (Date.now() - stableSince >= 3_000) {
+      return;
+    }
+    await sleep(500);
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const scenarioKey = flag(args, '--scenario') ?? (flag(args, '--incident') ? undefined : 'cache-stampede');
@@ -129,6 +146,7 @@ async function main(): Promise<void> {
   // People and room. Three members: alice at the terminal, bob and carol as
   // scripted teammates whose agents give the room presence and inject findings.
   const investigators = await ensureInvestigators({ count: 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  await freshenSessions(investigators, orgSlug, log);
   const alice = investigators[0];
   const byName = new Map(investigators.map((i) => [i.name, i]));
   const gate = await ensureAdmissionGate(alice, orgSlug, log);
@@ -268,6 +286,9 @@ async function main(): Promise<void> {
     const endedAt = Date.now();
     const sessionFile = findSessionFile(workspace, terminalStartedAt);
     if (!sessionFile) throw new Error(`no Claude Code session transcript found for ${workspace}`);
+    // The host flushes its last rows a moment after /exit; parsing too early
+    // lost the final prompt once (an idle run scored one turn instead of two).
+    await settled(sessionFile, 15_000);
     const parsed = parseSession(sessionFile);
     const leaks = await roomLeaks(alice.accessToken, orgSlug, incidentId, WORKSPACE_FINGERPRINTS, seqBeforeAlice, 'claude-code');
     const files: Record<string, string> = { cast: castPath, transcript: sessionFile, typist: join(runDir, 'typist.events.jsonl'), log: logPath };
@@ -298,6 +319,7 @@ async function main(): Promise<void> {
       landfallLinesOnScreen: countLandfallLines(castPath),
       handoffMs: parsed.handoffMs,
       handoffToSubagent: parsed.handoffToSubagent,
+      statusLine: term.statusLineHistory(),
       files,
     });
     writeFileSync(join(runDir, 'ledger.json'), JSON.stringify({ gate, injections, leaks, ledger }, null, 2));

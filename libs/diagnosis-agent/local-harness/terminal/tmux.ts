@@ -5,7 +5,7 @@
 // agent, records exactly what a person would have seen, keystroke by
 // keystroke. Nothing here knows about Landfall: it types, waits, looks.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TypistEvent } from './types';
 
@@ -63,6 +63,7 @@ export class Terminal {
   permissionPromptsSeen = 0;
   /** A prompt still on screen at the next poll is the same prompt, not a new one. */
   private permissionPromptOnScreen = false;
+  private lastTypedAt = 0;
 
   constructor(private readonly opts: TerminalOptions) {
     this.eventsPath = join(opts.runDir, 'typist.events.jsonl');
@@ -122,6 +123,23 @@ export class Terminal {
     this.tmux('send-keys', '-t', this.opts.session, '-l', '--', text);
     sleepSync(600);
     this.tmux('send-keys', '-t', this.opts.session, 'Enter');
+    this.lastTypedAt = Date.now();
+  }
+
+  /** The Landfall status line as painted in each 5-second snapshot, in time
+   * order, collapsed to changes. The one passive channel an idle terminal has. */
+  statusLineHistory(): Array<{ t: number; text: string }> {
+    const out: Array<{ t: number; text: string }> = [];
+    for (const f of readdirSync(this.snapsDir).sort()) {
+      const stamp = Number(f.split(/[-.]/)[0]);
+      if (!Number.isFinite(stamp)) continue;
+      const line = readFileSync(join(this.snapsDir, f), 'utf8')
+        .split('\n')
+        .find((l) => l.includes('🔴 landfall'));
+      const text = line ? line.trim() : '';
+      if (!out.length || out[out.length - 1].text !== text) out.push({ t: stamp, text });
+    }
+    return out;
   }
 
   keys(...keys: string[]): void {
@@ -192,6 +210,18 @@ export class Terminal {
 
   async waitIdle(timeoutMs = 240_000): Promise<'idle' | 'timeout' | 'gone'> {
     const deadline = Date.now() + timeoutMs;
+    // Right after a submit the prompt is still drawn and the spinner has not
+    // appeared yet, so an immediate poll reads as idle. Give the host a moment
+    // to start the turn: wait for a busy marker for up to 12 s, then for calm.
+    const sinceType = Date.now() - this.lastTypedAt;
+    if (sinceType < 12_000) {
+      const graceEnd = this.lastTypedAt + 12_000;
+      while (Date.now() < graceEnd) {
+        const bottom = tail(this.capture());
+        if (BUSY_MARKERS.some((m) => bottom.includes(m))) break;
+        await sleep(500);
+      }
+    }
     let calm = 0;
     while (Date.now() < deadline) {
       if (!this.alive()) return 'gone';
