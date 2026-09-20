@@ -504,6 +504,13 @@ resource "null_resource" "redeploy_compose" {
     # 2026-09-05 — the swap command is part of redeploy_commands; without a trigger tied to it a
     # targeted apply reports "no changes" and never sends it (caught in review on PR #2186).
     swap_hash = sha256(local.redeploy_swap)
+    # 2026-09-20 — same rule, same failure shape: staged-service-rollout.sh's own content isn't
+    # tracked anywhere else, so a future edit to it (e.g. raising the retry budget) would report
+    # "0 changed" on the targeted apply this repo's CLAUDE.md documents for a config-only change,
+    # and the running instance would keep executing the stale script with no error surfaced
+    # (caught in review on this PR — the exact same gap the swap_hash comment above already
+    # names, reopened for the artifact this PR introduced).
+    staged_rollout_hash = sha256(local.staged_rollout_b64)
   }
 
   depends_on = [
