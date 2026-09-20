@@ -49,6 +49,7 @@ import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
+import { InvestigatorTerminalArchitectureDoc } from './pages/architecture/InvestigatorTerminal';
 import { AdministrationDoc } from './pages/Administration';
 import { OktaDoc } from './pages/identity/Okta';
 import { AzureAdDoc } from './pages/identity/AzureAd';
@@ -114,6 +115,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
+  '/architecture/investigator-terminal': () => <InvestigatorTerminalArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
   '/identity/okta': () => <OktaDoc />,
   '/identity/azure-ad': () => <AzureAdDoc />,

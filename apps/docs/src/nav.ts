@@ -473,6 +473,14 @@ export const PAGES: DocPage[] = [
       'How a war room’s shared main context works: how findings and proposals earn their way in, who can vote, how agents supply evidence without deciding, who pulled the current picture, how an item is voted out and how the agents that had it are told.',
   },
   {
+    path: '/architecture/investigator-terminal',
+    label: 'Your terminal and the CLI',
+    section: 'Architecture',
+    title: 'Your terminal, the CLI, and how the room reaches you · Landfall Docs',
+    description:
+      'What runs on an investigator’s machine: the landfall CLI as an MCP front end, the room daemon with one room per machine and a cursor per reader, the four lifecycle hooks, the status line, and the three moments at which a war room’s context can reach a coding agent.',
+  },
+  {
     path: '/architecture/org-memory',
     label: 'Grandbo (org memory) architecture',
     section: 'Architecture',
