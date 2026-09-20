@@ -7,6 +7,20 @@ central safety mechanism was unsafe and its tool-error screening was a no-op. Bo
 below; every decision marked "(corrected)" changed from the first draft, confirmed with the
 operator a second time before continuing.
 
+**Second design-review correction (2026-09-20, follow-up Opus review of the redesign, 5
+must-fix + 7 should-fix):** the redesign in the first correction closed every finding from the
+first review in isolation, but doing so moved two mechanisms apart. The single most important
+finding across both reviews: the tool-error taint fix (scoped to Beacon's own
+`agent.hypothesis.raised`, always staged `causal`) and the autonomous-admit path (scoped to
+`observation`, the ONLY producer of which is an external harness agent's `edge.finding`)
+ended up covering **disjoint claim sets** — exactly the intersection the operator's own
+request described ("agents alone... voters... LocalStack Pro errors shouldn't affect the
+investigation because agents shouldn't accept those resources") was empty. Decisions marked
+"(2nd correction)" below changed because of this pass; see `data-model.md` for the exact code.
+Not re-confirmed with the operator a third time — every change here is an engineering
+correctness fix to a mechanism the operator already approved twice, not a new behavioral
+question with more than one reasonable answer.
+
 ## Decision 1 — Autonomous admission mode is an EXPLICIT, human-toggled, timeline-recorded fact — never inferred from presence/silence
 
 **Correction (design review, M1/M2)**: the first draft used `JoinedHumansService.foldRoster(...)
@@ -53,6 +67,17 @@ warns two same-family model instances reading the same room are not two independ
 **Decision**: the autonomous path requires `bar.corroborators + 1` distinct non-author agents
 (i.e., one more than the human-chain bar), not the bar unchanged.
 
+**Correction (2nd review, S5 revisited)**: "distinct non-author agents" was implemented as
+`effectiveCorroborators`, which is `tally.net` PLUS a platform-verification substitution
+(`admission.ts:190-191`) and does not check agent-ness at all — so for kinds where
+`autoAdmitVerifiedObservations` is `false` (`feature`, `change`), one agent corroborator plus a
+successful platform verification could satisfy "one more than the bar," which is not what
+Decision 1 describes. **Corrected decision**: count `distinctAgentCorroborators` directly
+(`supporters.filter(isAgentActor).length`, no verification substitution) — see data-model.md.
+Also corrected: the expression omitted `memberOk`, meaning a per-engagement `tighten()` to
+`requireMemberCorroborator` (a real, always-honored capability per `kinds.ts`'s "stricter is
+never ignored" contract) would not bind the new path. Added.
+
 ## Decision 2 — Tool-error taint: fixed at its source (the hypothesis/chat-reply payload), not reconstructed downstream by provenance-matching
 
 **Correction (design review, M3)**: the first draft's `computeToolErrorTaint` resolved a claim's
@@ -65,22 +90,50 @@ code path ever sets `toolError` on an `edge.finding` (external harness agents) �
 no-op for exactly the case it was meant to catch.
 
 **Decision (corrected)**: fix the taint at its actual point of origin instead of reconstructing
-it downstream. `diagnosis.service.ts` (and `chat-reaction.service.ts`) already track
-`erroredResources` per run (`diagnosis.service.ts:551-552,577-578` — the exact set this feature
-needs). Extend that same tracking to the **hypothesis-construction step**: when a run raises a
-hypothesis, check whether any resource its own evidence cites is in that run's `erroredResources`,
-and if so set `toolError: true` on the `agent.hypothesis.raised` payload too — the identical
-pattern already used for findings, applied one step further down the same pipeline, by the code
-that already has the authoritative, precise answer (not reconstructed from serialized text
-downstream). With that source-side fix in place, `libs/vetting`'s taint check becomes the simple,
-originally-intended shape: resolve `provenance[].sourceSeq` against the timeline (any event type)
-and read `payload.toolError === true` directly — no transitive chain-walking needed, because the
-flag is now set on the event type claims actually cite.
+it downstream. `diagnosis.service.ts` already tracks `erroredResources` per run
+(`:551-552,577-578` — the exact set this feature needs). Extend that same tracking to the
+**hypothesis-construction step**: when a run raises a hypothesis, check whether any resource
+its own evidence cites is in that run's `erroredResources`, and if so set `toolError: true` on
+the `agent.hypothesis.raised` payload too — the identical pattern already used for findings,
+applied one step further down the same pipeline, by the code that already has the
+authoritative, precise answer (not reconstructed from serialized text downstream).
 
-**Known, accepted scope boundary**: this fix covers Beacon (the built-in diagnosis agent) fully.
-External harness agents (`edge.finding`/`edge.hypothesis`, `edge-staging.service.ts`) have no
-equivalent `erroredResources` tracking today — extending tool-error awareness to that separate
-pipeline is out of scope for this feature and recorded as a follow-up, not silently assumed away.
+**Correction (2nd review, false premise)**: this decision's original text claimed
+`chat-reaction.service.ts` "already tracks `erroredResources` per run" too — grepping the file
+for `erroredResources|deniedResources|toolError|sanitizeHypothesisEvidence` returns nothing.
+Its `narrate` port only accumulates `toolProvenance`; its `finding` port sets no `toolError`
+flag at all (unlike `diagnosis.service.ts:578`); its `hypothesis` port is a bare append. This
+file needs the tracking, the finding flag, AND the hypothesis flag built from nothing — three
+additions, not one extension. Scope corrected in plan.md accordingly.
+
+**Correction (2nd review, resolves S4/M9 for free)**: with the taint fix redesigned below to be
+stamped ONCE at claim-staging time (`AdmissionService.stage()`) rather than re-derived on every
+`projectClaims` read, `libs/vetting`'s own taint check is no longer a "check" at all — there is
+no `computeToolErrorTaint` function living in `libs/vetting`'s read path anymore. The lookup
+(`provenance[].sourceSeq` → timeline event → `payload.toolError === true`) still exists, just
+moved to write time, in `apps/core-api/src/vetting/admission.service.ts`'s `stage()` method,
+which already fetches the full raw timeline before building the `claim.staged` event. See
+data-model.md's "Tool-error taint (2nd correction)" section for why this is strictly better,
+not just relocated: it closes a real cross-call-site inconsistency the read-time version had
+(below), for free.
+
+**Known, accepted scope boundary — REVERSED by the 2nd review, this is the disjoint-scope
+MUST-FIX**: the first correction left external harness agents (`edge.finding`/`edge.hypothesis`)
+out of scope, on the reasoning that they had no equivalent `erroredResources` tracking. That
+reasoning was correct but the conclusion was wrong: `edge.finding` is the ONLY producer of the
+`observation`-class claims the new autonomous-admit path (Decision 5, below) actually applies
+to, while Beacon's own claims are always `causal` and can never take that path regardless of
+taint. Leaving the edge pipeline untainted meant the taint fix and the autonomous-admit path
+covered disjoint claim sets — see data-model.md's "Source-side fix #2" for the closing
+decision: a client-self-reported `sourceQueryFailed` flag on `finding`/`hypothesis`/`query`
+edge contributions, trusted the same way `confidence` already is, surfaced on the wire as the
+same `toolError` field name Beacon uses so `AdmissionService.stage()`'s taint lookup (also
+redesigned, see below) is producer-agnostic. The real `landfall-cli` (Go) doesn't populate the
+new field yet — a follow-up PR there, same rhythm as every other CLI-touching feature since
+050 — but this monorepo's own TypeScript collab-harness can, so the mechanism is independently
+verifiable end-to-end without waiting on it. Also corrected: `remediation-widget.ts:59`'s
+comment claiming `chat-reaction.service.ts` sets `toolError` today is false and gets fixed in
+the same change (see the `chat-reaction.service.ts` scope correction below).
 
 **Correction (design review, M6)**: the first draft's "remedy" — re-stage citing only untainted
 evidence — does not exist as a real capability. `stage()`'s `reuseIfStaged` path
@@ -92,6 +145,20 @@ inadmissible for good. Once the underlying tool error is resolved and a fresh in
 pass succeeds, it naturally produces a **new** hypothesis/finding with different content (a real
 retry has new evidence, not edited old evidence) — that new claim is untainted and evaluated
 fresh, exactly like any other claim. The spec's edge case is corrected to say this plainly.
+
+**Correction (2nd review — why taint moved from a read-time fold to a write-time stamp)**: the
+first correction's `computeToolErrorTaint` resolved `sourceSeq` against whatever `events` array
+the CALLING `projectClaims` invocation received. `context-filter.ts`'s agent-facing chokepoint
+(`agentVisible` → `admittedOnly(excludeQuarantined(...))`) calls `projectClaims` a SECOND time
+over a timeline with quarantined seqs already removed — so quarantining the very evidence a
+taint is about (the room's own act of saying "don't trust this") silently UN-taints the claim
+at exactly the one read path that matters most for what an agent sees, while `AdmissionService`'s
+own canonical (raw-timeline) projection still reads it tainted. Two different answers to "is
+this in shared context," reintroduced by this specific mechanism's shape. Fixed by making taint
+a fact fixed at claim genesis (stamped once, at staging time, onto the `claim.staged` payload
+itself, in `AdmissionService.stage()`, which already fetches the full raw timeline) rather than
+a value re-derived from whatever events array a given read happens to be handed — see
+data-model.md's "Tool-error taint (2nd correction)" section.
 
 ## Decision 3 — `AdmissionEvidence`'s new fields are optional, defaulted INSIDE `decideAdmission`
 
@@ -136,11 +203,28 @@ ever use that door. **Decision**: the new path applies to `observation` only. `c
 admission with the existing `trigger: 'bar-met'` — indistinguishable, in `claim.history` and the
 postmortem, from a genuinely human-corroborated admission, since `AdmissionOutcome` is persisted
 (`admission.service.ts:361`'s `outcomeSnapshot`). **Decision**: add `'autonomous-mode'` as a new
-`AdmissionTrigger` value (alongside the existing `'bar-met'`/`'auto-verified'`) and a new
-`Contribution` signal describing the taint check — both additive to the existing closed unions in
-`types.ts`, threaded through the duplicate frontend union in `libs/warroom-ui/src/api/admission.ts`
-and `ItemHistory.tsx`'s rendering switch (tasks.md-level file list, corrected from the first
-draft's incomplete list).
+`AdmissionTrigger` value (additive to the existing FOUR — `'bar-met'`/`'auto-verified'`/
+`'human-override'`/`'grandfathered'`) and a new `Contribution` signal describing the taint check
+— both additive to the existing closed unions in `types.ts`, threaded through the duplicate
+frontend union in `libs/warroom-ui/src/api/admission.ts` and `ItemHistory.tsx`'s rendering
+switch (tasks.md-level file list, corrected from the first draft's incomplete list).
+
+**Correction (2nd review, must-fix)**: the first correction's OWN data-model.md code block
+wrote `AdmissionTrigger = 'bar-met' | 'auto-verified' | 'autonomous-mode'` — dropping the two
+live members (`'human-override'`, `'grandfathered'`) it had just said were "existing," and
+separately undercounted `ContributionSignal`'s existing members as five when the live union
+has six. Both were meant to be additive; the code shown wasn't. Also missed: `EntryReason`
+(`= AdmissionTrigger | 'majority' | 'gate-off' | 'gate-shadow'`) exists in TWO places
+(`libs/vetting/src/governance.ts:96`, `libs/warroom-ui/src/api/governance.ts:84`), neither in
+the file list. And the first correction's own `decideAdmission` pseudocode added
+`autonomousAdmit` to the `admit` expression but left the actual `trigger:` assignment
+(`admission.ts:248`) untouched — meaning an autonomous admission would still persist as
+`trigger: 'bar-met'`, reintroducing the exact bug this decision exists to fix, in the very
+artifact meant to prevent it. All four fixed in data-model.md, verified against the live file
+this time, not described from memory. `ContributionSignal` additionally needs a SECOND new
+member: `'autonomous-agreement'` (positive — "agents agreed, no human required") is not the
+same signal as `'tool-error-taint'` (negative — "cites a failed tool call"); the first
+correction's pseudocode conflated the two by using the taint signal name for both directions.
 
 ## Decision 7 — SC-001's scope is the enforcing gate, stated honestly (design review S7)
 
@@ -152,7 +236,58 @@ not shadow mode) — the same scope every other admission guarantee in this modu
 implicitly carries. This is stated explicitly in the spec rather than left as an unqualified "in
 any run" claim that the gate being off, or shadow mode, would trivially violate.
 
-## Decision 8 — Test conventions (unchanged from first draft, reconfirmed against real fixtures)
+## Decision 8 — Autonomous-mode semantics: reconcile-on-toggle, not stage-time capture (NEW, 2nd review)
+
+The 2nd review's sharpest finding: "the latest `admission.autonomous_mode.*` event wins" is
+END-OF-TIMELINE state, applied uniformly to every claim's evaluation regardless of when it was
+staged. Two concrete consequences: enabling the mode retroactively admits everything already
+agent-corroborated with no new corroboration having happened; and — the real bug — if the
+toggle write never triggers `reconcile()`, a claim could show as "admitted" on a live read with
+no `claim.admitted` event ever written, and disabling before any other write reconciles it
+would make it silently un-admit with no `claim.demoted` event, violating `claims.ts:6-9`'s
+"never a silent disappearance" invariant.
+
+**Decision**: `enableAutonomousMode`/`disableAutonomousMode` call the SAME `reconcile()` pass
+`stage()`/`position()` already call after every write (`admission.service.ts:353-368`) — not a
+different fold, a companion write. This makes "enable" durably, visibly, immediately admit
+everything currently qualifying (attributed to the toggle moment, `trigger: 'autonomous-mode'`,
+a real event) — the deliberate, honest effect of the toggle rather than an unrecorded side
+effect — and makes "disable" safe by construction: the sticky mechanism means anything already
+durably admitted stays admitted, and anything not yet reconciled was never durably admitted in
+the first place, so there is nothing to silently lose. This is simpler than the alternative
+(capturing `isAutonomousModeOn` per-claim at stage time, which the review also offered) and
+avoids that alternative's own real product question — whether a claim corroborated entirely
+during an unsupervised window should ever autonomously admit if it happened to be staged one
+second before the toggle flipped on. See data-model.md.
+
+## Decision 9 — The two toggle endpoints: a controller, and the right guard tier (NEW, 2nd review)
+
+**Correction (must-fix)**: the first correction's plan.md asserted "No new MCP tool or route is
+needed" and its Source Code tree listed no controller file — false; two bare service methods
+with no HTTP surface are unreachable, and the SAME plan.md later assumed routes already existed
+("add the two autonomous-mode API calls" to the frontend API layer). Fixed: two new routes on
+the existing `AdmissionController`, same guard stack as every other route there.
+
+**Correction (should-fix, guard tier)**: "guarded the same way `override`/`position` already
+restrict human-only actions" was imprecise to the point of being wrong — `position()` has NO
+human gate at all (agents take positions on purpose). Enabling autonomous mode is a
+BAR-WEAKENING action, the same tier as `override({decision:'admit'})`
+(`assertHumanDecision` + `assertOrgAdmin`, `admission.service.ts:206,216`) — NOT `tighten()`'s
+bare human check (`tighten()` only ever makes things stricter, so a bare check suffices there;
+enabling is the opposite direction). This matters concretely because of the residual
+`participant-actor.service.ts:36-45` documents in its own header: an edge session that omits
+`agentInstanceId` resolves to `kind: 'member'` and would pass a bare `assertHumanDecision` —
+`assertOrgAdmin` closes it in practice, since `EDGE_SATISFIABLE_RELATIONS` is `['member']` and
+an edge session can never satisfy `admin`. Disabling gets `assertHumanDecision` alone — it only
+ever restores the stricter default, mirroring the asymmetry `tighten()` already establishes.
+
+A persisted org-level setting gating the whole feature (mirroring `adminAdmitEnabled`) was
+considered and deliberately deferred, not silently dropped: `assertOrgAdmin` already closes the
+safety-relevant gap, and a new persisted setting is a schema-touching addition outside this
+feature's stated `Storage: N/A` scope. A follow-up feature can add org-wide governance over
+this toggle if wanted.
+
+## Decision 10 — Test conventions (extended for the 2nd review's fixes)
 
 New tests follow `libs/vetting/test/{admission,kinds}.spec.ts`'s existing pattern: literal
 `ActorRef`/`Claim`/`Corroboration`/`VerificationRecord` object fixtures, `describe('INVARIANT N
@@ -162,12 +297,25 @@ New tests follow `libs/vetting/test/{admission,kinds}.spec.ts`'s existing patter
 alone can never admit')` block's `correlation` case (`admission.spec.ts:50`) still holds
 unchanged (Decision 5 means it's untouched by construction, but assert it explicitly); a tainted
 `observation` claim is never admitted regardless of corroboration count; an autonomous-mode-on,
-zero-human-position room admits an `observation` claim once `bar.corroborators + 1` distinct
-agents corroborate; the identical scenario with autonomous mode off, or with one human position
+zero-human-position room admits an `observation` claim once `bar.corroborators + 1` DISTINCT
+AGENTS corroborate (not corroborators-plus-verification-substitution — Decision 1's S5
+correction); the identical scenario with autonomous mode off, or with one human position
 present, falls back to requiring a human exactly as today; `causal`/`directive` claims are never
-admitted by the new path under any condition.
+admitted by the new path under any condition; `outcome.trigger === 'autonomous-mode'` specifically
+(not `'bar-met'`) on an autonomous admission, and it persists through `reconcile()` into the
+durable `claim.admitted` event; a per-engagement `tighten()` to `requireMemberCorroborator`
+still blocks the autonomous path even with enough agents (the `memberOk` fix). **New (2nd
+review)**: a claim staged with provenance citing an `edge.finding` whose own contribution set
+`sourceQueryFailed: true` is tainted exactly like a Beacon-sourced one, and is never
+autonomously admitted regardless of corroborator count — this is the test that actually proves
+the disjoint-scope fix. **New**: an agent-attributed (edge, no `agentInstanceId` omission
+scenario aside) actor calling `enableAutonomousMode` is refused (403); a non-admin member
+calling it is refused; any human/member can call `disableAutonomousMode` regardless of admin
+status; calling `enableAutonomousMode` reconciles and durably admits an already-qualifying
+staged claim in the same call, verifiable via a `claim.admitted` event appearing on the
+timeline, not just a live projection read.
 
-## Decision 9 — User Story 3 (unchanged from first draft; no design-review finding against it)
+## Decision 13 — User Story 3 (unchanged from first draft; no design-review finding against it)
 
 `AdmissionService.override()` (`{decision: 'demote'}`, `admission.service.ts:189-240`) is reused
 as-is — sticky, attributed, already tested. The gap is a UI affordance: `overrideClaim` already
@@ -176,7 +324,7 @@ component calls it (design review S10 corrects the first draft's "zero callers" 
 unconsumed" — the precise gap is a missing UI trigger, not missing plumbing). This feature adds
 that one UI trigger.
 
-## Decision 10 — No plan-level "NEEDS CLARIFICATION" remain
+## Decision 14 — No plan-level "NEEDS CLARIFICATION" remain
 
 Both clarifications this feature needed were resolved interactively with the operator (the
 second time specifically re-confirming the redesigned mechanism after the design review). No

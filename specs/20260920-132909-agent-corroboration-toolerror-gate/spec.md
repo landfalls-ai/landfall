@@ -251,3 +251,12 @@ not silent.
 - A prior investigation into this area found that removing an already-admitted item is a real,
   existing capability with a gap only in how discoverable/usable it is — this feature confirms
   and exercises that path rather than assuming it must be built from nothing.
+- The failed-tool-call marker in FR-001 applies wherever a finding is produced, whether by this
+  product's own built-in investigator or by an external harness/coding agent joined to the room
+  — for an external agent, the marker is that agent's own self-report of its tool call failing
+  (the same trust level already given to that agent's other self-reported signals, like its
+  stated confidence), not a marker this product independently verifies. This was corrected
+  during a second design-review pass after the first draft's screening, though safe, turned out
+  to only ever apply to a class of claim the "agents alone can accept" path (FR-005) never
+  reaches — leaving the operator's own motivating scenario (external harness agents hitting
+  LocalStack errors during an unattended, multi-agent investigation) uncovered by construction.

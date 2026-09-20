@@ -45,3 +45,12 @@
   human-toggled, timeline-recorded state, never inferred. FR-005/FR-006/FR-007 and the Edge Cases
   section were rewritten accordingly; FR-010/FR-011 added. All checklist items re-verified and
   still pass after both integration passes.
+- 2026-09-20 SECOND, follow-up design review (Opus, narrowly scoped to the redesigned mechanism
+  only): 5 more must-fix + 7 more should-fix, entirely at the plan/research/data-model level —
+  no spec.md wording was factually wrong, but the Assumptions section was corrected to state
+  plainly that the tool-error marker now also covers external harness agents via self-report
+  (it previously implied — via the plan's own now-corrected scope boundary — that only Beacon's
+  own claims were screened, which would have left the operator's own motivating scenario
+  uncovered). No further operator clarification needed — every fix was an engineering
+  correctness fix to an already-approved mechanism, not a new behavioral question. All checklist
+  items re-verified and still pass after all three integration passes.
