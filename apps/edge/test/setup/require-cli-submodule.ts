@@ -44,6 +44,11 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
  * distinct names.
  *
+ * Re-pinned 2026-09-21 (20260921-daemon-us3-us5, second bump): landfalls-ai/
+ * landfall-cli#23 (v0.8.2): a front end re-attaches after a daemon restart and
+ * a restored room nobody reads idles out. internal/cli and internal/daemon only;
+ * counts unchanged.
+ *
  * Re-pinned 2026-09-21 (20260921-daemon-us3-us5): landfalls-ai/landfall-cli#21
  * (v0.8.1) adds the working-directory hold (`landfall held`, `landfall
  * allow-cwd`), the daemon-rung doorbell and the `subscribe` stream. No tool
@@ -89,7 +94,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = 'b8fce3cec6f875ce8d24826c07fadc30e49531a1';
+export const CLI_PINNED_COMMIT = '7335668b2d3c75dbc7acf4864f9cc4eea7591d4c';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
