@@ -38,6 +38,7 @@ export function buildLedger(input: {
   landfallLinesOnScreen: number;
   handoffMs: number | null;
   handoffToSubagent: boolean;
+  statusLine: Array<{ t: number; text: string }>;
   files: Record<string, string>;
 }): Ledger {
   const { turns } = input;
@@ -78,6 +79,7 @@ export function buildLedger(input: {
       handoffMs: input.handoffMs,
       handoffToSubagent: input.handoffToSubagent,
     },
+    statusLine: input.statusLine,
     files: input.files,
   };
 }
@@ -114,6 +116,22 @@ export function renderMarkdown(ledger: Ledger, leaks: Array<{ seq: number; type:
   lines.push('|---|---|---|---|---|');
   for (const d of ledger.injections) {
     lines.push(`| ${d.id} (${d.kind}) | ${d.as} | ${d.reachedSessionAt ? sec(d.latencyToSessionMs) : 'never'} | ${d.promptsUntilReached ?? '—'} | ${d.surfacedToHumanAt ? sec(d.latencyToHumanMs) : 'no'} |`);
+  }
+  lines.push('');
+  lines.push('## Status line (the passive channel)');
+  lines.push('');
+  if (!ledger.statusLine.length || ledger.statusLine.every((s) => !s.text)) {
+    lines.push('No Landfall status line was painted during the run (not installed, or the host never rendered it).');
+  } else {
+    const t0 = Date.parse(ledger.startedAt);
+    lines.push('| at | line |');
+    lines.push('|---|---|');
+    for (const s of ledger.statusLine) lines.push(`| ${Math.round((s.t - t0) / 1000)} s | ${s.text || '(none)'} |`);
+    for (const d of ledger.injections) {
+      const after = ledger.statusLine.find((s) => s.t >= d.postedAt && /\d+ new/.test(s.text));
+      lines.push('');
+      lines.push(`- ${d.id}: ${after ? `status line showed "new" ${sec(after.t - d.postedAt)} after it was posted` : 'the status line never showed it as new'}`);
+    }
   }
   lines.push('');
   lines.push('## Turns');

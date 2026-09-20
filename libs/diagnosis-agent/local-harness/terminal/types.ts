@@ -145,5 +145,8 @@ export interface Ledger {
     /** Whether the main session stayed free after the link (a fork/subagent took the room). */
     handoffToSubagent: boolean;
   };
+  /** The Landfall status line as painted in the pane, collapsed to changes:
+   * the passive channel, and the only one an idle terminal has. */
+  statusLine: Array<{ t: number; text: string }>;
   files: Record<string, string>;
 }

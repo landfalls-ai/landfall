@@ -34,7 +34,7 @@ import type { AgentHandle } from '../collab/types';
 import { acquireLock, releaseLock } from '../lock';
 import { startBrowserRecording, type BrowserRecorder } from './browser';
 import { buildLedger, countLandfallLines, renderMarkdown } from './ledger';
-import { headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
+import { freshenSessions, headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
 import { SCRIPTS } from './scripts';
 import { Terminal, sleep, which } from './tmux';
 import { deliveries, findSessionFile, parseSession } from './transcript';
@@ -129,6 +129,7 @@ async function main(): Promise<void> {
   // People and room. Three members: alice at the terminal, bob and carol as
   // scripted teammates whose agents give the room presence and inject findings.
   const investigators = await ensureInvestigators({ count: 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  await freshenSessions(investigators, orgSlug, log);
   const alice = investigators[0];
   const byName = new Map(investigators.map((i) => [i.name, i]));
   const gate = await ensureAdmissionGate(alice, orgSlug, log);
@@ -298,6 +299,7 @@ async function main(): Promise<void> {
       landfallLinesOnScreen: countLandfallLines(castPath),
       handoffMs: parsed.handoffMs,
       handoffToSubagent: parsed.handoffToSubagent,
+      statusLine: term.statusLineHistory(),
       files,
     });
     writeFileSync(join(runDir, 'ledger.json'), JSON.stringify({ gate, injections, leaks, ledger }, null, 2));

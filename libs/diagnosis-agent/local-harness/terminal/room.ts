@@ -6,6 +6,24 @@ import { corroborate, readTimeline } from '../collab/incident';
 import type { AgentHandle, Investigator } from '../collab/types';
 import type { Injection } from './types';
 
+/** Sign every harness user in again, pinned to the org. The collab fleet's
+ * cached sessions are validated at start but a token issued by an earlier run
+ * can expire in the middle of this one (observed: a 401 on the finding
+ * injection 90 s into an idle run). A run lasts minutes; a fresh token lasts an
+ * hour. Users supplied without a password keep their cached token. */
+export async function freshenSessions(investigators: Investigator[], orgSlug: string, log: (l: string) => void): Promise<void> {
+  for (const inv of investigators) {
+    if (!inv.password) continue;
+    const res = await api('/auth/login', { method: 'POST', body: { email: inv.email, password: inv.password, orgSlug } });
+    if (!res.ok) {
+      log(`session: fresh sign-in for ${inv.name} failed (${res.status}); keeping the cached token`);
+      continue;
+    }
+    const body = (await res.json()) as { accessToken?: string };
+    if (body.accessToken) inv.accessToken = body.accessToken;
+  }
+}
+
 export async function mintShareLink(inv: Investigator, orgSlug: string, incidentId: string): Promise<string> {
   const res = await api(`/o/${orgSlug}/incidents/${incidentId}/edge/share-link`, { method: 'POST', token: inv.accessToken });
   if (!res.ok) throw new Error(`share-link mint as ${inv.name} failed: ${res.status} ${await res.text()}`);
