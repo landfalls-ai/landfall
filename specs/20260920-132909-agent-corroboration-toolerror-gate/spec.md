@@ -25,6 +25,13 @@ accept those resources as approved to merge into main context."
   still require at least one human to weigh in before admission?** → **A: Agents alone can
   admit**, scoped narrowly to a room with zero human participants. A human joining later can
   still demote or quarantine what was admitted. (Operator-confirmed, 2026-09-20.)
+- **Q (follow-up, after design review): "No human participants" was going to be inferred from
+  45 seconds of a human not authoring a timeline event — which would also trigger while a human
+  is actively, silently watching the room. Given that's unsafe, how should autonomous admission
+  actually be turned on?** → **A: An explicit human toggle, not an inference.** A human
+  deliberately turns "autonomous mode" on for a room (e.g. before stepping away) — a real,
+  visible, timeline-recorded action — and turns it off the same way. Agents may only self-admit
+  while it is explicitly on. (Operator-confirmed, 2026-09-20, second pass.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -62,35 +69,40 @@ looking at it can see why.
 
 ---
 
-### User Story 2 - Agents alone can accept a suggestion when no human is in the room (Priority: P2)
+### User Story 2 - Agents alone can accept a suggestion when a human has explicitly enabled it (Priority: P2)
 
-Someone runs an investigation with only agents present — no human is actively watching. They
-still want the group's agreed-upon findings to become part of the shared context other agents
-(and anyone reviewing later) can rely on, without the investigation stalling because nobody is
-there to click "admit."
+Someone runs an investigation with only agents present — no human is actively watching — and
+wants the group's agreed-upon findings to become part of the shared context other agents (and
+anyone reviewing later) can rely on, without the investigation stalling because nobody is there
+to click "admit." Because a room can never reliably tell "nobody is here" from "someone is here
+but quiet," this only happens when a human has deliberately turned it on.
 
 **Why this priority**: This is the other half of the direct request — agents should be able to
 be the voters. It's ranked below User Story 1 because a screening gap (letting bad findings in)
 is worse than a stalled admission (nothing gets in), and because this story only matters once
 there's real content worth admitting, which User Story 1 doesn't block.
 
-**Independent Test**: Run an investigation with multiple agents and zero human participants.
-Confirm that once enough agents agree on a finding, it becomes part of shared context on its
-own — and confirm that the moment even one human is genuinely present in the room, this stops
-applying and the normal (human-required) rule takes back over.
+**Independent Test**: Turn autonomous mode on for a room. Confirm that once enough agents agree
+on a plain observation, it becomes part of shared context on its own — and confirm that with
+autonomous mode off (the default), the exact same agreement does nothing, and the normal
+(human-required) rule applies unchanged.
 
 **Acceptance Scenarios**:
 
-1. **Given** a room with only agents in it, **When** enough of them agree on a finding, **Then**
-   it enters shared context without waiting for a human.
+1. **Given** a human has explicitly turned autonomous mode on for a room, **When** enough agents
+   agree on a plain observation, **Then** it enters shared context without waiting for a human.
 2. **Given** the same situation, but the finding is a high-stakes claim about root cause or a
    suggested action (not a plain observation), **When** admission is decided, **Then** the
-   existing, stricter human-required rule for that kind of claim still applies unchanged — this
-   story does not lower the bar for the claims that matter most.
-3. **Given** an agent-only room where a finding was just admitted this way, **When** a human
-   subsequently joins and is genuinely present, **Then** anything admitted before they joined is
-   still open to correction (User Story 3) — the agents' earlier acceptance is not the final
-   word.
+   existing, stricter human-required rule for that kind of claim still applies unchanged,
+   regardless of whether autonomous mode is on — this story does not lower the bar for the
+   claims that matter most.
+3. **Given** autonomous mode is off (the default, and the state for every room that has never
+   explicitly turned it on), **When** agents agree on anything, **Then** nothing changes from
+   today's behavior — a human is still required, exactly as now.
+4. **Given** an autonomous-mode room where a finding was just admitted this way, **When** a human
+   later reviews it, **Then** it's clearly marked as having been admitted by agents alone (not
+   presented identically to a human-corroborated admission), and remains open to correction
+   (User Story 3).
 
 ---
 
@@ -125,21 +137,23 @@ not silent.
 ### Edge Cases
 
 - What happens if a finding cites multiple pieces of evidence, only one of which is
-  tool-error-derived? The claim is treated as tool-error-tainted until the untainted evidence
-  alone is enough to stand on its own — a mix of good and bad evidence does not average out to
-  good.
-- What happens if the room's human-presence state changes mid-decision (a human joins right as
-  agents are about to accept something)? The check is against real, current room membership at
-  the moment of the decision, not a cached or stale snapshot — a human present at decision time
-  always means the normal (human-required) rule applies.
+  tool-error-derived? The claim as a whole is tool-error-tainted and stays inadmissible — a mix
+  of good and bad evidence does not average out to good.
+- **What happens if a human enables autonomous mode, then returns and starts actively
+  participating again, but forgets to turn it off?** Autonomous mode stays on until a human
+  explicitly turns it off — it does not automatically detect that a human has returned (the
+  same reasoning that rules out inferring "nobody's here" rules out inferring "someone's back").
+  Its on/off state is always visible to anyone in the room, and turning it off is one action any
+  human present can take at any time.
 - What happens if every participant is an agent but one of them is acting on a human's behalf in
   a way the system can't distinguish from a "real" human? Out of scope for this feature — it
   relies on the system's existing, already-established distinction between a human-attributed
   actor and an agent-attributed one; it does not add new identity verification.
-- What happens to a tool-error-tainted finding once the underlying tool call would succeed (the
-  environment issue is resolved and the same query is retried successfully)? A fresh, successful
-  finding is untainted and can proceed normally; the original tainted finding does not
-  retroactively become acceptable.
+- **What happens to a tool-error-tainted finding once the underlying tool call would succeed**
+  (the environment issue is resolved and the same query is retried successfully)? There is no
+  way to "fix" the tainted claim itself — it stays inadmissible permanently. A genuine retry
+  naturally produces a fresh finding with new content, which is evaluated on its own and is not
+  tainted; nothing repairs the original in place.
 
 ## Requirements *(mandatory)*
 
@@ -156,16 +170,26 @@ not silent.
   override it.
 - **FR-004**: Anyone (human or agent) deciding whether to corroborate a claim MUST be able to see
   that it is tainted by a failed tool call, not just the claim's stated text.
-- **FR-005**: When a room genuinely has no human participants, agents alone MUST be able to
-  accept an observation- or correlation-level finding (a plain "here's what the data shows" or
-  "here's what correlates with what") into shared context once enough of them agree — without
-  waiting for a human.
+- **FR-005**: A human MUST be able to explicitly turn "autonomous mode" on for a room, and while
+  it is on, agents alone MUST be able to accept a plain observation-level finding (a "here's what
+  the data shows," not a conclusion about cause) into shared context once enough of them
+  independently agree — without waiting for a human. **Corrected (design review):** this MUST
+  NOT be inferred from an absence of recent human activity — a human silently watching a room is
+  indistinguishable from an absent one by any signal this product has, so inferring "no human"
+  from silence is unsafe and out of scope; only an explicit human action turns this on.
 - **FR-006**: The higher-stakes claim kinds this product already treats as needing a human
   (claims about root cause, and any suggested action) MUST continue to require a human
-  regardless of how many agents are in the room — User Story 2 does not lower that bar.
-- **FR-007**: Whether "no human participants" applies MUST be evaluated against the room's real,
-  current membership at the moment of the decision, not a value that can be set independently of
-  who is actually present.
+  regardless of whether autonomous mode is on or how many agents are in the room — User Story 2
+  does not lower that bar under any condition.
+- **FR-007**: Whether autonomous mode applies MUST be based on an explicit, human-authored,
+  durably recorded toggle — never a value inferred from timing, silence, or presence heuristics.
+  Its current on/off state MUST be a plain fact anyone can see, not something reconstructed from
+  indirect signals.
+- **FR-010**: An admission made by agents alone under FR-005 MUST be visibly distinguishable,
+  to anyone reviewing it later, from an admission a human corroborated — it must not be recorded
+  or displayed identically to a human-reviewed admission.
+- **FR-011**: Autonomous mode's current on/off state MUST be visible to everyone in the room
+  while it applies, not a hidden or easily-missed setting.
 - **FR-008**: A human MUST be able to durably mark an already-shared piece of context as invalid,
   with a reason, at any time — including something that was admitted by agents alone under FR-005
   — and that removal MUST be visible in the item's history and MUST NOT be silently reversed by
@@ -180,18 +204,23 @@ not silent.
 - **Tool-Error Taint**: A durable marker on a claim's evidence indicating at least one supporting
   finding came from a failed tool call — distinct from the claim's own author-asserted confidence,
   and unresolvable by ordinary corroboration.
-- **Human-Free Room**: The real-time state of an investigation room having zero currently-present
-  human participants — evaluated fresh at each admission decision, not stored as a static
-  property of the room or the investigation.
+- **Autonomous Mode**: An explicit, human-toggled, durably recorded state of a room — on or off
+  — determined purely by the most recent toggle action, never inferred from activity, silence,
+  or who appears to be present. Off by default for every room that has never been explicitly
+  toggled.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: A finding known to come from a failed tool call never appears as accepted shared
-  context, in any run, regardless of how it is corroborated.
-- **SC-002**: An all-agent investigation with no human present can still build up a shared,
-  agreed-upon picture of what the data shows, without stalling for lack of a human decision.
+  context while the admission gate is enforcing, regardless of how it is corroborated. (Scoped
+  to the gate's normal enforcing mode — the same scope every other admission guarantee in this
+  product already carries; a gate a tenant has turned off, or set to observe-only, is a
+  separate, pre-existing configuration this feature does not change.)
+- **SC-002**: With autonomous mode explicitly turned on, an all-agent investigation can still
+  build up a shared, agreed-upon picture of what the data shows, without stalling for lack of a
+  human decision. With autonomous mode off (the default), nothing about today's behavior changes.
 - **SC-003**: A claim about root cause or a suggested action is never admitted without a human
   somewhere in its chain, with or without this feature — that guarantee measurably does not
   change.
@@ -203,17 +232,22 @@ not silent.
 - "Main context" / "shared context" refers to this product's existing admission-gate concept
   (a claim reaches other participants' shared view only once admitted) — this feature extends
   that existing mechanism; it does not introduce a second, parallel one.
-- The existing distinction between claim kinds — a plain observation/correlation vs. a claim
-  about root cause or a suggested action — already carries different, escalating requirements in
-  this product prior to this feature. FR-005's new agents-alone path applies only to the lower
-  tier; the higher tier's existing human requirement is treated as a line this feature does not
-  cross, consistent with the operator's own framing ("agents... should be the voters" for
-  ordinary findings, not for the decisions that matter most).
+- The existing distinction between claim kinds — a plain observation vs. a claim about root
+  cause or a suggested action — already carries different, escalating requirements in this
+  product prior to this feature. FR-005's new agents-alone path applies only to the plain
+  observation tier; the higher tiers' existing human requirement is treated as a line this
+  feature does not cross, consistent with the operator's own framing ("agents... should be the
+  voters" for ordinary findings, not for the decisions that matter most).
 - This product already has more than one independent mechanism preventing agents from admitting
   something alone (recorded in existing code as a deliberate, redundant design). Rather than
-  weakening those, this feature adds a new, narrowly-scoped, separately-evaluated path
-  specifically for the confirmed-human-free-room case — the existing protections stay fully
-  intact for every room that has, or might have, a human in it.
+  weakening those, this feature adds a new, narrowly-scoped, separately-evaluated path that only
+  applies while a human has explicitly turned autonomous mode on — the existing protections stay
+  fully intact by default, and in every room, for every claim kind other than a plain
+  observation, regardless of this setting.
+- Reliably inferring "no human is present" from activity, silence, or timing is not something
+  this product's existing signals can do safely (a human reading a room produces no signal
+  distinguishing them from an absent one) — this is why the feature uses an explicit toggle
+  rather than an inference, discovered and corrected during this feature's own design review.
 - A prior investigation into this area found that removing an already-admitted item is a real,
   existing capability with a gap only in how discoverable/usable it is — this feature confirms
   and exercises that path rather than assuming it must be built from nothing.
