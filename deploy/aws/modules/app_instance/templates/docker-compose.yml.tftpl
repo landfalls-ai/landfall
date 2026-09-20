@@ -333,7 +333,9 @@ services:
         log_level: info
     depends_on:
       - livekit
+%{ if !use_managed_cache ~}
       - redis
+%{ endif ~}
     restart: unless-stopped
 
   nats:
