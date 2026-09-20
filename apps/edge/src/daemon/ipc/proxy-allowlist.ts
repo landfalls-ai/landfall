@@ -102,6 +102,13 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/claims`, 'ok', 'admission.ts'),
   row('POST', `${I}/claims/${ID}/(?:position|verify|withdraw|override)`, 'ok', 'admission.ts'),
   row('POST', `${I}/claims/${ID}/admit`, '403', 'admission.ts'),
+  // Feature 20260920-132909 (US2): enabling is the bar-weakening direction,
+  // gated server-side the same tier as `admit` (assertOrgAdmin) — a guest can
+  // never satisfy it. Disabling only ever restores the stricter default and
+  // is gated the same tier as `override`/`position` (any human), so it is
+  // 'ok' like the row above it.
+  row('POST', `${I}/claims/autonomous-mode/enable`, '403', 'admission.ts'),
+  row('POST', `${I}/claims/autonomous-mode/disable`, 'ok', 'admission.ts'),
   row('GET', `/o/${SLUG}/admission-policy`, '401', 'admission.ts'),
   row('PATCH', `/o/${SLUG}/admission-policy`, '401', 'admission.ts'),
   // ---- governance ---------------------------------------------------------

@@ -32,6 +32,18 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * commit is not the regression check it claims to be, so the pin is asserted
  * alongside the presence check.
  *
+ * Re-pinned 2026-09-20 (20260920-132909-agent-corroboration-toolerror-gate):
+ * landfalls-ai/landfall-cli#15 (every read names the agent instance) and #16
+ * (share_with_room gains an optional `sourceQueryFailed` self-report) both
+ * landed on `main` since the 2026-09-13 re-pin. Neither adds, removes, or
+ * renames a tool — #15 only appends a query param to read calls
+ * (internal/client/client.go), #16 only adds one optional argument to
+ * share_with_room's existing InputSchema (internal/tools/tools.go).
+ * Confirmed against the live source: `git diff c040288..5a04cc9 --stat`
+ * touches no tool-registration file besides tools.go's +7-line schema
+ * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
+ * distinct names.
+ *
  * Re-pinned 2026-09-13 (20260913-harness-read-artifact): `read_artifact`
  * (landfalls-ai/landfall-cli#14) joined the base literal, so the fixture now
  * enumerates 17 base / 19 direct / 12 bridge / 20 distinct names.
@@ -44,7 +56,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = 'c04028814a69a551c4e1958bfcaeb090b99c3c90';
+export const CLI_PINNED_COMMIT = '5a04cc963ea8c5195061df5015eb80f83311237a';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
