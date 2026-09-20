@@ -494,7 +494,7 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
           not only behind the chevron — anyone deciding whether to
           corroborate must see this without expanding the item. */}
       {item.taintedByToolError && (
-        <Badge small tone="danger" data-testid="tool-error-taint" title="Cites a finding or hypothesis derived from a failed tool call — cannot be admitted while this stands, regardless of corroboration">
+        <Badge small tone="danger" title="Cites a finding or hypothesis derived from a failed tool call — cannot be admitted while this stands, regardless of corroboration">
           ⚠ tool error
         </Badge>
       )}
