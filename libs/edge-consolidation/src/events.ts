@@ -87,16 +87,23 @@ export function contributionEvent(
       // snippet text directly rather than the server re-fetching it from
       // GitHub. Optional: a codeRef with no snippet still lands as a normal
       // finding, just without a codeFinding widget (core-api's edge.service.ts).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, confidence: sanitizeConfidence(body.confidence) } };
+      // Feature 20260920-132909 (US1): `sourceQueryFailed` is this agent's OWN
+      // self-report that the tool call behind this finding failed (a
+      // LocalStack Pro-gate error, a malformed response, ...) — the same
+      // trust level already given to `confidence` above, never independently
+      // verified. Surfaced on the wire as `toolError`, the identical field
+      // name Beacon's own `agent.hypothesis.raised` uses, so
+      // `AdmissionService.stage()`'s taint lookup is producer-agnostic.
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, confidence: sanitizeConfidence(body.confidence), ...(body.sourceQueryFailed === true ? { toolError: true } : {}) } };
     case 'note':
       // Same event type as a finding (readers unchanged) plus the note marker.
       // Deliberately NOT `payload.kind`, which base() already uses for the
       // participant kind (member/guest/agent).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, confidence: sanitizeConfidence(body.confidence), contributionKind: 'note' } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, publishedVia: sanitizePublishedVia(body.publishedVia), codeRef: body.codeRef, snippet: body.snippet, confidence: sanitizeConfidence(body.confidence), contributionKind: 'note', ...(body.sourceQueryFailed === true ? { toolError: true } : {}) } };
     case 'query':
-      return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
+      return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource, ...(body.sourceQueryFailed === true ? { toolError: true } : {}) } };
     case 'hypothesis':
-      return { type: EDGE_EVENT_TYPES.hypothesis, payload: { ...payload, statement: String(body.statement ?? ''), confidence: body.confidence } };
+      return { type: EDGE_EVENT_TYPES.hypothesis, payload: { ...payload, statement: String(body.statement ?? ''), confidence: body.confidence, ...(body.sourceQueryFailed === true ? { toolError: true } : {}) } };
     case 'action':
       // propose-only: keep description + dry-run preview; DROP any execution field.
       // `needsApproval` stays on the wire for older readers; since suggest-only

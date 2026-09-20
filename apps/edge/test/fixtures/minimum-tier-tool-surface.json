@@ -8,9 +8,19 @@
     "against a recorded enumeration, so here it is.",
     "",
     "READ FROM: external/landfall-cli/internal/tools/tools.go at pin",
-    "c04028814a69a551c4e1958bfcaeb090b99c3c90. The submodule must be initialized for",
+    "5a04cc963ea8c5195061df5015eb80f83311237a. The submodule must be initialized for",
     "this fixture to mean anything (T008) — against an empty directory a diff finds",
     "no difference and passes vacuously.",
+    "",
+    "Re-derived 2026-09-20 (20260920-132909-agent-corroboration-toolerror-gate), the",
+    "fourth time. Two CLI-side changes landed on `main` since the 2026-09-13 re-pin:",
+    "landfalls-ai/landfall-cli#15 (every read names the agent instance) and #16",
+    "(share_with_room gains an optional sourceQueryFailed self-report, for the",
+    "monorepo's own tool-error admission screening feature). NEITHER adds, removes,",
+    "or renames a tool — #15 only touches internal/client/client.go's read calls,",
+    "#16 only adds one optional argument to share_with_room's existing InputSchema.",
+    "The counts and tool lists below are BYTE-IDENTICAL to the 2026-09-13 recording;",
+    "only the pin and this note changed.",
     "",
     "Re-derived 2026-09-13 (20260913-harness-read-artifact), the third time. One CLI-side",
     "change landed on `main` since the 2026-09-07 re-pin: `read_artifact`",
@@ -36,10 +46,10 @@
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "c04028814a69a551c4e1958bfcaeb090b99c3c90",
+    "pin": "5a04cc963ea8c5195061df5015eb80f83311237a",
     "submodulePath": "external/landfall-cli",
-    "recordedOn": "2026-09-13",
-    "recordedBy": "20260913-harness-read-artifact"
+    "recordedOn": "2026-09-20",
+    "recordedBy": "20260920-132909-agent-corroboration-toolerror-gate"
   },
   "modes": {
     "direct": {

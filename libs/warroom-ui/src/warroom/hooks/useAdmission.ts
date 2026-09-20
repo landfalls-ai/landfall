@@ -13,7 +13,20 @@
 // moving an item into the feed is a re-projection of the event stream, not a
 // separate list.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getClaims, overrideClaim, positionClaim, stageClaim, verifyClaim, withdrawClaim, type Claim, type ClaimClass, type ClaimsView, type Position } from '../../api/admission';
+import {
+  disableAutonomousMode,
+  enableAutonomousMode,
+  getClaims,
+  overrideClaim,
+  positionClaim,
+  stageClaim,
+  verifyClaim,
+  withdrawClaim,
+  type Claim,
+  type ClaimClass,
+  type ClaimsView,
+  type Position,
+} from '../../api/admission';
 import { eventsKey } from './useIncidentEvents';
 import { vettingRefetchInterval, VETTING_STALE_MS } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
@@ -40,6 +53,11 @@ export interface UseAdmission {
   override: (seq: number, decision: 'admit' | 'demote', reason?: string) => void;
   /** Feature 20260904-095747 (D1): edge rows that are sources of still-staged claims. */
   stagedSourceSeqs: Set<number>;
+  /** Feature 20260920-132909 (US2/FR-011). Always read from the projection —
+   * never a local optimistic guess. */
+  isAutonomousModeOn: boolean;
+  enableAutonomousMode: (reason?: string) => void;
+  disableAutonomousMode: () => void;
 }
 
 const EMPTY: ClaimsView = {
@@ -56,6 +74,7 @@ const EMPTY: ClaimsView = {
   gateEnabled: false,
   mode: 'off',
   wouldExcludeSeqs: [],
+  isAutonomousModeOn: false,
   policy: {
     kind: 'incident',
     bars: {
@@ -103,6 +122,14 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
     mutationFn: (v: { seq: number; decision: 'admit' | 'demote'; reason?: string }) => overrideClaim(slug, incident, v.seq, { decision: v.decision, reason: v.reason }),
     onSettled: invalidate,
   });
+  const enableAutonomousModeM = useMutation({
+    mutationFn: (reason: string | undefined) => enableAutonomousMode(slug, incident, reason),
+    onSettled: invalidate,
+  });
+  const disableAutonomousModeM = useMutation({
+    mutationFn: () => disableAutonomousMode(slug, incident),
+    onSettled: invalidate,
+  });
 
   const claims = data ?? EMPTY;
   const admittedClaims = claims.claims.filter((c) => c.state === 'admitted');
@@ -120,5 +147,8 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
     verify: (seq) => verifyM.mutate(seq),
     withdraw: (seq) => withdrawM.mutate(seq),
     override: (seq, decision, reason) => overrideM.mutate({ seq, decision, reason }),
+    isAutonomousModeOn: claims.isAutonomousModeOn === true,
+    enableAutonomousMode: (reason) => enableAutonomousModeM.mutate(reason),
+    disableAutonomousMode: () => disableAutonomousModeM.mutate(),
   };
 }

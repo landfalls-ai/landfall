@@ -354,8 +354,12 @@ export function evidenceRank(l: EvidenceLevel | undefined): number {
   return i < 0 ? 0 : i;
 }
 
-/** Why a claim was admitted (audit). */
-export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered';
+/** Why a claim was admitted (audit). `'autonomous-mode'` (feature 20260920-132909):
+ * admitted by agent corroboration alone while a human had explicitly toggled
+ * autonomous mode on — kept distinct from `'bar-met'` so this is never
+ * conflated with a genuinely human-corroborated admission in history or a
+ * postmortem. */
+export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered' | 'autonomous-mode';
 
 /** Why an admitted claim returned to staging — NEVER a silent removal (FR-032). */
 export type DemotionTrigger = 'decay' | 'human-override' | 'verification-failed';
@@ -447,7 +451,13 @@ export type ContributionSignal =
   | 'reproducibility'
   | 'contradiction'
   | 'human-override'
-  | 'grandfathered';
+  | 'grandfathered'
+  /** Feature 20260920-132909: this claim cites a finding/hypothesis derived
+   * from a failed tool call — negative, gates admission entirely. */
+  | 'tool-error-taint'
+  /** Feature 20260920-132909: admitted by agent corroboration alone while
+   * autonomous mode was on — positive, distinct from ordinary corroboration. */
+  | 'autonomous-agreement';
 
 /** One named, attributed reason the outcome is what it is. */
 export interface Contribution {
@@ -474,6 +484,10 @@ export interface Shortfall {
     verification?: boolean;
     /** Seqs of the admitted claims this one contradicts. */
     contradiction?: number[];
+    /** Feature 20260920-132909: this claim cites a finding/hypothesis derived
+     * from a failed tool call — set instead of (never alongside a misleading)
+     * the generic catch-all shortfall text. */
+    toolErrorTaint?: boolean;
   };
 }
 
@@ -570,6 +584,10 @@ export interface ClaimsProjection {
   wouldExcludeSeqs: number[];
   /** The effective policy after any per-engagement tightening. */
   policy: AdmissionPolicy;
+  /** Feature 20260920-132909 (US2/FR-011): whether agent-only admission of
+   * plain observations is currently on for this room — a pure fact about
+   * event order, always visible, never inferred. */
+  isAutonomousModeOn: boolean;
 }
 
 /** One entry in the segregated close-out appendix. */
@@ -621,6 +639,19 @@ export interface StageInput {
    * in `[0,1]`. Display only — `decideAdmission` never reads it, and the
    * evidence lattice (`EvidenceLevel`) stays the room's derived answer. */
   confidence?: number;
+  /** Feature 20260920-132909: computed ONCE by `AdmissionService.stage()`
+   * against the full timeline it already has in hand, and stamped here so
+   * `decideAdmission` never has to re-derive it from a possibly-filtered
+   * events array on a later read. */
+  taintedByToolError?: boolean;
+}
+
+/** Feature 20260920-132909 (US2): a human explicitly turning agent-only
+ * admission on/off for a room. */
+export interface AutonomousModeInput {
+  actor: ActorRef;
+  /** Present only on `enable` — display only, never read by `decideAdmission`. */
+  reason?: string;
 }
 
 export interface PositionInput {

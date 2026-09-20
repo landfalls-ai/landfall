@@ -607,13 +607,23 @@ export class DiagnosisService {
             // #1032: never let a denied query stand as this hypothesis's
             // supporting evidence, regardless of what the model cited.
             const sanitized = sanitizeHypothesisEvidence(h, deniedResources);
-            status.hypothesis = String(sanitized.statement ?? sanitized.text ?? '');
+            // Feature 20260920-132909 (US1): the same #1103 flag findings
+            // above already carry, applied one step further down the same
+            // pipeline — a hypothesis whose own cited evidence overlaps this
+            // run's erroredResources is flagged so the admission gate can
+            // never let it stand as evidence for a staged claim, regardless
+            // of how confident the model's language reads.
+            const evidenceHadToolError =
+              Array.isArray(sanitized.evidence) &&
+              (sanitized.evidence as unknown[]).some((e) => typeof e === 'string' && erroredResources.has(e));
+            const payload = evidenceHadToolError ? { ...sanitized, toolError: true } : sanitized;
+            status.hypothesis = String(payload.statement ?? payload.text ?? '');
             // #1033: capture the seq this hypothesis actually lands at (chained
             // onto the same serialized queue enqueue() uses) so the NEXT
             // emitStatus() below tags w-status with it — a human flagging this
             // exact hypothesis wrong later can be reflected on the widget.
             queue = queue
-              .then(() => this.append(slug, incidentId, 'agent.hypothesis.raised', sanitized))
+              .then(() => this.append(slug, incidentId, 'agent.hypothesis.raised', payload))
               .then((seq) => {
                 status.hypothesisSeq = seq;
               })

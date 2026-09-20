@@ -40,6 +40,12 @@ export function entryReasonText(entry: EntryTrail): string {
       return `admitted by ${entry.overriddenBy ? actorName(entry.overriddenBy) : 'a human override'}${entry.overrideReason ? `: ${entry.overrideReason}` : ''}`;
     case 'grandfathered':
       return 'entered before the gate was switched on';
+    case 'autonomous-mode':
+      // Feature 20260920-132909 (US2/FR-010): deliberately distinct from
+      // 'bar-met' — an admission agents accepted alone while a human had
+      // explicitly enabled autonomous mode, never presented identically to a
+      // human-corroborated one.
+      return `accepted by agents alone (autonomous mode was on, ${barText(entry.requiredBar)})`;
     case 'majority': {
       const s = entry.snapshot;
       return s
