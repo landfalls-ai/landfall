@@ -35,6 +35,7 @@
 // about the freshness of a probe that ran just now, and a caller that renders it
 // as one is reading a field this verb does not claim.
 import type { MirrorStore } from '../mirror/store';
+import type { CliDaemonRooms } from '../cli-daemon';
 import { MEANINGFULNESS_RULE } from '../capture/meaningfulness';
 import { aged } from '../mirror/freshness';
 import { buildDaemonHealth, type DaemonHealthReport } from '../verify/health';
@@ -92,6 +93,9 @@ export interface ReadVerbDeps {
    * (specs/20260914-090029-edge-desktop-parity, T087; `harness/components.ts`).
    * Probed per call like `harnesses`: an install in progress changes it. */
   components?: () => ComponentStatus[];
+  /** The CLI room daemon's rooms and readers (`daemon/cli-daemon.ts`), from the
+   * watcher's cache. Same local, no-credential posture as `harnesses`. */
+  cliRooms?: () => CliDaemonRooms;
   /**
    * ⚠️ THE GUARDRAIL RULE SET ITSELF (T161), for the Full tier's PDP — which
    * runs in a DIFFERENT PROCESS from this daemon, because the ACP proxy is
@@ -387,6 +391,8 @@ export function createReadVerbs(deps: ReadVerbDeps): Record<ReadVerb, VerbHandle
 
     /** `components` — self-install §3; see `ReadVerbDeps.components`. */
     components: (): Aged<ComponentStatus[]> => aged(deps.components?.() ?? [], context()),
+    cliRooms: (): Aged<CliDaemonRooms> =>
+      aged(deps.cliRooms?.() ?? { available: false, socketPath: '', rooms: [] }, context()),
 
     /**
      * `guardrails` — the rule set the Full tier's PDP enforces (T161).

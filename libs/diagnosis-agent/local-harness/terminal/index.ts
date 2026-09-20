@@ -27,6 +27,8 @@
 //                           agent spawned, sharing their room daemon
 //   --kill-daemon-at=N      run `landfall daemon stop` right before script step N
 //                           (0-based), to measure a restart mid-run
+//   --no-daemon             LANDFALL_DAEMON=0 for the agent's serve: the per-process
+//                           fallback, for a before/after against the daemon
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
@@ -137,6 +139,7 @@ async function main(): Promise<void> {
   const usersFile = flag(args, '--users-file');
   const idleTimeoutMs = Number(flag(args, '--idle-timeout') ?? 240_000);
   const helper = args.includes('--helper');
+  const noDaemon = args.includes('--no-daemon');
   const killDaemonAt = flag(args, '--kill-daemon-at') !== undefined ? Number(flag(args, '--kill-daemon-at')) : -1;
   const script = SCRIPTS[scriptName];
   if (!script) throw new Error(`unknown --script=${scriptName}; have ${Object.keys(SCRIPTS).join(', ')}`);
@@ -219,7 +222,7 @@ async function main(): Promise<void> {
     writeFileSync(
       mcpConfig,
       JSON.stringify(
-        { mcpServers: { landfall: { command: landfallBin, args: ['serve'], env: { LANDFALL_BASE_URL: CORE_API_BASE_URL, LANDFALL_AGENT_LABEL: 'claude-code' } } } },
+        { mcpServers: { landfall: { command: landfallBin, args: ['serve'], env: { LANDFALL_BASE_URL: CORE_API_BASE_URL, LANDFALL_AGENT_LABEL: 'claude-code', ...(noDaemon ? { LANDFALL_DAEMON: '0' } : {}) } } } },
         null,
         2,
       ),

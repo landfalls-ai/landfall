@@ -1,6 +1,6 @@
 # The investigator's terminal: CLI, context delivery, hooks, and the room daemon
 
-**Status:** as built 2026-09-21. CLI v0.7.7 to v0.8.0 (`landfalls-ai/landfall-cli`), monorepo
+**Status:** as built 2026-09-21. CLI v0.7.7 to v0.8.1 (`landfalls-ai/landfall-cli`), monorepo
 PRs #2250, #2251, #2254, #2255, #2256; feature spec `specs/20260922-local-room-daemon/`.
 Measured by the investigator-terminal harness
 (`libs/diagnosis-agent/local-harness/terminal/`, guide
@@ -159,13 +159,29 @@ agent on connect (`internal/tools/instructions.go`) say, since v0.7.9:
 - **Fallback.** No daemon (cannot spawn, socket path too long, `LANDFALL_DAEMON=0`): `serve`
   logs one line and runs as before.
 
-### The working-directory hold (Phase US3, spool state shipped, verbs pending)
+### The working-directory hold (v0.8.1)
 
-The spool has a `Held` state and the daemon has `share`/`held`/`allow-cwd`/`drop-held`; the
-front end still publishes through its own spool until `serve` routes shares through the daemon
-and `landfall held` / `landfall allow-cwd` exist as person commands. The rule: a share whose text
-names a tracked path, a recent commit hash or the repository's name is held, the person is told
-in one line, and only `landfall allow-cwd` (never an MCP tool) releases it.
+At attach the front end sends the daemon fingerprints of the working directory: tracked paths
+(`git ls-files`, capped at 5,000), the last 50 commit hashes short and long, the directory's
+name and the manifest's package name. A share is spooled as always, then the front end asks the
+daemon `match`; when the text names a path longer than eight characters, a commit hash, or a
+name as a whole word, and the person has not allowed working-directory content for that room,
+the entry is marked `Held` in the spool. The worker never publishes a held entry. The agent's
+tool result says the share was held and how the person releases it, and the status line shows
+`· N held`. `landfall held` lists them with what matched; `landfall allow-cwd` records the
+allowance on the room (it survives a daemon restart) and requeues this checkout's held shares;
+`landfall held drop <id>` abandons one. None of these is an MCP tool. The daemon decides, the
+workspace's own spool holds: the daemon never opens a spool.
+
+### The stream and the Edge panel (v0.8.1)
+
+`subscribe` is the one long-lived connection: a reader (the Edge panel, a future push host)
+receives a room's substantive events as JSON lines as they arrive; it moves no cursor, the
+reader still says what it has shown with `consume` or `delta`. The Edge desktop daemon polls
+the CLI daemon's `rooms` every five seconds and answers the panel's `cliRooms` read from that
+cache (`apps/edge/src/daemon/cli-daemon.ts`, contract `panel-daemon-ipc.md`), so the panel can
+show the same rooms and the same per-reader cursors the person's terminal has. Rendering that in
+the panel's UI is the remaining piece of FR-012.
 
 ## 7. Where the numbers come from
 

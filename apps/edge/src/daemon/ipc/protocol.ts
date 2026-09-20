@@ -125,6 +125,17 @@ export const READ_VERBS = [
    * network, never a credential.
    */
   'components',
+  /**
+   * The `landfall` CLI's room daemon as this machine sees it (feature
+   * 20260922-local-room-daemon, FR-012): which rooms the person's coding agents
+   * have joined and every reader's cursor, so the panel shows the SAME room and
+   * the SAME untold count the person's terminal does. A local-machine read like
+   * `harnesses` — a Unix socket under the user's own runtime dir, polled in the
+   * background and answered from the cache; never the network, never a
+   * credential, no room content beyond ids and cursors. `available: false` when
+   * no daemon is running, which is the common case.
+   */
+  'cliRooms',
 ] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
