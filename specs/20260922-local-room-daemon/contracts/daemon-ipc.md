@@ -14,9 +14,13 @@ Framing is the existing hook socket framing: one JSON object per line, request t
 one request per connection for the short verbs; the `subscribe` verb keeps the connection open and
 streams one JSON object per line. Every response carries `ok` and `v`.
 
-`v` is `SocketProtocolVersion` 2. A version-1 client (a hook process from an older CLI) receives
-`{ok:false, v:2, error:"protocol 1 not served; upgrade landfall"}` and falls back to today's
-per-pid probing, which still works because `serve` in fallback mode still binds its own socket.
+`v` is `SocketProtocolVersion` 2 on the daemon socket. Requests carry no version today
+(`SocketRequest`, `socket.go:217-220`) and a hook process only ever scans
+`<runtimeDir>/<workspaceKey>/*.sock`, so the compatibility rule is not a version check but a
+**second socket**: `serve` in daemon mode still binds its per-pid v1 socket and answers
+`status`/`peek`/`consume` there by proxying to the daemon for the workspace's terminal reader. A
+hook or `landfall status` from the same binary uses the daemon socket directly; one from an older
+binary (mid-upgrade, unsupported but harmless) still gets a correct answer from the per-pid socket.
 
 ## Verbs
 
@@ -33,7 +37,7 @@ per-pid probing, which still works because `serve` in fallback mode still binds 
 | `held` | person command, panel | `{roomKey?}` | `{items:[HeldShare]}` |
 | `allow-cwd` | person command only | `{roomKey}` | `{released:n}`; refused with `error` if the caller is an agent reader (the verb is not registered on the MCP surface at all) |
 | `rooms` | person command, harness, panel | `{}` | `{rooms:[{roomKey, incidentId, connection, readers:[{name,kind,host,cursor,connected}]}]}` (FR-015) |
-| `subscribe` | panel, push host | `{roomKey, reader}` | stream of `{seq, event}` for substantive events; the reader's cursor is advanced only by an explicit `consume`/`delta` from that reader |
+| `subscribe` | panel, push host | `{roomKey, reader}` | stream of `{seq, event}` for substantive events; the reader's cursor is advanced only by an explicit `consume`/`delta` from that reader. This is the one long-lived connection the protocol has; `serveConn`'s one-request-per-connection rule stays for every other verb (research R10) |
 | `doorbell` | internal | — | the daemon writes `<cwd>/…/room_events` for every workspace with a terminal reader, as `hooks.Doorbell` does today |
 
 ## Who may advance which cursor

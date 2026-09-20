@@ -65,8 +65,10 @@ A share stopped by the working-directory rule.
 | `heldAt` | time | |
 
 Transitions: `held → queued` when the person allows cwd content for the room (all held entries of
-that room at once); `held → dropped` when the person discards (`landfall held drop <id>`), audited in
-the daemon log; never `held → published` by any agent action.
+that room at once); `held → abandoned` (the spool's existing terminal state, with reason `dropped by
+person`) when the person discards (`landfall held drop <id>`), audited in the daemon log; `held →
+abandoned` also when the room changes under it, exactly as the spool already abandons a queued entry
+whose room changed; never `held → published` by any agent action.
 
 ## WorkspaceFingerprints
 
@@ -84,7 +86,8 @@ than 8 characters, or any `names` entry as a whole word. Deliberately simple and
 
 ## Spool Entry (existing, one field added)
 
-`internal/spool.Entry` gains `State: held` alongside `queued | publishing | published | failed`
+`internal/spool.Entry` gains `State: Held` alongside the existing `Queued | Publishing | Published |
+Abandoned` (`internal/spool/entry.go:55-60`; there is deliberately no `Failed` state, lines 44-49)
 and a `Held *HeldShare` reason. `Kind` (v0.7.9) is unchanged.
 
 ## Persisted state file
@@ -104,5 +107,8 @@ and a `Held *HeldShare` reason. `Kind` (v0.7.9) is unchanged.
 }
 ```
 
-The edge token is stored as today's credentials store does (keychain on macOS via the existing
-`internal/auth`), not in this file.
+The room's redeemed edge token **is** stored in this file (0600, in a 0700 directory), because the
+daemon must rejoin the room after a restart and a short-link ticket cannot be re-redeemed. This is
+the same trust level as the person's login session today (`credentials.json`, 0600, a file:
+`internal/auth/credentials.go:34,130-143`); no keychain is used anywhere in the CLI. `landfall daemon
+stop` and the idle exit both leave the file in place; `landfall leave` removes the room from it.
