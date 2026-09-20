@@ -88,7 +88,7 @@ export interface IncidentPageProps {
   /** A document view's content (Postmortem, Comms, Status — `@landfall/org-ui`
    * pages through `OrgHost.docFrame`, P3c): rendered in the column beside the
    * chat, with its note and actions on the tab strip. */
-  doc?: { note?: React.ReactNode; actions?: React.ReactNode; width?: number; children: React.ReactNode };
+  doc?: { note?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode };
 }
 
 /** "{org name} {number}" — the web's `formatIncidentDisplayId`, whose raw
@@ -336,7 +336,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
               }
             />
             <div className="wr-context">
-              <div className={tab === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner'} style={tab !== 'context' ? { maxWidth: doc?.width ?? 780 } : undefined}>
+              <div className={tab === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner'}>
                 {tab === 'context' ? (
                   <>
                     {guest ? (

@@ -34,12 +34,17 @@
 }
 
 /* ---- header ---- */
+/* 2026-09-21: same height and gutter as `.ds-page-header` (ds.css), so the
+   incident header lands on the same baseline as every dashboard page's bar
+   and its content starts at the same x. Wraps (badges, controls) rather than
+   truncating, so `min-height` not `height`. */
 .wr-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 9px 18px;
+  gap: 8px 14px;
+  min-height: var(--page-header-h);
+  padding: 6px var(--page-pad-x);
   border-bottom: 1px solid var(--hair);
   background: var(--sf);
 }
@@ -78,8 +83,8 @@
 }
 .wr-title {
   font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 15px;
+  font-weight: 700;
+  font-size: 16px; /* = .ds-page-title */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -843,16 +848,16 @@
 .wr-context {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 16px 24px 32px;
+  padding: var(--page-pad-y) var(--page-pad-x) 32px;
 }
+/* Fluid since 2026-09-21 (was a centred 760px column). */
 .wr-context-inner {
-  max-width: 760px;
-  margin: 0 auto;
+  min-width: 0;
 }
 .wr-wall {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 14px 18px 26px;
+  padding: 14px var(--page-pad-x) 26px; /* same gutter as the header/tab strip */
   display: flex;
   flex-wrap: wrap;
   gap: 13px;
@@ -1476,7 +1481,7 @@
 .wr-sub-notice {
   font-size: 12.5px;
   color: var(--t3);
-  padding: 6px 18px 0;
+  padding: 6px var(--page-pad-x) 0;
 }
 
 /* FR-007: resolve / reopen control */

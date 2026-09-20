@@ -79,6 +79,7 @@ import { BeaconSettings } from '../admin/BeaconSettings';
 import { Billing } from '../billing/Billing';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
 import { handleLinkClick, navigate } from '../host';
+import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
 type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture';
@@ -506,20 +507,17 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
               covering real form fields). The demo's org-level affordance is
               GuidedDemoPrompt's small start/resume card on Overview; the full
               instructions live only in the demo incident's own war room. */}
-          <div className="od-topbar">
-            {/* Where you are (the rail is how you move) + the primary action.
-                The duplicate tab row that used to sit here is gone — it
-                repeated the rail's destinations with different labels. */}
-            <h1 className="od-h1 od-h1--bar">{TAB_TITLE[tab]}</h1>
-            {/* Feature 048 (Problem B): the product's entire purpose is
-                spinning up a war room, and this used to be nowhere on the
-                dashboard at all. Persistent across every tab. */}
-            <DeclareIncidentButton slug={slug} />
-          </div>
+          {/* Where you are (the rail is how you move) + the primary action.
+              The duplicate tab row that used to sit here is gone — it
+              repeated the rail's destinations with different labels.
+              Feature 048 (Problem B): the product's entire purpose is
+              spinning up a war room, and this used to be nowhere on the
+              dashboard at all. Persistent across every tab. */}
+          <PageHeader title={TAB_TITLE[tab]} actions={<DeclareIncidentButton slug={slug} />} />
 
           {/* A `<div>`, not a second `<main>` — `.shell-main` above is already
               the page's one `<main>` landmark. */}
-          <div className="od-main">
+          <div className="od-main ds-page-body">
             {tab === 'overview' && (
               <>
                 {orgHost().overviewExtra ?? <GuidedDemoPrompt slug={slug} />}

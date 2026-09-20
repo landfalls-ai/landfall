@@ -17,17 +17,23 @@ import React from 'react';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { SettingsManagedByAdmins } from '../features/settings/SettingsManagedByAdmins';
 import { useMyRole } from '../hooks/useMyRole';
+import { PageHeader } from '../features/shared/PageHeader';
+import '../features/org/org.css';
 
 export function SecuritySettingsPage({ slug }: { slug: string }): React.ReactElement {
   // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx`.
   // Feature 20260904-091743: same gate as the dashboard's Settings tab.
+  // 2026-09-21: same page chrome as the dashboard, too — this used to borrow
+  // the centred 400px auth column (`.app`), the only in-shell page that did.
   const role = useMyRole(slug);
   return (
     <main className="shell-main">
-      <div className="app" style={{ minHeight: '100vh' }}>
-        <h1 style={{ alignSelf: 'flex-start', width: '100%', maxWidth: 400 }}>Security</h1>
-        {role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} />}
-        {role.isAdmin && <SecurityPanel slug={slug} />}
+      <div className="od-root">
+        <PageHeader title="Security" />
+        <div className="od-main ds-page-body">
+          {role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} />}
+          {role.isAdmin && <SecurityPanel slug={slug} />}
+        </div>
       </div>
     </main>
   );

@@ -11,6 +11,7 @@ import { useOrgName } from '../hooks/useOrgName';
 import { ProfilePanel } from '../features/settings/ProfileSettings';
 import { ConnectedAssistants } from '../features/settings/ConnectedAssistants';
 import { ApiKeys } from '../features/settings/ApiKeys';
+import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
 export type YourSettingsTab = 'profile' | 'assistants' | 'api-keys';
@@ -28,13 +29,12 @@ export function YourSettingsPage({ slug, tab }: { slug: string; tab?: string | n
   return (
     <main className="shell-main">
       <div className="od-root">
-        <div className="od-topbar">
-          <h1 className="od-h1 od-h1--bar">Your settings</h1>
-          <p className="muted small" data-testid="your-settings-role" style={{ margin: 0 }}>
-            {me.name || 'You'} · {orgName ?? slug} · {roleLabel(role.role)}
-          </p>
-        </div>
-        <div className="od-main">
+        <PageHeader
+          title="Your settings"
+          meta={`${me.name || 'You'} · ${orgName ?? slug} · ${roleLabel(role.role)}`}
+          metaTestId="your-settings-role"
+        />
+        <div className="od-main ds-page-body">
         <nav className="od-tabs" style={{ marginBottom: 16 }} aria-label="Your settings">
           {TABS.map((t) => (
             <a

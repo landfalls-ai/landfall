@@ -425,12 +425,10 @@ export function WarRoomPage({
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
-  // The column beside the chat when a non-canvas tab is showing: the Context
-  // tab at its own reading width, a document tab at the width it asks for.
-  const inner =
-    view === 'context'
-      ? { className: 'wr-context-inner', style: undefined }
-      : { className: 'wr-context-inner doc-inner', style: { maxWidth: doc?.width ?? 780 } };
+  // The column beside the chat when a non-canvas tab is showing. Fluid since
+  // 2026-09-21 (it used to be 760px for Context and a per-document width for
+  // the others); prose inside keeps its own measure via `.doc-prose`.
+  const innerClassName = view === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner';
 
   // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
   // the URL-keyed content), so the rail survives navigation between pages.
@@ -534,7 +532,7 @@ export function WarRoomPage({
                 }
               />
               <div className="wr-context">
-                <div className={inner.className} style={inner.style}>
+                <div className={innerClassName}>
                   {view === 'context' ? (
                     <ContextView
                       slug={slug}

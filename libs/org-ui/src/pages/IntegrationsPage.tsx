@@ -28,7 +28,7 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
   // sentence rather than the catalog itself, since rendering it here would
   // recreate the exact duplication this fix removes.
   return (
-    <main className="shell-main" style={{ padding: 40 }}>
+    <main className="shell-main ds-page-body">
       <p className="muted">Taking you to Integrations…</p>
     </main>
   );

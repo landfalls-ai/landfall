@@ -67,7 +67,6 @@ export function CommsPage({
       slug={slug}
       incident={incident}
       tab="comms"
-      width={720}
       note={
         <>
           <AgentMark /> Drafted by the Comms Agent · approval-gated
@@ -79,7 +78,7 @@ export function CommsPage({
         {meta.severity && <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>}
         <span className="doc-id">{displayId}</span>
       </div>
-      <h1 className="doc-title" style={{ fontSize: 24 }}>
+      <h1 className="doc-title">
         {meta.title ?? displayId}
       </h1>
 

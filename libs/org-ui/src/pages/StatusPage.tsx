@@ -95,7 +95,6 @@ export function StatusPage({
       slug={slug}
       incident={incident}
       tab="status"
-      width={820}
       note={
         <>
           <AgentMark /> Auto-created & maintained by the Comms Agent
