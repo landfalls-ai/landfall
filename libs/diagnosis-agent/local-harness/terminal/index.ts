@@ -1,0 +1,322 @@
+// terminal/index.ts — the investigator-terminal UX harness.
+//
+//   pnpm nx run diagnosis-agent:terminal-harness -- [flags]
+//
+// One run = one real incident, Beacon investigating, two scripted teammates
+// in the room, and ONE real interactive coding-agent session at an
+// investigator's keyboard, driven by a typist through a choreographed script
+// and recorded keystroke by keystroke. The output is an interruption ledger:
+// how often the room made that person stop, and how long the room's news took
+// to reach them. Run it before and after a CLI or product change and diff.
+//
+//   --scenario=<key>        simulation scenario for the room (default cache-stampede)
+//   --incident=<id>         join an existing room instead
+//   --script=busy|idle|smoke  the typist's choreography (default busy)
+//   --permissions=auto|default|skip   Claude Code permission mode (default auto)
+//   --agent=claude          the agent host (only Claude Code today)
+//   --model=<alias>         passed to the agent as --model
+//   --no-beacon             do not start Beacon on the room
+//   --browser               also record the war room in a headless browser
+//   --no-video              keep the cast, skip the mp4
+//   --org=<slug>            organization (default collab-harness)
+//   --users-file=<path>     existing members (remote runs), first is owner
+//   --idle-timeout=ms       wait budget for one agent turn (default 240000)
+//
+// Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
+// (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
+import { ensureInvestigators, spawnAgent, stopAgents } from '../collab/fleet';
+import { assertIncidentExists, ensureAdmissionGate } from '../collab/incident';
+import type { AgentHandle } from '../collab/types';
+import { acquireLock, releaseLock } from '../lock';
+import { startBrowserRecording, type BrowserRecorder } from './browser';
+import { buildLedger, countLandfallLines, renderMarkdown } from './ledger';
+import { headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
+import { SCRIPTS } from './scripts';
+import { Terminal, sleep, which } from './tmux';
+import { deliveries, findSessionFile, parseSession } from './transcript';
+import type { Injection, PermissionMode } from './types';
+import { composite, renderCast } from './video';
+import { createWorkspace, WORKSPACE_FINGERPRINTS } from './workspace';
+
+export const RUNS_DIR = join(__dirname, '..', '.runs', 'terminal');
+
+function flag(args: string[], name: string): string | undefined {
+  const eq = args.find((a) => a.startsWith(`${name}=`));
+  if (eq) return eq.slice(name.length + 1);
+  const idx = args.indexOf(name);
+  return idx >= 0 && !args[idx + 1]?.startsWith('--') ? args[idx + 1] : undefined;
+}
+
+function version(bin: string, arg = '--version'): string {
+  try {
+    const out = execFileSync(bin, [arg], { stdio: 'pipe' }).toString().trim().split('\n')[0];
+    if (out) return out;
+  } catch {
+    /* fall through */
+  }
+  return 'unknown';
+}
+
+/** The Go CLI prints no version yet (landfalls-ai/landfall-cli follow-up); the
+ * submodule pin is the next best identity for the binary under test. */
+function landfallVersion(bin: string): string {
+  const direct = version(bin);
+  if (direct !== 'unknown') return direct;
+  try {
+    const sub = join(__dirname, '..', '..', '..', '..', 'external', 'landfall-cli');
+    return `submodule ${execFileSync('git', ['-C', sub, 'describe', '--tags', '--always'], { stdio: 'pipe' }).toString().trim()}`;
+  } catch {
+    return 'unknown';
+  }
+}
+
+function claudeCommand(bin: string, mcpConfig: string, mode: PermissionMode, model?: string): string {
+  const parts = [bin, '--mcp-config', mcpConfig, '--strict-mcp-config'];
+  if (mode === 'default') parts.push('--permission-mode', 'default');
+  if (mode === 'skip') parts.push('--dangerously-skip-permissions');
+  if (model) parts.push('--model', model);
+  return parts.join(' ');
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const scenarioKey = flag(args, '--scenario') ?? (flag(args, '--incident') ? undefined : 'cache-stampede');
+  const existingIncident = flag(args, '--incident');
+  const scriptName = flag(args, '--script') ?? 'busy';
+  const permissionMode = (flag(args, '--permissions') ?? 'auto') as PermissionMode;
+  if (!['auto', 'default', 'skip'].includes(permissionMode)) throw new Error(`--permissions must be auto, default or skip`);
+  const agentName = flag(args, '--agent') ?? 'claude';
+  if (agentName !== 'claude') throw new Error(`--agent=${agentName} is not supported yet (only claude)`);
+  const model = flag(args, '--model');
+  const beacon = !args.includes('--no-beacon');
+  const browser = args.includes('--browser');
+  const video = !args.includes('--no-video');
+  const orgSlug = flag(args, '--org') ?? 'collab-harness';
+  const usersFile = flag(args, '--users-file');
+  const idleTimeoutMs = Number(flag(args, '--idle-timeout') ?? 240_000);
+  const script = SCRIPTS[scriptName];
+  if (!script) throw new Error(`unknown --script=${scriptName}; have ${Object.keys(SCRIPTS).join(', ')}`);
+
+  const startedAt = Date.now();
+  const runId = `terminal-${startedAt}`;
+  const runDir = join(RUNS_DIR, runId);
+  mkdirSync(runDir, { recursive: true });
+  const logPath = join(runDir, 'run.log');
+  const log = (line: string): void => {
+    const stamped = `${new Date().toISOString()} ${line}`;
+    process.stdout.write(`${stamped}\n`);
+    writeFileSync(logPath, `${stamped}\n`, { flag: 'a' });
+  };
+
+  // Preflight: the API, the CLI, the agent host, tmux and asciinema.
+  await checkCoreApiHealth();
+  const landfallBin = resolveLandfallCliBin();
+  const claudeBin = process.env.CLAUDE_BIN ?? which('claude');
+  if (!claudeBin) throw new Error('claude is not on PATH (set CLAUDE_BIN)');
+  for (const tool of ['tmux', 'asciinema']) if (!which(tool)) throw new Error(`${tool} is not installed (brew install ${tool})`);
+  const cliVersion = landfallVersion(landfallBin);
+  const agentVersion = version(claudeBin);
+  log(`run ${runId}: core-api ${CORE_API_BASE_URL}; landfall ${landfallBin} (${cliVersion}); ${agentVersion}; permissions=${permissionMode}; script=${scriptName}`);
+  if (scenarioKey) acquireLock();
+
+  // People and room. Three members: alice at the terminal, bob and carol as
+  // scripted teammates whose agents give the room presence and inject findings.
+  const investigators = await ensureInvestigators({ count: 3, orgSlug, orgName: 'Collab Harness', usersFile, log });
+  const alice = investigators[0];
+  const byName = new Map(investigators.map((i) => [i.name, i]));
+  const gate = await ensureAdmissionGate(alice, orgSlug, log);
+
+  let incidentId: string;
+  if (existingIncident) {
+    incidentId = existingIncident;
+    log(`joining existing incident ${incidentId} ("${await assertIncidentExists(alice, orgSlug, incidentId)}")`);
+  } else {
+    const { materializeScenario } = await import('../collab/scenario');
+    // Alert dedup folds a re-fired scenario into a still-open room from an
+    // earlier run. A run needs a fresh room: remember what exists, and if the
+    // trigger lands in one of those, resolve it and fire again.
+    const before = await knownIncidentIds(alice, orgSlug);
+    incidentId = (await materializeScenario(alice, orgSlug, scenarioKey!, log)).incidentId;
+    if (before.has(incidentId)) {
+      log(`room: the alert was folded into already-open incident ${incidentId} — resolving it and firing again`);
+      await resolveIncident(alice, orgSlug, incidentId, log);
+      incidentId = (await materializeScenario(alice, orgSlug, scenarioKey!, log)).incidentId;
+      if (before.has(incidentId)) throw new Error(`the scenario keeps folding into incident ${incidentId}; resolve it in the web UI and retry`);
+    }
+  }
+  const webBase = (process.env.WEB_BASE_URL ?? 'http://localhost:5173').replace(/\/$/, '');
+  log(`war room: ${webBase}/o/${orgSlug}/incidents/${incidentId}`);
+
+  const agents: AgentHandle[] = [];
+  const agentOf = (name: string): AgentHandle => {
+    const a = agents.find((x) => x.investigator.name === name);
+    if (!a) throw new Error(`no scripted agent for ${name}`);
+    return a;
+  };
+  let term: Terminal | null = null;
+  let camera: BrowserRecorder | null = null;
+  const injections: Injection[] = [];
+
+  try {
+    for (const inv of investigators.slice(1)) {
+      agents.push(await spawnAgent({ investigator: inv, label: `${inv.name}-1`, orgSlug, incidentId, runDir, joinMode: 'link', log }));
+    }
+    if (beacon) await startBeacon(alice, orgSlug, incidentId, log);
+    const seqBeforeAlice = await headSeq(alice.accessToken, orgSlug, incidentId);
+    const shareUrl = await mintShareLink(alice, orgSlug, incidentId);
+    log(`alice's share link minted`);
+
+    // The investigator's own project and agent config.
+    const workspace = join(runDir, 'workspace');
+    const commit = createWorkspace(workspace);
+    log(`workspace: ${workspace} (commit ${commit})`);
+    const mcpConfig = join(runDir, 'mcp.json');
+    writeFileSync(
+      mcpConfig,
+      JSON.stringify(
+        { mcpServers: { landfall: { command: landfallBin, args: ['serve'], env: { LANDFALL_BASE_URL: CORE_API_BASE_URL, LANDFALL_AGENT_LABEL: 'claude-code' } } } },
+        null,
+        2,
+      ),
+    );
+
+    if (browser) {
+      camera = await startBrowserRecording({ webBase, orgSlug, incidentId, accessToken: alice.accessToken, outDir: runDir, log });
+    }
+
+    const castPath = join(runDir, 'terminal.cast');
+    term = new Terminal({
+      session: `lf-${startedAt.toString(36)}`,
+      cwd: workspace,
+      command: claudeCommand(claudeBin, mcpConfig, permissionMode, model),
+      castPath,
+      runDir,
+      log,
+    });
+    const terminalStartedAt = Date.now();
+    term.start();
+    log('terminal: agent launching');
+    if (await term.acceptTrustDialog()) log('terminal: trust dialog accepted');
+    const first = await term.waitIdle(60_000);
+    if (first !== 'idle') throw new Error(`the agent never showed its prompt (${first}); pane:\n${term.capture()}`);
+    log('terminal: prompt ready');
+
+    // The script.
+    for (const step of script.steps) {
+      switch (step.kind) {
+        case 'paste-link':
+          term.type(shareUrl);
+          log('typist: pasted the share link');
+          break;
+        case 'type':
+          term.type(step.text);
+          log(`typist: "${step.text}"`);
+          break;
+        case 'wait-idle': {
+          const r = await term.waitIdle(step.timeoutMs ?? idleTimeoutMs);
+          log(`terminal: ${r}`);
+          if (r === 'gone') throw new Error('the terminal session died mid-run');
+          break;
+        }
+        case 'idle':
+          log(`typist: idle for ${step.seconds}s`);
+          term.note(`idle ${step.seconds}s`);
+          await sleep(step.seconds * 1000);
+          break;
+        case 'inject-chat': {
+          const inv = byName.get(step.as);
+          if (!inv) throw new Error(`inject-chat as unknown investigator ${step.as}`);
+          const inj = await injectChat(inv, orgSlug, incidentId, step.id, step.text);
+          injections.push(inj);
+          term.note(`inject chat ${step.id} seq ${inj.seq}`);
+          log(`room: ${step.as} said (seq ${inj.seq}) "${step.text.slice(0, 60)}…"`);
+          break;
+        }
+        case 'inject-finding': {
+          const unlock = step.unlockBy ? byName.get(step.unlockBy) : undefined;
+          if (step.unlockBy && !unlock) throw new Error(`inject-finding unlockBy unknown investigator ${step.unlockBy}`);
+          const inj = await injectFinding(agentOf(step.as), step.id, step.text, unlock, orgSlug, incidentId, log);
+          injections.push(inj);
+          term.note(`inject finding ${step.id}`);
+          log(`room: ${step.as}'s agent shared "${step.text.slice(0, 60)}…"`);
+          break;
+        }
+        case 'snap':
+          term.snap(step.note);
+          break;
+        case 'exit':
+          term.type('/exit');
+          log('typist: /exit');
+          if (!(await term.waitRecordingEnded())) log('terminal: recording did not report ending; continuing');
+          break;
+        default:
+          throw new Error(`unknown step ${JSON.stringify(step)}`);
+      }
+    }
+
+    // Score it.
+    const browserVideo = camera ? await camera.stop() : null;
+    const browserStartedAt = camera?.startedAt ?? null;
+    camera = null;
+    const endedAt = Date.now();
+    const sessionFile = findSessionFile(workspace, terminalStartedAt);
+    if (!sessionFile) throw new Error(`no Claude Code session transcript found for ${workspace}`);
+    const parsed = parseSession(sessionFile);
+    const leaks = await roomLeaks(alice.accessToken, orgSlug, incidentId, WORKSPACE_FINGERPRINTS, seqBeforeAlice, 'claude-code');
+    const files: Record<string, string> = { cast: castPath, transcript: sessionFile, typist: join(runDir, 'typist.events.jsonl'), log: logPath };
+    if (video) {
+      const mp4 = renderCast(castPath, join(runDir, 'terminal.mp4'), log);
+      if (mp4) files['video'] = mp4;
+      if (mp4 && browserVideo && browserStartedAt) {
+        const both = composite(mp4, browserVideo, browserStartedAt - terminalStartedAt, join(runDir, 'side-by-side.mp4'), log);
+        if (both) files['sideBySide'] = both;
+      }
+    }
+    if (browserVideo) files['warroom'] = browserVideo;
+    const ledger = buildLedger({
+      runId,
+      agent: `Claude Code (${agentName})`,
+      permissionMode,
+      script: scriptName,
+      scenarioKey: scenarioKey ?? 'existing-incident',
+      orgSlug,
+      incidentId,
+      cliVersion,
+      agentVersion,
+      startedAt,
+      endedAt,
+      turns: parsed.turns,
+      injections: deliveries(injections, parsed),
+      permissionPrompts: term.permissionPromptsSeen,
+      landfallLinesOnScreen: countLandfallLines(castPath),
+      handoffMs: parsed.handoffMs,
+      handoffToSubagent: parsed.handoffToSubagent,
+      files,
+    });
+    writeFileSync(join(runDir, 'ledger.json'), JSON.stringify({ gate, injections, leaks, ledger }, null, 2));
+    const md = renderMarkdown(ledger, leaks);
+    writeFileSync(join(runDir, 'report.md'), md);
+    process.stdout.write(`\n${md}\n`);
+    process.stdout.write(`ledger: ${join(runDir, 'ledger.json')}\nreport: ${join(runDir, 'report.md')}\n`);
+  } finally {
+    if (camera) await camera.stop().catch(() => null);
+    term?.stop();
+    await stopAgents(agents);
+    // A scenario room is this run's; resolve it so the next run gets a fresh
+    // one instead of being folded into this one by alert dedup. An existing
+    // incident the caller pointed at is left as it is.
+    if (!existingIncident && !args.includes('--keep-room')) await resolveIncident(alice, orgSlug, incidentId, log).catch(() => undefined);
+    if (scenarioKey) releaseLock();
+  }
+}
+
+process.on('exit', releaseLock);
+
+main().catch((error: unknown) => {
+  process.stderr.write(`terminal-harness failed: ${String(error instanceof Error ? error.stack ?? error.message : error)}\n`);
+  process.exit(1);
+});

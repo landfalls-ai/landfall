@@ -1,0 +1,251 @@
+// terminal/tmux.ts — the investigator's terminal, driven and recorded.
+//
+// A real TUI needs a real pty. tmux provides one we can type into and read
+// back; asciinema, running INSIDE the pane as the command that launches the
+// agent, records exactly what a person would have seen, keystroke by
+// keystroke. Nothing here knows about Landfall: it types, waits, looks.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { TypistEvent } from './types';
+
+export interface TerminalOptions {
+  session: string;
+  cwd: string;
+  /** The full command asciinema runs — the agent binary and its flags. */
+  command: string;
+  castPath: string;
+  cols?: number;
+  rows?: number;
+  runDir: string;
+  log: (line: string) => void;
+}
+
+export function which(bin: string): string | null {
+  const r = spawnSync('which', [bin], { stdio: 'pipe' });
+  return r.status === 0 ? r.stdout.toString().trim() : null;
+}
+
+/** Idle = the input prompt is showing and nothing is spinning. Judged from the
+ * BOTTOM of the pane only: an earlier turn's "Waiting for 1 background agent"
+ * status line stays in the scrollback long after that turn ended, and a person
+ * with a background agent running can type — that session is idle for them.
+ * Claude Code's busy indicators are the only host-specific strings in this file. */
+const BUSY_MARKERS = ['esc to interrupt', 'to interrupt)'];
+const TAIL_LINES = 8;
+
+function tail(pane: string): string {
+  return pane
+    .split('\n')
+    .filter((l) => l.trim().length > 0)
+    .slice(-TAIL_LINES)
+    .join('\n');
+}
+const TRUST_MARKER = 'Yes, I trust this folder';
+/** A classic permission prompt (default mode). */
+const PERMISSION_MARKERS = ['Do you want to proceed', 'Do you want to allow', 'Allow this tool', 'Yes, and don\'t ask again'];
+/** Host onboarding dialogs that swallow keystrokes until dismissed. These are
+ * Claude Code's, not Landfall's; a person dismisses them once, so does the
+ * typist, and the ledger notes it without counting it against the room. */
+const HOST_DIALOGS: Array<{ marker: string; keys: string[]; note: string }> = [
+  { marker: 'Teach auto mode about your environment?', keys: ['Escape'], note: "dismissed Claude Code's auto-mode onboarding" },
+];
+const GENERIC_DIALOG_MARKER = 'Esc to cancel';
+
+export class Terminal {
+  readonly events: TypistEvent[] = [];
+  private readonly eventsPath: string;
+  private readonly snapsDir: string;
+  private watcher: NodeJS.Timeout | null = null;
+  permissionPromptsSeen = 0;
+
+  constructor(private readonly opts: TerminalOptions) {
+    this.eventsPath = join(opts.runDir, 'typist.events.jsonl');
+    this.snapsDir = join(opts.runDir, 'snaps');
+    mkdirSync(this.snapsDir, { recursive: true });
+    writeFileSync(this.eventsPath, '', 'utf8');
+  }
+
+  private record(kind: TypistEvent['kind'], text: string): void {
+    const evt: TypistEvent = { t: Date.now(), kind, text };
+    this.events.push(evt);
+    appendFileSync(this.eventsPath, `${JSON.stringify(evt)}\n`, 'utf8');
+  }
+
+  private tmux(...args: string[]): string {
+    return execFileSync('tmux', args, { stdio: 'pipe' }).toString('utf8');
+  }
+
+  start(): void {
+    const { session, cwd, command, castPath } = this.opts;
+    try {
+      this.tmux('kill-session', '-t', session);
+    } catch {
+      /* no stale session */
+    }
+    const inner = `asciinema rec --overwrite -c ${shellQuote(command)} ${shellQuote(castPath)}; echo RECORDING_ENDED; sleep 600`;
+    this.tmux('new-session', '-d', '-s', session, '-x', String(this.opts.cols ?? 150), '-y', String(this.opts.rows ?? 45), '-c', cwd, inner);
+    this.record('note', `started: ${command}`);
+    // Background snapshots every 5s: the cast is the record, these are the index into it.
+    this.watcher = setInterval(() => {
+      try {
+        writeFileSync(join(this.snapsDir, `${Date.now()}.txt`), this.capture());
+      } catch {
+        /* pane gone */
+      }
+    }, 5_000);
+  }
+
+  capture(scrollback = 0): string {
+    const args = ['capture-pane', '-p', '-J', '-t', this.opts.session];
+    if (scrollback > 0) args.push('-S', `-${scrollback}`);
+    return this.tmux(...args);
+  }
+
+  alive(): boolean {
+    return spawnSync('tmux', ['has-session', '-t', this.opts.session], { stdio: 'ignore' }).status === 0;
+  }
+
+  type(text: string): void {
+    // A dialog on screen would take these keystrokes as its own answer.
+    for (let i = 0; i < 3 && this.dismissHostDialog(this.capture()); i += 1) sleepSync(800);
+    this.record('typed', text);
+    this.tmux('send-keys', '-t', this.opts.session, '-l', '--', text);
+    sleepSync(600);
+    this.tmux('send-keys', '-t', this.opts.session, 'Enter');
+  }
+
+  keys(...keys: string[]): void {
+    this.record('keys', keys.join(' '));
+    this.tmux('send-keys', '-t', this.opts.session, ...keys);
+  }
+
+  snap(note: string): string {
+    this.record('snapshot', note);
+    const text = this.capture();
+    writeFileSync(join(this.snapsDir, `${Date.now()}-${note.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.txt`), text);
+    return text;
+  }
+
+  note(text: string): void {
+    this.record('note', text);
+  }
+
+  /** Get past the first-run folder trust dialog, if it appears. */
+  async acceptTrustDialog(timeoutMs = 20_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const pane = this.capture();
+      if (pane.includes(TRUST_MARKER)) {
+        this.keys('Down');
+        await sleep(400);
+        this.keys('Enter');
+        this.record('note', 'accepted folder trust dialog');
+        return true;
+      }
+      if (tail(pane).includes('❯') && !pane.includes('Accessing workspace')) return false;
+      await sleep(500);
+    }
+    return false;
+  }
+
+  /**
+   * Wait for the agent's turn to end. Also the place a permission prompt is
+   * noticed: the harness never answers one silently — it records it as an
+   * interruption, then accepts the default so the run can continue.
+   */
+  /** Dismiss a host dialog if one is on screen. Returns true when it did. */
+  private dismissHostDialog(pane: string): boolean {
+    if (pane.includes(TRUST_MARKER) || PERMISSION_MARKERS.some((m) => pane.includes(m))) return false;
+    const known = HOST_DIALOGS.find((d) => pane.includes(d.marker));
+    if (known) {
+      this.keys(...known.keys);
+      this.record('note', known.note);
+      this.opts.log(`terminal: ${known.note}`);
+      return true;
+    }
+    if (pane.includes(GENERIC_DIALOG_MARKER) && !pane.includes('esc to interrupt')) {
+      this.keys('Escape');
+      this.record('note', 'dismissed an unrecognised host dialog with Escape');
+      this.opts.log('terminal: dismissed an unrecognised host dialog with Escape');
+      return true;
+    }
+    return false;
+  }
+
+  /** Called right before typing: a dialog must not eat the keystrokes. */
+  async clearDialogs(): Promise<void> {
+    for (let i = 0; i < 3; i += 1) {
+      if (!this.dismissHostDialog(this.capture())) return;
+      await sleep(800);
+    }
+  }
+
+  async waitIdle(timeoutMs = 240_000): Promise<'idle' | 'timeout' | 'gone'> {
+    const deadline = Date.now() + timeoutMs;
+    let calm = 0;
+    while (Date.now() < deadline) {
+      if (!this.alive()) return 'gone';
+      const pane = this.capture();
+      if (this.dismissHostDialog(pane)) {
+        calm = 0;
+        await sleep(1_000);
+        continue;
+      }
+      if (PERMISSION_MARKERS.some((m) => pane.includes(m))) {
+        this.permissionPromptsSeen += 1;
+        this.record('prompt-answered', pane.split('\n').filter((l) => l.trim()).slice(-8).join(' | '));
+        this.opts.log('permission prompt on screen — recorded as an interruption, accepting the default');
+        this.keys('Enter');
+        await sleep(1_500);
+        continue;
+      }
+      const bottom = tail(pane);
+      const busy = BUSY_MARKERS.some((m) => bottom.includes(m));
+      if (!busy && bottom.includes('❯')) {
+        calm += 1;
+        if (calm >= 2) return 'idle';
+      } else {
+        calm = 0;
+      }
+      await sleep(2_000);
+    }
+    return 'timeout';
+  }
+
+  /** Wait for the pane to say the recording finished after `/exit`. */
+  async waitRecordingEnded(timeoutMs = 60_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!this.alive()) return false;
+      if (this.capture().includes('RECORDING_ENDED')) return true;
+      await sleep(1_000);
+    }
+    return false;
+  }
+
+  stop(): void {
+    if (this.watcher) clearInterval(this.watcher);
+    this.watcher = null;
+    try {
+      this.tmux('kill-session', '-t', this.opts.session);
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function sleepSync(ms: number): void {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    /* the typist pauses between the text and Enter, as paste detection expects */
+  }
+}
+
+function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
