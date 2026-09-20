@@ -12,6 +12,13 @@ suite is the stated regression backstop (plan.md Testing).
 "Setup" phase — this is a extension of an existing, already-scaffolded feature (034) in an
 existing monorepo; Phase 1 below is the shared type/event foundation every story builds on.
 
+**Still owed by the operator (2026-09-20): the live, browser-observed proof.** Every task
+reachable from this environment is done — 34/34 minus the three below, full regression green
+across all four touched projects (T032). T027, T030, and T033 are the real, human-watched run
+against the live stack (LocalStack + core-api + web + the collab-harness) this session's earlier
+features used for their own verification; they need a human at the keyboard, not another
+automated pass, and are marked as such below rather than left as ambient unfinished work.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 ---
@@ -210,13 +217,14 @@ agents (User Story 1 + User Story 2 interaction).
       regardless of admin status; calling `enableAutonomousMode` durably admits an
       already-qualifying staged claim in the same call, verifiable via a `claim.admitted` event
       on the timeline (not just a live projection read)
-- [ ] T027 [US2] NOT YET DONE — live verification per `quickstart.md`'s collab-harness recipe
-      against the real running stack (LocalStack + core-api + web + the collab-harness's own
-      scripted agents). What IS done and substitutes for it at the unit/integration level:
-      `admission.service.spec.ts`'s "enabling durably admits an already-qualifying staged
-      observation" test and `edge-consolidation`'s `tool-error-taint.spec.ts` together prove the
-      same mechanism end-to-end against fakes; this task is specifically the REAL, browser-
-      observed run this session's earlier features used for verification, still outstanding
+- [ ] T027 [US2] **OWED BY THE OPERATOR (human), not automatable from here** — live
+      verification per `quickstart.md`'s collab-harness recipe against the real running stack
+      (LocalStack + core-api + web + the collab-harness's own scripted agents). What IS done and
+      substitutes for it at the unit/integration level: `admission.service.spec.ts`'s "enabling
+      durably admits an already-qualifying staged observation" test and `edge-consolidation`'s
+      `tool-error-taint.spec.ts` together prove the same mechanism end-to-end against fakes; this
+      task is specifically the REAL, browser-observed run this session's earlier features used
+      for verification — needs a human at the keyboard watching the browser, same as those did
 - [x] T028 [US2] Run the full `libs/vetting` 17-spec suite plus affected `apps/core-api`
       suites; confirm zero regression
 
@@ -252,10 +260,12 @@ durable, attributed removal that survives re-evaluation.
       wired into `ContextView.tsx`'s `actions` object. No admin gate (any human/member — matches
       `AdmissionService.override`'s own guard: `assertHumanDecision` only for `demote`, unlike
       `admit` which also needs `assertOrgAdmin`).
-- [ ] T030 [US3] Manual/E2E verification: mark an autonomous-mode-admitted claim (from Phase 3)
-      invalid as a human; confirm it stops being presented as accepted context, the removal is
-      attributed with a reason, and it is NOT silently re-admitted on a later re-evaluation
-      (spec.md Acceptance Scenarios)
+- [ ] T030 [US3] **OWED BY THE OPERATOR (human), not automatable from here** — manual/E2E
+      verification: mark an autonomous-mode-admitted claim (from Phase 3) invalid as a human, in
+      the real UI, in a browser; confirm it stops being presented as accepted context, the
+      removal is attributed with a reason, and it is NOT silently re-admitted on a later
+      re-evaluation (spec.md Acceptance Scenarios). The mechanism itself is proven at the unit
+      level (T030a); this is the click-it-in-the-browser confirmation
 - [x] T030a [US3] New unit test in `libs/vetting/test/admission.spec.ts` (analysis-pass
       addition — the US2×US3 interaction had no dedicated coverage): a claim autonomously
       admitted (`trigger: 'autonomous-mode'`) and then human-demoted via `override` stays
@@ -280,10 +290,10 @@ durable, attributed removal that survives re-evaluation.
       `edge-consolidation:typecheck`+`:test` (7/7, 57/57), `warroom-ui:typecheck`+`:test` (61/61,
       459/459), `core-api:typecheck`, and the FULL `core-api:test` unit suite — 272/272 suites,
       2556/2556 tests, zero regression across the entire touched surface
-- [ ] T033 NOT YET DONE — same live-stack dependency as T027 (LocalStack + core-api + web +
-      collab-harness), plus screenshots. Everything reachable without the live stack is verified
-      (above); this is the remaining real, browser-observed proof this session's earlier features
-      used
+- [ ] T033 **OWED BY THE OPERATOR (human), not automatable from here** — same live-stack
+      dependency as T027/T030 (LocalStack + core-api + web + collab-harness), plus screenshots.
+      Everything reachable without the live stack is verified (above); this is the remaining
+      real, browser-observed proof this session's earlier features used
 - [x] T034 [P] `checklists/requirements.md` updated with the 2nd design-review pass's notes
       during planning; re-confirmed accurate against the shipped implementation — no items
       changed by what was actually built vs. what was planned, except the US3 mechanism
