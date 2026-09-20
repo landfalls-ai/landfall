@@ -148,5 +148,9 @@ export interface Ledger {
   /** The Landfall status line as painted in the pane, collapsed to changes:
    * the passive channel, and the only one an idle terminal has. */
   statusLine: Array<{ t: number; text: string }>;
+  /** Rooms and readers as `landfall rooms --json` reported them at the end of
+   * the run: who read the room on the person's behalf and where each cursor
+   * stood. Empty when the CLI has no room daemon. */
+  readers: Array<{ roomKey: string; incidentId: string; connection: string; readers: Array<{ name: string; kind: string; host: string; cursor: number; connected: boolean }> }>;
   files: Record<string, string>;
 }

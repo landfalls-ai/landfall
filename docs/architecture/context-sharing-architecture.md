@@ -247,3 +247,13 @@ Each phase is a spec under `specs/` and, for CLI parts, a paired PR in `landfall
 - `stage_claim` (gate off) → "…reaches other participants once enough distinct people corroborate it"; UI: not shown live, after reload rendered under Diagnosis Agent with "— jhonny".
 - Header: "0 ACTIVE" until reload, then "1 ACTIVE · 1 CLI".
 - Landfall 39 events by type: heartbeat 2006, agent.widget.executed 4, ticket.redeemed 3, joined 3, edge.query 3, widget.requested 2, remediation.proposed 2, edge.widget 2, edge.finding 2, left 2, triggered 1, severity 1, run.started 1, run.concluded 1.
+
+## 9. As built: the investigator's terminal (2026-09-21)
+
+Sections 5.3 and 5.4 above were the plan for the bridge and the harness delivery ladder. What
+shipped, and what measuring it with a real interactive Claude Code session changed, is written
+up in [`investigator-terminal.md`](investigator-terminal.md): the substantive-vs-machinery rule
+both hooks and the status line now share (CLI v0.7.7, v0.7.8), the join guidance that stopped the
+unprompted background fork (v0.7.9), and the per-user room daemon with one room per machine and
+a cursor per reader (v0.8.0, spec `specs/20260922-local-room-daemon/`). The harness that produced
+every number is `libs/diagnosis-agent/local-harness/terminal/`.
