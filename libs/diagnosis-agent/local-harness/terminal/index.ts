@@ -25,7 +25,7 @@
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { ensureInvestigators, spawnAgent, stopAgents } from '../collab/fleet';
@@ -83,6 +83,23 @@ function claudeArgv(bin: string, mcpConfig: string, mode: PermissionMode, model?
   if (mode === 'skip') argv.push('--dangerously-skip-permissions');
   if (model) argv.push('--model', model);
   return argv;
+}
+
+/** Resolve once `path` has not grown for three seconds, or after `maxMs`. */
+async function settled(path: string, maxMs: number): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  let last = -1;
+  let stableSince = Date.now();
+  while (Date.now() < deadline) {
+    const size = statSync(path).size;
+    if (size !== last) {
+      last = size;
+      stableSince = Date.now();
+    } else if (Date.now() - stableSince >= 3_000) {
+      return;
+    }
+    await sleep(500);
+  }
 }
 
 async function main(): Promise<void> {
@@ -269,6 +286,9 @@ async function main(): Promise<void> {
     const endedAt = Date.now();
     const sessionFile = findSessionFile(workspace, terminalStartedAt);
     if (!sessionFile) throw new Error(`no Claude Code session transcript found for ${workspace}`);
+    // The host flushes its last rows a moment after /exit; parsing too early
+    // lost the final prompt once (an idle run scored one turn instead of two).
+    await settled(sessionFile, 15_000);
     const parsed = parseSession(sessionFile);
     const leaks = await roomLeaks(alice.accessToken, orgSlug, incidentId, WORKSPACE_FINGERPRINTS, seqBeforeAlice, 'claude-code');
     const files: Record<string, string> = { cast: castPath, transcript: sessionFile, typist: join(runDir, 'typist.events.jsonl'), log: logPath };
