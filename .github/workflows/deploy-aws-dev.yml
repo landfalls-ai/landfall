@@ -154,22 +154,22 @@ jobs:
           # never completing) and the API was down for ~40 minutes until an EC2 reboot. Yesterday's
           # three deploys survived the same sequence by luck. So: pull, then recreate ONE service
           # at a time and wait for its health check before the next, core-api first because its
-          # boot applies the migrations the others expect. `--no-deps` keeps compose from
-          # touching anything else. The Terraform redeploy path (the app_instance module's
-          # `redeploy_commands`) provisions a 2 GB swapfile so a burst degrades to slow instead
-          # of taking the host down. The gate matches the literal `(healthy)`: `unhealthy`
-          # contains `healthy`, so a bare substring match waved a failing service through
-          # (caught in review); `unhealthy`, `Exited` and `Restarting` fail the rollout at once.
-          # core-api and sandbox-worker have no healthcheck: core-api is ready when Nest logs
-          # its start line, sandbox-worker when it has stayed Up for 20 s.
-          COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
+          # boot applies the migrations the others expect — deploy/aws/scripts/
+          # staged-service-rollout.sh (see its own header for why this is a shared script and not
+          # a second inline copy: that duplication is exactly what let Terraform's own redeploy
+          # path miss this fix and reproduce the same wedge on 2026-09-20). The Terraform redeploy
+          # path (the app_instance module's `redeploy_commands`) provisions a 2 GB swapfile so a
+          # burst degrades to slow instead of taking the host down.
+          ROLLOUT_B64="$(base64 -w0 deploy/aws/scripts/staged-service-rollout.sh)"
+          COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" --arg rollout "$ROLLOUT_B64" '{
             Parameters: {
               commands: [
                 "set -e",
                 "cd /opt/landfall",
                 $login,
                 "docker compose pull",
-                "for svc in core-api trigger-ingest realtime-gateway background-worker sandbox-worker; do docker compose up -d --no-deps $svc; ok=0; st=; for i in $(seq 1 36); do sleep 5; st=$(docker compose ps $svc --format \"{{.Status}}\"); case \"$st\" in *unhealthy*|Exited*|Restarting*|\"\") echo \"$svc failed: ${st:-not running}\"; docker compose logs --tail 40 $svc; exit 1;; *\"(healthy)\"*) ok=1; break;; esac; if [ \"$svc\" = core-api ] && docker compose logs --tail 300 core-api 2>&1 | grep -q \"Nest application successfully started\"; then ok=1; break; fi; if [ \"$svc\" = sandbox-worker ] && [ $i -ge 4 ]; then case \"$st\" in Up*) ok=1; break;; esac; fi; done; if [ $ok = 1 ]; then echo \"$svc ready: $st\"; else echo \"$svc did not become ready: $st\"; docker compose logs --tail 40 $svc; exit 1; fi; done",
+                ("echo " + $rollout + " | base64 -d > staged-service-rollout.sh && chmod +x staged-service-rollout.sh"),
+                "./staged-service-rollout.sh core-api trigger-ingest realtime-gateway background-worker sandbox-worker",
                 "docker compose up -d --remove-orphans",
                 "docker compose run --rm openfga migrate || true",
                 "docker image prune -af || true"
