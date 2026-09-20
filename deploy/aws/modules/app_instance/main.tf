@@ -63,6 +63,12 @@ locals {
   })
   render_env_b64 = base64encode(local.render_env_script)
 
+  # 2026-09-20: the SAME staged-per-service rollout deploy-aws-dev.yml's `redeploy` job uses,
+  # shipped to the instance the same way render-env.sh is above (base64 in the SSM command,
+  # decoded to a file, run) — see the script's own header for why a shared file replaces what
+  # used to be two independently-drifting inline copies of this logic.
+  staged_rollout_b64 = filebase64("${var.repo_root}/deploy/aws/scripts/staged-service-rollout.sh")
+
   # The rendered body goes into ONE SSM parameter with a hard 8192-char ceiling (Advanced tier —
   # there is no larger tier). Comments in the .tftpl render into that value, and with feature 039's
   # per-service `logging:` blocks the fully-commented file came to 10162 chars, which fails the
@@ -83,13 +89,13 @@ locals {
     bedrock_embedding_model_id = var.bedrock_embedding_model_id
     core_api_image             = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
     # 20260825 US7: OTLP now crosses to the observability instance.
-    otel_collector_endpoint    = var.otel_collector_endpoint
-    sandbox_worker_image       = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
-    keycloak_image             = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
-    caddy_image                = "${aws_ecr_repository.caddy.repository_url}:latest"
-    deploy_sandbox             = local.deploy_sandbox
-    log_group_prefix           = var.log_group_prefix # feature 039
-    aws_region                 = var.aws_region       # feature 039
+    otel_collector_endpoint = var.otel_collector_endpoint
+    sandbox_worker_image    = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
+    keycloak_image          = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
+    caddy_image             = "${aws_ecr_repository.caddy.repository_url}:latest"
+    deploy_sandbox          = local.deploy_sandbox
+    log_group_prefix        = var.log_group_prefix # feature 039
+    aws_region              = var.aws_region       # feature 039
   })
 
   # Feature 044 — ONE `/auth/*` handler with ONE upstream. It renders when Keycloak runs as a
@@ -189,9 +195,9 @@ resource "terraform_data" "validate_keycloak_upstream" {
 # (`docker compose` choked on a bogus "_compose/caddyfile=<whole file>..." line). A sibling
 # `/landfall-compose/${environment}/*` namespace keeps the two concerns apart.
 resource "aws_ssm_parameter" "docker_compose" {
-  name  = "/landfall-compose/${var.environment}/docker-compose-yml"
-  type  = "String"
-  tier  = "Advanced"
+  name = "/landfall-compose/${var.environment}/docker-compose-yml"
+  type = "String"
+  tier = "Advanced"
   # 20260825-service-extraction-roadmap: gzip+base64, because comment-stripping
   # alone stopped being enough — the three extracted services pushed the
   # stripped template to ~9.2KB against Advanced tier's HARD 8192-char ceiling
@@ -433,6 +439,11 @@ locals {
     var.containerized_db ? [local.redeploy_postgres_bootstrap] : [],
     var.rotate_rds_app_role ? [local.redeploy_rds_role_rotation] : [],
     [
+      # ⚠️ STAGED, NOT ALL AT ONCE (2026-09-05 outage; reproduced 2026-09-20 by this exact
+      # provisioner before this fix — see staged-service-rollout.sh's header). core-api first:
+      # its boot applies the migrations the other four expect.
+      "echo ${local.staged_rollout_b64} | base64 -d > staged-service-rollout.sh && chmod +x staged-service-rollout.sh",
+      "./staged-service-rollout.sh core-api trigger-ingest realtime-gateway background-worker sandbox-worker",
       "docker compose up -d --remove-orphans",
       # Second half of the restart-on-change pair above: fires only when the fetched Caddyfile
       # differs from what was on disk before this redeploy.
