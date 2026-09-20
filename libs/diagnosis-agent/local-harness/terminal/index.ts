@@ -21,6 +21,12 @@
 //   --org=<slug>            organization (default collab-harness)
 //   --users-file=<path>     existing members (remote runs), first is owner
 //   --idle-timeout=ms       wait budget for one agent turn (default 240000)
+//   --helper                after the join, start a scripted agent of the SAME
+//                           person in the SAME workspace that calls get_updates
+//                           every 5 s: the stand-in for a helper the person's
+//                           agent spawned, sharing their room daemon
+//   --kill-daemon-at=N      run `landfall daemon stop` right before script step N
+//                           (0-based), to measure a restart mid-run
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
@@ -38,7 +44,7 @@ import { freshenSessions, headSeq, injectChat, injectFinding, knownIncidentIds, 
 import { SCRIPTS } from './scripts';
 import { Terminal, sleep, which } from './tmux';
 import { deliveries, findSessionFile, parseSession } from './transcript';
-import type { Injection, PermissionMode } from './types';
+import type { Injection, Ledger, PermissionMode } from './types';
 import { composite, renderCast } from './video';
 import { createWorkspace, WORKSPACE_FINGERPRINTS } from './workspace';
 
@@ -85,6 +91,18 @@ function claudeArgv(bin: string, mcpConfig: string, mode: PermissionMode, model?
   return argv;
 }
 
+/** `landfall rooms --json`, or [] when this CLI has no room daemon. */
+function readRooms(landfallBin: string, log: (l: string) => void): Ledger['readers'] {
+  try {
+    const out = execFileSync(landfallBin, ['rooms', '--json'], { stdio: 'pipe', timeout: 5_000 }).toString();
+    if (!out.trim().startsWith('[')) return [];
+    return JSON.parse(out) as Ledger['readers'];
+  } catch (err) {
+    log(`rooms: not available (${String(err).split('\n')[0]})`);
+    return [];
+  }
+}
+
 /** Resolve once `path` has not grown for three seconds, or after `maxMs`. */
 async function settled(path: string, maxMs: number): Promise<void> {
   const deadline = Date.now() + maxMs;
@@ -118,6 +136,8 @@ async function main(): Promise<void> {
   const orgSlug = flag(args, '--org') ?? 'collab-harness';
   const usersFile = flag(args, '--users-file');
   const idleTimeoutMs = Number(flag(args, '--idle-timeout') ?? 240_000);
+  const helper = args.includes('--helper');
+  const killDaemonAt = flag(args, '--kill-daemon-at') !== undefined ? Number(flag(args, '--kill-daemon-at')) : -1;
   const script = SCRIPTS[scriptName];
   if (!script) throw new Error(`unknown --script=${scriptName}; have ${Object.keys(SCRIPTS).join(', ')}`);
 
@@ -227,7 +247,29 @@ async function main(): Promise<void> {
     log('terminal: prompt ready');
 
     // The script.
-    for (const step of script.steps) {
+    let helperAgent: AgentHandle | null = null;
+    let helperTimer: NodeJS.Timeout | null = null;
+    for (const [stepIndex, step] of script.steps.entries()) {
+      if (stepIndex === killDaemonAt) {
+        try {
+          execFileSync(landfallBin, ['daemon', 'stop'], { stdio: 'pipe' });
+          log(`daemon: stopped before step ${stepIndex} (${step.kind}); the next tool call or hook respawns it`);
+          term.note('daemon stopped');
+        } catch (err) {
+          log(`daemon: stop failed (${String(err)})`);
+        }
+      }
+      if (helper && !helperAgent && stepIndex > 0 && script.steps[stepIndex - 1].kind === 'paste-link') {
+        // The person's agent has joined; now their "helper" appears alongside it.
+        helperAgent = await spawnAgent({ investigator: alice, label: 'alice-helper', orgSlug, incidentId, runDir, joinMode: 'link', log, shareWorkspace: workspace });
+        agents.push(helperAgent);
+        const proc = helperAgent.proc;
+        helperTimer = setInterval(() => {
+          proc.call('get_updates').catch(() => undefined);
+        }, 5_000);
+        log('helper: joined in the same workspace, reading the room every 5 s');
+        term.note('helper started');
+      }
       switch (step.kind) {
         case 'paste-link':
           term.type(shareUrl);
@@ -279,6 +321,8 @@ async function main(): Promise<void> {
       }
     }
 
+    if (helperTimer) clearInterval(helperTimer);
+
     // Score it.
     const browserVideo = camera ? await camera.stop() : null;
     const browserStartedAt = camera?.startedAt ?? null;
@@ -291,6 +335,7 @@ async function main(): Promise<void> {
     await settled(sessionFile, 15_000);
     const parsed = parseSession(sessionFile);
     const leaks = await roomLeaks(alice.accessToken, orgSlug, incidentId, WORKSPACE_FINGERPRINTS, seqBeforeAlice, 'claude-code');
+    const readers = readRooms(landfallBin, log);
     const files: Record<string, string> = { cast: castPath, transcript: sessionFile, typist: join(runDir, 'typist.events.jsonl'), log: logPath };
     if (video) {
       const mp4 = renderCast(castPath, join(runDir, 'terminal.mp4'), log);
@@ -320,6 +365,7 @@ async function main(): Promise<void> {
       handoffMs: parsed.handoffMs,
       handoffToSubagent: parsed.handoffToSubagent,
       statusLine: term.statusLineHistory(),
+      readers,
       files,
     });
     writeFileSync(join(runDir, 'ledger.json'), JSON.stringify({ gate, injections, leaks, ledger }, null, 2));

@@ -39,6 +39,7 @@ export function buildLedger(input: {
   handoffMs: number | null;
   handoffToSubagent: boolean;
   statusLine: Array<{ t: number; text: string }>;
+  readers: Ledger['readers'];
   files: Record<string, string>;
 }): Ledger {
   const { turns } = input;
@@ -80,6 +81,7 @@ export function buildLedger(input: {
       handoffToSubagent: input.handoffToSubagent,
     },
     statusLine: input.statusLine,
+    readers: input.readers,
     files: input.files,
   };
 }
@@ -131,6 +133,18 @@ export function renderMarkdown(ledger: Ledger, leaks: Array<{ seq: number; type:
       const after = ledger.statusLine.find((s) => s.t >= d.postedAt && /\d+ new/.test(s.text));
       lines.push('');
       lines.push(`- ${d.id}: ${after ? `status line showed "new" ${sec(after.t - d.postedAt)} after it was posted` : 'the status line never showed it as new'}`);
+    }
+  }
+  lines.push('');
+  lines.push('## Readers (the room daemon\'s view)');
+  lines.push('');
+  if (!ledger.readers.length) {
+    lines.push('No room daemon answered; this CLI keeps one cursor per process.');
+  } else {
+    lines.push('| room | reader | kind | host | cursor | connected |');
+    lines.push('|---|---|---|---|---|---|');
+    for (const room of ledger.readers) {
+      for (const r of room.readers) lines.push(`| ${room.incidentId.slice(0, 8)}… ${room.connection} | ${r.name} | ${r.kind} | ${r.host || '—'} | ${r.cursor} | ${r.connected ? 'yes' : 'no'} |`);
     }
   }
   lines.push('');
