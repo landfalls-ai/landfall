@@ -7,6 +7,7 @@ export * from './types';
 export * from './events';
 export * from './correlate';
 export * from './media';
+export * from './egress';
 export * from './stt';
 export * from './stream';
 export * from './recording';

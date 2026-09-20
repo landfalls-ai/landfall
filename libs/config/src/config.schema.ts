@@ -183,6 +183,16 @@ export const configSchema = z.object({
   LIVEKIT_URL: z.string().optional(),
   LIVEKIT_API_KEY: z.string().optional(),
   LIVEKIT_API_SECRET: z.string().optional(),
+  // All-participants recording (2026-09-20): the LiveKit Egress worker mixes
+  // every voice-room participant server-side and uploads the result to
+  // ARTIFACTS_BUCKET above. It can't use this instance's own IAM role
+  // directly (LiveKit's S3 output config is a generic S3-compatible client,
+  // not the AWS SDK credential chain), so it assumes THIS role instead — an
+  // ARN Terraform provisions (deploy/aws/modules/app_instance/voice-egress.tf),
+  // narrowly scoped to write-only on the voice-recording key prefix. Never a
+  // stored access key/secret; unset locally, where LocalStack's AWS_* pair
+  // above is used instead.
+  LIVEKIT_EGRESS_S3_ROLE_ARN: z.string().optional(),
   VOICE_STT_PROVIDER: z.enum(['mock', 'openai-compatible']).default('mock'),
   VOICE_STT_URL: z.string().optional(),
   VOICE_STT_API_KEY: z.string().optional(),

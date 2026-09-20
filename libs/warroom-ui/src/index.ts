@@ -100,7 +100,6 @@ export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
 export { PagingActionsPanel } from './warroom/PagingActionsPanel';
-export { VoicePanel } from './warroom/VoicePanel';
 export { StageControl } from './warroom/StageControl';
 export { ResolveControl } from './warroom/ResolveControl';
 export { CategoryBadge, categoryTone } from './warroom/CategoryBadge';

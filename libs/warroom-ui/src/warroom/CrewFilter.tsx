@@ -27,11 +27,14 @@ interface CrewFilterProps {
   /** The human currently speaking in the voice room, if any. */
   speakingHumanActorId?: string | null;
   /** 2026-09-13 (operator directive): the voice control lives HERE, on the
-   * one roster line, not in the incident header — opens the transcript and
-   * the consent-gated recording controls. */
+   * one roster line, not in the incident header.
+   * 2026-09-19: no dialog — clicking the mic joins the voice conversation
+   * directly (or, once joined, toggles this viewer's own mute). Voice is a
+   * human-to-human channel first; there is no recording/transcript UI here
+   * (background STT for post-investigation analysis runs unattended). */
   onVoice?: () => void;
   voiceJoined?: boolean;
-  voiceRecording?: boolean;
+  voiceMicMuted?: boolean;
   /** 2026-09-14: who is in the voice room right now (actor ids from the media
    * server, this viewer included) and which of them it hears speaking. A
    * person in the voice room with no agent joined is not in the edge roster,
@@ -60,7 +63,7 @@ export function CrewFilter({
   speakingHumanActorId = null,
   onVoice,
   voiceJoined = false,
-  voiceRecording = false,
+  voiceMicMuted = false,
   voiceParticipants = [],
   speakingIdentities = [],
 }: CrewFilterProps): React.ReactElement | null {
@@ -211,29 +214,28 @@ export function CrewFilter({
           <span className="wr-mic-wrap wr-crew-voice">
             <button
               type="button"
-              className="wr-crew-voice-btn"
+              className={`wr-crew-voice-btn${voiceJoined && voiceMicMuted ? ' wr-crew-voice-btn--muted' : ''}`}
               onClick={onVoice}
+              aria-pressed={voiceJoined}
               aria-label={
-                voiceJoined
-                  ? 'Voice room (joined) — transcript and recording'
-                  : 'Voice room — transcript and recording'
+                !voiceJoined
+                  ? 'Join the voice conversation'
+                  : voiceMicMuted
+                    ? 'Muted · click to unmute'
+                    : 'In the voice conversation · click to mute'
               }
               title={
-                voiceRecording
-                  ? 'Recording in the voice room · open the transcript'
-                  : voiceJoined
-                    ? 'In the voice room · open the transcript'
-                    : 'Open the voice room'
+                !voiceJoined
+                  ? 'Join the voice conversation'
+                  : voiceMicMuted
+                    ? 'Muted · click to unmute'
+                    : 'In the voice conversation · click to mute'
               }
             >
-              🎙
+              {voiceJoined && voiceMicMuted ? '🔇' : '🎙'}
             </button>
-            {voiceJoined && (
-              <span
-                className={`wr-mic-badge${voiceRecording ? ' wr-mic-badge--recording' : ''}`}
-                title={voiceRecording ? 'Recording in the voice room' : 'Joined the voice room'}
-                aria-hidden="true"
-              />
+            {voiceJoined && !voiceMicMuted && (
+              <span className="wr-mic-badge" title="In the voice conversation" aria-hidden="true" />
             )}
           </span>
         )}

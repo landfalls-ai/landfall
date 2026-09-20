@@ -52,6 +52,14 @@ locals {
     # — or just run a full `terraform apply` (see CLAUDE.md's guidance on
     # confirming `app_source_revision` isn't stale first).
     artifacts_bucket = aws_s3_bucket.artifacts.bucket
+    # 2026-09-20 (specs/20260919-voice-passive-presence): same reasoning as
+    # artifacts_bucket right above — Terraform-computed (an IAM role ARN,
+    # created by voice-egress.tf in this SAME module), not a secret, so it
+    # lands here rather than round-tripping through SSM. core-api passes
+    # this straight through to LiveKit's S3Upload.assumeRoleArn; it never
+    # holds or generates any S3 credential itself. Mirrored in
+    # user_data.sh.tftpl below per this file's own T037 sync-both-templates note.
+    voice_egress_s3_role_arn = aws_iam_role.egress_s3.arn
   })
   render_env_b64 = base64encode(local.render_env_script)
 
@@ -69,6 +77,7 @@ locals {
     expose_postgres_port = var.expose_postgres_port # feature 044
     containerized_db     = var.containerized_db
     use_managed_cache    = var.use_managed_cache
+    redis_host_port      = var.redis_host_port
     bedrock_model_id     = var.bedrock_model_id
     # 20260823-grandbo-memory-architecture (research.md R11).
     bedrock_embedding_model_id = var.bedrock_embedding_model_id
@@ -147,6 +156,9 @@ locals {
     # T037: mirrors render-env.sh.tftpl's own new line — see that file's copy
     # for the finding. Both must stay in sync per this file's own header note.
     artifacts_bucket = aws_s3_bucket.artifacts.bucket
+    # 2026-09-20 (specs/20260919-voice-passive-presence): mirrors
+    # render_env_script's own new line above, same T037 sync requirement.
+    voice_egress_s3_role_arn = aws_iam_role.egress_s3.arn
   })
 }
 
@@ -268,6 +280,15 @@ resource "aws_instance" "app" {
   metadata_options {
     http_tokens   = "required" # IMDSv2 only
     http_endpoint = "enabled"
+    # 2026-09-20 (specs/20260919-voice-passive-presence): the default hop
+    # limit (1) is a well-known blocker for any containerized process (not
+    # host-networked) reaching IMDS — the request/response has to cross the
+    # docker bridge, one real network hop, which a limit of 1 doesn't survive.
+    # Needed for the new egress-s3 STS role assumption (voice-egress.tf) to
+    # discover its own base identity at all; raising it to 2 is the standard,
+    # documented fix and does not change what IMDS answers, only how many
+    # hops the response may cross.
+    http_put_response_hop_limit = 2
   }
 
   user_data                   = local.user_data_rendered

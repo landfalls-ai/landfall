@@ -291,9 +291,49 @@ services:
       LIVEKIT_KEYS: "$${LIVEKIT_API_KEY}: $${LIVEKIT_API_SECRET}"
       LIVEKIT_RTC_USE_EXTERNAL_IP: "true"
       UDP_PORT: "7882"
+      # 2026-09-20 (specs/20260919-voice-passive-presence): Egress job
+      # dispatch to the `egress` service below goes over Redis, not a direct
+      # API call. `redis_host_port` is the SAME real Redis/Valkey this
+      # environment's own REDIS_URL points at (ElastiCache when
+      # use_managed_cache, else this file's own conditional `redis:`
+      # container) — never a hardcoded compose-internal name, which would
+      # silently point at nothing once ElastiCache replaced that container
+      # (see variables.tf's redis_host_port doc comment).
+      REDIS_HOST: "${redis_host_port}"
     ports:
       - "7881:7881"
       - "7882:7882/udp"
+    restart: unless-stopped
+
+  # LiveKit Egress — mixes every voice-room participant's microphone
+  # server-side into one recording (2026-09-20, specs/20260919-voice-
+  # passive-presence), replacing the old per-browser MediaRecorder path that
+  # could only ever capture one person. No mounted config file, same reason
+  # as `livekit` above (the 8192-byte SSM Advanced param cap on this whole
+  # file) — `EGRESS_CONFIG_BODY` takes the identical YAML inline. Needs no
+  # published port: it only connects OUT to `livekit` on this same compose
+  # network (container-to-container UDP works normally on a real Linux
+  # Docker host, unlike the userland-proxy NAT quirks of Docker Desktop on
+  # macOS that the local dev docs call out) — verified locally against a
+  # real LiveKit + Egress pair before this Terraform change was written.
+  # S3 auth is `voice-egress.tf`'s `egress_s3` role, assumed via STS with no
+  # stored keys — never this instance's own `AWS_ACCESS_KEY_ID`/
+  # `AWS_SECRET_ACCESS_KEY` (core-api has none in this environment either;
+  # it uses the instance role directly, which LiveKit's S3-compatible output
+  # config cannot do on its own).
+  egress:
+    image: livekit/egress:latest
+    environment:
+      EGRESS_CONFIG_BODY: |
+        ws_url: ws://livekit:7880
+        api_key: $${LIVEKIT_API_KEY}
+        api_secret: $${LIVEKIT_API_SECRET}
+        redis:
+          address: ${redis_host_port}
+        log_level: info
+    depends_on:
+      - livekit
+      - redis
     restart: unless-stopped
 
   nats:

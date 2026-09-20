@@ -1314,6 +1314,19 @@ model VoiceRecording {
   /// Set by the sweep AFTER the bytes are gone.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
+  /// 2026-09-19 (specs/20260919-voice-passive-presence): the LiveKit Room
+  /// Composite Egress job mixing every participant's audio server-side, for
+  /// a recording that actually captures everyone in the room rather than one
+  /// browser's own microphone. NULL when Egress wasn't configured/available
+  /// at start time (the old per-browser chunk path below is the fallback).
+  egressId String? @map("egress_id")
+  /// The ONE object-store key holding the finished, mixed recording once
+  /// Egress completes — set by `stopRecording`. Mutually exclusive in
+  /// practice with the chunk-keyed objects `chunkCount` addresses, but both
+  /// fields stay on one row rather than a second table: a recording has
+  /// exactly one audio source, whichever path produced it.
+  outputKey String? @map("output_key")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 

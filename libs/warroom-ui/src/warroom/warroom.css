@@ -61,9 +61,7 @@
   animation: wrPulse 1.5s ease-in-out infinite;
 }
 
-/* #1050 — the mic button's persistent "still in the voice room" indicator,
-   visible whether or not the modal is open. Amber (joined) escalates to red
-   + pulsing (actively recording, a stronger, real state). */
+/* #1050 — the mic button's persistent "in the voice conversation" indicator. */
 .wr-mic-wrap {
   position: relative;
   display: inline-flex;
@@ -77,10 +75,6 @@
   border-radius: 999px;
   background: var(--am);
   border: 1.5px solid var(--sf);
-}
-.wr-mic-badge--recording {
-  background: var(--rd);
-  animation: wrPulse 1.5s ease-in-out infinite;
 }
 .wr-title {
   font-family: var(--font-display);
@@ -1900,6 +1894,10 @@
 .wr-crew-voice-btn:hover,
 .wr-crew-voice-btn:focus-visible {
   border-color: var(--acbd);
+}
+.wr-crew-voice-btn--muted {
+  background: var(--rd-bg, rgba(220, 38, 38, 0.12));
+  border-color: var(--rd);
 }
 .wr-crew-speaking {
   display: inline-flex;

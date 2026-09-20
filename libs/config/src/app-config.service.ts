@@ -441,7 +441,15 @@ export class AppConfigService {
    * enters the voice path is this getter.
    */
   get voiceProviders(): {
-    media: { provider: 'simulated' | 'livekit'; url?: string; apiKey?: string; apiSecret?: string };
+    media: {
+      provider: 'simulated' | 'livekit';
+      url?: string;
+      apiKey?: string;
+      apiSecret?: string;
+      /** The role Egress assumes via STS to write recordings to S3 — no
+       * stored key/secret in production (see config.schema.ts's comment). */
+      egressS3RoleArn?: string;
+    };
     stt: { provider: 'mock' | 'openai-compatible'; url?: string; apiKey?: string; model: string };
   } {
     return {
@@ -450,6 +458,7 @@ export class AppConfigService {
         url: this.get('LIVEKIT_URL'),
         apiKey: this.get('LIVEKIT_API_KEY'),
         apiSecret: this.get('LIVEKIT_API_SECRET'),
+        egressS3RoleArn: this.get('LIVEKIT_EGRESS_S3_ROLE_ARN'),
       },
       stt: {
         provider: this.get('VOICE_STT_PROVIDER'),
