@@ -44,6 +44,13 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
  * distinct names.
  *
+ * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.7): landfalls-ai/landfall-cli#17
+ * (v0.7.7) makes the Stop and prompt hooks ignore room plumbing and files a
+ * hand-off addressed to a person as a note. `git diff 5a04cc9..c4bae81 --stat`
+ * touches internal/hooks, internal/realtime and internal/bridge only — no
+ * tool-registration file — so the counts stay 17 base / 19 direct / 12 bridge
+ * / 20 distinct names and the fixture below only records the new pin.
+ *
  * Re-pinned 2026-09-13 (20260913-harness-read-artifact): `read_artifact`
  * (landfalls-ai/landfall-cli#14) joined the base literal, so the fixture now
  * enumerates 17 base / 19 direct / 12 bridge / 20 distinct names.
@@ -56,7 +63,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = '5a04cc963ea8c5195061df5015eb80f83311237a';
+export const CLI_PINNED_COMMIT = 'c4bae8198a2af99b7c6623a2c4c7c71c922ea9ee';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
