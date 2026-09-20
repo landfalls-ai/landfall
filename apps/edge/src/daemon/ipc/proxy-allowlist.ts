@@ -119,14 +119,13 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('GET', `/o/${SLUG}/integrations/paging-writes`, '401', 'paging.ts'),
   row('POST', `/o/${SLUG}/integrations/${ID}/write-enable`, '401', 'paging.ts'),
   // ---- voice --------------------------------------------------------------
+  // 2026-09-20 (specs/20260919-voice-passive-presence): the live-caption
+  // stream (voice/summary, voice/stream/open, voice/stream/.../chunk|close)
+  // was removed — recording is now server-side Egress, never a client
+  // pushing its own transcript chunks — so those rows are gone too.
   row('POST', `${I}/voice/token`, 'ok', 'voice.ts'),
   row('POST', `${I}/voice/recording/(?:start|stop)`, 'ok', 'voice.ts'),
-  row('GET', `${I}/voice/summary`, 'ok', 'voice.ts'),
-  // Real voice adapters (dev PR #2236, merged into this branch 2026-09-14):
-  // capabilities, the streaming transcript, and recording audio/transcribe.
   row('GET', `${I}/voice/capabilities`, 'ok', 'voice.ts'),
-  row('POST', `${I}/voice/stream/open`, 'ok', 'voice.ts'),
-  row('POST', `${I}/voice/stream/[^/]+/(?:chunk|close)`, 'ok', 'voice.ts'),
   row('POST', `${I}/voice/recordings/[^/]+/(?:audio|transcribe)`, 'ok', 'voice.ts'),
 
   // ---- the organization surface (libs/org-ui/src/api, T077) -------------
