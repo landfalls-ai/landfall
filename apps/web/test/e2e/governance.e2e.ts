@@ -186,7 +186,7 @@ test.describe('Main-Context Governance — the Context tab', () => {
     // Same shell as the canvas: the incident header and the chat panel.
     await expect(page.getByText('Acme 42')).toBeVisible();
     await expect(page.getByRole('button', { name: /waiting on you/ })).toBeVisible();
-    await expect(page.getByPlaceholder(/Address Beacon/)).toBeVisible();
+    await expect(page.getByPlaceholder(/Ask Beacon/)).toBeVisible();
     await expect(page.getByTestId('context-tab')).toBeVisible();
     // The status line, the gate, the legend with its four colours.
     await expect(page.getByTestId('governance-status')).toContainText('2 in context · 2 waiting · 1 removed');
@@ -275,8 +275,10 @@ test.describe('Main-Context Governance — the Context tab', () => {
     await expect(page.locator('.wr-canvas-head')).toHaveCount(0);
     await expect(page.getByTestId('main-context-bar')).toHaveCount(0);
     await expect(page.locator('.wr-subtabs .wr-canvas-sub')).toBeVisible();
-    // The Context tab badge carries the waiting count.
-    await expect(page.getByTestId('context-tab-badge')).toContainText('2');
+    // The Context tab badge carries the VIEWER's actionable count (2026-09-13:
+    // it used to be every waiting item in the room, which left an admin with a
+    // number they could do nothing about); the fixture has one waiting on them.
+    await expect(page.getByTestId('context-tab-badge')).toContainText('1');
     await page.getByRole('button', { name: /1 item waiting on you/ }).click();
     await expect(page).toHaveURL(/context=1/);
     await expect(page.getByTestId('context-tab')).toBeVisible();
@@ -336,7 +338,7 @@ test.describe('Main-Context Governance — the Context tab', () => {
     await signIn(page);
     await page.goto(`/?postmortem=1&slug=${SLUG}&incident=${INCIDENT}`);
     await expect(page.getByText('Acme 42').first()).toBeVisible();
-    await expect(page.getByPlaceholder(/Address Beacon/)).toBeVisible();
+    await expect(page.getByPlaceholder(/Ask Beacon/)).toBeVisible();
     await expect(page.getByTestId('postmortem-tab')).toBeVisible();
     await expect(page.locator('.wr-subtabs').getByText(/Scribe Agent/)).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/12-postmortem-in-shell.png` });

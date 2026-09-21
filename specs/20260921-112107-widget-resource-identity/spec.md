@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260921-112107-widget-resource-identity`
 **Created**: 2026-09-21
-**Status**: Planned <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
+**Status**: Implemented (PR pending) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: "The widget should have ... info selectable that will show all widget info (on resource)". Phase 3 of `specs/20260921-widget-review/review.md` (Proposal C): one entity vocabulary, an entity on every widget, a resource page, and cross-highlight.
 
 **Source**: the widget review; phases 1 and 2 (`specs/20260921-092354-widget-menu-info-view/`, `specs/20260921-102919-widget-brush-zoom/`) shipped the card menu, info view and zoom this builds on.
