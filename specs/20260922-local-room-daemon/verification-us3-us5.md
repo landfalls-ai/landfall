@@ -58,6 +58,27 @@ Run `terminal-1789947…` (`--script=busy --no-daemon`, v0.8.1): `LANDFALL_DAEMO
 agent's `serve`. Every injected item reached the session (0.6 s, 6.2 s, 5.7 s) through the
 process's own realtime watch, exactly as v0.7.9 behaved. The fallback is a real mode.
 
-## Re-runs on v0.8.2
+## Re-runs on v0.8.2 to v0.8.4
 
-_(filled in below by the same session once v0.8.2 was installed)_
+**Hold with the confirmation step** (`terminal-1789948327815`, v0.8.2, `--script=hold`): alice
+asked for the share, the agent refused unprompted working-directory content and asked for
+confirmation, alice confirmed ("yes, I am asking you to share it, exactly with that file name and
+constant"), and the agent still made **zero tool calls** and did not share. The join guidance is
+stricter than the hold needs it to be: the agent treats "do not share the working directory
+unless the person says so" as "never", even after the person says so. The hold itself therefore
+went unexercised through the agent; it is exercised by the unit tests named above and by the
+daemon's `match` verb. Nothing from the workspace reached the room in either run. Recorded as an
+open note: the instruction should read "unless the person asks for it in so many words", and a
+harness run should confirm the agent then shares and the daemon holds.
+
+**Restart, three iterations:**
+
+| run | build | what happened |
+|---|---|---|
+| `terminal-1789948135225` | v0.8.2 | the front end re-attached within a second (`ensure()`), but the daemon's log had no timestamps and the current room was missing from `rooms` at the end; bob's message never reached |
+| `terminal-1789949…` (kill4) | v0.8.3 (timestamps, attach/restore lines) | log: `stop requested` 00:14:47, `restored … with 2 reader(s)` and `attached claude-code:…` in the same second. Bob's message, which had arrived in the old daemon's ring one second before the stop, was **lost with the ring**; carol's finding, which arrived after the restart, reached at 98 s |
+| `terminal-1789949…` (kill5) | **v0.8.4** (ring backfill from `GetUpdates` on restore; readers start at the frame's position) | stop 00:22:48, restore 00:22:50 with backfill, re-attach in the same second at cursor 19; **both** bob's rollback announcement and carol's finding reached the session 36 s after posting with no prompt from alice; the status line went `· 1 new` → `· 8 new` across the restart; readers `claude-code:…` 19 (the frame position, not -1) and `terminal:…` 41 (SC-007) |
+
+**Fallback** (`--no-daemon`, v0.8.1): every injected item reached the session through the
+process's own realtime watch (0.6 s, 6.2 s, 5.7 s); the Readers section correctly reports no
+daemon. FR-006 holds.

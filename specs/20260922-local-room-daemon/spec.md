@@ -2,9 +2,7 @@
 
 **Feature Branch**: `20260922-local-room-daemon`
 **Created**: 2026-09-21
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
-line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
-because it reads as unbuilt work. See specs/README.md. -->
+**Status**: Implemented (CLI landfalls-ai/landfall-cli #20, #21, #23, #24, #25 = v0.8.0 to v0.8.4; monorepo #2257 and the follow-up PR that carries this line). US1, US2, US4 verified live; US3 verified by unit tests and the daemon's match verb, the agent-driven hold run is an open follow-up (verification-us3-us5.md); US5 has the stream and the Edge daemon's cliRooms read, the panel UI rendering remains. <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: User description: "Local room daemon for real-time context sharing: one Landfall Edge daemon per machine holds each joined war room's live realtime connection, ranked context frame and a per-consumer delivery cursor; `landfall serve` becomes a thin MCP front end that registers as a named consumer (a Claude Code main session, one of its subagents, a Cursor window, Codex) so nothing one consumer reads is marked seen for another; the hooks and the status line read the daemon as the human's own consumer; the daemon owns redaction and the working-directory rule (nothing from cwd leaves the machine unless the person says so); it drives the passive surfaces in real time (status line, OS notification for directed items, the Edge desktop panel) and is the single place a future host-side push (MCP resource subscriptions) plugs in. Motivated by the 2026-09-20/21 investigator-terminal measurements (landfall#2250, #2253): a background subagent sharing the one serve cursor consumed room updates the person never saw, the status count dropped to zero while they were told nothing, and per-process sockets keyed by cwd make every hook a socket race."
 
 ## Why now

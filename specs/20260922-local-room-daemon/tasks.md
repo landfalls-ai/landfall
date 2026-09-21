@@ -49,7 +49,7 @@
 - [x] T020 [US2] Detach on `serve` exit and on connection drop (socket close) with the 60 s idle clock; last-reader detach leaves the room (`client.Leave`) after the grace; tests with a fake clock
 - [x] T021 [US2] Restart: on start, rejoin every persisted room with its stored token and replay via `delta?sinceVersion=<lowest cursor>`; readers reattach by stable name prefix and keep their cursors; test with a fake room that a killed-and-restarted daemon delivers nothing twice (SC-007)
 - [x] T022 [US2] `landfall daemon stop` verb + harness `--kill-daemon-at` run; record quickstart §4 outcome in `verification-us2.md`; confirm `GET …/edge/presence` shows one entry per label (SC-004)
-- [~] T023 (unit-tested spawn guard and LANDFALL_DAEMON=0; harness run deferred) [US2] Fallback verification: `LANDFALL_DAEMON=0` and an unwritable runtime dir both produce the one-line notice and today's behaviour; hooks and status still answer from the per-pid socket (quickstart §5); test + record
+- [x] T023 (harness --no-daemon run: every item reached through the process's own watch; Readers reports no daemon) [US2] Fallback verification: `LANDFALL_DAEMON=0` and an unwritable runtime dir both produce the one-line notice and today's behaviour; hooks and status still answer from the per-pid socket (quickstart §5); test + record
 
 ## Phase 5: US3 — What leaves the machine is the person's decision (P2)
 
@@ -61,7 +61,7 @@
 - [x] T026 [US3] Daemon `share` verb: redact (`spool.Redact`, unchanged position), then match; on a match write the spool entry as `Held` with `Matched` and return `{held:true, matched}`; the front end's `share_with_room` answers the agent "held — nothing left this machine; the person can release it with `landfall allow-cwd`" (wording in contract); tests for held, released, and `cwdAllowed` rooms passing straight through
 - [x] T027 [US3] Person commands `landfall held [--room]`, `landfall allow-cwd [--room]`, `landfall held drop <id>` (`cli:internal/cli/held.go`, `allowcwd.go`); `allow-cwd` flips `CwdAllowed`, moves every `Held` entry to `Queued` and nudges the worker; these verbs are refused from an `agent`-kind connection; tests
 - [x] T028 [US3] The hold digest line: `status` reports `held`, the prompt hook emits the one-line notice once per room while holds exist (contract wording); tests
-- [~] T029 (hold run made; the agent refused to share cwd content before the hold was reached; confirm-step run pending on v0.8.2) [US3] Harness run: quickstart §3 recorded in `verification-us3.md`; leak scan green (SC-003)
+- [~] T029 (two hold runs: the agent refuses working-directory content even after the person confirms, so the hold is exercised by unit tests and the match verb, not yet through the agent; instruction wording follow-up recorded in verification-us3-us5.md) [US3] Harness run: quickstart §3 recorded in `verification-us3.md`; leak scan green (SC-003)
 
 ## Phase 6: US4 — The passive surfaces are live (P2)
 
@@ -87,7 +87,7 @@
 - [x] T037 [P] `cli:README.md` and `cli:docs/`: the daemon, `landfall rooms/held/allow-cwd`, `LANDFALL_DAEMON=0`, where `state.json` lives and what it holds (the room token, 0600)
 - [x] T038 [P] `mono:.specify/local-investigation-harness/TERMINAL-UX-QUICKSTART.md`: `--helper`, `--kill-daemon-at`, the Readers section
 - [~] T039 (v0.8.0, v0.8.1, v0.8.2 released with pin bumps; a single v0.8.x line rather than one per phase) CLI releases: Phase 0/2 as v0.8.0, US1+US2 as v0.8.1, US3 as v0.8.2, US4 as v0.8.3, US5 (CLI side) as v0.8.4; after each, `mono:` pin bump PR with `apps/edge/test/fixtures/minimum-tier-tool-surface.json` `source.pin` re-recorded and `require-cli-submodule.ts` `CLI_PINNED_COMMIT` updated (tool surface unchanged, counts 17/19/12/20)
-- [ ] T040 Before/after ledger: `busy` and `idle` on the v0.7.9 cask and on the final build, table in `specs/20260922-local-room-daemon/verification-deployed.md` against SC-001 to SC-007; update spec `Status` line to Implemented with PR numbers
+- [~] T040 (before/after tables in verification-us1.md and verification-us3-us5.md; a final full-matrix table remains a follow-up) Before/after ledger: `busy` and `idle` on the v0.7.9 cask and on the final build, table in `specs/20260922-local-room-daemon/verification-deployed.md` against SC-001 to SC-007; update spec `Status` line to Implemented with PR numbers
 
 ## Dependencies
 

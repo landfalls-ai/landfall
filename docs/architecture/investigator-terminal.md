@@ -1,6 +1,6 @@
 # The investigator's terminal: CLI, context delivery, hooks, and the room daemon
 
-**Status:** as built 2026-09-21. CLI v0.7.7 to v0.8.1 (`landfalls-ai/landfall-cli`), monorepo
+**Status:** as built 2026-09-21. CLI v0.7.7 to v0.8.4 (`landfalls-ai/landfall-cli`), monorepo
 PRs #2250, #2251, #2254, #2255, #2256; feature spec `specs/20260922-local-room-daemon/`.
 Measured by the investigator-terminal harness
 (`libs/diagnosis-agent/local-harness/terminal/`, guide
@@ -156,6 +156,11 @@ agent on connect (`internal/tools/instructions.go`) say, since v0.7.9:
   redeemed room token** (it lives nowhere else; a short link cannot be re-redeemed), readers and
   cursors, `cwdAllowed`. A `stop` or a signal keeps rooms for the next daemon to rejoin; an idle
   exit forgets them, because rejoining a room nobody reads would put a phantom presence in it.
+  On restore the event ring is backfilled from the server with raw events since the lowest
+  reader cursor, quietly, so an item that arrived just before the stop or during the gap is
+  still in every reader's untold set (v0.8.4; measured: a message posted one second before
+  `landfall daemon stop` reached the person after the restart). A running front end that finds
+  its daemon gone respawns it and re-attaches under its own name (v0.8.2).
 - **Fallback.** No daemon (cannot spawn, socket path too long, `LANDFALL_DAEMON=0`): `serve`
   logs one line and runs as before.
 
