@@ -89,6 +89,22 @@ Unique on `(tenant_id, incident_id, related_incident_id, actor_id)`; a later jud
 the earlier one. Rebuildable from `related.judged` events; kept as a table so the retriever can
 join without scanning timelines.
 
+### `memory_proposal_decisions` (new)
+
+| column | type | notes |
+|---|---|---|
+| `id` | uuid pk | |
+| `tenant_id` | uuid | RLS |
+| `incident_id` | uuid | |
+| `proposed_seq` | int | the `memory.proposed` event |
+| `fact_key` | text | |
+| `entry_id` | uuid null | the memory entry written, null for rejected |
+| `decision` | text | accepted, edited, rejected |
+| `created_at` | timestamptz | |
+
+Unique on `(tenant_id, incident_id, proposed_seq, fact_key)`: the at-most-once guard for the
+memory write across processes. Rebuildable from `memory.proposal.decided` events.
+
 ### `organizations.chat_question_grace_ms` (new column)
 
 `int null`; null means the environment default (20 000). Exposed through governance settings.

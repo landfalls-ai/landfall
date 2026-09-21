@@ -90,8 +90,11 @@ IncidentTriggeredPayload += { links?: Array<{ kind: 'runbook' | 'dashboard' | 'a
 | type | class |
 |---|---|
 | `agent.step`, `chat.reaction`, `beacon.listening.changed`, `changes.observed` | routine |
-| `context.attached`, `context.detached`, `steer.recorded`, `memory.proposed`, `related.suggested` | substantive |
-| `memory.proposal.decided`, `related.judged`, `repo.mapping.confirmed` | routine |
+| `context.attached`, `context.detached`, `steer.recorded`, `memory.proposed`, `related.suggested`, `memory.proposal.decided` | substantive |
+| `related.judged`, `repo.mapping.confirmed` | routine |
+
+Every type above is listed explicitly in `SUBSTANTIVE_TYPES` or the routine set in `delta.ts`;
+nothing relies on the fall-through default.
 
 ## Chat feed rendering (`ChatStream.filterChatEvents` + `renderMessage`)
 

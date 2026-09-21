@@ -25,8 +25,8 @@ does not receive any of these fields.
 
 ## `get_brief` (apps/edge/src/mcp-serve/main.ts)
 
-Echoes `attachments`, `instructions`, `listening`, `focus` when present, plus one line in the
-existing note: "The room has attached context; scope your reads to it unless the person says
+The handler picks named keys (`main.ts:325-332`), so the four fields are added to that pick
+explicitly; they are returned when present, plus one line in the existing note: "The room has attached context; scope your reads to it unless the person says
 otherwise."
 
 ## `share_with_room` (existing)

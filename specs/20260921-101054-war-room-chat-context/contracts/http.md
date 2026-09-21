@@ -20,9 +20,12 @@ permission shown. Existing routes are marked (existing); their changes are addit
 | GET | `/o/:slug/memory/entries` (existing) | member | rows gain `expiresAt?`. |
 | POST | `/o/:slug/memory` (existing) | admin | body gains `expiresAt?`. |
 
+| POST | `/o/:slug/incidents/:id/edge/presence/heartbeat` | member | body `{ tabId: string }` (≤ 64); records the viewer as present (`agentInstanceId = web:<sub>:<tabId>`, `kind: member`); 204. |
+| POST | `/o/:slug/incidents/:id/edge/presence/leave` | member | body `{ tabId }`; marks that tab away; 204. Called with `navigator.sendBeacon` on unload. |
+| GET | `/o/:slug/incidents/:id/plugins` and `/o/:slug/plugins` (existing) | member | when the incident has a `source` attachment, the incident-scoped catalog is filtered to it. |
+| PUT | `/o/:slug/agent-definition` (existing) | admin | now writes a new instructions version (same as PUT `/instructions` with empty sections). |
+
 ## Realtime
 
 - `presence.updated` (existing channel): participants now include web viewers, distinguishable
-  by `agentInstanceId` starting with `web:` and no `edgeAgentLabel`.
-- New client-to-server message `presence.heartbeat { incidentId }` every 30 s while subscribed;
-  the gateway refreshes the viewer's presence record.
+  by `agentInstanceId` starting with `web:` and no `edgeAgentLabel`. No new socket messages.
