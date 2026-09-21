@@ -58,7 +58,12 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  *                                        content when the person explicitly asks;
  *                                        the hold is the safeguard
  *   v0.8.6 landfalls-ai/landfall-cli#27  `landfall held` / `allow-cwd` messages say
- *                                        the daemon must be alive (ba979d2)
+ *                                        the daemon must be alive
+ *   v0.8.7 landfalls-ai/landfall-cli#28  the hooks read the daemon directly, one
+ *                                        call for the person's own reader
+ *   v0.8.8 landfalls-ai/landfall-cli#29  edge.interrupt.delivered is plumbing
+ *   v0.8.9 landfalls-ai/landfall-cli#30  the daemon probe tolerates start-up load
+ *   v0.8.10 landfalls-ai/landfall-cli#31 a room carries its attention for the hooks (5276149)
  *
  * Re-pinned 2026-09-21 (20260921-daemon-us3-us5): landfalls-ai/landfall-cli#21
  * (v0.8.1) adds the working-directory hold (`landfall held`, `landfall
@@ -105,7 +110,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = 'ba979d2056d132d2c36922d74d038afa69febdb0';
+export const CLI_PINNED_COMMIT = '5276149e499b69b6ddc8ef92569f836a76fd9b6d';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

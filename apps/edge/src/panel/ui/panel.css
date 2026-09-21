@@ -134,6 +134,103 @@ body {
   flex: 0 0 auto;
 }
 
+/* The `landfall` CLI daemon's rooms (specs/20260922-local-room-daemon FR-012):
+ * the same pill chrome as the guardrail indicator, rendered only when a daemon
+ * answered. Sits between the connection state and the guardrail pill. */
+.edge-cli-rooms {
+  position: relative;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.edge-cli-rooms__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.edge-cli-rooms__trigger:hover {
+  background: var(--sf2);
+}
+
+.edge-cli-rooms__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--sf1, var(--sf2));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edge-cli-rooms__lede,
+.edge-cli-rooms__empty,
+.edge-cli-rooms__where {
+  margin: 0;
+  color: var(--fg2, inherit);
+}
+
+.edge-cli-rooms__title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.edge-cli-rooms__slug,
+.edge-cli-rooms__conn {
+  font-weight: 400;
+  color: var(--fg2, inherit);
+}
+
+.edge-cli-rooms__readers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edge-cli-rooms__reader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edge-cli-rooms__reader-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.edge-cli-rooms__reader-behind {
+  flex: 0 0 auto;
+  color: var(--fg2, inherit);
+}
+
+.edge-cli-rooms__where code {
+  word-break: break-all;
+}
+
 .edge-guardrail-indicator__trigger {
   display: inline-flex;
   align-items: center;

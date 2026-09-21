@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TRIGGER_SOURCES } from './trigger-sources';
+import { EntityRefSchema } from './entity';
 
 // New TimelineEvent `type` values emitted by feature 002 onto feature 001's
 // existing append-only timeline (no schema change). See
@@ -84,11 +85,10 @@ export type TriggerEventType =
 export const TriggerSourceSchema = z.enum(TRIGGER_SOURCES);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
-/** A resolved entity reference as embedded in a timeline payload. */
-export const EventEntityRefSchema = z.object({
-  kind: z.string(),
-  id: z.string(),
-});
+/** A resolved entity reference as embedded in a timeline payload. Feature
+ * 20260921-112107: the ONE platform shape (`entity.ts`); `label` and
+ * `relations` are optional so every existing `{kind, id}` payload still parses. */
+export const EventEntityRefSchema = EntityRefSchema;
 export type EventEntityRef = z.infer<typeof EventEntityRefSchema>;
 
 /**
@@ -112,7 +112,10 @@ export type ExternalTriggerRef = z.infer<typeof ExternalTriggerRefSchema>;
 export const IncidentTriggeredPayloadSchema = z.object({
   source: TriggerSourceSchema,
   title: z.string(),
-  entity: EventEntityRefSchema,
+  /** 20260921-112107: optional; a title-only trigger carries a display placeholder but no `entityKey`. */
+  entity: EventEntityRefSchema.optional(),
+  /** 20260921-112107: `entityKey(entity)` when the entity came from a real hint (indexed for the resource page). */
+  entityKey: z.string().optional(),
   rawSummary: z.string(),
   /**
    * Which credential path admitted the trigger.

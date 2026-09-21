@@ -47,7 +47,7 @@ import {
   finishDemo,
   type Incident,
 } from '../api';
-import { Badge, Button, LinkButton, severityTone, CategoryBadge } from '@landfall/warroom-ui';
+import { Badge, Button, LinkButton, severityTone, CategoryBadge, EntityChip, entityKeyOf } from '@landfall/warroom-ui';
 import { href, orgHost, readSection, setSection } from '../host';
 import { fmtDuration } from '@landfall/warroom-ui';
 import { alertSourceLabel } from '../lib/alertSourceLabel';
@@ -71,6 +71,7 @@ import { GrandboPage } from '../features/grandbo/GrandboPage';
 // above: a browsable knowledge surface, member-readable, not a Settings
 // sub-section that would hide it from everyone but an admin).
 import { ArchitectureMapPage } from '../features/architecture-map/ArchitectureMapPage';
+import { ResourcePage } from '../features/resources/ResourcePage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
@@ -82,8 +83,8 @@ import { handleLinkClick, navigate } from '../host';
 import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
-type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture';
-const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo', 'architecture'];
+type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'resources';
+const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo', 'architecture', 'resources'];
 
 /** The top bar's section title. The rail is the ONE navigation (feature 048
  * follow-up): this page no longer renders its own duplicate tab row, so the
@@ -97,6 +98,8 @@ const TAB_TITLE: Record<Tab, string> = {
   // Memory" (that name stays only as the internal/054 terminology).
   grandbo: 'Grandbo',
   architecture: 'Architecture map',
+  // 20260921-112107: one entity's page (reached by link from an entity chip).
+  resources: 'Resources',
 };
 
 // The rail's active-section mapping for `?tab=…` lives in
@@ -262,7 +265,12 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
               {alertSourceLabel(alertSource)}
             </Badge>
           )}
-          {alertEntity && <span className="od-row-alert-entity">{alertEntity.id}</span>}
+          {alertEntity && (
+            <span className="od-row-alert-entity">
+              {/* 20260921-112107: the row is itself a link, so the chip navigates on activation */}
+              <EntityChip entity={alertEntity} onActivate={() => orgHost().navigate(href.resources(slug, entityKeyOf(alertEntity)))} />
+            </span>
+          )}
           {alertContext && <span className="od-row-alert-context">{alertContext}</span>}
         </div>
       )}
@@ -589,6 +597,8 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
             {tab === 'grandbo' && <GrandboPage slug={slug} />}
 
             {tab === 'architecture' && <ArchitectureMapPage slug={slug} isAdmin={role.isAdmin} />}
+
+            {tab === 'resources' && <ResourcePage slug={slug} />}
 
             {tab === 'settings' && role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} orgName={orgName} />}
             {tab === 'settings' && role.isAdmin && (

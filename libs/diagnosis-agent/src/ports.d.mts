@@ -71,6 +71,8 @@ export type AgentWidgetCatalogEntry = {
   dataShape?: string;
   options?: {
     queryBacked?: boolean;
+    /** 20260921-140000: Landfall builds this type from its own records. */
+    built?: 'platform';
     window?: boolean;
     groupBy?: boolean;
     maxSeries?: number;
@@ -191,7 +193,13 @@ export type AgentWidgetSpec = {
   dataContractRef: string;
   /** What the dashboard engine's CodeGenerator template compiles to a signed module. */
   request: {
-    query: {
+    /**
+     * 20260921-140000: a PLATFORM-BUILT widget names the entity it is about instead of
+     * a query, because Landfall assembles it from its own records. Present exactly when
+     * `query` is absent.
+     */
+    subject?: { entityKey: string };
+    query?: {
       source: string;
       operation: string;
       resource: string;

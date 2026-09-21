@@ -23,31 +23,19 @@
 // mounted. `AttachModePicker.tsx` already carries the PER-TIER guardrail
 // enforcement chips inline with the decision they belong to; this indicator
 // is the machine-wide summary, not a second copy of the per-harness detail.
-import { useEffect, useRef, useState, type JSX } from 'react';
+import type { JSX } from 'react';
 
 import { StatusDot } from '@landfall/warroom-ui';
 
 import { GuardrailStatus, type GuardrailStatusProps } from './GuardrailStatus';
 import { buildGuardrailView } from './guardrail-view';
+import { usePopover } from './use-popover';
 
 export type GuardrailIndicatorProps = GuardrailStatusProps;
 
 export function GuardrailIndicator(props: GuardrailIndicatorProps): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const { open, toggle, ref } = usePopover();
   const view = buildGuardrailView(props);
-
-  // Click-outside closes the popover — the same convention `OrgSwitcher`'s
-  // overlay and every native macOS popover use: it is dismissed by the next
-  // thing the person does, not left pinned open competing for attention.
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (event: MouseEvent): void => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [open]);
 
   return (
     <div className="edge-guardrail-indicator" ref={ref}>
@@ -56,7 +44,7 @@ export function GuardrailIndicator(props: GuardrailIndicatorProps): JSX.Element 
         className="edge-guardrail-indicator__trigger"
         aria-expanded={open}
         aria-label={`Guardrail status: ${view.label}. Click for details.`}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
       >
         <StatusDot tone={view.tone === 'success' ? 'success' : view.tone === 'warning' ? 'warning' : 'neutral'} />
         <span>{view.label}</span>

@@ -15,6 +15,8 @@ export * from './lib/incidentDisplayId';
 export * from './lib/alertSourceLabel';
 export * from './lib/groupParticipants';
 export { OrgDashboardPage, coerceTab, type OrgDashboardTab } from './pages/OrgDashboardPage';
+export { ResourcePage, type ResourcePageProps } from './features/resources/ResourcePage';
+export * from './api/resources';
 export { IntegrationsPage } from './pages/IntegrationsPage';
 export { YourSettingsPage } from './pages/YourSettingsPage';
 export { SecuritySettingsPage } from './pages/SecuritySettingsPage';

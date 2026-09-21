@@ -1655,6 +1655,54 @@
   }
 }
 
+/* Feature 20260921-092354 — the wall beside the docked info panel (research R2).
+   The row wrapper takes the column's remaining height; the wall column keeps
+   its own scroll; the panel (`.ds-sidepanel`) is a fixed-width flex sibling
+   that PUSHES the wall rather than covering it. */
+.wr-canvas-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+.wr-wall-col {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wr-info .ds-sidepanel-body {
+  font-size: 12.5px;
+  color: var(--t2);
+}
+.wr-info-overlay .ds-modal {
+  max-height: 88vh;
+}
+.wr-info-overlay-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  margin: 0;
+}
+.wr-info-overlay .wg-info {
+  font-size: 12.5px;
+  color: var(--t2);
+}
+.wr-canvas-hiddenbar {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 2px;
+  margin-top: -4px;
+}
+.wr-hidden-trigger {
+  font-size: 11px;
+}
+
 /* Feature 20260904-130050 — the canvas toolbar (window + live), one row above the wall. */
 .wr-canvas-toolbar {
   flex-basis: 100%;

@@ -62,7 +62,7 @@ export function dbPoolExhaustionScenario(): Scenario {
   const entity: EntityRef = {
     kind: 'service',
     id: refs.serviceName,
-    relations: [{ kind: 'unknown', id: 'postgres:landfall', relations: [] }],
+    relations: [{ kind: 'database', id: 'postgres:landfall', relations: [] }],
   };
 
   const baseline: PhaseSpec = {

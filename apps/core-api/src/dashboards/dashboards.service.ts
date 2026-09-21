@@ -13,14 +13,16 @@
 // cache, and a module missing from this process (restart) is rebuilt from the
 // build inputs the `agent.widget.validated` event recorded.
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
-import type { WidgetIntent } from '@landfall/contracts';
+import type { WidgetDetail, WidgetIntent } from '@landfall/contracts';
 import type { WidgetType } from '@landfall/dashboard-engine';
 import { incidentWindow, parseWindow, type ResolvedWindow, type TimeWindow } from '@landfall/widget-catalog';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine, type RenderedWidget } from './dashboards.engine';
 import type { BuildInputs } from './widget-build.service';
 import { WidgetDataCache } from './widget-data-cache';
+import { DETAIL_EVENT_TYPES, foldWidgetDetail } from './widget-detail';
 
 import { MAX_BATCH_WIDGETS } from '@landfall/contracts';
 
@@ -94,7 +96,23 @@ export class DashboardsService {
     private readonly incidents: IncidentsService,
     private readonly engine: DashboardsEngine,
     private readonly prisma: PrismaService,
+    // 20260921-092354 (widget info view): only for `widgetExecutor.executor`, the
+    // deployment's executor kind reported on the widget detail (research R4).
+    private readonly config: AppConfigService,
   ) {}
+
+  /**
+   * 20260921-092354 (widget menu and info view, R4): one widget's build record,
+   * folded from its `agent.widget.*` events. A pure timeline read: never builds,
+   * renders or queries a source. 404 when no event on this incident names the id.
+   */
+  async getWidgetDetail(slug: string, incidentId: string, widgetId: string): Promise<WidgetDetail> {
+    const tenantId = await this.resolveTenantId(slug);
+    const timeline = await this.incidents.getTimelineByTenant(tenantId, incidentId, undefined, DETAIL_EVENT_TYPES);
+    const detail = foldWidgetDetail(timeline, widgetId, this.config.widgetExecutor.executor);
+    if (!detail) throw new NotFoundException(`widget ${widgetId} not found`);
+    return detail;
+  }
 
   /** Build (or extend) the dashboard: produce each widget module, append a new version event. */
   async build(slug: string, incidentId: string, intents: WidgetIntent[], actor: string): Promise<DashboardVersionView> {
@@ -164,14 +182,36 @@ export class DashboardsService {
    * descriptor, renders with bounded concurrency through the per-tenant cache, and
    * reports each widget separately so one failure never hides the rest.
    */
-  async getWidgetsData(slug: string, incidentId: string, widgetIds: string[], actor: string, window?: TimeWindow): Promise<WidgetsDataResponse> {
+  async getWidgetsData(
+    slug: string,
+    incidentId: string,
+    widgetIds: string[],
+    actor: string,
+    window?: TimeWindow,
+    windows?: Record<string, TimeWindow>,
+  ): Promise<WidgetsDataResponse> {
     if (!Array.isArray(widgetIds) || widgetIds.length === 0) throw new BadRequestException('widgetIds must name at least one widget');
     if (widgetIds.length > MAX_BATCH_WIDGETS) throw new BadRequestException(`at most ${MAX_BATCH_WIDGETS} widgets per call`);
+    // specs/20260921-102919-widget-brush-zoom (research R3): per-widget overrides may only
+    // name widgets in this batch, and each is parsed with the same rules as `window`. Both
+    // checks run BEFORE any tenant/timeline read so a bad request costs nothing.
+    if (windows) {
+      const ids = new Set(widgetIds);
+      for (const id of Object.keys(windows)) {
+        if (!ids.has(id)) throw new BadRequestException(`windows names a widget not in widgetIds: ${id}`);
+      }
+    }
     const tenantId = await this.resolveTenantId(slug);
     const timeline = await this.incidents.getTimelineByTenant(tenantId, incidentId, undefined, WIDGET_EVENT_TYPES);
 
     const opened = timeline.find((e) => e.type === 'incident.opened' || e.type === 'incident.triggered') ?? timeline[0];
     const resolved = this.resolveWindow(window, opened?.occurredAt ? String(opened.occurredAt) : undefined);
+    const perWidget = new Map<string, ResolvedWindow>();
+    for (const [id, w] of Object.entries(windows ?? {})) {
+      const parsed = parseWindow(w);
+      if ('error' in parsed) throw new BadRequestException(`window for ${id} rejected: ${parsed.error}`);
+      perWidget.set(id, parsed);
+    }
 
     const versions = timeline.filter((e) => e.type === VERSION_EVENT).map((e) => e.payload as unknown as DashboardVersionView);
     const dash = versions.length ? versions[versions.length - 1] : undefined;
@@ -195,7 +235,7 @@ export class DashboardsService {
     const worker = async (): Promise<void> => {
       while (cursor < unique.length) {
         const id = unique[cursor++];
-        out[id] = await this.resolveOne(id, tenantId, actor, resolved, dash, validatedById, failedIds);
+        out[id] = await this.resolveOne(id, tenantId, actor, perWidget.get(id) ?? resolved, dash, validatedById, failedIds);
       }
     };
     await Promise.all(Array.from({ length: Math.min(BATCH_CONCURRENCY, unique.length) }, worker));

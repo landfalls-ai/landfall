@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260922-local-room-daemon`
 **Created**: 2026-09-21
-**Status**: Implemented (CLI landfalls-ai/landfall-cli #20 to #27 = v0.8.0 to v0.8.6; monorepo #2257 and #2258). US1 to US4 verified live through a real Claude Code session (verification-us1.md, verification-us3-us5.md); US5 has the `subscribe` stream and the Edge daemon's `cliRooms` read, the panel UI rendering of the count remains. <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
+**Status**: Implemented (CLI landfalls-ai/landfall-cli #20 to #31 = v0.8.0 to v0.8.10; monorepo #2257, #2258 and the follow-ups PR). US1 to US5 verified live through a real Claude Code session (verification-us1.md, verification-us3-us5.md, the full matrix in verification-deployed.md); the hooks read the daemon directly since v0.8.7 and the Edge panel renders the daemon's rooms (FR-012). <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: User description: "Local room daemon for real-time context sharing: one Landfall Edge daemon per machine holds each joined war room's live realtime connection, ranked context frame and a per-consumer delivery cursor; `landfall serve` becomes a thin MCP front end that registers as a named consumer (a Claude Code main session, one of its subagents, a Cursor window, Codex) so nothing one consumer reads is marked seen for another; the hooks and the status line read the daemon as the human's own consumer; the daemon owns redaction and the working-directory rule (nothing from cwd leaves the machine unless the person says so); it drives the passive surfaces in real time (status line, OS notification for directed items, the Edge desktop panel) and is the single place a future host-side push (MCP resource subscriptions) plugs in. Motivated by the 2026-09-20/21 investigator-terminal measurements (landfall#2250, #2253): a background subagent sharing the one serve cursor consumed room updates the person never saw, the status count dropped to zero while they were told nothing, and per-process sockets keyed by cwd make every hook a socket race."
 
 ## Why now
@@ -278,8 +278,12 @@ and hooks of each host answer from the same source.
 - **SC-004**: Joining the same room from a second agent on one machine adds zero live
   connections and zero presence entries beyond the first agent's label (today: one of each
   per process).
-- **SC-005**: The Stop-hook block count, plumbing-only digest count and Landfall lines on
-  screen stay at or below their v0.7.8 levels on the same `busy` script (0, 0 and 9).
+- **SC-005**: On the same `busy` script, Stop-hook blocks that cite only plumbing and prompt
+  digests made only of plumbing both stay at zero, and the Landfall lines painted on screen per
+  substantive row delivered to the session stay at or below the v0.7.9 level (40 lines for one
+  row). Re-based 2026-09-21: the earlier absolute figure (9 lines, v0.7.7) came from a run in
+  which the fork consumed every update and nothing reached the session at all; a run that
+  delivers four rows and relays them cannot and should not match it.
 - **SC-006**: A person who has never heard of the daemon completes a join by pasting a link,
   exactly as today, with no extra step and no new prompt; the only visible difference is
   that the surfaces agree.

@@ -309,6 +309,38 @@ describe('incident projection — the incident tile (alert / context / integrati
     expect(state.alertEntity).toBeNull();
   });
 
+  // 20260921-112107 (research R1): the wire now carries the full EntityRef
+  // (`label`, one-level `relations`); the fold keeps them when well-formed.
+  it('keeps label and relations from a full EntityRef, dropping a malformed relation member', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'incident.triggered',
+      payload: {
+        source: 'cloudwatch',
+        entity: {
+          kind: 'cloudfront_distribution',
+          id: 'E123',
+          label: 'www',
+          relations: [{ kind: 'alb_target_group', id: 'arn:alb' }, { kind: 'service' }, 'nope'],
+        },
+        entityKey: 'cloudfront_distribution:E123',
+      },
+    });
+    expect(state.alertEntity).toEqual({
+      kind: 'cloudfront_distribution',
+      id: 'E123',
+      label: 'www',
+      relations: [{ kind: 'alb_target_group', id: 'arn:alb' }],
+    });
+  });
+
+  it('a bare {kind, id} entity folds without label/relations keys', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'incident.triggered',
+      payload: { source: 'datadog', entity: { kind: 'service', id: 'core-api', relations: [] } },
+    });
+    expect(state.alertEntity).toEqual({ kind: 'service', id: 'core-api' });
+  });
+
   it('a later incident.opened does not clear the alert fields — the alert that opened the room stays on its tile', () => {
     const state = projectState([
       ...triggerGatewayStream,

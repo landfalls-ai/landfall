@@ -79,6 +79,14 @@ export interface WarRoomHost {
    */
   docsBase?: string;
   sandboxBase?: string;
+  /**
+   * The web app's origin, for links a person pastes elsewhere (feature
+   * 20260921-092354: a widget card's "Copy link"). A GETTER, not a value:
+   * `apps/web` knows it at import time but the Edge panel learns it from the
+   * daemon's status after sign-in, and `configureWarRoomUi` runs once at boot.
+   * Returning `undefined` hides every affordance that would mint such a link.
+   */
+  webBase?: () => string | undefined;
   /** In-app URL builders. See {@link WarRoomRoutes}. */
   href: WarRoomRoutes;
   /**
@@ -154,6 +162,9 @@ export interface WarRoomRoutes {
   status(slug: string, incident: string): string;
   /** Main-Context Governance (feature 20260903-101046): the incident's Context view. */
   context(slug: string, incident: string): string;
+  /** 20260921-112107: the organisation's page for one entity (`key` = `<kind>:<id>`). Optional: a
+   * host without organisation pages omits it and entity chips render as plain text. */
+  resources?(slug: string, key: string): string;
 }
 
 let host: WarRoomHost | undefined;

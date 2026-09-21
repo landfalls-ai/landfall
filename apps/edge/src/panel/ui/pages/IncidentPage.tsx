@@ -57,6 +57,7 @@ import {
   useIncidentMeta,
   useLiveRoom,
   useLiveWidgets,
+  useWindowOverrides,
   usePresence,
   useResolveIncident,
   useVetting,
@@ -162,7 +163,33 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
     const opened = events.find((e) => e.type === 'incident.opened') ?? events[0];
     return opened?.occurredAt ? String(opened.occurredAt) : undefined;
   }, [events]);
-  const liveWidgets = useLiveWidgets(slug, incident, projected, canvasView.view, incidentOpenedAt);
+  // 20260921-102919 (brush to zoom): the viewer's per-widget windows, same wiring as the web page.
+  const projectedIds = React.useMemo(() => projected.map((w) => w.widgetId), [projected]);
+  const windowOverrides = useWindowOverrides(slug, incident, 'shared', projectedIds);
+  const liveWidgets = useLiveWidgets(slug, incident, projected, canvasView.view, incidentOpenedAt, windowOverrides.overrides);
+  const onBrush = React.useCallback(
+    (id: string, w: { from: string; to: string }) => {
+      windowOverrides.set(id, w);
+      liveWidgets.refetchOne(id, w);
+    },
+    [windowOverrides, liveWidgets],
+  );
+  const onZoomOut = React.useCallback(
+    (id: string) => {
+      windowOverrides.clear(id);
+      liveWidgets.refetchOne(id, null);
+    },
+    [windowOverrides, liveWidgets],
+  );
+  const onApplyRange = React.useCallback(
+    (id: string) => {
+      const o = windowOverrides.overrides[id];
+      if (!o) return;
+      canvasView.setWindow({ from: o.from, to: o.to });
+      windowOverrides.clear(id);
+    },
+    [windowOverrides, canvasView],
+  );
   const widgets = liveWidgets.widgets
     .filter((w) => w.status === 'rendered' || w.status === 'pending' || w.status === 'no-data' || (w.status === 'failed' && Boolean(w.moduleId)))
     .map((w) => overlayFindingCount(w, findingCount));
@@ -383,6 +410,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             toolbar={canvasToolbar}
             fetching={liveWidgets.isFetching}
             onRefresh={liveWidgets.refetch}
+            onRefreshOne={liveWidgets.refetchOne}
+            fetchingIds={liveWidgets.fetchingIds}
+            onBrush={onBrush}
+            onZoomOut={onZoomOut}
+            onApplyRange={onApplyRange}
             extra={
               <>
                 <OnCallPanel slug={slug} incident={incident} />

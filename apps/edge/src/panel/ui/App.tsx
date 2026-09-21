@@ -33,6 +33,8 @@ import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, YourSettingsPa
 
 import type { Aged, ComponentStatus } from '../../daemon/ipc/protocol';
 import type { TierId } from '../../daemon/harness/discover';
+import type { CliDaemonRooms } from '../../daemon/cli-daemon';
+import { CliRoomsIndicator } from './CliRoomsIndicator';
 import { ConnectionState } from './ConnectionState';
 import { FirstRun } from './FirstRun';
 import { GuardrailIndicator } from './GuardrailIndicator';
@@ -53,6 +55,7 @@ import {
   orgOpenIncident,
   orgSignIn,
   orgSignOut,
+  readCliRooms,
   readComponents,
   readFrame,
   readHarnesses,
@@ -86,12 +89,13 @@ import { orgHostBindings } from './org-host';
 const POLL_MS = 1_000;
 
 /** The destinations `@landfall/org-ui`'s dashboard renders, and its tab for each. */
-const ORG_TAB: Partial<Record<Destination['page'], 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture'>> = {
+const ORG_TAB: Partial<Record<Destination['page'], 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'resources'>> = {
   home: 'overview',
   incidents: 'incidents',
   integrations: 'integrations',
   grandbo: 'grandbo',
   architecture: 'architecture',
+  resources: 'resources',
   settings: 'settings',
 };
 const ORG_PAGES: ReadonlySet<string> = new Set([...Object.keys(ORG_TAB), 'me']);
@@ -150,6 +154,8 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   // carries and can install, polled with discovery so an install's progress
   // and a newly placed CLI show without a click.
   const [components, setComponents] = useState<ComponentStatus[]>([]);
+  // The CLI daemon's rooms and readers (FR-012); undefined until the first poll.
+  const [cliRooms, setCliRooms] = useState<CliDaemonRooms | undefined>();
   const [discoveryReady, setDiscoveryReady] = useState(false);
   const [firstRunDone, setFirstRunDone] = useState<boolean>(readFirstRunDone);
   const [orgSession, setOrgSession] = useState<OrgSessionSummary>({ signedIn: false });
@@ -217,7 +223,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
   }, [navigate, goBack]);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession, nextComponents] =
+    const [nextState, nextFrame, harnesses, hosts, icons, nextOrgSession, nextComponents, nextCliRooms] =
       await Promise.all([
         readStatus(),
         readFrame(),
@@ -231,8 +237,13 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
         // second network client (research.md R4).
         readOrgSession(),
         readComponents(),
+        // The `landfall` CLI's room daemon, as the Edge daemon last polled it
+        // (specs/20260922-local-room-daemon FR-012): the same rooms and
+        // cursors the person's terminal status line reads.
+        readCliRooms(),
       ]);
     setState(nextState);
+    setCliRooms(nextCliRooms);
     setFrame(nextFrame);
     setComponents(nextComponents);
     setAttachViews(buildAttachModeViews(harnesses, nextComponents));
@@ -467,6 +478,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
           it. */}
       <div className="edge-status-bar">
         <ConnectionState state={state} />
+        <CliRoomsIndicator rooms={cliRooms} />
         <GuardrailIndicator
           guardrail={
             state.kind === 'connected'

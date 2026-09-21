@@ -50,6 +50,8 @@ export function installWarRoomUiHost(): void {
     // host now, not from `import.meta.env` — which the Edge panel has none of.
     docsBase: DOCS_BASE,
     sandboxBase: SANDBOX_BASE,
+    // Feature 20260921-092354: a widget card's "Copy link" mints a browser URL.
+    webBase: () => window.location.origin,
     // Narrowed to the five routes the war room links to — see `WarRoomRoutes`.
     // Passing the whole `href` object would let the lib link to sign-in or
     // billing, which is not its business.
@@ -60,6 +62,9 @@ export function installWarRoomUiHost(): void {
       comms: href.comms,
       status: href.status,
       context: href.context,
+      // 20260921-112107: an entity chip in a widget's Info view links to the
+      // organisation's page for that entity.
+      resources: (slug, key) => href.resources(slug, key),
     },
     handleLinkClick,
   });
@@ -88,6 +93,7 @@ export function installOrgUiHost(): void {
       integrations: (slug, section) => href.integrations(slug, section),
       grandbo: href.grandbo,
       architecture: href.architecture,
+      resources: (slug, key) => href.resources(slug, key),
       settings: (slug, section) => href.settings(slug, section),
       me: (slug, tab) => href.me(slug, tab),
       signIn: href.signIn,

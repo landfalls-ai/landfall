@@ -59,7 +59,7 @@ export function queueBacklogScenario(): Scenario {
   const entity: EntityRef = {
     kind: 'service',
     id: refs.serviceName,
-    relations: [{ kind: 'unknown', id: `nats-consumer:${refs.consumerName}`, relations: [] }],
+    relations: [{ kind: 'queue', id: `nats-consumer:${refs.consumerName}`, relations: [] }],
   };
 
   const baseline: PhaseSpec = {

@@ -380,6 +380,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.externalRef?.id).toBe('cloudwatch:arn:aws:cloudwatch:eu-west-1:123456789012:alarm:core-api-db-cpu-high');
     expect(resolveTrigger(normalizeAutomated(cloudwatchAlarm()))).toEqual({
       entity: r.entity,
+      entityDerived: 'title',
       proposedSeverity: 'sev3',
       severityBasis: 'cloudwatch state=ALARM',
     });
@@ -430,6 +431,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.occurredAt).toBe(new Date(1566248777.677 * 1000).toISOString());
     expect(resolveTrigger(normalizeAutomated(sentryBody()))).toEqual({
       entity: r.entity,
+      entityDerived: 'title',
       proposedSeverity: r.severity.severity,
       severityBasis: r.severity.basis,
     });
@@ -447,7 +449,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.severity.severity).toBe('sev2');
     expect(r.severity.basis).toContain('pagerduty');
     expect(r.normalized.rawSummary).toContain('Checkout on-call');
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev2', severityBasis: r.severity.basis });
     // Urgency fallback, exactly as the old arm did it.
     const low = { event: { ...pagerdutyEnvelope().event, data: { ...pagerdutyEnvelope().event.data, priority: null, urgency: 'low' } } };
     expect(replay(p, low).severity).toEqual({ severity: 'sev4', basis: expect.stringContaining('urgency=low') });
@@ -466,7 +468,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.title).toBe('CloudFront 5xx rate above threshold');
     expect(r.entity).toEqual({ kind: 'service', id: 'checkout' });
     expect(r.severity).toEqual({ severity: 'sev1', basis: 'opsgenie priority=SEV-1' });
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: 'opsgenie priority=SEV-1' });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'opsgenie priority=SEV-1' });
     expect(replay(p, { ...opsgenieDelivery(), alert: { ...opsgenieDelivery().alert, priority: 'P4' } }).severity).toEqual({
       severity: 'sev3',
       basis: 'opsgenie priority=SEV-3',
@@ -483,6 +485,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(mapped.severity.basis).toMatch(/^github /);
     expect(resolveTrigger(mapped.normalized)).toEqual({
       entity: mapped.entity,
+      entityDerived: 'hint',
       proposedSeverity: 'sev1',
       severityBasis: mapped.severity.basis,
     });
@@ -506,7 +509,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.entity).toEqual({ kind: 'service', id: 'otel-collector' });
     expect(r.severity).toEqual(timeline(alertmanagerSeverity('critical')));
     expect(r.severity.severity).toBe('sev1');
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: r.severity.basis });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: r.severity.basis });
     // The registry path additionally carries the identities the dedicated controller builds itself.
     expect(r.normalized.externalRef).toEqual({
       system: 'alertmanager',
@@ -526,7 +529,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.title).toBe('Buzz: checkout is DOWN for EU customers since 09:41, 5xx from the edge');
     expect(r.entity).toEqual({ kind: 'unknown', id: r.title });
     expect(r.severity).toEqual({ severity: 'sev2', basis: 'buzz keyword=down' });
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: 'buzz keyword=down' });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'title', proposedSeverity: 'sev2', severityBasis: 'buzz keyword=down' });
     expect(replay(p, { ...buzzDelivery(), text: 'can someone look at the dashboard?' }).severity).toEqual({
       severity: 'sev3',
       basis: 'buzz default',
@@ -544,7 +547,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.deliveryIdSource).toBe('derived');
     expect(r.normalized.kind).toBe('trigger');
     expect(r.normalized.occurredAt).toBe('2026-09-07T09:41:00.000Z');
-    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: 'grafana severity=critical' });
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'grafana severity=critical' });
     // The same table libs/triggers' preview mapper uses: warn* → sev2, anything else → sev3; resolved → recovery.
     const warn = replay(p, { ...grafanaBody(), commonLabels: { alertname: 'HighP99Latency', severity: 'warning' }, status: 'resolved' });
     expect(warn.severity).toEqual({ severity: 'sev2', basis: 'grafana severity=warning' });
@@ -578,7 +581,9 @@ describe('every fixture replays through the registry to the same title, entity a
     });
     expect(r.normalized.deliveryIdSource).toBe('derived');
     expect(r.normalized.kind).toBe('trigger');
-    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+    // 20260921-112107: the alert-source hint does not parse, so the entity is the
+    // title placeholder — display only, and never an `entityKey` on the record.
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, entityDerived: 'title', proposedSeverity: 'sev2', severityBasis: r.severity.basis });
 
     // A repeat delivery for the SAME incident_id attaches to the same
     // identity (FR-010) even though its content-hash deliveryId differs
@@ -606,10 +611,11 @@ describe('every fixture replays through the registry to the same title, entity a
       rawSummary: 'Checkout is slow',
       rawPayload: {},
     };
-    expect(resolveTrigger(manual)).toEqual({ entity: { kind: 'service', id: 'checkout' }, proposedSeverity: 'sev1', severityBasis: 'manual severity=sev1' });
+    expect(resolveTrigger(manual)).toEqual({ entity: { kind: 'service', id: 'checkout' }, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'manual severity=sev1' });
     expect(resolveTrigger({ ...manual, severityHints: {} }).severityBasis).toBe('manual default');
     expect(resolveTrigger({ ...manual, source: 'edge-investigation', severityHints: {} })).toEqual({
       entity: { kind: 'service', id: 'checkout' },
+      entityDerived: 'hint',
       proposedSeverity: 'sev4',
       severityBasis: 'edge-investigation declared (provisional, unconfirmed)',
     });

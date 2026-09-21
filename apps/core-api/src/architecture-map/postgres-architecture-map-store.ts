@@ -280,6 +280,14 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
     return row ? toElement(row) : null;
   }
 
+  async findElementByKeys(tenantId: string, keys: string[]): Promise<ArchitectureElement[]> {
+    if (keys.length === 0) return [];
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureElement.findMany({ where: { tenantId, elementKey: { in: keys }, status: 'active' } }),
+    );
+    return rows.map(toElement);
+  }
+
   async findRelationshipByKey(tenantId: string, relationshipKey: string): Promise<ArchitectureRelationship | null> {
     const row = await withTenant(this.prisma, tenantId, (tx) => tx.architectureRelationship.findFirst({ where: { tenantId, relationshipKey } }));
     return row ? toRelationship(row) : null;

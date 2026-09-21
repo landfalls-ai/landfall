@@ -57,7 +57,7 @@ export function cacheStampedeScenario(): Scenario {
   const entity: EntityRef = {
     kind: 'service',
     id: refs.serviceName,
-    relations: [{ kind: 'unknown', id: 'valkey:landfall-cache', relations: [{ kind: 'unknown', id: 'postgres:landfall', relations: [] }] }],
+    relations: [{ kind: 'cache', id: 'valkey:landfall-cache', relations: [{ kind: 'database', id: 'postgres:landfall', relations: [] }] }],
   };
 
   const baseline: PhaseSpec = {
