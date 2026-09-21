@@ -4,8 +4,11 @@
 //
 // Same chrome as `GuardrailIndicator`: one always-visible pill in the status
 // bar, the detail one click away in a popover. Rendered ONLY when a daemon
-// answered: a machine whose agents have joined no room is the common case and
-// gets nothing here rather than an "unavailable" pill nobody can act on.
+// answered the last poll: a machine with no daemon (no agent has joined a room
+// from it, or the daemon idled out) is the common case and gets nothing here
+// rather than an "unavailable" pill nobody can act on. A daemon that is
+// running with no room open IS shown ("Terminal: no room"), because that is a
+// state a person can act on: the daemon lives a minute past its last reader.
 //
 // The count in the pill is the person's own: the terminal reader's, the same
 // number `landfall status` prints in their prompt. The popover lists every

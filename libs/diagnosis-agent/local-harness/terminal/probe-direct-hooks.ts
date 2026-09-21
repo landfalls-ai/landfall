@@ -53,6 +53,10 @@ async function main(): Promise<void> {
     const r = spawnSync(landfall, args, { cwd: workspace, input, encoding: 'utf8', env: { ...process.env, LANDFALL_BASE_URL: process.env['CORE_API_BASE_URL'] ?? 'http://localhost:3001' } });
     return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
   };
+  // The CLI's `hooks.WorkspaceKey`: the first 16 hex chars of sha256(realpath(cwd)).
+  // Derived here independently, so it is cross-checked below against the reader
+  // name the daemon itself prints (`terminal:<key>`); a drift in the CLI's
+  // algorithm fails the probe loudly instead of making it look at an empty dir.
   const wsKey = execFileSync('shasum', ['-a', '256'], { input: realpathSync(workspace), encoding: 'utf8' }).slice(0, 16);
   const runtimeDir = process.env['XDG_RUNTIME_DIR'] ? join(process.env['XDG_RUNTIME_DIR'], 'landfall') : join(process.env['HOME']!, '.local', 'state', 'landfall', 'run');
   const perPidSockets = (): string[] => (existsSync(join(runtimeDir, wsKey)) ? readdirSync(join(runtimeDir, wsKey)).filter((f) => f.endsWith('.sock')) : []);
@@ -60,7 +64,11 @@ async function main(): Promise<void> {
   // 1. alice's serve joins from the workspace, on the machine's own runtime dir.
   const agent = await spawnAgent({ investigator: alice!, label: 'alice-probe', orgSlug, incidentId, runDir, joinMode: 'link', log, shareWorkspace: workspace });
   await sleep(3000);
-  log(`rooms while the front end is alive:\n${cli(['rooms']).out}`);
+  const roomsAlive = cli(['rooms']).out;
+  log(`rooms while the front end is alive:\n${roomsAlive}`);
+  if (!roomsAlive.includes(`terminal:${wsKey}`)) {
+    throw new Error(`the daemon lists no reader terminal:${wsKey}; either the front end did not attach or the workspace-key derivation drifted from the CLI's:\n${roomsAlive}`);
+  }
   log(`per-pid sockets for ${wsKey}: ${perPidSockets().join(', ') || 'none'}`);
 
   // 2. the front end goes away; the daemon keeps the room for a minute.
