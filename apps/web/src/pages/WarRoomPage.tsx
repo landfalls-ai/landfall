@@ -69,7 +69,7 @@ import { useWarroomOpened } from '../analytics/useViewOnce';
 import { useLiveRoom } from '@landfall/warroom-ui';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { usePresence } from '@landfall/warroom-ui';
-import { CanvasToolbar, useCanvasView, useLiveWidgets } from '@landfall/warroom-ui';
+import { CanvasToolbar, useCanvasView, useLiveWidgets, useWindowOverrides, parseWindow } from '@landfall/warroom-ui';
 import { useVetting } from '@landfall/warroom-ui';
 import { useVoice } from '@landfall/warroom-ui';
 import { useAttention } from '@landfall/warroom-ui';
@@ -167,6 +167,13 @@ export function WarRoomPage({
   const [pendingWidget, setPendingWidget] = React.useState<string | null>(
     () => new URLSearchParams(window.location.search).get('widget'),
   );
+  // 20260921-102919 (FR-013): a link from a zoomed widget also names its range.
+  const [pendingRange] = React.useState<{ from: string; to: string } | null>(() => {
+    const q = new URLSearchParams(window.location.search);
+    const from = q.get('from');
+    const to = q.get('to');
+    return from && to ? { from, to } : null;
+  });
   const [widgetNotice, setWidgetNotice] = React.useState<string | null>(null);
   // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
   // the URL too, so it is linkable and survives a reload. Read once on mount;
@@ -257,7 +264,35 @@ export function WarRoomPage({
     const opened = events.find((e) => e.type === 'incident.opened') ?? events[0];
     return opened?.occurredAt ? String(opened.occurredAt) : undefined;
   }, [events]);
-  const liveWidgets = useLiveWidgets(slug, incident, projected, canvasView.view, incidentOpenedAt);
+  // 20260921-102919 (brush to zoom): this viewer's per-widget windows. Only
+  // query-backed (agent) widgets can be re-queried, and they live on the shared
+  // canvas, so the scope is fixed.
+  const projectedIds = React.useMemo(() => projected.map((w) => w.widgetId), [projected]);
+  const windowOverrides = useWindowOverrides(slug, incident, 'shared', projectedIds);
+  const liveWidgets = useLiveWidgets(slug, incident, projected, canvasView.view, incidentOpenedAt, windowOverrides.overrides);
+  const onBrush = React.useCallback(
+    (id: string, w: { from: string; to: string }) => {
+      windowOverrides.set(id, w);
+      liveWidgets.refetchOne(id, w);
+    },
+    [windowOverrides, liveWidgets],
+  );
+  const onZoomOut = React.useCallback(
+    (id: string) => {
+      windowOverrides.clear(id);
+      liveWidgets.refetchOne(id, null);
+    },
+    [windowOverrides, liveWidgets],
+  );
+  const onApplyRange = React.useCallback(
+    (id: string) => {
+      const o = windowOverrides.overrides[id];
+      if (!o) return;
+      canvasView.setWindow({ from: o.from, to: o.to });
+      windowOverrides.clear(id);
+    },
+    [windowOverrides, canvasView],
+  );
   // A query-backed card whose refresh failed stays visible with its failed badge
   // (responders must see a source that is down); a widget that never built at all
   // (no module) stays off the canvas as before.
@@ -275,11 +310,17 @@ export function WarRoomPage({
     if (!pendingWidget || events.length === 0) return;
     if (widgets.some((w) => w.id === pendingWidget)) {
       flashWidget(pendingWidget);
+      // 20260921-102919 (FR-013): apply a linked range when it passes the window rules.
+      if (pendingRange) {
+        const parsed = parseWindow(pendingRange);
+        if ('error' in parsed) setWidgetNotice(`Linked range rejected: ${parsed.error}`);
+        else onBrush(pendingWidget, { from: parsed.from, to: parsed.to });
+      }
     } else {
       setWidgetNotice('Widget not found on this canvas.');
     }
     setPendingWidget(null);
-  }, [pendingWidget, events.length, widgets, flashWidget]);
+  }, [pendingWidget, pendingRange, events.length, widgets, flashWidget, onBrush]);
   // The notice is transient: it clears itself rather than sitting in the slot
   // for the rest of the session.
   React.useEffect(() => {
@@ -595,6 +636,9 @@ export function WarRoomPage({
               onRefresh={liveWidgets.refetch}
               onRefreshOne={liveWidgets.refetchOne}
               fetchingIds={liveWidgets.fetchingIds}
+              onBrush={onBrush}
+              onZoomOut={onZoomOut}
+              onApplyRange={onApplyRange}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

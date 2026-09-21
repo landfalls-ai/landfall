@@ -17,6 +17,15 @@ import type { WidgetVM } from './types';
 import { DEFAULT_FLEX_BASIS, rendererFor } from './registry';
 import { StatusDot } from '../ds';
 import { agoLabel, statusOf } from './status';
+import { rangeChipLabel } from './viz/brush';
+
+/** 20260921-102919: the interaction handlers a body may take (brush, hover). */
+export interface WidgetInteractions {
+  onBrush?: (range: { fromMs: number; toMs: number }) => void;
+  onZoomOut?: () => void;
+  sharedHoverMs?: number | null;
+  onHoverChange?: (ms: number | null) => void;
+}
 
 export { agoLabel };
 
@@ -64,7 +73,7 @@ export function statusDot(w: WidgetVM, quarantined: boolean, now: number = Date.
   );
 }
 
-function body(w: WidgetVM): React.ReactElement | null {
+function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | null {
   if (w.status === 'pending') {
     // feature 024 (US5): a live "building" skeleton while the agent drafts the
     // widget and runs its query — replaces data once agent.widget.executed lands.
@@ -87,7 +96,8 @@ function body(w: WidgetVM): React.ReactElement | null {
   const renderer = rendererFor(w.type);
   if (!renderer) return <div className="wg-failed">Unknown widget type: {w.type}</div>;
   const Body = renderer.Body;
-  return <Body data={w.data} sliding={w.refresh === 'live'} />;
+  // 20260921-102919: a zoomed widget's range is fixed, so it never "slides".
+  return <Body data={w.data} sliding={w.refresh === 'live' && !w.override} onBrush={ix.onBrush} onZoomOut={ix.onZoomOut} sharedHoverMs={ix.sharedHoverMs} onHoverChange={ix.onHoverChange} />;
 }
 
 /** Flex basis per type so the wall reflows like the design (chart and map wide); the registry's value. */
@@ -124,6 +134,13 @@ interface WidgetCardProps {
   fetching?: boolean;
   /** Injected clock for deterministic tests. */
   now?: number;
+  /** 20260921-102919 (brush to zoom): a span selected on the body; only passed for query-backed widgets. */
+  onBrush?: WidgetInteractions['onBrush'];
+  /** 20260921-102919: clear this widget's own window (back control, Escape, menu). */
+  onZoomOut?: () => void;
+  /** 20260921-102919: the canvas-wide hover to mirror, and this card's own hover. */
+  sharedHoverMs?: number | null;
+  onHoverChange?: (ms: number | null) => void;
 }
 
 /** The body alone (the expand overlay and the info view's versions list). */
@@ -131,19 +148,29 @@ export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement
   return <>{body(widget)}</>;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
   const HandleTag = 'button' as const;
+  const zoomed = Boolean(widget.override);
   return (
     <div
-      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
+      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${zoomed ? ' wg-card--zoomed' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
       style={{ flex: flexFor(widget.type), ...chromeStyle }}
       data-widget-id={widget.id}
       data-widget-type={widget.type}
       ref={chromeRef}
       {...chromeData}
+      onKeyDown={(e) => {
+        // 20260921-102919 (FR-006): Escape anywhere inside a zoomed card zooms out
+        // (an open menu consumes Escape first to close itself).
+        if (e.key === 'Escape' && zoomed && onZoomOut && !e.defaultPrevented) {
+          e.preventDefault();
+          e.stopPropagation(); // the zoom-out IS the Escape; no ancestor gets a second one
+          onZoomOut();
+        }
+      }}
     >
       <div className="wg-head">
         {chrome?.handle && (
@@ -152,10 +179,22 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
           </HandleTag>
         )}
         <span className="wg-title">{widget.title}</span>
+        {widget.override && (
+          <>
+            <span className="wg-range" title={`${widget.override.from} → ${widget.override.to}`}>
+              {rangeChipLabel(widget.override.from, widget.override.to, now)}
+            </span>
+            {onZoomOut && (
+              <button type="button" className="wg-range-back" aria-label="Zoom out" title="Zoom out (Escape)" onClick={onZoomOut}>
+                ⟲
+              </button>
+            )}
+          </>
+        )}
         {statusDot(widget, quarantined, now)}
         {menu}
       </div>
-      <div className="wg-body">{body(widget)}</div>
+      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange })}</div>
       {footer}
       {chrome?.grip}
     </div>

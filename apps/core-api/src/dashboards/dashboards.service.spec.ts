@@ -97,6 +97,51 @@ describe('DashboardsService.getWidgetsData', () => {
   });
 });
 
+describe('DashboardsService.getWidgetsData — per-widget windows (20260921-102919 brush to zoom, R3)', () => {
+  const from = '2026-09-20T14:02:00.000Z';
+  const to = '2026-09-20T14:19:00.000Z';
+
+  it('renders an overridden widget for its own window and the rest for the batch window', async () => {
+    const h = harness([validated('w-a', 'mod-a'), validated('w-b', 'mod-b')]);
+    // The engine reports the window it rendered for (bounds is the 6th argument).
+    (h.engine.renderWidgetWith as jest.Mock).mockImplementation(async (_t: string, _a: string, _m: string, _ty: string, _d: unknown, bounds: { fromMs: number; toMs: number }) => ({
+      data: { series: [] },
+      provenance: { moduleId: 'm', hash: 'h', pluginCalls: [] },
+      window: { from: new Date(bounds.fromMs).toISOString(), to: new Date(bounds.toMs).toISOString() },
+    }));
+    const res = await h.svc.getWidgetsData('acme', 'inc-1', ['w-a', 'w-b'], 'u', { lookback: '3h' }, { 'w-a': { from, to } });
+
+    const calls = (h.engine.renderWidgetWith as jest.Mock).mock.calls as Array<[string, string, string, string, unknown, { fromMs: number; toMs: number }]>;
+    expect(calls).toHaveLength(2);
+    const byModule = new Map(calls.map((c) => [c[2], c[5]]));
+    expect(byModule.get('mod-a')).toEqual({ fromMs: Date.parse(from), toMs: Date.parse(to) });
+    const batch = byModule.get('mod-b')!;
+    expect(batch.toMs - batch.fromMs).toBe(3 * 60 * 60_000);
+    expect(batch).not.toEqual(byModule.get('mod-a'));
+
+    expect(res.widgets['w-a'].window).toEqual({ from, to });
+    expect(res.widgets['w-b'].window).toEqual({ from: res.window.from, to: res.window.to });
+    expect(res.window.label).toBe('last 3 hours');
+  });
+
+  it('rejects a windows key that is not in widgetIds, naming the id, before reading anything', async () => {
+    const h = harness([validated('w-a', 'mod-a')]);
+    await expect(h.svc.getWidgetsData('acme', 'inc-1', ['w-a'], 'u', undefined, { 'w-zzz': { lookback: '1h' } })).rejects.toThrow(
+      'windows names a widget not in widgetIds: w-zzz',
+    );
+    expect(h.incidents.getTimelineByTenant).not.toHaveBeenCalled();
+    expect(h.engine.renderWidgetWith).not.toHaveBeenCalled();
+  });
+
+  it('rejects a reversed per-widget window with a 400 naming the id', async () => {
+    const h = harness([validated('w-a', 'mod-a')]);
+    const p = h.svc.getWidgetsData('acme', 'inc-1', ['w-a'], 'u', undefined, { 'w-a': { from: to, to: from } });
+    await expect(p).rejects.toBeInstanceOf(BadRequestException);
+    await expect(p).rejects.toThrow('window for w-a rejected: window is reversed');
+    expect(h.engine.renderWidgetWith).not.toHaveBeenCalled();
+  });
+});
+
 describe('DashboardsService.getWidgetsData — dashboard-version widgets (review round 2)', () => {
   const version = { type: 'dashboard.version.created', seq: 1, occurredAt: '2026-09-04T14:32:00Z', payload: { incidentId: 'inc-1', version: 1, widgets: [{ id: 'inc-1-w0', type: 'chart', title: 'c', moduleId: 'mod-v', hash: 'sha256:v' }], layout: [], provenance: [] } };
 

@@ -273,6 +273,12 @@ interface CanvasPanelProps {
   onRefreshOne?: (widgetId: string) => void;
   /** 20260921-092354 (US3): widgets with a single-widget refresh in flight. */
   fetchingIds?: Set<string>;
+  /** 20260921-102919 (brush to zoom): a span was selected on a query-backed widget. */
+  onBrush?: (widgetId: string, range: { from: string; to: string }) => void;
+  /** 20260921-102919: clear the widget's own window. */
+  onZoomOut?: (widgetId: string) => void;
+  /** 20260921-102919: promote the widget's window to the canvas window. */
+  onApplyRange?: (widgetId: string) => void;
 }
 
 /** Feature 20260921-092354: the `hidden (n)` control beside the toolbar. */
@@ -322,10 +328,16 @@ export function CanvasPanel({
   onRefresh,
   onRefreshOne,
   fetchingIds,
+  onBrush,
+  onZoomOut,
+  onApplyRange,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
   const jumpTo = useWarroomStore((s) => s.jumpTo);
+  // 20260921-102919 (FR-012): one hovered time for every time-axis chart on the canvas.
+  const hoverMs = useWarroomStore((s) => s.hoverMs);
+  const setHoverMs = useWarroomStore((s) => s.setHoverMs);
 
   useEffect(() => {
     if (!flashWidgetId) return;
@@ -415,6 +427,11 @@ export function CanvasPanel({
         chrome={chrome}
         fetching={Boolean(fetchingIds?.has(w.id)) || (fetching && Boolean(w.moduleId))}
         menuOpen={menuOpenId === w.id}
+        // 20260921-102919: only a query-backed widget can be re-queried for a narrower range (R12).
+        onBrush={onBrush && w.moduleId ? (r) => onBrush(w.id, { from: new Date(r.fromMs).toISOString(), to: new Date(r.toMs).toISOString() }) : undefined}
+        onZoomOut={onZoomOut && w.override ? () => onZoomOut(w.id) : undefined}
+        sharedHoverMs={hoverMs}
+        onHoverChange={setHoverMs}
         menu={
           <WidgetMenu
             widget={w}
@@ -423,6 +440,8 @@ export function CanvasPanel({
             onInfo={(returnFocus) => setInfo({ widgetId: w.id, returnFocus })}
             onRefresh={onRefreshOne ? () => onRefreshOne(w.id) : onRefresh}
             onExpand={() => setExpanded(w)}
+            onZoomOut={onZoomOut ? () => onZoomOut(w.id) : undefined}
+            onApplyRange={onApplyRange ? () => onApplyRange(w.id) : undefined}
             pin={pin}
             onHide={() => {
               if (info?.widgetId === w.id) closeInfo();

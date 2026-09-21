@@ -22,7 +22,8 @@ export interface CanvasToolbarProps {
   now?: number;
 }
 
-function toLocalInput(iso: string): string {
+/** ISO → the `datetime-local` input's local `YYYY-MM-DDTHH:MM`. Exported for the toolbar's test. */
+export function toLocalInput(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -36,6 +37,22 @@ export function CanvasToolbar({ view, onWindow, onLive, onRefresh, openedAt, fet
   const [error, setError] = React.useState<string | null>(null);
   const resolved = resolveChoice(view.window, openedAt, now);
   const label = 'error' in resolved ? resolved.error : resolved.label;
+  // Feature 20260921-102919 (research R13): the inputs were seeded once from
+  // `view.window`; a window set elsewhere (a range link, the zoom-out path) must
+  // show in them too, so re-seed whenever it changes while nobody is typing.
+  const windowKey = custom ? `${(view.window as { from: string }).from}..${(view.window as { to: string }).to}` : (view.window as string);
+  React.useEffect(() => {
+    if (editing) return;
+    if (custom) {
+      setFrom(toLocalInput((view.window as { from: string }).from));
+      setTo(toLocalInput((view.window as { to: string }).to));
+    } else {
+      setFrom('');
+      setTo('');
+    }
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- windowKey stands for view.window by value
+  }, [windowKey, editing]);
 
   const apply = (): void => {
     const f = from ? new Date(from) : null;

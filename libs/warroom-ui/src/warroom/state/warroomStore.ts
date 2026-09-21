@@ -59,6 +59,13 @@ interface WarroomUiState {
   composerPrefill: { text: string; nonce: number } | null;
   /** Feature 20260921-092354: the info panel's "depends on timeline #N" jumps the chat to that seq. */
   jumpToSeq: { seq: number; nonce: number } | null;
+  /**
+   * Feature 20260921-102919: the time under the pointer on ONE chart, so every
+   * other time-axis chart draws its crosshair at the same instant. Transient,
+   * per viewer, never sent anywhere. The owning chart publishes at most once
+   * per animation frame.
+   */
+  hoverMs: number | null;
   toggleRoom: () => void;
   setChatWidth: (width: number | null) => void;
   toggleVideo: () => void;
@@ -73,6 +80,7 @@ interface WarroomUiState {
   prefillComposer: (text: string) => void;
   jumpTo: (seq: number) => void;
   clearJump: () => void;
+  setHoverMs: (ms: number | null) => void;
 }
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
@@ -87,6 +95,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   selectedGovernanceRef: null,
   composerPrefill: null,
   jumpToSeq: null,
+  hoverMs: null,
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
@@ -111,4 +120,5 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   prefillComposer: (text) => set((s) => ({ composerPrefill: { text, nonce: (s.composerPrefill?.nonce ?? 0) + 1 } })),
   jumpTo: (seq) => set(() => ({ jumpToSeq: { seq, nonce: ++jumpNonce } })),
   clearJump: () => set({ jumpToSeq: null }),
+  setHoverMs: (hoverMs) => set((s) => (s.hoverMs === hoverMs ? s : { hoverMs })),
 }));

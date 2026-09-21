@@ -231,10 +231,13 @@ export async function getWidgetsData(
   incident: string,
   widgetIds: string[],
   window?: TimeWindowRequest,
+  /** 20260921-102919: per-widget windows (a brush's zoom); keys ⊆ widgetIds. */
+  windows?: Record<string, TimeWindowRequest>,
 ): Promise<WidgetsDataResponse> {
+  const perWidget = windows && Object.keys(windows).length ? { windows } : {};
   return fetchJson(`${incidentPath(slug, incident)}/widgets/data`, {
     method: 'POST',
-    body: { widgetIds, ...(window ? { window } : {}) },
+    body: { widgetIds, ...(window ? { window } : {}), ...perWidget },
   });
 }
 

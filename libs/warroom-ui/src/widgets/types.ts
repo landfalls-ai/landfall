@@ -94,6 +94,12 @@ export interface WidgetVM {
     window?: { from: string; to: string };
     provenance?: Record<string, unknown>;
   };
+  /**
+   * Feature 20260921-102919 (brush to zoom): this viewer's own window for the
+   * widget, set by a brush; the widget is requested for it instead of the canvas
+   * window. Viewer-local; never on the timeline.
+   */
+  override?: { from: string; to: string };
 }
 
 /** Adapter: dashboard-stream widget → view-model. */

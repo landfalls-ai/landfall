@@ -13,6 +13,8 @@ import { seriesColor, toneColor, toneFromLevel, toneFromValue } from './viz/pale
 import { Sparkline } from './viz/Sparkline';
 import { TimeSeriesChart, fmtValue } from './viz/TimeSeriesChart';
 import { WorldMap } from './viz/WorldMap';
+import { BRUSH_MIN_MS } from './viz/brush';
+import type { WidgetBodyProps } from './registry';
 
 function clock(t: string | undefined, seconds = true): string {
   if (!t) return '';
@@ -56,25 +58,68 @@ export function StatBody({ data }: { data: Record<string, unknown> | null }): Re
   );
 }
 
-export function ChartBody({ data, sliding }: { data: Record<string, unknown> | null; sliding?: boolean }): React.ReactElement {
+/** 20260921-102919 (FR-011): the next hidden set after a legend click. Pure, tested. */
+export function toggleSeries(hidden: ReadonlySet<string>, labels: readonly string[], label: string, isolate: boolean): Set<string> {
+  const all = new Set(labels);
+  if (isolate) {
+    const only = new Set(labels.filter((l) => l !== label));
+    return only;
+  }
+  const visible = labels.filter((l) => !hidden.has(l));
+  // A plain click on the sole visible series restores all (so a toggle can never
+  // hide everything).
+  if (visible.length === 1 && visible[0] === label) return new Set();
+  const next = new Set(hidden);
+  if (next.has(label)) next.delete(label);
+  else next.add(label);
+  if (next.size >= all.size) return new Set();
+  return next;
+}
+
+export function ChartBody({ data, sliding, onBrush, onZoomOut, sharedHoverMs, onHoverChange }: WidgetBodyProps): React.ReactElement {
   const chart = data as ChartData | null;
   const series = Array.isArray(chart?.series) ? chart.series.filter((s) => Array.isArray(s.points)) : [];
+  // 20260921-102919 (FR-011): series hidden by the legend, per viewer, per session.
+  const [hidden, setHidden] = React.useState<Set<string>>(() => new Set());
   if (!series.length) return <div className="wg-empty">No series.</div>;
+  const labels = series.map((s) => s.label);
   return (
     <div className="wg-chart">
       {series.length > 1 && (
-        <div className="wg-legend">
-          {series.map((s, i) => (
-            <span key={`${s.label}-${i}`} className="wg-legend-item">
-              <span className="wg-legend-swatch" style={{ background: seriesColor(i) }} />
-              {s.label}
-            </span>
-          ))}
+        <div className="wg-legend" role="group" aria-label="Series (click to hide or show, shift-click to show only)">
+          {series.map((s, i) => {
+            const off = hidden.has(s.label);
+            return (
+              <button
+                key={`${s.label}-${i}`}
+                type="button"
+                className={`wg-legend-item${off ? ' wg-legend-item--off' : ''}`}
+                aria-pressed={!off}
+                title={off ? `Show ${s.label}` : `Hide ${s.label} (shift-click: only ${s.label})`}
+                onClick={(e) => setHidden((cur) => toggleSeries(cur, labels, s.label, e.shiftKey))}
+              >
+                <span className="wg-legend-swatch" style={{ background: seriesColor(i) }} />
+                {s.label}
+              </button>
+            );
+          })}
           {typeof chart?.folded === 'number' && chart.folded > 0 && <span className="wg-legend-note">{chart.folded} more folded into other</span>}
         </div>
       )}
       <div className="wg-chart-plot">
-        <TimeSeriesChart series={series} thresholds={chart?.thresholds} markers={chart?.markers} window={chart?.window} yAxis={chart?.yAxis} sliding={sliding} />
+        <TimeSeriesChart
+          series={series}
+          thresholds={chart?.thresholds}
+          markers={chart?.markers}
+          window={chart?.window}
+          yAxis={chart?.yAxis}
+          sliding={sliding}
+          onBrush={onBrush}
+          onZoomOut={onZoomOut}
+          hiddenSeries={hidden}
+          sharedHoverMs={sharedHoverMs}
+          onHoverChange={onHoverChange}
+        />
       </div>
     </div>
   );
@@ -257,18 +302,107 @@ export function CodeFindingBody({ data }: { data: Record<string, unknown> | null
 
 const KIND_TONE: Record<string, string> = { deploy: 'serious', alarm: 'critical', config: 'warning', flag: 'neutral', rollback: 'good' };
 
-export function TimelineBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
+/** A timeline row's time in ms, or null for a bare index / unparseable `t` (never brushable). */
+export function rowTimeMs(t: unknown): number | null {
+  const s = String(t ?? '');
+  if (/^\d{1,6}$/.test(s)) return null;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** 20260921-102919: the [min, max] over a band of rows (provider order may be unsorted). */
+export function bandRange(times: readonly (number | null)[], a: number, b: number): { fromMs: number; toMs: number } | null {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const inBand = times.slice(lo, hi + 1).filter((t): t is number => t !== null);
+  if (!inBand.length) return null;
+  return { fromMs: Math.min(...inBand), toMs: Math.max(...inBand) };
+}
+
+export function TimelineBody({ data, onBrush, onZoomOut }: WidgetBodyProps): React.ReactElement {
   const tl = data as TimelineData | null;
   const events = Array.isArray(tl?.events) ? tl.events.slice(0, 50) : [];
+  // 20260921-102919: a band selection over rows with a real time (pointer or keyboard).
+  const times = events.map((e) => rowTimeMs(e.t));
+  const brushable = Boolean(onBrush) && times.some((t) => t !== null);
+  const [band, setBand] = React.useState<{ a: number; b: number } | null>(null);
+  const bandRef = React.useRef<{ a: number; b: number } | null>(null);
+  const [cursor, setCursor] = React.useState<number>(0);
+  const rowAt = (el: EventTarget | null): number | null => {
+    const row = (el as HTMLElement | null)?.closest?.('[data-row]') as HTMLElement | null;
+    const n = row ? Number(row.dataset.row) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  const commit = (sel: { a: number; b: number } | null): void => {
+    if (!sel || !onBrush) return;
+    const range = bandRange(times, sel.a, sel.b);
+    if (range && range.toMs - range.fromMs >= BRUSH_MIN_MS) onBrush(range);
+  };
   if (!events.length) return <div className="wg-empty">—</div>;
+  const selLo = band ? Math.min(band.a, band.b) : -1;
+  const selHi = band ? Math.max(band.a, band.b) : -1;
   return (
-    <div className="wg-timeline">
+    <div
+      className={`wg-timeline${brushable ? ' wg-timeline--brushable' : ''}`}
+      tabIndex={brushable ? 0 : undefined}
+      role={brushable ? 'group' : undefined}
+      aria-label={brushable ? 'Event timeline. Drag across rows or use Shift+Up/Down to select a span, Enter to zoom, Escape to zoom out.' : undefined}
+      data-brushable={brushable ? 'true' : undefined}
+      onPointerDown={(e) => {
+        if (!brushable || e.button !== 0) return;
+        const r = rowAt(e.target);
+        if (r === null) return;
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+        bandRef.current = { a: r, b: r };
+        setBand(bandRef.current);
+      }}
+      onPointerMove={(e) => {
+        if (!bandRef.current) return;
+        const r = rowAt(document.elementFromPoint?.(e.clientX, e.clientY) ?? null);
+        if (r === null) return;
+        bandRef.current = { a: bandRef.current.a, b: r };
+        setBand(bandRef.current);
+      }}
+      onPointerUp={(e) => {
+        const sel = bandRef.current;
+        bandRef.current = null;
+        setBand(null);
+        (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+        if (sel && sel.a !== sel.b) commit(sel);
+      }}
+      onKeyDown={(e) => {
+        if (!brushable) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (band) setBand(null);
+          else onZoomOut?.();
+        } else if (e.key === 'Enter' && band) {
+          e.preventDefault();
+          commit(band);
+          setBand(null);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const next = Math.min(events.length - 1, Math.max(0, cursor + (e.key === 'ArrowDown' ? 1 : -1)));
+          setCursor(next);
+          if (e.shiftKey) setBand((cur) => ({ a: cur?.a ?? cursor, b: next }));
+          else setBand(null);
+        }
+      }}
+    >
       {events.map((e, i) => {
         const correlated = e.correlated === true || (typeof e.correlated === 'number' && e.correlated > 0);
         const kind = e.kind ? String(e.kind) : undefined;
         const tone = e.tone ?? (kind ? KIND_TONE[kind.toLowerCase()] : undefined) ?? 'neutral';
+        const selected = i >= selLo && i <= selHi;
         return (
-          <div key={i} className={`wg-timeline-row${correlated ? ' wg-timeline-row--correlated' : ''}`}>
+          <div
+            key={i}
+            data-row={i}
+            data-t={times[i] ?? undefined}
+            aria-current={brushable && i === cursor ? 'true' : undefined}
+            className={`wg-timeline-row${correlated ? ' wg-timeline-row--correlated' : ''}${selected ? ' wg-timeline-row--sel' : ''}`}
+          >
             <span className="wg-timeline-time">{clock(String(e.t), false) || String(e.t)}</span>
             {kind && (
               <span className={`wg-kind wg-kind--${tone}`}>{kind.toUpperCase()}</span>

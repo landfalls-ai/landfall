@@ -28,6 +28,13 @@ describe('widgetLink', () => {
     configureWarRoomUi({ ...host, webBase: () => 'https://app.example.test/' });
     expect(widgetLink('acme', 'inc-1', 'w 1')).toBe('https://app.example.test/?warroom=1&slug=acme&incident=inc-1&widget=w%201');
   });
+
+  it('carries a zoomed widget\'s range (feature 20260921-102919)', () => {
+    configureWarRoomUi({ ...host, webBase: () => 'https://app.example.test' });
+    expect(widgetLink('acme', 'inc-1', 'w-1', { from: '2026-09-21T14:02:00.000Z', to: '2026-09-21T14:19:00.000Z' })).toBe(
+      'https://app.example.test/?warroom=1&slug=acme&incident=inc-1&widget=w-1&from=2026-09-21T14%3A02%3A00.000Z&to=2026-09-21T14%3A19%3A00.000Z',
+    );
+  });
 });
 
 describe('<WidgetMenu> trigger', () => {

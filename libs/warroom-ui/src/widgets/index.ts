@@ -8,6 +8,18 @@ export { WidgetCard, WidgetBody, statusDot, statusBadge, isQuarantinedWidget, wi
 export { WidgetMenu, widgetReference, widgetLink, type WidgetMenuProps } from './WidgetMenu';
 export { WidgetInfoBody, INFO_ROW_CAP, type WidgetInfoBodyProps } from './WidgetInfoPanel';
 export { statusOf, clockOf, type WidgetState, type WidgetStatus } from './status';
+export {
+  BRUSH_MIN_MS,
+  BRUSH_MIN_PX,
+  orderRange,
+  clampRange,
+  meetsBrushRule,
+  keyboardStep,
+  rangeChipLabel,
+  overrideKeyFor,
+  type MsRange,
+  type BrushAxis,
+} from './viz/brush';
 export { flattenWidgetData, toCsv, type FlatCell, type FlatTable } from './flatten';
 export { ArtifactCard } from './ArtifactCard';
 export { Sparkline } from './viz/Sparkline';

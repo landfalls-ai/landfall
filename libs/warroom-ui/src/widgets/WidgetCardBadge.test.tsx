@@ -129,4 +129,22 @@ describe('WidgetCard — the quiet face (feature 20260921-092354, FR-001/FR-002/
   it('a card with its menu open is raised above its siblings', () => {
     expect(renderToStaticMarkup(<WidgetCard widget={full} now={NOW} menuOpen />)).toContain('wg-card--menu-open');
   });
+
+  it('shows no range chip or back control unless zoomed', () => {
+    expect(renderToStaticMarkup(<WidgetCard widget={full} now={NOW} />)).not.toContain('wg-range');
+  });
+});
+
+describe('WidgetCard — zoomed (feature 20260921-102919)', () => {
+  const zoomed: WidgetVM = { ...base, moduleId: 'm', refresh: 'live', fetchedAt: '2026-09-04T15:00:18Z', override: { from: '2026-09-04T14:02:00Z', to: '2026-09-04T14:19:00Z' } };
+  it('shows the range chip, the back control and a zoomed dot', () => {
+    const html = renderToStaticMarkup(<WidgetCard widget={zoomed} now={NOW} onZoomOut={() => undefined} />);
+    expect(html).toContain('class="wg-range"');
+    expect(html).toContain('aria-label="Zoom out"');
+    expect(html).toContain('wg-card--zoomed');
+    expect(html).toMatch(/aria-label="zoomed · /);
+  });
+  it('omits the back control when nothing can zoom out', () => {
+    expect(renderToStaticMarkup(<WidgetCard widget={zoomed} now={NOW} />)).not.toContain('wg-range-back');
+  });
 });

@@ -7,6 +7,7 @@
 // quarantine checked first because "known wrong" is the stronger claim.
 import type { Tone } from '../ds/Chip';
 import type { WidgetVM } from './types';
+import { rangeChipLabel } from './viz/brush';
 
 /** "12s ago" / "3m ago" / "2h ago" for the badge; empty when unknown. Lives here
  * (not in WidgetCard.tsx, which re-exports it) so the card can import `statusOf`
@@ -22,7 +23,7 @@ export function agoLabel(iso: string | undefined, now: number = Date.now()): str
   return `${Math.round(s / 86400)}d ago`;
 }
 
-export type WidgetState = 'live' | 'snapshot' | 'stale' | 'building' | 'failed' | 'flagged' | 'no-data';
+export type WidgetState = 'live' | 'zoomed' | 'snapshot' | 'stale' | 'building' | 'failed' | 'flagged' | 'no-data';
 
 export interface WidgetStatus {
   state: WidgetState;
@@ -58,6 +59,18 @@ export function statusOf(w: WidgetVM, quarantined: boolean, now: number = Date.n
   }
   if (w.status === 'no-data') {
     return { state: 'no-data', label: 'no data in this window', tone: 'neutral', pulse: false };
+  }
+  // Feature 20260921-102919 (brush zoom, R5): a widget read for its own
+  // narrower window is "zoomed", after the stronger claims above and before
+  // `live` (a zoomed range cannot slide, so it must not claim to).
+  if (w.override) {
+    const ago = agoLabel(w.fetchedAt, now);
+    return {
+      state: 'zoomed',
+      label: `zoomed · ${rangeChipLabel(w.override.from, w.override.to, now)}${ago ? ` · updated ${ago}` : ''}`,
+      tone: 'accent',
+      pulse: false,
+    };
   }
   if (w.refresh === 'live') {
     const ago = agoLabel(w.fetchedAt, now);

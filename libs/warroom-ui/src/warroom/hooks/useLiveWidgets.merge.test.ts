@@ -1,5 +1,5 @@
 // Feature 20260904-130050 (FR-014): the badge-honesty rules of the batched merge.
-import { lastGoodKey, mergeLiveWidgets, type LastGood } from './useLiveWidgets';
+import { goodKeyFor, lastGoodKey, mergeLiveWidgets, type LastGood } from './useLiveWidgets';
 import type { ProjWidget } from '../../widgets';
 
 const projected: ProjWidget[] = [
@@ -55,6 +55,34 @@ describe('mergeLiveWidgets: windows and the live toggle (senior review of PR #21
     const out = mergeLiveWidgets(projected, response, new Map(), new Set(['w-a', 'w-b']), { windowKey: 'incident', live: false });
     expect(out[0].refresh).toBe('snapshot');
     expect(out[0].fetchedAt).toBe('2026-09-04T15:00:00Z');
+  });
+});
+
+describe('mergeLiveWidgets — per-widget window overrides (feature 20260921-102919)', () => {
+  const override = { from: '2026-09-04T14:02:00.000Z', to: '2026-09-04T14:19:00.000Z' };
+  const opts = { windowKey: 'incident', live: true, overrides: { 'w-a': override } };
+
+  it('stamps the override and labels the window from it, not from the batch', () => {
+    const out = mergeLiveWidgets(projected, response, new Map(), new Set(['w-a', 'w-b']), opts);
+    expect(out[0].override).toEqual(override);
+    expect(out[0].window?.label).toBe('14:02 → 14:19 UTC');
+    expect(out[1].override).toBeUndefined();
+    expect(out[1].window?.label ?? 'last 15 min').toBe('last 15 min');
+  });
+
+  it('reads last-good data under the widget\'s own key, never the canvas key', () => {
+    const canvasGood: LastGood = new Map([[lastGoodKey('w-a', 'incident'), { data: { series: [{ label: 'canvas', points: [] }] }, fetchedAt: 'c' }]]);
+    const failed = { ...response, widgets: { 'w-a': { widgetId: 'w-a', status: 'failed' as const, error: { message: 'boom' } } } };
+    const miss = mergeLiveWidgets(projected, failed, canvasGood, new Set(['w-a']), opts);
+    expect(miss[0].status).toBe('failed'); // the canvas-window entry does not stand in for the zoomed read
+    const zoomGood: LastGood = new Map([[goodKeyFor('w-a', 'incident', opts.overrides), { data: { series: [{ label: 'zoom', points: [] }] }, fetchedAt: 'z' }]]);
+    const hit = mergeLiveWidgets(projected, failed, zoomGood, new Set(['w-a']), opts);
+    expect(hit[0]).toMatchObject({ status: 'rendered', refresh: 'stale', data: { series: [{ label: 'zoom' }] } });
+  });
+
+  it('goodKeyFor uses the from..to form so an applied canvas window shares the key', () => {
+    expect(goodKeyFor('w-a', 'incident', opts.overrides)).toBe(lastGoodKey('w-a', `${override.from}..${override.to}`));
+    expect(goodKeyFor('w-b', 'incident', opts.overrides)).toBe(lastGoodKey('w-b', 'incident'));
   });
 });
 
