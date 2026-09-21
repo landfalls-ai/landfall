@@ -55,7 +55,12 @@ function makeService(f: Partial<Fakes> = {}) {
       }),
     },
     incident: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      // `findFirst` with the tenant in the predicate, and the fake asserts it:
+      // a past-incident attach used to read by id alone and leaned entirely on
+      // RLS, which let another organization's incident through (integration
+      // spec `refuses a past incident that belongs to another tenant`).
+      findFirst: jest.fn(async ({ where }: { where: { id: string; tenantId: string } }) => {
+        expect(where.tenantId).toBe(TENANT_ID);
         const hit = fakes.incidentsById[where.id];
         return hit ? { title: hit.title } : null;
       }),
