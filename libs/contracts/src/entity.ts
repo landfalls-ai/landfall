@@ -65,7 +65,11 @@ export function parseEntityKey(key: string): { kind: string; id: string } | null
   if (i <= 0) return null;
   const kind = key.slice(0, i);
   const id = key.slice(i + 1).trim();
-  if (!ENTITY_KIND_PATTERN.test(kind) || !id || id.length > 512) return null;
+  // The same bounds `EntityRefSchema` enforces, so a key that parses always
+  // builds a ref that validates: a caller must never reach a later `.parse()`
+  // with a key this function accepted.
+  if (!ENTITY_KIND_PATTERN.test(kind) || kind.length > 40) return null;
+  if (!id || id.length > 512) return null;
   return { kind, id };
 }
 

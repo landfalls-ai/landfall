@@ -70,6 +70,9 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   // ---- incidents (org-wide) ----------------------------------------------
   row('GET', `/o/${SLUG}/incidents`, '401', 'incidents.ts'),
   row('POST', `/o/${SLUG}/incidents`, '401', 'incidents.ts'),
+  // The resource page (feature 20260921-112107). The entity key travels as a
+  // query parameter, not a path segment, because an id may contain slashes.
+  row('GET', `/o/${SLUG}/resources`, '401', 'resources.ts'),
   // ---- the room itself ----------------------------------------------------
   row('GET', `${I}/events`, 'ok', 'incidents.ts', true),
   row('POST', `${I}/events`, 'ok', 'incidents.ts'),

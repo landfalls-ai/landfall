@@ -146,6 +146,15 @@ leave: all bright.
   many more.
 - An entity id that is not safe for a URL is encoded in the link and decoded on the page.
 - The organisation has no architecture map: the page omits that section.
+- **Two things in one organisation with the same name.** The vocabulary is `kind:id`, and nothing
+  above the id distinguishes a cluster, an account or a region. Two services both called
+  `payments`, in two ECS clusters of the same tenant, canonicalise to one key and share one
+  resource page. This is deliberate for now: the derivation reads the identifier the source
+  actually returned, and a CloudWatch dimension set that names only `ServiceName` genuinely does
+  not say which cluster it came from. ARNs are unaffected, because an ARN already carries the
+  account and region and is parsed whole. The fix, when an organisation needs it, is a qualified
+  id (`cluster/payments`) at derivation time, not a schema change — the key format already
+  carries it. Recorded so that a merged page is read as a known simplification rather than a bug.
 
 ## Requirements *(mandatory)*
 

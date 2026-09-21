@@ -33,4 +33,19 @@ describe('entityKey / parseEntityKey', () => {
     expect(parseEntityKey('service:')).toBeNull();
     expect(parseEntityKey('Bad Kind:x')).toBeNull();
   });
+  it('bounds both halves exactly as the schema does, so a parsed key always validates', () => {
+    // A pattern-valid kind that is too long used to parse here and then throw
+    // on the schema at the end of the request, turning a bad key into a 500.
+    const longKind = 'a'.repeat(41);
+    expect(EntityRefSchema.safeParse({ kind: longKind, id: 'x' }).success).toBe(false);
+    expect(parseEntityKey(`${longKind}:x`)).toBeNull();
+    expect(parseEntityKey(`${'a'.repeat(40)}:x`)).toEqual({ kind: 'a'.repeat(40), id: 'x' });
+    expect(parseEntityKey(`service:${'x'.repeat(513)}`)).toBeNull();
+    // Whatever parses must build a ref the schema accepts.
+    for (const key of ['service:checkout', `${'a'.repeat(40)}:x`, `service:${'x'.repeat(512)}`]) {
+      const parsed = parseEntityKey(key);
+      expect(parsed).not.toBeNull();
+      expect(EntityRefSchema.safeParse(parsed).success).toBe(true);
+    }
+  });
 });

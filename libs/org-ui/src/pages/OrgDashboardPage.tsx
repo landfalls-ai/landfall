@@ -47,7 +47,7 @@ import {
   finishDemo,
   type Incident,
 } from '../api';
-import { Badge, Button, LinkButton, severityTone, CategoryBadge, EntityChip } from '@landfall/warroom-ui';
+import { Badge, Button, LinkButton, severityTone, CategoryBadge, EntityChip, entityKeyOf } from '@landfall/warroom-ui';
 import { href, orgHost, readSection, setSection } from '../host';
 import { fmtDuration } from '@landfall/warroom-ui';
 import { alertSourceLabel } from '../lib/alertSourceLabel';
@@ -268,7 +268,7 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
           {alertEntity && (
             <span className="od-row-alert-entity">
               {/* 20260921-112107: the row is itself a link, so the chip navigates on activation */}
-              <EntityChip entity={alertEntity} onActivate={() => orgHost().navigate(href.resources(slug, `${alertEntity.kind}:${alertEntity.id}`))} />
+              <EntityChip entity={alertEntity} onActivate={() => orgHost().navigate(href.resources(slug, entityKeyOf(alertEntity)))} />
             </span>
           )}
           {alertContext && <span className="od-row-alert-context">{alertContext}</span>}
