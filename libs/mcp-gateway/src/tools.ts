@@ -21,6 +21,7 @@
 // (Principle V), and `acknowledge_incident` is the single, deliberate exception
 // because it changes no incident state at all.
 
+import { UI_CANVAS_URI } from './ui-resource';
 import type { McpScopeName, ToolDescriptor, ToolName } from './types';
 
 /** The `incident` argument every per-incident capability takes (FR-030). */
@@ -68,6 +69,9 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
     description: "Get one incident's current lifecycle, severity, phase, and elapsed time.",
     requiredScope: 'mcp:read',
     readOnly: true,
+    // 20260921-160000: a host that renders MCP Apps draws this incident's actual
+    // widget cards. A host that does not gets the text below, unchanged.
+    uiResourceUri: UI_CANVAS_URI,
     inputSchema: {
       type: 'object',
       properties: { ...INCIDENT_ARG },

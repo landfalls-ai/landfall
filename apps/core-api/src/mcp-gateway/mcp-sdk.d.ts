@@ -49,6 +49,16 @@ declare module '@modelcontextprotocol/sdk/types.js' {
   export const ListToolsRequestSchema: unknown;
   export const CallToolRequestSchema: unknown;
   /**
+   * 20260921-160000 (MCP Apps): the two resource schemas. Registering a handler
+   * for either REQUIRES `capabilities.resources` to have been declared when the
+   * Server was constructed — the SDK's `assertRequestHandlerCapability` throws
+   * "Server does not support resources" otherwise, and because handlers are
+   * registered inside the per-request path, that is a 500 on EVERY request
+   * rather than a startup failure a smoke test would catch.
+   */
+  export const ListResourcesRequestSchema: unknown;
+  export const ReadResourceRequestSchema: unknown;
+  /**
    * The tools/call return shape. The SDK exports this as
    * `Infer<typeof CallToolResultSchema>`, but an ambient `declare module` shadows
    * the package's real typings entirely, so anything imported from this subpath
