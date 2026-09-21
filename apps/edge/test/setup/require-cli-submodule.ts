@@ -44,10 +44,21 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
  * distinct names.
  *
- * Re-pinned 2026-09-21 (20260921-daemon-us3-us5, sixth bump, v0.8.6: held and allow-cwd messages say the daemon must be alive): landfalls-ai/
- * landfall-cli#23 (v0.8.2): a front end re-attaches after a daemon restart and
- * a restored room nobody reads idles out. internal/cli and internal/daemon only;
- * counts unchanged.
+ * Re-pinned 2026-09-21 (20260921-daemon-us3-us5), five bumps on this branch
+ * after v0.8.1, all confined to internal/cli, internal/daemon, internal/spool and
+ * internal/tools/instructions.go (no tool added, removed or renamed; counts
+ * unchanged at 17 / 19 / 12 / 20):
+ *   v0.8.2 landfalls-ai/landfall-cli#23  a front end re-attaches after a daemon
+ *                                        restart; a restored room nobody reads idles out
+ *   v0.8.3 landfalls-ai/landfall-cli#24  daemon log lines carry timestamps and
+ *                                        attach/restore/stop events
+ *   v0.8.4 landfalls-ai/landfall-cli#25  restore backfills the ring from the server;
+ *                                        new readers start at the frame position
+ *   v0.8.5 landfalls-ai/landfall-cli#26  join guidance: share working-directory
+ *                                        content when the person explicitly asks;
+ *                                        the hold is the safeguard
+ *   v0.8.6 landfalls-ai/landfall-cli#27  `landfall held` / `allow-cwd` messages say
+ *                                        the daemon must be alive (ba979d2)
  *
  * Re-pinned 2026-09-21 (20260921-daemon-us3-us5): landfalls-ai/landfall-cli#21
  * (v0.8.1) adds the working-directory hold (`landfall held`, `landfall
