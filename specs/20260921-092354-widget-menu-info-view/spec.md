@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260921-092354-widget-menu-info-view`
 **Created**: 2026-09-21
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
+**Status**: Planned <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: User description: "Canvas widget menu and info view. Source review: specs/20260921-widget-review/review.md, Proposal B plus improvement item 2. On the war-room canvas, every widget card's resting face is reduced to its title, its body, one status dot, a drag handle that appears on hover or focus, and a single ⋯ menu button. […] Info opens a docked side panel on the right of the canvas showing everything known about the widget from data already recorded. […] One new read endpoint returns the widget's validated build inputs plus the last render provenance. No widget contract changes, no new timeline event types, no agent-facing tool changes, no change to the mutation guard. Must work in light and dark themes, at phone width, and be verified with the Playwright tour screenshots in both themes."
 
 **Source**: `specs/20260921-widget-review/review.md`, Proposal B and improvement item 2 (phase 1 of that review).
