@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Model } from '@strands-agents/sdk';
-import { buildOpeningPrompt, renderScope, runInvestigation } from '../src/runner.mjs';
+import { buildOpeningPrompt, renderScope, runInvestigation, withRunbookResources } from '../src/runner.mjs';
 
 const BASE_CTX = {
   incidentId: 'inc-123',
@@ -374,4 +374,118 @@ test('runInvestigation accepts focus/scope/runbooks and still reaches the model'
     // Same minimal-stub caveat as the pre-existing tests above.
   }
   assert.equal(called, true);
+});
+
+// ---------------------------------------------------------------------------
+// specs/20260921-101054-war-room-chat-context (PR review finding, FR-026 fix):
+// system-prompt.mjs's renderRunbooks tells the model to cite a read runbook
+// as resource "runbook:<url>", but until withRunbookResources existed,
+// ctx.scope.resources never contained one — post_finding's isScopedResource
+// guard rejected every such citation, unconditionally. These lock the fix's
+// contract directly, then prove it end to end through the real tool guard.
+// ---------------------------------------------------------------------------
+
+test('withRunbookResources: no runbooks (undefined, null, or empty) returns ctx itself, unchanged', () => {
+  assert.equal(withRunbookResources(BASE_CTX, undefined), BASE_CTX);
+  assert.equal(withRunbookResources(BASE_CTX, null), BASE_CTX);
+  assert.equal(withRunbookResources(BASE_CTX, []), BASE_CTX);
+});
+
+test('withRunbookResources: adds one runbook:<url> resource per usable runbook, never mutating the caller\'s ctx/scope/resources', () => {
+  const originalResources = BASE_CTX.scope.resources;
+  const widened = withRunbookResources(BASE_CTX, [
+    { url: 'https://wiki.example.com/rb-a', text: 'Step 1.' },
+    { url: 'https://wiki.example.com/rb-b', text: 'Step 2.' },
+    { url: '', text: 'no url, skipped' },
+    { text: 'missing url entirely, skipped' },
+  ]);
+
+  assert.notEqual(widened, BASE_CTX);
+  assert.notEqual(widened.scope, BASE_CTX.scope);
+  assert.deepEqual(widened.scope.resources, [
+    'cloudfront/5xxErrorRate',
+    'origin/p99',
+    'runbook:https://wiki.example.com/rb-a',
+    'runbook:https://wiki.example.com/rb-b',
+  ]);
+  // the caller's own ctx is never touched
+  assert.equal(BASE_CTX.scope.resources, originalResources);
+  assert.deepEqual(BASE_CTX.scope.resources, ['cloudfront/5xxErrorRate', 'origin/p99']);
+});
+
+/** A fake Model that calls `toolName` once with `input`, then answers with `finalText`. */
+function toolCallingModel(toolName, input, finalText) {
+  let turn = 0;
+  return class ToolCallingModel extends Model {
+    updateConfig() {}
+    getConfig() {
+      return {};
+    }
+    async *stream(messages) {
+      turn += 1;
+      this.lastMessages = messages;
+      if (turn === 1) {
+        yield { type: 'modelMessageStartEvent', role: 'assistant' };
+        yield { type: 'modelContentBlockStartEvent', start: { type: 'toolUseStart', name: toolName, toolUseId: 't1' } };
+        yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'toolUseInputDelta', input: JSON.stringify(input) } };
+        yield { type: 'modelContentBlockStopEvent' };
+        yield { type: 'modelMessageStopEvent', stopReason: 'toolUse' };
+        return;
+      }
+      yield { type: 'modelMessageStartEvent', role: 'assistant' };
+      yield { type: 'modelContentBlockStartEvent' };
+      yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text: finalText } };
+      yield { type: 'modelContentBlockStopEvent' };
+      yield { type: 'modelMessageStopEvent', stopReason: 'endTurn' };
+    }
+  };
+}
+
+test('end to end: post_finding citing a runbook THIS RUN actually read SUCCEEDS through runInvestigation\'s real guard', async () => {
+  let receivedFinding;
+  const ports = {
+    ...PORTS_STUB,
+    finding: (f) => {
+      receivedFinding = f;
+    },
+  };
+  const model = new (toolCallingModel(
+    'post_finding',
+    { text: 'The linked runbook says to roll back the last deploy.', resource: 'runbook:https://wiki.example.com/rb' },
+    'Filed a finding citing the runbook.',
+  ))();
+
+  await runInvestigation(BASE_CTX, ports, {
+    model,
+    runbooks: [{ url: 'https://wiki.example.com/rb', text: 'Step 1: roll back.' }],
+  });
+
+  assert.ok(receivedFinding, 'post_finding was rejected — ports.finding was never called');
+  assert.equal(receivedFinding.resource, 'runbook:https://wiki.example.com/rb');
+  // the caller's own ctx.scope.resources is still untouched by the run
+  assert.deepEqual(BASE_CTX.scope.resources, ['cloudfront/5xxErrorRate', 'origin/p99']);
+});
+
+test('end to end: post_finding citing a runbook: URL this run did NOT read is still REJECTED — isScopedResource stays fail-closed', async () => {
+  let findingCalled = false;
+  const ports = {
+    ...PORTS_STUB,
+    finding: () => {
+      findingCalled = true;
+    },
+  };
+  const model = new (toolCallingModel(
+    'post_finding',
+    { text: 'Citing a runbook nobody read.', resource: 'runbook:https://wiki.example.com/never-read' },
+    'Done.',
+  ))();
+
+  await runInvestigation(BASE_CTX, ports, {
+    model,
+    // A DIFFERENT runbook was read this run — the cited one was not.
+    runbooks: [{ url: 'https://wiki.example.com/rb', text: 'Step 1: roll back.' }],
+  });
+
+  assert.equal(findingCalled, false, 'post_finding must not have posted a finding for an unread runbook');
+  assert.ok(JSON.stringify(model.lastMessages).includes('REJECTED'), 'the model must have been told the citation was rejected');
 });

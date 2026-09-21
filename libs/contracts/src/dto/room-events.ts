@@ -25,10 +25,12 @@ import { z, type ZodTypeAny } from 'zod';
 /** Server-stamped like `chat.message` (#1305); a client value is overwritten. */
 const DisplayName = z.string().optional();
 
-/** A GitHub-style repository coordinate. */
+/** A GitHub-style repository coordinate. Owner/repo names are short on every
+ * real provider; ≤ 100 chars cannot reject a legitimate one and keeps an
+ * oversized value out of every `get_brief` this attachment rides into. */
 export const RepoRefSchema = z.object({
-  owner: z.string().min(1),
-  repo: z.string().min(1),
+  owner: z.string().min(1).max(100),
+  repo: z.string().min(1).max(100),
 });
 export type RepoRef = z.infer<typeof RepoRefSchema>;
 
@@ -57,19 +59,27 @@ export type ContextAttachmentKind = z.infer<typeof ContextAttachmentKindSchema>;
  * cannot carry a `window` ref and vice versa. `label` is ≤ 120 chars and is
  * server-enriched when the client omits it (the attachments route), which is
  * why it is optional at the schema boundary.
+ *
+ * Every `ref` field is bounded (PR review, `get_brief` prompt-injection/bloat
+ * finding): these rows are stringified verbatim by
+ * `@landfall/context-frame`'s `projectAttachments`/`refOf` and folded into
+ * `ContextFrame.attachments` for EVERY `get_brief` for the room's lifetime, so
+ * an unbounded value is standing prompt injection and context bloat, not a
+ * one-off. Ids ≤ 200 chars, provider/connection/account names ≤ 100 — both
+ * generous for any real value and small enough to bound the brief.
  */
 export const ContextAttachedPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('repo'), ref: RepoRefSchema, label: z.string().max(120).optional(), displayName: DisplayName }),
-  z.object({ kind: z.literal('component'), ref: z.object({ elementId: z.string().min(1) }), label: z.string().max(120).optional(), displayName: DisplayName }),
+  z.object({ kind: z.literal('component'), ref: z.object({ elementId: z.string().min(1).max(200) }), label: z.string().max(120).optional(), displayName: DisplayName }),
   z.object({
     kind: z.literal('source'),
-    ref: z.object({ source: z.string().min(1), connection: z.string().optional(), account: z.string().optional() }),
+    ref: z.object({ source: z.string().min(1).max(100), connection: z.string().max(100).optional(), account: z.string().max(100).optional() }),
     label: z.string().max(120).optional(),
     displayName: DisplayName,
   }),
   z.object({ kind: z.literal('window'), ref: AttachmentWindowSchema, label: z.string().max(120).optional(), displayName: DisplayName }),
-  z.object({ kind: z.literal('artifact'), ref: z.object({ artifactId: z.string().min(1) }), label: z.string().max(120).optional(), displayName: DisplayName }),
-  z.object({ kind: z.literal('past_incident'), ref: z.object({ incidentId: z.string().min(1) }), label: z.string().max(120).optional(), displayName: DisplayName }),
+  z.object({ kind: z.literal('artifact'), ref: z.object({ artifactId: z.string().min(1).max(200) }), label: z.string().max(120).optional(), displayName: DisplayName }),
+  z.object({ kind: z.literal('past_incident'), ref: z.object({ incidentId: z.string().min(1).max(200) }), label: z.string().max(120).optional(), displayName: DisplayName }),
 ]);
 export type ContextAttachedPayload = z.infer<typeof ContextAttachedPayloadSchema>;
 
@@ -118,9 +128,9 @@ export type ChatReactionPayload = z.infer<typeof ChatReactionPayloadSchema>;
 // ── Replies and attachments on `chat.message` (additive) ───────────────────
 
 export const ChatAttachmentSchema = z.object({
-  artifactId: z.string().min(1),
-  name: z.string().min(1),
-  contentType: z.string().min(1),
+  artifactId: z.string().min(1).max(200),
+  name: z.string().min(1).max(255),
+  contentType: z.string().min(1).max(255),
 });
 export type ChatAttachment = z.infer<typeof ChatAttachmentSchema>;
 
@@ -186,13 +196,22 @@ export const MEMORY_PROPOSAL_DECISIONS = ['accepted', 'edited', 'rejected'] as c
 export const MemoryProposalDecisionSchema = z.enum(MEMORY_PROPOSAL_DECISIONS);
 export type MemoryProposalDecision = z.infer<typeof MemoryProposalDecisionSchema>;
 
-/** `memory.proposal.decided` (human-only) — one decision per fact key. */
+/** `memory.proposal.decided` (human-only) — one decision per fact key.
+ * `expiresAt` uses the same future-date check as the sibling admin-entry
+ * schema (`CreateMemoryEntryWithExpirySchema`,
+ * `apps/core-api/src/org-memory/org-memory-admin.controller.ts`), so an
+ * accepted proposal cannot be written already expired and silently invisible
+ * to every read path that excludes expired rows. */
 export const MemoryProposalDecidedPayloadSchema = z.object({
   proposedSeq: z.number().int().nonnegative(),
   factKey: z.string().min(1),
   decision: MemoryProposalDecisionSchema,
   edited: z.object({ title: z.string().max(120).optional(), summary: z.string().max(1000).optional() }).optional(),
-  expiresAt: z.string().datetime().optional(),
+  expiresAt: z
+    .string()
+    .datetime()
+    .refine((s) => Date.parse(s) > Date.now(), { message: 'expiresAt must be in the future' })
+    .optional(),
   displayName: DisplayName,
 });
 export type MemoryProposalDecidedPayload = z.infer<typeof MemoryProposalDecidedPayloadSchema>;

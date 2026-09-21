@@ -16,7 +16,18 @@ export const INSTRUCTIONS_SECTION_MAX = 4_000;
 /** How many component sections one version may carry. */
 export const INSTRUCTIONS_SECTIONS_MAX = 50;
 
-/** `PUT /o/:slug/instructions` body. `.strict()` refuses any other key. */
+/**
+ * `PUT /o/:slug/instructions` body. `.strict()` refuses any other key.
+ *
+ * `baseVersion` is the optimistic-concurrency guard (PR review finding,
+ * specs/20260921-101054-war-room-chat-context): the version the client last
+ * read (`0` for "no document ever saved"). The server rejects a save whose
+ * `baseVersion` no longer matches the stored document with a 409
+ * {@link InstructionsConflictSchema} and writes nothing — the same
+ * `expectedSeq`-then-409 shape the incident timeline already uses. Required,
+ * not defaulted: a caller that has never read the document has no business
+ * writing it blind.
+ */
 export const InstructionsPutSchema = z
   .object({
     body: z.string().max(INSTRUCTIONS_BODY_MAX),
@@ -26,6 +37,7 @@ export const InstructionsPutSchema = z
         message: `at most ${INSTRUCTIONS_SECTIONS_MAX} component sections`,
       })
       .default({}),
+    baseVersion: z.number().int().nonnegative(),
   })
   .strict();
 export type InstructionsPut = z.infer<typeof InstructionsPutSchema>;
@@ -50,6 +62,20 @@ export const InstructionsVersionSummarySchema = z.object({
   bodyLength: z.number().int().nonnegative(),
 });
 export type InstructionsVersionSummary = z.infer<typeof InstructionsVersionSummarySchema>;
+
+/**
+ * `PUT /o/:slug/instructions`'s 409 body when `baseVersion` no longer matches
+ * the stored document: the save was refused and nothing was written. Carries
+ * the document as it currently stands so a client can tell the reader what
+ * happened — this is data for a reload-and-reapply flow, never something a
+ * client should merge in silently.
+ */
+export const InstructionsConflictSchema = z.object({
+  error: z.literal('instructions_conflict'),
+  message: z.string(),
+  current: InstructionsViewSchema,
+});
+export type InstructionsConflict = z.infer<typeof InstructionsConflictSchema>;
 
 /** The empty document: what a read returns before any version exists. */
 export const EMPTY_INSTRUCTIONS: InstructionsView = Object.freeze({

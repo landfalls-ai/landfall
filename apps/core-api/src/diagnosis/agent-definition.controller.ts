@@ -26,11 +26,15 @@ export class AgentDefinitionController {
   @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   put(
     @Param('slug') slug: string,
-    @Body() body: { orgInstructions: string | null },
+    // `baseVersion` is required (PR review finding, concurrent-edit data
+    // loss): the version this write's caller last read from `GET`'s
+    // `version`. A stale one is refused with a 409 by `InstructionsService
+    // .save()` rather than silently overwriting a concurrent edit.
+    @Body() body: { orgInstructions: string | null; baseVersion: number },
     // specs/20260921-101054-war-room-chat-context (FR-025): every save is a
     // new instructions version credited to the member who made it.
     @Req() req: { user?: { sub?: string } },
   ): Promise<AgentDefinitionView> {
-    return this.agentDefinition.put(slug, body.orgInstructions, req.user?.sub ?? 'unknown');
+    return this.agentDefinition.put(slug, body.orgInstructions, body.baseVersion, req.user?.sub ?? 'unknown');
   }
 }

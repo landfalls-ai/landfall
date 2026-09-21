@@ -11,7 +11,7 @@
 // for a reaction (frequent, cheap).
 import { useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { appendIncidentEvent, getIncidentEvents, type IncidentEvent } from '../../api/incidents';
+import { appendIncidentEvent, getIncidentEvents, isSeqConflict, type IncidentEvent } from '../../api/incidents';
 import { nextExpectedSeq } from './eventsPolling';
 import { eventsKey } from './useIncidentEvents';
 
@@ -21,13 +21,16 @@ import { eventsKey } from './useIncidentEvents';
 // right slot.
 export { nextExpectedSeq };
 
-/** `fetchJson` throws a plain Error carrying the server's message; the seq
- * conflict is recognised by its wording, the same heuristic `useHumanEvent`
- * uses. */
-export function isSeqConflict(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /409|conflict|seq/i.test(msg);
-}
+/**
+ * 2026-09-21 review (non-blocking): this used to reimplement the check with
+ * its own broader regex (`/409|conflict|seq/i`), which misreads an unrelated
+ * validation error mentioning "seq" as a retryable conflict. `api/incidents.ts`
+ * already exports the real one (`ApiRequestError.status === 409`, falling
+ * back to the server's exact `expectedSeq stale`/`409` wording) — re-exported
+ * here so every existing import of `isSeqConflict` from this module keeps
+ * working unchanged.
+ */
+export { isSeqConflict };
 
 export interface AppendDeps {
   /** The cached timeline (no request). */

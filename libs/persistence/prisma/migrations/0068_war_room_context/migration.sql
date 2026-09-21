@@ -74,7 +74,13 @@ CREATE TABLE "related_incident_judgments" (
   CONSTRAINT "related_incident_judgments_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "related_incident_judgments_tenant_id_incident_id_related_incident_id_actor_id_key"
+-- Named below Postgres's 63-byte identifier limit (PR review): the
+-- straightforward Prisma-default name
+-- (`related_incident_judgments_tenant_id_incident_id_related_incident_id_actor_id_key`,
+-- 81 bytes) would be silently truncated by Postgres, and being unmapped in
+-- `schema.prisma` would then read as drift on a future `prisma migrate dev`.
+-- `schema.prisma`'s `@@unique` carries the matching `map:`.
+CREATE UNIQUE INDEX "related_incident_judgments_tenant_incident_related_actor_key"
   ON "related_incident_judgments"("tenant_id", "incident_id", "related_incident_id", "actor_id");
 CREATE INDEX "related_incident_judgments_tenant_id_idx" ON "related_incident_judgments"("tenant_id");
 CREATE INDEX "related_incident_judgments_tenant_id_incident_id_idx"
@@ -109,7 +115,13 @@ CREATE TABLE "memory_proposal_decisions" (
   CONSTRAINT "memory_proposal_decisions_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "memory_proposal_decisions_tenant_id_incident_id_proposed_seq_fact_key_key"
+-- Named below Postgres's 63-byte identifier limit (PR review): the
+-- straightforward Prisma-default name
+-- (`memory_proposal_decisions_tenant_id_incident_id_proposed_seq_fact_key_key`,
+-- 73 bytes) would be silently truncated by Postgres, and being unmapped in
+-- `schema.prisma` would then read as drift on a future `prisma migrate dev`.
+-- `schema.prisma`'s `@@unique` carries the matching `map:`.
+CREATE UNIQUE INDEX "memory_proposal_decisions_tenant_incident_seq_fact_key"
   ON "memory_proposal_decisions"("tenant_id", "incident_id", "proposed_seq", "fact_key");
 CREATE INDEX "memory_proposal_decisions_tenant_id_idx" ON "memory_proposal_decisions"("tenant_id");
 CREATE INDEX "memory_proposal_decisions_tenant_id_incident_id_idx"
@@ -132,6 +144,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "memory_proposal_decisions" TO "landfall
 ALTER TABLE "org_memory_entries"
   ADD COLUMN "expires_at" TIMESTAMPTZ(6);
 
+-- Plain CREATE INDEX, not CONCURRENTLY (PR review: this table is existing and
+-- potentially large, so a plain build takes a table-wide lock for the
+-- duration). Deliberate, not an oversight: `0068_timeline_entity_key`'s own
+-- header records that Prisma runs every migration inside a transaction and
+-- Postgres refuses CONCURRENTLY there, so the repo's precedent for a
+-- borderline table (`0052`/`0054`) is the same plain index, not a hand-run
+-- CONCURRENTLY build outside Prisma. `org_memory_entries` is far smaller than
+-- `timeline_events` (one row per memory fact, not per timeline append), so
+-- the lock window here is short even by that precedent's own standard.
 CREATE INDEX "org_memory_entries_tenant_id_expires_at_idx"
   ON "org_memory_entries"("tenant_id", "expires_at");
 

@@ -7,7 +7,7 @@
 // through unchanged. Same principal-keyed construction as
 // incidents-edge-timeline.spec.ts.
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { HUMAN_ONLY_EVENT_TYPES } from '@landfall/contracts';
+import { AGENT_ONLY_EVENT_TYPES, HUMAN_ONLY_EVENT_TYPES } from '@landfall/contracts';
 import { IncidentsController } from './incidents.controller';
 import type { IncidentsService } from './incidents.service';
 import type { AdmissionGateService } from '../vetting/admission-gate.service';
@@ -58,11 +58,18 @@ describe('POST events: human-only event types', () => {
     expect(incidents.appendEvent).not.toHaveBeenCalled();
   });
 
-  it.each(HUMAN_ONLY_EVENT_TYPES)('%s from a member session passes through', async (type) => {
-    const { controller, incidents } = build();
-    await controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(webSession));
-    expect(incidents.appendEvent).toHaveBeenCalledWith(SLUG, INCIDENT, expect.objectContaining({ type }), 'u-dana');
-  });
+  // `context.attached`/`context.detached` are excluded here: PR review
+  // (specs/20260921-101054-war-room-chat-context) refuses BOTH of them on
+  // this generic route for every principal — see the dedicated describe
+  // block below — so they never "pass through" even for a member.
+  it.each(HUMAN_ONLY_EVENT_TYPES.filter((t) => t !== 'context.attached' && t !== 'context.detached'))(
+    '%s from a member session passes through',
+    async (type) => {
+      const { controller, incidents } = build();
+      await controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(webSession));
+      expect(incidents.appendEvent).toHaveBeenCalledWith(SLUG, INCIDENT, expect.objectContaining({ type }), 'u-dana');
+    },
+  );
 
   // specs/20260921-101054-war-room-chat-context (T002/T012): the 403 fires
   // BEFORE payload validation, so an edge principal learns nothing about the
@@ -87,5 +94,68 @@ describe('POST events: human-only event types', () => {
     const { controller, incidents } = build();
     await controller.appendEvent(SLUG, INCIDENT, { type: 'chat.message', expectedSeq: 1, payload: { text: 'hi' } }, reqAs(edgeSession));
     expect(incidents.appendEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+// PR review (specs/20260921-101054-war-room-chat-context): the mirror of the
+// human-only check above — `agent.step` (AGENT_ONLY_EVENT_TYPES) is refused
+// from a plain member session, so a member cannot post a fabricated
+// narration row indistinguishable from Beacon's. An edge/guest-scoped
+// principal is NOT refused — that is the one shape a real agent process
+// reaches this route as (incidents-room-events.spec.ts already exercises the
+// schema validation on that path).
+describe('POST events: agent-only event types', () => {
+  it.each(AGENT_ONLY_EVENT_TYPES)('%s from a member session is refused with 403', async (type) => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: { text: 'narration', runSeq: 0 } }, reqAs(webSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+
+  it.each(AGENT_ONLY_EVENT_TYPES)('%s from an edge/guest principal passes through', async (type) => {
+    const { controller, incidents } = build();
+    await controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: { text: 'narration', runSeq: 0 } }, reqAs(edgeSession));
+    expect(incidents.appendEvent).toHaveBeenCalledWith(SLUG, INCIDENT, expect.objectContaining({ type }), 'u-dana');
+  });
+
+  it('the 403 fires before payload validation, same as the human-only check', async () => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type: 'agent.step', expectedSeq: 1, payload: { text: '' } }, reqAs(webSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+});
+
+// PR review: `context.attached`/`context.detached` posted through this
+// generic route only get their payload SHAPE validated, bypassing
+// `RoomContextService.attach`/`detach`'s existence and authorization checks
+// — refused on this route for every principal, pointing at the dedicated
+// `POST/DELETE …/context/attachments` route instead.
+describe('POST events: context.attached / context.detached are refused on the generic route', () => {
+  it.each(['context.attached', 'context.detached'] as const)(
+    '%s from a member session is a 400 naming the dedicated route',
+    async (type) => {
+      const { controller, incidents } = build();
+      let caught: unknown;
+      try {
+        await controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(webSession));
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(BadRequestException);
+      const body = (caught as BadRequestException).getResponse() as { message: string };
+      expect(body.message).toMatch(/context\/attachments/);
+      expect(incidents.appendEvent).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['context.attached', 'context.detached'] as const)('%s from an edge principal is still the human-only 403, not the 400', async (type) => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(edgeSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
   });
 });

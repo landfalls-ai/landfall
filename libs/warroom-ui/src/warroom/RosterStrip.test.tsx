@@ -111,7 +111,7 @@ describe('RosterStrip', () => {
 
   it('lists the sources: memory in play, each integration, each repo', () => {
     const html = render();
-    expect(html).toContain('Grandbo · 3 memories in play');
+    expect(html).toContain('Org Memory · 3 memories in play');
     expect(html).toContain('Datadog (prod)');
     expect(html).toContain('landfalls-ai/landfall');
     expect(html).toMatch(/data-testid="roster-sources" data-count="3"/);
@@ -138,7 +138,7 @@ describe('RosterStrip', () => {
     expect(html).not.toContain('roster-listening');
     expect(html).toContain('Maya K');
     expect(html).toContain("Maya K&#x27;s Claude Code");
-    expect(html).toContain('Grandbo · 3 memories in play');
+    expect(html).toContain('Org Memory · 3 memories in play');
   });
 
   it("derives read-only from the host's canWrite when the prop is absent", () => {

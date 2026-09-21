@@ -4,6 +4,7 @@
 // admission, established-vs-open confidence, remediation tracks, attention) is
 // imported from its existing owning library, never re-derived here.
 import type { ParticipantKind } from '@landfall/edge-consolidation';
+import { CONTEXT_ATTACHMENT_KINDS } from '@landfall/contracts';
 
 /** One live participant, folded from the presence store, falling back to
  * `edge.participant.joined`/`left` identity when presence itself is unknown
@@ -82,17 +83,15 @@ export interface FrameActorRef {
   displayName?: string;
 }
 
-/** The six things a human can pin to a room as its scope (contracts/events.md). */
-export type FrameAttachmentKind = 'repo' | 'component' | 'source' | 'window' | 'artifact' | 'past_incident';
+/** The six things a human can pin to a room as its scope (contracts/events.md).
+ * Derived from `@landfall/contracts`' `CONTEXT_ATTACHMENT_KINDS` (PR review:
+ * this list used to be hand-duplicated here, so a kind added to one and not
+ * the other would silently vanish from `get_brief`) — `context-frame` already
+ * imports `@landfall/contracts` elsewhere (`interrupt-policy.ts`, `route.ts`),
+ * so this is not a new dependency. */
+export type FrameAttachmentKind = (typeof CONTEXT_ATTACHMENT_KINDS)[number];
 
-export const FRAME_ATTACHMENT_KINDS: readonly FrameAttachmentKind[] = [
-  'repo',
-  'component',
-  'source',
-  'window',
-  'artifact',
-  'past_incident',
-];
+export const FRAME_ATTACHMENT_KINDS: readonly FrameAttachmentKind[] = CONTEXT_ATTACHMENT_KINDS;
 
 /** One live attachment — a `context.attached` row not yet detached (R8). */
 export interface FrameAttachment {

@@ -192,7 +192,11 @@ export function RosterStrip({ presence, events, slug, incident, readOnly }: Rost
   if (sources) {
     sourceItems.push({
       key: 'memory',
-      text: `Grandbo · ${sources.memoryInPlay} ${sources.memoryInPlay === 1 ? 'memory' : 'memories'} in play`,
+      // 2026-09-21 review (BLOCKING 3): "Grandbo" was the working rebrand
+      // name — it has not merged to `dev` (see `Composer.tsx`'s own guidance
+      // line, "past incidents live in Org Memory, not here") and must not
+      // appear in shipped UI.
+      text: `Org Memory · ${sources.memoryInPlay} ${sources.memoryInPlay === 1 ? 'memory' : 'memories'} in play`,
       title: 'Organization memory entries this investigation can draw on',
     });
     for (const i of sources.integrations) {

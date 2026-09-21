@@ -12,6 +12,7 @@ import {
   AgentStepPayloadSchema,
   BeaconListeningChangedPayloadSchema,
   ChangesObservedPayloadSchema,
+  ChatAttachmentSchema,
   ChatMessageAdditionsSchema,
   ChatReactionPayloadSchema,
   ContextAttachedPayloadSchema,
@@ -26,10 +27,16 @@ import {
   RelatedJudgedPayloadSchema,
   RelatedSuggestedPayloadSchema,
   RepoMappingConfirmedPayloadSchema,
+  RepoRefSchema,
   SteerRecordedPayloadSchema,
 } from '../src';
 
 const ISO = '2026-09-21T10:00:00.000Z';
+/** A future instant relative to wall-clock `Date.now()`, for the
+ * `MemoryProposalDecidedPayloadSchema.expiresAt` future-date check — same
+ * pattern as `org-memory-admin.controller.spec.ts`'s `futureIso`, since a
+ * fixed ISO literal would go stale the moment real time passes it. */
+const FUTURE_ISO = new Date(Date.now() + 86_400_000).toISOString();
 const fact = {
   key: 'f1',
   title: 'core-api depends on the origin cache',
@@ -52,7 +59,7 @@ const cases: Array<[string, { safeParse(v: unknown): { success: boolean } }, unk
   ['agent.step', AgentStepPayloadSchema, { text: 'Querying core-api error rate', runSeq: 2 }, { text: 'x'.repeat(201), runSeq: 2 }, 'text over 200 chars'],
   ['memory.proposed', MemoryProposedPayloadSchema, { facts: [fact], origin: 'agent' }, { facts: [fact, fact, fact, fact], origin: 'agent' }, 'four facts'],
   ['memory.proposed (empty)', MemoryProposedPayloadSchema, { facts: [fact, fact], origin: 'resolution' }, { facts: [], origin: 'resolution' }, 'zero facts'],
-  ['memory.proposal.decided', MemoryProposalDecidedPayloadSchema, { proposedSeq: 20, factKey: 'f1', decision: 'edited', edited: { title: 'shorter' }, expiresAt: ISO }, { proposedSeq: 20, factKey: 'f1', decision: 'maybe' }, 'an unknown decision'],
+  ['memory.proposal.decided', MemoryProposalDecidedPayloadSchema, { proposedSeq: 20, factKey: 'f1', decision: 'edited', edited: { title: 'shorter' }, expiresAt: FUTURE_ISO }, { proposedSeq: 20, factKey: 'f1', decision: 'maybe' }, 'an unknown decision'],
   ['related.suggested', RelatedSuggestedPayloadSchema, { candidates: [{ incidentId: 'i-2', displayId: 'INC-2', title: 'CDN 5xx', score: 0.8, entryIds: ['e1'] }] }, { candidates: new Array(4).fill({ incidentId: 'i-2', displayId: 'INC-2', title: 't', score: 1, entryIds: [] }) }, 'four candidates'],
   ['related.judged', RelatedJudgedPayloadSchema, { suggestedSeq: 30, incidentId: 'i-2', verdict: 'not_related' }, { suggestedSeq: 30, incidentId: 'i-2', verdict: 'unsure' }, 'an unknown verdict'],
   ['changes.observed', ChangesObservedPayloadSchema, { repo: { owner: 'o', repo: 'r' }, window: { since: ISO, until: ISO }, commits: [{ sha: 'abc', message: 'fix', url: 'https://x/c', at: ISO }], pulls: [{ number: 1, title: 'pr', url: 'https://x/p', mergedAt: ISO }], mappingStatus: 'confirmed' }, { repo: { owner: 'o', repo: 'r' }, window: { since: ISO, until: ISO }, commits: new Array(21).fill({ sha: 'a', message: 'm', url: 'u', at: ISO }), pulls: [], mappingStatus: 'manual' }, '21 commits'],
@@ -91,6 +98,51 @@ describe('ROOM_EVENT_PAYLOAD_SCHEMAS', () => {
     expect(roomHumanOnly.sort()).toEqual(
       ['context.attached', 'context.detached', 'steer.recorded', 'beacon.listening.changed', 'chat.reaction', 'memory.proposal.decided', 'related.judged', 'repo.mapping.confirmed'].sort(),
     );
+  });
+});
+
+describe('MemoryProposalDecidedPayloadSchema.expiresAt — future-date check', () => {
+  const base = { proposedSeq: 1, factKey: 'f1', decision: 'accepted' as const };
+
+  it('accepts a future ISO datetime and omitting it entirely', () => {
+    expect(MemoryProposalDecidedPayloadSchema.safeParse({ ...base, expiresAt: FUTURE_ISO }).success).toBe(true);
+    expect(MemoryProposalDecidedPayloadSchema.safeParse(base).success).toBe(true);
+  });
+
+  it('rejects a past expiresAt, same as the sibling admin-entry schema', () => {
+    const result = MemoryProposalDecidedPayloadSchema.safeParse({ ...base, expiresAt: '2020-01-01T00:00:00.000Z' });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('Attachment ref fields — bounded (PR review: unbounded ref rode into every get_brief)', () => {
+  it('RepoRefSchema refuses an owner/repo over 100 chars', () => {
+    expect(RepoRefSchema.safeParse({ owner: 'o', repo: 'r' }).success).toBe(true);
+    expect(RepoRefSchema.safeParse({ owner: 'x'.repeat(101), repo: 'r' }).success).toBe(false);
+    expect(RepoRefSchema.safeParse({ owner: 'o', repo: 'x'.repeat(101) }).success).toBe(false);
+  });
+
+  it('context.attached refuses an oversized ref field per kind', () => {
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'component', ref: { elementId: 'x'.repeat(201) } }).success).toBe(false);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'source', ref: { source: 'x'.repeat(101) } }).success).toBe(false);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'source', ref: { source: 'datadog', connection: 'x'.repeat(101) } }).success).toBe(false);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'source', ref: { source: 'datadog', account: 'x'.repeat(101) } }).success).toBe(false);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'artifact', ref: { artifactId: 'x'.repeat(201) } }).success).toBe(false);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'past_incident', ref: { incidentId: 'x'.repeat(201) } }).success).toBe(false);
+  });
+
+  it('context.attached accepts every ref right at its bound', () => {
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'component', ref: { elementId: 'x'.repeat(200) } }).success).toBe(true);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'source', ref: { source: 'x'.repeat(100), connection: 'x'.repeat(100), account: 'x'.repeat(100) } }).success).toBe(true);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'artifact', ref: { artifactId: 'x'.repeat(200) } }).success).toBe(true);
+    expect(ContextAttachedPayloadSchema.safeParse({ kind: 'past_incident', ref: { incidentId: 'x'.repeat(200) } }).success).toBe(true);
+  });
+
+  it('ChatAttachmentSchema refuses an oversized name/contentType/artifactId', () => {
+    expect(ChatAttachmentSchema.safeParse({ artifactId: 'a', name: 'x'.repeat(256), contentType: 'image/png' }).success).toBe(false);
+    expect(ChatAttachmentSchema.safeParse({ artifactId: 'a', name: 'trace.png', contentType: 'x'.repeat(256) }).success).toBe(false);
+    expect(ChatAttachmentSchema.safeParse({ artifactId: 'x'.repeat(201), name: 'trace.png', contentType: 'image/png' }).success).toBe(false);
+    expect(ChatAttachmentSchema.safeParse({ artifactId: 'a', name: 'x'.repeat(255), contentType: 'x'.repeat(255) }).success).toBe(true);
   });
 });
 

@@ -33,6 +33,18 @@ import { buildTools } from './tools.mjs';
  * @param {RunInvestigationOptions} options
  */
 export async function runInvestigation(ctx, ports, { model, cancelSignal, orgInstructions, focus, scope, runbooks }) {
+  // specs/20260921-101054-war-room-chat-context (PR review finding, FR-026
+  // fix): `renderRunbooks` (system-prompt.mjs) tells the model to cite a
+  // runbook it read as resource `"runbook:<url>"`, but `ctx.scope.resources`
+  // — built by opening-context.ts purely from connected telemetry sources —
+  // never contained one, so `post_finding`'s `isScopedResource` guard
+  // rejected every such citation. `runCtx` is `ctx` widened with exactly the
+  // resources this run's own `runbooks` earned (never a runbook the run did
+  // not read — see `withRunbookResources` below), and it — not the caller's
+  // `ctx` — is what both the tools (the guard's enforcement point) and the
+  // opening prompt (the model's instruction to cite it) are built from, so
+  // the two stay consistent.
+  const runCtx = withRunbookResources(ctx, runbooks);
   // T054 (Polish, feature 20260812-010632, incidental pitfall P7): the SDK's
   // `AgentPrinter` defaults ON (`config?.printer ?? true` in
   // `@strands-agents/sdk`'s `agent.js`) and streams raw text deltas AND
@@ -45,8 +57,8 @@ export async function runInvestigation(ctx, ports, { model, cancelSignal, orgIns
   // read it. `printer: false` is the SDK's own documented off-switch
   // (`agent.js`'s own JSDoc example) — the investigation's real behavior is
   // untouched; only this side-channel print stream stops.
-  const agent = new Agent({ model, systemPrompt: composeSystemPrompt(orgInstructions), tools: buildTools(ctx, ports), printer: false });
-  const prompt = buildOpeningPrompt(ctx, { focus, scope, runbooks });
+  const agent = new Agent({ model, systemPrompt: composeSystemPrompt(orgInstructions), tools: buildTools(runCtx, ports), printer: false });
+  const prompt = buildOpeningPrompt(runCtx, { focus, scope, runbooks });
   const started = Date.now();
   // R1 (112-diagnosis-run-scope-fix): forward the caller's cancelSignal into
   // the SDK's own cooperative-cancellation option. Without this, a caller
@@ -60,6 +72,37 @@ export async function runInvestigation(ctx, ports, { model, cancelSignal, orgIns
   // before.
   const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
   return { result, wallMs: Date.now() - started };
+}
+
+/**
+ * specs/20260921-101054-war-room-chat-context (PR review finding, FR-026
+ * fix): widen `ctx.scope.resources` with one `runbook:<url>` entry per
+ * runbook THIS RUN was actually given — never a runbook it wasn't, so an
+ * unread/unknown `runbook:` URL is still refused by `isScopedResource`
+ * exactly as before (its fail-closed posture, guards.mjs, is unchanged by
+ * this function; it only ever adds entries, never relaxes the check itself).
+ * A runbook missing a usable `url` is skipped rather than widening scope with
+ * a malformed resource key.
+ *
+ * Returns `ctx` itself, unchanged, when there are no usable runbooks — the
+ * common case, and the whole fixture/eval path — so a run without runbooks
+ * is byte-identical to before and the caller's `ctx` is never touched.
+ * Otherwise returns a shallow copy (`ctx` and `ctx.scope` both copied, then
+ * `resources` rebuilt as a new array) — the caller's own `ctx`/`ctx.scope`/
+ * `ctx.scope.resources` objects are never mutated in place, only read.
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ * @param {ReadonlyArray<import('./system-prompt.mjs').RunbookText> | undefined | null} runbooks
+ */
+export function withRunbookResources(ctx, runbooks) {
+  const usable = (runbooks ?? []).filter((r) => r && typeof r.url === 'string' && r.url);
+  if (!usable.length) return ctx;
+  return {
+    ...ctx,
+    scope: {
+      ...ctx.scope,
+      resources: [...ctx.scope.resources, ...usable.map((r) => `runbook:${r.url}`)],
+    },
+  };
 }
 
 // #1102: `ctx.narrative` is set ONLY on the live path (diagnosis.service.ts) —

@@ -8,6 +8,14 @@
 // `SettingsManagedByAdmins` explanation — never a form. Plain useState +
 // useCallback load, the `AdminAdmitConfig.tsx` convention for a single-screen
 // settings panel.
+//
+// PR review finding (concurrent-edit data loss): a save sends the
+// `baseVersion` this screen last loaded; the server refuses a stale one with
+// a 409 instead of silently overwriting a concurrent edit (e.g. the Beacon
+// panel saving underneath this one). That refusal is shown as a distinct,
+// non-destructive notice with an explicit Reload control — the draft (body
+// and sections) is left exactly as the admin left it, never auto-reloaded or
+// auto-merged.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
 import { getArchitectureMap, type ArchitectureElementView } from '../../api';
@@ -15,6 +23,7 @@ import {
   INSTRUCTIONS_BODY_MAX,
   INSTRUCTIONS_SECTION_MAX,
   getInstructions,
+  isInstructionsConflict,
   listInstructionVersions,
   putInstructions,
   type InstructionVersion,
@@ -23,6 +32,7 @@ import {
 import { humanizeApiError } from '../org/apiErrors';
 
 export const INSTRUCTIONS_TITLE = 'Investigation instructions';
+export const INSTRUCTIONS_CONFLICT_MESSAGE = 'Someone else saved a newer version. Reload to see it, then reapply your change.';
 
 interface InstructionsSettingsProps {
   slug: string;
@@ -72,10 +82,12 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     setError(null);
+    setConflict(false);
     try {
       const v = await getInstructions(slug);
       setView(v);
@@ -101,8 +113,13 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
     setSaving(true);
     setError(null);
     setSaved(null);
+    setConflict(false);
     try {
-      const v = await putInstructions(slug, { body, componentSections: sections });
+      // `view.version` is what this screen last loaded — the server refuses
+      // the save (409) rather than applying it if the document moved since.
+      // `save` is only reachable once `view` has loaded, but its type stays
+      // nullable across the closure, hence the fallback.
+      const v = await putInstructions(slug, { body, componentSections: sections, baseVersion: view?.version ?? 0 });
       setView(v);
       setBody(v.body);
       setSections({ ...v.componentSections });
@@ -113,7 +130,14 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
         /* the list is a convenience; the save already succeeded */
       }
     } catch (err) {
-      setError(humanizeApiError(err, 'Could not save the instructions document.'));
+      if (isInstructionsConflict(err)) {
+        // Non-destructive: the draft (body + sections) is left exactly as
+        // typed — no auto-reload, no auto-merge. The admin decides.
+        setConflict(true);
+        setError(INSTRUCTIONS_CONFLICT_MESSAGE);
+      } else {
+        setError(humanizeApiError(err, 'Could not save the instructions document.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -285,6 +309,14 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
       {error && (
         <p className="error small" role="alert">
           {error}
+          {conflict && (
+            <>
+              {' '}
+              <Button variant="outline" small disabled={saving} onClick={() => void load()}>
+                Reload
+              </Button>
+            </>
+          )}
         </p>
       )}
 

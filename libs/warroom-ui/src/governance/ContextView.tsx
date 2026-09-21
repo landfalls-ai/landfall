@@ -58,7 +58,14 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
   // The fold reads the room's own events query (shared cache key with the
   // chat stream), so inside the war-room shell this costs no extra request.
   const events = useIncidentEvents(slug, incident);
-  const pinned = React.useMemo(() => pinnedEntries(events, now ?? new Date().toISOString()), [events, now]);
+  // BLOCKING 2 (2026-09-21 review): a pin on a still-staged claim must not
+  // leak its raw text past the admission gate — `admission.admittedSeqs` is
+  // the same set `ChatStream` uses to decide `StagedPlaceholder` vs. the
+  // full row.
+  const pinned = React.useMemo(
+    () => pinnedEntries(events, now ?? new Date().toISOString(), admission.admittedSeqs),
+    [events, now, admission.admittedSeqs],
+  );
   const qc = useQueryClient();
   const selectedRef = useWarroomStore((s) => s.selectedGovernanceRef);
   const setSelectedRef = useWarroomStore((s) => s.setSelectedGovernanceRef);

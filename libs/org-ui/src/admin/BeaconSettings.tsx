@@ -20,16 +20,31 @@
 // organization's versioned instructions document. This screen reads the
 // current version's `body` from `GET /o/:slug/instructions` and writes
 // through `PUT /o/:slug/instructions`, preserving the per-component sections
-// the Investigation settings section owns — so a save here can never be
-// silently shadowed by a newer version, and a save there is never wiped by
-// this one. The default instructions and the fixed rules still come from the
-// agent definition read. The look is unchanged.
+// the Investigation settings section owns. The default instructions and the
+// fixed rules still come from the agent definition read. The look is
+// unchanged.
+//
+// PR review finding (concurrent-edit data loss): a save here sends the
+// `baseVersion` this screen last loaded; the server refuses a stale one with
+// a 409 instead of silently overwriting a section the Investigation settings
+// screen saved underneath it. That refusal is shown as a distinct,
+// non-destructive notice with an explicit Reload control — the draft is left
+// untouched (never auto-reloaded, never auto-merged) so the admin can decide
+// whether to reload and reapply.
 import React, { useCallback, useEffect, useState } from 'react';
 import { getAgentDefinition, type AgentDefinitionView } from '../api';
-import { INSTRUCTIONS_BODY_MAX, getInstructions, putInstructions, type InstructionsView } from '../api/instructions';
+import {
+  INSTRUCTIONS_BODY_MAX,
+  getInstructions,
+  isInstructionsConflict,
+  putInstructions,
+  type InstructionsView,
+} from '../api/instructions';
 import { Button, SectionLabel } from '@landfall/warroom-ui';
 import { humanizeApiError } from '../features/org/apiErrors';
 import beaconMascot from '@landfall/warroom-ui/src/ds/assets/sprites/beacon-mascot.svg';
+
+const CONFLICT_MESSAGE = 'Someone else saved a newer version. Reload to see it, then reapply your change.';
 
 export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   const [view, setView] = useState<AgentDefinitionView | null>(null);
@@ -38,10 +53,12 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     setError(null);
+    setConflict(false);
     try {
       const [v, d] = await Promise.all([getAgentDefinition(slug), getInstructions(slug)]);
       setView(v);
@@ -61,15 +78,26 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   async function save(body: string): Promise<void> {
     setSaving(true);
     setError(null);
+    setConflict(false);
     try {
       // The sections are this document's other half (Settings → Investigation);
-      // carry the ones we loaded so a body-only save keeps them.
-      const d = await putInstructions(slug, { body, componentSections: doc?.componentSections ?? {} });
+      // carry the ones we loaded so a body-only save keeps them. `baseVersion`
+      // is what makes that safe: the write is refused, not silently applied,
+      // if the document moved since this screen last loaded it.
+      const d = await putInstructions(slug, { body, componentSections: doc?.componentSections ?? {}, baseVersion: doc?.version ?? 0 });
       setDoc(d);
       setDraft(d.body);
     } catch (err) {
-      setError(humanizeApiError(err, 'Could not save the agent definition.'));
-      await load(); // resync — the server is the authority on what was stored
+      if (isInstructionsConflict(err)) {
+        // Non-destructive: leave the draft exactly as the admin typed it and
+        // let them choose to reload, rather than silently resyncing (which
+        // would discard the edit they were trying to save) or merging.
+        setConflict(true);
+        setError(CONFLICT_MESSAGE);
+      } else {
+        setError(humanizeApiError(err, 'Could not save the agent definition.'));
+        await load(); // resync — the server is the authority on what was stored
+      }
     } finally {
       setSaving(false);
     }
@@ -145,7 +173,19 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
           Revert to default
         </Button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+          {conflict && (
+            <>
+              {' '}
+              <Button variant="outline" small disabled={saving} onClick={() => void load()}>
+                Reload
+              </Button>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }

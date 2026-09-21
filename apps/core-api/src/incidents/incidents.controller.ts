@@ -16,6 +16,7 @@ import { ModuleRef } from '@nestjs/core';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
+  isAgentOnlyEventType,
   isHumanOnlyEventType,
   ListIncidentsQuerySchema,
   ROOM_EVENT_PAYLOAD_SCHEMAS,
@@ -117,6 +118,27 @@ export class IncidentsController {
     // it" is not enough — refuse the human-only types here, default-deny.
     if (req.user?.edge && isHumanOnlyEventType(body.type)) {
       throw new ForbiddenException('human-only event type');
+    }
+    // PR review (specs/20260921-101054-war-room-chat-context): the mirror
+    // check — `agent.step` is agent-authored narration, and a plain MEMBER
+    // session (not edge/guest-scoped) posting one is indistinguishable from
+    // Beacon's own narration to every reader. Refuse it default-deny, the
+    // same shape as the human-only check above.
+    if (!req.user?.edge && isAgentOnlyEventType(body.type)) {
+      throw new ForbiddenException('agent-only event type');
+    }
+    // PR review: `context.attached`/`context.detached` posted through this
+    // generic route only get their payload SHAPE validated below — they skip
+    // `RoomContextService.attach`/`detach`'s existence and authorization
+    // checks (a repo in the GitHub connection, an architecture element, a
+    // configured integration, an ordered window, an artifact/incident of this
+    // tenant), so a member could otherwise create a dangling reference to
+    // something that does not exist. Refuse both here and point at the
+    // dedicated route that validates and stamps them properly.
+    if (body.type === 'context.attached' || body.type === 'context.detached') {
+      throw new BadRequestException(
+        `${body.type} must be appended through POST/DELETE /o/:slug/incidents/:id/context/attachments, not this generic route`,
+      );
     }
     // specs/20260921-101054-war-room-chat-context (T012): the event types that
     // feature adds carry a published payload schema (`ROOM_EVENT_PAYLOAD_SCHEMAS`),

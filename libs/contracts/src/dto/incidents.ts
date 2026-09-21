@@ -61,6 +61,25 @@ export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
   return (HUMAN_ONLY_EVENT_TYPES as readonly string[]).includes(type);
 }
 
+/**
+ * PR review (specs/20260921-101054-war-room-chat-context): the mirror image
+ * of {@link HUMAN_ONLY_EVENT_TYPES} — timeline event types only an AGENT
+ * narrates, refused from a plain member session so a member cannot post a
+ * fabricated `agent.step` row indistinguishable from Beacon's own narration.
+ * An edge/guest-scoped principal (an agent, or a guest session the server
+ * cannot distinguish from one — `incidents.controller.ts`'s `visibleTo`
+ * header) is NOT refused: that is the one principal shape a real agent
+ * process reaches this route as. `agent.run.started`/`agent.finding` are
+ * appended only from trusted in-process services
+ * (`diagnosis.service.ts`/`chat-reaction.service.ts`), never through this
+ * public route, so they are not listed here.
+ */
+export const AGENT_ONLY_EVENT_TYPES = ['agent.step'] as const;
+export type AgentOnlyEventType = (typeof AGENT_ONLY_EVENT_TYPES)[number];
+export function isAgentOnlyEventType(type: string): type is AgentOnlyEventType {
+  return (AGENT_ONLY_EVENT_TYPES as readonly string[]).includes(type);
+}
+
 export const TimelineEventSchema = z.object({
   id: z.string().uuid().optional(),
   incidentId: z.string().uuid().optional(),

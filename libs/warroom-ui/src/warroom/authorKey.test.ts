@@ -1,4 +1,4 @@
-import { authorKey, continuationFlags } from './authorKey';
+import { authorKey, continuationFlags, isCentralAgentClaim } from './authorKey';
 
 describe('authorKey', () => {
   it('keys a human message by its actorId, an agent row by "agent", a companion row by its human', () => {
@@ -29,6 +29,28 @@ describe('authorKey', () => {
     expect(
       authorKey({ type: 'edge.participant.joined', payload: { humanActorId: 'h1' } }),
     ).toBeNull();
+  });
+});
+
+// 2026-09-21 review (non-blocking): `isCentralAgentClaim` is now the ONE
+// helper both `authorKey` (above) and `messageRenderers.tsx`'s `claim.staged`
+// case call, replacing two independent derivations that used to coerce
+// `humanActorId`/`displayName` differently.
+describe('isCentralAgentClaim', () => {
+  it('is central with no humanActorId at all', () => {
+    expect(isCentralAgentClaim({})).toBe(true);
+    expect(isCentralAgentClaim(null)).toBe(true);
+    expect(isCentralAgentClaim(undefined)).toBe(true);
+  });
+  it('is central when the stamped name is the diagnosis agent, even with a humanActorId', () => {
+    expect(isCentralAgentClaim({ humanActorId: 'h1', displayName: 'Diagnosis Agent' })).toBe(true);
+    expect(isCentralAgentClaim({ humanActorId: 'h1', displayName: 'diagnosis-agent' })).toBe(true);
+  });
+  it('is NOT central for a human/companion claim', () => {
+    expect(isCentralAgentClaim({ humanActorId: 'h-carol', displayName: 'collab-carol' })).toBe(false);
+  });
+  it('tolerates a non-string humanActorId/displayName rather than coercing it into text', () => {
+    expect(isCentralAgentClaim({ humanActorId: 42, displayName: { name: 'x' } })).toBe(true);
   });
 });
 

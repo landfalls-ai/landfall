@@ -1479,27 +1479,15 @@ a.wr-chip--cite:focus-visible {
   font-weight: 600;
 }
 
-/* Feature 029: per-message flag affordance + vetting panel */
+/* Feature 029: per-message flag affordance + vetting panel.
+   2026-09-21 review (non-blocking): the flag button's own absolute
+   positioning (`.wr-flaggable > .wr-flag-btn`) is dead — since FR-016 the
+   flag button is one child of `.wr-row-actions` (stream.css), not a direct
+   child of `.wr-flaggable` any more, so that selector never matched. Only
+   `.wr-flaggable` itself (position: relative) is still load-bearing — see
+   stream.css's own comment on `.wr-row-actions`. */
 .wr-flaggable {
   position: relative;
-}
-.wr-flaggable > .wr-flag-btn {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--bd, #3a3a3a);
-  background: var(--s2, #1c1c1c);
-  color: var(--t2, #aaa);
-  cursor: pointer;
-}
-.wr-flaggable:hover > .wr-flag-btn,
-.wr-flaggable > .wr-flag-btn:focus-visible {
-  opacity: 1;
 }
 .wr-flag-btn:hover {
   color: var(--rd, #e5484d);

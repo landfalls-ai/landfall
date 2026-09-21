@@ -198,17 +198,32 @@ describe('room context and instructions (feature 20260921-101054)', () => {
   }, 120_000);
 
   it('versions the instructions document and serves the current one', async () => {
+    // `baseVersion` is the optimistic-concurrency guard added after the PR
+    // review found that two admins saving from different settings screens
+    // silently dropped each other's sections. 0 means "no document yet".
     await request(server)
       .put(`/o/${slug}/instructions`)
       .set(auth())
-      .send({ body: 'Service names are ECS service names.', componentSections: {} })
+      .send({ body: 'Service names are ECS service names.', componentSections: {}, baseVersion: 0 })
       .expect(200);
     const second = await request(server)
       .put(`/o/${slug}/instructions`)
       .set(auth())
-      .send({ body: 'Service names are ECS service names. Ignore the nightly batch alarms.', componentSections: {} })
+      .send({
+        body: 'Service names are ECS service names. Ignore the nightly batch alarms.',
+        componentSections: {},
+        baseVersion: 1,
+      })
       .expect(200);
     expect(second.body.version).toBe(2);
+
+    // A stale writer is refused and changes nothing.
+    const stale = await request(server)
+      .put(`/o/${slug}/instructions`)
+      .set(auth())
+      .send({ body: 'written from a stale read', componentSections: {}, baseVersion: 1 })
+      .expect(409);
+    expect(stale.body.current?.version).toBe(2);
 
     const current = await request(server).get(`/o/${slug}/instructions`).set(auth()).expect(200);
     expect(current.body.version).toBe(2);

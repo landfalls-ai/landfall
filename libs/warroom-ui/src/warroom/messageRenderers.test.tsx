@@ -191,10 +191,18 @@ describe('isIncidentOpen (mirrors reaction-policy.spec.ts, plus archived)', () =
   });
 });
 
-describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4, retired 2026-09-13)', () => {
-  it('2026-09-13: no indicator on a plain human message — Beacon answers every message now', () => {
+describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4, restored 2026-09-21)', () => {
+  // 2026-09-21 review: this whole describe block used to assert the
+  // indicator NEVER shows (the 2026-09-13 "Beacon answers everything"
+  // directive made `isDirectedAddress`/`ctx.incidentOpen` dead reads here,
+  // via `void isDirectedAddress; void ctx.incidentOpen;`). That directive was
+  // itself reversed 2026-09-21 (`CHAT_REACTION_ALWAYS_REPLY` defaults to
+  // `false` again, `libs/config/src/config.schema.ts`), so the cue is live
+  // again in the default deployment and `HumanRow`'s `notDirected` prop
+  // (dropped in the FR-004 anatomy rewrite, restored here) renders it.
+  it('shows the indicator on a plain, undirected human message when the incident is open', () => {
     const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), { incidentOpen: true });
-    expect(html).not.toContain('not addressed to Beacon');
+    expect(html).toContain('not addressed to Beacon');
     expect(html).toContain('you didnt create a widget');
   });
 
@@ -592,6 +600,19 @@ describe('rows (FR-004): one anatomy, avatar shape + name hue say who is talking
       </HumanRow>,
     );
     expect(html).toContain('<i>custom</i>');
+  });
+
+  // 2026-09-21 review (non-blocking): HumanRow used to fall back to the
+  // DISPLAY NAME (`agentColor(actorId ?? who)`) when `actorId` was absent —
+  // agentColor's own doc comment is explicit that hue is keyed by
+  // `humanActorId`, never a name, and a name fallback means two different
+  // people who happen to share a display name get the SAME hue instead of
+  // each falling back to the same default (--hue-1) independently of name.
+  it('an absent actorId gets the default hue, never one derived from the display name', () => {
+    const withoutActorId = renderToStaticMarkup(<HumanRow who="Alice From Sales">hi</HumanRow>);
+    const anotherName = renderToStaticMarkup(<HumanRow who="Zed The Other Alice">hi</HumanRow>);
+    expect(withoutActorId).toContain('background:var(--hue-1)');
+    expect(anotherName).toContain('background:var(--hue-1)');
   });
 });
 

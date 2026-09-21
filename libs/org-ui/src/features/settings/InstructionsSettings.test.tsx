@@ -11,17 +11,32 @@ import { renderToStaticMarkup } from 'react-dom/server';
 jest.mock('../../api', () => ({
   getArchitectureMap: jest.fn(() => new Promise(() => undefined)),
 }));
-jest.mock('../../api/instructions', () => ({
-  INSTRUCTIONS_BODY_MAX: 20_000,
-  INSTRUCTIONS_SECTION_MAX: 4_000,
-  getInstructions: jest.fn(() => new Promise(() => undefined)),
-  putInstructions: jest.fn(),
-  listInstructionVersions: jest.fn(() => Promise.resolve([])),
-}));
+// `InstructionsConflictError`/`isInstructionsConflict` are reimplemented here
+// (a `jest.mock` factory can't reference an out-of-scope class) rather than
+// requiring the real `../../api/instructions`, which transitively pulls in
+// `@landfall/warroom-ui`'s `import.meta`-using client.
+jest.mock('../../api/instructions', () => {
+  class InstructionsConflictError extends Error {
+    readonly reason = 'instructions_conflict' as const;
+    constructor(readonly current: unknown) {
+      super('Someone else saved a newer version. Reload to see it, then reapply your change.');
+      this.name = 'InstructionsConflictError';
+    }
+  }
+  return {
+    INSTRUCTIONS_BODY_MAX: 20_000,
+    INSTRUCTIONS_SECTION_MAX: 4_000,
+    getInstructions: jest.fn(() => new Promise(() => undefined)),
+    putInstructions: jest.fn(),
+    listInstructionVersions: jest.fn(() => Promise.resolve([])),
+    InstructionsConflictError,
+    isInstructionsConflict: (e: unknown) => e instanceof InstructionsConflictError,
+  };
+});
 
 import { getArchitectureMap } from '../../api';
-import { getInstructions, listInstructionVersions, putInstructions } from '../../api/instructions';
-import { InstructionsSettings, availableComponents, currentVersionLine, isDirty } from './InstructionsSettings';
+import { InstructionsConflictError, getInstructions, listInstructionVersions, putInstructions } from '../../api/instructions';
+import { INSTRUCTIONS_CONFLICT_MESSAGE, InstructionsSettings, availableComponents, currentVersionLine, isDirty } from './InstructionsSettings';
 
 const getMock = getInstructions as jest.MockedFunction<typeof getInstructions>;
 const putMock = putInstructions as jest.MockedFunction<typeof putInstructions>;
@@ -273,7 +288,11 @@ describe('InstructionsSettings (loaded)', () => {
     });
     await settle();
     await settle();
-    expect(putMock).toHaveBeenCalledWith('acme', { body: 'Prioritize payments and checkout.', componentSections: { 'el-1': 'checkout-api owns the cart.' } });
+    expect(putMock).toHaveBeenCalledWith('acme', {
+      body: 'Prioritize payments and checkout.',
+      componentSections: { 'el-1': 'checkout-api owns the cart.' },
+      baseVersion: 3,
+    });
     expect(container.textContent).toContain('Saved as v4.');
     expect(container.textContent).toContain('current: v4');
   });
@@ -297,6 +316,50 @@ describe('InstructionsSettings (loaded)', () => {
     expect(alert?.textContent).toContain('You must be an organization admin');
     // The draft survives the refusal (React keeps the node's current props on it).
     expect(container.findAll((n) => n.nodeType === 1 && n.tagName === 'TEXTAREA')[0].reactProps()['value']).toBe('changed');
+  });
+
+  it('admin: a stale save (409) is string-rendered as a distinct, non-destructive notice with a Reload control — the draft is kept, never auto-merged', async () => {
+    getMock.mockResolvedValue(VIEW);
+    putMock.mockRejectedValue(
+      new InstructionsConflictError({ version: 4, body: 'New guidance from admin B.', componentSections: { 'el-1': 'checkout-api owns the cart.', compB: 'Owned by team B' } }),
+    );
+    mounted = await mount(true);
+    const { container } = mounted;
+    const body = container.findAll((n) => n.nodeType === 1 && n.tagName === 'TEXTAREA')[0];
+    await act(async () => {
+      (body.reactProps()['onChange'] as (e: unknown) => void)({ target: { value: 'my in-progress edit' } });
+    });
+    await settle();
+    const save = container.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.textContent === 'Save');
+    await act(async () => {
+      (save!.reactProps()['onClick'] as () => void)();
+    });
+    await settle();
+
+    expect(putMock).toHaveBeenCalledWith('acme', {
+      body: 'my in-progress edit',
+      componentSections: { 'el-1': 'checkout-api owns the cart.' },
+      baseVersion: 3,
+    });
+    expect(container.textContent).toContain(INSTRUCTIONS_CONFLICT_MESSAGE);
+    // Distinct from the generic-refusal alert copy — no "resaved" or "Saved" text.
+    expect(container.textContent).not.toContain('Saved as v');
+    // The draft is untouched — no silent resync, no merge.
+    expect(container.findAll((n) => n.nodeType === 1 && n.tagName === 'TEXTAREA')[0].reactProps()['value']).toBe('my in-progress edit');
+    expect(getMock).toHaveBeenCalledTimes(1); // the initial load only — no auto-reload
+    const reload = container.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.textContent === 'Reload');
+    expect(reload).not.toBeNull();
+
+    // Clicking Reload is the explicit, deliberate way out.
+    getMock.mockResolvedValue({ version: 4, body: 'New guidance from admin B.', componentSections: { 'el-1': 'checkout-api owns the cart.', compB: 'Owned by team B' } });
+    await act(async () => {
+      (reload!.reactProps()['onClick'] as () => void)();
+    });
+    await settle();
+    await settle();
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain(INSTRUCTIONS_CONFLICT_MESSAGE);
+    expect(container.textContent).toContain('current: v4');
   });
 
   it('member: read-only — the body and sections as text, no textarea, no Save, no versions call', async () => {

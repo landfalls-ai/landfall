@@ -21,6 +21,7 @@ import {
   pasteArtifactName,
   replyPreview,
   rowsFor,
+  screenPastedImages,
   windowPreset,
 } from './Composer';
 import { buildContextEntities, type ContextEntities } from './hooks/useContextEntities';
@@ -217,6 +218,33 @@ describe('checkPastePolicy (mirrors libs/artifacts policy)', () => {
     expect(checkPastePolicy('text/plain', 0)).toMatch(/empty/);
     expect(checkPastePolicy('image/png', PASTE_MAX_BYTES + 1)).toMatch(/5 MiB/);
     expect(checkPastePolicy('image/svg+xml', 10)).toMatch(/not an attachable type/);
+  });
+});
+
+// 2026-09-21 review (non-blocking): `onPaste` used to call `file.arrayBuffer()`
+// on every pasted image BEFORE checking `file.size` against the policy — this
+// covers the fix, screened purely by `type`/`size`, with no real File/DOM.
+describe('screenPastedImages (FR-014, 2026-09-21 review)', () => {
+  it('accepts every in-policy image and reports no problem', () => {
+    const files = [{ type: 'image/png', size: 10 }, { type: 'image/jpeg', size: 20 }];
+    expect(screenPastedImages(files)).toEqual({ accepted: files, problem: null });
+  });
+
+  it('rejects an over-the-limit image WITHOUT needing its bytes read — the size alone decides', () => {
+    const oversized = { type: 'image/png', size: PASTE_MAX_BYTES + 1 };
+    const result = screenPastedImages([oversized]);
+    expect(result.accepted).toEqual([]);
+    expect(result.problem).toMatch(/5 MiB/);
+  });
+
+  it('skips a non-image file and reports the FIRST rejection when several fail', () => {
+    const ok = { type: 'image/png', size: 10 };
+    const tooBig = { type: 'image/png', size: PASTE_MAX_BYTES + 1 };
+    const disallowed = { type: 'image/svg+xml', size: 10 };
+    const notAnImage = { type: 'text/plain', size: 10 };
+    const result = screenPastedImages([tooBig, ok, disallowed, notAnImage]);
+    expect(result.accepted).toEqual([ok]);
+    expect(result.problem).toMatch(/5 MiB/);
   });
 });
 

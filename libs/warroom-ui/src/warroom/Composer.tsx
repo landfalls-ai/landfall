@@ -47,6 +47,7 @@ import {
   mentionQueryAt,
   stepIndex,
   type MentionCandidateSource,
+  type PlacedMention,
 } from './MentionPicker';
 import './composer.css';
 
@@ -373,6 +374,34 @@ export function checkPastePolicy(contentType: string, size: number): string | nu
   return null;
 }
 
+/**
+ * FR-014: which of a pasted clipboard's image files pass the paste policy —
+ * screened BEFORE any of them is read into memory. Generic over anything
+ * File-shaped (`type`/`size`) so it is unit-testable with a plain object,
+ * no DOM/File API needed.
+ *
+ * 2026-09-21 review (non-blocking): `onPaste` used to call every image
+ * file's `file.arrayBuffer()` unconditionally and only run `checkPastePolicy`
+ * afterward, inside `attachBytes` — so an oversized or disallowed image was
+ * buffered into memory before the paste was found out to be refused anyway.
+ */
+export function screenPastedImages<F extends { type: string; size: number }>(
+  files: readonly F[],
+): { accepted: F[]; problem: string | null } {
+  const accepted: F[] = [];
+  let problem: string | null = null;
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) continue;
+    const p = checkPastePolicy(file.type, file.size);
+    if (p) {
+      if (!problem) problem = p;
+      continue;
+    }
+    accepted.push(file);
+  }
+  return { accepted, problem };
+}
+
 /** `paste-<timestamp>.<ext>`; the timestamp is filesystem-safe. */
 export function pasteArtifactName(contentType: string, at: Date = new Date()): string {
   const stamp = at.toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
@@ -423,7 +452,9 @@ export function Composer({
 }: ComposerProps): React.ReactElement | null {
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
-  const [mentions, setMentions] = useState<ComposerMention[]>([]);
+  // BLOCKING 4 (2026-09-21 review): each pick's position, not just the
+  // mention itself — see `PlacedMention`'s own doc comment in MentionPicker.tsx.
+  const [placedMentions, setPlacedMentions] = useState<PlacedMention[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
@@ -505,12 +536,12 @@ export function Composer({
     const input: ComposerSendInput = { text };
     if (replyTo) input.inReplyToSeq = replyTo.seq;
     if (attachments.length > 0) input.attachments = attachments;
-    const active = activeMentions(text, mentions);
+    const active = activeMentions(text, placedMentions);
     if (active.length > 0) input.mentions = active;
     onSend(input);
     setDraft('');
     setCaret(0);
-    setMentions([]);
+    setPlacedMentions([]);
     setAttachments([]);
     setPasteError(null);
     onCancelReply?.();
@@ -518,10 +549,10 @@ export function Composer({
 
   const pick = (mention: ComposerMention): void => {
     if (!open) return;
-    const next = insertMention(draft, open.start, open.query, mention);
+    const next = insertMention(draft, open.start, mention);
     setDraft(next.text);
     setCaret(next.caret);
-    setMentions((prev) => [...prev, mention]);
+    setPlacedMentions((prev) => [...prev, { mention, start: open.start }]);
     // FR-022: an entity mention is one action with two effects — the mention
     // text, and the attachment the entity stands for.
     if (mention.kind === 'entity' && context && onAttach) {
@@ -602,8 +633,10 @@ export function Composer({
     if (!kind) return;
     e.preventDefault();
     if (kind === 'image') {
-      for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
+      // 2026-09-21 review (non-blocking): screened BEFORE any read.
+      const { accepted, problem } = screenPastedImages(files);
+      if (problem) setPasteError(problem);
+      for (const file of accepted) {
         void file.arrayBuffer().then((buf) => attachBytes(new Uint8Array(buf), file.type));
       }
       return;

@@ -2,7 +2,7 @@
 // pure append helper. expectedSeq comes from the cache, a 409 refetches and
 // retries once, anything else surfaces.
 import { appendWithRetry, isSeqConflict, nextExpectedSeq, type AppendDeps } from './useAppendRoomEvent';
-import type { IncidentEvent } from '../../api/incidents';
+import { ApiRequestError, isSeqConflict as apiIsSeqConflict, type IncidentEvent } from '../../api/incidents';
 
 const ev = (seq: number): IncidentEvent => ({ seq, type: 'chat.message', payload: {} });
 
@@ -15,12 +15,27 @@ describe('nextExpectedSeq', () => {
   });
 });
 
-describe('isSeqConflict', () => {
-  it('recognises the server wording and nothing else', () => {
+// 2026-09-21 review (non-blocking): this module used to reimplement
+// `isSeqConflict` with its own broader `/409|conflict|seq/i` regex, so a
+// wholly unrelated validation error that merely MENTIONS "seq" (a schema
+// error, say) misread as a retryable conflict. It now re-exports
+// `api/incidents.ts`'s real check.
+describe('isSeqConflict (re-exported from api/incidents.ts)', () => {
+  it('is the exact same function api/incidents.ts exports', () => {
+    expect(isSeqConflict).toBe(apiIsSeqConflict);
+  });
+
+  it('recognises a real 409 (by status, or by the server\'s exact wording) and nothing broader', () => {
+    expect(isSeqConflict(new ApiRequestError('stale', 409))).toBe(true);
+    expect(isSeqConflict(new ApiRequestError('stale', 403))).toBe(false);
     expect(isSeqConflict(new Error('Request failed (409)'))).toBe(true);
-    expect(isSeqConflict(new Error('expectedSeq conflict'))).toBe(true);
+    expect(isSeqConflict(new Error('expectedSeq stale'))).toBe(true);
     expect(isSeqConflict(new Error('Forbidden'))).toBe(false);
     expect(isSeqConflict('nope')).toBe(false);
+    // The old broad regex used to true-positive on either of these; a real
+    // unrelated error must not be misread as a retryable seq conflict.
+    expect(isSeqConflict(new Error('unexpected end of JSON sequence'))).toBe(false);
+    expect(isSeqConflict(new Error('conflict: two members edited the same field'))).toBe(false);
   });
 });
 

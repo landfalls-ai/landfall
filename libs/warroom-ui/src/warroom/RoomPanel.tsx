@@ -16,9 +16,19 @@
 import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { appendIncidentEvent, getIncidentEvents, type IncidentEvent } from '../api/incidents';
-import { attachContext, detachContext, type Activity, type ContextAttachInput, type Presence } from '../api/warroom';
+import {
+  attachContext,
+  confirmRepoMapping,
+  detachContext,
+  type Activity,
+  type ContextAttachInput,
+  type Presence,
+} from '../api/warroom';
 import { warRoomHost } from '../host';
 import { projectAttachments } from '../lib/projections/attachments';
+import type { ConfirmMappingInput } from './cards/ChangeCard';
+import type { MemoryDecideInput } from './cards/MemoryProposalCard';
+import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
 import { ContextStrip } from './ContextStrip';
@@ -96,6 +106,19 @@ function useSteerRecorder(slug: string, incident: string): (focus: string, sourc
     },
     [slug, incident, queryClient],
   );
+}
+
+/**
+ * The first surfaceable failure among the room's own quick-append actions
+ * (a context attach/detach, a reaction, a memory/related decision, a mapping
+ * confirmation) — pulled out as a pure function so the "which error wins"
+ * precedence is testable without mounting the component (2026-09-21 review,
+ * non-blocking: this used to be swallowed — `useAppendRoomEvent`'s
+ * `mutation.error` was tracked but nothing ever read it).
+ */
+export function firstRoomError(...errors: ReadonlyArray<string | null | undefined>): string | null {
+  for (const e of errors) if (e) return e;
+  return null;
 }
 
 /** The `sub` claim of the host's access token — the actorId a member's own
@@ -178,6 +201,12 @@ interface RoomPanelProps {
   /** 20260921-101054 (FR-016): the viewer's actorId, so their own reaction
    * toggles off. Defaults to the host access token's `sub`. */
   viewerId?: string;
+  /** 20260921-101054 (FR-031): the `StagedPlaceholder`'s "review" control —
+   * RoomPanel has no router of its own (`navigation.ts`'s own header:
+   * `apps/web`'s address-bar navigation and Edge's panel navigation answer
+   * this differently), so the host page supplies the handler that opens the
+   * Context tab. Absent (or `readOnly`) renders "review" as plain text. */
+  onReviewStaged?: () => void;
 }
 
 export function RoomPanel({
@@ -205,6 +234,7 @@ export function RoomPanel({
   voiceParticipants,
   speakingIdentities,
   viewerId,
+  onReviewStaged,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -251,6 +281,41 @@ export function RoomPanel({
   const onAttach = React.useCallback((input: ContextAttachInput): void => void attachAsync(input).catch(() => undefined), [attachAsync]);
   const onDetach = React.useCallback((seq: number): void => void detachAsync(seq).catch(() => undefined), [detachAsync]);
   const contextError = attach.error?.message ?? detach.error?.message ?? null;
+
+  // 20260921-101054 (BLOCKING 1, 2026-09-21 review): the four card controls
+  // ChatStream already renders for (FR-028..FR-031) — this panel never wired
+  // any of them, so every card rendered read-only for every viewer. Memory
+  // decisions and related-incident judgments are cheap human events, same
+  // append instance the reactions use (`reaction.append`); confirming a
+  // repository mapping is its own org-scoped endpoint, invalidated the same
+  // way an attach/detach is.
+  const reactionAppend = reaction.append;
+  const onDecideMemory = React.useCallback(
+    (input: { proposedSeq: number } & MemoryDecideInput): void => {
+      void reactionAppend('memory.proposal.decided', input as unknown as Record<string, unknown>);
+    },
+    [reactionAppend],
+  );
+  const onJudgeRelated = React.useCallback(
+    (input: { suggestedSeq: number } & RelatedJudgeInput): void => {
+      void reactionAppend('related.judged', input as unknown as Record<string, unknown>);
+    },
+    [reactionAppend],
+  );
+  const confirmMapping = useMutation({
+    mutationFn: (input: ConfirmMappingInput) => confirmRepoMapping(slug, input),
+    onSettled: invalidateContext,
+  });
+  const confirmMappingAsync = confirmMapping.mutateAsync;
+  const onConfirmMapping = React.useCallback(
+    (input: ConfirmMappingInput): void => void confirmMappingAsync(input).catch(() => undefined),
+    [confirmMappingAsync],
+  );
+  // 2026-09-21 review (non-blocking): a failed reaction/steer/mapping append
+  // used to fail silently (the mutation's `error` was tracked but never
+  // rendered) — surfaced the same way the composer already shows its own
+  // send errors, through the same inline slot.
+  const roomError = firstRoomError(contextError, reaction.error, confirmMapping.error?.message);
 
   // FR-027: a message that steers the investigator also records the steer.
   const recordSteer = useSteerRecorder(slug, incident);
@@ -364,6 +429,11 @@ export function RoomPanel({
         onReply={isReadOnly ? undefined : onReply}
         hasOlder={history.hasOlder}
         onLoadOlder={() => void history.loadOlder()}
+        slug={slug}
+        onDecideMemory={isReadOnly ? undefined : onDecideMemory}
+        onJudgeRelated={isReadOnly ? undefined : onJudgeRelated}
+        onConfirmMapping={isReadOnly ? undefined : onConfirmMapping}
+        onReviewStaged={isReadOnly ? undefined : onReviewStaged}
       />
       {/* FR-034: a read-only viewer sees the feed and no composer. */}
       {!isReadOnly && (
@@ -379,7 +449,7 @@ export function RoomPanel({
             onCancelReply={() => setReplyTo(null)}
             context={contextEntities}
             onAttach={onAttach}
-            error={contextError}
+            error={roomError}
           />
         </div>
       )}

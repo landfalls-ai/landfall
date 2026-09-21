@@ -583,6 +583,11 @@ export function WarRoomPage({
             voiceMicMuted={voice.micMuted}
             voiceParticipants={voice.voiceParticipants}
             speakingIdentities={voice.speakingIdentities}
+            // 20260921-101054 (FR-031, 2026-09-21 review BLOCKING 1): the
+            // panel has no router of its own; "review" a staged finding
+            // navigates the same way the attention badge's votes-awaited
+            // click already does.
+            onReviewStaged={() => navigate(href.context(slug, incident))}
           />
           {view !== 'canvas' ? (
             <main className="wr-canvas" data-testid={`${view}-tab`}>

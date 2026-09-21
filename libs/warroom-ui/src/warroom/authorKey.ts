@@ -15,6 +15,24 @@ export interface AuthorLike {
   payload?: Record<string, unknown> | null;
 }
 
+/**
+ * Whether a `claim.staged` payload is the CENTRAL agent's own claim (Beacon)
+ * rather than a human's or their companion agent's.
+ *
+ * 2026-09-21 review (non-blocking): `authorKey` and `messageRenderers.tsx`'s
+ * `claim.staged` case used to derive this independently, with diverging
+ * coercion (`String(x ?? '')` here vs. `typeof x === 'string' ? x : ''`
+ * there) — harmless for the two fields' actual shapes today (the server
+ * either omits them or sends a string), but two copies of one rule agreeing
+ * by coincidence is exactly the kind of thing that silently drifts. Unified
+ * into the one helper both now call.
+ */
+export function isCentralAgentClaim(payload: Record<string, unknown> | null | undefined): boolean {
+  const human = typeof payload?.['humanActorId'] === 'string' ? (payload['humanActorId'] as string) : '';
+  const name = typeof payload?.['displayName'] === 'string' ? (payload['displayName'] as string) : '';
+  return !human || name === 'Diagnosis Agent' || name === 'diagnosis-agent';
+}
+
 export function authorKey(e: AuthorLike): string | null {
   if (e.type === 'chat.message') return `human:${String(e.actorId ?? '')}`;
   // 20260921-101054 (T020): a run's progress (`agent.run.*`, `agent.step`) is
@@ -32,9 +50,7 @@ export function authorKey(e: AuthorLike): string | null {
     // `claim.staged`): a human's (or their agent's) claim is that companion's
     // voice, only the central agent's own claims are Beacon's.
     const human = String(e.payload?.['humanActorId'] ?? '');
-    const name = String(e.payload?.['displayName'] ?? '');
-    const central = !human || name === 'Diagnosis Agent' || name === 'diagnosis-agent';
-    return central ? 'agent' : `edge:${human}`;
+    return isCentralAgentClaim(e.payload) ? 'agent' : `edge:${human}`;
   }
   if (e.type === 'edge.finding' || e.type === 'edge.hypothesis' || e.type === 'edge.query') {
     const human = String(e.payload?.['humanActorId'] ?? '');

@@ -1,10 +1,21 @@
 // attachments.spec.ts — feature 20260921-101054 (R8/R14, data-model.md
 // "Projections"). The room-scope folds are pure and total over FrameEvent[].
+import { CONTEXT_ATTACHMENT_KINDS } from '@landfall/contracts';
 import { lastRunStartedSeq, latestSteer, projectAttachments, projectListening } from '../src/attachments';
-import type { FrameEvent } from '../src/types';
+import { FRAME_ATTACHMENT_KINDS, type FrameEvent } from '../src/types';
 
 const dana = { actorId: 'u-dana', displayName: 'Dana Ops' };
 const ravi = { actorId: 'u-ravi', displayName: 'Ravi IC' };
+
+// PR review: the six attachment kinds used to be hand-duplicated between this
+// library and `@landfall/contracts`. `FRAME_ATTACHMENT_KINDS` is now DERIVED
+// from `CONTEXT_ATTACHMENT_KINDS` (types.ts), so this pins that relationship
+// rather than re-asserting a hardcoded list that could drift right back.
+describe('FRAME_ATTACHMENT_KINDS — derived from @landfall/contracts, never re-duplicated', () => {
+  it('is byte-identical to CONTEXT_ATTACHMENT_KINDS', () => {
+    expect(FRAME_ATTACHMENT_KINDS).toEqual(CONTEXT_ATTACHMENT_KINDS);
+  });
+});
 
 function attached(seq: number, kind: string, ref: Record<string, unknown>, label: string, who = dana): FrameEvent {
   return { seq, type: 'context.attached', actorType: 'human', actorId: who.actorId, payload: { kind, ref, label, displayName: who.displayName } };
@@ -60,6 +71,14 @@ describe('projectAttachments — attached minus detached', () => {
     const shuffled = [sorted[2]!, sorted[0]!, sorted[1]!];
     expect(projectAttachments(shuffled)).toEqual(projectAttachments(sorted));
     expect(projectAttachments(shuffled).map((a) => a.label)).toEqual(['b']);
+  });
+
+  it('truncates an oversized ref value (defence in depth for a row appended before the schema bound existed)', () => {
+    const oversized = 'x'.repeat(500);
+    const out = projectAttachments([attached(1, 'artifact', { artifactId: oversized }, 'old row')]);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.ref['artifactId']).toHaveLength(200);
+    expect(out[0]!.ref['artifactId']).toBe(oversized.slice(0, 200));
   });
 
   it('falls back to the payload humanActorId when the row carries no actorId, and carries a server-set stale flag', () => {

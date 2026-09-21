@@ -1544,7 +1544,11 @@ model RelatedIncidentJudgment {
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, incidentId, relatedIncidentId, actorId])
+  /// PR review: Prisma's default index name for this unique is 81 bytes,
+  /// over Postgres's 63-byte identifier limit — `map:` matches migration
+  /// 0068's shortened `CREATE UNIQUE INDEX` name so Prisma and Postgres agree
+  /// (an unmapped truncated name would read as drift on `prisma migrate dev`).
+  @@unique([tenantId, incidentId, relatedIncidentId, actorId], map: "related_incident_judgments_tenant_incident_related_actor_key")
   @@index([tenantId])
   @@index([tenantId, incidentId])
   @@index([tenantId, relatedIncidentId])
@@ -1573,7 +1577,11 @@ model MemoryProposalDecision {
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, incidentId, proposedSeq, factKey])
+  /// PR review: Prisma's default index name for this unique is 73 bytes,
+  /// over Postgres's 63-byte identifier limit — `map:` matches migration
+  /// 0068's shortened `CREATE UNIQUE INDEX` name so Prisma and Postgres agree
+  /// (an unmapped truncated name would read as drift on `prisma migrate dev`).
+  @@unique([tenantId, incidentId, proposedSeq, factKey], map: "memory_proposal_decisions_tenant_incident_seq_fact_key")
   @@index([tenantId])
   @@index([tenantId, incidentId])
   @@map("memory_proposal_decisions")

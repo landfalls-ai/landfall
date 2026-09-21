@@ -62,6 +62,16 @@ export class ChatReactionService implements OnModuleInit {
   private readonly logger = new Logger(ChatReactionService.name);
   /** Incidents with a reaction currently in flight (one at a time each). */
   private readonly inFlight = new Set<string>();
+  /**
+   * specs/20260921-101054-war-room-chat-context (PR review finding, FR-021
+   * fix): resolvers waiting for the CURRENT in-flight turn on an incident to
+   * finish. A deferred (bare-question) wake that finds `inFlight` held by an
+   * UNRELATED turn (e.g. a directed message claimed the incident after the
+   * question's own grace started) must not be dropped for that reason alone —
+   * see `waitForInFlight`/the `finally` block below, which is what populates
+   * and drains this map.
+   */
+  private readonly inFlightWaiters = new Map<string, Array<() => void>>();
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
@@ -129,8 +139,46 @@ export class ChatReactionService implements OnModuleInit {
         // replicas waiting on the same message still produce one reply.
         await this.sleep(verdict.afterMs);
         if (await this.humanSpokeAfter(slug, incidentId, event.seq)) return;
+        if (this.inFlight.has(incidentId)) {
+          // PR review finding: an UNRELATED turn (e.g. a directed message
+          // claimed after this question's grace started) can still be holding
+          // `inFlight` at the exact moment the grace ends — dropping the
+          // question here (the old behavior) silently loses it forever,
+          // breaking FR-021's "a question nobody answers gets a reply" in
+          // exactly the concurrent room this feature targets. Wait, bounded by
+          // the same deadline a turn itself is held to
+          // (`diagnosisRunTimeoutMs`, so this can never wait longer than the
+          // OTHER turn is already allowed to run), for it to finish, then
+          // RE-EVALUATE: a human may have answered while we waited
+          // (supersession, checked again below), and the at-most-once claim()
+          // below remains the only correctness gate against a double reply —
+          // this wait only ever affects whether a genuinely unanswered
+          // question gets its turn, never who is allowed to answer twice.
+          const finished = await this.waitForInFlight(incidentId, this.config.diagnosisRunTimeoutMs);
+          if (!finished) {
+            this.logger.debug(
+              `chat-reaction: deferred question on incident ${incidentId} (source seq ${event.seq}) abandoned — ` +
+                'an unrelated turn was still in flight after the wait budget',
+            );
+            return;
+          }
+          if (await this.humanSpokeAfter(slug, incidentId, event.seq)) return;
+        }
       }
-      if (this.inFlight.has(incidentId)) return;
+      if (this.inFlight.has(incidentId)) {
+        // Reached for a 'now' (directed) verdict racing another turn on the
+        // same incident (pre-existing behavior, unchanged), OR for a
+        // 'deferred' verdict in the rare window where a THIRD turn claimed
+        // `inFlight` again between the wait above resolving and this check —
+        // logged here too so a deferred question is never dropped silently.
+        if (verdict.kind === 'deferred') {
+          this.logger.debug(
+            `chat-reaction: deferred question on incident ${incidentId} (source seq ${event.seq}) abandoned — ` +
+              'another turn claimed inFlight again immediately after the wait',
+          );
+        }
+        return;
+      }
 
       this.inFlight.add(incidentId);
       try {
@@ -215,10 +263,51 @@ export class ChatReactionService implements OnModuleInit {
         }
       } finally {
         this.inFlight.delete(incidentId);
+        // Wake anything waiting on THIS turn (waitForInFlight, above) — must
+        // run after the delete above so a waiter that re-checks `inFlight`
+        // the moment it wakes sees it already cleared.
+        this.resolveInFlightWaiters(incidentId);
       }
     } catch (err) {
       this.logger.warn(`chat reaction error: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (PR review finding, FR-021
+   * fix): wait, bounded by `ms`, for the incident's CURRENT in-flight turn (if
+   * any) to finish. Resolves `true` once it finishes within the budget,
+   * `false` if the budget runs out first (that turn may still be running —
+   * the caller decides what to do, this never throws and never waits past
+   * `ms`). Resolves `true` immediately when nothing is in flight for this
+   * incident right now (nothing to wait for).
+   */
+  private waitForInFlight(incidentId: string, ms: number): Promise<boolean> {
+    if (!this.inFlight.has(incidentId)) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (result: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(false), ms);
+      const waiters = this.inFlightWaiters.get(incidentId) ?? [];
+      waiters.push(() => {
+        clearTimeout(timer);
+        finish(true);
+      });
+      this.inFlightWaiters.set(incidentId, waiters);
+    });
+  }
+
+  /** Wake every `waitForInFlight` caller for `incidentId` — called from the
+   * `finally` block once that incident's in-flight turn actually clears. */
+  private resolveInFlightWaiters(incidentId: string): void {
+    const waiters = this.inFlightWaiters.get(incidentId);
+    if (!waiters?.length) return;
+    this.inFlightWaiters.delete(incidentId);
+    for (const wake of waiters) wake();
   }
 
   /**
@@ -244,9 +333,26 @@ export class ChatReactionService implements OnModuleInit {
     });
   }
 
-  /** The organization's `chatQuestionGraceMs` (governance setting), else the
-   * environment default. Read through the same tenant-scoped helper the slug
-   * lookup uses; DiagnosisModule does not import OrganizationsModule. */
+  /**
+   * The organization's `chatQuestionGraceMs` (governance setting), else the
+   * environment default. PR review finding (non-blocking): this reads the
+   * column directly via `orgByTenantId` — the same tenant-scoped helper the
+   * slug lookup already uses — rather than calling
+   * `OrganizationsService.getChatQuestionGraceMs(tenantId)`, which this same
+   * feature added and which wraps the identical read. This is a DELIBERATE
+   * module-boundary choice, not an oversight left over from before that
+   * method existed: `DiagnosisModule` does not import `OrganizationsModule`
+   * (and should not, to avoid a cross-module DI cycle — `OrganizationsModule`
+   * has no reason to depend on diagnosis internals, so the dependency would
+   * only ever run one way, but this file's existing convention throughout
+   * — see `slugForTenant`/`orgNameForTenant` just below, which read
+   * `orgByTenantId` directly for the exact same reason — is to reach the
+   * `organization` row through this shared, dependency-free helper rather
+   * than importing the owning module's service). If `OrganizationsModule`
+   * is ever made importable here for another reason, switching this one
+   * call to the named method is a pure simplification, not a correctness
+   * fix — both paths read the same column with the same fallback.
+   */
   private async questionGraceMs(tenantId: string): Promise<number> {
     const org = await orgByTenantId(this.prisma, tenantId, { chatQuestionGraceMs: true });
     const v = org?.chatQuestionGraceMs;

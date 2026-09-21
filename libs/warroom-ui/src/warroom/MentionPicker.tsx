@@ -65,30 +65,78 @@ export function mentionCandidates(source: MentionCandidateSource, query: string)
 }
 
 /**
- * Inserts `@Name ` in place of the open `@query` at `start`; returns the new
+ * Inserts `@Name ` in place of the open `@`-token at `start`; returns the new
  * text and where the caret should land.
+ *
+ * BLOCKING 5 (2026-09-21 review): the old implementation took a `query`
+ * argument — only the BACKWARD half of the token (`mentionQueryAt` reads
+ * caret-backward-to-`@` only) — and spliced `after` starting right past
+ * `query`'s length. If the caret sat mid-token (arrow-keyed left inside an
+ * open query, e.g. "@Ali" with the caret after "Al"), the token's tail
+ * ("i") was left as stray text following the inserted name ("@Alice i").
+ * Fixed by consuming the WHOLE `@`-token under the caret — from `start`
+ * forward to the next whitespace or the end of the text — regardless of
+ * where inside it the caret happened to be; `query` is no longer needed.
  */
 export function insertMention(
   text: string,
   start: number,
-  query: string,
   mention: ComposerMention,
 ): { text: string; caret: number } {
   const before = text.slice(0, start);
-  const after = text.slice(start + 1 + query.length);
+  const rest = text.slice(start + 1);
+  const boundary = rest.search(/\s/);
+  const tokenEnd = start + 1 + (boundary === -1 ? rest.length : boundary);
+  const after = text.slice(tokenEnd);
   const inserted = `@${mention.name} `;
   return { text: `${before}${inserted}${after}`, caret: before.length + inserted.length };
 }
 
-/** The mentions whose `@Name` still appears in the text at send time. */
-export function activeMentions(text: string, mentions: readonly ComposerMention[]): ComposerMention[] {
+/**
+ * One mention the picker placed in the draft: the mention itself, plus the
+ * index of its leading `@` in the draft at the moment it was inserted.
+ *
+ * BLOCKING 4 (2026-09-21 review): `activeMentions` used to accept the raw
+ * `ComposerMention[]` and decide "still real" with a global
+ * `text.includes('@' + m.name)` — so picking "Alice" (id u1), deleting the
+ * draft, then pasting an unrelated sentence that happens to contain the
+ * literal substring "@Alice" reattached the stale real person-id to text the
+ * user never picked for, and two candidates sharing a display name could not
+ * be told apart (whichever's `id` was checked first "won" any matching
+ * substring). Tracking WHERE each mention landed, and validating it at that
+ * exact span, fixes both: a mention is dropped the instant the text at its
+ * recorded span no longer reads `@Name`, rather than being reattached to
+ * whatever now occupies some occurrence of that substring.
+ */
+export interface PlacedMention {
+  mention: ComposerMention;
+  start: number;
+}
+
+/** Whether `@Name` still sits at `start` in `text`, bounded by whitespace/
+ * punctuation or the end of the text (so `@Ali` never matches inside
+ * `@Alicent`). */
+function mentionLiveAt(text: string, start: number, name: string): boolean {
+  const tag = `@${name}`;
+  if (text.slice(start, start + tag.length) !== tag) return false;
+  const after = text[start + tag.length];
+  return after === undefined || /[^\w]/.test(after);
+}
+
+/** The placed mentions still live in `text`, each validated at its OWN
+ * recorded span (not a global substring search), deduped by identity (first
+ * occurrence wins). A mention whose span no longer holds its exact `@Name` —
+ * the draft was edited before it, cleared, or replaced — is dropped outright. */
+export function activeMentions(text: string, placed: readonly PlacedMention[]): ComposerMention[] {
   const seen = new Set<string>();
-  return mentions.filter((m) => {
-    const k = `${m.kind}:${m.id}`;
-    if (seen.has(k) || !text.includes(`@${m.name}`)) return false;
+  const out: ComposerMention[] = [];
+  for (const p of placed) {
+    const k = `${p.mention.kind}:${p.mention.id}`;
+    if (seen.has(k) || !mentionLiveAt(text, p.start, p.mention.name)) continue;
     seen.add(k);
-    return true;
-  });
+    out.push(p.mention);
+  }
+  return out;
 }
 
 /** Moves the active index by `delta`, wrapping. */

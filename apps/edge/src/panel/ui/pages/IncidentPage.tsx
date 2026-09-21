@@ -349,6 +349,10 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           voiceMicMuted={voice.micMuted}
           voiceParticipants={voice.voiceParticipants}
           speakingIdentities={voice.speakingIdentities}
+          // 20260921-101054 (FR-031, 2026-09-21 review BLOCKING 1): same
+          // callback-navigation seam `onOpenAttention` already uses above —
+          // the panel has no address bar of its own.
+          onReviewStaged={() => onNavigateTab('context')}
         />
         {tab !== 'canvas' ? (
           <main className="wr-canvas" data-testid={`${tab}-tab`}>

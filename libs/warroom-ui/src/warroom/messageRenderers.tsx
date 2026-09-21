@@ -17,6 +17,7 @@ import { AgentMark, SourceBadge } from '../ds';
 import { AGENT_NAME, fmtTime, initials, participantName } from '../lib/format';
 import type { IncidentEvent } from '../api/incidents';
 import { agentColor } from './agentColor';
+import { isCentralAgentClaim } from './authorKey';
 import type { AppliedExternally } from './remediationStatus';
 import { REMEDIATION_WIDGET_ID } from './suggestions';
 import { attributionFromPayload, attributionLabel } from '../lib/attribution';
@@ -424,6 +425,7 @@ export function HumanRow({
   text,
   answers,
   onJumpTo,
+  notDirected,
   children,
 }: {
   who: string;
@@ -434,10 +436,28 @@ export function HumanRow({
   text?: string;
   answers?: AnswerRef[];
   onJumpTo?: (seq: number) => void;
+  /**
+   * 20260822-beacon-core-loop-hardening (Story 4, FR-008/009), restored
+   * 2026-09-21: a room-visible cue that this message wasn't addressed to
+   * Beacon by name. `CHAT_REACTION_ALWAYS_REPLY` defaults to `false` again as
+   * of 2026-09-21 (reversal of the 2026-09-13 "Beacon answers everything"
+   * directive — `libs/config/src/config.schema.ts`), so the directed-address
+   * gate is live in the default deployment; the cue had been left dead here
+   * (computed and discarded via `void isDirectedAddress`/`void
+   * ctx.incidentOpen` in `renderMessage`'s `chat.message` case) since this
+   * component's FR-004 rewrite dropped the prop that rendered it.
+   */
+  notDirected?: boolean;
   /** Pre-rendered body, for callers that already have nodes. */
   children?: React.ReactNode;
 }): React.ReactElement {
-  const hue = agentColor(actorId ?? who);
+  // 2026-09-21 review (non-blocking): `agentColor` itself falls back to
+  // `--hue-1` for a falsy id and its own doc comment is explicit that hue is
+  // keyed by `humanActorId`, never a display name — a name fallback here
+  // defeated that (two same-named people would get the same hue by name
+  // rather than each their own by id). An absent `actorId` now gets the
+  // default hue directly instead.
+  const hue = agentColor(actorId);
   return (
     <div className="wr-msg wr-msg--human">
       <span className="wr-avatar wr-avatar--round" style={{ background: hue }} aria-hidden="true">
@@ -446,6 +466,14 @@ export function HumanRow({
       <div className="wr-msg-main">
         <RowMeta name={who} hue={hue} time={time} />
         <div className="wr-msg-body">{children ?? <Fold text={text ?? ''} />}</div>
+        {notDirected && (
+          <div
+            className="wr-not-directed"
+            title='Beacon only replies to a message that starts with "Beacon," or contains @agent'
+          >
+            not addressed to Beacon — start with &quot;Beacon,&quot; to ask directly
+          </div>
+        )}
         {answers && answers.length > 0 && (
           <div className="wr-answered-by">
             {answers.map((a) => (
@@ -1010,12 +1038,16 @@ export function renderMessage(
         stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor),
       );
       const text = String(p.text ?? '');
-      // 2026-09-13 (operator directive): Beacon answers every message in an
-      // open room, so the 20260822 "not addressed to Beacon" cue would now be
-      // false. `isDirectedAddress` stays exported and sync-tested for the
-      // `CHAT_REACTION_ALWAYS_REPLY=false` deployment that keeps the old gate.
-      void isDirectedAddress;
-      void ctx.incidentOpen;
+      // 20260822-beacon-core-loop-hardening (Story 4, FR-008/009), restored
+      // 2026-09-21 review: `CHAT_REACTION_ALWAYS_REPLY` defaults to `false`
+      // again (reversal of the 2026-09-13 "Beacon answers everything"
+      // directive that made this dead — `libs/config/src/config.schema.ts`),
+      // so the directed-address gate is live in the default deployment and
+      // the cue is no longer dead weight. Mirrors `shouldReact`'s own gates
+      // exactly, without touching that gate at all: only a HUMAN-authored
+      // message, in an OPEN incident, that Beacon would not treat as
+      // addressed to it.
+      const notDirected = e.actorType === 'human' && ctx.incidentOpen === true && !isDirectedAddress(text);
       return (
         <HumanRow
           key={key}
@@ -1025,6 +1057,7 @@ export function renderMessage(
           text={text}
           answers={ctx.answers?.get(e.seq ?? -1)}
           onJumpTo={ctx.onJumpTo}
+          notDirected={notDirected}
         />
       );
     }
@@ -1092,14 +1125,12 @@ export function renderMessage(
     // muted placeholder, keyed off the SAME admitted set ChatStream used to
     // filter on. admission changed its VISIBILITY, not its authority.
     case 'claim.staged': {
-      const human = typeof p.humanActorId === 'string' ? p.humanActorId : '';
-      const stampedName = typeof p.displayName === 'string' ? p.displayName : '';
       // 2026-09-13: an admitted claim is rendered under ITS AUTHOR. A human's
       // (or their agent's) claim used to render under Beacon's mark with the
       // author demoted to a trailing suffix, so the same finding appeared twice
-      // with two authors. Only the central agent's own claims are Beacon's.
-      const isCentralAgent =
-        !human || stampedName === 'Diagnosis Agent' || stampedName === 'diagnosis-agent';
+      // with two authors. Only the central agent's own claims are Beacon's —
+      // through the ONE helper `authorKey.ts` also uses (2026-09-21 review).
+      const isCentralAgent = isCentralAgentClaim(p as Record<string, unknown>);
       const admitted = e.seq != null && (ctx.admittedClaimSeqs?.has(e.seq) ?? false);
       if (!admitted) {
         const agentName = isCentralAgent

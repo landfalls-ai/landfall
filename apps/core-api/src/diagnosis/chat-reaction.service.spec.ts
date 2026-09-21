@@ -371,6 +371,64 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
       expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
     });
 
+    // PR review finding (BLOCKING 2): the reverse race from the test above — a
+    // directed reaction already IN FLIGHT (holding `inFlight`) when a deferred
+    // question's grace ends. Before the fix, `onEvent` checked `inFlight` only
+    // AFTER the grace `sleep`, with no re-check/hold — the deferred question
+    // was silently dropped forever whenever an unrelated turn happened to
+    // still be running at that exact moment (the scenario write-up: Alice's
+    // directed turn takes ~25s and holds `inFlight`; Bob's bare question,
+    // posted 1s later, defers for 20s and wakes to find Alice's turn still
+    // running). This asserts the deferred question is NOT dropped: it waits
+    // for Alice's turn, re-evaluates, and still gets exactly one reply.
+    it('a directed reaction in flight while a deferred question wakes: the deferred question still gets exactly one reply, not dropped', async () => {
+      const { svc, events } = makeDeps();
+      let releaseAlice: () => void = () => undefined;
+      const alicePending = new Promise<{ text: string; result: Record<string, unknown>; wallMs: number }>((resolve) => {
+        releaseAlice = () => resolve({ text: 'Checked the ALB — it is healthy.', result: {}, wallMs: 1 });
+      });
+      mockAnswerDirectedMessage.mockImplementation(async (_ctx: unknown, _ports: unknown, opts: { question: string }) =>
+        opts.question.includes('ALB') ? alicePending : { text: 'Yes, it looks like the cache.', result: {}, wallMs: 1 },
+      );
+      // Bob's grace itself is not what this test is about — resolve it
+      // immediately, so the only thing determining whether he gets a reply is
+      // the inFlight/wait-and-reevaluate logic under test.
+      (svc as unknown as Svc).sleep = async () => undefined;
+
+      // Alice: a directed "Beacon, ..." message (seq 9) — reacts NOW (no
+      // grace), starts a real turn, and holds `inFlight` until releaseAlice().
+      const alice = (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, check the ALB', 9, 'alice'));
+      // Let Alice's turn actually reach the pending mockAnswerDirectedMessage
+      // call (and, well before that, set `inFlight`) before Bob's message
+      // arrives — same setImmediate-flush choreography the "grace wait holds
+      // no in-flight state" test above uses; everything in between is
+      // Promise-based (no real timers), so this fully drains it.
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+
+      // Bob: a bare question (seq 10), posted while Alice's turn is running —
+      // defers, then wakes (sleep resolves immediately, above) to find Alice's
+      // turn still in flight.
+      const bob = (svc as unknown as Svc).onEvent(humanChatEvent('is it the cache?', 10, 'bob'));
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      // Bob must not have been answered yet — he is (correctly) still waiting
+      // on Alice's in-flight turn, not dropped and not double-counted.
+      expect(events.filter((e) => e.type === 'agent.message' && e.payload.inReplyToSeq === 10)).toHaveLength(0);
+
+      // Alice's turn finishes — this must unblock Bob's wait.
+      releaseAlice();
+      await alice;
+      await bob;
+
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(2);
+      const aliceReplies = events.filter((e) => e.type === 'agent.message' && e.payload.inReplyToSeq === 9);
+      expect(aliceReplies).toHaveLength(1);
+      const bobReplies = events.filter((e) => e.type === 'agent.message' && e.payload.inReplyToSeq === 10);
+      expect(bobReplies).toHaveLength(1); // exactly one reply — not dropped, not doubled
+      expect(bobReplies[0]?.payload.text).toBe('Yes, it looks like the cache.');
+    });
+
     it('listening off (beacon.listening.changed {listening:false}) silences a bare question but not a directed address', async () => {
       mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
       const { svc, events } = makeDeps();

@@ -17,6 +17,20 @@ export const BEACON_LISTENING_CHANGED = 'beacon.listening.changed';
 
 const KINDS: ReadonlySet<string> = new Set(FRAME_ATTACHMENT_KINDS);
 
+/** Defence in depth (PR review, `get_brief` prompt-injection/bloat finding):
+ * `ContextAttachedPayloadSchema`'s ref fields are now bounded at the schema
+ * boundary (≤ 200 chars for every id, ≤ 100 for a provider/connection/account
+ * name), but a row APPENDED BEFORE that change predates the bound and is
+ * still on the timeline forever (Constitution IV, append-only). This fold
+ * runs over every such row for the room's lifetime, so it truncates on the
+ * way into the frame too — the single longest bound any ref field carries, so
+ * truncating here never clips a value the schema itself would have accepted. */
+const REF_VALUE_MAX = 200;
+
+function boundedRefValue(v: string): string {
+  return v.length > REF_VALUE_MAX ? v.slice(0, REF_VALUE_MAX) : v;
+}
+
 function seqOf(e: FrameEvent): number | undefined {
   return typeof e.seq === 'number' && Number.isFinite(e.seq) ? e.seq : undefined;
 }
@@ -37,8 +51,8 @@ function refOf(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof v === 'string') out[k] = v;
-    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = String(v);
+    if (typeof v === 'string') out[k] = boundedRefValue(v);
+    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = boundedRefValue(String(v));
   }
   return out;
 }
