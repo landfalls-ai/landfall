@@ -36,4 +36,4 @@
 
 - [x] T018 typecheck (contracts, signals, triggers, core-api, warroom-ui, org-ui, web, edge) + unit suites; the provider contract suite, incident-events, mutation guard, simulation green.
 - [x] T019 `apps/web/test/e2e/widget-resource.e2e.ts`: fixture widgets with `provenance.entity` (two on one distribution, one on a log group); Info → chip visible; hover → the log-group card gets `wg-card--dimmed`, the sibling does not; click → `tab=resources&resource=…`; stubbed `GET resources?key=` renders the three sections and the widget row links back with `&widget=`; screenshots both themes.
-- [ ] T020 `verification.md` (incl. an `EXPLAIN` of the row query against a local Postgres with the migration applied via `prisma db execute --file`), docs paragraph on `Widgets.tsx`, PR to `dev`, squash-merge on green, CLI follow-up issue for `edge.widget.entity`.
+- [x] T020 (PR #2264 open; squash-merge on green) `verification.md` (incl. an `EXPLAIN` of the row query against a local Postgres with the migration applied via `prisma db execute --file`), docs paragraph on `Widgets.tsx`, PR to `dev`, squash-merge on green, CLI follow-up issue for `edge.widget.entity`.
