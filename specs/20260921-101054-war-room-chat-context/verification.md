@@ -1,7 +1,7 @@
 # Verification: War-Room Chat and Context Upgrade
 
 **Feature**: `20260921-101054-war-room-chat-context` · **Date**: 2026-09-21
-**Branch**: `20260921-101054-war-room-chat-context` (not yet merged; 241 files, +24,963 / -1,014)
+**Branch**: `20260921-101054-war-room-chat-context` · **PR**: #2265 (open against `dev`)
 
 ## Automated
 
@@ -54,6 +54,19 @@ and the `local-investigation-harness` organization, with the operator's own `:30
    inherited the other's layout. Renamed the strip's class family to `.wr-ctxstrip`.
 4. A gave-up run printed a raw engine dump into the run row. Clipped to one line.
 5. The queue-mode diagnosis consumer dropped the starter's focus. Now carried.
+
+## Not run
+
+The repo's own `/code-review high` pass over this diff could not complete: its agents terminated on
+the account's monthly spend limit. Recorded rather than quietly skipped. The constitution's
+mandatory senior design review DID run, at the plan stage, and its 18 findings are fixed (see the
+end of `research.md`); what is missing is a second read of the finished diff.
+
+`origin/dev` moved three commits ahead during implementation (the canvas widget-identity work) and
+was merged in; seven files conflicted. The resolutions kept both sides everywhere they added
+different things, and one real interaction needed care: dev's "Ask Beacon about this widget"
+prefill targeted the old `<input>`, which this feature replaced with a `<textarea>`, so the effect
+was repointed at the new ref and now also sets the caret state the mention picker reads.
 
 ## Owed by the operator
 
