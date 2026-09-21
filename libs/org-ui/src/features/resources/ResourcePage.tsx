@@ -6,7 +6,7 @@
 // `resource` key it explains itself and lists nothing.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { EntityChip, entityKindLabel } from '@landfall/warroom-ui';
+import { EntityChip } from '@landfall/warroom-ui';
 import { getResourcePage, type IncidentRefView, type ResourcePageView } from '../../api/resources';
 import { handleLinkClick, href, orgHost } from '../../host';
 import { ApiErrorNotice } from '../org/apiErrors';
@@ -72,8 +72,9 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
   return (
     <section className="rp" data-resource-key={key}>
       <header className="rp-head">
+        {/* The chip already names the kind; the label beside it is the entity's own, when it has one. */}
         <EntityChip entity={view?.entity ?? parsed} className="rp-chip" />
-        <span className="rp-kind">{entityKindLabel(parsed.kind)}</span>
+        {view?.entity.label && <span className="rp-kind">{view.entity.label}</span>}
       </header>
       {query.isError && <ApiErrorNotice error={query.error} fallback="Could not load this resource." what="the resource page" />}
       {query.isLoading && <p className="od-muted">Loading…</p>}

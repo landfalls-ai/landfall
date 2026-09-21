@@ -62,6 +62,9 @@ export function installWarRoomUiHost(): void {
       comms: href.comms,
       status: href.status,
       context: href.context,
+      // 20260921-112107: an entity chip in a widget's Info view links to the
+      // organisation's page for that entity.
+      resources: (slug, key) => href.resources(slug, key),
     },
     handleLinkClick,
   });
