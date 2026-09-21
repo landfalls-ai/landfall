@@ -112,7 +112,22 @@ export function ClaudeCode(): React.ReactElement {
           <span className="mono">⚡</span> nudge on stderr in your own terminal.
         </p>
 
-        <h2 id="tools">The ten tools your agent gets</h2>
+        <h2 id="hooks-and-status">How the room reaches your terminal</h2>
+        <p>
+          Three things carry room context to you without you asking: the digest appended to your
+          agent&apos;s own tool results, the <strong>hooks</strong>{' '}
+          <span className="mono">landfall hooks install</span> registers in Claude Code (a prompt
+          hook that delivers what you have not been told, a Stop hook that refuses a stale
+          conclusion once, a doorbell watcher, and a production allow-list on shell commands), and
+          the <strong>status line</strong> (<span className="mono">landfall status</span>, refreshed
+          every five seconds) that shows the incident and how many items you have not seen. Behind
+          them one <strong>room daemon</strong> per machine keeps a separate reading position for
+          your agent, for you, and for any helper, so nothing one of them reads is marked seen for
+          another. The full picture, with the measurements behind each rule, is on{' '}
+          <a href="/architecture/investigator-terminal">Your terminal and the CLI</a>.
+        </p>
+
+        <h2 id="tools">The tools your agent gets</h2>
         <div className="table-wrap">
           <table>
             <thead>

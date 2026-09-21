@@ -18,3 +18,10 @@ keys:
   devkey: secret
 logging:
   level: info
+# 2026-09-19 (specs/20260919-voice-passive-presence): Egress job dispatch
+# between the LiveKit server and an egress worker goes over Redis, not a
+# direct API call — required for server-side, all-participants recording
+# (Track Composite Egress) instead of one browser's MediaRecorder. Same
+# Valkey/Redis instance docker-compose already runs for everything else.
+redis:
+  address: localhost:6379

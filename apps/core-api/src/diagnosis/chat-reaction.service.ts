@@ -363,6 +363,13 @@ export class ChatReactionService implements OnModuleInit {
     // directed reply's evidence trail looks identical on the timeline whether
     // it came from a full run or a single directed question.
     const toolProvenance: string[] = [...provenance];
+    // Feature 20260920-132909 (US1): this run's own failed-tool-call resources,
+    // the SAME #1103 mechanism diagnosis.service.ts's full-investigation ports
+    // already track — this file never had it (corrected scope, research.md
+    // Decision 2: the first design draft wrongly assumed it already did).
+    // "Most recent, not monotonic" — a resource that fails then later
+    // succeeds in the SAME run is no longer tainted.
+    const erroredResources = new Set<string>();
     const ports: AgentPorts = {
       data: { query: live.query },
       ...(live.discover ? { discover: live.discover } : {}),
@@ -387,6 +394,8 @@ export class ChatReactionService implements OnModuleInit {
       },
       narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
         if (e.kind === 'query' && e.resource && !toolProvenance.includes(e.resource)) toolProvenance.push(e.resource);
+        if (e.kind === 'query' && e.resource) erroredResources.delete(e.resource);
+        if (e.kind === 'query-failed' && e.resource) erroredResources.add(e.resource);
         this.appendOcc(slug, incidentId, 'agent.query', {
           source: e.source,
           operation: e.operation,
@@ -398,16 +407,21 @@ export class ChatReactionService implements OnModuleInit {
       finding: (f: Record<string, unknown>) => {
         const resource = typeof f.resource === 'string' ? f.resource : undefined;
         if (resource && !toolProvenance.includes(resource)) toolProvenance.push(resource);
+        // Feature 20260920-132909 (US1): parity with diagnosis.service.ts's
+        // own finding port, which this file never had — a finding citing a
+        // resource whose last query in THIS run failed is flagged, never
+        // discarded, so it can never stand in as evidence for a staged claim.
+        const payload = resource && erroredResources.has(resource) ? { ...f, toolError: true } : f;
         // Feature 20260819 follow-up (closes research.md D4's documented
         // gap): a codeRef+snippet finding — now producible from a directed
         // chat reply's own post_finding tool call, not just a full
         // investigation — also gets a dedicated codeFinding canvas widget,
         // the SAME shortcut (no codegen pipeline) diagnosis.service.ts's
         // own finding port and edge.service.ts's contribute() both use.
-        this.appendOcc(slug, incidentId, 'agent.finding', f)
+        this.appendOcc(slug, incidentId, 'agent.finding', payload)
           .then((findingSeq) => {
-            const codeRef = f['codeRef'] as Record<string, unknown> | undefined;
-            const snippet = f['snippet'] as Record<string, unknown> | undefined;
+            const codeRef = payload['codeRef'] as Record<string, unknown> | undefined;
+            const snippet = payload['snippet'] as Record<string, unknown> | undefined;
             if (!codeRef || !snippet) return undefined;
             const evs = buildCodeFindingWidgetEvents(findingSeq, codeRef, snippet);
             if (!evs) return undefined;
@@ -442,7 +456,11 @@ export class ChatReactionService implements OnModuleInit {
             return { ok: false, stage: 'build' as const, error: err.message };
           }),
       hypothesis: (h: Record<string, unknown>) => {
-        this.appendOcc(slug, incidentId, 'agent.hypothesis.raised', h).catch((err: Error) => this.logger.warn(`agent.hypothesis.raised append failed: ${err.message}`));
+        // Feature 20260920-132909 (US1): same flag as the finding port above,
+        // applied to a hypothesis's own cited evidence resources.
+        const evidenceHadToolError = Array.isArray(h.evidence) && (h.evidence as unknown[]).some((e) => typeof e === 'string' && erroredResources.has(e));
+        const payload = evidenceHadToolError ? { ...h, toolError: true } : h;
+        this.appendOcc(slug, incidentId, 'agent.hypothesis.raised', payload).catch((err: Error) => this.logger.warn(`agent.hypothesis.raised append failed: ${err.message}`));
       },
       proposal: (pr: Record<string, unknown>) => {
         this.appendOcc(slug, incidentId, 'agent.remediation.proposed', pr).catch((err: Error) => this.logger.warn(`agent.remediation.proposed append failed: ${err.message}`));

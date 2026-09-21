@@ -61,7 +61,6 @@ import { VettingPanel } from '@landfall/warroom-ui';
 
 import { OnCallPanel, PagingActionsPanel } from '@landfall/warroom-ui';
 import { useAdmission } from '@landfall/warroom-ui';
-import { VoicePanel } from '@landfall/warroom-ui';
 import { AgentShareDialog } from '@landfall/warroom-ui';
 import { ShareIncidentDialog } from '@landfall/warroom-ui';
 import { ConnectAssistantAction } from '@landfall/warroom-ui';
@@ -147,8 +146,6 @@ export function WarRoomPage({
     const reason = window.prompt('Why is this context wrong or misleading?') ?? '';
     if (reason.trim()) vetting.flag(targetSeq, kind, reason.trim());
   };
-  const voiceOpen = useWarroomStore((s) => s.voiceOpen);
-  const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
   // 20260903-223324 (US2): the chat's widget-build indicator's "show". The
@@ -221,10 +218,11 @@ export function WarRoomPage({
     enabled: Boolean(getAccessToken()),
   });
   const orgName = meQuery.data?.sessionOrganization?.name ?? null;
-  // #1050: lives at THIS level (not inside VoicePanel) so being joined
-  // survives the modal closing — see VoicePanel's header comment.
-  // 2026-09-14: the viewer's own name is what their live captions and batch
-  // segments are attributed to, so the roster highlight can find them.
+  // #1050: lives at THIS level, for the incident's whole lifetime — see
+  // useVoice's own header comment (no dialog to unmount it any more, but
+  // navigating within the incident must still never tear the connection down).
+  // 2026-09-14: the viewer's own name is what an eventual batch transcript
+  // is attributed to.
   const voice = useVoice(slug, incident, {
     speakerName: meQuery.data?.displayName || meQuery.data?.email?.split('@')[0] || null,
   });
@@ -427,12 +425,10 @@ export function WarRoomPage({
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
-  // The column beside the chat when a non-canvas tab is showing: the Context
-  // tab at its own reading width, a document tab at the width it asks for.
-  const inner =
-    view === 'context'
-      ? { className: 'wr-context-inner', style: undefined }
-      : { className: 'wr-context-inner doc-inner', style: { maxWidth: doc?.width ?? 780 } };
+  // The column beside the chat when a non-canvas tab is showing. Fluid since
+  // 2026-09-21 (it used to be 760px for Context and a per-document width for
+  // the others); prose inside keeps its own measure via `.doc-prose`.
+  const innerClassName = view === 'context' ? 'wr-context-inner' : 'wr-context-inner doc-inner';
 
   // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
   // the URL-keyed content), so the rail survives navigation between pages.
@@ -514,11 +510,11 @@ export function WarRoomPage({
             shadowExcludedSeqs={admission.shadowExcludedSeqs}
             stagedSourceSeqs={admission.stagedSourceSeqs}
             speakingHumanActorId={speakingHumanActorId}
-            onVoice={() => setVoiceOpen(true)}
+            onVoice={voice.onMicClick}
             voiceJoined={voice.joined}
+            voiceMicMuted={voice.micMuted}
             voiceParticipants={voice.voiceParticipants}
             speakingIdentities={voice.speakingIdentities}
-            voiceRecording={voice.recording}
           />
           {view !== 'canvas' ? (
             <main className="wr-canvas" data-testid={`${view}-tab`}>
@@ -536,7 +532,7 @@ export function WarRoomPage({
                 }
               />
               <div className="wr-context">
-                <div className={inner.className} style={inner.style}>
+                <div className={innerClassName}>
                   {view === 'context' ? (
                     <ContextView
                       slug={slug}
@@ -593,7 +589,6 @@ export function WarRoomPage({
             />
           )}
         </div>
-        {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
         {shareOpen && (
           <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
         )}

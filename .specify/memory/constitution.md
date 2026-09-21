@@ -1,4 +1,24 @@
 <!--
+SYNC IMPACT REPORT (v2.2.1, 2026-09-19)
+Version change: 2.2.0 → 2.2.1
+Bump rationale: PATCH — records an accepted deviation, no principle added, removed or
+redefined. Raised by specs/20260919-voice-passive-presence (operator directive).
+
+1. Platform Constraints gains "ACCEPTED DEVIATION from Principle II — voice recording has no
+   per-call consent step". Voice is redesigned as a human-to-human channel first: joining is a
+   single click with no dialog, and background audio capture for later, post-investigation STT
+   starts automatically once two or more people are in the room. The prior explicit
+   `consent === true` gate (`checkRecordingConsent`, GR-002) — justified under Principle II's
+   default-deny requirement — was removed at the operator's direction rather than replaced with
+   an equivalent always-on authorization event, so this is recorded as a deviation, not a
+   redefinition of Principle II itself.
+
+Templates checked: plan-template.md (Constitution Check rows unchanged), spec-template.md,
+tasks-template.md — no change needed. Runtime guidance: CLAUDE.md unchanged (this feature's
+own spec directory carries its record, per CLAUDE.md's own no-per-plan-update rule).
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.2.0, 2026-09-06)
 Version change: 2.1.0 → 2.2.0
 Bump rationale: MINOR — materially expanded guidance under Platform Constraints; no principle
@@ -467,6 +487,19 @@ specs, authoritative contracts, and continuous evals.
   binding regardless, which is why the role-scoped workers (`BACKGROUND_ROLES`) claim work under
   `pg_advisory_xact_lock` rather than by being the only process. A plan MUST NOT cite this
   deviation to justify in-process state, a singleton assumption, or a missing lock.
+- **ACCEPTED DEVIATION from Principle II — voice recording has no per-call consent step**
+  (v2.2.1, `specs/20260919-voice-passive-presence/`, operator directive). Voice exists to
+  connect humans during an incident, not to transcribe them: clicking the mic joins the
+  conversation directly, with no confirmation dialog, and the war room's only voice UI is who's
+  connected and who's speaking. Speech-to-text is secondary and fully automatic — no live
+  captions, and background audio capture for a later, post-investigation transcript starts the
+  moment two or more people are in the room, with no consent checkbox or other per-call human
+  authorization step (`checkRecordingConsent`/GR-002, which used to reject a recording without
+  an explicit `consent === true`, was removed; see `libs/voice/src/media.ts`). This is a real
+  deviation from Principle II's "every protected action MUST... default to deny," not a
+  redefinition of it — a plan MUST NOT cite this entry to justify skipping authorization checks
+  anywhere else, and any UI that later surfaces or exports a recording/transcript to a party
+  outside the incident's own members still needs its own authorization check.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
@@ -573,4 +606,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.2.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-06
+**Version**: 2.2.1 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-19

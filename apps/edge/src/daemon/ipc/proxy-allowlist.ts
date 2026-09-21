@@ -102,6 +102,13 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/claims`, 'ok', 'admission.ts'),
   row('POST', `${I}/claims/${ID}/(?:position|verify|withdraw|override)`, 'ok', 'admission.ts'),
   row('POST', `${I}/claims/${ID}/admit`, '403', 'admission.ts'),
+  // Feature 20260920-132909 (US2): enabling is the bar-weakening direction,
+  // gated server-side the same tier as `admit` (assertOrgAdmin) — a guest can
+  // never satisfy it. Disabling only ever restores the stricter default and
+  // is gated the same tier as `override`/`position` (any human), so it is
+  // 'ok' like the row above it.
+  row('POST', `${I}/claims/autonomous-mode/enable`, '403', 'admission.ts'),
+  row('POST', `${I}/claims/autonomous-mode/disable`, 'ok', 'admission.ts'),
   row('GET', `/o/${SLUG}/admission-policy`, '401', 'admission.ts'),
   row('PATCH', `/o/${SLUG}/admission-policy`, '401', 'admission.ts'),
   // ---- governance ---------------------------------------------------------
@@ -119,14 +126,13 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('GET', `/o/${SLUG}/integrations/paging-writes`, '401', 'paging.ts'),
   row('POST', `/o/${SLUG}/integrations/${ID}/write-enable`, '401', 'paging.ts'),
   // ---- voice --------------------------------------------------------------
+  // 2026-09-20 (specs/20260919-voice-passive-presence): the live-caption
+  // stream (voice/summary, voice/stream/open, voice/stream/.../chunk|close)
+  // was removed — recording is now server-side Egress, never a client
+  // pushing its own transcript chunks — so those rows are gone too.
   row('POST', `${I}/voice/token`, 'ok', 'voice.ts'),
   row('POST', `${I}/voice/recording/(?:start|stop)`, 'ok', 'voice.ts'),
-  row('GET', `${I}/voice/summary`, 'ok', 'voice.ts'),
-  // Real voice adapters (dev PR #2236, merged into this branch 2026-09-14):
-  // capabilities, the streaming transcript, and recording audio/transcribe.
   row('GET', `${I}/voice/capabilities`, 'ok', 'voice.ts'),
-  row('POST', `${I}/voice/stream/open`, 'ok', 'voice.ts'),
-  row('POST', `${I}/voice/stream/[^/]+/(?:chunk|close)`, 'ok', 'voice.ts'),
   row('POST', `${I}/voice/recordings/[^/]+/(?:audio|transcribe)`, 'ok', 'voice.ts'),
 
   // ---- the organization surface (libs/org-ui/src/api, T077) -------------

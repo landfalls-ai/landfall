@@ -46,6 +46,7 @@ import { createReadVerbs, type RoomSnapshot } from './ipc/read-verbs';
 import { createWriteVerbs } from './ipc/write-verbs';
 import { createProxyVerbs } from './ipc/proxy-verbs';
 import { RoomWaiters, VoiceRing } from './ipc/room-waiters';
+import { CliDaemonWatcher } from './cli-daemon';
 import { createAcpVerbs } from './ipc/acp-verbs';
 import { CapturePipeline } from './capture/pipeline';
 import type { HarnessEvent } from './capture/classify';
@@ -379,6 +380,8 @@ export class EdgeDaemon {
   /** `room.events`' wake-ups and the voice-partial ring (transport-seam §4). */
   private readonly roomWaiters = new RoomWaiters();
   private readonly voiceRing = new VoiceRing(50);
+  /** The CLI room daemon's rooms, polled for the `cliRooms` read (FR-012). */
+  private readonly cliDaemon = new CliDaemonWatcher();
   private readonly presenceGenerations = new Map<string, number>();
   /** One in-flight org refresh shared by every `api.request` that hit a 401
    * at the same moment — a burst of parallel page reads must not rotate the
@@ -743,6 +746,7 @@ export class EdgeDaemon {
     });
     await this.ipc.listen();
 
+    this.cliDaemon.start();
     this.runReaper();
     const interval = this.options.reaperIntervalMs ?? REAPER_INTERVAL_MS;
     this.reaper = setInterval(() => this.runReaper(), interval);
@@ -1761,6 +1765,7 @@ export class EdgeDaemon {
         controlPlane: () => this.connection,
         config: () => this.configSummary(),
         viewer: () => this.viewer(),
+        cliRooms: () => this.cliDaemon.current,
         displayIdFor: (incidentId) => {
           const row = this.orgDashboardCache.incidents.find((i) => i.incidentId === incidentId);
           if (!row) return undefined;
@@ -2409,6 +2414,7 @@ export class EdgeDaemon {
     this.room?.live.stop();
     this.room = undefined;
     this.stopHostAttachPoll();
+    this.cliDaemon.stop();
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
     await this.ipc?.close();

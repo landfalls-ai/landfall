@@ -196,6 +196,16 @@ function TimelineCard({
                 {item.derivedLevel}
               </Badge>
             )}
+            {/* Feature 20260920-132909 (US1/FR-004): this is the ONLY card
+                rendering path a viewer actually sees (ContextView never
+                mounts ItemList/ItemRow, only reuses ItemControls/ItemDetail
+                from it) — found live, 2026-09-20, when the badge added to
+                ItemRow turned out to be unreachable dead code. */}
+            {item.taintedByToolError && (
+              <Badge small tone="danger" title="Cites a finding or hypothesis derived from a failed tool call — cannot be admitted while this stands, regardless of corroboration">
+                ⚠ tool error
+              </Badge>
+            )}
             <span>
               raised by {proposer.kind === 'agent' && <AgentMark />} {proposerLabel(proposer)}
             </span>

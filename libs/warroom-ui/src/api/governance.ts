@@ -147,6 +147,10 @@ export interface ContextItem {
   entry?: EntryTrail;
   removals: RemovalTrail[];
   pulls: PullSummary[];
+  /** Feature 20260920-132909 (US1/FR-004): true when this claim's evidence is
+   * tainted by a failed tool call — visible to anyone deciding whether to
+   * corroborate it, not just discoverable after the fact. */
+  taintedByToolError?: boolean;
   /** 0..1, the ordering key for the waiting list (FR-009). */
   closenessToDecision: number;
   contributorKeys: string[];

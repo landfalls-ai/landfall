@@ -329,3 +329,117 @@ describe('feature 20260904-095747 (D1 review, finding 14) — the owning human o
     expect(decideAdmission(c, { ...noEvidence, positions: [corr(ravi)] }, POLICY, NOW).admit).toBe(true);
   });
 });
+
+// Feature 20260920-132909 (US1) — tool-error taint gates EVERY admission path.
+describe('INVARIANT — a tool-error-tainted claim never admits, by any route', () => {
+  it('blocks the auto-admit carve-out even with a successful verification', () => {
+    const c = claim({ class: 'observation', author: bot });
+    const out = decideAdmission(c, { ...noEvidence, verifications: [verify('succeeded')], taintedByToolError: true }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+    expect(out.shortfall?.missing.toolErrorTaint).toBe(true);
+  });
+
+  it('blocks ordinary corroboration regardless of corroborator count', () => {
+    const c = claim({ class: 'causal', author: dana });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(ravi), corr(sam)], taintedByToolError: true }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+    expect(out.shortfall?.missing.toolErrorTaint).toBe(true);
+    expect(out.contributions.some((c2) => c2.signal === 'tool-error-taint')).toBe(true);
+  });
+
+  it('an untainted claim with the identical evidence still admits — the flag alone is what changes', () => {
+    const c = claim({ class: 'causal', author: dana });
+    const evidence = { ...noEvidence, positions: [corr(ravi), corr(sam)] };
+    expect(decideAdmission(c, evidence, POLICY, NOW).admit).toBe(true);
+    expect(decideAdmission(c, { ...evidence, taintedByToolError: false }, POLICY, NOW).admit).toBe(true);
+  });
+
+  it('an absent taintedByToolError field preserves today\'s exact behavior (optional, defaulted)', () => {
+    const c = claim({ class: 'observation', author: bot });
+    const out = decideAdmission(c, { ...noEvidence, verifications: [verify('succeeded')] }, POLICY, NOW);
+    expect(out.admit).toBe(true);
+    expect(out.shortfall).toBeUndefined();
+  });
+});
+
+// Feature 20260920-132909 (US2) — agents alone admitting an observation while
+// a human has explicitly toggled autonomous mode on.
+describe('INVARIANT — autonomous mode lets agents alone admit a plain observation, and only that', () => {
+  it('admits an observation once bar.corroborators + 1 DISTINCT AGENTS agree, with a distinct trigger', () => {
+    // Agent-authored, agent-corroborated — no human anywhere in the chain, so
+    // this can ONLY admit via the new autonomous path, never bar-met.
+    const c = claim({ class: 'observation', author: bot });
+    // incident/observation bar.corroborators === 1, so this path needs 2.
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot2), corr(bot3)], isAutonomousModeOn: true }, POLICY, NOW);
+    expect(out.admit).toBe(true);
+    expect(out.trigger).toBe('autonomous-mode');
+    expect(out.contributions.some((c2) => c2.signal === 'autonomous-agreement')).toBe(true);
+  });
+
+  it('does NOT admit with only one agent corroborator (one short of bar.corroborators + 1)', () => {
+    const c = claim({ class: 'observation', author: bot });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot2)], isAutonomousModeOn: true }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+  });
+
+  it('a platform-verification substitution does NOT count toward the distinct-agent requirement', () => {
+    const c = claim({ class: 'observation', author: dana });
+    // One agent corroborator + a successful verification meets `effectiveCorroborators`,
+    // but the autonomous path counts DISTINCT AGENTS specifically, not that blended count.
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot)], verifications: [verify('succeeded')], isAutonomousModeOn: true }, POLICY, NOW);
+    expect(out.trigger).not.toBe('autonomous-mode');
+  });
+
+  it('with autonomous mode OFF (default), the identical agreement admits nothing via this path', () => {
+    const c = claim({ class: 'observation', author: bot });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot2), corr(bot3)] }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+  });
+
+  it('with one human position present, the normal human-required rule still applies unchanged', () => {
+    const c = claim({ class: 'observation', author: dana });
+    const withHuman = decideAdmission(c, { ...noEvidence, positions: [corr(ravi)], isAutonomousModeOn: true }, POLICY, NOW);
+    expect(withHuman.admit).toBe(true); // bar-met the ordinary way (human in chain, 1 corroborator)
+    expect(withHuman.trigger).toBe('bar-met');
+  });
+
+  it('a per-engagement tighten to requireMemberCorroborator still binds this path (memberOk)', () => {
+    const tightPolicy: AdmissionPolicy = {
+      ...POLICY,
+      bars: { ...POLICY.bars, observation: { ...POLICY.bars.observation, requireMemberCorroborator: true } },
+    };
+    const c = claim({ class: 'observation', author: dana });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot), corr(bot2)], isAutonomousModeOn: true }, tightPolicy, NOW);
+    expect(out.admit).toBe(false);
+  });
+
+  it.each<ClaimClass>(['causal', 'directive'])('a %s claim is NEVER admitted by this path, however many agents agree', (cls) => {
+    const c = claim({ class: cls, author: dana });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot), corr(bot2), corr(bot3)], isAutonomousModeOn: true }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+  });
+
+  it('the existing INVARIANT 1 correlation case is untouched (Decision 5 — correlation was deliberately excluded)', () => {
+    const c = claim({ class: 'correlation', author: bot });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(bot2), corr(bot3)], isAutonomousModeOn: true }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+  });
+});
+
+// Feature 20260920-132909 — US1 x US2: the disjoint-scope fix, proven at the
+// decision-function level (the end-to-end proof, an edge.finding self-report
+// flowing all the way to a tainted staged claim, is an integration concern —
+// see quickstart.md).
+describe('INVARIANT — a tainted observation is never autonomously admitted, however many agents agree', () => {
+  it('taint beats autonomous mode even with plenty of distinct agent corroborators', () => {
+    const c = claim({ class: 'observation', author: dana });
+    const out = decideAdmission(
+      c,
+      { ...noEvidence, positions: [corr(bot), corr(bot2), corr(bot3)], isAutonomousModeOn: true, taintedByToolError: true },
+      POLICY,
+      NOW,
+    );
+    expect(out.admit).toBe(false);
+    expect(out.shortfall?.missing.toolErrorTaint).toBe(true);
+  });
+});

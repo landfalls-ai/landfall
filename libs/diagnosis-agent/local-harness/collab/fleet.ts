@@ -294,6 +294,10 @@ export interface SpawnOptions {
   runDir: string;
   joinMode: 'link' | 'token';
   log: (line: string) => void;
+  /** Run in THIS directory with the machine's own runtime dirs instead of an
+   * isolated home: the stand-in for a helper the person's own agent spawned,
+   * which shares their room daemon (feature 20260922-local-room-daemon). */
+  shareWorkspace?: string;
 }
 
 /** Mint a join link AS this investigator and spawn an isolated `landfall serve`
@@ -312,15 +316,17 @@ export async function spawnAgent(opts: SpawnOptions): Promise<AgentHandle> {
   const env: Record<string, string> = {
     LANDFALL_BASE_URL: CORE_API_BASE_URL,
     LANDFALL_AGENT_LABEL: opts.label,
-    XDG_CONFIG_HOME: config,
-    XDG_STATE_HOME: state,
-    XDG_RUNTIME_DIR: runtime,
     // Never inherit a developer's own env-config into a harness agent.
     LANDFALL_LINK: '',
     LANDFALL_SLUG: '',
     LANDFALL_INCIDENT: '',
     LANDFALL_TOKEN: '',
   };
+  if (!opts.shareWorkspace) {
+    env['XDG_CONFIG_HOME'] = config;
+    env['XDG_STATE_HOME'] = state;
+    env['XDG_RUNTIME_DIR'] = runtime;
+  }
 
   if (opts.joinMode === 'token') {
     // The feature-012 explicit path: the member's own session token, no link.
@@ -339,7 +345,7 @@ export async function spawnAgent(opts: SpawnOptions): Promise<AgentHandle> {
   }
 
   const startedAt = Date.now();
-  const proc = await McpProcess.start(env, { cwd: workspace });
+  const proc = await McpProcess.start(env, { cwd: opts.shareWorkspace ?? workspace });
   opts.log(`agent ${opts.label} joined as ${opts.investigator.name} via ${opts.joinMode} (pid ${proc.pid ?? '?'}, ${Date.now() - startedAt}ms)`);
   return { label: opts.label, investigator: opts.investigator, proc, dir, joinMode: opts.joinMode, joinedAt: Date.now() };
 }

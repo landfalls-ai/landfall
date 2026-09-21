@@ -469,6 +469,14 @@ export function DocsIndex(): React.ReactElement {
             vote, who pulled it, and how an item is voted back out.
           </div>
         </a>
+        <a className="doc-card" href="/architecture/investigator-terminal">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">Your terminal and the CLI</div>
+          <div className="dc-desc">
+            How the landfall CLI, the room daemon, the lifecycle hooks and the status line keep
+            your own coding agent current on an incident without interrupting you.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/org-memory">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Grandbo (org memory) architecture</div>

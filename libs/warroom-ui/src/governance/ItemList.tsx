@@ -47,6 +47,12 @@ export interface ItemActions {
    * (feature 20260904-095747, D2 / FR-007). Rendered only when the host says
    * the viewer is an org admin AND the org setting is on. */
   adminAdmit?: (seq: number, reason: string) => void;
+  /** Feature 20260920-132909 (US3): any human durably marks an already-
+   * admitted claim invalid, with a required reason — distinct from `voteOut`
+   * above (a multi-party quorum vote, 029); this is a single human's durable
+   * decision (`AdmissionService.override({decision:'demote'})`), the same
+   * mechanism that can also correct something agents admitted alone. */
+  demoteClaim?: (seq: number, reason: string) => void;
 }
 
 export interface ItemListProps {
@@ -258,6 +264,24 @@ export function ItemControls({ item, section, actions, canVote, viewerHumanActor
         <Button variant="ghost" small disabled={!canVote} title={voteTitle ?? 'Keep: this item is valid context'} onClick={() => actions.keepItem(item.anchorSeq)}>
           ✓ Keep
         </Button>
+        {/* Feature 20260920-132909 (US3): a single human's durable decision
+            (`AdmissionService.override`), distinct from `voteOut`'s
+            multi-party quorum above — this is what lets a human immediately
+            correct something agents admitted alone (User Story 2), not just
+            start a vote. A CLAIM route: findings only, like `adminAdmit`
+            above, and it uses the claim's own seq (`findingSeq`), not
+            `anchorSeq` (029's separate context-item identity). */}
+        {isFinding && actions.demoteClaim && (
+          <Button
+            variant="ghost"
+            small
+            disabled={!canVote || !trimmed}
+            title={voteTitle ?? (trimmed ? 'Immediately mark this item invalid, with your reason (does not wait for other votes)' : 'A reason is required to mark an item invalid')}
+            onClick={() => actions.demoteClaim?.(findingSeq!, trimmed)}
+          >
+            ⊘ Mark invalid
+          </Button>
+        )}
         {item.pulls.length > 0 && (
           <span className="ds-muted gov-pulled-by" data-testid="pulled-by" style={{ flexBasis: '100%', fontSize: 12 }}>
             pulled by {item.pulls.map((p) => actorName(p.member)).join(', ')}
@@ -464,6 +488,14 @@ function ItemRowImpl({ item, section, actions, canVote, viewerHumanActorId, hist
       {item.derivedLevel && (
         <Badge small tone={LEVEL_TONE[item.derivedLevel]} title="Level the admission engine derived from the evidence">
           {item.derivedLevel}
+        </Badge>
+      )}
+      {/* Feature 20260920-132909 (US1/FR-004): visible on the COLLAPSED row,
+          not only behind the chevron — anyone deciding whether to
+          corroborate must see this without expanding the item. */}
+      {item.taintedByToolError && (
+        <Badge small tone="danger" title="Cites a finding or hypothesis derived from a failed tool call — cannot be admitted while this stands, regardless of corroboration">
+          ⚠ tool error
         </Badge>
       )}
       <span className="ds-mono ds-muted" data-testid="tally" title={barText(item.bar)}>

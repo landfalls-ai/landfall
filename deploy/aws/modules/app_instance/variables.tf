@@ -54,6 +54,21 @@ variable "use_managed_cache" {
   default     = false
 }
 
+variable "redis_host_port" {
+  description = <<-EOT
+    Bare `host:port` (no scheme, no credentials) for the environment's real Redis/Valkey —
+    this module has no direct dependency on modules/cache, so the caller computes this the
+    same way modules/cache's own redis_url output does internally (ElastiCache's
+    primary_endpoint_address:port when use_managed_cache, else the compose-internal "redis:6379"
+    the container above resolves to). 2026-09-20 (specs/20260919-voice-passive-presence):
+    consumed by the docker-compose template's `livekit`/`egress` services, which need a bare
+    address (LiveKit's REDIS_HOST env var, Egress's config-body `redis.address`) — core-api's
+    own REDIS_URL (a full `redis://...` URL) isn't that shape.
+  EOT
+  type        = string
+  default     = "redis:6379"
+}
+
 variable "rotate_rds_app_role" {
   description = <<-EOT
     true when this environment keeps the least-privilege landfall_app/landfall role split

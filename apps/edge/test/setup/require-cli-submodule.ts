@@ -32,6 +32,67 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * commit is not the regression check it claims to be, so the pin is asserted
  * alongside the presence check.
  *
+ * Re-pinned 2026-09-20 (20260920-132909-agent-corroboration-toolerror-gate):
+ * landfalls-ai/landfall-cli#15 (every read names the agent instance) and #16
+ * (share_with_room gains an optional `sourceQueryFailed` self-report) both
+ * landed on `main` since the 2026-09-13 re-pin. Neither adds, removes, or
+ * renames a tool — #15 only appends a query param to read calls
+ * (internal/client/client.go), #16 only adds one optional argument to
+ * share_with_room's existing InputSchema (internal/tools/tools.go).
+ * Confirmed against the live source: `git diff c040288..5a04cc9 --stat`
+ * touches no tool-registration file besides tools.go's +7-line schema
+ * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
+ * distinct names.
+ *
+ * Re-pinned 2026-09-21 (20260921-daemon-us3-us5), five bumps on this branch
+ * after v0.8.1, all confined to internal/cli, internal/daemon, internal/spool and
+ * internal/tools/instructions.go (no tool added, removed or renamed; counts
+ * unchanged at 17 / 19 / 12 / 20):
+ *   v0.8.2 landfalls-ai/landfall-cli#23  a front end re-attaches after a daemon
+ *                                        restart; a restored room nobody reads idles out
+ *   v0.8.3 landfalls-ai/landfall-cli#24  daemon log lines carry timestamps and
+ *                                        attach/restore/stop events
+ *   v0.8.4 landfalls-ai/landfall-cli#25  restore backfills the ring from the server;
+ *                                        new readers start at the frame position
+ *   v0.8.5 landfalls-ai/landfall-cli#26  join guidance: share working-directory
+ *                                        content when the person explicitly asks;
+ *                                        the hold is the safeguard
+ *   v0.8.6 landfalls-ai/landfall-cli#27  `landfall held` / `allow-cwd` messages say
+ *                                        the daemon must be alive (ba979d2)
+ *
+ * Re-pinned 2026-09-21 (20260921-daemon-us3-us5): landfalls-ai/landfall-cli#21
+ * (v0.8.1) adds the working-directory hold (`landfall held`, `landfall
+ * allow-cwd`), the daemon-rung doorbell and the `subscribe` stream. No tool
+ * added, removed or renamed (share_with_room's schema unchanged; only the
+ * handler's result text differs), so the counts stay 17 / 19 / 12 / 20.
+ *
+ * Re-pinned 2026-09-21 (20260922-local-room-daemon): landfalls-ai/landfall-cli#20
+ * (v0.8.0) adds the per-user room daemon (`landfall daemon`, `landfall rooms`)
+ * and makes serve a front end of it. No tool added, removed or renamed
+ * (internal/tools/tools.go untouched), so the counts stay 17 / 19 / 12 / 20
+ * and only the pin moves.
+ *
+ * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.9): landfalls-ai/landfall-cli#19
+ * (v0.7.9) joins in the person's own session (no fork), adds a person-facing
+ * queue behind the status count, an OS notification for addressed chat, and an
+ * OPTIONAL `kind` argument on share_with_room. `git diff cd15b06..c2ba637
+ * --stat` touches tools.go only for that one optional property and the
+ * instructions text — no tool added, removed or renamed — so the counts stay
+ * 17 / 19 / 12 / 20 and only the pin moves.
+ *
+ * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.8): landfalls-ai/landfall-cli#18
+ * (v0.7.8) makes the Claude Code status line refresh while idle
+ * (`refreshInterval: 5`) and count only non-plumbing events. `git diff
+ * c4bae81..cd15b06 --stat` touches internal/hooks only — no tool-registration
+ * file — so the counts stay 17 / 19 / 12 / 20 and only the pin moves.
+ *
+ * Re-pinned 2026-09-21 (20260921-cli-pin-v0.7.7): landfalls-ai/landfall-cli#17
+ * (v0.7.7) makes the Stop and prompt hooks ignore room plumbing and files a
+ * hand-off addressed to a person as a note. `git diff 5a04cc9..c4bae81 --stat`
+ * touches internal/hooks, internal/realtime and internal/bridge only — no
+ * tool-registration file — so the counts stay 17 base / 19 direct / 12 bridge
+ * / 20 distinct names and the fixture below only records the new pin.
+ *
  * Re-pinned 2026-09-13 (20260913-harness-read-artifact): `read_artifact`
  * (landfalls-ai/landfall-cli#14) joined the base literal, so the fixture now
  * enumerates 17 base / 19 direct / 12 bridge / 20 distinct names.
@@ -44,7 +105,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = 'c04028814a69a551c4e1958bfcaeb090b99c3c90';
+export const CLI_PINNED_COMMIT = 'ba979d2056d132d2c36922d74d038afa69febdb0';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

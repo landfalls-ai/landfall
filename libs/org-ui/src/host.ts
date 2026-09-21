@@ -56,7 +56,7 @@ export interface DocFrameProps {
   slug: string;
   incident: string;
   tab: Exclude<IncidentTab, 'canvas'>;
-  doc: { note?: React.ReactNode; actions?: React.ReactNode; width?: number; children: React.ReactNode };
+  doc: { note?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode };
 }
 
 export interface OrgHost {

@@ -214,6 +214,48 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
     expect(executed?.payload).toEqual({ widgetId: `w-codefinding-${findingSeq}`, type: 'codeFinding', status: 'rendered', data: { codeRef, snippet, findingSeq } });
   });
 
+  it('feature 20260920-132909 (US1): a finding citing a resource whose query just failed is flagged toolError: true (parity with diagnosis.service.ts, built from scratch here)', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'query-failed', source: 'aws', operation: 'describeServices', resource: 'ecs/service', error: 'not emulated' });
+      ports.finding({ text: 'the service is unhealthy', resource: 'ecs/service' });
+      return { text: 'see the finding', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, what does the ECS service look like?', 0));
+
+    const finding = events.find((e) => e.type === 'agent.finding');
+    expect(finding?.payload.toolError).toBe(true);
+  });
+
+  it('feature 20260920-132909 (US1): a finding citing an UNRELATED resource is not flagged, even after a different resource failed', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'query-failed', source: 'aws', operation: 'describeServices', resource: 'ecs/service', error: 'not emulated' });
+      ports.finding({ text: 'p95 rose', resource: 'checkout-service/latency' });
+      return { text: 'see the finding', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, what does latency look like?', 0));
+
+    const finding = events.find((e) => e.type === 'agent.finding');
+    expect(finding?.payload).not.toHaveProperty('toolError');
+  });
+
+  it('feature 20260920-132909 (US1): a hypothesis whose evidence cites a resource that just failed is flagged toolError: true', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'query-failed', source: 'aws', operation: 'describeServices', resource: 'ecs/service', error: 'not emulated' });
+      ports.hypothesis({ statement: 'the ECS service is the root cause', evidence: ['ecs/service'] });
+      return { text: 'see the hypothesis', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, what caused it?', 0));
+
+    const hyp = events.find((e) => e.type === 'agent.hypothesis.raised');
+    expect(hyp?.payload.toolError).toBe(true);
+  });
+
   it('feature 20260819 follow-up: a finding with no codeRef/snippet produces no codeFinding widget (unchanged behavior)', async () => {
     mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
       ports.finding({ text: 'error rate spiked', resource: 'cloudwatch/query' });

@@ -42,6 +42,7 @@ function hook(over: Partial<UseGovernance> = {}): UseGovernance {
     restoreItem: jest.fn(),
     stage: jest.fn(),
     adminAdmit: jest.fn(),
+    demoteClaim: jest.fn(),
     ...over,
   };
 }
