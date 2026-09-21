@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260921-112107-widget-resource-identity`
 **Created**: 2026-09-21
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
+**Status**: Planned <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: "The widget should have ... info selectable that will show all widget info (on resource)". Phase 3 of `specs/20260921-widget-review/review.md` (Proposal C): one entity vocabulary, an entity on every widget, a resource page, and cross-highlight.
 
 **Source**: the widget review; phases 1 and 2 (`specs/20260921-092354-widget-menu-info-view/`, `specs/20260921-102919-widget-brush-zoom/`) shipped the card menu, info view and zoom this builds on.
@@ -57,22 +57,26 @@ group and a generic query; open Info on each; the Resource section shows the rig
 
 Triggers, widgets, the architecture map and organisational memory refer to entities with one
 shape: a kind from an open but named vocabulary, an identifier, an optional human label, and an
-optional list of related entities. Nothing that flows through the timeline loses the kind it was
-given (today several kinds are silently flattened to "unknown"), and a trigger that only knows the
-incident title no longer pretends the title is an entity.
+optional list of related entities. The incident record keeps the full entity a trigger resolved,
+including its related entities (today the relation chain is dropped at the wire), and the
+signal-scoping read no longer flattens unfamiliar kinds to "unknown". A trigger that only knows the
+incident title keeps today's placeholder for display but that placeholder never becomes an entity
+key, so it can never appear on a resource page.
 
 **Why this priority**: without it the resource page would join on three incompatible shapes.
 
-**Independent Test**: a trigger resolved as `external_dependency` or `heartbeat` keeps that kind on
-the incident record; a simulation scenario that names a database no longer files it as unknown;
-the per-provider contract tests keep passing; a trigger with no usable hint records no entity.
+**Independent Test**: a trigger resolved as `external_dependency` or `heartbeat` is read back with
+that kind by the signal scope; a trigger whose resolver found a distribution with an upstream service
+records both; a simulation scenario that names a database no longer files it as unknown; the
+per-provider contract tests keep passing; a title-only trigger records no entity key.
 
 **Acceptance Scenarios**:
 
 1. **Given** a trigger whose provider resolves an entity of any kind, **When** the incident is
-   opened, **Then** the incident record carries that kind and id unchanged.
-2. **Given** a trigger with no usable entity hint, **Then** no entity is recorded (the title is not
-   used as an id).
+   opened, **Then** the record carries that kind, id and relations, and every read returns them
+   unchanged.
+2. **Given** a trigger with no usable entity hint, **Then** no entity key is recorded and the
+   incident never appears on any resource page.
 3. **Given** the six simulation scenarios, **Then** each names its subject with a kind from the
    vocabulary rather than "unknown".
 4. **Given** an entity, **Then** it has one canonical key (kind and id, normalised) that every
@@ -152,7 +156,8 @@ leave: all bright.
   `id`, optional `label`, optional `relations` (kind and id pairs). Kinds MUST NOT be flattened at
   any boundary.
 - **FR-002**: Every entity MUST have one canonical key computed the same way everywhere.
-- **FR-003**: A trigger with no usable entity hint MUST record no entity (never the title).
+- **FR-003**: A trigger with no usable entity hint MUST record no entity key; the title-derived
+  placeholder it records today for display MUST never be indexable or reachable as a resource.
 - **FR-004**: When a widget is built, the platform MUST derive its entity from the read (source,
   operation, resource, parameters) using published rules: ARNs, provider dimensions naming a
   distribution, target group or service, log group parameters, and the organisation's catalogue
@@ -168,7 +173,8 @@ leave: all bright.
 - **FR-007**: The resource page MUST be available in the web app and the Edge panel through the
   shared organisation pages.
 - **FR-008**: The resource page's reads MUST be tenant-scoped like every other organisation read
-  and MUST be a single query per section (no per-incident fan-out).
+  and MUST be a bounded number of indexed queries (rows and a count per section, one title lookup),
+  never a per-incident fan-out.
 - **FR-009**: Widget cards MUST carry their entity key so that hovering an entity chip in the info
   view dims every card without that key; leaving restores; the effect is viewer-local and per
   session.
@@ -195,8 +201,8 @@ leave: all bright.
   carries an entity; on a generic `<source>/query` read with a distribution dimension, the same.
 - **SC-002**: The resource page for the demo distribution lists every incident that built a widget
   on it, from one request, in under two seconds for fifty incidents.
-- **SC-003**: No kind is lost between a trigger's resolver and the incident record (a test per
-  previously-flattened kind).
+- **SC-003**: No kind or relation is lost between a trigger's resolver and what the signal scope
+  and the incident list read back (a test per previously-flattened kind, and one for relations).
 - **SC-004**: Hovering an entity chip dims non-matching cards with no network request.
 - **SC-005**: All existing trigger, incident-events, widget and mutation-guard suites pass.
 

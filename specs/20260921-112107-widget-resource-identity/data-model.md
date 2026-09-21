@@ -31,12 +31,12 @@ parseEntityKey(key) → { kind, id } | null         // split on the first ':'
 
 `entityKey` is a projection field (derivable from `entity`), written for the index.
 
-## 3. Migration `0058_timeline_entity_key`
+## 3. Migration `0068_timeline_entity_key`
 
 ```sql
 CREATE INDEX IF NOT EXISTS timeline_events_entity_key
-  ON timeline_events (tenant_id, (payload->>'entityKey'))
-  WHERE payload ? 'entityKey';
+  ON timeline_events (tenant_id, type, (payload->>'entityKey'), occurred_at DESC)
+  WHERE (payload->>'entityKey') IS NOT NULL;
 ```
 
 No table change; RLS unchanged.
@@ -57,7 +57,7 @@ ResourcePageView {
 IncidentRef { id, number, displayId, title, status, severity, createdAt }
 ```
 
-`GET /o/:slug/resources/:key` (key URL-encoded). 400 when `parseEntityKey` fails.
+`GET /o/:slug/resources?key=<entityKey, URL-encoded>` (key URL-encoded). 400 when `parseEntityKey` fails.
 
 ## 6. Routes
 

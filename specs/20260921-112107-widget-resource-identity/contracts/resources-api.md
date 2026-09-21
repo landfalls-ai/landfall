@@ -1,6 +1,6 @@
 # Contract: resource page read
 
-`GET /o/:slug/resources/:key`
+`GET /o/:slug/resources?key=<entityKey, URL-encoded>`
 
 Guards: `SessionAuthGuard`, `PoliciesGuard`, `@RequirePermission('member', organization)` (the
 incidents controller's pattern). `:key` is `entityKey` URL-encoded (`cloudfront_distribution:E123ABC`).

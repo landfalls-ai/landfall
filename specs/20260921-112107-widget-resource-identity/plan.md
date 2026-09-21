@@ -7,13 +7,15 @@
 One `EntityRef` in `libs/contracts` (open kind vocabulary, canonical key) replaces the three
 incompatible shapes; `WidgetBuildService` derives a widget's entity from its read with published
 rules and stamps it (plus a flat `entityKey`) on the build record and render provenance; triggers
-stop flattening kinds and stop using the title as an id; a partial index on `payload->>'entityKey'`
-makes `GET /o/:slug/resources/:key` two indexed queries; a Resources org tab renders the page in
-both hosts; the info view shows an entity chip that links to it and, on hover, dims unrelated cards.
+write the full entity (relations included) and the signal scope stops flattening kinds; a title
+placeholder never gets a key; a partial expression index on `payload->>'entityKey'` read by
+`$queryRaw` makes `GET /o/:slug/resources?key=` a handful of indexed queries; a Resources org tab
+renders the page in both hosts; the info view shows an entity chip that links to it and, on hover,
+dims unrelated cards.
 
 ## Technical Context
 
-TypeScript/React/NestJS as before. **Storage**: one migration (`0058`, partial expression index; no
+TypeScript/React/NestJS as before. **Storage**: one migration (`0068`, partial expression index; no
 table). **Testing**: Jest across contracts, core-api, warroom-ui, org-ui; Playwright.
 **Constraints**: `libs/warroom-ui` cannot import `libs/org-ui` (the chip lives in warroom-ui's `ds`);
 `libs/triggers` must stay free of NestJS; `libs/signals` `EntityKind` widening must not break the
@@ -33,7 +35,7 @@ watcher's `monitoredForEntity`. **Scope**: fifty incidents per section, 500 rows
 
 **Integration Definition of Done**: not applicable (no integration added).
 
-**Mandatory senior design review**: [not yet run].
+**Mandatory senior design review**: run 2026-09-21 against `234ce556`, 13 findings, all folded in (research.md "Senior design review").
 
 ## Source Code
 
@@ -44,18 +46,19 @@ libs/contracts/src/dto/widget-detail.ts               +entity?
 libs/contracts/src/dto/resources.ts                   NEW  ResourcePageViewSchema
 libs/contracts/test/entity.spec.ts                    NEW
 libs/signals/src/model/entity.ts                      EntityKind open; EntityRef = contracts shape
-libs/triggers/src/provider.ts                         EntityRef alias; resolveEntity may return null
-apps/core-api/src/triggers/providers/shared.ts        resolveEntityFromHints → null on no hint
-apps/core-api/src/triggers/resolve.ts                 entity optional; entityKey written
+libs/triggers/src/provider.ts                         EntityRef = contracts type alias (resolveEntity stays non-null)
+apps/core-api/src/architecture-map/postgres-architecture-map-store.ts  +findElementByKeys(tenantId, keys[])
+apps/core-api/src/triggers/providers/shared.ts        resolveEntityFromHints marks derivedFrom title
+apps/core-api/src/triggers/triggers.service.ts        writes full entity + entityKey (not for title placeholders)
 apps/core-api/src/signals/signals.service.ts          coerceEntityKind removed
 apps/core-api/src/incidents/incident-events.ts        readEntity via EntityRefSchema (label/relations kept)
 apps/core-api/src/dashboards/widget-entity.ts         NEW  deriveWidgetEntity + spec
 apps/core-api/src/dashboards/live-resource-catalog.ts +entityForCatalogKey
 apps/core-api/src/dashboards/widget-build.service.ts  stamps entity + entityKey on validated, entity on provenance
 apps/core-api/src/dashboards/widget-detail.ts         +entity
-apps/core-api/src/resources/resources.{module,controller,service}.ts  NEW  GET /o/:slug/resources/:key (+ spec)
+apps/core-api/src/resources/resources.{module,controller,service}.ts  NEW  GET /o/:slug/resources?key= via $queryRaw (+ spec)
 apps/core-api/src/app.module.ts                       register ResourcesModule
-libs/persistence/prisma/migrations/0058_timeline_entity_key/migration.sql  NEW
+libs/persistence/prisma/migrations/0068_timeline_entity_key/migration.sql  NEW
 libs/edge-consolidation/src/events.ts                 edge.widget optional entity (validated)
 libs/simulation/src/scenarios/*.ts                    real kinds instead of unknown
 libs/warroom-ui/src/ds/EntityChip.tsx (+test)         NEW
@@ -70,8 +73,8 @@ libs/org-ui/src/host.ts                               OrgRoutes.resources
 libs/org-ui/src/api/resources.ts                      NEW
 libs/org-ui/src/features/resources/ResourcePage.tsx   NEW (+ css)
 libs/org-ui/src/pages/OrgDashboardPage.tsx            tab 'resources'; alert entity chip
-apps/web/src/app/routes.ts, warroomUiHost.ts, shell/AppRail.tsx, shell/railSection.ts
-apps/edge/src/panel/ui/navigation.ts, org-host.ts, main.tsx
+apps/web/src/app/routes.ts, apps/web/src/app/warroomUiHost.ts, apps/web/src/shell/AppRail.tsx, apps/web/src/shell/railSection.ts
+apps/edge/src/panel/ui/navigation.ts, org-host.ts, App.tsx (ORG_TAB/ORG_PAGES)
 apps/web/test/e2e/widget-resource.e2e.ts              NEW
 apps/docs/src/pages/reference/Widgets.tsx             paragraph
 ```

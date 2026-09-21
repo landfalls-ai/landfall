@@ -13,4 +13,4 @@
 
 Tests: `pnpm nx test contracts`, `pnpm nx test core-api --testPathPattern "widget-entity|resources|resolve|incident-events"`,
 `pnpm nx test warroom-ui`, `pnpm nx test org-ui`, `pnpm exec playwright test --config apps/web/playwright.config.ts widget-resource`.
-Migration: `pnpm prisma migrate deploy` (0058 adds the partial index only).
+Migration: `pnpm prisma migrate deploy` (0068 adds the partial index only).
