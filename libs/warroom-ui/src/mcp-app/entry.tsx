@@ -50,7 +50,16 @@ function installInertHost(): void {
   configureWarRoomUi({
     apiBase: '',
     getAccessToken: () => null,
-    href: {} as never,
+    // Every route builder returns undefined, so a chip renders as plain text rather
+    // than as a link this frame could not follow anyway. Spelled out rather than cast
+    // from an empty object, so that a body reaching for a route it expects to exist
+    // gets a defined function returning nothing instead of a property access on {}.
+    href: {
+      warroom: () => undefined,
+      incident: () => undefined,
+      resources: () => undefined,
+      org: () => undefined,
+    } as never,
     navigate: () => undefined,
   } as never);
 }

@@ -78,9 +78,15 @@ carries nothing a responder could mistake for a live control.
   transport and why this is the better design anyway. A test asserts the text is byte-identical.
 - **FR-005**: The UI is read-only. It calls no tool, writes nothing, and makes no network request
   of its own.
-- **FR-005a**: **Every outward link is constructed by Landfall, never taken from the payload.** The
-  one outward action asks the host to open a page under Landfall's own public base URL, built from
-  the incident and widget identifiers. A URL carried inside widget data renders as inert text.
+- **FR-005a**: **There is no outward link, and the reason is a guardrail.** The first draft had the
+  card offer "Open in Landfall". Building that link needs the incident's id, and `incidentId` is on
+  this connector's raw-identifier drop list by name: `redact.ts` records that exempting it was a
+  real identity-guardrail violation, and states that a result carrying it is a bug. The web app
+  resolves an incident only by that id; no route takes the human-readable reference the connector
+  does expose. So the honest answer was to drop the link, not to weaken the rule. Restoring it
+  needs a display-id route or an opaque deep-link token, and that is its own feature.
+  The rule the link would have had to satisfy is kept and still enforced: a URL carried inside
+  widget data never becomes a URL the frame asks the host to open. It renders as inert text.
   This matters because asking the host to open a link IS egress performed on the frame's behalf,
   and widget data is agent-derived from telemetry and repository integrations, so a payload URL is
   attacker-influenceable. Inside the war room such a link is an ordinary anchor on Landfall's own

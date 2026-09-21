@@ -33,7 +33,14 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /**
  * Build a link into Landfall, or return undefined.
  *
- * **This is the only way a URL is ever produced in this frame, and that is the point.**
+ * **Currently unreachable by design, and kept deliberately.** The canvas carries no
+ * incident id to build a link from: that id is on the connector's raw-identifier drop
+ * list, and `IncidentCanvasView` records why exempting it is not an option. So today
+ * the card has no link. This function stays because it encodes the RULE that any
+ * future link must satisfy, and because `readPayload` still calls it to prove that a
+ * URL smuggled into a payload never becomes one.
+ *
+ * **It is the only way a URL could ever be produced in this frame, and that is the point.**
  * Asking the host to open a link is egress performed on the frame's behalf. Widget data
  * is agent-derived from telemetry and repository integrations, and the widget contract
  * validates an external URL only as "starts with https", any host. So a payload-supplied
@@ -63,6 +70,10 @@ export function landfallUrl(baseUrl: unknown, slug: unknown, incidentId: unknown
 export function readPayload(raw: unknown, onOpen?: (url: string) => void): CanvasPayload | null {
   if (!isObj(raw)) return null;
   const widgets = Array.isArray(raw.widgets) ? (raw.widgets.filter(isObj) as unknown as WidgetVM[]) : [];
+  // The server sends no link ingredients today, so this is always undefined. It is
+  // still computed through `landfallUrl` rather than skipped, so that a payload which
+  // somehow carried `baseUrl`/`slug`/`incidentId` would still have to pass every check
+  // instead of finding an unguarded path open.
   const openUrl = landfallUrl(raw.baseUrl, raw.slug, raw.incidentId);
   return {
     title: typeof raw.title === 'string' ? raw.title : '',
@@ -87,17 +98,39 @@ export function isToolResultNotification(msg: unknown): msg is RpcMessage {
 }
 
 /**
- * Pull the payload out of a tool-result notification. The host may hand it over as
- * structured content or as the `_meta`-referenced view; both are read, neither is
- * required.
+ * The key the server writes the canvas under. Namespaced to Landfall's own domain
+ * because the specification reserves `modelcontextprotocol.io/` prefixes.
+ *
+ * This constant is the contract between two files that cannot import each other:
+ * `libs/mcp-gateway/src/mapping.ts` writes it, this reads it. Getting it wrong is
+ * silent — the frame renders its waiting state forever and every test still passes —
+ * which is exactly what happened in the first draft, where this function read three
+ * fields the server never writes and never looked at `_meta` at all.
+ */
+export const CANVAS_META_KEY = 'ai.landfalls/canvas';
+
+/**
+ * Pull the canvas out of a tool-result notification.
+ *
+ * `_meta` is where the server actually puts it, so that is checked first and at both
+ * nesting levels, because a host may forward the tool result whole (`params.result`)
+ * or splice its fields onto the notification (`params`). The `structuredContent` and
+ * `payload` fallbacks are kept for hosts that normalise a result differently; they
+ * cost nothing and they are not where Landfall's own server writes.
  */
 export function payloadOf(msg: RpcMessage): unknown {
   const params = isObj(msg.params) ? msg.params : {};
-  if (isObj(params.structuredContent)) return params.structuredContent;
-  if (isObj(params.result)) {
-    const r = params.result;
-    if (isObj(r.structuredContent)) return r.structuredContent;
+  const result = isObj(params.result) ? params.result : undefined;
+
+  for (const envelope of [params, result]) {
+    if (!envelope) continue;
+    const meta = isObj(envelope._meta) ? envelope._meta : undefined;
+    const canvas = meta?.[CANVAS_META_KEY];
+    if (isObj(canvas)) return canvas;
   }
+
+  if (isObj(params.structuredContent)) return params.structuredContent;
+  if (result && isObj(result.structuredContent)) return result.structuredContent;
   return params.payload ?? null;
 }
 
@@ -121,6 +154,13 @@ export function installBridge(render: (payload: CanvasPayload | null) => void): 
   };
 
   const onMessage = (ev: MessageEvent): void => {
+    // Only the embedding host may drive this frame. The extension gives no fixed
+    // parent ORIGIN to compare against (the host differs per product and may be
+    // opaque), so the check that is actually available and actually meaningful is the
+    // source: a message from any other window or frame is ignored. Defence in depth
+    // rather than the primary control, since the frame holds no credential, makes no
+    // network call, and constructs its own links regardless of what it is told.
+    if (ev.source !== window.parent) return;
     const msg: unknown = ev.data;
     if (!isToolResultNotification(msg)) return;
     render(readPayload(payloadOf(msg), openLink));

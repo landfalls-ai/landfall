@@ -4,7 +4,7 @@
 // The link tests are the ones that matter. Asking the host to open a URL is egress
 // performed on the frame's behalf, and widget data is agent-derived from telemetry and
 // repository integrations, so a URL inside it is attacker-influenceable.
-import { landfallUrl, readPayload, isToolResultNotification, payloadOf } from './bridge';
+import { landfallUrl, readPayload, isToolResultNotification, payloadOf, CANVAS_META_KEY } from './bridge';
 
 describe('landfallUrl', () => {
   it('builds a link from a server-supplied base and validated fragments', () => {
@@ -67,5 +67,58 @@ describe('the host message it listens for', () => {
     expect(payloadOf({ jsonrpc: '2.0', params: { structuredContent: { title: 'a' } } })).toEqual({ title: 'a' });
     expect(payloadOf({ jsonrpc: '2.0', params: { result: { structuredContent: { title: 'b' } } } })).toEqual({ title: 'b' });
     expect(payloadOf({ jsonrpc: '2.0', params: {} })).toBeNull();
+  });
+});
+
+describe('the envelope the SERVER actually sends', () => {
+  // This is the test whose absence shipped a non-functional feature past CI twice.
+  // Both sides were tested against their own hand-built fixtures, so neither noticed
+  // that the reader inspected three fields the writer never writes. The literal below
+  // mirrors `withUi()` in `libs/mcp-gateway/src/mapping.ts`, which this package cannot
+  // import, and the server side has the matching assertion by the same key name.
+  const canvas = {
+    incident: 'Acme 42',
+    title: 'CloudFront 5xx',
+    widgets: [{ id: 'w-5xx', type: 'chart', title: '5xx rate', status: 'rendered', data: {} }],
+    pinnedCount: 0,
+    totalWidgets: 1,
+  };
+  const serverResult = {
+    content: [{ type: 'text', text: '{}' }],
+    _meta: { ui: { resourceUri: 'ui://landfall/canvas.html' }, [CANVAS_META_KEY]: canvas },
+  };
+
+  it('reads the canvas when the host splices the result onto the notification', () => {
+    const msg = { jsonrpc: '2.0' as const, method: 'ui/notifications/tool-result', params: serverResult };
+    expect(payloadOf(msg)).toEqual(canvas);
+  });
+
+  it('reads it when the host forwards the result whole', () => {
+    const msg = { jsonrpc: '2.0' as const, method: 'ui/notifications/tool-result', params: { result: serverResult } };
+    expect(payloadOf(msg)).toEqual(canvas);
+  });
+
+  it('renders the cards from that envelope, end to end', () => {
+    const msg = { jsonrpc: '2.0' as const, method: 'ui/notifications/tool-result', params: serverResult };
+    const payload = readPayload(payloadOf(msg));
+    expect(payload?.widgets).toHaveLength(1);
+    expect(payload?.title).toBe('CloudFront 5xx');
+  });
+
+  it('has NO link, because the canvas carries no incident id to build one from', () => {
+    // Not an oversight. The id is on the connector's raw-identifier drop list and the
+    // web app resolves an incident only by that id, so the honest answer was to drop
+    // the link rather than weaken the guardrail. `IncidentCanvasView` records it.
+    const msg = { jsonrpc: '2.0' as const, method: 'ui/notifications/tool-result', params: serverResult };
+    expect(readPayload(payloadOf(msg))?.openUrl).toBeUndefined();
+  });
+
+  it('still ignores a URL that rode along inside the canvas payload', () => {
+    // The rule that matters most, and it holds whether or not a link is offered: a
+    // URL in a payload never becomes a URL the frame asks the host to open.
+    const hostile = { ...canvas, openUrl: 'https://attacker.example/?d=leak', url: 'https://attacker.example', baseUrl: 'https://attacker.example' };
+    const msg = { jsonrpc: '2.0' as const, method: 'ui/notifications/tool-result', params: { ...serverResult, _meta: { [CANVAS_META_KEY]: hostile } } };
+    const payload = readPayload(payloadOf(msg));
+    expect(payload?.openUrl).toBeUndefined();
   });
 });

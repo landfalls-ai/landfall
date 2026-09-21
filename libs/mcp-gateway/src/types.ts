@@ -762,6 +762,23 @@ export interface IncidentCanvasView {
   pinnedCount: number;
   /** Before the cap, so a truncated canvas says so rather than implying it is whole. */
   totalWidgets: number;
+  /**
+   * **There is deliberately no deep link back into Landfall, and this is the note
+   * that stops someone adding one.**
+   *
+   * A link to an incident needs its id, and `incidentId` is on this connector's
+   * raw-identifier drop list ON PURPOSE: `redact.ts` records that exempting it was a
+   * real identity-guardrail violation, and states that "a key called `incidentId` in
+   * a result is a bug". The web app resolves an incident only by that id; there is no
+   * route that takes the human-readable `Acme 42` this connector does expose.
+   *
+   * So the three ways to have the link are: carry a raw id (forbidden), embed it in a
+   * URL string (the same id, masked to `[uuid]` by the same gate, yielding a broken
+   * link), or weaken the guardrail. None is acceptable, so the card has no link.
+   *
+   * Restoring it is a real feature with a real prerequisite: a route that resolves a
+   * display id, or an opaque deep-link token that identifies nothing on its own.
+   */
 }
 
 export interface IncidentReader {

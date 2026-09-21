@@ -88,15 +88,6 @@ import {
 import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
 import { DashboardsService } from '../dashboards/dashboards.service';
 import { IncidentsService } from '../incidents/incidents.service';
-
-/**
- * How many cards one MCP App renders. The war-room canvas has no cap because it is a
- * scrolling wall the responder owns; a panel inside somebody else's chat window is not,
- * and every other widget surface in this repository carries a bound. The view reports
- * the true total alongside, so a truncated canvas says so rather than implying it is
- * whole.
- */
-const MCP_CANVAS_WIDGETS = 24;
 import { AdmissionService } from '../vetting/admission.service';
 import { agentVisible, excludeBookkeeping, type SeqRow } from '../vetting/context-filter';
 import { ContextPullService } from '../edge/context-pull.service';
@@ -118,6 +109,15 @@ export const CLOSED_OVERFETCH = 10 * CLOSED_LIST_LIMIT;
 const FINDING_TYPES = new Set(['agent.finding', 'edge.finding']);
 const HYPOTHESIS_TYPE = 'agent.hypothesis.raised';
 const PROPOSAL_TYPES = new Set(['agent.remediation.proposed', 'edge.action.proposed']);
+/**
+ * How many cards one MCP App renders. The war-room canvas has no cap because it is a
+ * scrolling wall the responder owns; a panel inside somebody else's chat window is not,
+ * and every other widget surface in this repository carries a bound. The view reports
+ * the true total alongside, so a truncated canvas says so rather than implying it is
+ * whole.
+ */
+const MCP_CANVAS_WIDGETS = 24;
+
 /** The one event this connector ever appends (data-model §9). */
 export const ACK_EVENT_TYPE = 'incident.manager.acknowledged';
 
@@ -409,6 +409,8 @@ export class McpIncidentReader implements IncidentReader {
       ...(w.fetchedAt ? { fetchedAt: w.fetchedAt } : {}),
     }));
 
+    // No deep link: see `IncidentCanvasView`. Building one needs the incident's raw
+    // id, which this connector's identity guardrail drops from every result by name.
     return {
       incident: incident.ref.displayId,
       title: incident.ref.title,
