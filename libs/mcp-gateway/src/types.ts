@@ -736,6 +736,34 @@ export interface SignalQueryView {
  * platform's existing tenant-isolated read surfaces. Every method except
  * {@link IncidentReader.acknowledge} is read-only.
  */
+/**
+ * One card on the incident canvas, as the MCP App renders it
+ * (feature 20260921-160000). `data` is the widget's contract-validated payload —
+ * resolved per viewer for a query-backed widget, read from the timeline for a
+ * data-only one — or null when this viewer could not resolve it.
+ */
+export interface CanvasWidgetView {
+  id: string;
+  type: string;
+  title: string;
+  status: 'pending' | 'rendered' | 'no-data' | 'failed';
+  data: Record<string, unknown> | null;
+  entity?: { kind: string; id: string; label?: string };
+  window?: { from: string; to: string };
+  fetchedAt?: string;
+}
+
+/** The incident's canvas: the same cards the war room renders. */
+export interface IncidentCanvasView {
+  incident: string;
+  title: string;
+  widgets: CanvasWidgetView[];
+  /** How many sub-investigation widgets a human pinned to the shared canvas. */
+  pinnedCount: number;
+  /** Before the cap, so a truncated canvas says so rather than implying it is whole. */
+  totalWidgets: number;
+}
+
 export interface IncidentReader {
   /** Ongoing incidents the caller may see. */
   listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]>;
@@ -745,6 +773,12 @@ export interface IncidentReader {
    */
   lookup(scope: SessionScope, query: IncidentQuery): Promise<IncidentCandidate[]>;
   status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView>;
+  /**
+   * 20260921-160000: the incident's widget cards, for the MCP App. Optional on the
+   * port so a reader that cannot render a canvas simply does not implement it, and
+   * the tool falls back to its text.
+   */
+  canvas?(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentCanvasView>;
   summary(scope: SessionScope, incident: ResolvedIncident): Promise<InvestigationSummaryView>;
   sharedContext(
     scope: SessionScope,

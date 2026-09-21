@@ -49,6 +49,7 @@ export {
 export {
   redact,
   serializeToolResult,
+  serializeToolMeta,
   assertNoRawIdentifiers,
   RedactionViolation,
 } from './redact';

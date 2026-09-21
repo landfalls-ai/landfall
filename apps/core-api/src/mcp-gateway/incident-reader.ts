@@ -55,6 +55,7 @@ import {
   type IncidentQuery,
   type IncidentReader,
   type IncidentStatusView,
+  type IncidentCanvasView,
   type InvestigationSummaryView,
   type ManagerBriefView,
   type MemoryMatchView,
@@ -84,7 +85,18 @@ import {
   CLOSED_LIST_LIMIT,
   NOTHING_ON_RECORD_MESSAGE,
 } from '@landfall/mcp-gateway';
+import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
+import { DashboardsService } from '../dashboards/dashboards.service';
 import { IncidentsService } from '../incidents/incidents.service';
+
+/**
+ * How many cards one MCP App renders. The war-room canvas has no cap because it is a
+ * scrolling wall the responder owns; a panel inside somebody else's chat window is not,
+ * and every other widget surface in this repository carries a bound. The view reports
+ * the true total alongside, so a truncated canvas says so rather than implying it is
+ * whole.
+ */
+const MCP_CANVAS_WIDGETS = 24;
 import { AdmissionService } from '../vetting/admission.service';
 import { agentVisible, excludeBookkeeping, type SeqRow } from '../vetting/context-filter';
 import { ContextPullService } from '../edge/context-pull.service';
@@ -323,6 +335,88 @@ export class McpIncidentReader implements IncidentReader {
   // -------------------------------------------------------------------------
   // Per-incident reads — each takes ONE bounded timeline read
   // -------------------------------------------------------------------------
+
+
+  /**
+   * The incident's canvas: the same cards the war room renders
+   * (feature 20260921-160000, for the MCP App).
+   *
+   * **The fold alone is not enough, and getting this wrong renders empty charts.**
+   * A query-backed widget carries no data on the timeline at all — the timeline holds
+   * its module and its provenance, and the data is re-executed on demand. So this
+   * derives the widget id set from the fold and then DELEGATES execution to the same
+   * batch the war-room canvas uses.
+   *
+   * That delegation is also what keeps the product's per-viewer guarantee intact.
+   * The batch resolves each widget through the credential wall as the caller, so a
+   * responder who is not entitled to a source sees exactly what they would see in the
+   * war room. Serving the timeline's last-written data instead would have been a
+   * security regression dressed up as a simplification.
+   *
+   * Pins are folded too: a canvas that ignored them would be a different canvas from
+   * the one the war room shows, which would quietly contradict this feature's own
+   * promise to show the same cards.
+   */
+  /** Lazily, through the module ref, exactly as this reader resolves its other
+   *  cross-module collaborator — the dashboards module is not a constructor
+   *  dependency of the connector and must not become one. */
+  private dashboards(): DashboardsService {
+    return this.moduleRef.get(DashboardsService, { strict: false });
+  }
+
+  async canvas(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentCanvasView> {
+    const tl = await this.timeline(scope, incident);
+    const events = tl.raw.map((e) => ({
+      seq: typeof e.seq === 'number' ? e.seq : undefined,
+      type: String(e.type),
+      payload: (e.payload ?? {}) as Record<string, unknown>,
+    }));
+
+    const projected = projectWidgets(events).filter((w) => w.status !== 'failed');
+    const pinned = pinnedWidgetSeqs(events);
+
+    // Cards whose data is already on the timeline (data-only and platform-built ones)
+    // are complete as folded. The rest must be resolved.
+    const toResolve = projected.filter(needsResolution).map((w) => w.widgetId);
+    const resolved = new Map<string, Record<string, unknown> | null>();
+    if (toResolve.length) {
+      try {
+        const batch = await this.dashboards().getWidgetsData(
+          scope.slug,
+          incident.incidentId,
+          toResolve.slice(0, MCP_CANVAS_WIDGETS),
+          scope.sub,
+        );
+        for (const [id, w] of Object.entries(batch.widgets ?? {})) {
+          const rec = w as { data?: Record<string, unknown> | null } | undefined;
+          resolved.set(id, rec?.data ?? null);
+        }
+      } catch (err) {
+        // An unresolvable batch is not a failed read: the cards that DO have timeline
+        // data are still worth showing, and a card with no data says so on its face.
+        this.logger.warn(`mcp canvas: widget data unavailable for ${incident.ref.displayId}: ${String(err)}`);
+      }
+    }
+
+    const widgets = projected.slice(0, MCP_CANVAS_WIDGETS).map((w) => ({
+      id: w.widgetId,
+      type: w.type,
+      title: w.title,
+      status: w.status,
+      data: needsResolution(w) ? (resolved.get(w.widgetId) ?? null) : (w.data ?? null),
+      ...(w.entity ? { entity: w.entity } : {}),
+      ...(w.window ? { window: w.window } : {}),
+      ...(w.fetchedAt ? { fetchedAt: w.fetchedAt } : {}),
+    }));
+
+    return {
+      incident: incident.ref.displayId,
+      title: incident.ref.title,
+      widgets,
+      pinnedCount: pinned.size,
+      totalWidgets: projected.length,
+    };
+  }
 
   async status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView> {
     const tl = await this.timeline(scope, incident);
