@@ -16,7 +16,8 @@ import {
   type WidgetTransform,
   type WidgetType,
 } from '@landfall/dashboard-engine';
-import { isTimeWindow, isWidgetType, parseWindow, queryBackedTypes, type TimeWindow } from '@landfall/widget-catalog';
+import { WIDGET_CATALOG, isTimeWindow, isWidgetType, parseWindow, queryBackedTypes, type TimeWindow } from '@landfall/widget-catalog';
+import { entityKey, parseEntityKey } from '@landfall/contracts';
 import type { DescriptorConfig } from './dashboards.engine';
 
 /** The structured widget request the agent's add_widget tool emits (via codegen.mjs). */
@@ -25,7 +26,15 @@ export interface AgentWidgetSpec {
   type: string;
   title: string;
   request: {
-    query: {
+    /**
+     * 20260921-140000: a PLATFORM-BUILT widget (a catalog type whose options say
+     * `built: 'platform'`) names the thing it is about instead of a query, because
+     * Landfall builds it from its own records rather than from a telemetry read.
+     * Mutually exclusive with `query` in practice: the platform branch never looks
+     * at `query` and the query branch never looks at this.
+     */
+    subject?: { entityKey: string };
+    query?: {
       source: string;
       operation: string;
       resource: string;
@@ -63,6 +72,12 @@ export interface MappedWidget {
   operation: string;
   resource: string;
   window?: TimeWindow;
+  /**
+   * 20260921-140000: present ONLY for a platform-built widget. Its presence is what
+   * `WidgetBuildService` branches on to call a builder instead of the executor; the
+   * `scope` above is empty for these, because there is no signed query to scope.
+   */
+  subject?: { kind: string; id: string; key: string };
 }
 export interface RejectedWidget {
   ok: false;
@@ -96,6 +111,40 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
   const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
   const { source, operation, resource } = q;
   const reject = (error: string): RejectedWidget => ({ ok: false, widgetId: spec.widgetId, stage: 'scope', error });
+
+  // ---- platform-built widgets (20260921-140000, research R5a) ----------------
+  //
+  // A catalog type whose options say `built: 'platform'` is assembled by Landfall
+  // from its OWN records (today: the architecture map), so it has no source, no
+  // operation, no resource and no signed query, and every check below this block
+  // would refuse it on the first line. It names a SUBJECT instead.
+  //
+  // This branch exists because there was otherwise no path at all by which such a
+  // widget could reach a canvas: `add_widget` is the only agent entry point, it goes
+  // through this function first, and `codeFinding` (the other non-query-backed type)
+  // is not a precedent because nothing ever asks for one — it is synthesised as a
+  // side effect of a finding that carries a code reference.
+  if (isWidgetType(spec.type) && WIDGET_CATALOG[spec.type].options.built === 'platform') {
+    const key = spec.request?.subject?.entityKey;
+    if (!key) return reject(`widget type "${spec.type}" is built by Landfall and must name a subject (an entity key)`);
+    const parsed = parseEntityKey(key);
+    if (!parsed) return reject(`subject "${key}" is not a valid entity key (expected "kind:id")`);
+    return {
+      ok: true,
+      widgetId: spec.widgetId,
+      type: spec.type,
+      transform: 'passthrough',
+      intent: { kind: 'platform' } as unknown as WidgetIntent,
+      // No signed query, so nothing to scope. The builder reads tenant-scoped records
+      // through a store port; it never touches a credential or an external source.
+      scope: { sources: [], operations: [], resources: [] } as unknown as Scope,
+      descriptor: { sourceIndex: 0, operationIndex: 0, resourceIndex: 0 } as unknown as DescriptorConfig,
+      source: 'landfall',
+      operation: 'architecture-map',
+      resource: key,
+      subject: { kind: parsed.kind, id: parsed.id, key: entityKey(parsed) },
+    };
+  }
 
   if (!source || !operation || !resource) return reject('widget query must name a source, operation, and resource');
   if (runScope?.resources && !runScope.resources.includes(resource)) {

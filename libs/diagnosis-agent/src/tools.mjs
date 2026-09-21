@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
 import { inScope as inScopeGuard, isScopedResource, canDiscoverKind } from './guards.mjs';
 import { buildGithubPermalink } from './github-permalink.mjs';
-import { QUERY_BACKED_WIDGET_TYPES } from '@landfall/widget-catalog/src/widget-type-table.cjs';
+import { PLATFORM_BUILT_WIDGET_TYPES, QUERY_BACKED_WIDGET_TYPES } from '@landfall/widget-catalog/src/widget-type-table.cjs';
 
 // 20260822-beacon-core-loop-hardening (Story 2, research.md R2/data-model.md): a widget
 // build that fails is retried with a genuinely different approach; one that can never
@@ -396,7 +396,15 @@ export function buildTools(ctx, ports) {
   const fromCatalog = catalog ? catalog.filter((c) => c.options?.queryBacked !== false && c.type !== 'codeFinding').map((c) => c.type) : [];
   // An empty derived list would turn z.enum into a refuse-everything gate for the
   // whole run; the fallback list is the floor.
-  const buildableTypes = fromCatalog.length ? fromCatalog : [...FALLBACK_WIDGET_TYPES];
+  // 20260921-140000: types Landfall builds from its own records (today `graph`) are
+  // buildable too, but they name a SUBJECT instead of a query. Without this the agent
+  // cannot ask for a topology card at all — the type would be in the catalog it is
+  // shown and absent from the enum it must choose from.
+  const fromCatalogPlatform = catalog ? catalog.filter((c) => c.options?.built === 'platform').map((c) => c.type) : [];
+  const platformTypes = fromCatalogPlatform.length ? fromCatalogPlatform : [...PLATFORM_BUILT_WIDGET_TYPES];
+  const buildableTypes = [...(fromCatalog.length ? fromCatalog : [...FALLBACK_WIDGET_TYPES]), ...platformTypes];
+  /** @param {string} t */
+  const isPlatformBuilt = (t) => platformTypes.includes(t);
 
   const windowSchema = z
     .union([
@@ -413,7 +421,8 @@ export function buildTools(ctx, ports) {
       'connection you used with query_metric, so the canvas shows exactly what you looked at, plus the window ' +
       'you looked at and a groupBy hint when the values split by region/zone/service. Choose widgetType from ' +
       'describe_widget_types (chart for a metric over time, stat for one current number, geo when values are ' +
-      'keyed by a place, table for ranked rows, logView for lines, timeline for events). The dashboard engine ' +
+      'keyed by a place, table for ranked rows, logView for lines, timeline for incident events, events for an ' +
+      'audit trail where the rows have a principal and a resource). The dashboard engine ' +
       'compiles + sandboxes it — this REQUESTS the build; it does not confirm success. Call ' +
       'check_widget_status afterward (with the returned widgetId) before telling anyone the widget exists.',
     inputSchema: z.object({
@@ -421,7 +430,14 @@ export function buildTools(ctx, ports) {
       title: z.string().describe('a short, specific card title (e.g. "5xx rate by region")'),
       source: z.string().optional().describe('the source you read from (defaults to the resource\'s capability)'),
       operation: z.string().optional().describe('the operation you read with (defaults by widget type)'),
-      resource: z.string().describe('a scope resource to visualize (the provenance key)'),
+      resource: z
+        .string()
+        .optional()
+        .describe('a scope resource to visualize (the provenance key). Required for every type except a platform-built one, which names `subject` instead.'),
+      subject: z
+        .string()
+        .optional()
+        .describe('for a platform-built type such as "graph": the entity this card is about, as "kind:id" (e.g. "service:checkout"). Landfall builds the card from its own records; no source, operation or params are needed.'),
       params: z.record(z.string(), z.unknown()).optional().describe('the provider params you read with, verbatim; time params are managed by the window'),
       connection: z.string().optional().describe("which of the source's connections, when it has more than one"),
       account: z.string().optional().describe('member account id, only under a management connection that declares it'),
@@ -437,11 +453,20 @@ export function buildTools(ctx, ports) {
     // refuses to keep retrying a widget that structurally cannot ever resolve.
     callback: (i) => {
       step('add_widget', i);
-      if (!isScopedResource(ctx, i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
+      // A platform-built widget reads Landfall's own tenant-scoped records, not a
+      // telemetry source, so the scope guard has nothing to check; it names a subject.
+      if (isPlatformBuilt(i.widgetType)) {
+        if (!i.subject) return 'REJECTED: a platform-built widget must name a subject, as "kind:id" (e.g. "service:checkout").';
+      } else if (!i.resource || !isScopedResource(ctx, i.resource)) {
+        return 'REJECTED: widget must visualize a scoped resource.';
+      }
       // The EFFECTIVE triple is checked — the defaults `buildWidgetSpec` fills in
       // count, so omitting `source` or `operation` cannot slip an out-of-scope
       // pairing into a signed, periodically executed read (senior review of PR #2180).
-      const prior = widgetAttempts.get(i.resource);
+      // Attempts are keyed by what the widget is ABOUT: a resource for a queried
+      // widget, the subject for a platform-built one. Both are 1:1 with the widget id.
+      const attemptKey = /** @type {string} */ (i.resource ?? i.subject);
+      const prior = widgetAttempts.get(attemptKey);
       if (prior?.stage === 'scope') {
         return 'REJECTED: this resource has no possible widget rendering — do not retry it.';
       }
@@ -458,13 +483,16 @@ export function buildTools(ctx, ports) {
 
       const spec = buildWidgetSpec(ctx, i);
       const q = spec.request.query;
-      if (!inScope(q.source, q.operation, q.resource)) {
+      // A platform-built spec carries a subject and no query, so there is no
+      // (source, operation, resource) triple to check against the incident's scope:
+      // it reads Landfall's own tenant-scoped records, never a telemetry source.
+      if (q && !inScope(q.source, q.operation, q.resource)) {
         return `REJECTED: ${q.source}/${q.operation}/${q.resource} is outside this incident's scope (the source must advertise the operation).`;
       }
 
       const count = (prior?.count ?? 0) + 1;
       const lastParams = { widgetType: i.widgetType, transform: i.transform, window: i.window, groupBy: i.groupBy, params: i.params };
-      widgetAttempts.set(i.resource, { count, stage: 'pending', widgetId: spec.widgetId, lastParams });
+      widgetAttempts.set(attemptKey, { count, stage: 'pending', widgetId: spec.widgetId, lastParams });
       // Per-widget outcome: several widgets can be built from ONE resource (a chart
       // and a map from the same read), and check_widget_status(widgetId) must answer
       // for that widget, not the resource's latest (senior review of PR #2180).

@@ -1,8 +1,8 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
-import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth, entityKeyOf } from '../ds';
-import { WidgetCard, WidgetBody, ArtifactCard, type WidgetVM, type ArtifactVM } from '../widgets';
+import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth } from '../ds';
+import { WidgetCard, WidgetBody, ArtifactCard, widgetEntityKeys, type WidgetVM, type ArtifactVM } from '../widgets';
 import { WidgetMenu } from '../widgets/WidgetMenu';
 import { WidgetInfoBody } from '../widgets/WidgetInfoPanel';
 import type { IncidentEvent } from '../api/incidents';
@@ -443,7 +443,12 @@ export function CanvasPanel({
         // 20260921-102919: only a query-backed widget can be re-queried for a narrower range (R12).
         onBrush={onBrush && w.moduleId ? (r) => onBrush(w.id, { from: new Date(r.fromMs).toISOString(), to: new Date(r.toMs).toISOString() }) : undefined}
         onZoomOut={onZoomOut && w.override ? () => onZoomOut(w.id) : undefined}
-        dimmed={highlightEntity !== null && (!w.entity || entityKeyOf(w.entity) !== highlightEntity)}
+        slug={slug}
+        onEntityHover={setHighlightEntity}
+        // 20260921-140000: CONTAINS, not equals. A topology or audit card holds many
+        // entities; asking whether its one card-level entity matched dimmed the whole
+        // card whenever any other card's chip was hovered.
+        dimmed={highlightEntity !== null && !widgetEntityKeys(w).includes(highlightEntity)}
         sharedHoverMs={hoverMs}
         onHoverChange={setHoverMs}
         menu={

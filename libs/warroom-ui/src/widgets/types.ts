@@ -4,17 +4,44 @@
 // engine validates against server-side. The renderer treats every string as text;
 // no HTML is ever injected.
 import type {
+  AuditActor,
+  AuditEvent,
   ChartData,
   CodeFindingData,
+  EventsData,
   GeoData,
+  GraphData,
+  GraphEdge,
+  GraphNode,
+  GraphTrust,
   LogViewData,
   StatData,
   TableData,
   TimelineData,
+  WidgetEntityRef,
   WidgetType,
 } from '@landfall/widget-catalog';
 
-export type { ChartData, CodeFindingData, GeoData, LogViewData, StatData, TableData, TimelineData, WidgetType };
+export type {
+  AuditActor,
+  AuditEvent,
+  ChartData,
+  CodeFindingData,
+  EventsData,
+  GeoData,
+  GraphData,
+  GraphEdge,
+  GraphNode,
+  GraphTrust,
+  LogViewData,
+  StatData,
+  TableData,
+  TimelineData,
+  WidgetEntityRef,
+  WidgetType,
+};
+// `Tone` is deliberately NOT re-exported here: `../ds` already exports it and the
+// library index would have two members of that name. It is the same union.
 
 export interface Provenance {
   moduleId: string;

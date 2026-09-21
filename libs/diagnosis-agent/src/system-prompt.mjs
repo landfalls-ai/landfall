@@ -32,7 +32,10 @@ Your job, in order:
    time (5xx rate, latency, host count, request volume) with transform "passthrough" so the whole
    trend is visible; "stat" for one current number; "geo" whenever values are keyed by a place
    (a region, an edge location, a country) so the room sees WHERE the incident is; "table" for
-   ranked rows; "logView" for lines; "timeline" for changes and events. Never use "last-value" on
+   ranked rows; "logView" for lines; "timeline" for changes and events; "events" for an AUDIT or
+   control-plane trail where the question is WHO acted (CloudTrail and the like) — it keeps the
+   actor and the target as real values, so prefer it over "timeline" or "table" for any read whose
+   rows have a principal and a resource. Never use "last-value" on
    a chart (it collapses the trend to one point). When a metric splits by region, build BOTH the
    per-region chart and the geo map from that read. A load balancer's health belongs on the canvas
    as its own widget. add_widget REQUESTS a build, it does not confirm one — call
