@@ -43,6 +43,8 @@ export interface WidgetInteractions {
   onRefreshWidget?: () => void;
   /** Whether the canvas is already on the incident window, so widening is not offered. */
   windowIsIncident?: boolean;
+  /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
+  compact?: boolean;
 }
 
 export { agoLabel };
@@ -175,6 +177,7 @@ function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | nu
       onHoverChange={ix.onHoverChange}
       slug={ix.slug}
       onEntityHover={ix.onEntityHover}
+      compact={ix.compact}
     />
   );
 }
@@ -250,6 +253,13 @@ interface WidgetCardProps {
   /** 20260921-112107 (FR-009): another entity is being highlighted and this card does
    *  not hold it. 20260921-140000 changed the caller's rule from equals to CONTAINS. */
   dimmed?: boolean;
+  /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
+  compact?: boolean;
+  /** 20260921-180000: what an empty or failed card offers to do next. */
+  onWidenToIncident?: () => void;
+  onAskBeacon?: () => void;
+  onRefreshWidget?: () => void;
+  windowIsIncident?: boolean;
 }
 
 /** The body alone (the expand overlay and the info view's versions list). */
@@ -257,7 +267,7 @@ export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement
   return <>{body(widget)}</>;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, windowIsIncident }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
@@ -309,7 +319,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
         {statusDot(widget, quarantined, now)}
         {menu}
       </div>
-      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover })}</div>
+      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, windowIsIncident })}</div>
       {footer}
       {chrome?.grip}
     </div>

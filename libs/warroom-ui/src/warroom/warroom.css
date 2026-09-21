@@ -1996,3 +1996,62 @@
 .wr-crew-voice-people .wr-crew-avatar {
   margin: 0;
 }
+
+/* ---- compact wall (20260921-180000) --------------------------------------
+   The flex basis is an inline style set per widget type, so a variant has to
+   out-specify it. `!important` here follows the [data-span] rules above, which
+   exist for exactly the same reason and set the precedent in this file.
+
+   Widths only. A chart's HEIGHT feeds its SVG viewBox, so shrinking it in CSS
+   would scale the text down with it rather than re-laying out the chart; that
+   half is a prop the bodies read. */
+.wr-wall[data-density='compact'] {
+  gap: 8px;
+}
+.wr-wall[data-density='compact'] .wg-card {
+  flex-basis: 260px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='stat'] {
+  flex-basis: 180px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='chart'],
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='geo'],
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='graph'],
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='events'] {
+  flex-basis: 360px !important;
+}
+/* A card the viewer explicitly resized keeps the size they chose: an explicit
+   choice outranks a global preference, so these win over every rule above. */
+.wr-wall[data-density='compact'] .wg-card[data-span='2'] {
+  flex-basis: 640px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-span='3'] {
+  flex-basis: 100% !important;
+}
+.wr-wall[data-density='compact'] .wg-card-head {
+  padding-bottom: 2px;
+}
+
+/* ---- what an empty card offers next (20260921-180000) -------------------- */
+.wg-empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: 8px;
+}
+.wg-empty-action {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: transparent;
+  border: 1px solid var(--acdim);
+  border-radius: 999px;
+  padding: 1px 9px;
+  cursor: pointer;
+}
+.wg-empty-action:hover {
+  border-color: var(--ac);
+}
+.wg-empty--unavailable {
+  color: var(--t2);
+}

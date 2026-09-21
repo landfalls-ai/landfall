@@ -639,6 +639,11 @@ export function WarRoomPage({
               onBrush={onBrush}
               onZoomOut={onZoomOut}
               onApplyRange={onApplyRange}
+              // 20260921-180000: an empty card can widen the canvas to the incident window.
+              // The setter lives here because the window is the page's state; the panel
+              // has never held it.
+              onWidenToIncident={() => canvasView.setWindow('incident')}
+              windowIsIncident={canvasView.view.window === 'incident'}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

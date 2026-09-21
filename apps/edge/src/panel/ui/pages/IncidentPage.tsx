@@ -415,6 +415,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             onBrush={onBrush}
             onZoomOut={onZoomOut}
             onApplyRange={onApplyRange}
+            // 20260921-180000: an empty card can widen the canvas to the incident window.
+            // The setter lives here because the window is the page's state; the panel
+            // has never held it.
+            onWidenToIncident={() => canvasView.setWindow('incident')}
+            windowIsIncident={canvasView.view.window === 'incident'}
             extra={
               <>
                 <OnCallPanel slug={slug} incident={incident} />

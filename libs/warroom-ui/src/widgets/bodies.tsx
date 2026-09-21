@@ -16,6 +16,7 @@ import { TimeSeriesChart, fmtValue } from './viz/TimeSeriesChart';
 import { WorldMap } from './viz/WorldMap';
 import { useMeasure } from './viz/useMeasure';
 import { GRAPH_FALLBACK_WIDTH, layoutGraph } from './viz/graphLayout';
+import { DENSITY_CHART_HEIGHT, DENSITY_GRAPH_HEIGHT } from '../warroom/state/canvasDensity';
 import { BRUSH_MIN_MS } from './viz/brush';
 import type { WidgetBodyProps } from './registry';
 
@@ -79,7 +80,7 @@ export function toggleSeries(hidden: ReadonlySet<string>, labels: readonly strin
   return next;
 }
 
-export function ChartBody({ data, sliding, onBrush, onZoomOut, sharedHoverMs, onHoverChange }: WidgetBodyProps): React.ReactElement {
+export function ChartBody({ data, sliding, onBrush, onZoomOut, sharedHoverMs, onHoverChange, compact }: WidgetBodyProps): React.ReactElement {
   const chart = data as ChartData | null;
   const series = Array.isArray(chart?.series) ? chart.series.filter((s) => Array.isArray(s.points)) : [];
   // 20260921-102919 (FR-011): series hidden by the legend, per viewer, per session.
@@ -116,6 +117,7 @@ export function ChartBody({ data, sliding, onBrush, onZoomOut, sharedHoverMs, on
           markers={chart?.markers}
           window={chart?.window}
           yAxis={chart?.yAxis}
+          height={compact ? DENSITY_CHART_HEIGHT.compact : DENSITY_CHART_HEIGHT.comfortable}
           sliding={sliding}
           onBrush={onBrush}
           onZoomOut={onZoomOut}
@@ -559,11 +561,13 @@ const TRUST_LABEL: Record<string, string> = {
   inferred: 'inferred from documents',
 };
 
-export function GraphBody({ data, slug, onEntityHover }: WidgetBodyProps): React.ReactElement {
+export function GraphBody({ data, slug, onEntityHover, compact }: WidgetBodyProps): React.ReactElement {
   const d = data as GraphData | null;
   const [ref, measured] = useMeasure<HTMLDivElement>(GRAPH_FALLBACK_WIDTH);
   const width = Math.max(240, measured);
-  const height = 280;
+  // 20260921-180000: the chart's height has always been a prop; this one was a
+  // constant, so it is the change density actually required here.
+  const height = compact ? DENSITY_GRAPH_HEIGHT.compact : DENSITY_GRAPH_HEIGHT.comfortable;
   const nodes = Array.isArray(d?.nodes) ? d.nodes : [];
   // Measurement only supplies the WIDTH; the layout itself is a pure function of it,
   // so an unmeasured card draws a correct picture at the fallback width rather than

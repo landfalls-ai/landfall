@@ -11,6 +11,9 @@ import { attributionLabel } from '../lib/attribution';
 import { isNote } from '../lib/findings';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
+import { keepsOwnSize, loadDensity, saveDensity, type CanvasDensity } from './state/canvasDensity';
+import { useCanvasLayout } from './hooks/useCanvasLayout';
+import { widgetReference } from '../widgets/WidgetMenu';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { RemediationFooter } from './RemediationFooter';
@@ -279,6 +282,15 @@ interface CanvasPanelProps {
   onZoomOut?: (widgetId: string) => void;
   /** 20260921-102919: promote the widget's window to the canvas window. */
   onApplyRange?: (widgetId: string) => void;
+  /**
+   * 20260921-180000: widen the canvas to the incident window, offered from an empty
+   * card. It has to come from the page because the window setter lives there; the
+   * panel has never received it. `onApplyRange` is the opposite direction — it
+   * promotes one widget's range to the canvas.
+   */
+  onWidenToIncident?: () => void;
+  /** Whether the canvas is already on the incident window, so widening is not offered. */
+  windowIsIncident?: boolean;
 }
 
 /** Feature 20260921-092354: the `hidden (n)` control beside the toolbar. */
@@ -331,6 +343,8 @@ export function CanvasPanel({
   onBrush,
   onZoomOut,
   onApplyRange,
+  onWidenToIncident,
+  windowIsIncident,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -338,6 +352,11 @@ export function CanvasPanel({
   // 20260921-102919 (FR-012): one hovered time for every time-axis chart on the canvas.
   const hoverMs = useWarroomStore((s) => s.hoverMs);
   const setHoverMs = useWarroomStore((s) => s.setHoverMs);
+  // 20260921-180000: the two store calls an empty card's "Ask Beacon" needs. Same
+  // mechanism the ⋯ menu uses, so the two offers behave identically.
+  const prefillComposer = useWarroomStore((s) => s.prefillComposer);
+  const roomCollapsed = useWarroomStore((s) => s.roomCollapsed);
+  const toggleRoom = useWarroomStore((s) => s.toggleRoom);
 
   useEffect(() => {
     if (!flashWidgetId) return;
@@ -353,6 +372,10 @@ export function CanvasPanel({
   const allWidgets: WidgetVM[] = sub ? sub.widgets : [...widgets, ...pinnedWidgets];
   const presentIds = allWidgets.map((w) => w.id);
   const hiddenApi = useHiddenWidgets(slug, incident, scope, presentIds);
+  // 20260921-180000: read the same per-viewer layout the wall does, so a card whose
+  // size this person chose is left at that size when the wall goes compact. An
+  // explicit choice outranks a global preference.
+  const cardLayout = useCanvasLayout(slug, incident, scope);
   const titles = new Map(allWidgets.map((w) => [w.id, w.title]));
 
   const [menuOpenId, setMenuOpenId] = React.useState<string | null>(null);
@@ -383,6 +406,16 @@ export function CanvasPanel({
 
   // 20260921-112107 (FR-009): while an entity chip is hovered, cards on other entities dim.
   const [highlightEntity, setHighlightEntity] = React.useState<string | null>(null);
+  // 20260921-180000: how tightly this viewer likes the wall. Read once on mount,
+  // because it is a preference rather than incident state and nothing else writes it.
+  const [density, setDensity] = React.useState<CanvasDensity>(() => loadDensity());
+  const toggleDensity = React.useCallback(() => {
+    setDensity((cur) => {
+      const next: CanvasDensity = cur === 'compact' ? 'comfortable' : 'compact';
+      saveDensity(next);
+      return next;
+    });
+  }, []);
   const infoBody = infoWidget ? (
     <WidgetInfoBody
       widget={infoWidget}
@@ -448,6 +481,16 @@ export function CanvasPanel({
         dimmed={highlightEntity !== null && !widgetEntityKeys(w).includes(highlightEntity)}
         sharedHoverMs={hoverMs}
         onHoverChange={setHoverMs}
+        compact={density === 'compact' && !keepsOwnSize(cardLayout.sizeOf(w.id))}
+        // 20260921-180000: what an empty card offers next. Ask Beacon needs nothing
+        // from the page; widening does, which is why it is a prop.
+        onWidenToIncident={onWidenToIncident}
+        windowIsIncident={windowIsIncident}
+        onAskBeacon={() => {
+          if (roomCollapsed) toggleRoom();
+          prefillComposer(widgetReference(w));
+        }}
+        onRefreshWidget={onRefreshOne ? () => onRefreshOne(w.id) : onRefresh}
         menu={
           <WidgetMenu
             widget={w}
@@ -523,6 +566,7 @@ export function CanvasPanel({
         <div className="wr-canvas-split">
           <div className="wr-wall-col">
             <CanvasWall
+              density={density}
               slug={slug}
               incident={incident}
               scope={scope}
@@ -597,6 +641,18 @@ export function CanvasPanel({
         before={
           <>
             {toolbar}
+            {/* 20260921-180000: the wall packed tighter, for the long incident that
+                has accumulated twenty cards. A preference, remembered for this
+                viewer only and across every room they open. */}
+            <button
+              type="button"
+              className="wr-toolbar-btn"
+              aria-pressed={density === 'compact'}
+              title={density === 'compact' ? 'Show the wall at full size' : 'Fit more cards on the wall'}
+              onClick={toggleDensity}
+            >
+              {density === 'compact' ? 'Comfortable' : 'Compact'}
+            </button>
             {hiddenControl}
             {extra}
             {!hasContent && (

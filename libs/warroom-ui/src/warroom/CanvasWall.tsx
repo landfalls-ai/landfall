@@ -87,6 +87,8 @@ interface CanvasWallProps {
   before?: React.ReactNode;
   /** Static children rendered after the sortable cards (hypothesis, trails…). */
   children?: React.ReactNode;
+  /** 20260921-180000: how tightly this viewer likes the wall packed. */
+  density?: 'comfortable' | 'compact';
 }
 
 function SortableCard({
@@ -156,7 +158,7 @@ function SortableCard({
   return <>{item.render(chrome)}</>;
 }
 
-export function CanvasWall({ slug, incident, scope, items, before, children }: CanvasWallProps): React.ReactElement {
+export function CanvasWall({ slug, incident, scope, items, before, children, density }: CanvasWallProps): React.ReactElement {
   const layout = useCanvasLayout(slug, incident, scope);
   const { protected: protectedItems, sortable } = splitWallItems(items);
   // Only sortable ids ever reach the layout: a saved order naming a protected
@@ -179,7 +181,7 @@ export function CanvasWall({ slug, incident, scope, items, before, children }: C
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
       <SortableContext items={ordered} strategy={rectSortingStrategy}>
-        <div className="wr-wall">
+        <div className="wr-wall" data-density={density}>
           {protectedItems.length > 0 && (
             <div className="wr-wall-protected" data-testid="wall-protected" style={{ flexBasis: '100%' }}>
               {protectedItems.map((item) => (
