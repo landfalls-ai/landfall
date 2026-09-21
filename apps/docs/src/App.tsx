@@ -49,6 +49,8 @@ import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
+import { WarRoomChatArchitectureDoc } from './pages/architecture/WarRoomChat';
+import { InvestigationContextArchitectureDoc } from './pages/architecture/InvestigationContext';
 import { InvestigatorTerminalArchitectureDoc } from './pages/architecture/InvestigatorTerminal';
 import { AdministrationDoc } from './pages/Administration';
 import { OktaDoc } from './pages/identity/Okta';
@@ -115,6 +117,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
+  '/architecture/war-room-chat': () => <WarRoomChatArchitectureDoc />,
+  '/architecture/investigation-context': () => <InvestigationContextArchitectureDoc />,
   '/architecture/investigator-terminal': () => <InvestigatorTerminalArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
   '/identity/okta': () => <OktaDoc />,

@@ -7,8 +7,8 @@
 // and cap are `../alertmanager-webhook.guard.ts`'s and
 // `../alertmanager-body-limit.ts`'s.
 
-import type { ExternalTriggerRef } from '@landfall/contracts';
-import { alertmanagerSeverity, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
+import type { ExternalTriggerRef, IncidentLink } from '@landfall/contracts';
+import { alertmanagerSeverity, normalizeTriggerLinks, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { asRecord, resolveEntityFromHints, str, toIsoInstant, toTimelineSeverity } from './shared';
 
 /** The header Alertmanager's `http_config` is configured to present on every delivery. */
@@ -77,6 +77,7 @@ export function normalizeAlertmanager(body: Record<string, unknown>): Normalized
   // occurred" this payload carries; receipt time is the honest fallback when it is absent or
   // unparseable, matching `normalizeDatadog`'s posture.
   const startsAt = toIsoInstant(firstAlert['startsAt']);
+  const links = alertmanagerLinks(body);
 
   return {
     source: 'alertmanager',
@@ -86,7 +87,33 @@ export function normalizeAlertmanager(body: Record<string, unknown>): Normalized
     severityHints: severity ? { priority: severity } : {},
     rawSummary: summary ?? alertname,
     rawPayload: body,
+    ...(links.length ? { links } : {}),
   };
+}
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-026, research.md R10): the
+ * links an Alertmanager batch carries — `runbook_url` (the conventional
+ * annotation, batch-level first, then per alert) as a `runbook` the
+ * investigator reads at run start, and each alert's `generatorURL` (the
+ * Prometheus expression that fired) as an `alert` link. Same "map, never
+ * interpret" posture as the normalizer: `normalizeTriggerLinks` drops anything
+ * that is not an http(s) URL, dedups, and caps at ten.
+ */
+export function alertmanagerLinks(body: Record<string, unknown>): IncidentLink[] {
+  const commonAnnotations = asRecord(body['commonAnnotations']);
+  const alerts = Array.isArray(body['alerts']) ? (body['alerts'] as unknown[]) : [];
+  const candidates: Array<{ kind: IncidentLink['kind']; url: unknown; label?: unknown }> = [];
+  candidates.push({ kind: 'runbook', url: commonAnnotations['runbook_url'], label: 'Runbook' });
+  for (const raw of alerts) {
+    const alert = asRecord(raw);
+    const labels = asRecord(alert['labels']);
+    const annotations = asRecord(alert['annotations']);
+    const name = str(labels, 'alertname');
+    candidates.push({ kind: 'runbook', url: annotations['runbook_url'], label: name ? `Runbook: ${name}` : 'Runbook' });
+    candidates.push({ kind: 'alert', url: alert['generatorURL'], label: name ?? 'Alert source' });
+  }
+  return normalizeTriggerLinks(candidates);
 }
 
 /**

@@ -61,6 +61,7 @@ import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsTabs } from '../features/integrations/IntegrationsTabs';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { SettingsManagedByAdmins } from '../features/settings/SettingsManagedByAdmins';
+import { InstructionsSettings } from '../features/settings/InstructionsSettings';
 import { AuditLogPanel } from '../features/settings/AuditLogPanel';
 import { useMyRole } from '../hooks/useMyRole';
 import { useOrgName } from '../hooks/useOrgName';
@@ -75,6 +76,7 @@ import { ResourcePage } from '../features/resources/ResourcePage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
+import { ChatQuestionGraceConfig } from '../admin/ChatQuestionGraceConfig';
 import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
 import { Billing } from '../billing/Billing';
@@ -124,7 +126,7 @@ export function coerceTab(requested: string | null | undefined): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'governance' | 'audit' | 'maintenance-windows';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'instructions' | 'governance' | 'audit' | 'maintenance-windows';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
@@ -147,6 +149,11 @@ const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   // General — a first-class, discoverable settings area, matching the
   // original ask ("org ability to control its agents definitions").
   { id: 'beacon', label: 'Beacon' },
+  // Feature 20260921-101054 (FR-025): the organization's instructions
+  // document — the standing guidance every agent receives, with per-component
+  // sections and a version history. Admins write; members read it at this
+  // address (and from the roster's Sources group).
+  { id: 'instructions', label: 'Investigation' },
   // Feature 20260904-091743: the organization's audit log with export, for
   // owners and admins (the whole settings area is theirs now).
   { id: 'audit', label: 'Audit log' },
@@ -600,7 +607,13 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
 
             {tab === 'resources' && <ResourcePage slug={slug} />}
 
-            {tab === 'settings' && role.ready && !role.isAdmin && <SettingsManagedByAdmins slug={slug} orgName={orgName} />}
+            {tab === 'settings' && role.ready && !role.isAdmin && (
+              <>
+                <SettingsManagedByAdmins slug={slug} orgName={orgName} />
+                {/* FR-025: the one settings document a member may READ. */}
+                {settingsSection === 'instructions' && <InstructionsSettings slug={slug} isAdmin={false} />}
+              </>
+            )}
             {tab === 'settings' && role.isAdmin && (
               <>
                 <nav className="od-tabs" style={{ marginBottom: 16 }}>
@@ -622,6 +635,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                     <AdmissionPolicyConfig slug={slug} />
                     <AdminAdmitConfig slug={slug} />
                     <RetractionDeliveryConfig slug={slug} />
+                    <ChatQuestionGraceConfig slug={slug} />
                   </>
                 )}
                 {settingsSection === 'members' &&
@@ -667,6 +681,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                 {settingsSection === 'billing' && <Billing slug={slug} />}
                 {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
                 {settingsSection === 'beacon' && <BeaconSettings slug={slug} />}
+                {settingsSection === 'instructions' && <InstructionsSettings slug={slug} isAdmin />}
                 {settingsSection === 'audit' && <AuditLogPanel slug={slug} />}
                 {settingsSection === 'maintenance-windows' && <MaintenanceWindowsConfig slug={slug} />}
               </>

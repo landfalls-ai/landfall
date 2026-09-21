@@ -40,10 +40,44 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   // as the others above — an edge/guest-scoped principal does not get to
   // decide the incident's "color" on its own.
   'category.changed',
+  // specs/20260921-101054-war-room-chat-context (T002): attaching or detaching
+  // room context, steering a run, toggling whether Beacon listens, reacting to
+  // a message, deciding a memory proposal, judging a related-incident
+  // suggestion and confirming a service↔repo mapping are all human decisions
+  // about the room — an edge/guest-scoped principal does not make them, and
+  // each carries the acting member's `displayName` stamped at append time.
+  // Payload schemas: `./room-events.ts`.
+  'context.attached',
+  'context.detached',
+  'steer.recorded',
+  'beacon.listening.changed',
+  'chat.reaction',
+  'memory.proposal.decided',
+  'related.judged',
+  'repo.mapping.confirmed',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
   return (HUMAN_ONLY_EVENT_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * PR review (specs/20260921-101054-war-room-chat-context): the mirror image
+ * of {@link HUMAN_ONLY_EVENT_TYPES} — timeline event types only an AGENT
+ * narrates, refused from a plain member session so a member cannot post a
+ * fabricated `agent.step` row indistinguishable from Beacon's own narration.
+ * An edge/guest-scoped principal (an agent, or a guest session the server
+ * cannot distinguish from one — `incidents.controller.ts`'s `visibleTo`
+ * header) is NOT refused: that is the one principal shape a real agent
+ * process reaches this route as. `agent.run.started`/`agent.finding` are
+ * appended only from trusted in-process services
+ * (`diagnosis.service.ts`/`chat-reaction.service.ts`), never through this
+ * public route, so they are not listed here.
+ */
+export const AGENT_ONLY_EVENT_TYPES = ['agent.step'] as const;
+export type AgentOnlyEventType = (typeof AGENT_ONLY_EVENT_TYPES)[number];
+export function isAgentOnlyEventType(type: string): type is AgentOnlyEventType {
+  return (AGENT_ONLY_EVENT_TYPES as readonly string[]).includes(type);
 }
 
 export const TimelineEventSchema = z.object({
@@ -79,6 +113,31 @@ export const ListIncidentsQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 });
 export type ListIncidentsQuery = z.infer<typeof ListIncidentsQuerySchema>;
+
+/**
+ * Query params for `GET /o/:slug/incidents/:id/events`
+ * (specs/20260921-101054-war-room-chat-context, T011 / research R6).
+ *
+ * `throughSeq`, `sinceSeq` and `agentInstanceId` predate this feature and keep
+ * their lenient parsing in the controller (a malformed `throughSeq` is ignored,
+ * not a 400 — the edge bridge's durable cursor relies on that). The two NEW
+ * params are strict: `limit` is an integer in [1, 500], `beforeSeq` a
+ * non-negative integer, and either being malformed is a 400. When `limit` is
+ * given the route returns the NEWEST `limit` visible rows with
+ * `seq < beforeSeq` (all of them when `beforeSeq` is absent), still in
+ * ascending seq order; without `limit`, `beforeSeq` alone still caps the
+ * window. Both are applied AFTER the principal-keyed context filter and after
+ * the `sinceSeq` slice, so an edge principal's filter still folds over the
+ * whole timeline. Response shape is unchanged: a bare `TimelineEvent[]`.
+ */
+export const TimelineQuerySchema = z.object({
+  throughSeq: z.string().optional(),
+  sinceSeq: z.string().optional(),
+  agentInstanceId: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  beforeSeq: z.coerce.number().int().min(0).optional(),
+});
+export type TimelineQuery = z.infer<typeof TimelineQuerySchema>;
 
 /**
  * `category.changed` payload — a human's confirm-or-override decision

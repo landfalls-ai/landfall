@@ -71,6 +71,7 @@ import { MailModule } from './mail/mail.module';
 import { FlagsModule } from './flags/flags.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { BuzzModule } from './buzz/buzz.module';
+import { InstructionsModule } from './instructions/instructions.module';
 
 @Module({
   imports: [
@@ -149,6 +150,11 @@ import { BuzzModule } from './buzz/buzz.module';
     // Feature 046: the capability-token endpoint sandboxed widget code calls
     // instead of holding a credential (FR-030/FR-040).
     WidgetDataModule,
+    // specs/20260921-101054-war-room-chat-context (FR-025): the organization's
+    // versioned instructions document. Listed before its two consumers
+    // (DiagnosisModule, EdgeModule) purely for reading order; it imports
+    // neither and depends on Audit/Prisma/Config only.
+    InstructionsModule,
     DiagnosisModule,
     LiveMetricsModule,
     EdgeModule,

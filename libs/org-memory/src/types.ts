@@ -121,6 +121,15 @@ export interface MemoryEntry {
    * for architecture-derived entries without touching every existing
    * consumer's contract. */
   sourceDocumentTitles?: string[];
+  /** specs/20260921-101054-war-room-chat-context (T057, migration 0068): set
+   * only on an entry a human accepted from an in-room memory proposal with an
+   * expiry. `undefined`/`null` means it never expires. `listActive`/
+   * `listVisible` and both retrievers already exclude expired rows at the
+   * source (T052c), so a caller seeing this field non-null and in the past
+   * should not normally happen outside the admin `listAll` view, which is
+   * the one read path that intentionally still surfaces expired entries
+   * (greyed, per the Grandbo explorer). */
+  expiresAt?: string | null;
 }
 
 /** A minimal, already-existing entry as `buildMemoryWrites` needs to see it —

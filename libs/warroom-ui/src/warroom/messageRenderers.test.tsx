@@ -191,10 +191,18 @@ describe('isIncidentOpen (mirrors reaction-policy.spec.ts, plus archived)', () =
   });
 });
 
-describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4, retired 2026-09-13)', () => {
-  it('2026-09-13: no indicator on a plain human message — Beacon answers every message now', () => {
+describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4, restored 2026-09-21)', () => {
+  // 2026-09-21 review: this whole describe block used to assert the
+  // indicator NEVER shows (the 2026-09-13 "Beacon answers everything"
+  // directive made `isDirectedAddress`/`ctx.incidentOpen` dead reads here,
+  // via `void isDirectedAddress; void ctx.incidentOpen;`). That directive was
+  // itself reversed 2026-09-21 (`CHAT_REACTION_ALWAYS_REPLY` defaults to
+  // `false` again, `libs/config/src/config.schema.ts`), so the cue is live
+  // again in the default deployment and `HumanRow`'s `notDirected` prop
+  // (dropped in the FR-004 anatomy rewrite, restored here) renders it.
+  it('shows the indicator on a plain, undirected human message when the incident is open', () => {
     const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), { incidentOpen: true });
-    expect(html).not.toContain('not addressed to Beacon');
+    expect(html).toContain('not addressed to Beacon');
     expect(html).toContain('you didnt create a widget');
   });
 
@@ -378,37 +386,58 @@ describe('renderMessage — trigger.repeated / trigger.recovered (feature 202609
 
 // 2026-09-13 — an admitted claim renders under its author, not under Beacon.
 describe('renderMessage — claim.staged is attributed to its author', () => {
+  // 20260921-101054 (FR-031): renderMessage now decides full-row-vs-placeholder
+  // itself, off `ctx.admittedClaimSeqs` — these claims are admitted, so they
+  // render in full, same as before that change.
   it("a human's claim renders as that human's contribution, never as Beacon's", () => {
-    const html = render({
-      seq: 9,
-      type: 'claim.staged',
-      actorType: 'human',
-      payload: {
-        humanActorId: 'h-carol',
-        agentInstanceId: 'a1',
-        displayName: 'collab-carol',
-        edgeAgentLabel: 'carol-1',
-        claimClass: 'observation',
-        statement: 'cache hit ratio collapsed',
-      },
-    } as unknown as IncidentEvent);
+    const html = renderWithCtx(
+      {
+        seq: 9,
+        type: 'claim.staged',
+        actorType: 'human',
+        payload: {
+          humanActorId: 'h-carol',
+          agentInstanceId: 'a1',
+          displayName: 'collab-carol',
+          edgeAgentLabel: 'carol-1',
+          claimClass: 'observation',
+          statement: 'cache hit ratio collapsed',
+        },
+      } as unknown as IncidentEvent,
+      { admittedClaimSeqs: new Set([9]) },
+    );
     expect(html).toContain('collab-carol');
     expect(html).toContain('cache hit ratio collapsed');
     expect(html).not.toContain('>Beacon<');
   });
   it("the central agent's own claim still renders as Beacon", () => {
-    const html = render({
-      seq: 10,
-      type: 'claim.staged',
-      actorType: 'system',
-      payload: {
-        displayName: 'Diagnosis Agent',
-        claimClass: 'causal',
-        statement: 'the TTL change caused it',
-      },
-    } as unknown as IncidentEvent);
+    const html = renderWithCtx(
+      {
+        seq: 10,
+        type: 'claim.staged',
+        actorType: 'system',
+        payload: {
+          displayName: 'Diagnosis Agent',
+          claimClass: 'causal',
+          statement: 'the TTL change caused it',
+        },
+      } as unknown as IncidentEvent,
+      { admittedClaimSeqs: new Set([10]) },
+    );
     expect(html).toContain('Beacon');
     expect(html).toContain('the TTL change caused it');
+  });
+  it('an UN-admitted claim renders the muted placeholder instead, naming the agent and offering review (FR-031)', () => {
+    const html = render({
+      seq: 11,
+      type: 'claim.staged',
+      actorType: 'system',
+      payload: { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'hidden for now' },
+    } as unknown as IncidentEvent);
+    expect(html).toContain('staged-placeholder');
+    expect(html).toContain('waiting for admission');
+    expect(html).toContain('review');
+    expect(html).not.toContain('hidden for now');
   });
 });
 
@@ -455,5 +484,494 @@ describe('renderMessage — voice rows', () => {
     } as unknown as IncidentEvent);
     expect(stopped).toContain('recording stopped');
     expect(stopped).toContain('3 audio chunks kept');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 20260921-101054-war-room-chat-context (T017/T018): one left-aligned row
+// anatomy, the confidence ladder instead of percentages, citation chips, the
+// fold, markdown bodies.
+// ---------------------------------------------------------------------------
+import { CitationChips, ExternalAgentRow, Fold, HumanRow } from './messageRenderers';
+
+describe('rows (FR-004): one anatomy, avatar shape + name hue say who is talking', () => {
+  it('a human message is a left-aligned row with round initials in the member hue and a markdown body', () => {
+    const html = render({
+      type: 'chat.message',
+      actorId: 'u-1',
+      payload: { text: 'we **rolled back** the origin', displayName: 'Dana Ops' },
+    });
+    expect(html).toContain('wr-msg wr-msg--human');
+    expect(html).not.toContain('wr-bubble');
+    expect(html).toContain('wr-avatar wr-avatar--round');
+    expect(html).toMatch(/wr-avatar--round" style="background:var\(--hue-[1-4]\)/);
+    expect(html).toContain('>DO</span>');
+    expect(html).toMatch(/wr-row-name" style="color:var\(--hue-[1-4]\)"[^>]*>Dana Ops</);
+    expect(html).toContain('<strong>rolled back</strong>');
+  });
+
+  it('a human message never uses innerHTML: pasted HTML is shown as text', () => {
+    const html = render({
+      type: 'chat.message',
+      actorId: 'u-1',
+      payload: { text: '<img src=x onerror=alert(1)>', displayName: 'Dana' },
+    });
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it("Beacon's row is a square mark on --ac with the name in --ac; nobody else gets --ac", () => {
+    const html = render({ type: 'agent.message', payload: { text: 'on it' } });
+    expect(html).toContain('wr-avatar wr-avatar--square wr-avatar--beacon');
+    expect(html).toContain('ds-agentmark--avatar');
+    expect(html).toMatch(/wr-row-name" style="color:var\(--ac\)"[^>]*>Beacon</);
+    expect(html).toContain('<p>on it</p>');
+  });
+
+  it("an external agent is named after its owner with a 'via <host>' qualifier, square ◆ in the owner hue", () => {
+    const html = render({
+      type: 'edge.finding',
+      payload: {
+        text: 'the TTL was changed at 09:40',
+        resource: 'cache:ttl',
+        humanActorId: 'h-1',
+        displayName: 'Ravi IC',
+        edgeAgentLabel: 'claude-code',
+        publishedVia: 'bridge',
+      },
+    });
+    expect(html).toContain('wr-msg wr-msg--edge');
+    expect(html).toContain('Ravi IC&#x27;s claude-code');
+    expect(html).toContain('via claude-code');
+    expect(html).toMatch(
+      /wr-avatar wr-avatar--square" style="background:color-mix\(in srgb, var\(--hue-[1-4]\) 14%, transparent\);border-color:var\(--hue-[1-4]\);color:var\(--hue-[1-4]\)"/,
+    );
+    expect(html).toContain('◆');
+    expect(html).not.toContain('h-1');
+  });
+
+  it("an external agent without a label is '<owner>'s agent'; without a bridge stamp there is no via", () => {
+    const html = render({
+      type: 'edge.hypothesis',
+      payload: { statement: 'DNS', humanActorId: 'h-2', displayName: 'Mia' },
+    });
+    expect(html).toContain('Mia&#x27;s agent');
+    expect(html).not.toContain('via ');
+  });
+
+  it('a host on the payload wins the via qualifier', () => {
+    const html = renderToStaticMarkup(
+      <ExternalAgentRow owner="Mia" hue="var(--hue-2)" label="cursor" via="Cursor" text="x" />,
+    );
+    expect(html).toContain('via Cursor');
+  });
+
+  it('a guest owner keeps the guest tag', () => {
+    const html = render({
+      type: 'edge.finding',
+      payload: { text: 'n', humanActorId: 'h-3', displayName: 'Guest Gil', kind: 'guest' },
+    });
+    expect(html).toContain('Guest Gil&#x27;s agent (guest)');
+  });
+
+  it('answered-by links survive on the human row', () => {
+    const el = renderMessage(
+      {
+        seq: 4,
+        type: 'chat.message',
+        actorId: 'u-1',
+        payload: { text: 'why?', displayName: 'Dana' },
+      },
+      0,
+      {
+        ...CTX,
+        answers: new Map([[4, [{ seq: 9, displayName: 'Ravi', edgeAgentLabel: 'claude-code' }]]]),
+      },
+    );
+    const html = renderToStaticMarkup(el!);
+    expect(html).toContain('↳ answered by');
+    expect(html).toContain('Ravi · claude-code');
+  });
+
+  it('HumanRow accepts pre-rendered children', () => {
+    const html = renderToStaticMarkup(
+      <HumanRow who="Dana" actorId="u-1">
+        <i>custom</i>
+      </HumanRow>,
+    );
+    expect(html).toContain('<i>custom</i>');
+  });
+
+  // 2026-09-21 review (non-blocking): HumanRow used to fall back to the
+  // DISPLAY NAME (`agentColor(actorId ?? who)`) when `actorId` was absent —
+  // agentColor's own doc comment is explicit that hue is keyed by
+  // `humanActorId`, never a name, and a name fallback means two different
+  // people who happen to share a display name get the SAME hue instead of
+  // each falling back to the same default (--hue-1) independently of name.
+  it('an absent actorId gets the default hue, never one derived from the display name', () => {
+    const withoutActorId = renderToStaticMarkup(<HumanRow who="Alice From Sales">hi</HumanRow>);
+    const anotherName = renderToStaticMarkup(<HumanRow who="Zed The Other Alice">hi</HumanRow>);
+    expect(withoutActorId).toContain('background:var(--hue-1)');
+    expect(anotherName).toContain('background:var(--hue-1)');
+  });
+});
+
+describe('confidence (FR-006, SC-007): a ladder word, never a percentage', () => {
+  it('a hypothesis at 0.78 reads "validated" and shows no number', () => {
+    const html = render({
+      type: 'agent.hypothesis.raised',
+      payload: { statement: 'the TTL change caused it', confidence: 0.78, evidence: ['cache:ttl'] },
+    });
+    expect(html).toContain('wr-chip wr-chip--conf wr-chip--conf-validated');
+    expect(html).toContain('>validated</span>');
+    expect(html).not.toMatch(/\d+%/);
+    expect(html).not.toContain('78');
+    expect(html).not.toContain('Root-cause hypothesis');
+  });
+
+  it('the four numeric bands map to the four words', () => {
+    const at = (c: number): string =>
+      render({ type: 'agent.hypothesis.raised', payload: { statement: 's', confidence: c } });
+    expect(at(0.1)).toContain('wr-chip--conf-observation');
+    expect(at(0.3)).toContain('wr-chip--conf-pattern-match');
+    expect(at(0.6)).toContain('wr-chip--conf-supported');
+    expect(at(0.9)).toContain('wr-chip--conf-validated');
+  });
+
+  it('a finding with a resource is "supported by context"; without one it is an observation', () => {
+    const withRes = render({
+      type: 'agent.finding',
+      payload: { text: 'p99 doubled', resource: 'alb:latency' },
+    });
+    expect(withRes).toContain('wr-chip--conf-supported');
+    expect(withRes).toContain('supported by context');
+    const noRes = render({ type: 'agent.finding', payload: { text: 'p99 doubled' } });
+    expect(noRes).toContain('wr-chip--conf-observation');
+  });
+
+  it("an edge finding's worded confidence maps too; a note gets no chip", () => {
+    const high = render({
+      type: 'edge.finding',
+      payload: { text: 'x', confidence: 'high', humanActorId: 'h', displayName: 'D' },
+    });
+    expect(high).toContain('wr-chip--conf-validated');
+    const note = render({
+      type: 'edge.finding',
+      payload: {
+        text: 'just a note',
+        contributionKind: 'note',
+        humanActorId: 'h',
+        displayName: 'D',
+      },
+    });
+    expect(note).toContain('note');
+    expect(note).not.toContain('wr-chip--conf');
+  });
+
+  it('a row the room ruled out reads "ruled out" regardless of its number', () => {
+    const el = renderMessage(
+      {
+        seq: 21,
+        type: 'agent.hypothesis.raised',
+        payload: { statement: 'DNS', confidence: 0.9 },
+      },
+      0,
+      { ...CTX, ruledOutSeqs: new Set([21]) },
+    );
+    const html = renderToStaticMarkup(el!);
+    expect(html).toContain('wr-chip--conf-ruled-out');
+    expect(html).toContain('ruled out');
+  });
+
+  it("an admitted claim of Beacon's carries its class as the qualifier and a chip", () => {
+    const html = renderWithCtx(
+      {
+        seq: 4,
+        type: 'claim.staged',
+        payload: { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'TTL' },
+      },
+      { admittedClaimSeqs: new Set([4]) },
+    );
+    expect(html).toContain('claim · causal');
+    expect(html).toContain('wr-chip--conf');
+    expect(html).not.toContain('✦ Claim');
+  });
+});
+
+describe('CitationChips (FR-006/FR-007, T018)', () => {
+  const queries: IncidentEvent[] = [
+    {
+      seq: 3,
+      type: 'agent.query',
+      payload: { source: 'cloudwatch', operation: 'getMetricData', resource: 'alb:latency' },
+    },
+  ];
+
+  it('a resource becomes a query chip; hover names the matching query and carries its seq', () => {
+    const html = renderToStaticMarkup(
+      <CitationChips
+        event={{ seq: 5, type: 'agent.finding', payload: { text: 't', resource: 'alb:latency' } }}
+        queries={queries}
+      />,
+    );
+    expect(html).toContain('wr-chip wr-chip--cite wr-chip--query');
+    expect(html).toContain('title="cloudwatch/getMetricData · alb:latency"');
+    expect(html).toContain('data-seq="3"');
+    expect(html).toContain('alb:latency');
+  });
+
+  it('without the queries the hover is the resource itself and there is no seq', () => {
+    const html = renderToStaticMarkup(
+      <CitationChips
+        event={{ seq: 5, type: 'agent.finding', payload: { text: 't', resource: 'alb:latency' } }}
+      />,
+    );
+    expect(html).toContain('title="alb:latency"');
+    expect(html).not.toContain('data-seq');
+  });
+
+  it('a codeRef becomes a permalink chip labelled owner/repo:path#L', () => {
+    const html = renderToStaticMarkup(
+      <CitationChips
+        event={{
+          seq: 5,
+          type: 'agent.finding',
+          payload: {
+            text: 't',
+            codeRef: {
+              owner: 'acme',
+              repo: 'edge',
+              ref: 'abcdef1234567890',
+              path: 'src/cache.ts',
+              lineStart: 10,
+              lineEnd: 14,
+              permalink: 'https://github.com/acme/edge/blob/abcdef1234567890/src/cache.ts#L10-L14',
+            },
+          },
+        }}
+      />,
+    );
+    expect(html).toContain('wr-chip--code');
+    expect(html).toContain(
+      'href="https://github.com/acme/edge/blob/abcdef1234567890/src/cache.ts#L10-L14"',
+    );
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('acme/edge:src/cache.ts#L10-14');
+  });
+
+  it('evidence resources become evidence chips, deduplicated against the resource', () => {
+    const html = renderToStaticMarkup(
+      <CitationChips
+        event={{
+          seq: 5,
+          type: 'agent.hypothesis.raised',
+          payload: { statement: 's', resource: 'a', evidence: ['a', 'b', 'b'] },
+        }}
+      />,
+    );
+    expect(html.match(/wr-chip--query/g)).toHaveLength(1);
+    expect(html.match(/wr-chip--evidence/g)).toHaveLength(1);
+    expect(html).toContain('>b</button>');
+  });
+
+  it('memory refs become memory chips, linked when they carry an href', () => {
+    const html = renderToStaticMarkup(
+      <CitationChips
+        event={{ seq: 5, type: 'agent.finding', payload: { text: 't' } }}
+        memoryRefs={[
+          { id: 'm1', title: 'Cache TTL incident (Aug)', href: '/o/acme/memory/m1' },
+          { title: 'unlinked' },
+        ]}
+      />,
+    );
+    expect(html).toContain(
+      '<a class="wr-chip wr-chip--cite wr-chip--memory" href="/o/acme/memory/m1"',
+    );
+    expect(html).toContain('Cache TTL incident (Aug)');
+    expect(html).toContain('<span class="wr-chip wr-chip--cite wr-chip--memory"');
+  });
+
+  it('renders nothing when there is nothing to cite', () => {
+    expect(
+      renderToStaticMarkup(
+        <>
+          <CitationChips event={{ type: 'agent.finding', payload: { text: 't' } }} />
+        </>,
+      ),
+    ).toBe('');
+  });
+
+  it('renderMessage threads queries, memory refs and the focus callback through', () => {
+    const el = renderMessage(
+      { seq: 5, type: 'agent.finding', payload: { text: 't', resource: 'alb:latency' } },
+      0,
+      {
+        ...CTX,
+        queries,
+        memoryRefs: new Map([[5, [{ title: 'past' }]]]),
+        onFocusQuery: () => undefined,
+      },
+    );
+    const html = renderToStaticMarkup(el!);
+    expect(html).toContain('data-seq="3"');
+    expect(html).toContain('wr-chip--memory');
+  });
+
+  it('a finding with a trace gets a collapsed "how I got here" holding the queries', () => {
+    const el = renderMessage(
+      { seq: 5, type: 'agent.finding', payload: { text: 't', resource: 'alb:latency' } },
+      0,
+      {
+        ...CTX,
+        traceFor: () => ({
+          kind: 'query-group',
+          events: queries,
+          total: 1,
+          denied: 0,
+          firstSeq: 3,
+          by: ['Beacon'],
+        }),
+      },
+    );
+    const html = renderToStaticMarkup(el!);
+    expect(html).toContain('wr-howigothere');
+    expect(html).toContain('how I got here · 1 query');
+    expect(html).toContain('getMetricData');
+  });
+});
+
+describe('Fold and markdown (FR-008)', () => {
+  const long = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n\n');
+
+  it('a short message is not folded', () => {
+    const html = renderToStaticMarkup(<Fold text={'one\n\ntwo'} />);
+    expect(html).not.toContain('wr-fold');
+    expect(html).toContain('<p>one</p><p>two</p>');
+  });
+
+  it('past about twelve lines the rest sits behind "show more"', () => {
+    const html = renderToStaticMarkup(<Fold text={long} />);
+    expect(html).toContain('class="wr-fold"');
+    expect(html).toContain('<details class="wr-fold-more"><summary>');
+    expect(html).toContain('show more');
+    expect(html).toContain('<p>line 1</p>');
+    expect(html).toContain('<p>line 20</p>');
+    // the preview stops before the details, the rest is inside it
+    expect(html.indexOf('<p>line 20</p>')).toBeGreaterThan(html.indexOf('<details'));
+  });
+
+  it('never cuts inside a fenced block', () => {
+    const code =
+      '```ts\n' + Array.from({ length: 30 }, (_, i) => `const a${i} = ${i};`).join('\n') + '\n```';
+    const html = renderToStaticMarkup(<Fold text={code} />);
+    expect(html).not.toContain('<details');
+    expect(html).toContain('<pre><code data-lang="ts">');
+  });
+
+  it('a long agent finding folds its body but keeps the headline visible', () => {
+    const html = render({
+      type: 'agent.finding',
+      payload: { text: `The headline sentence.\n\n${long}`, resource: 'r' },
+    });
+    expect(html).toContain('wr-headline');
+    expect(html).toContain('<p>The headline sentence.</p>');
+    expect(html).toContain('show more');
+  });
+
+  it('fenced code in a message renders as a code block', () => {
+    const html = render({
+      type: 'agent.message',
+      payload: { text: 'run this:\n\n```sh\nkubectl rollout undo deploy/edge\n```' },
+    });
+    expect(html).toContain(
+      '<pre><code data-lang="sh">kubectl rollout undo deploy/edge</code></pre>',
+    );
+  });
+});
+
+// 20260921-101054 (FR-028..FR-030, T053): the three new card kinds, each
+// wrapped in Beacon's AgentRow (FR-032's shared anatomy).
+describe('renderMessage — memory.proposed / related.suggested / changes.observed (feature 20260921-101054)', () => {
+  it('renders a memory.proposed card under Beacon, wired to ctx.onDecideMemory with the event\'s own seq', () => {
+    const el = renderMessage(
+      {
+        seq: 20,
+        type: 'memory.proposed',
+        payload: {
+          origin: 'resolution',
+          facts: [{ key: 'f1', title: 'TTL must stay low', summary: 'Because X.' }],
+        },
+      },
+      0,
+      { ...CTX, onDecideMemory: () => undefined },
+    );
+    const html = el ? renderToStaticMarkup(el) : '';
+    expect(html).toContain('Beacon');
+    expect(html).toContain('Remember this?');
+    expect(html).toContain('TTL must stay low');
+    expect(html).toContain('Accept');
+  });
+
+  it('memory.proposed with no onDecideMemory (read-only) renders no controls', () => {
+    const html = render({
+      seq: 21,
+      type: 'memory.proposed',
+      payload: { origin: 'agent', facts: [{ key: 'f1', title: 't', summary: 's' }] },
+    });
+    expect(html).toContain('Remember this?');
+    expect(html).not.toContain('Accept');
+  });
+
+  it('renders a related.suggested card under Beacon with the "something to test" framing', () => {
+    const html = render({
+      seq: 22,
+      type: 'related.suggested',
+      payload: {
+        candidates: [{ incidentId: 'inc-1', displayId: '900', title: 'earlier outage', score: 0.5, entryIds: [] }],
+      },
+    });
+    expect(html).toContain('Beacon');
+    expect(html).toContain('We have seen this before');
+    expect(html).toContain('900');
+    expect(html).toContain('earlier outage');
+  });
+
+  it('renders a changes.observed card under Beacon with the merges headline', () => {
+    const html = render({
+      seq: 23,
+      type: 'changes.observed',
+      payload: {
+        repo: { owner: 'acme', repo: 'checkout' },
+        window: { since: '2026-01-01T00:00:00Z', until: '2026-01-01T01:00:00Z' },
+        commits: [],
+        pulls: [{ number: 7, title: 'fix', url: 'https://github.com/acme/checkout/pull/7' }],
+        mappingStatus: 'attached',
+      },
+    });
+    expect(html).toContain('Beacon');
+    expect(html).toContain('1 merge to');
+    expect(html).toContain('acme/checkout');
+  });
+
+  it('changes.observed with no repo renders nothing', () => {
+    expect(
+      render({ seq: 24, type: 'changes.observed', payload: { commits: [], pulls: [], mappingStatus: 'attached' } }),
+    ).toBe('');
+  });
+
+  it('decisions/judgments/confirmations fold in via ctx, keyed by the proposing row\'s own seq', () => {
+    const html = renderWithCtx(
+      {
+        seq: 25,
+        type: 'memory.proposed',
+        payload: { origin: 'resolution', facts: [{ key: 'f1', title: 't', summary: 's' }] },
+      },
+      {
+        memoryDecisions: new Map([[25, new Map([['f1', { decision: 'accepted', displayName: 'Dana' }]])]]),
+      },
+    );
+    expect(html).toContain('kept by Dana');
+    expect(html).not.toContain('Accept');
   });
 });

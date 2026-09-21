@@ -15,7 +15,7 @@ import {
   SessionAuthGuard,
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
-import { SignalsService, type CallAttribution } from './signals.service';
+import { SignalsService, applyCatalogScope, type CallAttribution } from './signals.service';
 import { SignalsProxyGrantService } from './signals-proxy-grant.service';
 import { isIncidentOpen } from './incident-open.util';
 import { PrismaService } from '@landfall/persistence';
@@ -162,7 +162,20 @@ export class SignalsController {
 
     // The bare array, per contracts/platform-api.md; the human route above
     // keeps its `{ plugins }` envelope for the web client that already reads it.
-    return this.signals.listPlugins(ctx.tenantId);
+    //
+    // specs/20260921-101054-war-room-chat-context (T041, FR-024): when the
+    // room has attached one or more `source`s, THIS incident's catalog is
+    // those sources only; with none attached it is the whole catalog. The org
+    // route above stays unfiltered (it is not incident-scoped). The bare-array
+    // contract (`signals-catalog-route.integration-spec.ts` asserts it, and the
+    // Go CLI and the Edge daemon both parse it) leaves no place to ride the
+    // window on this response; agents read the window from `get_brief`'s
+    // `attachments` instead.
+    const [plugins, scope] = await Promise.all([
+      this.signals.listPlugins(ctx.tenantId),
+      this.signals.scopeFor(ctx.tenantId, id),
+    ]);
+    return applyCatalogScope(plugins, scope);
   }
 
   @Post('incidents/:id/plugins/:source/invoke')

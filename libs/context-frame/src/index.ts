@@ -5,6 +5,9 @@
 export * from './types';
 export * from './brief';
 export * from './delta';
+// Feature 20260921-101054: the room-scope projections (attachments,
+// listening, steering) the brief and the server's RunScope both fold from.
+export * from './attachments';
 // Landfall Edge T084/T086: the relevance router and FR-020's interrupt ceiling.
 // Here rather than in core-api because the decision must be PURE — recomputed
 // per (event, participant) with `now` injected, so a scripted scenario doubles

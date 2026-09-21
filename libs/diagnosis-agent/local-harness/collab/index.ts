@@ -26,7 +26,10 @@
 //   --observe-timeout=ms  wait budget per observer per play (default 60000)
 //   --keep                keep the fleet joined after the plays; Ctrl+C to stop
 //   --skip=<a,b>          skip plays by id: brief,note,admin,corroborate,artifact,
-//                         artifact-content,voice,presence,search
+//                         artifact-content,voice,presence,search,reactions,quiet
+//                         (`quiet` is the one play that needs a model behind
+//                         core-api and CHAT_REACTION_ALWAYS_REPLY unset/false —
+//                         see plays.ts; it runs last and can take minutes)
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001),
 // MAILHOG_API_URL (default http://localhost:8025), WEB_BASE_URL (for the
@@ -41,7 +44,9 @@ import { assertIncidentExists, createIncident, ensureAdmissionGate } from './inc
 import {
   runArtifactContentPlay,
   runArtifactHandoffPlay,
+  runBeaconQuietPlay,
   runGatedFindingPlay,
+  runReactionsVisiblePlay,
   runVoiceTranscriptPlay,
   runJoinBriefPlay,
   runNoteBroadcastPlay,
@@ -190,6 +195,11 @@ async function main(): Promise<void> {
     await play('voice', () => runVoiceTranscriptPlay(ctx));
     await play('presence', () => runPresencePlay(ctx));
     if (admittedNeedle) await play('search', () => runSearchPlay(ctx, admittedNeedle));
+    // specs/20260921-101054-war-room-chat-context (T036): the room's own
+    // conversation. `reactions` is model-free; `quiet` waits out the question
+    // grace and then needs Beacon to answer one mention, so it goes last.
+    await play('reactions', () => runReactionsVisiblePlay(ctx));
+    await play('quiet', () => runBeaconQuietPlay(ctx));
   } finally {
     const run: Run = {
       runId,

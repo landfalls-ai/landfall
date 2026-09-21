@@ -685,6 +685,45 @@ export function PostmortemPage({
         </div>
       )}
 
+      {/*
+        Research R15 / feature 20260921-101054-war-room-chat-context: rows the
+        room pinned and never later un-pinned. Rendered only when non-empty —
+        unlike the sections above this carries no `note` for the empty case,
+        because "nobody pinned anything" isn't a distinct kind of incident
+        worth a sentence of its own. A gated row (a still-staged claim the
+        room never admitted) already carries the neutral placeholder text
+        from the server; this page renders it exactly as given, same as every
+        other section here never re-derives what the draft says.
+      */}
+      {post?.pinned && post.pinned.entries.length > 0 && (
+        <div>
+          <div className="doc-section-title">
+            Pinned{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · rows the room marked worth keeping
+            </span>
+          </div>
+          <div className="doc-rows">
+            {post.pinned.entries.map((p) => (
+              <div key={p.targetSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <span style={{ flex: 1, minWidth: 200 }}>
+                  <b>#{p.targetSeq}</b> “{p.text}”
+                  <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                    {p.author ? `${p.author} · ` : ''}pinned by {p.pinnedBy}
+                    {p.pinnedAt ? ` at ${p.pinnedAt}` : ''}
+                  </span>
+                </span>
+                {p.gated && (
+                  <Badge small tone="neutral">
+                    gated
+                  </Badge>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!post && <div className="doc-prose">Loading the postmortem draft…</div>}
 
       <div className="doc-footer-note">

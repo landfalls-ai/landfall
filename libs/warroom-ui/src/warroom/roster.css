@@ -1,0 +1,463 @@
+/* roster.css — the war-room ROOM BAR (2026-09-21 design correction to
+   feature 20260921-101054, R16).
+
+   One ~34px row at the head of the chat column, in place of the four stacked
+   strips that used to sit there (`.wr-roster` 92px + the top `.wr-ctxstrip`
+   93px + `.wr-search` 33px + `.wr-crew` 43px = 261px of permanent chrome):
+
+     [stacked avatars +N] [✦ Beacon · idle] [◈ scope · 3] ⋯ [⌕] [filter ▾] [›]
+
+   Every chip is a button that opens a popover; the popovers are the only
+   place the detail lives now. Tokens only — every custom property here is
+   defined in `ds/tokens.css` for both themes (--hair, --bd, --sf, --wl,
+   --t1/--t2/--t3, --ac/--acdim/--acbd, --gn, --hue-N, --on-ac, --mono,
+   --font-display). The strip this replaces reached for `var(--font-mono)`,
+   which is not a token; the real one is `--mono`.
+
+   At ≤640px the bar shows counts only: names, the Beacon step and the scope
+   label all drop out, so the row never wraps into a block on a phone. */
+
+.wr-roombar {
+  flex: none;
+  position: relative;
+  z-index: 3; /* the popovers sit above the stream below them */
+  box-sizing: border-box;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--hair);
+  font-size: 11px;
+  color: var(--t2);
+  min-width: 0;
+}
+
+/* A chip and its popover share one dismissal boundary. */
+.wr-rb-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.wr-rb-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+/* ── The avatar cluster ─────────────────────────────────────────────────── */
+
+.wr-rb-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--t2);
+  font: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.wr-rb-people:hover,
+.wr-rb-people:focus-visible,
+.wr-rb-people[aria-expanded='true'] {
+  border-color: var(--acbd);
+  background: var(--acdim);
+}
+
+.wr-rb-avatars {
+  display: inline-flex;
+  align-items: center;
+  /* Overlapped, oldest on top of newest: the cluster reads as one object. */
+  padding-left: 8px;
+}
+.wr-rb-avatars > * {
+  margin-left: -8px;
+}
+
+/* Round initials in the participant hue. `currentColor` is the hue, so the
+   tint goes through color-mix and no hex-alpha is ever appended to a var(). */
+.wr-rb-av {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 16%, var(--bg));
+  box-shadow: 0 0 0 1.5px var(--bg);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 8px;
+  line-height: 1;
+  flex: none;
+}
+/* An external agent: its owner's hue, the ◆ mark, a square corner. */
+.wr-rb-av--agent {
+  border-radius: 5px;
+  font-size: 9px;
+}
+.wr-rb-av[data-status='away'] {
+  opacity: 0.55;
+}
+.wr-rb-av--more {
+  color: var(--t2);
+  background: var(--wl);
+  border-color: var(--hair);
+  font-size: 8.5px;
+}
+
+/* The bare count: the only thing the cluster shows at phone widths. */
+.wr-rb-num {
+  display: none;
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--t2);
+}
+.wr-rb-num--always {
+  display: inline;
+}
+
+/* ── Beacon and scope chips ─────────────────────────────────────────────── */
+
+.wr-rb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--wl);
+  color: var(--t2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wr-rb-chip:hover,
+.wr-rb-chip:focus-visible,
+.wr-rb-chip[aria-expanded='true'] {
+  border-color: var(--acbd);
+  color: var(--t1);
+}
+
+.wr-rb-mark {
+  color: var(--ac);
+  font-size: 11px;
+  line-height: 1;
+  flex: none;
+}
+.wr-rb-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--t1);
+  flex: none;
+}
+.wr-rb-state {
+  color: var(--t2);
+  flex: none;
+}
+.wr-rb-beacon--investigating .wr-rb-state {
+  color: var(--ac);
+}
+.wr-rb-beacon--investigating .wr-rb-mark {
+  color: var(--ac);
+}
+.wr-rb-beacon--idle .wr-rb-mark {
+  color: var(--t3);
+}
+
+/* The live step (and a pinned component's label): one line, hard-truncated —
+   it must never wrap, or the bar stops being one row. */
+.wr-rb-step {
+  color: var(--t3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 240px;
+}
+.wr-rb-scope--pinned .wr-rb-mark {
+  color: var(--ac);
+}
+
+/* ── Icon buttons (search, close) ───────────────────────────────────────── */
+
+.wr-rb-icon {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--t2);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+}
+.wr-rb-icon:hover,
+.wr-rb-icon:focus-visible {
+  border-color: var(--acbd);
+  color: var(--t1);
+  background: var(--acdim);
+}
+
+/* ── Search, expanded over the bar's own content ────────────────────────── */
+
+.wr-rb-search {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.wr-rb-search .wr-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+}
+
+/* ── Popovers ───────────────────────────────────────────────────────────── */
+
+.wr-rb-pop {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  min-width: 240px;
+  max-width: min(360px, 78vw);
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--sf);
+  color: var(--t1);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  white-space: normal;
+  cursor: default;
+}
+
+.wr-rb-pop-head {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--t3);
+  padding: 2px 2px 0;
+}
+.wr-rb-pop-head:not(:first-child) {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hair);
+}
+.wr-rb-pop-empty {
+  padding: 2px 2px 4px;
+  font-size: 11px;
+  color: var(--t3);
+}
+/* The full step text the chip could only show one line of. */
+.wr-rb-pop-step {
+  padding: 2px;
+  font-size: 12px;
+  color: var(--t1);
+}
+
+.wr-rb-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 2px;
+  font-size: 12px;
+  color: var(--t1);
+  min-width: 0;
+}
+.wr-rb-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-rb-row-meta {
+  flex: none;
+  font-size: 10px;
+  color: var(--t3);
+}
+
+.wr-rb-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--t3);
+}
+.wr-rb-dot--present {
+  background: var(--gn);
+}
+.wr-rb-dot--away {
+  background: var(--t3);
+}
+
+/* A source: memory, an integration, a repository. */
+.wr-rb-source {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  font-family: var(--mono);
+  font-size: 10px;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The scope popover reuses `ContextStrip` verbatim (one detach control, one
+   FR-034 gate), so the strip drops its row chrome in here and wraps instead. */
+.wr-rb-pop .wr-ctxstrip {
+  padding: 0;
+  border-bottom: none;
+  gap: 4px 6px;
+}
+.wr-rb-pop .wr-ctxstrip-label {
+  width: 100%;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* ── "Beacon is listening" ──────────────────────────────────────────────
+   The toggle moved from the roster row into the Beacon popover; the control
+   itself — its markup, its event append, its read-only gating — is unchanged,
+   and so are these class names. */
+.wr-roster-listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  align-self: flex-start;
+}
+.wr-roster-listen input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+.wr-roster-listen-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t3);
+}
+.wr-roster-listen--on {
+  color: var(--t1);
+  border-color: var(--acbd);
+}
+.wr-roster-listen--on .wr-roster-listen-dot {
+  background: var(--gn);
+}
+.wr-roster-listen:focus-within {
+  outline: 2px solid var(--acbd);
+  outline-offset: 1px;
+}
+.wr-roster-listen[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* ── The crew filter, compact, inside the bar ───────────────────────────── */
+
+.wr-crew--compact {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border-bottom: none;
+}
+.wr-crew--compact .wr-crew-head {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+/* The voice control keeps its place in the cluster instead of pushing itself
+   to the far edge of a row it no longer has. */
+.wr-crew--compact .wr-crew-voice {
+  margin-left: 0;
+}
+.wr-crew--compact .wr-crew-voice-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+/* The chips, the activity summary and the sub-tab note, in a popover. */
+.wr-crew-pop {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  min-width: 240px;
+  max-width: min(360px, 78vw);
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--sf);
+  color: var(--t1);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+}
+.wr-crew-pop .wr-activity,
+.wr-crew-pop .wr-subtab-note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--t2);
+}
+
+@media (max-width: 640px) {
+  /* Counts only: no people names, no chip labels, no live step, no pinned
+     component label. Beacon keeps its one state word — that is the fact, not
+     a name — and every chip keeps its count. */
+  .wr-rb-avatars,
+  .wr-rb-name,
+  .wr-rb-step,
+  .wr-crew--compact .wr-crew-count {
+    display: none;
+  }
+  .wr-rb-num {
+    display: inline;
+  }
+}

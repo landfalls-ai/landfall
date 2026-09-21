@@ -1,5 +1,5 @@
 // Incident event backbone: create, timeline append/read, projected state.
-import { fetchJson, incidentPath, orgPath } from './client';
+import { fetchJson, fetchResponse, incidentPath, orgPath, parseError } from './client';
 
 /** Feature 20260818 (incident-lifecycle-workflows): mirrors the core-api
  * `LifecycleStage` union (`apps/core-api/src/incidents/incident-events.ts`) —
@@ -63,6 +63,14 @@ export interface IncidentEvent {
   actorId?: string;
   payload: Record<string, unknown>;
   occurredAt?: string;
+  /**
+   * Feature 20260921-101054 (FR-018), CLIENT-ONLY: `true` on the optimistic
+   * echo `useComposer` inserts into the events cache the instant a member
+   * sends, before the server has confirmed it. Never present on a row read
+   * from the API or pushed over the socket; replaced by the real row (same
+   * `seq`) when that arrives — see `reconcile` in `hooks/eventsPolling.ts`.
+   */
+  pending?: boolean;
 }
 
 /** The projected incident state envelope (a fold over the timeline). */
@@ -149,9 +157,47 @@ export async function getIncidentEvents(
   slug: string,
   id: string,
   sinceSeq?: number,
+  /**
+   * Feature 20260921-101054 (FR-020, research R6): `limit` (1..500) caps the
+   * page; given WITHOUT `sinceSeq` the server returns the newest `limit` rows
+   * below `beforeSeq` (default: the newest rows). The room's first fetch asks
+   * for the newest 200 and "load older" walks back with `beforeSeq` = the
+   * lowest cached seq. Response shape unchanged: a bare array, ascending.
+   */
+  page?: { limit?: number; beforeSeq?: number },
 ): Promise<IncidentEvent[]> {
-  const qs = sinceSeq !== undefined ? `?sinceSeq=${encodeURIComponent(String(sinceSeq))}` : '';
-  return fetchJson(`${incidentPath(slug, id)}/events${qs}`);
+  const params = new URLSearchParams();
+  if (sinceSeq !== undefined) params.set('sinceSeq', String(sinceSeq));
+  if (page?.limit !== undefined) params.set('limit', String(page.limit));
+  if (page?.beforeSeq !== undefined) params.set('beforeSeq', String(page.beforeSeq));
+  const qs = params.toString();
+  return fetchJson(`${incidentPath(slug, id)}/events${qs ? `?${qs}` : ''}`);
+}
+
+/**
+ * Feature 20260921-101054 (FR-018): the append path reports the HTTP status
+ * alongside the server message, because the composer's retry policy is
+ * "retry ONCE on 409 (expectedSeq stale), never on anything else" — and a
+ * bare `Error` message cannot be told apart from a 400/403 reliably. Still an
+ * `Error` with the same message `fetchJson` would have thrown, so every
+ * existing caller (`useHumanEvent`'s regex included) is unaffected.
+ */
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
+/** True for the server's `expectedSeq stale` answer (a 409), by status first
+ * and by message as a fallback for an error that lost its status on the way. */
+export function isSeqConflict(err: unknown): boolean {
+  if (err instanceof ApiRequestError) return err.status === 409;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /expectedSeq stale|\b409\b/i.test(msg);
 }
 
 export async function appendIncidentEvent(
@@ -159,7 +205,9 @@ export async function appendIncidentEvent(
   id: string,
   input: AppendEventInput,
 ): Promise<TimelineEvent> {
-  return fetchJson(`${incidentPath(slug, id)}/events`, { method: 'POST', body: input });
+  const res = await fetchResponse(`${incidentPath(slug, id)}/events`, { method: 'POST', body: input });
+  if (!res.ok) throw new ApiRequestError(await parseError(res), res.status);
+  return (await res.json()) as TimelineEvent;
 }
 
 // Feature 20260817-095429 (war-room review fixes): the human-only decision

@@ -104,3 +104,26 @@ describe('config.schema — hardening pass (issue #166)', () => {
     });
   });
 });
+
+// specs/20260921-101054-war-room-chat-context (T033, FR-021, research R7): the
+// addressing-policy knobs. The `CHAT_REACTION_ALWAYS_REPLY` default is the
+// RECORDED REVERSAL of the 2026-09-13 directive — asserted here so a future
+// reader sees it was deliberate, not drift.
+describe('config.schema — chat addressing policy (20260921-101054, FR-021)', () => {
+  it('CHAT_REACTION_ALWAYS_REPLY defaults to "false" (2026-09-21 reversal of the 2026-09-13 answer-everything directive)', () => {
+    expect(validate({ ...BASE_ENV }).CHAT_REACTION_ALWAYS_REPLY).toBe('false');
+    expect(validate({ ...BASE_ENV, CHAT_REACTION_ALWAYS_REPLY: 'true' }).CHAT_REACTION_ALWAYS_REPLY).toBe('true');
+  });
+
+  it('CHAT_REACTION_QUESTION_GRACE_MS defaults to 20000 and parses a non-negative integer', () => {
+    expect(validate({ ...BASE_ENV }).CHAT_REACTION_QUESTION_GRACE_MS).toBe(20_000);
+    expect(validate({ ...BASE_ENV, CHAT_REACTION_QUESTION_GRACE_MS: '0' }).CHAT_REACTION_QUESTION_GRACE_MS).toBe(0);
+    expect(validate({ ...BASE_ENV, CHAT_REACTION_QUESTION_GRACE_MS: '5000' }).CHAT_REACTION_QUESTION_GRACE_MS).toBe(5000);
+  });
+
+  it('CHAT_REACTION_QUESTION_GRACE_MS rejects a negative, fractional or non-numeric value', () => {
+    expect(() => validate({ ...BASE_ENV, CHAT_REACTION_QUESTION_GRACE_MS: '-1' })).toThrow(/CHAT_REACTION_QUESTION_GRACE_MS/);
+    expect(() => validate({ ...BASE_ENV, CHAT_REACTION_QUESTION_GRACE_MS: '1.5' })).toThrow(/CHAT_REACTION_QUESTION_GRACE_MS/);
+    expect(() => validate({ ...BASE_ENV, CHAT_REACTION_QUESTION_GRACE_MS: 'soon' })).toThrow(/CHAT_REACTION_QUESTION_GRACE_MS/);
+  });
+});

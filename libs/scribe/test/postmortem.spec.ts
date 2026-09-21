@@ -7,6 +7,7 @@ import {
   draftedEvent,
   HEADLINE_REASONS,
   NO_ROOT_CAUSE_SENTENCE,
+  PINNED_GATED_TEXT,
   type ScribeEvent,
 } from '../src';
 import {
@@ -1841,5 +1842,104 @@ describe('shared-context governance: mainContext section (T069, FR-026)', () => 
     expect(buildPostmortem(INC, governed(), 'Acme 7', opts)).toEqual(
       buildPostmortem(INC, governed(), 'Acme 7', opts),
     );
+  });
+});
+
+/**
+ * research R15 / feature 20260921-101054-war-room-chat-context: a
+ * `chat.reaction {kind: 'pin'}` makes its target a postmortem row, mirroring
+ * the live Context-tab fold `libs/warroom-ui/src/governance/pinned.ts`
+ * already does — including that fold's own admission-gate leak fix
+ * (BLOCKING 2, 2026-09-21 review): a pinned `claim.staged` row that never
+ * cleared admission must never contribute its raw text to this record.
+ */
+describe('scribe postmortem draft: pinned rows (research R15)', () => {
+  function pin(targetSeq: number, seq: number, opts: { displayName?: string; remove?: boolean } = {}): ScribeEvent {
+    return {
+      seq,
+      type: 'chat.reaction',
+      occurredAt: new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString(),
+      actorId: 'u-dana',
+      payload: {
+        targetSeq,
+        kind: 'pin',
+        ...(opts.remove ? { remove: true } : {}),
+        ...(opts.displayName ? { displayName: opts.displayName } : {}),
+      },
+    };
+  }
+
+  const CHAT_MSG: ScribeEvent = {
+    seq: 30,
+    type: 'chat.message',
+    occurredAt: '2026-07-23T10:05:00Z',
+    payload: { text: 'origin pool exhausted, need eyes', displayName: 'Dana Ops' },
+  };
+
+  it('a pinned row appears in the record with its text, author, and who pinned it', () => {
+    const d = buildPostmortem(INC, [...populated(), CHAT_MSG, pin(30, 31, { displayName: 'Dana Ops' })]);
+    expect(d.pinned?.entries).toEqual([
+      expect.objectContaining({
+        targetSeq: 30,
+        text: 'origin pool exhausted, need eyes',
+        author: 'Dana Ops',
+        pinnedBy: 'Dana Ops',
+        gated: false,
+      }),
+    ]);
+  });
+
+  it('an un-pinned row (remove: true) does not appear', () => {
+    const events = [
+      ...populated(),
+      CHAT_MSG,
+      pin(30, 31, { displayName: 'Dana Ops' }),
+      pin(30, 32, { remove: true }),
+    ];
+    expect(buildPostmortem(INC, events).pinned).toBeUndefined();
+  });
+
+  it('an un-admitted staged claim never contributes its raw text — the gate holds here too', () => {
+    const staged = stagedEvent(
+      { claimClass: 'causal', statement: 'a claim nobody ever admitted', actor: DANA },
+      '2026-07-23T10:10:00Z',
+    );
+    const stagedEv: ScribeEvent = { seq: 40, type: staged.type, payload: staged.payload };
+    const d = buildPostmortem(INC, [...populated(), stagedEv, pin(40, 41, { displayName: 'Dana Ops' })]);
+    expect(d.pinned?.entries).toHaveLength(1);
+    const entry = d.pinned!.entries[0];
+    expect(entry.gated).toBe(true);
+    expect(entry.text).toBe(PINNED_GATED_TEXT);
+    expect(entry.text).not.toContain('a claim nobody ever admitted');
+    expect(entry.author).toBeUndefined();
+    // The pinned section itself never carries the raw statement — unlike the
+    // segregated, clearly-labeled `consideredNotAdmitted`/`mainContext`
+    // appendices, which show unadmitted claim content ON PURPOSE (that is
+    // their whole point) but are never mistaken for a finding.
+    expect(JSON.stringify(d.pinned)).not.toContain('a claim nobody ever admitted');
+  });
+
+  it('a pinned claim that WAS admitted shows its text — the gate only withholds the un-admitted', () => {
+    const staged = stagedEvent(
+      { claimClass: 'causal', statement: 'origin regression confirmed', actor: DANA },
+      '2026-07-23T10:10:00Z',
+    );
+    const stagedEv: ScribeEvent = { seq: 50, type: staged.type, payload: staged.payload };
+    const admitted = admittedEvent({ claimSeq: 50, trigger: 'bar-met', actor: DANA }, '2026-07-23T10:11:00Z');
+    const admittedEv: ScribeEvent = { seq: 51, type: admitted.type, payload: admitted.payload };
+    const d = buildPostmortem(INC, [
+      ...populated(),
+      stagedEv,
+      admittedEv,
+      pin(50, 52, { displayName: 'Dana Ops' }),
+    ]);
+    const entry = d.pinned!.entries[0];
+    expect(entry.gated).toBe(false);
+    expect(entry.text).toBe('origin regression confirmed');
+    expect(entry.author).toBe('Dana Ops');
+  });
+
+  it('no pins at all renders no section', () => {
+    expect(buildPostmortem(INC, populated()).pinned).toBeUndefined();
   });
 });

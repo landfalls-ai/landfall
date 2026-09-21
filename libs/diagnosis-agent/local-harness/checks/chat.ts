@@ -2,9 +2,32 @@
 // addresses the agent (a plain undirected question intentionally gets no reply on
 // current dev — research.md R3) on a still-open incident, and verify a real reply
 // appears within 2 minutes.
+//
+// specs/20260921-101054-war-room-chat-context (T036, FR-021 / research.md R7):
+// `CHAT_REACTION_ALWAYS_REPLY` now defaults to false, so Beacon answers only a
+// message that mentions it (`@agent …`) or opens with "Beacon," — or a bare
+// question nobody answers within the grace window. This check must not depend
+// on the grace path (it would add the window to every run and a teammate's
+// reply would silently cancel it), so its prompt is a direct address and
+// `isExplicitlyAddressed` guards that it stays one.
 import { api } from '../bootstrap';
 import { getTimeline } from './investigation';
 import { makeCheck, type Check } from '../report';
+
+/** Mirrors `isDirectedAddress` in `apps/core-api/src/diagnosis/reaction-policy.ts`:
+ * an `@agent` mention anywhere, or a leading "Beacon" (bare, or followed by
+ * `:`/`,`/space). */
+export function isExplicitlyAddressed(text: string, mention = '@agent'): boolean {
+  const t = String(text ?? '').trim();
+  if (!t) return false;
+  if (t.toLowerCase().includes(mention.toLowerCase())) return true;
+  return /^beacon\s*[:,]?\s+/i.test(t) || /^beacon$/i.test(t);
+}
+
+/** The one prompt this check posts. Prefixed with the mention token so it is a
+ * direct address under the default policy regardless of how the room renders
+ * Beacon's name. */
+export const CHAT_REPLY_PROMPT = '@agent Beacon, what changed in the last hour?';
 
 // Feature 120 (research.md addendum): widened from feature 119's original 2-minute
 // Clarified value — a genuinely clean, guard-verified single invocation still hit the
@@ -71,10 +94,14 @@ export async function runChatReplyCheck(accessToken: string, orgSlug: string, in
   const before = await getTimeline(accessToken, orgSlug, incidentId);
   const lastSeqBefore = before.reduce((max, e) => Math.max(max, e.seq ?? 0), 0);
 
-  // Research.md R3: the message MUST explicitly address the agent — a plain
-  // undirected question gets no reply by design (reaction-policy.ts's
-  // isDirectedAddress).
-  await postChatMessage(accessToken, orgSlug, incidentId, 'Beacon, what changed in the last hour?');
+  // Research.md R3 (feature 119) and R7 (20260921-101054): the message MUST
+  // explicitly address the agent — a plain undirected question gets no reply
+  // until the grace window lapses, and none at all if a human answers first
+  // (reaction-policy.ts's isDirectedAddress).
+  if (!isExplicitlyAddressed(CHAT_REPLY_PROMPT)) {
+    throw new Error(`chat-reply prompt is not a direct address to Beacon: "${CHAT_REPLY_PROMPT}"`);
+  }
+  await postChatMessage(accessToken, orgSlug, incidentId, CHAT_REPLY_PROMPT);
 
   while (Date.now() - start < CHAT_REPLY_TIMEOUT_MS) {
     const timeline: TimelineEvent[] = await getTimeline(accessToken, orgSlug, incidentId);
@@ -86,7 +113,7 @@ export async function runChatReplyCheck(accessToken: string, orgSlug: string, in
     if (reply) {
       // FR-018: genuine only if the reply has real, non-empty, non-canned text.
       const text = String(reply.payload?.text ?? '');
-      const genuine = text.trim().length > 0 && text !== 'Beacon, what changed in the last hour?';
+      const genuine = text.trim().length > 0 && text !== CHAT_REPLY_PROMPT;
       return makeCheck({
         id: 'chat-reply',
         verdict: genuine ? 'pass' : 'fail',

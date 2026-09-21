@@ -1,17 +1,22 @@
 // chat-reaction.service.ts — the system agent as a continuous chat participant
 // (feature 026). Subscribes to the incident event stream (already published to
-// NATS by the outbox relay), and on a HUMAN chat question/@-mention in an OPEN
-// incident, posts a grounded `agent.message` reply and refreshes the w-status
-// widget. Loop-safe (reacts only to human chat.message), at-most-once per
-// message (event-sourced `agent.reaction {sourceSeq}` marker), rate-limited.
+// NATS by the outbox relay), and on a HUMAN chat message in an OPEN incident
+// that the addressing policy admits (specs/20260921-101054-war-room-chat-context
+// FR-021: a directed address now; a bare question once no human has answered
+// it within the grace; never plain human-to-human talk, never while the room's
+// "Beacon is listening" is off unless addressed), posts a grounded
+// `agent.message` reply and refreshes the w-status widget. Loop-safe (reacts
+// only to human chat.message), at-most-once per message (event-sourced
+// `agent.reaction {sourceSeq}` marker), rate-limited.
 import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
-import { ROOM_ACTIVITY_TYPES } from './diagnosis.service';
+import { ROOM_ACTIVITY_TYPES, agentStepPayload } from './diagnosis.service';
 import { SignalsService } from '../signals/signals.service';
-import { shouldReact } from './reaction-policy';
+import { reactionVerdict, threadPausedRoots, threadRootResolver } from './reaction-policy';
+import { projectListening, type FrameEvent } from '@landfall/context-frame';
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import type { AgentContext, AgentPorts } from './agent-ports';
@@ -57,6 +62,16 @@ export class ChatReactionService implements OnModuleInit {
   private readonly logger = new Logger(ChatReactionService.name);
   /** Incidents with a reaction currently in flight (one at a time each). */
   private readonly inFlight = new Set<string>();
+  /**
+   * specs/20260921-101054-war-room-chat-context (PR review finding, FR-021
+   * fix): resolvers waiting for the CURRENT in-flight turn on an incident to
+   * finish. A deferred (bare-question) wake that finds `inFlight` held by an
+   * UNRELATED turn (e.g. a directed message claimed the incident after the
+   * question's own grace started) must not be dropped for that reason alone —
+   * see `waitForInFlight`/the `finally` block below, which is what populates
+   * and drains this map.
+   */
+  private readonly inFlightWaiters = new Map<string, Array<() => void>>();
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
@@ -112,8 +127,58 @@ export class ChatReactionService implements OnModuleInit {
       if (!slug) return;
 
       const status = await this.incidentStatus(slug, incidentId);
-      if (!shouldReact(event, status, this.config.chatReaction.mention, this.config.chatReaction.alwaysReply)) return;
-      if (this.inFlight.has(incidentId)) return;
+      const verdict = await this.verdictFor(slug, incidentId, event, status);
+      if (verdict.kind === 'skip') return;
+      if (verdict.kind === 'deferred') {
+        // FR-021 / research R7: a bare question waits for a human answer. The
+        // wait holds NO state — not `inFlight` (a directed message on the same
+        // incident must still react meanwhile), nothing durable. After it, the
+        // timeline is re-read: a human `chat.message` with a higher seq means
+        // the room answered (or moved on), and Beacon stays quiet. The
+        // at-most-once claim below remains the only correctness gate, so two
+        // replicas waiting on the same message still produce one reply.
+        await this.sleep(verdict.afterMs);
+        if (await this.humanSpokeAfter(slug, incidentId, event.seq)) return;
+        if (this.inFlight.has(incidentId)) {
+          // PR review finding: an UNRELATED turn (e.g. a directed message
+          // claimed after this question's grace started) can still be holding
+          // `inFlight` at the exact moment the grace ends — dropping the
+          // question here (the old behavior) silently loses it forever,
+          // breaking FR-021's "a question nobody answers gets a reply" in
+          // exactly the concurrent room this feature targets. Wait, bounded by
+          // the same deadline a turn itself is held to
+          // (`diagnosisRunTimeoutMs`, so this can never wait longer than the
+          // OTHER turn is already allowed to run), for it to finish, then
+          // RE-EVALUATE: a human may have answered while we waited
+          // (supersession, checked again below), and the at-most-once claim()
+          // below remains the only correctness gate against a double reply —
+          // this wait only ever affects whether a genuinely unanswered
+          // question gets its turn, never who is allowed to answer twice.
+          const finished = await this.waitForInFlight(incidentId, this.config.diagnosisRunTimeoutMs);
+          if (!finished) {
+            this.logger.debug(
+              `chat-reaction: deferred question on incident ${incidentId} (source seq ${event.seq}) abandoned — ` +
+                'an unrelated turn was still in flight after the wait budget',
+            );
+            return;
+          }
+          if (await this.humanSpokeAfter(slug, incidentId, event.seq)) return;
+        }
+      }
+      if (this.inFlight.has(incidentId)) {
+        // Reached for a 'now' (directed) verdict racing another turn on the
+        // same incident (pre-existing behavior, unchanged), OR for a
+        // 'deferred' verdict in the rare window where a THIRD turn claimed
+        // `inFlight` again between the wait above resolving and this check —
+        // logged here too so a deferred question is never dropped silently.
+        if (verdict.kind === 'deferred') {
+          this.logger.debug(
+            `chat-reaction: deferred question on incident ${incidentId} (source seq ${event.seq}) abandoned — ` +
+              'another turn claimed inFlight again immediately after the wait',
+          );
+        }
+        return;
+      }
 
       this.inFlight.add(incidentId);
       try {
@@ -198,10 +263,112 @@ export class ChatReactionService implements OnModuleInit {
         }
       } finally {
         this.inFlight.delete(incidentId);
+        // Wake anything waiting on THIS turn (waitForInFlight, above) — must
+        // run after the delete above so a waiter that re-checks `inFlight`
+        // the moment it wakes sees it already cleared.
+        this.resolveInFlightWaiters(incidentId);
       }
     } catch (err) {
       this.logger.warn(`chat reaction error: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (PR review finding, FR-021
+   * fix): wait, bounded by `ms`, for the incident's CURRENT in-flight turn (if
+   * any) to finish. Resolves `true` once it finishes within the budget,
+   * `false` if the budget runs out first (that turn may still be running —
+   * the caller decides what to do, this never throws and never waits past
+   * `ms`). Resolves `true` immediately when nothing is in flight for this
+   * incident right now (nothing to wait for).
+   */
+  private waitForInFlight(incidentId: string, ms: number): Promise<boolean> {
+    if (!this.inFlight.has(incidentId)) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (result: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(false), ms);
+      const waiters = this.inFlightWaiters.get(incidentId) ?? [];
+      waiters.push(() => {
+        clearTimeout(timer);
+        finish(true);
+      });
+      this.inFlightWaiters.set(incidentId, waiters);
+    });
+  }
+
+  /** Wake every `waitForInFlight` caller for `incidentId` — called from the
+   * `finally` block once that incident's in-flight turn actually clears. */
+  private resolveInFlightWaiters(incidentId: string): void {
+    const waiters = this.inFlightWaiters.get(incidentId);
+    if (!waiters?.length) return;
+    this.inFlightWaiters.delete(incidentId);
+    for (const wake of waiters) wake();
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (T035, FR-021): the pure
+   * verdict, fed from the timeline this service already reads — the room's
+   * listening state (`beacon.listening.changed`, human-only), the threads a
+   * human has taken back since Beacon last spoke in them (rows BEFORE this
+   * message, which is itself a human reply), and the organization's question
+   * grace, falling back to `CHAT_REACTION_QUESTION_GRACE_MS`.
+   */
+  private async verdictFor(slug: string, incidentId: string, event: DomainEvent, status: string | null) {
+    const mention = this.config.chatReaction.mention;
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const rows = tl as unknown as Array<{ seq?: number; type: string; actorType: string; payload?: Record<string, unknown> | null }>;
+    const prior = rows.filter((e) => (e.seq ?? -1) < event.seq);
+    return reactionVerdict(event, status, {
+      mention,
+      alwaysReply: this.config.chatReaction.alwaysReply,
+      listening: projectListening(rows as unknown as FrameEvent[]),
+      threadPausedRoots: threadPausedRoots(prior, mention),
+      threadRootOf: threadRootResolver(rows),
+      questionGraceMs: await this.questionGraceMs(event.tenantId),
+    });
+  }
+
+  /**
+   * The organization's `chatQuestionGraceMs` (governance setting), else the
+   * environment default. PR review finding (non-blocking): this reads the
+   * column directly via `orgByTenantId` — the same tenant-scoped helper the
+   * slug lookup already uses — rather than calling
+   * `OrganizationsService.getChatQuestionGraceMs(tenantId)`, which this same
+   * feature added and which wraps the identical read. This is a DELIBERATE
+   * module-boundary choice, not an oversight left over from before that
+   * method existed: `DiagnosisModule` does not import `OrganizationsModule`
+   * (and should not, to avoid a cross-module DI cycle — `OrganizationsModule`
+   * has no reason to depend on diagnosis internals, so the dependency would
+   * only ever run one way, but this file's existing convention throughout
+   * — see `slugForTenant`/`orgNameForTenant` just below, which read
+   * `orgByTenantId` directly for the exact same reason — is to reach the
+   * `organization` row through this shared, dependency-free helper rather
+   * than importing the owning module's service). If `OrganizationsModule`
+   * is ever made importable here for another reason, switching this one
+   * call to the named method is a pure simplification, not a correctness
+   * fix — both paths read the same column with the same fallback.
+   */
+  private async questionGraceMs(tenantId: string): Promise<number> {
+    const org = await orgByTenantId(this.prisma, tenantId, { chatQuestionGraceMs: true });
+    const v = org?.chatQuestionGraceMs;
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : this.config.chatReaction.questionGraceMs;
+  }
+
+  /** True when a human `chat.message` landed after `seq` — the room answered
+   * (or moved on), so a deferred question is left to the humans. */
+  private async humanSpokeAfter(slug: string, incidentId: string, seq: number): Promise<boolean> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    return tl.some((e) => e.type === 'chat.message' && (e as { actorType?: string }).actorType === 'human' && (e.seq ?? -1) > seq);
+  }
+
+  /** Overridable in tests; a plain timer in production. */
+  protected sleep(ms: number): Promise<void> {
+    return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
   }
 
   /** Append the at-most-once marker; false if this sourceSeq was already claimed. */
@@ -392,7 +559,17 @@ export class ChatReactionService implements OnModuleInit {
               };
             }),
       },
-      narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+      narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string; text?: string }) => {
+        // specs/20260921-101054-war-room-chat-context (research.md R5): a step
+        // is progress narration, not a read. A directed chat turn has no
+        // `agent.run.started` of its own, so its steps carry the reaction's
+        // source message seq (the human message being answered) as `runSeq` —
+        // the same identity the at-most-once `agent.reaction` claim uses.
+        if (e.kind === 'step') {
+          this.appendOcc(slug, incidentId, 'agent.step', agentStepPayload(e.text, inReplyToSeq))
+            .catch((err: Error) => this.logger.warn(`agent.step append failed: ${err.message}`));
+          return;
+        }
         if (e.kind === 'query' && e.resource && !toolProvenance.includes(e.resource)) toolProvenance.push(e.resource);
         if (e.kind === 'query' && e.resource) erroredResources.delete(e.resource);
         if (e.kind === 'query-failed' && e.resource) erroredResources.add(e.resource);

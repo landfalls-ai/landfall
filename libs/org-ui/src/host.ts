@@ -38,6 +38,8 @@ export type OrgSettingsSection =
   | 'governance'
   | 'workflows'
   | 'beacon'
+  /** Feature 20260921-101054 (FR-025): the instructions document. */
+  | 'instructions'
   | 'audit';
 export type YourSettingsTab = 'profile' | 'assistants' | 'api-keys';
 

@@ -3,7 +3,8 @@
 // chrome moved to the persistent `AppRail` and the side menu that used to
 // hold these is deleted. Rendered to a static string (no jsdom needed).
 import { renderToStaticMarkup } from 'react-dom/server';
-import { WarRoomHeader } from './WarRoomHeader';
+import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
+import { START_FOCUS_PLACEHOLDER, StartInvestigation, WarRoomHeader, startInput } from './WarRoomHeader';
 
 const RAW_UUID = '018f9c2a-1b3d-7e4f-9a2b-1c2d3e4f5a6b';
 
@@ -34,7 +35,12 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
 
   it('hosts the incident-scoped controls that used to live in the deleted side menu', () => {
     const html = renderToStaticMarkup(
-      <WarRoomHeader {...baseProps} severity="sev2" status="open" openedAt={new Date().toISOString()} />,
+      <WarRoomHeader
+        {...baseProps}
+        severity="sev2"
+        status="open"
+        openedAt={new Date().toISOString()}
+      />,
     );
     expect(html).toContain('SEV2');
     expect(html).toContain('open');
@@ -43,7 +49,7 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
     expect(html).toContain('Start investigation');
   });
 
-  it('links back to the organization\'s incident list — the Incidents tab, not Overview', () => {
+  it("links back to the organization's incident list — the Incidents tab, not Overview", () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
     expect(html).toContain('Incidents');
     expect(html).toContain('/?org=1&amp;slug=acme&amp;tab=incidents');
@@ -66,7 +72,12 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
 
   it('places the stage control beside the status and the resolve control last', () => {
     const html = renderToStaticMarkup(
-      <WarRoomHeader {...baseProps} status="open" stageSlot={<i>STAGE</i>} resolveSlot={<i>RESOLVE</i>} />,
+      <WarRoomHeader
+        {...baseProps}
+        status="open"
+        stageSlot={<i>STAGE</i>}
+        resolveSlot={<i>RESOLVE</i>}
+      />,
     );
     expect(html.indexOf('open')).toBeLessThan(html.indexOf('STAGE'));
     expect(html.indexOf('Share ▾')).toBeLessThan(html.indexOf('RESOLVE'));
@@ -93,19 +104,29 @@ describe('WarRoomHeader — classification badge (639-incident-classification)',
   });
 
   it('renders the "Suggested: " prefix for an unconfirmed category', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="app" categoryConfirmed={false} />);
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} category="app" categoryConfirmed={false} />,
+    );
     expect(html).toContain('Suggested: Application');
   });
 
   it('renders the confirmed label with no prefix once categoryConfirmed is true', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="security" categoryConfirmed />);
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} category="security" categoryConfirmed />,
+    );
     expect(html).toContain('Security');
     expect(html).not.toContain('Suggested');
   });
 
   it('places the classification badge beside status, and categorySlot right after it', () => {
     const html = renderToStaticMarkup(
-      <WarRoomHeader {...baseProps} status="open" category="app" categoryConfirmed categorySlot={<i>CATEGORYCTL</i>} />,
+      <WarRoomHeader
+        {...baseProps}
+        status="open"
+        category="app"
+        categoryConfirmed
+        categorySlot={<i>CATEGORYCTL</i>}
+      />,
     );
     expect(html.indexOf('open')).toBeLessThan(html.indexOf('Application'));
     expect(html.indexOf('Application')).toBeLessThan(html.indexOf('CATEGORYCTL'));
@@ -130,7 +151,9 @@ describe('WarRoomHeader — no presence or voice chrome', () => {
 // having found the panel first.
 describe('WarRoomHeader — "votes needed" badge', () => {
   it('renders the count when something is waiting on this viewer', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={3} onOpenAttention={() => undefined} />);
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} votesNeeded={3} onOpenAttention={() => undefined} />,
+    );
     expect(html).toContain('3 waiting on you');
     expect(html).toContain('wr-votes-needed');
   });
@@ -155,15 +178,21 @@ describe('WarRoomHeader — "votes needed" badge', () => {
   });
 
   it('caps the rendered count so the header cannot be reflowed by a big number', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={1234} onOpenAttention={() => undefined} />);
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} votesNeeded={1234} onOpenAttention={() => undefined} />,
+    );
     expect(html).toContain('99+ waiting on you');
     expect(html).not.toContain('1234');
   });
 
   it('carries an accessible label that says what is waiting, singular and plural', () => {
-    const one = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={1} onOpenAttention={() => undefined} />);
+    const one = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} votesNeeded={1} onOpenAttention={() => undefined} />,
+    );
     expect(one).toContain('1 item waiting on you');
-    const many = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={2} onOpenAttention={() => undefined} />);
+    const many = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} votesNeeded={2} onOpenAttention={() => undefined} />,
+    );
     expect(many).toContain('2 items waiting on you');
   });
 
@@ -173,7 +202,71 @@ describe('WarRoomHeader — "votes needed" badge', () => {
   });
 
   it('renders no raw uuid, same guardrail as the rest of the header', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={5} onOpenAttention={() => undefined} />);
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} votesNeeded={5} onOpenAttention={() => undefined} />,
+    );
     expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i);
+  });
+});
+
+// 20260921-101054-war-room-chat-context (T049, FR-027): "what do you
+// suspect?" — the start control opens a small inline field on its first
+// press; Enter or the button starts, with the focus when one was typed and
+// immediately without one when the field is empty.
+describe('StartInvestigation — the suspicion line (FR-027)', () => {
+  it('is one button before the first press, with no field', () => {
+    const html = renderToStaticMarkup(<StartInvestigation onStart={() => undefined} variant="primary" label="▶ Start investigation" />);
+    expect(html).toContain('Start investigation');
+    expect(html).not.toContain('wr-start-focus');
+    expect(html).not.toContain(START_FOCUS_PLACEHOLDER);
+  });
+
+  it('shows the optional field and the start button once open, capped at the focus limit', () => {
+    const html = renderToStaticMarkup(<StartInvestigation onStart={() => undefined} variant="primary" label="▶ Start investigation" defaultOpen />);
+    expect(html).toContain('data-testid="start-investigation"');
+    expect(html).toContain(`placeholder="${START_FOCUS_PLACEHOLDER}"`);
+    expect(html).toContain('aria-label="What do you suspect? (optional)"');
+    expect(html).toContain(`maxLength="${DIAGNOSIS_FOCUS_MAX}"`);
+    expect(html).toContain('Start investigation');
+    // An empty field: the button starts immediately, as before the feature.
+    expect(html).toContain('title="Start now"');
+  });
+
+  it('the header renders the closed control for idle and the retry for gave-up', () => {
+    const idle = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
+    expect(idle).toContain('Start investigation');
+    expect(idle).not.toContain('wr-start-focus');
+    const gaveup = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="gaveup" />);
+    expect(gaveup).toContain('Investigate again');
+  });
+
+  it('startInput carries a trimmed focus and nothing for an empty one', () => {
+    expect(startInput('  the 13:58   deploy ')).toEqual({ focus: 'the 13:58 deploy' });
+    expect(startInput('   ')).toBeUndefined();
+    expect(startInput('x'.repeat(900))?.focus).toHaveLength(DIAGNOSIS_FOCUS_MAX);
+  });
+
+  it('a pre-feature () => void handler still fits the prop', () => {
+    const noArgs = (): void => undefined;
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} onStart={noArgs} />);
+    expect(html).toContain('Start investigation');
+  });
+});
+
+// 20260921-101054-war-room-chat-context (T021, FR-011, research R18): the
+// header is a shrinkable flex item of the fixed-height `.wr-root` column with
+// only a `min-height`, so when its controls wrap to a second line the box
+// shrinks back and that line paints under the chat panel. `flex: none` is the
+// fix; this reads the stylesheet from disk so a refactor cannot drop it quietly.
+describe('WarRoomHeader stylesheet (FR-011)', () => {
+  it('.wr-header is not a shrinkable flex item', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('node:fs') as typeof import('node:fs');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('node:path') as typeof import('node:path');
+    const css = fs.readFileSync(path.join(__dirname, 'warroom.css'), 'utf8');
+    const m = /\.wr-header\s*\{([^}]*)\}/.exec(css);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/flex:\s*none/);
   });
 });

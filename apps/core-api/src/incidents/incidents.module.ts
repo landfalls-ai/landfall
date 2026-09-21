@@ -4,6 +4,8 @@ import { IncidentsService } from './incidents.service';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
+import { RoomContextController } from './room-context.controller';
+import { RoomContextService } from './room-context.service';
 
 /**
  * Incident event backbone module (US7). Provides create / append-event /
@@ -12,7 +14,11 @@ import { AdmissionGateService } from '../vetting/admission-gate.service';
  * (OutboxService) and AuthModule (OpenFgaService/PoliciesGuard).
  */
 @Module({
-  controllers: [IncidentsController],
+  // RoomContextController (feature 20260921-101054): the room-scope reads. Its
+  // service reads the citation and integration-config tables directly through
+  // the global PrismaService rather than importing OrgMemoryModule /
+  // IntegrationsModule, both of which import THIS module (see its header).
+  controllers: [IncidentsController, RoomContextController],
   // MailerService is provided directly rather than imported from
   // OnboardingModule (the usual pattern, e.g. auth.module) because
   // OnboardingModule imports THIS module — that would be a cycle. It is a
@@ -22,7 +28,7 @@ import { AdmissionGateService } from '../vetting/admission-gate.service';
   // is: VettingModule (and SignalsModule) import THIS module, so importing them
   // back is a cycle. It reads only the two global modules, so a second instance
   // resolves the identical gate (#246).
-  providers: [IncidentsService, SessionAuthGuard, MailerService, AdmissionGateService],
+  providers: [IncidentsService, SessionAuthGuard, MailerService, AdmissionGateService, RoomContextService],
   exports: [IncidentsService],
 })
 export class IncidentsModule {}

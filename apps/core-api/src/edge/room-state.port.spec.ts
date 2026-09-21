@@ -31,6 +31,7 @@ function fakeDriver(overrides: Partial<ContextDriver> = {}): ContextDriver {
 function makeService(
   driver: ContextDriver,
   incidents: Partial<{ resolveTenantId: (slug: string) => Promise<string> }> = {},
+  instructions: Partial<{ current: (tenantId: string) => Promise<unknown> }> = {},
 ): RoomStateService {
   const config = {
     redisUrl: 'redis://localhost:6379',
@@ -51,7 +52,10 @@ function makeService(
   // constructor dependencies now; neither is exercised by what this file tests.
   const pulls = { record: jest.fn(async () => ({ recorded: false })) } as never;
   const joinedHumans = { foldRoster: () => ({ members: [], denominator: [], asOfMs: 0 }) } as never;
-  return new RoomStateService(config, incidentsSvc, gate, driver, edge, pulls, joinedHumans);
+  // specs/20260921-101054-war-room-chat-context (FR-025): the instructions
+  // document rides the frame; `instructions.current` is overridable per test.
+  const instructionsSvc = { current: instructions.current ?? (async () => ({ version: 0, body: '', componentSections: {} })) } as never;
+  return new RoomStateService(config, incidentsSvc, gate, driver, edge, pulls, joinedHumans, instructionsSvc);
 }
 
 describe('RoomStateService.listPresence — staleness classification (research.md R4)', () => {
@@ -146,6 +150,77 @@ describe('RoomStateService.readFrame — version/asOfSeq mapping (research.md R1
     const frame = await svc.readFrame('acme', 'inc-1');
     expect(frame.asOfSeq).toBe(1);
     expect(frame.version).toBe(2); // asOfSeq + 1, not head().version passed straight through
+  });
+});
+
+describe('RoomStateService.readFrame — the instructions document (20260921-101054, FR-025)', () => {
+  const baseEvents = (extra: DriverEvent[] = []): DriverEvent[] => [
+    { seq: 0, type: 'incident.triggered', occurredAt: new Date().toISOString(), payload: { title: 'x' } },
+    ...extra,
+  ];
+  const doc = {
+    version: 3,
+    body: 'Check the CDN first.',
+    componentSections: { 'el-api': 'Team Blue owns the API.', 'el-db': 'Never restart the DB.' },
+  };
+
+  it('is absent while no version was ever saved', async () => {
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents()) });
+    const svc = makeService(driver);
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(frame.instructions).toBeUndefined();
+  });
+
+  it('carries the body and only the sections of PINNED components', async () => {
+    const pinned: DriverEvent = {
+      seq: 1,
+      type: 'context.attached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: new Date().toISOString(),
+      payload: { kind: 'component', ref: { elementId: 'el-db' }, label: 'DB' },
+    } as DriverEvent;
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents([pinned])) });
+    const current = jest.fn(async () => doc);
+    const svc = makeService(driver, {}, { current });
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(current).toHaveBeenCalledWith('tenant-1');
+    expect(frame.instructions).toEqual({
+      version: 3,
+      body: 'Check the CDN first.',
+      componentSections: { 'el-db': 'Never restart the DB.' },
+    });
+  });
+
+  it('drops a section again once its component is detached', async () => {
+    const attached: DriverEvent = {
+      seq: 1,
+      type: 'context.attached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: new Date().toISOString(),
+      payload: { kind: 'component', ref: { elementId: 'el-db' }, label: 'DB' },
+    } as DriverEvent;
+    const detached: DriverEvent = {
+      seq: 2,
+      type: 'context.detached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: new Date().toISOString(),
+      payload: { attachedSeq: 1 },
+    } as DriverEvent;
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents([attached, detached])) });
+    const svc = makeService(driver, {}, { current: async () => doc });
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(frame.instructions).toEqual({ version: 3, body: 'Check the CDN first.', componentSections: {} });
+  });
+
+  it('a failing instructions read costs the block, never the frame', async () => {
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents()) });
+    const svc = makeService(driver, {}, { current: async () => { throw new Error('db down'); } });
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(frame.asOfSeq).toBe(0);
+    expect(frame.instructions).toBeUndefined();
   });
 });
 

@@ -1,7 +1,7 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
-import { AgentMark, Button, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth } from '../ds';
+import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth } from '../ds';
 import { WidgetCard, WidgetBody, ArtifactCard, widgetEntityKeys, type WidgetVM, type ArtifactVM } from '../widgets';
 import { WidgetMenu } from '../widgets/WidgetMenu';
 import { WidgetInfoBody } from '../widgets/WidgetInfoPanel';
@@ -15,6 +15,7 @@ import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestig
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { RemediationFooter } from './RemediationFooter';
 import { REMEDIATION_WIDGET_ID } from './suggestions';
+import { StartInvestigation, type StartInput } from './WarRoomHeader';
 import { useHiddenWidgets } from './hooks/useHiddenWidgets';
 import { useWidgetDetail } from './hooks/useWidgetDetail';
 
@@ -242,7 +243,9 @@ interface CanvasPanelProps {
   /** Feature 048 — the empty canvas becomes the primary "Start investigation"
    * call to action, wired to the SAME handler/state as the header's button. */
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
-  onStart: () => void;
+  /** Feature 20260921-101054 (FR-027): `{ focus }` when a suspicion was
+   * typed; a method signature so a `() => void` page handler still fits. */
+  onStart(input?: StartInput): void;
   /** #1132: the incident is archived — the empty state must explain that
    * instead of offering "Start investigation" as the next step. */
   archived?: boolean;
@@ -625,9 +628,9 @@ export function CanvasPanel({
                   )}
                   {investigation === 'idle' && !archived && (
                     <div className="wr-wall-empty-cta">
-                      <Button variant="primary" onClick={onStart}>
-                        ▶ Start investigation
-                      </Button>
+                      {/* FR-027: the empty canvas has room for the suspicion
+                          line, so the field is open from the start here. */}
+                      <StartInvestigation onStart={onStart} variant="primary" label="▶ Start investigation" defaultOpen />
                       {startError && (
                         <div className="wr-start-error" role="alert">
                           {startError}
@@ -649,9 +652,7 @@ export function CanvasPanel({
                       <div className="wr-wall-empty-status">
                         Investigation ended — no root cause found.
                       </div>
-                      <Button variant="outline" onClick={onStart}>
-                        ↻ Investigate again
-                      </Button>
+                      <StartInvestigation onStart={onStart} variant="outline" label="↻ Investigate again" />
                     </div>
                   )}
                 </div>

@@ -19,9 +19,11 @@ import {
   authorNameOf,
   buildDelta,
   newlyVisibleSince,
+  projectAttachments,
   type ContextFrame,
   type FrameDelta,
   type FrameEvent,
+  type FrameInstructions,
   type FrameParticipant,
   type FrameSearchHit,
   type FrameViewer,
@@ -48,6 +50,7 @@ import { EdgeService } from './edge.service';
 import { CONTEXT_DRIVER } from './context-driver.token';
 import { ContextPullService } from './context-pull.service';
 import { JoinedHumansService } from './joined-humans.service';
+import { InstructionsService } from '../instructions/instructions.service';
 
 const presenceField = (humanActorId: string, agentInstanceId: string): string =>
   `${humanActorId}::${agentInstanceId}`;
@@ -142,6 +145,10 @@ export class RoomStateService {
     // an agent sees in its brief is the one the widget and the verdict use.
     private readonly pulls: ContextPullService,
     private readonly joinedHumans: JoinedHumansService,
+    // specs/20260921-101054-war-room-chat-context (FR-025, R9): the org's
+    // current instructions document rides the frame; passed THROUGH
+    // `assembleFrame`'s options (never derived from events).
+    private readonly instructions: InstructionsService,
   ) {}
 
   // ---- presence — through the driver, never Redis directly (feature 117) ----
@@ -188,6 +195,35 @@ export class RoomStateService {
    * the HTTP boundary — a plain `Error` subclass would otherwise surface as
    * an unhandled 500, which is a WORSE regression than the "silently became
    * 200 empty" bug this translation exists to avoid (research.md R9/B6). */
+  /**
+   * FR-025: the org's current instructions for this room — the body, plus a
+   * component section only for a component that is PINNED (a `component`
+   * attachment live in the timeline, keyed by `ref.elementId`). Absent while
+   * no version was ever saved. Best-effort: a store failure costs the
+   * instructions block, never the frame.
+   */
+  private async instructionsForFrame(
+    tenantId: string,
+    tl: readonly FrameEvent[],
+  ): Promise<FrameInstructions | undefined> {
+    try {
+      const doc = await this.instructions.current(tenantId);
+      if (doc.version <= 0) return undefined;
+      const pinned = new Set(
+        projectAttachments(tl)
+          .filter((a) => a.kind === 'component')
+          .map((a) => a.ref['elementId'])
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      );
+      const componentSections = Object.fromEntries(
+        Object.entries(doc.componentSections).filter(([id]) => pinned.has(id)),
+      );
+      return { version: doc.version, body: doc.body, componentSections };
+    } catch {
+      return undefined;
+    }
+  }
+
   private async timeline(scope: ContextScope): Promise<FrameEvent[]> {
     try {
       const events = await this.driver.read(scope);
@@ -315,8 +351,10 @@ export class RoomStateService {
       humanActorId && agentInstanceId?.trim()
         ? await this.viewerActor(slug, incidentId, humanActorId, agentInstanceId)
         : undefined;
+    const instructions = await this.instructionsForFrame(tenantId, tl);
 
     const frame = assembleFrame(tl, participants, {
+      ...(instructions ? { instructions } : {}),
       gate: {
         policy: gate.policy,
         gateEnabled: gate.gateEnabled,

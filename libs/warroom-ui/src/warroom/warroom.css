@@ -43,6 +43,11 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 14px;
+  /* 20260921-101054 (FR-011, research R18): the header is a flex item of the
+     fixed-height `.wr-root` column with only a min-height, so when its
+     controls wrap to a second line the box shrinks back and that line paints
+     under `.wr-room`. Never let it shrink: the room below takes the rest. */
+  flex: none;
   min-height: var(--page-header-h);
   padding: 6px var(--page-pad-x);
   border-bottom: 1px solid var(--hair);
@@ -586,37 +591,61 @@
 .wr-sysline--accent {
   color: var(--ac);
 }
-.wr-msg {
-  display: flex;
-  gap: 10px;
-  animation: wrIn 0.25s ease-out;
+/* ---- rows (20260921-101054-war-room-chat-context, FR-004..FR-008) ----
+   One anatomy for every author: a 26px avatar column and a main column, all
+   left-aligned. Who is talking is carried by the avatar's SHAPE (round for a
+   person, square for an agent) and the name's COLOUR (a participant hue for a
+   person and for their agent; `--ac` for Beacon and nobody else). The old
+   right-aligned, accent-filled human bubble is gone: alignment said nothing
+   a hue does not say better, and it broke the reading order.
+
+   `.wr-row` is ChatStream's slot wrapper around one row (it also carries
+   `.wr-row--cont` for a continued turn and `.wr-row--flash` for a jump);
+   `.wr-msg` is the grid inside it. */
+.wr-row {
+  min-width: 0;
 }
-.wr-msg--human {
-  flex-direction: row-reverse;
+.wr-msg {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  animation: wrIn 0.25s ease-out;
 }
 .wr-msg-main {
   min-width: 0;
-  flex: 1;
-}
-.wr-msg--human .wr-msg-main {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  grid-column: 2;
 }
 .wr-msg-meta {
   font-size: 11px;
   color: var(--t3);
-  margin-bottom: 4px;
+  margin-bottom: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 2px;
 }
 .wr-msg-meta b {
   color: var(--ac);
 }
-.wr-msg--edge .wr-msg-meta b {
-  color: var(--gn);
+.wr-row-name {
+  font-weight: 700;
+}
+.wr-row-qualifier,
+.wr-row-time {
+  color: var(--t3);
+}
+/* The message body inside a row (NOT the page-level .wr-body flex split
+   above; the two used to share a name and the row body inherited
+   row-reverse, which put the chips in the avatar column). */
+.wr-msg-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--t1);
 }
 
-/* "via bridge" — published by an investigator's background bridge rather than
-   by a direct action of their agent (war-room bridge, SC-003).
+/* "via <host>" — published from the host an external agent runs in (or, with
+   no host name, by an investigator's background bridge; war-room bridge SC-003).
 
    Intentionally the quietest thing in the meta line. It is the SAME person
    either way, so it has to read as a qualifier on the item; styling it like a
@@ -625,46 +654,252 @@
   opacity: 0.65;
   font-style: italic;
 }
-.wr-bubble {
-  background: var(--wl);
-  border: 1px solid var(--hair);
-  border-radius: 12px;
-  padding: 10px 13px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--t1);
-}
-.wr-bubble--human {
-  background: var(--acdim);
-  border-color: var(--acbd);
-  max-width: 88%;
-}
-.wr-avatar-edge {
-  flex: none;
+
+/* Avatars: one size, two shapes. */
+.wr-avatar {
+  grid-column: 1;
   width: 26px;
   height: 26px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--gndim);
-  border: 1px solid var(--gnbd);
-  color: var(--gn);
-}
-.wr-avatar-human {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
   display: grid;
   place-items: center;
   font-family: var(--font-display);
   font-size: 10px;
   font-weight: 700;
+  border: 1px solid transparent;
+  overflow: hidden;
+}
+.wr-avatar--round {
+  border-radius: 999px;
+  color: #fff;
+  border-color: color-mix(in srgb, #000 12%, transparent);
+}
+.wr-avatar--square {
+  border-radius: 7px;
+  font-size: 11px;
+}
+/* Beacon: the mascot on the accent colour. Nothing else in the room is on
+   `--ac`, so the fill alone says "the house investigator". */
+.wr-avatar--beacon {
+  background: var(--ac);
+  border-color: var(--acbd);
+}
+.wr-avatar--beacon .ds-agentmark--avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Chips (FR-006/FR-007): the confidence word and the citations, one row under
+   the headline. */
+.wr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 6px 0 2px;
+}
+.wr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--nudim);
+  color: var(--t2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.wr-chip-glyph {
+  font-size: 10px;
+  opacity: 0.8;
+}
+/* The ladder, semantic colours only (FR-005): neutral until context supports
+   it, amber when supported, green when validated, red when ruled out. */
+.wr-chip--conf {
+  font-weight: 600;
+}
+.wr-chip--conf-observation,
+.wr-chip--conf-pattern-match {
+  background: var(--nudim);
+  color: var(--t2);
+}
+.wr-chip--conf-supported {
+  background: var(--amdim);
+  border-color: var(--ambd);
+  color: var(--am);
+}
+.wr-chip--conf-validated {
+  background: var(--gndim);
+  border-color: var(--gnbd);
+  color: var(--gn);
+}
+.wr-chip--conf-ruled-out {
+  background: var(--rddim);
+  border-color: var(--rdbd);
+  color: var(--rd);
+  text-decoration: line-through;
+}
+/* A citation: a query (hover names it, click focuses it on the canvas), a
+   code permalink, an evidence resource, a memory entry. */
+.wr-chip--cite {
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: default;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.wr-chip--cite {
+  cursor: pointer;
+}
+a.wr-chip--cite {
+  cursor: pointer;
+}
+button.wr-chip--cite:hover,
+button.wr-chip--cite:focus-visible,
+a.wr-chip--cite:hover,
+a.wr-chip--cite:focus-visible {
+  border-color: var(--ac);
+  color: var(--ac);
+  outline: none;
+}
+.wr-chip--cite .ds-sourcebadge,
+.wr-chip--cite .ds-badge {
+  margin: 0;
+}
+
+/* The headline of a finding: the first paragraph, read first. */
+.wr-headline {
+  font-weight: 500;
+}
+.wr-headline > p {
+  margin: 0;
+}
+.wr-provenance {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--t3);
+}
+
+/* Fold (FR-008): past about twelve lines the rest sits in a native details. */
+.wr-fold-more > summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--t3);
+  padding: 2px 0;
+  user-select: none;
+}
+.wr-fold-more > summary::-webkit-details-marker {
+  display: none;
+}
+.wr-fold-more > summary:hover,
+.wr-fold-more > summary:focus-visible {
+  color: var(--ac);
+  outline: none;
+}
+.wr-fold-more:not([open]) .wr-fold-label--less,
+.wr-fold-more[open] .wr-fold-label--more {
+  display: none;
+}
+
+/* "how I got here" (FR-006): the run's queries under a finding, collapsed. */
+.wr-howigothere {
+  margin-top: 6px;
+}
+
+/* Markdown body (research R2): a chat row, not a document. */
+.wr-md {
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wr-md > :first-child {
+  margin-top: 0;
+}
+.wr-md > :last-child {
+  margin-bottom: 0;
+}
+.wr-md p,
+.wr-md ul,
+.wr-md ol,
+.wr-md pre,
+.wr-md blockquote {
+  margin: 0 0 8px;
+}
+.wr-md ul,
+.wr-md ol {
+  padding-left: 20px;
+}
+.wr-md ul ul,
+.wr-md ol ol,
+.wr-md ul ol,
+.wr-md ol ul {
+  margin: 2px 0 0;
+}
+.wr-md li + li {
+  margin-top: 2px;
+}
+.wr-md code {
+  font-family: var(--mono);
+  font-size: 12px;
   background: var(--nudim);
   border: 1px solid var(--hair);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.wr-md pre {
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.wr-md pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  white-space: pre;
+}
+.wr-md pre code[data-lang]::before {
+  content: attr(data-lang);
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-md blockquote {
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--hair);
   color: var(--t2);
+}
+.wr-md a {
+  color: var(--ac);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wr-md hr {
+  border: 0;
+  border-top: 1px solid var(--hair);
+  margin: 8px 0;
+}
+.wr-md-heading {
+  margin-bottom: 4px;
+}
+.wr-md-raw {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12px;
 }
 .wr-queryline {
   align-self: flex-start;
@@ -1244,27 +1479,15 @@
   font-weight: 600;
 }
 
-/* Feature 029: per-message flag affordance + vetting panel */
+/* Feature 029: per-message flag affordance + vetting panel.
+   2026-09-21 review (non-blocking): the flag button's own absolute
+   positioning (`.wr-flaggable > .wr-flag-btn`) is dead — since FR-016 the
+   flag button is one child of `.wr-row-actions` (stream.css), not a direct
+   child of `.wr-flaggable` any more, so that selector never matched. Only
+   `.wr-flaggable` itself (position: relative) is still load-bearing — see
+   stream.css's own comment on `.wr-row-actions`. */
 .wr-flaggable {
   position: relative;
-}
-.wr-flaggable > .wr-flag-btn {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--bd, #3a3a3a);
-  background: var(--s2, #1c1c1c);
-  color: var(--t2, #aaa);
-  cursor: pointer;
-}
-.wr-flaggable:hover > .wr-flag-btn,
-.wr-flaggable > .wr-flag-btn:focus-visible {
-  opacity: 1;
 }
 .wr-flag-btn:hover {
   color: var(--rd, #e5484d);
@@ -1833,9 +2056,7 @@
 .wr-flaggable.wr-row--cont {
   margin-top: -6px;
 }
-.wr-row--cont .wr-msg > .ds-agentmark,
-.wr-row--cont .wr-msg > .wr-avatar-edge,
-.wr-row--cont .wr-msg > .wr-avatar-human {
+.wr-row--cont .wr-msg > .wr-avatar {
   visibility: hidden;
 }
 .wr-row--cont .wr-msg-meta {

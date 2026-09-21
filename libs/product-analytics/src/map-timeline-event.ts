@@ -18,7 +18,16 @@
 // normal case, not an error case.
 
 import { durationBand, isEndedStatus } from './duration-band';
-import type { AuthorKind, ServerEventName } from './server-events';
+import type {
+  AttachmentKind,
+  AuthorKind,
+  MappingStatus,
+  MemoryProposalDecision,
+  MemoryProposalOrigin,
+  ReactionKind,
+  RelatedVerdict,
+  ServerEventName,
+} from './server-events';
 
 /** The subset of `DomainEvent` this mapping needs. Structural on purpose: this
  * library does not depend on `@landfall/events`, so the fold stays trivially
@@ -68,6 +77,25 @@ function authorKind(actorType: string | null | undefined): AuthorKind {
 function humanId(e: TimelineEventLike): string | null {
   return e.actorType === 'human' && e.actorId ? e.actorId : null;
 }
+
+/** A closed vocabulary read off a payload: the value when it is one of the
+ * allowed literals, `'unknown'` otherwise. A payload is written by a client
+ * and `POST …/events` does not validate `type`-specific fields, so a free
+ * string must never reach a property as-is (server-events.ts header rule). */
+function closed<T extends string>(value: unknown, allowed: readonly T[]): T | 'unknown' {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : 'unknown';
+}
+
+function count(value: unknown): number {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+const ATTACHMENT_KINDS: readonly AttachmentKind[] = ['repo', 'component', 'source', 'window', 'artifact', 'past_incident'];
+const REACTION_KINDS: readonly ReactionKind[] = ['on_it', 'confirmed', 'ruled_out', 'pin'];
+const MEMORY_ORIGINS: readonly MemoryProposalOrigin[] = ['resolution', 'agent'];
+const MEMORY_DECISIONS: readonly MemoryProposalDecision[] = ['accepted', 'edited', 'rejected'];
+const RELATED_VERDICTS: readonly RelatedVerdict[] = ['related', 'not_related'];
+const MAPPING_STATUSES: readonly MappingStatus[] = ['confirmed', 'pending-confirmation', 'manual', 'attached'];
 
 /**
  * Map one timeline event to one analytics event, or to nothing.
@@ -138,6 +166,105 @@ export function mapTimelineEvent(
         userId: humanId(event),
       };
     }
+
+    // ------------------------------------------------------------------
+    // War-room chat context (feature 20260921-101054, research R3 item 9).
+    // Human-only types are appended with actorType 'human' and attributed
+    // through humanId(); agent/system types are attributed to nobody, per
+    // agent.finding's own comment above. Every property is a closed
+    // vocabulary, a count or a boolean: never the label, the focus, a fact,
+    // a title, a commit message or a repo name.
+    // ------------------------------------------------------------------
+    case 'context.attached':
+      return {
+        event: 'warroom.context_attached',
+        props: { kind: closed(event.payload?.['kind'], ATTACHMENT_KINDS), is_demo: ctx.isDemo },
+        userId: humanId(event),
+      };
+
+    case 'context.detached':
+      return { event: 'warroom.context_detached', props: { is_demo: ctx.isDemo }, userId: humanId(event) };
+
+    case 'steer.recorded':
+      // `sourceSeq` names the chat message the steer was parsed from; its
+      // absence means the focus came in on the diagnose request itself.
+      return {
+        event: 'warroom.beacon_steered',
+        props: { from_chat: typeof event.payload?.['sourceSeq'] === 'number', is_demo: ctx.isDemo },
+        userId: humanId(event),
+      };
+
+    case 'beacon.listening.changed':
+      return {
+        event: 'warroom.beacon_listening_changed',
+        props: { listening: event.payload?.['listening'] === true, is_demo: ctx.isDemo },
+        userId: humanId(event),
+      };
+
+    case 'chat.reaction':
+      return {
+        event: 'warroom.reaction_set',
+        props: {
+          kind: closed(event.payload?.['kind'], REACTION_KINDS),
+          removed: event.payload?.['remove'] === true,
+          is_demo: ctx.isDemo,
+        },
+        userId: humanId(event),
+      };
+
+    case 'agent.step':
+      return { event: 'agent.step_posted', props: { is_demo: ctx.isDemo }, userId: null };
+
+    case 'memory.proposed':
+      return {
+        event: 'memory.proposed',
+        props: {
+          fact_count: count(event.payload?.['facts']),
+          origin: closed(event.payload?.['origin'], MEMORY_ORIGINS),
+          is_demo: ctx.isDemo,
+        },
+        userId: null,
+      };
+
+    case 'memory.proposal.decided':
+      return {
+        event: 'memory.proposal_decided',
+        props: {
+          decision: closed(event.payload?.['decision'], MEMORY_DECISIONS),
+          with_expiry: typeof event.payload?.['expiresAt'] === 'string',
+          is_demo: ctx.isDemo,
+        },
+        userId: humanId(event),
+      };
+
+    case 'related.suggested':
+      return {
+        event: 'related.suggested',
+        props: { candidate_count: count(event.payload?.['candidates']), is_demo: ctx.isDemo },
+        userId: null,
+      };
+
+    case 'related.judged':
+      return {
+        event: 'related.judged',
+        props: { verdict: closed(event.payload?.['verdict'], RELATED_VERDICTS), is_demo: ctx.isDemo },
+        userId: humanId(event),
+      };
+
+    case 'changes.observed':
+      return {
+        event: 'changes.observed',
+        props: {
+          commit_count: count(event.payload?.['commits']),
+          pull_count: count(event.payload?.['pulls']),
+          mapping_status: closed(event.payload?.['mappingStatus'], MAPPING_STATUSES),
+          is_demo: ctx.isDemo,
+        },
+        userId: null,
+      };
+
+    case 'repo.mapping.confirmed':
+      return { event: 'repo.mapping_confirmed', props: { is_demo: ctx.isDemo }, userId: humanId(event) };
 
     default:
       return null;

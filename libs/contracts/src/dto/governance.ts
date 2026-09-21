@@ -48,6 +48,9 @@ export function resolveRetractionDeliveryMode(stored: unknown): RetractionDelive
     : DEFAULT_RETRACTION_DELIVERY_MODE;
 }
 
+/** The upper bound on `chatQuestionGraceMs` (ten minutes). */
+export const CHAT_QUESTION_GRACE_MS_MAX = 600_000;
+
 /** `PATCH /o/:slug/governance-settings`. Admission mode/kinds keep their own
  * route (`admission-policy.controller.ts`); this body carries only what is new. */
 export const GovernanceSettingsPatchSchema = z
@@ -56,6 +59,13 @@ export const GovernanceSettingsPatchSchema = z
     /** Feature 20260904-095747 (D2): may admins admit a waiting item directly.
      * Absent ⇒ unchanged; the stored NULL resolves to `true`. */
     adminAdmitEnabled: z.boolean().optional(),
+    /** specs/20260921-101054-war-room-chat-context (FR-021, research R7): how
+     * long a non-directed question waits for a human answer before Beacon
+     * takes the turn, in ms. `null` clears the organization's value so the
+     * environment default (`CHAT_REACTION_QUESTION_GRACE_MS`, 20 000) applies;
+     * absent ⇒ unchanged. Bounded to ten minutes: a longer wait is a reply
+     * nobody is still waiting for. */
+    chatQuestionGraceMs: z.number().int().min(0).max(CHAT_QUESTION_GRACE_MS_MAX).nullable().optional(),
   })
   .strict();
 

@@ -22,6 +22,7 @@ import {
   type StartedPostgres,
   type StartedRedis,
 } from '@landfall/testing';
+import { AUTHORIZER, OpenFgaService, type Authorizer } from '@landfall/auth';
 import { PrismaService } from '@landfall/persistence';
 import type { RedisIoAdapter } from '../../src/realtime/redis-io.adapter';
 import {
@@ -52,6 +53,59 @@ export const STRIPE_TEST_WEBHOOK_SECRET = 'whsec_integration_test_secret';
  * token can sign with the same key rather than reaching into the container.
  */
 export const WIDGET_TOKEN_TEST_SECRET = 'integration-test-widget-token-secret';
+
+/**
+ * Blocks until the booted app's authorizer has a usable OpenFGA store +
+ * model, or fails loudly.
+ *
+ * research.md R22: `OpenFgaService.onModuleInit()` makes exactly one attempt
+ * at ensuring its store/model and swallows a failure (logs and default-denies
+ * forever) rather than crashing boot — right for production, where OpenFGA
+ * being briefly unreachable must not take the whole app down. But it means a
+ * suite whose OpenFGA container was not yet accepting connections on that
+ * first attempt got a `storeId` that would *never* become set: every check
+ * for that organization's owner then 403s all-or-nothing for the life of the
+ * run, and retrying the check itself cannot recover — there is no tuple a
+ * ready store would find, because the tuple write against the not-ready store
+ * was itself best-effort and lost. `OpenFgaService.ready()` is the retry
+ * `onModuleInit` deliberately doesn't do; calling it here means `startStack`/
+ * `startRealtimeStack` simply do not hand back an app until authorization is
+ * actually usable, instead of every suite discovering the gap as a mysterious
+ * 403 (or, as `room-context.integration-spec.ts` did, working around it with
+ * its own create-and-probe retry).
+ *
+ * Resolved via the `AUTHORIZER` token — the exact object `OrganizationsService`
+ * (the owner-tuple writer) and `PoliciesGuard` (the checker) both get from
+ * `@Inject(AUTHORIZER)` — rather than `app.get(OpenFgaService)` directly.
+ * `AuthModule.forRoot()` is imported a second time by
+ * `apps/core-api/src/edge/cxi-grpc-server.module.ts`, and `app.get(Token, {
+ * strict: false })` searches the whole container rather than only the root
+ * module's resolution path; against this app's real module graph that was
+ * observed to non-deterministically return either compiled module's own
+ * `OpenFgaService` instance — two independent stores, waited-on and
+ * ready-per-instance, but not necessarily the one `AUTHORIZER` itself
+ * resolves to for a real request. Going through `AUTHORIZER` sidesteps the
+ * ambiguity entirely: whatever instance authorization actually runs through
+ * is the one this waits on.
+ *
+ * `AUTHORIZER` resolves to an `InMemoryAuthorizer` when `AUTHORIZER=memory`
+ * (`libs/auth/src/auth.module.ts`, `resolveAuthorizer`) — nothing to wait for
+ * there, since it has no async init.
+ */
+async function awaitAuthorizationReady(app: INestApplication): Promise<void> {
+  const authz = app.get<Authorizer>(AUTHORIZER);
+  const openfga = authz instanceof OpenFgaService ? authz : null;
+  if (!openfga) return;
+  try {
+    await openfga.ready(20_000);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `startStack(): OpenFGA authorization never became ready — ${message}. Every ` +
+        'org/incident permission check would default-deny for the life of this run.',
+    );
+  }
+}
 
 /** A fully booted integration stack: app + containers + a Prisma handle. */
 export interface IntegrationStack {
@@ -309,6 +363,9 @@ export async function startStack(
       extended: false,
     });
     await app.init();
+    // R22: do not hand the app back until authorization is actually usable —
+    // see awaitAuthorizationReady's doc comment.
+    await awaitAuthorizationReady(app);
 
     const prisma = app.get(PrismaService);
     const mailhogApiUrl = mail.apiUrl;
@@ -457,6 +514,10 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     const b = await bootInstance();
     apps.push(b.app);
     adapters.push(b.adapter);
+
+    // R22: each replica compiled its own DI container and so its own
+    // OpenFgaService instance — wait on both before handing the stack back.
+    await Promise.all([awaitAuthorizationReady(a.app), awaitAuthorizationReady(b.app)]);
 
     const containers = [pg, nats, fga, mail, redis];
     return {

@@ -43,7 +43,18 @@ import {
 import { projectTracks, type RemediationEvent } from '@landfall/dual-track';
 import { projectRuledOutLines, type EdgeTimelineEvent } from '@landfall/edge-consolidation';
 import { classifyClaims, type ClaimLike, type ClassifiedClaim, type ConfidenceInputs } from '@landfall/mcp-gateway';
-import type { AwaitingDecisionItem, ContextFrame, FrameBrief, FrameBriefItem, FrameEvent, FrameIncidentSummary, FrameParticipant } from './types';
+import type {
+  AwaitingDecisionItem,
+  ContextFrame,
+  FrameBrief,
+  FrameBriefItem,
+  FrameEvent,
+  FrameFocus,
+  FrameIncidentSummary,
+  FrameInstructions,
+  FrameParticipant,
+} from './types';
+import { lastRunStartedSeq, latestSteer, projectAttachments, projectListening } from './attachments';
 
 /** Narrow feature 034's `Claim` to `classifyClaims`'s input shape — the exact
  * conversion `incident-reader.ts`'s private `toClaimLikes` already performs,
@@ -121,6 +132,15 @@ export interface AssembleFrameOptions {
    * would otherwise leak through `workingTheory`/`awaitingDecision`. Absent,
    * or without an instance id (a human's read), nothing is narrowed. */
   viewer?: { humanActorId?: string; agentInstanceId?: string };
+  /** Feature 20260921-101054 (R9): the organization's current instructions
+   * document. Authored, not event-derived, so the SERVER reads it and passes it
+   * through; absent means the frame carries none. */
+  instructions?: FrameInstructions;
+  /** Feature 20260921-101054 (R14): the focus a caller already knows (the
+   * `diagnose` body, or the running run's own). When absent the frame derives
+   * it from the newest `steer.recorded` since the last `agent.run.started`, or
+   * from that run's recorded `focus`/`focusedBy`. */
+  focus?: FrameFocus;
 }
 
 /** The prefix every plain-text rendering of an awaiting item carries (FR-010,
@@ -268,6 +288,11 @@ export function assembleFrame(
   });
   brief.awaitingDecision = awaitingDecisionFrom(governance.items.filter((it) => it.ref.kind !== 'finding' || claimVisible(it.ref.seq)));
 
+  // Feature 20260921-101054 — the room's scope, from the same timeline, so
+  // every agent reads the attachments the humans pinned (R8) and whether
+  // Beacon is listening; the focus is the caller's, else derived (R14).
+  const focus = opts.focus ?? deriveFocus(events);
+
   return {
     version: opts.version,
     asOfSeq: opts.asOfSeq,
@@ -275,5 +300,38 @@ export function assembleFrame(
     incident: opts.incident,
     brief,
     participants: presence,
+    attachments: projectAttachments(events),
+    listening: projectListening(events),
+    ...(opts.instructions ? { instructions: opts.instructions } : {}),
+    ...(focus ? { focus } : {}),
+  };
+}
+
+/**
+ * The focus Beacon is working under when the caller passed none: a steer
+ * recorded AFTER the last run started (it will apply to the next run), else
+ * the last run's own recorded `focus`/`focusedBy` (`agent.run.started`,
+ * contracts/events.md). Exported so the server's `startRun` and the frame
+ * cannot disagree about which steer is current.
+ */
+export function deriveFocus(events: readonly FrameEvent[]): FrameFocus | undefined {
+  const runSeq = lastRunStartedSeq(events);
+  const steer = latestSteer(events, runSeq);
+  if (steer) return { focus: steer.focus, by: steer.by };
+  if (runSeq < 0) return undefined;
+  const run = events.find((e) => e.type === 'agent.run.started' && e.seq === runSeq);
+  const p = run?.payload ?? {};
+  const focus = p['focus'];
+  if (typeof focus !== 'string' || !focus.trim()) return undefined;
+  const focusedBy = p['focusedBy'];
+  const humanActorId =
+    focusedBy && typeof focusedBy === 'object' && typeof (focusedBy as Record<string, unknown>)['humanActorId'] === 'string'
+      ? ((focusedBy as Record<string, unknown>)['humanActorId'] as string)
+      : undefined;
+  if (!humanActorId) return undefined;
+  const displayName = (focusedBy as Record<string, unknown>)['displayName'];
+  return {
+    focus: focus.trim(),
+    by: typeof displayName === 'string' && displayName ? { humanActorId, displayName } : { humanActorId },
   };
 }

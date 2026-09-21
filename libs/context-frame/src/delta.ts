@@ -49,7 +49,42 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   // list every agent working at task boundaries never heard the conversation
   // (observed live: three segments on the timeline, zero in any delta).
   'voice.segment',
+  // Feature 20260921-101054 (contracts/events.md "Delivery classification").
+  // What a human pinned to or unpinned from the room changes every agent's
+  // scope; a steer changes what Beacon is asked to look at; a memory proposal,
+  // a related-incident suggestion and a decision on a proposal are each a
+  // claim-shaped contribution a teammate must see. The rest of that feature's
+  // vocabulary is in KNOWN_ROUTINE_TYPES below — listed, not left to fall through.
+  'context.attached',
+  'context.detached',
+  'steer.recorded',
+  'memory.proposed',
+  'related.suggested',
+  'memory.proposal.decided',
 ]);
+
+/**
+ * Types classified `routine` ON PURPOSE. This set changes nothing in
+ * `classifyEvent` (an unlisted type is routine anyway); it exists so the
+ * fall-through trap documented above cannot swallow a type silently: the test
+ * asserts every type a feature introduces is in exactly one of the two sets,
+ * so a new type either got a decision or fails the build.
+ */
+export const KNOWN_ROUTINE_TYPES: ReadonlySet<string> = new Set([
+  // Feature 20260921-101054: run progress, reactions, the listening toggle,
+  // a change card and the two in-place card updates (a judgment on a related
+  // incident, a confirmed repo mapping) — visible in the room, not worth an
+  // interrupt (contracts/events.md).
+  'agent.step',
+  'chat.reaction',
+  'beacon.listening.changed',
+  'changes.observed',
+  'related.judged',
+  'repo.mapping.confirmed',
+]);
+
+/** Read-only view of the substantive set, for the classification test. */
+export const SUBSTANTIVE_EVENT_TYPES: ReadonlySet<string> = SUBSTANTIVE_TYPES;
 
 /** The name an agent reads for the central agent's own rows. The web shows
  * "Beacon" for every `agent.*` row; agents used to read "[Participant]". */
@@ -147,9 +182,26 @@ function mentionsViewer(text: string, names: readonly string[]): boolean {
   return names.some((n) => n.trim().length > 0 && lower.includes(`@${n.trim().toLowerCase()}`));
 }
 
+function titlesOf(list: unknown): string {
+  if (!Array.isArray(list)) return '';
+  return list
+    .map((it) => (it && typeof it === 'object' ? (it as Record<string, unknown>)['title'] : undefined))
+    .filter((t): t is string => typeof t === 'string' && t.length > 0)
+    .join('; ');
+}
+
 function summaryOf(e: FrameEvent): string {
   const p = e.payload ?? {};
-  const text = p['text'] ?? p['statement'] ?? p['description'] ?? p['doing'] ?? '';
+  let text: unknown = p['text'] ?? p['statement'] ?? p['description'] ?? p['doing'];
+  // Feature 20260921-101054: the words each new substantive row carries.
+  if (typeof text !== 'string' || !text) {
+    if (e.type === 'context.attached') text = p['label'] ?? '';
+    else if (e.type === 'context.detached') text = Number.isFinite(Number(p['attachedSeq'])) ? `detached #${Number(p['attachedSeq'])}` : '';
+    else if (e.type === 'steer.recorded') text = p['focus'] ?? '';
+    else if (e.type === 'memory.proposed') text = titlesOf(p['facts']);
+    else if (e.type === 'related.suggested') text = titlesOf(p['candidates']);
+    else if (e.type === 'memory.proposal.decided') text = typeof p['decision'] === 'string' ? `${p['decision']} #${Number(p['proposedSeq'])}/${String(p['factKey'] ?? '')}` : '';
+  }
   const s = typeof text === 'string' ? text : '';
   return s.length > 140 ? `${s.slice(0, 139)}…` : s;
 }

@@ -34,7 +34,11 @@ export type OverrideDecision = 'quarantine' | 'restore';
 /** `verdict` (Main-Context Governance) is an accepted proposal's
  * `proposal.decided` event: the second thing that can be IN the main context
  * and therefore the second thing that can be voted OUT of it. */
-export type ContextItemKind = 'chat.message' | 'finding' | 'verdict';
+/** `pinned-message` (feature 20260921-101054, FR-016 / research R15) is a chat
+ * row a member pinned to the timeline with a `chat.reaction {kind: 'pin'}`:
+ * it becomes a Context-tab lifecycle entry. Additive; nothing folds a
+ * flag/vote over it yet — the pin itself is undone by `remove: true`. */
+export type ContextItemKind = 'chat.message' | 'finding' | 'verdict' | 'pinned-message';
 
 /** Why an item transitioned state (audit). */
 export type QuarantineTrigger = 'tally' | 'self-retraction' | 'human-override' | 'restore';

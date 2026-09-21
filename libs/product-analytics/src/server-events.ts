@@ -60,6 +60,22 @@ export const SERVER_EVENT_NAMES = [
   // use, neither was recorded anywhere before this.
   'integration.connected',
   'edge_agent.joined',
+  // War-room chat context (feature 20260921-101054, research R3 item 9). Each
+  // is folded from its own timeline event in `map-timeline-event.ts` so the
+  // new vocabulary is not silently dropped. Properties are closed vocabularies,
+  // counts and booleans only: never a label, a focus, a fact or a title.
+  'warroom.context_attached', // timeline `context.attached`
+  'warroom.context_detached', // timeline `context.detached`
+  'warroom.beacon_steered', // timeline `steer.recorded`
+  'warroom.beacon_listening_changed', // timeline `beacon.listening.changed`
+  'warroom.reaction_set', // timeline `chat.reaction`
+  'agent.step_posted', // timeline `agent.step`
+  'memory.proposed', // timeline `memory.proposed`
+  'memory.proposal_decided', // timeline `memory.proposal.decided`
+  'related.suggested', // timeline `related.suggested`
+  'related.judged', // timeline `related.judged`
+  'changes.observed', // timeline `changes.observed`
+  'repo.mapping_confirmed', // timeline `repo.mapping.confirmed`
 ] as const;
 
 export type ServerEventName = (typeof SERVER_EVENT_NAMES)[number];
@@ -124,7 +140,29 @@ export interface ServerEventPropsMap {
   // Folded from the timeline's own `edge.participant.joined`, zero UI call
   // sites, same as every other war-room event (see map-timeline-event.ts).
   'edge_agent.joined': { is_demo: boolean };
+  // Feature 20260921-101054. `kind`/`decision`/`verdict`/`mapping_status`/
+  // `origin` are the closed vocabularies of contracts/events.md, normalized to
+  // 'unknown' when a payload carries something else; never free text.
+  'warroom.context_attached': { kind: AttachmentKind; is_demo: boolean };
+  'warroom.context_detached': { is_demo: boolean };
+  'warroom.beacon_steered': { from_chat: boolean; is_demo: boolean };
+  'warroom.beacon_listening_changed': { listening: boolean; is_demo: boolean };
+  'warroom.reaction_set': { kind: ReactionKind; removed: boolean; is_demo: boolean };
+  'agent.step_posted': { is_demo: boolean };
+  'memory.proposed': { fact_count: number; origin: MemoryProposalOrigin; is_demo: boolean };
+  'memory.proposal_decided': { decision: MemoryProposalDecision; with_expiry: boolean; is_demo: boolean };
+  'related.suggested': { candidate_count: number; is_demo: boolean };
+  'related.judged': { verdict: RelatedVerdict; is_demo: boolean };
+  'changes.observed': { commit_count: number; pull_count: number; mapping_status: MappingStatus; is_demo: boolean };
+  'repo.mapping_confirmed': { is_demo: boolean };
 }
+
+export type AttachmentKind = 'repo' | 'component' | 'source' | 'window' | 'artifact' | 'past_incident' | 'unknown';
+export type ReactionKind = 'on_it' | 'confirmed' | 'ruled_out' | 'pin' | 'unknown';
+export type MemoryProposalOrigin = 'resolution' | 'agent' | 'unknown';
+export type MemoryProposalDecision = 'accepted' | 'edited' | 'rejected' | 'unknown';
+export type RelatedVerdict = 'related' | 'not_related' | 'unknown';
+export type MappingStatus = 'confirmed' | 'pending-confirmation' | 'manual' | 'attached' | 'unknown';
 
 export type AllowedServerProps<E extends ServerEventName> = ServerEventPropsMap[E];
 
@@ -148,4 +186,16 @@ export const SERVER_EVENT_PROPS: Record<ServerEventName, readonly string[]> = {
   'invite.sent': ['count'],
   'integration.connected': ['provider', 'auth_mode'],
   'edge_agent.joined': ['is_demo'],
+  'warroom.context_attached': ['kind', 'is_demo'],
+  'warroom.context_detached': ['is_demo'],
+  'warroom.beacon_steered': ['from_chat', 'is_demo'],
+  'warroom.beacon_listening_changed': ['listening', 'is_demo'],
+  'warroom.reaction_set': ['kind', 'removed', 'is_demo'],
+  'agent.step_posted': ['is_demo'],
+  'memory.proposed': ['fact_count', 'origin', 'is_demo'],
+  'memory.proposal_decided': ['decision', 'with_expiry', 'is_demo'],
+  'related.suggested': ['candidate_count', 'is_demo'],
+  'related.judged': ['verdict', 'is_demo'],
+  'changes.observed': ['commit_count', 'pull_count', 'mapping_status', 'is_demo'],
+  'repo.mapping_confirmed': ['is_demo'],
 };

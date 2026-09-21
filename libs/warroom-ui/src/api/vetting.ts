@@ -14,8 +14,10 @@ export type VoteStance = 'concur' | 'dissent';
 /** What a flag/vote targets. `verdict` (feature 20260903-101046, data-model
  * §4) is a `proposal.decided` event: the governance widget lets the room flag
  * and vote out an ACCEPTED proposal the same way it does an admitted finding.
- * Mirrors `ContextItemKind` in `libs/vetting/src/types.ts:37`. */
-export type ContextItemKind = 'chat.message' | 'finding' | 'verdict';
+ * Mirrors `ContextItemKind` in `libs/vetting/src/types.ts:37`. `pinned-message`
+ * (feature 20260921-101054, FR-016) is a chat row pinned to the timeline by a
+ * `chat.reaction {kind: 'pin'}`; see `governance/pinned.ts`. */
+export type ContextItemKind = 'chat.message' | 'finding' | 'verdict' | 'pinned-message';
 export type OverrideDecision = 'quarantine' | 'restore';
 
 export interface VettingActor {

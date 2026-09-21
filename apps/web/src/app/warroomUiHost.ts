@@ -19,10 +19,36 @@
 // Passing it through this seam as well would invite a second client, and two
 // query clients in one tree is a cache that silently does not invalidate.
 import React from 'react';
-import { configureWarRoomUi } from '@landfall/warroom-ui';
+import { configureWarRoomUi, warroomApi } from '@landfall/warroom-ui';
 import { configureOrgUi, type DocFrameProps } from '@landfall/org-ui';
 
 import { API_BASE, DOCS_BASE, SANDBOX_BASE, getAccessToken, refreshSession } from '../api/client';
+
+/**
+ * Mark a tab away during unload (feature 20260921-101054, research R1).
+ *
+ * The leave route is bearer-guarded like every member route, and this app's
+ * session is a bearer in `localStorage`, not a cookie — so `navigator.
+ * sendBeacon`, which cannot carry an `Authorization` header, would reach the
+ * server as an anonymous 401 every time. A `keepalive` fetch is the request
+ * the browser lets outlive the page AND lets us sign, so it is the primary
+ * path; the beacon is the fallback only where `fetch` itself is missing, and
+ * then it is a best effort the server may refuse.
+ */
+function leavePresenceOnUnload(slug: string, incident: string, tabId: string): void {
+  const url = `${API_BASE.replace(/\/+$/, '')}/o/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incident)}/edge/presence/leave`;
+  const body = JSON.stringify({ tabId });
+  if (typeof fetch === 'function') {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const token = getAccessToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    void fetch(url, { method: 'POST', headers, body, keepalive: true }).catch(() => undefined);
+    return;
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
+  }
+}
 import { handleLinkClick, navigate } from './navigate';
 import { track } from '../analytics/client';
 import { WarRoomPage } from '../pages/WarRoomPage';
@@ -67,6 +93,16 @@ export function installWarRoomUiHost(): void {
       resources: (slug, key) => href.resources(slug, key),
     },
     handleLinkClick,
+    // Feature 20260921-101054 (R1, FR-002): a member with the room open in a
+    // browser is present. The Edge panel omits this — its viewer is the
+    // daemon's own join — so it is a capability, not a lib default.
+    presence: {
+      heartbeat: (slug, incident, tabId) => warroomApi.heartbeatPresence(slug, incident, tabId),
+      leave: leavePresenceOnUnload,
+    },
+    // FR-034: this app only ever renders the room for a signed-in member, so
+    // it writes. A read-only host sets `false` and loses every control.
+    canWrite: true,
   });
 }
 
