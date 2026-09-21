@@ -89,3 +89,62 @@ test('isExplicitlyAddressed mirrors reaction-policy.ts isDirectedAddress', () =>
   assert.equal(isExplicitlyAddressed('the beacon on the hill'), false);
   assert.equal(isExplicitlyAddressed('   '), false);
 });
+
+// ---- T058a: the org-memory accept-then-cite sequence's pure timeline logic ----
+import { firstProposedFact, findWrittenEntry } from '../../local-harness/checks/org-memory';
+
+test('firstProposedFact: the first memory.proposed with a non-empty facts[] is the evidence', () => {
+  const timeline = [
+    ev(1, 'status.changed', { status: 'resolved' }),
+    ev(2, 'memory.proposed', { facts: [], origin: 'resolution' }),
+    ev(3, 'memory.proposed', {
+      facts: [
+        { key: 'f1', title: 'Pool leak', summary: 's', subjectType: 'service', subjectKey: 'orders-api', sourceClaimRefs: [] },
+        { key: 'f2', title: 'Other', summary: 's2', subjectType: 'service', subjectKey: 'billing', sourceClaimRefs: [] },
+      ],
+      origin: 'resolution',
+    }),
+  ];
+  const found = firstProposedFact(timeline);
+  assert.equal(found?.seq, 3);
+  assert.equal(found?.fact.key, 'f1');
+  assert.equal(found?.fact.subjectKey, 'orders-api');
+});
+
+test('firstProposedFact: no memory.proposed, or only ones with empty facts[], is undefined', () => {
+  assert.equal(firstProposedFact([ev(1, 'incident.opened')]), undefined);
+  assert.equal(firstProposedFact([ev(1, 'memory.proposed', { facts: [] })]), undefined);
+});
+
+test('findWrittenEntry: the entry whose sourceIncidentIds names the incident', () => {
+  const entries = [
+    { id: 'e1', subjectKey: 'billing', sourceIncidentIds: ['inc-other'] },
+    { id: 'e2', subjectKey: 'orders-api', sourceIncidentIds: ['inc-1', 'inc-2'] },
+  ];
+  assert.equal(findWrittenEntry(entries, 'inc-2')?.id, 'e2');
+  assert.equal(findWrittenEntry(entries, 'inc-missing'), undefined);
+});
+
+// ---- T058b: the related-card check's pure timeline/list logic ----------------
+import { findSuggestedWithCandidate, countPriorClosedIncidents } from '../../local-harness/checks/related-card';
+
+test('findSuggestedWithCandidate: a related.suggested with a non-empty candidates[] is the evidence', () => {
+  const timeline = [
+    ev(1, 'related.suggested', { candidates: [] }),
+    ev(2, 'related.suggested', { candidates: [{ incidentId: 'i1', displayId: '#1', title: 't', score: 0.5, entryIds: [] }] }),
+  ];
+  assert.equal(findSuggestedWithCandidate(timeline)?.seq, 2);
+  assert.equal(findSuggestedWithCandidate([ev(1, 'related.suggested', { candidates: [] })]), undefined);
+  assert.equal(findSuggestedWithCandidate([ev(1, 'incident.opened')]), undefined);
+});
+
+test('countPriorClosedIncidents: counts every OTHER resolved-like incident, ignores open ones and self', () => {
+  const items = [
+    { id: 'self', status: 'resolved' },
+    { id: 'a', status: 'resolved' },
+    { id: 'b', status: 'open' },
+    { id: 'c', status: 'CLOSED' },
+  ];
+  assert.equal(countPriorClosedIncidents(items, 'self'), 2);
+  assert.equal(countPriorClosedIncidents([], 'self'), 0);
+});

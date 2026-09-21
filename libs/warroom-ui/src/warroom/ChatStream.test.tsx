@@ -110,3 +110,132 @@ describe('ChatStream — beacon.listening.changed (T020)', () => {
     expect((html.match(/wr-sysline/g) ?? []).length).toBe(2);
   });
 });
+
+// 20260921-101054 (FR-028..FR-031, T053/T056): the four card kinds, wired
+// end to end through ChatStream (not just renderMessage in isolation).
+describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
+  it('an un-admitted claim.staged renders StagedPlaceholder, not its full content', () => {
+    const html = render([
+      ev(0, 'claim.staged', { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'secret finding' }),
+    ]);
+    expect(html).toContain('staged-placeholder');
+    expect(html).not.toContain('secret finding');
+  });
+
+  it('admittedClaimSeqs renders the full row instead, tagged "admitted by" from claim.admitted', () => {
+    const html = render([
+      ev(0, 'claim.staged', { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'the fix' }),
+      ev(1, 'claim.admitted', { claimSeq: 0, displayName: 'Ravi IC' }),
+    ], { admittedClaimSeqs: new Set([0]) });
+    expect(html).not.toContain('staged-placeholder');
+    expect(html).toContain('the fix');
+    expect(html).toContain('admitted by Ravi');
+  });
+
+  it('onReviewStaged wires the placeholder\'s review control; without it, "review" is plain text', () => {
+    const withHandler = render(
+      [ev(0, 'claim.staged', { displayName: 'Beacon', claimClass: 'observation', statement: 'x' })],
+      { onReviewStaged: () => undefined },
+    );
+    expect(withHandler).toContain('<button');
+    const without = render([
+      ev(0, 'claim.staged', { displayName: 'Beacon', claimClass: 'observation', statement: 'x' }),
+    ]);
+    expect(without).not.toContain('<button type="button" class="wr-staged-review"');
+  });
+
+  it('renders a memory.proposed card wired to onDecideMemory', () => {
+    const html = render(
+      [ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] })],
+      { onDecideMemory: () => undefined },
+    );
+    expect(html).toContain('Remember this?');
+    expect(html).toContain('Accept');
+  });
+
+  it('memory.proposal.decided never renders its own row — it folds into the proposal card', () => {
+    const html = render(
+      [
+        ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] }),
+        ev(6, 'memory.proposal.decided', { proposedSeq: 5, factKey: 'f1', decision: 'accepted', displayName: 'Dana' }),
+      ],
+      { onDecideMemory: () => undefined },
+    );
+    expect(html).toContain('kept by Dana');
+    expect(html).not.toContain('data-seq="6"');
+  });
+
+  it('renders a related.suggested card, wired to onJudgeRelated and the current slug', () => {
+    const html = render(
+      [
+        ev(7, 'related.suggested', {
+          candidates: [{ incidentId: 'inc-9', displayId: '900', title: 'earlier outage', score: 0.4, entryIds: [] }],
+        }),
+      ],
+      { onJudgeRelated: () => undefined, slug: 'acme' },
+    );
+    expect(html).toContain('We have seen this before');
+    expect(html).toContain('slug=acme');
+    expect(html).toContain('incident=inc-9');
+  });
+
+  it('related.judged folds into its card, not its own row', () => {
+    const html = render(
+      [
+        ev(7, 'related.suggested', {
+          candidates: [{ incidentId: 'inc-9', displayId: '900', title: 'earlier outage', score: 0.4, entryIds: [] }],
+        }),
+        ev(8, 'related.judged', { suggestedSeq: 7, incidentId: 'inc-9', verdict: 'related', displayName: 'Dana' }),
+      ],
+      { onJudgeRelated: () => undefined },
+    );
+    expect(html).toContain('marked by Dana');
+  });
+
+  it('renders a changes.observed card, and a matching repo.mapping.confirmed marks it confirmed', () => {
+    const html = render([
+      ev(9, 'changes.observed', {
+        repo: { owner: 'acme', repo: 'checkout' },
+        window: { since: 'a', until: 'b' },
+        commits: [],
+        pulls: [],
+        mappingStatus: 'pending-confirmation',
+      }),
+      ev(10, 'repo.mapping.confirmed', { owner: 'acme', repo: 'checkout', displayName: 'Dana' }),
+    ]);
+    expect(html).toContain('mapping confirmed');
+    expect(html).not.toContain('confirm mapping');
+  });
+
+  it('readOnly drops every card control but keeps every card and its content (FR-034)', () => {
+    const html = render(
+      [
+        ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] }),
+        ev(7, 'related.suggested', {
+          candidates: [{ incidentId: 'inc-9', displayId: '900', title: 'earlier outage', score: 0.4, entryIds: [] }],
+        }),
+        ev(9, 'changes.observed', {
+          repo: { owner: 'acme', repo: 'checkout' },
+          window: { since: 'a', until: 'b' },
+          commits: [],
+          pulls: [],
+          mappingStatus: 'pending-confirmation',
+        }),
+      ],
+      {
+        readOnly: true,
+        onDecideMemory: () => undefined,
+        onJudgeRelated: () => undefined,
+        onConfirmMapping: () => undefined,
+      },
+    );
+    expect(html).toContain('Remember this?');
+    expect(html).toContain('TTL');
+    expect(html).toContain('We have seen this before');
+    expect(html).toContain('earlier outage');
+    expect(html).toContain('acme/checkout');
+    expect(html).not.toContain('Accept');
+    expect(html).not.toContain('>Related<');
+    expect(html).not.toContain('confirm mapping');
+  });
+});

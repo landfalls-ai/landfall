@@ -9,6 +9,9 @@ import { projectThreads } from '../lib/projections/threads';
 import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
 import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
 import { renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
+import type { MemoryDecisionInfo, MemoryDecideInput } from './cards/MemoryProposalCard';
+import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
+import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
 import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
@@ -18,6 +21,7 @@ import { WidgetBuildIndicator } from './WidgetBuildIndicator';
 import { deriveWidgetBuild } from './widgetBuild';
 import { RunProgressRow } from './RunProgressRow';
 import './stream.css';
+import './cards.css';
 
 // 20260903-223324 (US2): `edge.widget` left this list — a companion's widget is
 // folded into the one widget-build indicator, not rendered as a chat row.
@@ -34,6 +38,14 @@ const EDGE_STREAM = [
 // rather than only inside the voice modal. Partial (in-flight) transcripts are
 // never timeline rows, so only finals arrive here.
 export const VOICE_ROWS = ['voice.recording_started', 'voice.recording_stopped', 'voice.segment'];
+
+// 20260921-101054 (FR-028..FR-030): the three card-proposing types — see
+// `filterChatEvents`'s `isCard`.
+const CARD_TYPES: ReadonlySet<string> = new Set([
+  'memory.proposed',
+  'related.suggested',
+  'changes.observed',
+]);
 
 /**
  * feature 034: a claim reaches the MAIN FEED only once it has been ADMITTED.
@@ -80,9 +92,15 @@ export function filterChatEvents(
   subTab: string,
   admittedClaimSeqs?: Set<number>,
 ): IncidentEvent[] {
+  // `admittedClaimSeqs` is no longer used to decide VISIBILITY here — a
+  // `claim.staged` row now always reaches the feed (20260921-101054, FR-031):
+  // an admitted one renders its full row, an un-admitted one renders the
+  // muted `StagedPlaceholder` (both in `renderMessage`, which reads the same
+  // set from `RenderContext.admittedClaimSeqs`). It stays a parameter here
+  // only for call-site compatibility; sub-tab scoping is unchanged.
+  void admittedClaimSeqs;
   return events.filter((e) => {
     if (e.type === 'claim.staged') {
-      if (!(admittedClaimSeqs?.has(e.seq ?? -1) ?? false)) return false;
       return (
         subTab === 'all' ||
         String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab
@@ -121,6 +139,13 @@ export function filterChatEvents(
     // already pass through `isAgentChat`; ChatStream folds them into one
     // RunProgressRow per run. The roster's listening toggle is a system line.
     const isListening = e.type === 'beacon.listening.changed';
+    // 20260921-101054 (FR-028..FR-030, contracts/events.md "Chat feed
+    // rendering"): the three card-proposing types render; their own decision/
+    // judgment/confirmation types (`memory.proposal.decided`, `related.judged`,
+    // `repo.mapping.confirmed`) and the derived `claim.admitted` do NOT — they
+    // update their parent card in place via `RenderContext`'s projections
+    // (computed over the FULL, unfiltered `events`), never a row of their own.
+    const isCard = CARD_TYPES.has(e.type);
     if (
       !isAgentChat &&
       !isEdge &&
@@ -131,13 +156,17 @@ export function filterChatEvents(
       !isWorkflow &&
       !isTriggerFollowUp &&
       !isVoice &&
-      !isListening
+      !isListening &&
+      !isCard
     )
       return false;
     if (subTab !== 'all') {
       // The voice room is the whole room's; it belongs to no sub-investigation.
       if (isVoice) return false;
       if (isListening) return false;
+      // Org/incident-wide, like the voice room and the listening toggle — not
+      // attributable to one member's sub-investigation trail.
+      if (isCard) return false;
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
       }
@@ -411,6 +440,113 @@ export function jumpVisible(scrollTop: number, scrollHeight: number, clientHeigh
   return scrollHeight - scrollTop - clientHeight > JUMP_THRESHOLD_PX;
 }
 
+// ── 20260921-101054 (FR-028..FR-031, T053/T056): folds over the FULL event
+// list for the four card kinds — a decision/judgment/confirmation/admission
+// can arrive well after (and outside the sub-tab of) the row it updates, so
+// each of these is computed once, over `events`, and handed to `renderMessage`
+// via `RenderContext` rather than re-derived per row.
+
+/** `proposedSeq` → `factKey` → the decision recorded for it (FR-028). A
+ * concurrent double-decide (two members accept the same fact) yields ONE
+ * entry here too — the later event in the timeline simply overwrites the
+ * earlier map entry, same "last write wins" shape the server enforces. */
+export function projectMemoryDecisions(
+  events: readonly IncidentEvent[],
+): Map<number, Map<string, MemoryDecisionInfo>> {
+  const out = new Map<number, Map<string, MemoryDecisionInfo>>();
+  for (const e of events) {
+    if (e.type !== 'memory.proposal.decided') continue;
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const proposedSeq = typeof p.proposedSeq === 'number' ? p.proposedSeq : undefined;
+    const factKey = typeof p.factKey === 'string' ? p.factKey : undefined;
+    const decision = p.decision;
+    if (
+      proposedSeq === undefined ||
+      !factKey ||
+      (decision !== 'accepted' && decision !== 'edited' && decision !== 'rejected')
+    )
+      continue;
+    let byFact = out.get(proposedSeq);
+    if (!byFact) {
+      byFact = new Map();
+      out.set(proposedSeq, byFact);
+    }
+    byFact.set(factKey, {
+      decision,
+      displayName: typeof p.displayName === 'string' ? p.displayName : undefined,
+      expiresAt: typeof p.expiresAt === 'string' ? p.expiresAt : undefined,
+      edited:
+        p.edited && typeof p.edited === 'object'
+          ? (p.edited as { title?: string; summary?: string })
+          : undefined,
+    });
+  }
+  return out;
+}
+
+/** `suggestedSeq` → `incidentId` → the judgment recorded for it (FR-029). */
+export function projectRelatedJudgments(
+  events: readonly IncidentEvent[],
+): Map<number, Map<string, RelatedJudgmentInfo>> {
+  const out = new Map<number, Map<string, RelatedJudgmentInfo>>();
+  for (const e of events) {
+    if (e.type !== 'related.judged') continue;
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const suggestedSeq = typeof p.suggestedSeq === 'number' ? p.suggestedSeq : undefined;
+    const incidentId = typeof p.incidentId === 'string' ? p.incidentId : undefined;
+    const verdict = p.verdict;
+    if (suggestedSeq === undefined || !incidentId || (verdict !== 'related' && verdict !== 'not_related'))
+      continue;
+    let byIncident = out.get(suggestedSeq);
+    if (!byIncident) {
+      byIncident = new Map();
+      out.set(suggestedSeq, byIncident);
+    }
+    byIncident.set(incidentId, {
+      verdict,
+      displayName: typeof p.displayName === 'string' ? p.displayName : undefined,
+    });
+  }
+  return out;
+}
+
+/** Every `repo.mapping.confirmed` seen so far (FR-030). */
+export function projectMappingConfirmations(
+  events: readonly IncidentEvent[],
+): RepoMappingConfirmedInfo[] {
+  const out: RepoMappingConfirmedInfo[] = [];
+  for (const e of events) {
+    if (e.type !== 'repo.mapping.confirmed') continue;
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    if (typeof p.owner !== 'string' || typeof p.repo !== 'string') continue;
+    out.push({
+      service: typeof p.service === 'string' ? p.service : undefined,
+      owner: p.owner,
+      repo: p.repo,
+      displayName: typeof p.displayName === 'string' ? p.displayName : undefined,
+    });
+  }
+  return out;
+}
+
+/** A `claim.staged`'s own seq → the admitter's display name, from
+ * `claim.admitted` (present only when the admission carried a human/agent
+ * actor — a quorum-crossed admission with no single actor leaves the claim
+ * without an "admitted by" tag, which is the correct read: nobody in
+ * particular did it). */
+export function admittedByFrom(events: readonly IncidentEvent[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const e of events) {
+    if (e.type !== 'claim.admitted') continue;
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const claimSeq = typeof p.claimSeq === 'number' ? p.claimSeq : undefined;
+    const name = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : undefined;
+    if (claimSeq === undefined || !name) continue;
+    out.set(claimSeq, name);
+  }
+  return out;
+}
+
 function shortName(id: string, names: Map<string, string>): string {
   return names.get(id) ?? (/^[0-9a-f-]{20,}$/i.test(id) ? `member ${id.slice(0, 8)}` : id);
 }
@@ -493,6 +629,21 @@ interface ChatStreamProps {
    * scrolling to the top (or the "load earlier" line) calls `onLoadOlder`. */
   hasOlder?: boolean;
   onLoadOlder?: () => void;
+  /** 20260921-101054 (T053/T054, research R8): the current org's slug, so a
+   * `RelatedIncidentsCard` row can link to a candidate's own room. */
+  slug?: string;
+  /** 20260921-101054 (FR-028): accept/edit/reject a `memory.proposed` fact.
+   * Absent (or `readOnly`) drops the card's controls, per FR-034. */
+  onDecideMemory?: (input: { proposedSeq: number } & MemoryDecideInput) => void;
+  /** 20260921-101054 (FR-029): judge a `related.suggested` candidate. */
+  onJudgeRelated?: (input: { suggestedSeq: number } & RelatedJudgeInput) => void;
+  /** 20260921-101054 (FR-030): confirm a pending repository mapping from a
+   * `ChangeCard`. */
+  onConfirmMapping?: (input: ConfirmMappingInput) => void;
+  /** 20260921-101054 (FR-031): the `StagedPlaceholder`'s "review" control —
+   * opens the Context tab. Absent (or `readOnly`) renders "review" as plain
+   * text, per FR-034. */
+  onReviewStaged?: () => void;
 }
 
 export function ChatStream({
@@ -514,6 +665,11 @@ export function ChatStream({
   onReply,
   hasOlder = false,
   onLoadOlder,
+  slug,
+  onDecideMemory,
+  onJudgeRelated,
+  onConfirmMapping,
+  onReviewStaged,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -532,6 +688,13 @@ export function ChatStream({
   const reactions = useMemo(() => projectReactions(events), [events]);
   const ruledOutSeqs = useMemo(() => ruledOutFromReactions(reactions), [reactions]);
   const names = useMemo(() => actorNames(events), [events]);
+  // 20260921-101054 (FR-028..FR-031): folds over the FULL list — a decision,
+  // judgment, confirmation or admission may sit outside the current sub-tab
+  // or well after the row it updates.
+  const memoryDecisions = useMemo(() => projectMemoryDecisions(events), [events]);
+  const relatedJudgments = useMemo(() => projectRelatedJudgments(events), [events]);
+  const mappingConfirmations = useMemo(() => projectMappingConfirmations(events), [events]);
+  const admittedBy = useMemo(() => admittedByFrom(events), [events]);
   const bySeq = useMemo(() => {
     const m = new Map<number, IncidentEvent>();
     for (const e of events) if (typeof e.seq === 'number') m.set(e.seq, e);
@@ -662,6 +825,19 @@ export function ChatStream({
     onJumpTo: jumpTo,
     incidentOpen,
     ruledOutSeqs,
+    // 20260921-101054 (FR-028..FR-031, FR-034): every card control is
+    // undefined for a read-only viewer, so `renderMessage` drops the buttons
+    // without each card needing its own readOnly plumbing beyond that.
+    orgSlug: slug,
+    memoryDecisions,
+    onDecideMemory: !readOnly && onDecideMemory ? onDecideMemory : undefined,
+    relatedJudgments,
+    onJudgeRelated: !readOnly && onJudgeRelated ? onJudgeRelated : undefined,
+    mappingConfirmations,
+    onConfirmMapping: !readOnly && onConfirmMapping ? onConfirmMapping : undefined,
+    admittedClaimSeqs,
+    admittedBy,
+    onReviewStaged: !readOnly && onReviewStaged ? onReviewStaged : undefined,
   };
 
   /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never

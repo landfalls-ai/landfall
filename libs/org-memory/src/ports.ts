@@ -35,13 +35,23 @@ export interface MemoryCitation {
   citedAt: Date;
 }
 
-/** Input to {@link MemoryStore.createManual} — an admin's hand-written entry. */
+/** Input to {@link MemoryStore.createManual} — an admin's hand-written entry,
+ * or (specs/20260921-101054-war-room-chat-context, T052b/T057) an accepted
+ * in-room memory proposal. */
 export interface ManualEntryInput {
   subjectType: string;
   subjectKey: string;
   title: string;
   summary: string;
   tags: string[];
+  /** T057: an optional expiry (`org_memory_entries.expires_at`); `null`/
+   * `undefined` means it never expires. */
+  expiresAt?: Date | null;
+  /** T052b: the incident(s) this entry rests on — set by `MemoryProposalService`
+   * for a proposal accepted/edited out of a room; an admin's hand-written entry
+   * via `org-memory-admin.controller.ts` has none and omits this (defaults to
+   * `[]`, unchanged from before this field existed). */
+  sourceIncidentIds?: string[];
 }
 
 export interface MemoryStore {

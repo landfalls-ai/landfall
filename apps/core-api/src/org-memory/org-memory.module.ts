@@ -35,6 +35,8 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { OrgMemoryRepository } from './org-memory.repository';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { OrgMemoryExtractionService } from './org-memory-extraction.service';
+import { MemoryProposalService } from './memory-proposal.service';
+import { RelatedIncidentsService } from './related-incidents.service';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
 import { OrgMemoryBackfillService } from './org-memory-backfill.service';
 import { OrgMemoryAdminController } from './org-memory-admin.controller';
@@ -75,6 +77,19 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
     { provide: MEMORY_RETRIEVER, useFactory: (b: MemoryBackend) => b.retriever, inject: [MEMORY_BACKEND] },
     OrgMemoryReadService,
     OrgMemoryExtractionService,
+    // specs/20260921-101054-war-room-chat-context (T052b): the reactor that
+    // turns a `memory.proposal.decided` (from either this service's own
+    // `memory.proposed` above, or a Beacon mid-run `origin: 'agent'`
+    // proposal — T053) into an actual write. Registered right after the
+    // extraction service that produces the proposals it reacts to.
+    MemoryProposalService,
+    // specs/20260921-101054-war-room-chat-context (T054, FR-029): related past
+    // incidents as hypothesis cards on `agent.run.started`, and the
+    // `related.judged` verdict store `postgres-memory-retriever.ts` reads to
+    // boost/penalize a future ranking. Independent of the memory-proposal
+    // reactors above (different event types); ordered here only by file
+    // proximity to its sibling org-memory reactors.
+    RelatedIncidentsService,
     OrgMemoryDowngradeService,
     // Feature 20260904-095747 (FR-019): registered AFTER the two reactors so
     // its `onModuleInit` runs after the extraction subscriber's; it is a

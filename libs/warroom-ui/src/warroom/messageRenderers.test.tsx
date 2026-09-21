@@ -378,37 +378,58 @@ describe('renderMessage — trigger.repeated / trigger.recovered (feature 202609
 
 // 2026-09-13 — an admitted claim renders under its author, not under Beacon.
 describe('renderMessage — claim.staged is attributed to its author', () => {
+  // 20260921-101054 (FR-031): renderMessage now decides full-row-vs-placeholder
+  // itself, off `ctx.admittedClaimSeqs` — these claims are admitted, so they
+  // render in full, same as before that change.
   it("a human's claim renders as that human's contribution, never as Beacon's", () => {
-    const html = render({
-      seq: 9,
-      type: 'claim.staged',
-      actorType: 'human',
-      payload: {
-        humanActorId: 'h-carol',
-        agentInstanceId: 'a1',
-        displayName: 'collab-carol',
-        edgeAgentLabel: 'carol-1',
-        claimClass: 'observation',
-        statement: 'cache hit ratio collapsed',
-      },
-    } as unknown as IncidentEvent);
+    const html = renderWithCtx(
+      {
+        seq: 9,
+        type: 'claim.staged',
+        actorType: 'human',
+        payload: {
+          humanActorId: 'h-carol',
+          agentInstanceId: 'a1',
+          displayName: 'collab-carol',
+          edgeAgentLabel: 'carol-1',
+          claimClass: 'observation',
+          statement: 'cache hit ratio collapsed',
+        },
+      } as unknown as IncidentEvent,
+      { admittedClaimSeqs: new Set([9]) },
+    );
     expect(html).toContain('collab-carol');
     expect(html).toContain('cache hit ratio collapsed');
     expect(html).not.toContain('>Beacon<');
   });
   it("the central agent's own claim still renders as Beacon", () => {
-    const html = render({
-      seq: 10,
-      type: 'claim.staged',
-      actorType: 'system',
-      payload: {
-        displayName: 'Diagnosis Agent',
-        claimClass: 'causal',
-        statement: 'the TTL change caused it',
-      },
-    } as unknown as IncidentEvent);
+    const html = renderWithCtx(
+      {
+        seq: 10,
+        type: 'claim.staged',
+        actorType: 'system',
+        payload: {
+          displayName: 'Diagnosis Agent',
+          claimClass: 'causal',
+          statement: 'the TTL change caused it',
+        },
+      } as unknown as IncidentEvent,
+      { admittedClaimSeqs: new Set([10]) },
+    );
     expect(html).toContain('Beacon');
     expect(html).toContain('the TTL change caused it');
+  });
+  it('an UN-admitted claim renders the muted placeholder instead, naming the agent and offering review (FR-031)', () => {
+    const html = render({
+      seq: 11,
+      type: 'claim.staged',
+      actorType: 'system',
+      payload: { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'hidden for now' },
+    } as unknown as IncidentEvent);
+    expect(html).toContain('staged-placeholder');
+    expect(html).toContain('waiting for admission');
+    expect(html).toContain('review');
+    expect(html).not.toContain('hidden for now');
   });
 });
 
@@ -642,10 +663,14 @@ describe('confidence (FR-006, SC-007): a ladder word, never a percentage', () =>
   });
 
   it("an admitted claim of Beacon's carries its class as the qualifier and a chip", () => {
-    const html = render({
-      type: 'claim.staged',
-      payload: { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'TTL' },
-    });
+    const html = renderWithCtx(
+      {
+        seq: 4,
+        type: 'claim.staged',
+        payload: { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'TTL' },
+      },
+      { admittedClaimSeqs: new Set([4]) },
+    );
     expect(html).toContain('claim · causal');
     expect(html).toContain('wr-chip--conf');
     expect(html).not.toContain('✦ Claim');
@@ -841,5 +866,91 @@ describe('Fold and markdown (FR-008)', () => {
     expect(html).toContain(
       '<pre><code data-lang="sh">kubectl rollout undo deploy/edge</code></pre>',
     );
+  });
+});
+
+// 20260921-101054 (FR-028..FR-030, T053): the three new card kinds, each
+// wrapped in Beacon's AgentRow (FR-032's shared anatomy).
+describe('renderMessage — memory.proposed / related.suggested / changes.observed (feature 20260921-101054)', () => {
+  it('renders a memory.proposed card under Beacon, wired to ctx.onDecideMemory with the event\'s own seq', () => {
+    const el = renderMessage(
+      {
+        seq: 20,
+        type: 'memory.proposed',
+        payload: {
+          origin: 'resolution',
+          facts: [{ key: 'f1', title: 'TTL must stay low', summary: 'Because X.' }],
+        },
+      },
+      0,
+      { ...CTX, onDecideMemory: () => undefined },
+    );
+    const html = el ? renderToStaticMarkup(el) : '';
+    expect(html).toContain('Beacon');
+    expect(html).toContain('Remember this?');
+    expect(html).toContain('TTL must stay low');
+    expect(html).toContain('Accept');
+  });
+
+  it('memory.proposed with no onDecideMemory (read-only) renders no controls', () => {
+    const html = render({
+      seq: 21,
+      type: 'memory.proposed',
+      payload: { origin: 'agent', facts: [{ key: 'f1', title: 't', summary: 's' }] },
+    });
+    expect(html).toContain('Remember this?');
+    expect(html).not.toContain('Accept');
+  });
+
+  it('renders a related.suggested card under Beacon with the "something to test" framing', () => {
+    const html = render({
+      seq: 22,
+      type: 'related.suggested',
+      payload: {
+        candidates: [{ incidentId: 'inc-1', displayId: '900', title: 'earlier outage', score: 0.5, entryIds: [] }],
+      },
+    });
+    expect(html).toContain('Beacon');
+    expect(html).toContain('We have seen this before');
+    expect(html).toContain('900');
+    expect(html).toContain('earlier outage');
+  });
+
+  it('renders a changes.observed card under Beacon with the merges headline', () => {
+    const html = render({
+      seq: 23,
+      type: 'changes.observed',
+      payload: {
+        repo: { owner: 'acme', repo: 'checkout' },
+        window: { since: '2026-01-01T00:00:00Z', until: '2026-01-01T01:00:00Z' },
+        commits: [],
+        pulls: [{ number: 7, title: 'fix', url: 'https://github.com/acme/checkout/pull/7' }],
+        mappingStatus: 'attached',
+      },
+    });
+    expect(html).toContain('Beacon');
+    expect(html).toContain('1 merge to');
+    expect(html).toContain('acme/checkout');
+  });
+
+  it('changes.observed with no repo renders nothing', () => {
+    expect(
+      render({ seq: 24, type: 'changes.observed', payload: { commits: [], pulls: [], mappingStatus: 'attached' } }),
+    ).toBe('');
+  });
+
+  it('decisions/judgments/confirmations fold in via ctx, keyed by the proposing row\'s own seq', () => {
+    const html = renderWithCtx(
+      {
+        seq: 25,
+        type: 'memory.proposed',
+        payload: { origin: 'resolution', facts: [{ key: 'f1', title: 't', summary: 's' }] },
+      },
+      {
+        memoryDecisions: new Map([[25, new Map([['f1', { decision: 'accepted', displayName: 'Dana' }]])]]),
+      },
+    );
+    expect(html).toContain('kept by Dana');
+    expect(html).not.toContain('Accept');
   });
 });

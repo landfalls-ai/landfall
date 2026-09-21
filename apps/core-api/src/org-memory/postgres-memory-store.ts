@@ -37,6 +37,18 @@ import { POSTGRES_EMBEDDING_DIMENSIONS, PostgresMemoryRetriever } from './postgr
 
 const MAX_APPEND_ATTEMPTS = 6;
 
+/** specs/20260921-101054-war-room-chat-context (T052c, migration 0068): the
+ * shared `expires_at`-exclusion predicate for `listActive`/`listVisible` — a
+ * `null` `expires_at` never expires. A FUNCTION, not a module-level constant
+ * — `new Date()` must be evaluated at call time, not once at import time, or
+ * every request after process start would compare against the same stale
+ * "now". Spread into a `where` clause alongside `tenantId`/`status`, never
+ * used alone (RLS is defense in depth here, not the sole isolation
+ * mechanism, same as every other query in this file). */
+function notExpired() {
+  return { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] };
+}
+
 @Injectable()
 export class PostgresMemoryStore implements MemoryStore {
   readonly name = 'postgres';
@@ -151,16 +163,18 @@ export class PostgresMemoryStore implements MemoryStore {
    * above (including `deleted`) stays the Story 6 admin-audit-only view. */
   async listVisible(tenantId: string): Promise<MemoryEntry[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.orgMemoryEntry.findMany({ where: { tenantId, status: { not: 'deleted' } }, orderBy: { updatedAt: 'desc' } }),
+      tx.orgMemoryEntry.findMany({ where: { tenantId, status: { not: 'deleted' }, ...notExpired() }, orderBy: { updatedAt: 'desc' } }),
     );
     return rows.map(toMemoryEntry);
   }
 
   /** Only `active` entries — the eligible set for every read-only consumer
-   * (diagnosis port, chat, MCP tool, Edge Bridge). */
+   * (diagnosis port, chat, MCP tool, Edge Bridge). specs/20260921-101054-
+   * war-room-chat-context (T052c): excludes an expired entry — `null`
+   * `expires_at` never expires. */
   async listActive(tenantId: string): Promise<MemoryEntry[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.orgMemoryEntry.findMany({ where: { tenantId, status: 'active' } }),
+      tx.orgMemoryEntry.findMany({ where: { tenantId, status: 'active', ...notExpired() } }),
     );
     return rows.map(toMemoryEntry);
   }
@@ -393,16 +407,27 @@ export class PostgresMemoryStore implements MemoryStore {
    * persistence-layer method should own) — an empty `tags` array here would
    * silently reproduce the M2 finding (an entry `matchRelevantEntries()` can
    * never return). `actorName` must already be resolved by the caller (this
-   * method does not itself look up the `User` row — research.md R12). */
+   * method does not itself look up the `User` row — research.md R12).
+   *
+   * specs/20260921-101054-war-room-chat-context (T052b/T057): also the write
+   * path for an in-room memory proposal a human accepted or edited —
+   * `MemoryProposalService` is the other caller, passing `expiresAt` (an
+   * optional expiry the room recorded) and `sourceIncidentIds` (the one
+   * incident the proposal came from) alongside the same admin-authored shape.
+   * An admin's own hand-written entry (the original Story 3 caller) still
+   * passes neither and gets the original behaviour: never expires, credited
+   * to no incident. */
   async createManual(tenantId: string, input: ManualEntryInput, actorUserId: string, actorName: string): Promise<MemoryEntry> {
     const entryId = randomUUID();
-    await this.appendEventWithRetry(tenantId, entryId, 'memory.entry.created', `user:${actorUserId}`, null, null, {
+    const sourceIncidentIds = input.sourceIncidentIds ?? [];
+    await this.appendEventWithRetry(tenantId, entryId, 'memory.entry.created', `user:${actorUserId}`, sourceIncidentIds[0] ?? null, null, {
       title: input.title,
       summary: input.summary,
       confidence: 'established',
       subjectType: input.subjectType,
       subjectKey: input.subjectKey,
       tags: input.tags,
+      ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt ? input.expiresAt.toISOString() : null } : {}),
     });
     const row = await withTenant(this.prisma, tenantId, (tx) =>
       tx.orgMemoryEntry.create({
@@ -417,9 +442,10 @@ export class PostgresMemoryStore implements MemoryStore {
           confidence: 'established',
           status: 'active',
           revision: 1,
-          sourceIncidentIds: [],
+          sourceIncidentIds,
           createdByUserId: actorUserId,
           createdByName: actorName,
+          expiresAt: input.expiresAt ?? null,
         },
       }),
     );

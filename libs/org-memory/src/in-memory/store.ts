@@ -95,6 +95,13 @@ export class InMemoryMemoryStore implements MemoryStore {
       .map((r) => this.snapshot(r));
   }
 
+  /** specs/20260921-101054-war-room-chat-context (T052c): mirrors the
+   * Postgres store's `listActive`/`listVisible` exclusion — a `null`/
+   * `undefined` `expiresAt` never expires. */
+  private notExpired(r: StoredEntry): boolean {
+    return !r.expiresAt || Date.parse(r.expiresAt) > Date.now();
+  }
+
   async listExistingForExtraction(tenantId: string): Promise<ExistingEntryForExtraction[]> {
     const rows = [...this.tenant(tenantId).entries.values()].filter((r) => r.status === 'active');
     const refs = this.sourceClaimRefsByEntry(tenantId, rows.map((r) => r.id));
@@ -125,11 +132,13 @@ export class InMemoryMemoryStore implements MemoryStore {
   }
 
   async listVisible(tenantId: string): Promise<MemoryEntry[]> {
-    return this.byUpdatedDesc([...this.tenant(tenantId).entries.values()].filter((r) => r.status !== 'deleted'));
+    return this.byUpdatedDesc([...this.tenant(tenantId).entries.values()].filter((r) => r.status !== 'deleted' && this.notExpired(r)));
   }
 
   async listActive(tenantId: string): Promise<MemoryEntry[]> {
-    return [...this.tenant(tenantId).entries.values()].filter((r) => r.status === 'active').map((r) => this.snapshot(r));
+    return [...this.tenant(tenantId).entries.values()]
+      .filter((r) => r.status === 'active' && this.notExpired(r))
+      .map((r) => this.snapshot(r));
   }
 
   async getById(tenantId: string, entryId: string): Promise<MemoryEntry | null> {
@@ -246,13 +255,15 @@ export class InMemoryMemoryStore implements MemoryStore {
 
   async createManual(tenantId: string, input: ManualEntryInput, actorUserId: string, actorName: string): Promise<MemoryEntry> {
     const entryId = randomUUID();
-    this.appendEvent(tenantId, entryId, 'memory.entry.created', `user:${actorUserId}`, null, null, {
+    const sourceIncidentIds = input.sourceIncidentIds ?? [];
+    this.appendEvent(tenantId, entryId, 'memory.entry.created', `user:${actorUserId}`, sourceIncidentIds[0] ?? null, null, {
       title: input.title,
       summary: input.summary,
       confidence: 'established',
       subjectType: input.subjectType,
       subjectKey: input.subjectKey,
       tags: input.tags,
+      ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt ? input.expiresAt.toISOString() : null } : {}),
     });
     const now = new Date().toISOString();
     const row: StoredEntry = {
@@ -265,11 +276,12 @@ export class InMemoryMemoryStore implements MemoryStore {
       confidence: 'established',
       status: 'active' as MemoryEntryStatus,
       revision: 1,
-      sourceIncidentIds: [],
+      sourceIncidentIds,
       createdByUserId: actorUserId,
       createdByName: actorName,
       createdAt: now,
       updatedAt: now,
+      ...(input.expiresAt ? { expiresAt: input.expiresAt.toISOString() } : {}),
     };
     this.tenant(tenantId).entries.set(entryId, row);
     return this.snapshot(row);

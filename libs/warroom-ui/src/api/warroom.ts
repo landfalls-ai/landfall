@@ -81,6 +81,24 @@ export async function getArchitectureElements(slug: string): Promise<Architectur
     .map((e) => ({ id: e.id, title: e.title, elementType: e.elementType ?? 'component', status: e.status ?? 'active' }));
 }
 
+// --- repository mapping confirmation (feature 20260921-101054, FR-030) -----
+//
+// `ChangeCard`'s "confirm mapping" control (T053/T055): confirming a
+// `pending-confirmation` service → repository mapping the change-card reactor
+// found. Org-scoped (the mapping lives on the organization's integration, not
+// the incident) — `POST /o/:slug/integrations/github/repo-mappings/confirm`,
+// audited server-side, appends `repo.mapping.confirmed` to the room.
+
+export async function confirmRepoMapping(
+  slug: string,
+  input: { service: string; owner: string; repo: string },
+): Promise<void> {
+  await fetchVoid(`${orgPath(slug)}/integrations/github/repo-mappings/confirm`, {
+    method: 'POST',
+    body: input,
+  });
+}
+
 // --- edge presence + activity (feature 006) --------------------------------
 
 /** feature 024: a participant is shown by displayName + initials (never the raw

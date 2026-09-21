@@ -77,6 +77,9 @@ const CHECK_NAMES: Record<string, string> = {
     "a joined investigator's contribution is visible back on the incident",
   'org-memory-cited': 'a second investigation cites the first entry',
   'org-memory-citation-visible': 'the citation record is visible via the API',
+  // specs/20260921-101054-war-room-chat-context (T058b, US4)
+  'related-card-present':
+    'a related.suggested candidate landed, or the org genuinely had no prior closed incident to suggest',
   // specs/20260825-architecture-map (T035): see checks/architecture-map.ts's
   // own header comment for this check's honest scope.
   'architecture-map-surfaced':

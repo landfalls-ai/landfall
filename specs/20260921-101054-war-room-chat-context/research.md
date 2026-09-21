@@ -365,6 +365,21 @@ serve` consumes the same frame route; a follow-up in `landfalls-ai/landfall-cli`
 four fields to its brief and may add a `set_context` tool so agents can attach context
 themselves; recorded, not in scope.
 
+## R13 correction: change cards cannot reach GitHub through `SignalsService` (found during implementation)
+
+R13 above specifies that `ChangeCardService` calls the GitHub plugin through
+`SignalsService.invoke(...)` so every read is audited as `signal.invoke`. Verified against
+`app-module-graph.spec.ts` during implementation: wiring `SignalsModule` into `IntegrationsModule`,
+even behind `forwardRef`, reproduces the three-module cycle
+`SignalsModule → TenantSignalsModule → IntegrationsModule → SignalsModule` that
+`integrations.module.ts`'s own header already records as a dead end for `GithubRepoMappingService`.
+
+**Decision**: `ChangeCardService` calls GitHub the way `GithubRepoMappingService` already does,
+through `GithubAppAuth.installationToken` plus `tracedFetch`, and preserves the audit intent with a
+direct `AuditService.record('github.changes.observed', …)` per repository scan. The reason is in
+the service's header so the next reader does not re-attempt the `SignalsService` route. The plan's
+property (every third-party read is credential-proxied and audited) holds; only the seam differs.
+
 ## R21. The OpenAPI contract is dead scaffolding (found during implementation)
 
 **Finding**: `plan.md` and `tasks.md` (T051) required OpenAPI entries for the eight new routes,

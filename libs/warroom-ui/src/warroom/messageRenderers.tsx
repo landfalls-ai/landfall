@@ -26,6 +26,27 @@ import type { QueryGroup } from './coalesceQueries';
 import { isDirectedAddress } from './isDirectedAddress';
 import { CONFIDENCE_LABELS, confidenceLevel, type ConfidenceLevel } from '../lib/confidence';
 import { estimateLines, renderMarkdown, splitHeadline } from './markdownNodes';
+import {
+  MemoryProposalCard,
+  type MemoryDecideInput,
+  type MemoryDecisionInfo,
+  type MemoryFact,
+} from './cards/MemoryProposalCard';
+import {
+  RelatedIncidentsCard,
+  type RelatedCandidate,
+  type RelatedJudgeInput,
+  type RelatedJudgmentInfo,
+} from './cards/RelatedIncidentsCard';
+import {
+  ChangeCard,
+  type ChangeCommit,
+  type ChangePull,
+  type ConfirmMappingInput,
+  type MappingStatus,
+  type RepoMappingConfirmedInfo,
+} from './cards/ChangeCard';
+import { StagedPlaceholder } from './cards/StagedPlaceholder';
 
 /**
  * Feature 20260818 (T026): a compact, human-readable label for a finding's
@@ -782,12 +803,44 @@ export interface RenderContext {
   /** 20260921-101054 (FR-006): the queries a finding drew on, as a group, for
    * its collapsed "how I got here" section. Undefined/null → no section. */
   traceFor?: (e: IncidentEvent) => QueryGroup<IncidentEvent> | null | undefined;
+
+  // ── FR-028..FR-032, FR-034 (T053/T056): the four card kinds ────────────
+  /** The current org's slug — a `RelatedIncidentsCard` row links to a
+   * candidate's own room. */
+  orgSlug?: string;
+  /** `memory.proposed` seq → factKey → the decision recorded for it. */
+  memoryDecisions?: Map<number, Map<string, MemoryDecisionInfo>>;
+  /** Accept/Edit/Reject a memory fact. Undefined (read-only viewer, or no
+   * write path wired) drops the card's controls (FR-034). */
+  onDecideMemory?: (input: { proposedSeq: number } & MemoryDecideInput) => void;
+  /** `related.suggested` seq → incidentId → the judgment recorded for it. */
+  relatedJudgments?: Map<number, Map<string, RelatedJudgmentInfo>>;
+  onJudgeRelated?: (input: { suggestedSeq: number } & RelatedJudgeInput) => void;
+  /** Every `repo.mapping.confirmed` seen so far in the room. */
+  mappingConfirmations?: readonly RepoMappingConfirmedInfo[];
+  onConfirmMapping?: (input: ConfirmMappingInput) => void;
+  /** Claims that have EARNED admission — an un-admitted `claim.staged` row
+   * renders `StagedPlaceholder` instead of its full row (FR-031). */
+  admittedClaimSeqs?: Set<number>;
+  /** A claim's own seq → the admitter's display name, from `claim.admitted`. */
+  admittedBy?: Map<number, string>;
+  /** The `StagedPlaceholder`'s "review" control — opens the Context tab.
+   * Undefined renders "review" as plain text (FR-034). */
+  onReviewStaged?: () => void;
 }
 
 /**
- * 20260903-223324 (US1): a remediation is a SUGGESTION. One system line per
+ * 20260903-223324 (US1): a remediation is a SUGGESTION. One row per
  * suggestion, pointing at the Remediation widget; no approve, no run, no
  * dry-run — Landfall never executes (constitution v2.0.0, Principle V).
+ *
+ * 20260921-101054 (T056, FR-032): restyled onto the shared agent-row anatomy
+ * — the same one `MemoryProposalCard`/`RelatedIncidentsCard`/`ChangeCard` use
+ * — instead of a standalone `.wr-sysline`. A Beacon/workflow/member suggestion
+ * (`remediation.proposed`, `who` a description of the origin) renders under
+ * Beacon's row, same as every other card kind; an external agent's own
+ * suggestion (`edge.action.proposed`, `external` set) renders under its real
+ * owner identity via `ExternalAgentRow`, since that identity is known.
  */
 export function SuggestionLine({
   mark,
@@ -797,6 +850,7 @@ export function SuggestionLine({
   seq,
   time,
   ctx,
+  external,
 }: {
   mark: string;
   who: string;
@@ -805,11 +859,21 @@ export function SuggestionLine({
   seq: number | undefined;
   time: string;
   ctx: RenderContext;
+  /** Set for `edge.action.proposed`: render under the real external-agent
+   * identity instead of Beacon's row. */
+  external?: { owner: string; hue: string; label?: string; via?: string; guest?: boolean };
 }): React.ReactElement {
   const applied = seq != null ? ctx.appliedExternally?.get(seq) : undefined;
-  return (
-    <div className="wr-sysline wr-sysline--accent wr-suggestion-line">
-      {mark} <b>{who}</b> suggests{label ? ` (${label})` : ''}: {description}
+  const body = (
+    <span className="wr-suggestion-line">
+      {mark}{' '}
+      {external ? (
+        <>suggests{label ? ` (${label})` : ''}: {description}</>
+      ) : (
+        <>
+          <b>{who}</b> suggests{label ? ` (${label})` : ''}: {description}
+        </>
+      )}
       {' · '}
       <button
         type="button"
@@ -820,8 +884,27 @@ export function SuggestionLine({
         Remediation widget
       </button>
       {applied ? <span className="ds-muted"> · applied externally by {applied.by}</span> : null}
-      {time ? <span className="ds-muted"> · {time}</span> : null}
-    </div>
+    </span>
+  );
+  if (external) {
+    return (
+      <ExternalAgentRow
+        owner={external.owner}
+        hue={external.hue}
+        label={external.label}
+        via={external.via}
+        guest={external.guest}
+        qualifier="suggestion"
+        time={time}
+      >
+        {body}
+      </ExternalAgentRow>
+    );
+  }
+  return (
+    <AgentRow qualifier="suggestion" time={time}>
+      {body}
+    </AgentRow>
   );
 }
 
@@ -1003,20 +1086,36 @@ export function renderMessage(
       );
     }
 
-    // feature 034: an ADMITTED claim. It only reaches the feed at all once it has
-    // earned admission (ChatStream filters on the admitted set) — so by the time
-    // this renders, the gate has already been passed. Rendered as an ordinary
-    // room contribution: admission changed its VISIBILITY, not its authority.
+    // feature 034 / 20260921-101054 (FR-031, T056): a `claim.staged` row.
+    // ChatStream now passes EVERY claim.staged through (member sessions get
+    // it raw either way); this renderer decides between the full row and the
+    // muted placeholder, keyed off the SAME admitted set ChatStream used to
+    // filter on. admission changed its VISIBILITY, not its authority.
     case 'claim.staged': {
+      const human = typeof p.humanActorId === 'string' ? p.humanActorId : '';
+      const stampedName = typeof p.displayName === 'string' ? p.displayName : '';
       // 2026-09-13: an admitted claim is rendered under ITS AUTHOR. A human's
       // (or their agent's) claim used to render under Beacon's mark with the
       // author demoted to a trailing suffix, so the same finding appeared twice
       // with two authors. Only the central agent's own claims are Beacon's.
-      const human = typeof p.humanActorId === 'string' ? p.humanActorId : '';
-      const stampedName = typeof p.displayName === 'string' ? p.displayName : '';
       const isCentralAgent =
         !human || stampedName === 'Diagnosis Agent' || stampedName === 'diagnosis-agent';
-      const qualifier = `claim · ${String(p.claimClass ?? 'claim')}`;
+      const admitted = e.seq != null && (ctx.admittedClaimSeqs?.has(e.seq) ?? false);
+      if (!admitted) {
+        const agentName = isCentralAgent
+          ? AGENT_NAME
+          : externalIdentity(p as Record<string, unknown>).owner;
+        return (
+          <StagedPlaceholder key={key} agentName={agentName} time={time} onReview={ctx.onReviewStaged} />
+        );
+      }
+      const admittedByName = e.seq != null ? ctx.admittedBy?.get(e.seq) : undefined;
+      const qualifier = (
+        <>
+          claim · {String(p.claimClass ?? 'claim')}
+          {admittedByName ? <> · admitted by {friendlyName(admittedByName)}</> : null}
+        </>
+      );
       if (isCentralAgent) {
         return (
           <AgentRow
@@ -1046,6 +1145,83 @@ export function renderMessage(
           chips={chipsFor(e, ctx)}
           trace={traceFor(e, ctx)}
         />
+      );
+    }
+
+    // 20260921-101054 (FR-028, T052/T053): the "Remember this?" card. Its
+    // decisions (`memory.proposal.decided`) never render a row of their own
+    // (contracts/events.md) — they fold into this one via `ctx.memoryDecisions`.
+    case 'memory.proposed': {
+      const raw = e.payload as { facts?: MemoryFact[] };
+      const facts = Array.isArray(raw.facts) ? raw.facts : [];
+      const decisions = e.seq != null ? ctx.memoryDecisions?.get(e.seq) : undefined;
+      return (
+        <AgentRow key={key} time={time} qualifier="memory proposal">
+          <MemoryProposalCard
+            facts={facts}
+            decisions={decisions}
+            readOnly={!ctx.onDecideMemory}
+            onDecide={
+              ctx.onDecideMemory && e.seq != null
+                ? (input: MemoryDecideInput) => ctx.onDecideMemory?.({ proposedSeq: e.seq as number, ...input })
+                : undefined
+            }
+          />
+        </AgentRow>
+      );
+    }
+
+    // 20260921-101054 (FR-029, T053/T054): "We have seen this before". Its
+    // judgments (`related.judged`) fold in via `ctx.relatedJudgments`, never a
+    // row of their own.
+    case 'related.suggested': {
+      const raw = e.payload as { candidates?: RelatedCandidate[] };
+      const candidates = Array.isArray(raw.candidates) ? raw.candidates : [];
+      const judgments = e.seq != null ? ctx.relatedJudgments?.get(e.seq) : undefined;
+      return (
+        <AgentRow key={key} time={time} qualifier="related incidents">
+          <RelatedIncidentsCard
+            candidates={candidates}
+            orgSlug={ctx.orgSlug}
+            judgments={judgments}
+            readOnly={!ctx.onJudgeRelated}
+            onJudge={
+              ctx.onJudgeRelated && e.seq != null
+                ? (input: RelatedJudgeInput) => ctx.onJudgeRelated?.({ suggestedSeq: e.seq as number, ...input })
+                : undefined
+            }
+          />
+        </AgentRow>
+      );
+    }
+
+    // 20260921-101054 (FR-030, T053/T055): merges/deploys to a mapped
+    // repository within the incident window. Its own mapping confirmation
+    // (`repo.mapping.confirmed`) folds in via `ctx.mappingConfirmations`,
+    // never a row of its own.
+    case 'changes.observed': {
+      const raw = e.payload as {
+        repo?: { owner: string; repo: string };
+        service?: string;
+        commits?: ChangeCommit[];
+        pulls?: ChangePull[];
+        mappingStatus?: MappingStatus;
+      };
+      if (!raw.repo || typeof raw.repo.owner !== 'string' || typeof raw.repo.repo !== 'string') return null;
+      return (
+        <AgentRow key={key} time={time} qualifier="repository changes">
+          <ChangeCard
+            owner={raw.repo.owner}
+            repo={raw.repo.repo}
+            service={raw.service}
+            commits={Array.isArray(raw.commits) ? raw.commits : []}
+            pulls={Array.isArray(raw.pulls) ? raw.pulls : []}
+            mappingStatus={raw.mappingStatus ?? 'attached'}
+            confirmations={ctx.mappingConfirmations}
+            readOnly={!ctx.onConfirmMapping}
+            onConfirmMapping={ctx.onConfirmMapping}
+          />
+        </AgentRow>
       );
     }
 
@@ -1388,11 +1564,12 @@ export function renderMessage(
         <SuggestionLine
           key={key}
           mark="◆"
-          who={`${who}'s agent`}
+          who={who}
           description={String(p.description ?? '')}
           seq={e.seq}
           time={time}
           ctx={ctx}
+          external={{ owner: id.owner, hue: id.hue, label: id.label, via: id.via, guest: id.guest }}
         />
       );
     }

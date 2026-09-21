@@ -21,6 +21,10 @@ import { runNoPercentageCheck } from './checks/no-percentage';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
 import { runOrgMemorySequence } from './checks/org-memory';
+// specs/20260921-101054-war-room-chat-context (T058b, US4): the related-card
+// check, run after org-memory so the org already has at least one resolved
+// prior incident on the books.
+import { runRelatedCardCheck } from './checks/related-card';
 import { runArchitectureMapCheck } from './checks/architecture-map';
 // 20260906-204144-data-source-sdk (US6, T070): the fake-source path, under --with-fake-source.
 import { runSdkChecks } from './checks/sdk';
@@ -214,6 +218,19 @@ async function main(): Promise<void> {
   });
   allChecks.push(...orgMemoryChecks);
   process.stdout.write(`${formatLedger(orgMemoryChecks)}\n`);
+
+  // specs/20260921-101054-war-room-chat-context (T058b, US4): its own fresh
+  // investigation, same shape as the org-memory sequence above — by now the
+  // org has at least one resolved prior incident (org-memory's first run) for
+  // the retriever to have a real chance of matching against.
+  process.stdout.write(`\n=== related-card (db-pool-exhaustion) ===\n`);
+  const relatedCardChecks = await isolated('related-card-present', async () => {
+    const { incidentId } = await materializeAndTrigger(session, 'db-pool-exhaustion');
+    await runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, 'db-pool-exhaustion');
+    return runRelatedCardCheck(session.accessToken, session.orgSlug, incidentId);
+  });
+  allChecks.push(...relatedCardChecks);
+  process.stdout.write(`${formatLedger(relatedCardChecks)}\n`);
 
   // specs/20260825-architecture-map (T035): its own dedicated section, same
   // shape as the org-memory sequence above — a single fresh investigation is

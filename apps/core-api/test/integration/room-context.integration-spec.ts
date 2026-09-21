@@ -109,7 +109,7 @@ describe('room context and instructions (feature 20260921-101054)', () => {
     (await request(server).get(`/o/${slug}/incidents/${id}/events`).set(auth()).expect(200))
       .body as TimelineEvent[];
 
-  const attach = (id: string, body: unknown) =>
+  const attach = (id: string, body: Record<string, unknown>) =>
     request(server).post(`/o/${slug}/incidents/${id}/context/attachments`).set(auth()).send(body);
 
   const nextSeq = async (id: string): Promise<number> =>

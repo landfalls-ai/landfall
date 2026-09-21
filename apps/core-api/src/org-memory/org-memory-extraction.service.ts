@@ -26,6 +26,18 @@
 // `incident-reader.ts`'s `managerBrief()` already uses to build `ClaimLike[]`
 // and `ConfidenceInputs` — no second, competing admission judgment.
 //
+// PROPOSE, NEVER WRITE (specs/20260921-101054-war-room-chat-context, T052a,
+// FR-028, research.md R11): this service used to call `buildMemoryWrites` +
+// `MemoryStore.applyWrite` directly from the same candidates this file still
+// computes below. It no longer writes org memory at all — it appends
+// `memory.proposed` (up to 3 facts, `origin: 'resolution'`) to the incident's
+// OWN timeline instead, and a member decides via `memory.proposal.decided`.
+// `MemoryProposalService` (`memory-proposal.service.ts`) is the one place
+// that now calls `MemoryStore.createManual`. The OCC claim-marker pattern
+// below (`claimStart`/`markCompleted`) is unchanged — it still guarantees
+// AT MOST ONE `memory.proposed` per incident close, same as it guaranteed at
+// most one set of writes before.
+//
 // ADMITTED ONLY, REAL SUBJECTS, PER-CLOSE (feature 20260904-095747, D6,
 // FR-017/FR-018; research R5). Three corrections to the above, each caught by
 // verification D6 on a real incident:
@@ -47,8 +59,8 @@ import { AppConfigService } from '@landfall/config';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type Claim, type VettingEvent } from '@landfall/vetting';
-import { computeTags, buildMemoryWrites, deriveSubject, withAdmissionGuard, MEMORY_STORE, type CandidateMemoryFact, type MemoryStore } from '@landfall/org-memory';
-import type { TimelineEvent } from '@landfall/contracts';
+import { computeTags, deriveSubject, type CandidateMemoryFact } from '@landfall/org-memory';
+import type { MemoryProposedFact, TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
@@ -80,8 +92,6 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly admission: AdmissionService,
-    // pluggable-core T075: the backend-neutral port, never a concrete store.
-    @Inject(MEMORY_STORE) private readonly store: MemoryStore,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -117,7 +127,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
       try {
         const claimed = await this.claimStart(slug, incidentId);
         if (!claimed) return; // already completed, or another replica is actively on it
-        await this.extract(slug, incidentId, event.tenantId);
+        await this.extract(slug, incidentId);
         await this.markCompleted(slug, incidentId);
       } finally {
         this.inFlight.delete(incidentId);
@@ -223,7 +233,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     this.logger.warn(`org-memory: could not append completion marker for incident ${incidentId} after retries`);
   }
 
-  private async extract(slug: string, incidentId: string, tenantId: string): Promise<void> {
+  private async extract(slug: string, incidentId: string): Promise<void> {
     const events = await this.incidents.getTimeline(slug, incidentId);
 
     const vetting = projectVetting(events as unknown as VettingEvent[]);
@@ -271,18 +281,46 @@ export class OrgMemoryExtractionService implements OnModuleInit {
       });
     if (candidates.length === 0) return; // nothing was in the main context at close — nothing to remember
 
-    // Re-fetched fresh on every call (including a post-crash retry), so a
-    // partially-completed prior attempt is reflected here as `existing`
-    // entries — a retry converges via `revise`, it does not duplicate.
-    const existing = await this.store.listExistingForExtraction(tenantId);
-    const writes = buildMemoryWrites(candidates, existing);
-    // pluggable-core T071 (plugin-contract §6): the port's shared admission
-    // guard, fed by the SAME `admittedSeqs` the candidates were filtered by
-    // above, so no backend — Postgres, Zep, in-memory — is ever handed a write
-    // resting on a claim this incident did not admit. With every candidate
-    // already admitted this is a no-op; it is the belt to the filter's braces.
-    const guarded = withAdmissionGuard(this.store, (_tenant, ref) => ref.incidentId === incidentId && admittedSeqs.has(ref.seq));
-    for (const write of writes) await guarded.applyWrite(tenantId, write, AGENT_ACTOR);
+    // T052a/FR-028: propose, never write. Up to 3 facts — the same cap
+    // `MemoryProposedPayloadSchema` enforces (`libs/contracts/src/dto/
+    // room-events.ts`) — keyed `f1`.. so `memory.proposal.decided` can refer
+    // to one by `factKey`. `sourceClaimRefs` carries only `seq`: the ref lives
+    // on THIS incident's own timeline, so `incidentId` is implicit (unlike
+    // `CandidateMemoryFact.sourceClaimRef`, which is cross-incident-safe for
+    // the old direct-write path this replaces).
+    const facts: MemoryProposedFact[] = candidates.slice(0, 3).map((c, i) => ({
+      key: `f${i + 1}`,
+      title: c.title,
+      summary: c.summary,
+      subjectType: c.subjectType,
+      subjectKey: c.subjectKey,
+      sourceClaimRefs: [{ seq: c.sourceClaimRef.seq }],
+    }));
+    await this.appendProposal(slug, incidentId, facts);
+  }
+
+  /** Appends `memory.proposed` — best-effort OCC retry, same shape as
+   * {@link markCompleted}'s. Called at most once per close: `extract()` runs
+   * only after `claimStart()` has won this incident's close, so no separate
+   * idempotency check is needed here (T052a). */
+  private async appendProposal(slug: string, incidentId: string, facts: MemoryProposedFact[]): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(
+          slug,
+          incidentId,
+          { type: 'memory.proposed', expectedSeq, payload: { facts, origin: 'resolution' } },
+          AGENT_ACTOR,
+        );
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    this.logger.warn(`org-memory: could not append memory.proposed for incident ${incidentId} after retries`);
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {

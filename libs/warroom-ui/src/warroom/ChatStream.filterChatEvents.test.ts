@@ -5,7 +5,16 @@
 // within a sub-investigation, and Beacon's real reply to it, must both now
 // render there — confirmed by the senior review that NEITHER did before this
 // feature (only isEdge/isRemediation rows were admitted to a non-'all' tab).
-import { collapseAutoReplyFailures, filterChatEvents, foldedRunSeqs, isAutoReplyRun } from './ChatStream';
+import {
+  admittedByFrom,
+  collapseAutoReplyFailures,
+  filterChatEvents,
+  foldedRunSeqs,
+  isAutoReplyRun,
+  projectMappingConfirmations,
+  projectMemoryDecisions,
+  projectRelatedJudgments,
+} from './ChatStream';
 import { projectRuns } from '../lib/projections/runs';
 import { groupChatRows } from './coalesceQueries';
 import type { IncidentEvent } from '../api/incidents';
@@ -176,6 +185,36 @@ describe('filterChatEvents — run progress and listening (feature 20260921-1010
   });
 });
 
+// 20260921-101054 (FR-031, T056): a `claim.staged` row now ALWAYS reaches the
+// feed regardless of admission — `renderMessage` decides full-row-vs-placeholder
+// off `ctx.admittedClaimSeqs`, not `filterChatEvents`. Member sessions already
+// receive `claim.staged` raw either way; this is what makes the placeholder
+// possible instead of the finding vanishing outright.
+describe('filterChatEvents — claim.staged always reaches the feed (feature 20260921-101054, FR-031)', () => {
+  const staged = (seq: number, humanActorId?: string): IncidentEvent => ({
+    seq,
+    type: 'claim.staged',
+    payload: { statement: 'x', claimClass: 'observation', ...(humanActorId ? { humanActorId } : {}) },
+  });
+
+  it('an UN-admitted claim.staged is no longer dropped on the "all" tab', () => {
+    expect(filterChatEvents([staged(0)], 'all', new Set()).map((e) => e.seq)).toEqual([0]);
+  });
+
+  it('an admitted claim.staged still passes too (unchanged)', () => {
+    expect(filterChatEvents([staged(0)], 'all', new Set([0])).map((e) => e.seq)).toEqual([0]);
+  });
+
+  it('with no admittedClaimSeqs argument at all, it still passes (the visibility decision moved out of here)', () => {
+    expect(filterChatEvents([staged(0)], 'all').map((e) => e.seq)).toEqual([0]);
+  });
+
+  it('sub-tab scoping by humanActorId is unchanged for claim.staged', () => {
+    const events = [staged(0, 'user-1'), staged(1, 'user-2')];
+    expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
+  });
+});
+
 describe('collapseAutoReplyFailures (FR-010)', () => {
   const failure = (seq: number, text: string): IncidentEvent => ({
     seq,
@@ -201,5 +240,93 @@ describe('collapseAutoReplyFailures (FR-010)', () => {
     const out = collapseAutoReplyFailures(groupChatRows([failure(1, 'a'), failure(2, 'b')]));
     expect(out).toHaveLength(2);
     expect(out.some(isAutoReplyRun)).toBe(false);
+  });
+});
+
+// 20260921-101054 (FR-028..FR-031, T053/T056): the four folds that feed the
+// card kinds' `RenderContext` fields — computed over the FULL event list, so
+// a decision/judgment/confirmation/admission well after (or outside the
+// sub-tab of) the row it updates is still found.
+describe('projectMemoryDecisions (FR-028)', () => {
+  it('folds the latest decision per proposedSeq → factKey', () => {
+    const events: IncidentEvent[] = [
+      { seq: 0, type: 'memory.proposed', payload: { facts: [{ key: 'f1' }] } },
+      { seq: 1, type: 'memory.proposal.decided', payload: { proposedSeq: 0, factKey: 'f1', decision: 'accepted', displayName: 'Dana' } },
+    ];
+    const out = projectMemoryDecisions(events);
+    expect(out.get(0)?.get('f1')).toEqual({ decision: 'accepted', displayName: 'Dana', expiresAt: undefined, edited: undefined });
+  });
+
+  it('a concurrent double-decide (two decided events for the same fact) yields ONE entry — the later wins', () => {
+    const events: IncidentEvent[] = [
+      { seq: 0, type: 'memory.proposed', payload: { facts: [{ key: 'f1' }] } },
+      { seq: 1, type: 'memory.proposal.decided', payload: { proposedSeq: 0, factKey: 'f1', decision: 'accepted', displayName: 'Dana' } },
+      { seq: 2, type: 'memory.proposal.decided', payload: { proposedSeq: 0, factKey: 'f1', decision: 'rejected', displayName: 'Ravi' } },
+    ];
+    const out = projectMemoryDecisions(events);
+    expect(out.get(0)?.size).toBe(1);
+    expect(out.get(0)?.get('f1')?.decision).toBe('rejected');
+    expect(out.get(0)?.get('f1')?.displayName).toBe('Ravi');
+  });
+
+  it('ignores a malformed decided event (missing proposedSeq/factKey/decision)', () => {
+    const events: IncidentEvent[] = [
+      { seq: 1, type: 'memory.proposal.decided', payload: { factKey: 'f1', decision: 'accepted' } },
+      { seq: 2, type: 'memory.proposal.decided', payload: { proposedSeq: 0, decision: 'accepted' } },
+      { seq: 3, type: 'memory.proposal.decided', payload: { proposedSeq: 0, factKey: 'f1', decision: 'bogus' } },
+    ];
+    expect(projectMemoryDecisions(events).size).toBe(0);
+  });
+});
+
+describe('projectRelatedJudgments (FR-029)', () => {
+  it('folds the latest judgment per suggestedSeq → incidentId', () => {
+    const events: IncidentEvent[] = [
+      { seq: 0, type: 'related.suggested', payload: { candidates: [] } },
+      { seq: 1, type: 'related.judged', payload: { suggestedSeq: 0, incidentId: 'inc-1', verdict: 'related', displayName: 'Dana' } },
+    ];
+    expect(projectRelatedJudgments(events).get(0)?.get('inc-1')).toEqual({ verdict: 'related', displayName: 'Dana' });
+  });
+
+  it('two different candidates under one suggestion both fold in', () => {
+    const events: IncidentEvent[] = [
+      { seq: 1, type: 'related.judged', payload: { suggestedSeq: 0, incidentId: 'inc-1', verdict: 'related' } },
+      { seq: 2, type: 'related.judged', payload: { suggestedSeq: 0, incidentId: 'inc-2', verdict: 'not_related' } },
+    ];
+    const out = projectRelatedJudgments(events).get(0);
+    expect(out?.get('inc-1')?.verdict).toBe('related');
+    expect(out?.get('inc-2')?.verdict).toBe('not_related');
+  });
+});
+
+describe('projectMappingConfirmations (FR-030)', () => {
+  it('collects every repo.mapping.confirmed', () => {
+    const events: IncidentEvent[] = [
+      { seq: 0, type: 'repo.mapping.confirmed', payload: { owner: 'acme', repo: 'checkout', service: 'checkout-service', displayName: 'Dana' } },
+      { seq: 1, type: 'repo.mapping.confirmed', payload: { owner: 'acme', repo: 'billing' } },
+    ];
+    const out = projectMappingConfirmations(events);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual({ service: 'checkout-service', owner: 'acme', repo: 'checkout', displayName: 'Dana' });
+    expect(out[1]).toEqual({ service: undefined, owner: 'acme', repo: 'billing', displayName: undefined });
+  });
+
+  it('ignores a malformed confirmation missing owner/repo', () => {
+    expect(projectMappingConfirmations([{ seq: 0, type: 'repo.mapping.confirmed', payload: { owner: 'acme' } }])).toEqual([]);
+  });
+});
+
+describe('admittedByFrom (FR-031)', () => {
+  it('maps claimSeq → the admitter\'s display name', () => {
+    const events: IncidentEvent[] = [
+      { seq: 5, type: 'claim.staged', payload: {} },
+      { seq: 6, type: 'claim.admitted', payload: { claimSeq: 5, displayName: 'Ravi IC' } },
+    ];
+    expect(admittedByFrom(events).get(5)).toBe('Ravi IC');
+  });
+
+  it('a quorum-crossed admission with no actor (no displayName) leaves no "admitted by" tag', () => {
+    const events: IncidentEvent[] = [{ seq: 6, type: 'claim.admitted', payload: { claimSeq: 5 } }];
+    expect(admittedByFrom(events).has(5)).toBe(false);
   });
 });
