@@ -184,6 +184,10 @@ describe('the verb surface is the contract', () => {
       // self-install §3 (T085): what this install carries, can install, or
       // must get from a vendor. Local, like `harnesses`.
       'components',
+      // specs/20260922-local-room-daemon (FR-012): the CLI room daemon's rooms
+      // and per-reader cursors, so the panel and the terminal agree. Local,
+      // like `harnesses`, answered from a background poll's cache.
+      'cliRooms',
     ]);
   });
 

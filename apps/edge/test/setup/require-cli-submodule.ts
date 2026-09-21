@@ -44,6 +44,28 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * addition. The counts are UNCHANGED: 17 base / 19 direct / 12 bridge / 20
  * distinct names.
  *
+ * Re-pinned 2026-09-21 (20260921-daemon-us3-us5), five bumps on this branch
+ * after v0.8.1, all confined to internal/cli, internal/daemon, internal/spool and
+ * internal/tools/instructions.go (no tool added, removed or renamed; counts
+ * unchanged at 17 / 19 / 12 / 20):
+ *   v0.8.2 landfalls-ai/landfall-cli#23  a front end re-attaches after a daemon
+ *                                        restart; a restored room nobody reads idles out
+ *   v0.8.3 landfalls-ai/landfall-cli#24  daemon log lines carry timestamps and
+ *                                        attach/restore/stop events
+ *   v0.8.4 landfalls-ai/landfall-cli#25  restore backfills the ring from the server;
+ *                                        new readers start at the frame position
+ *   v0.8.5 landfalls-ai/landfall-cli#26  join guidance: share working-directory
+ *                                        content when the person explicitly asks;
+ *                                        the hold is the safeguard
+ *   v0.8.6 landfalls-ai/landfall-cli#27  `landfall held` / `allow-cwd` messages say
+ *                                        the daemon must be alive (ba979d2)
+ *
+ * Re-pinned 2026-09-21 (20260921-daemon-us3-us5): landfalls-ai/landfall-cli#21
+ * (v0.8.1) adds the working-directory hold (`landfall held`, `landfall
+ * allow-cwd`), the daemon-rung doorbell and the `subscribe` stream. No tool
+ * added, removed or renamed (share_with_room's schema unchanged; only the
+ * handler's result text differs), so the counts stay 17 / 19 / 12 / 20.
+ *
  * Re-pinned 2026-09-21 (20260922-local-room-daemon): landfalls-ai/landfall-cli#20
  * (v0.8.0) adds the per-user room daemon (`landfall daemon`, `landfall rooms`)
  * and makes serve a front end of it. No tool added, removed or renamed
@@ -83,7 +105,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  */
-export const CLI_PINNED_COMMIT = '5aba406e15d7ed9d617262fe82a95ef01bafd31a';
+export const CLI_PINNED_COMMIT = 'ba979d2056d132d2c36922d74d038afa69febdb0';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

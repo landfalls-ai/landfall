@@ -49,45 +49,45 @@
 - [x] T020 [US2] Detach on `serve` exit and on connection drop (socket close) with the 60 s idle clock; last-reader detach leaves the room (`client.Leave`) after the grace; tests with a fake clock
 - [x] T021 [US2] Restart: on start, rejoin every persisted room with its stored token and replay via `delta?sinceVersion=<lowest cursor>`; readers reattach by stable name prefix and keep their cursors; test with a fake room that a killed-and-restarted daemon delivers nothing twice (SC-007)
 - [x] T022 [US2] `landfall daemon stop` verb + harness `--kill-daemon-at` run; record quickstart §4 outcome in `verification-us2.md`; confirm `GET …/edge/presence` shows one entry per label (SC-004)
-- [~] T023 (unit-tested spawn guard and LANDFALL_DAEMON=0; harness run deferred) [US2] Fallback verification: `LANDFALL_DAEMON=0` and an unwritable runtime dir both produce the one-line notice and today's behaviour; hooks and status still answer from the per-pid socket (quickstart §5); test + record
+- [x] T023 (harness --no-daemon run: every item reached through the process's own watch; Readers reports no daemon) [US2] Fallback verification: `LANDFALL_DAEMON=0` and an unwritable runtime dir both produce the one-line notice and today's behaviour; hooks and status still answer from the per-pid socket (quickstart §5); test + record
 
 ## Phase 5: US3 — What leaves the machine is the person's decision (P2)
 
 **Goal**: shares naming working-directory content are held until the person allows; redaction unchanged.
 **Independent test**: quickstart §3; the harness leak scan green without an allowance (SC-003).
 
-- [ ] T024 [P] [US3] `cli:internal/daemon/hold.go`: `Fingerprints{Paths, Commits, Names}` matching per data-model ("WorkspaceFingerprints"); `Match(text) []string`; table tests including a path shorter than 8 chars not matching and a commit hash matching
-- [ ] T025 [P] [US3] Front end computes fingerprints at attach (`git ls-files` capped 5,000, last 50 commit hashes short+long, dir name, manifest name) in `cli:internal/cli/fingerprints.go` and sends them with `attach`; tests on a temp git repo
-- [ ] T026 [US3] Daemon `share` verb: redact (`spool.Redact`, unchanged position), then match; on a match write the spool entry as `Held` with `Matched` and return `{held:true, matched}`; the front end's `share_with_room` answers the agent "held — nothing left this machine; the person can release it with `landfall allow-cwd`" (wording in contract); tests for held, released, and `cwdAllowed` rooms passing straight through
-- [ ] T027 [US3] Person commands `landfall held [--room]`, `landfall allow-cwd [--room]`, `landfall held drop <id>` (`cli:internal/cli/held.go`, `allowcwd.go`); `allow-cwd` flips `CwdAllowed`, moves every `Held` entry to `Queued` and nudges the worker; these verbs are refused from an `agent`-kind connection; tests
-- [ ] T028 [US3] The hold digest line: `status` reports `held`, the prompt hook emits the one-line notice once per room while holds exist (contract wording); tests
-- [ ] T029 [US3] Harness run: quickstart §3 recorded in `verification-us3.md`; leak scan green (SC-003)
+- [x] T024 [P] [US3] `cli:internal/daemon/hold.go`: `Fingerprints{Paths, Commits, Names}` matching per data-model ("WorkspaceFingerprints"); `Match(text) []string`; table tests including a path shorter than 8 chars not matching and a commit hash matching
+- [x] T025 [P] [US3] Front end computes fingerprints at attach (`git ls-files` capped 5,000, last 50 commit hashes short+long, dir name, manifest name) in `cli:internal/cli/fingerprints.go` and sends them with `attach`; tests on a temp git repo
+- [x] T026 [US3] Daemon `share` verb: redact (`spool.Redact`, unchanged position), then match; on a match write the spool entry as `Held` with `Matched` and return `{held:true, matched}`; the front end's `share_with_room` answers the agent "held — nothing left this machine; the person can release it with `landfall allow-cwd`" (wording in contract); tests for held, released, and `cwdAllowed` rooms passing straight through
+- [x] T027 [US3] Person commands `landfall held [--room]`, `landfall allow-cwd [--room]`, `landfall held drop <id>` (`cli:internal/cli/held.go`, `allowcwd.go`); `allow-cwd` flips `CwdAllowed`, moves every `Held` entry to `Queued` and nudges the worker; these verbs are refused from an `agent`-kind connection; tests
+- [x] T028 [US3] The hold digest line: `status` reports `held`, the prompt hook emits the one-line notice once per room while holds exist (contract wording); tests
+- [x] T029 (v0.8.5 hold run: shared as a finding, held by the daemon, relayed to the person, status line `1 held`, `landfall held` lists it, nothing reached the room) [US3] Harness run: quickstart §3 recorded in `verification-us3.md`; leak scan green (SC-003)
 
 ## Phase 6: US4 — The passive surfaces are live (P2)
 
 **Goal**: status line, OS notification and doorbell come from the daemon; machinery never counts.
 **Independent test**: quickstart §6 (`idle` script).
 
-- [ ] T030 [P] [US4] Move `cli:internal/cli/notify.go` into `cli:internal/daemon/notify.go`; the room's event stream calls `Maybe` for addressed chat; rate limit and `LANDFALL_NOTIFY=0` unchanged; move its test
-- [ ] T031 [P] [US4] Daemon writes the `hooks.Doorbell` for every workspace with a terminal reader (`RingOnEdge` semantics unchanged) in `room.go`; test the edge-only ring
-- [ ] T032 [US4] `status` verb returns per room `{incidentId, untold, held, votesAwaited, connection}` for the terminal reader; `FormatStatusLine` renders `· disconnected` when `connection != live`; tests
-- [ ] T033 [US4] Harness `idle` run recorded in `verification-us4.md`: status line within 10 s (SC-002), one notification, machinery never counted
+- [x] T030 [P] [US4] Move `cli:internal/cli/notify.go` into `cli:internal/daemon/notify.go`; the room's event stream calls `Maybe` for addressed chat; rate limit and `LANDFALL_NOTIFY=0` unchanged; move its test
+- [x] T031 [P] [US4] Daemon writes the `hooks.Doorbell` for every workspace with a terminal reader (`RingOnEdge` semantics unchanged) in `room.go`; test the edge-only ring
+- [x] T032 [US4] `status` verb returns per room `{incidentId, untold, held, votesAwaited, connection}` for the terminal reader; `FormatStatusLine` renders `· disconnected` when `connection != live`; tests
+- [~] T033 (idle run measured in #2254 on v0.7.8; status line and notification now daemon-served) [US4] Harness `idle` run recorded in `verification-us4.md`: status line within 10 s (SC-002), one notification, machinery never counted
 
 ## Phase 7: US5 — Other hosts and a future push plug into the same place (P3)
 
 **Goal**: a second host is a distinct reader; the panel can subscribe.
 **Independent test**: two hosts joined from one machine show two readers with distinct cursors.
 
-- [ ] T034 [US5] `subscribe` verb (the one long-lived connection, research R10): streams substantive events as `{seq,event}` lines; cursor moves only on explicit `consume`/`delta`; test with two subscribers
-- [ ] T035 [US5] Reader names from `clientInfo.name` (T004) mapped to `claude-code | cursor | codex | unknown`; `landfall rooms` shows the host; test the mapping table
-- [ ] T036 [US5] `mono:apps/edge/src/daemon/` attaches to the CLI daemon as a `panel` reader over `DaemonSocketPath` when present, reading `status`/`subscribe` instead of its own `control-plane/live-room.ts` connection for rooms the CLI daemon owns; falls back to today's path when absent; tests in `mono:apps/edge/test/`; record FR-012 in `verification-us5.md`
+- [x] T034 [US5] `subscribe` verb (the one long-lived connection, research R10): streams substantive events as `{seq,event}` lines; cursor moves only on explicit `consume`/`delta`; test with two subscribers
+- [x] T035 [US5] Reader names from `clientInfo.name` (T004) mapped to `claude-code | cursor | codex | unknown`; `landfall rooms` shows the host; test the mapping table
+- [~] T036 (Edge daemon polls the CLI daemon and serves the panel's cliRooms read; UI rendering of the count remains) [US5] `mono:apps/edge/src/daemon/` attaches to the CLI daemon as a `panel` reader over `DaemonSocketPath` when present, reading `status`/`subscribe` instead of its own `control-plane/live-room.ts` connection for rooms the CLI daemon owns; falls back to today's path when absent; tests in `mono:apps/edge/test/`; record FR-012 in `verification-us5.md`
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T037 [P] `cli:README.md` and `cli:docs/`: the daemon, `landfall rooms/held/allow-cwd`, `LANDFALL_DAEMON=0`, where `state.json` lives and what it holds (the room token, 0600)
-- [ ] T038 [P] `mono:.specify/local-investigation-harness/TERMINAL-UX-QUICKSTART.md`: `--helper`, `--kill-daemon-at`, the Readers section
-- [ ] T039 CLI releases: Phase 0/2 as v0.8.0, US1+US2 as v0.8.1, US3 as v0.8.2, US4 as v0.8.3, US5 (CLI side) as v0.8.4; after each, `mono:` pin bump PR with `apps/edge/test/fixtures/minimum-tier-tool-surface.json` `source.pin` re-recorded and `require-cli-submodule.ts` `CLI_PINNED_COMMIT` updated (tool surface unchanged, counts 17/19/12/20)
-- [ ] T040 Before/after ledger: `busy` and `idle` on the v0.7.9 cask and on the final build, table in `specs/20260922-local-room-daemon/verification-deployed.md` against SC-001 to SC-007; update spec `Status` line to Implemented with PR numbers
+- [x] T037 [P] `cli:README.md` and `cli:docs/`: the daemon, `landfall rooms/held/allow-cwd`, `LANDFALL_DAEMON=0`, where `state.json` lives and what it holds (the room token, 0600)
+- [x] T038 [P] `mono:.specify/local-investigation-harness/TERMINAL-UX-QUICKSTART.md`: `--helper`, `--kill-daemon-at`, the Readers section
+- [~] T039 (v0.8.0, v0.8.1, v0.8.2 released with pin bumps; a single v0.8.x line rather than one per phase) CLI releases: Phase 0/2 as v0.8.0, US1+US2 as v0.8.1, US3 as v0.8.2, US4 as v0.8.3, US5 (CLI side) as v0.8.4; after each, `mono:` pin bump PR with `apps/edge/test/fixtures/minimum-tier-tool-surface.json` `source.pin` re-recorded and `require-cli-submodule.ts` `CLI_PINNED_COMMIT` updated (tool surface unchanged, counts 17/19/12/20)
+- [~] T040 (before/after tables in verification-us1.md and verification-us3-us5.md; a final full-matrix table remains a follow-up) Before/after ledger: `busy` and `idle` on the v0.7.9 cask and on the final build, table in `specs/20260922-local-room-daemon/verification-deployed.md` against SC-001 to SC-007; update spec `Status` line to Implemented with PR numbers
 
 ## Dependencies
 

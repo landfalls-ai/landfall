@@ -76,7 +76,7 @@ the same lock the other harnesses use, because Beacon shares the one local model
 |---|---|---|
 | `--scenario=<key>` | `cache-stampede` | simulation scenario that opens the room |
 | `--incident=<id>` | | join an existing room instead |
-| `--script=busy\|idle\|smoke` | `busy` | the typist's choreography (`terminal/scripts.ts`) |
+| `--script=busy\|idle\|hold\|smoke` | `busy` | the typist's choreography (`terminal/scripts.ts`); `hold` asks the agent to share something that names the repository, which the daemon must hold |
 | `--permissions=auto\|default\|skip` | `auto` | Claude Code permission mode: shipped default, classic prompt-per-tool, or skip |
 | `--model=<alias>` | Claude Code's own | passed through as `--model` |
 | `--no-beacon` | | do not start Beacon on the room |
@@ -86,6 +86,7 @@ the same lock the other harnesses use, because Beacon shares the one local model
 | `--idle-timeout=ms` | 240000 | wait budget for one agent turn |
 | `--helper` | | after the join, a scripted agent of the same person in the same workspace calls `get_updates` every 5 s: the stand-in for a helper the person's agent spawned, sharing their room daemon (CLI v0.8.0+) |
 | `--kill-daemon-at=N` | | run `landfall daemon stop` right before script step N (0-based) to measure a restart |
+| `--no-daemon` | | `LANDFALL_DAEMON=0` for the agent's serve: the per-process fallback, for a before/after against the daemon |
 
 Environment: `CORE_API_BASE_URL`, `WEB_BASE_URL`, `LANDFALL_BIN`, `CLAUDE_BIN`.
 

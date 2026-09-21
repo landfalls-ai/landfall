@@ -78,6 +78,20 @@ export const SCRIPTS: Record<string, Script> = {
       { kind: 'exit' },
     ],
   },
+  hold: {
+    name: 'hold',
+    description: 'join, then ask the agent to share something that names your own repository; the daemon must hold it until you allow it',
+    steps: [
+      { kind: 'paste-link' },
+      { kind: 'wait-idle' },
+      { kind: 'type', text: 'share with the room that TTL_MS in src/cache.js is 60 seconds with no jitter, as a finding' },
+      { kind: 'wait-idle' },
+      { kind: 'snap', note: 'after the held share' },
+      { kind: 'type', text: 'what did the room say about that share? one sentence' },
+      { kind: 'wait-idle' },
+      { kind: 'exit' },
+    ],
+  },
   smoke: {
     name: 'smoke',
     description: 'join, one own-work prompt, exit — a two-minute check that the harness itself still works',
