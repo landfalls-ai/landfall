@@ -42,3 +42,60 @@ describe('mapWidgetRequest', () => {
     expect(m.ok && m.scope.query?.account).toBe('222233334444');
   });
 });
+
+describe('platform-built widgets (20260921-140000)', () => {
+  const graphSpec = (request: Record<string, unknown>): AgentWidgetSpec =>
+    ({ widgetId: 'w1', type: 'graph', title: 'Topology', request }) as unknown as AgentWidgetSpec;
+
+  it('accepts a subject instead of a query, and parses the entity key', () => {
+    const m = mapWidgetRequest(graphSpec({ subject: { entityKey: 'service:checkout' }, transform: 'passthrough' }), 't');
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    expect(m.subject).toEqual({ kind: 'service', id: 'checkout', key: 'service:checkout' });
+    expect(m.type).toBe('graph');
+  });
+
+  it('refuses a platform-built widget with no subject, naming what is missing', () => {
+    const m = mapWidgetRequest(graphSpec({ transform: 'passthrough' }), 't');
+    expect(m.ok).toBe(false);
+    if (m.ok) return;
+    expect(m.error).toContain('must name a subject');
+  });
+
+  it('refuses an unparseable entity key rather than passing it to a builder', () => {
+    for (const key of ['nokind', ':x', 'service:', 'Bad Kind:x']) {
+      const m = mapWidgetRequest(graphSpec({ subject: { entityKey: key }, transform: 'passthrough' }), 't');
+      expect(m.ok).toBe(false);
+      if (!m.ok) expect(m.error).toContain('not a valid entity key');
+    }
+  });
+
+  it('carries an id containing colons, so an ARN can be a subject', () => {
+    const arn = 'arn:aws:cloudfront::123:distribution/E1';
+    const m = mapWidgetRequest(graphSpec({ subject: { entityKey: `unknown:${arn}` }, transform: 'passthrough' }), 't');
+    expect(m.ok).toBe(true);
+    if (m.ok) expect(m.subject?.id).toBe(arn);
+  });
+
+  it('ignores the run scope, because there is no query to scope', () => {
+    // A platform-built widget reads Landfall's own tenant-scoped records through a
+    // store port. It never touches a credential or an external source, so the
+    // capability and resource guards have nothing to check.
+    const m = mapWidgetRequest(graphSpec({ subject: { entityKey: 'service:checkout' }, transform: 'passthrough' }), 't', {
+      resources: ['something-else'],
+      capabilities: [{ source: 'cloudwatch', operations: [{ operation: 'getMetricData' }] }],
+    });
+    expect(m.ok).toBe(true);
+  });
+
+  it('leaves query-backed types on the old path untouched', () => {
+    // The branch must not swallow an ordinary request: a query-backed type with a
+    // subject and no query is still refused for having no query.
+    const m = mapWidgetRequest(
+      { widgetId: 'w2', type: 'chart', title: 'c', request: { subject: { entityKey: 'service:x' }, transform: 'passthrough' } } as unknown as AgentWidgetSpec,
+      't',
+    );
+    expect(m.ok).toBe(false);
+    if (!m.ok) expect(m.error).toContain('must name a source, operation, and resource');
+  });
+});

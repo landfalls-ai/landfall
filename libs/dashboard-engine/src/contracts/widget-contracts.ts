@@ -48,5 +48,13 @@ export function shapeWidgetData(type: WidgetType, series: number[]): Record<stri
     case 'codeFinding':
       // Never query-backed (contracts/codefinding-widget.md); nothing to shape.
       return { codeRef: { owner: '', repo: '', ref: '', permalink: 'https://invalid.example' }, snippet: { lines: [], startLine: 1 } };
+    case 'events':
+      // A bare numeric series names no actor and no action. The empty list is the
+      // honest render; inventing an actor here would put a fabricated principal on a
+      // war-room card. (20260921-140000.)
+      return { events: [] };
+    case 'graph':
+      // Likewise: numbers are not a topology.
+      return { nodes: [], edges: [] };
   }
 }

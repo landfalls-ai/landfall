@@ -25,6 +25,10 @@ export interface WidgetInteractions {
   onZoomOut?: () => void;
   sharedHoverMs?: number | null;
   onHoverChange?: (ms: number | null) => void;
+  /** 20260921-140000: the slug a body needs to link an entity chip to its resource page. */
+  slug?: string;
+  /** 20260921-140000: a body's own ENTITY hover (distinct from the time hover above). */
+  onEntityHover?: (key: string | null) => void;
 }
 
 export { agoLabel };
@@ -97,7 +101,40 @@ function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | nu
   if (!renderer) return <div className="wg-failed">Unknown widget type: {w.type}</div>;
   const Body = renderer.Body;
   // 20260921-102919: a zoomed widget's range is fixed, so it never "slides".
-  return <Body data={w.data} sliding={w.refresh === 'live' && !w.override} onBrush={ix.onBrush} onZoomOut={ix.onZoomOut} sharedHoverMs={ix.sharedHoverMs} onHoverChange={ix.onHoverChange} />;
+  return (
+    <Body
+      data={w.data}
+      sliding={w.refresh === 'live' && !w.override}
+      onBrush={ix.onBrush}
+      onZoomOut={ix.onZoomOut}
+      sharedHoverMs={ix.sharedHoverMs}
+      onHoverChange={ix.onHoverChange}
+      slug={ix.slug}
+      onEntityHover={ix.onEntityHover}
+    />
+  );
+}
+
+/**
+ * Every entity key this card holds: the widget's own (phase 3) plus any its DATA names
+ * (feature 20260921-140000 — a topology card names a node per resource, an audit card a
+ * target per event). The canvas cross-highlight asks whether a card CONTAINS the hovered
+ * entity; keying on the single card-level entity, as phase 3 did, dimmed a whole topology
+ * card whenever another card's chip was hovered, which is the opposite of useful.
+ */
+export function widgetEntityKeys(widget: WidgetVM): string[] {
+  const keys = new Set<string>();
+  if (widget.entity) keys.add(entityKeyOf(widget.entity));
+  const d = widget.data as Record<string, unknown> | null;
+  if (d) {
+    if (widget.type === 'graph' && Array.isArray(d.nodes)) {
+      for (const n of d.nodes as Array<{ entity?: { kind: string; id: string } }>) if (n?.entity) keys.add(entityKeyOf(n.entity));
+    }
+    if (widget.type === 'events' && Array.isArray(d.events)) {
+      for (const e of d.events as Array<{ target?: { kind: string; id: string } }>) if (e?.target) keys.add(entityKeyOf(e.target));
+    }
+  }
+  return [...keys].sort();
 }
 
 /** Flex basis per type so the wall reflows like the design (chart and map wide); the registry's value. */
@@ -141,7 +178,13 @@ interface WidgetCardProps {
   /** 20260921-102919: the canvas-wide hover to mirror, and this card's own hover. */
   sharedHoverMs?: number | null;
   onHoverChange?: (ms: number | null) => void;
-  /** 20260921-112107 (FR-009): another entity is being highlighted; this card is not it. */
+  /** 20260921-140000: the slug a body needs to link an entity chip to its resource page. */
+  slug?: string;
+  /** 20260921-140000: an entity hover raised from inside the BODY (a graph node, an
+   *  audit target), distinct from the time hover above. */
+  onEntityHover?: (key: string | null) => void;
+  /** 20260921-112107 (FR-009): another entity is being highlighted and this card does
+   *  not hold it. 20260921-140000 changed the caller's rule from equals to CONTAINS. */
   dimmed?: boolean;
 }
 
@@ -150,7 +193,7 @@ export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement
   return <>{body(widget)}</>;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, dimmed }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
@@ -163,6 +206,11 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
       data-widget-id={widget.id}
       data-widget-type={widget.type}
       data-entity={widget.entity ? entityKeyOf(widget.entity) : undefined}
+      // 20260921-140000: every entity this card HOLDS, not just the one the widget is
+      // "about". A topology or audit card names many, and the canvas dim rule asks
+      // whether a card CONTAINS the hovered entity rather than whether its single
+      // entity equals it (phase 3 only ever had single-entity cards).
+      data-entities={widgetEntityKeys(widget).join(' ') || undefined}
       ref={chromeRef}
       {...chromeData}
       onKeyDown={(e) => {
@@ -197,7 +245,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
         {statusDot(widget, quarantined, now)}
         {menu}
       </div>
-      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange })}</div>
+      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover })}</div>
       {footer}
       {chrome?.grip}
     </div>

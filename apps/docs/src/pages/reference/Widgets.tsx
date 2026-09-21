@@ -222,6 +222,34 @@ export function WidgetsDoc(): React.ReactElement {
           mentioned.
         </p>
 
+        <h2 id="security">Audit trails and topology</h2>
+        <p>
+          Two of the types above answer questions that a chart cannot. The{' '}
+          <span className="mono">events</span> card is for a control-plane or audit read,
+          where the interesting part of each row is <em>who</em> acted and <em>on what</em>: the
+          actor, the action, the target resource and whether the call succeeded are separate
+          values rather than a line of text, so you can group the card by actor and click a target
+          to open its resource page. A principal that appears only once in the events on the card
+          is marked as such. That marker is about what is on the card, not a claim about the
+          person's history.
+        </p>
+        <p>
+          The <span className="mono">graph</span> card draws what a resource connects to: what it
+          depends on, what depends on it, and how far each thing sits from the one the card is
+          about. It is built from your organisation's architecture map rather than from a
+          telemetry read, so it needs no query and no connected source. Each node is a resource
+          chip, so hovering one highlights every other card looking at the same thing and clicking
+          one opens its page.
+        </p>
+        <p>
+          <strong>A topology card tells you how much it believes itself.</strong> The architecture
+          map is built partly by reading documents you upload, so some of what it holds was
+          inferred rather than confirmed by a person. A link that was inferred is drawn dashed and
+          faint, and the card says so underneath. Treat a dashed link as a lead, not a fact. A
+          card shows the resources nearest the subject and states how many it is not drawing; open
+          the architecture map to see the whole thing.
+        </p>
+
         <h2 id="agents">Agents</h2>
         <p>
           The investigator agent puts a widget on the canvas with the same source, operation,

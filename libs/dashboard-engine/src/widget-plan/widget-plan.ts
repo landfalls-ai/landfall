@@ -59,13 +59,75 @@ export function classifyRaw(raw: unknown): RawShape {
   return 'unknown';
 }
 
+
+/**
+ * CloudTrail nests the interesting half of an event in `CloudTrailEvent`, a JSON STRING.
+ * Parsed defensively: a malformed blob yields nothing rather than throwing, and the
+ * caller then simply omits the fields it would have carried.
+ */
+function parseMaybeJson(v: unknown): Record<string, unknown> | undefined {
+  if (typeof v !== 'string' || !v) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(v);
+    return isObj(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A provider's identity type mapped to the widget's actor vocabulary, which is NAMED but
+ * OPEN: an unfamiliar value passes through as a lower-case token rather than collapsing
+ * to `unknown`. CloudTrail alone distinguishes eleven of these, and a closed mapping
+ * would silently throw most of that away.
+ */
+function actorKindFrom(v: unknown): string {
+  if (typeof v !== 'string' || !v) return 'unknown';
+  const known: Record<string, string> = {
+    Root: 'account',
+    IAMUser: 'user',
+    AssumedRole: 'role',
+    FederatedUser: 'federated',
+    AWSAccount: 'account',
+    AWSService: 'service',
+    IdentityCenterUser: 'user',
+    SAMLUser: 'federated',
+    WebIdentityUser: 'federated',
+    Directory: 'federated',
+  };
+  if (known[v]) return known[v];
+  const token = v.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return /^[a-z][a-z0-9_]*$/.test(token) ? token.slice(0, 40) : 'unknown';
+}
+
+/**
+ * An authorisation failure, which the contract distinguishes from an ordinary one
+ * because during an incident "was this refused" is a different question from "did this
+ * break". Matched on the provider's own code rather than a message.
+ */
+function deniedCode(code: string): boolean {
+  return /^(AccessDenied|UnauthorizedAccess|UnauthorizedOperation|Client\.UnauthorizedOperation|AuthFailure|Forbidden)/i.test(code);
+}
+
+/** A CloudTrail `Resources[].ResourceType` ("AWS::S3::Bucket") as an entity kind. */
+function entityKindFromResourceType(v: string): string | undefined {
+  const tail = v.split('::').pop();
+  if (!tail) return undefined;
+  const token = tail.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return /^[a-z][a-z0-9_]*$/.test(token) ? token.slice(0, 40) : undefined;
+}
+
 /** Suggest a widget type from the pool for a detected shape. */
 export function suggestWidgetType(shape: RawShape): WidgetType {
   switch (shape) {
     case 'metric-series': return 'chart';
     case 'scalar': return 'stat';
     case 'log-events': return 'logView';
-    case 'trail-events': return 'timeline';
+    // 20260921-140000: a control-plane trail is an `events` card, not a `timeline`.
+    // A DELIBERATE behaviour change — `timeline` kept only the time and the operation
+    // name and dropped the principal, the target, the outcome and the source address,
+    // all of which were already on the wire. `widget-plan.spec.ts` pins the new routing.
+    case 'trail-events': return 'events';
     case 'metric-list': return 'table';
     default: return 'table';
   }
@@ -109,6 +171,53 @@ export function extractForWidget(raw: unknown, type: WidgetType, shaped?: Shaped
       }
       const entries = extractEntries(raw, shaped?.entries);
       return { events: entries.map((e, i) => ({ t: e.t || String(i), label: e.line })) };
+    }
+    case 'events': {
+      // The same `Events` array the `timeline` arm reads, but keeping what it discards.
+      // Defensive in the house style: read what is present, omit what is not. There is
+      // no captured CloudTrail body anywhere in this repository (the conformance fixture
+      // is an empty array), so an absent field must render as absent, never as a guess.
+      const trail = isObj(raw) ? arr(raw.Events) : [];
+      const events = trail.map((e, i) => {
+        const o = isObj(e) ? e : {};
+        const nested = isObj(o.CloudTrailEvent) ? (o.CloudTrailEvent as Record<string, unknown>) : parseMaybeJson(o.CloudTrailEvent);
+        const identity = isObj(nested?.userIdentity) ? (nested?.userIdentity as Record<string, unknown>) : undefined;
+        const actorId = String(o.Username ?? identity?.userName ?? identity?.principalId ?? identity?.arn ?? 'unknown');
+        const errorCode = nested?.errorCode !== undefined ? String(nested.errorCode) : undefined;
+        // The outcome is the field a responder scans this card FOR, so it is the one
+        // field that must never be guessed. CloudTrail records a failure as an
+        // `errorCode` inside the `CloudTrailEvent` blob, so only a blob we actually
+        // parsed can tell us a call succeeded. With no blob, or a malformed one, we do
+        // not know — and `classifyRaw` accepts an event carrying nothing but an
+        // `EventName`, so that case is reachable.
+        //
+        // Defaulting to 'success' here put a green badge on exactly the rows Landfall
+        // knew least about: the event least certain to have succeeded was styled the
+        // most confidently. Caught by the automated review on PR #2266.
+        const outcome = !nested ? ('unknown' as const) : errorCode ? (deniedCode(errorCode) ? ('denied' as const) : ('failure' as const)) : ('success' as const);
+        const resources = arr(o.Resources);
+        const first = resources.length && isObj(resources[0]) ? (resources[0] as Record<string, unknown>) : undefined;
+        const targetId = first?.ResourceName !== undefined ? String(first.ResourceName) : undefined;
+        const targetKind = first?.ResourceType !== undefined ? entityKindFromResourceType(String(first.ResourceType)) : undefined;
+        return {
+          t: String(o.EventTime ?? o.timestamp ?? i),
+          actor: { kind: actorKindFrom(identity?.type), id: actorId || 'unknown' },
+          action: String(o.EventName ?? o.message ?? ''),
+          ...(targetId && targetKind ? { target: { kind: targetKind, id: targetId } } : {}),
+          outcome,
+          ...(errorCode ? { errorCode } : {}),
+          ...(nested?.sourceIPAddress !== undefined ? { sourceIp: String(nested.sourceIPAddress) } : {}),
+          ...(o.EventSource !== undefined ? { detail: String(o.EventSource) } : {}),
+        };
+      });
+      return { events };
+    }
+    case 'graph': {
+      // No telemetry response is a graph. A `graph` widget is platform-built from the
+      // architecture map (feature research R5a), so reaching here at all means something
+      // asked the planner for one; the honest answer is an empty graph, not an invented
+      // topology assembled out of a metrics response.
+      return { nodes: [], edges: [] };
     }
     case 'table': {
       const rows = tableRows(raw);
@@ -348,6 +457,19 @@ export function shapeSeriesSet(type: WidgetType, all: RawSeries[], opts: ShapeOp
     case 'logView':
       return { lines: series.flatMap((s) => s.points.slice(-100).map((p) => ({ t: p.t, message: `${s.label} ${p.v}` }))) };
     case 'codeFinding':
+      return undefined;
+    // 20260921-140000. These two arms are EXPLICIT rather than left to fall through,
+    // and the reason is worth stating: this function's return type includes
+    // `undefined`, so a missing case is NOT a compile error. It silently returns
+    // nothing and the caller falls through to `shapeWidgetData`. That is how a new
+    // widget type ships with quietly wrong behaviour and a green build.
+    case 'events':
+      // A metric series has no actor and no action. Returning nothing here is correct:
+      // an `events` widget is built from a raw trail by `extractForWidget`, not from a
+      // numeric series, and inventing rows would put a fabricated principal on a card.
+      return undefined;
+    case 'graph':
+      // Numbers are not a topology, and a `graph` widget is platform-built anyway.
       return undefined;
   }
 }

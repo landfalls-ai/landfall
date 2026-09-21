@@ -99,7 +99,11 @@ export function isEmptyMetricResult(
   type: WidgetType,
   data: { series: number[]; shape?: string; shaped?: Record<string, unknown>; seriesSet?: Array<{ points: unknown[] }> },
 ): boolean {
-  if (type === 'logView' || type === 'timeline' || type === 'codeFinding') return false;
+  // 20260921-140000: `events` and `graph` are named here too. The `shape` check on the
+  // next line would usually save them, but this list is the explicit one and leaving a
+  // non-metric type out of it means "the source returned nothing for this window" can be
+  // reported for a read that succeeded and simply had no events.
+  if (type === 'logView' || type === 'timeline' || type === 'codeFinding' || type === 'events' || type === 'graph') return false;
   if (data.shape && data.shape !== 'metric-series' && data.shape !== 'scalar') return false;
   const setEmpty = !data.seriesSet || data.seriesSet.every((s) => s.points.length === 0);
   return setEmpty && data.series.length === 0;
