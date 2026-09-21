@@ -15,30 +15,21 @@
 // reader of every room with what it has not been shown, which is the whole
 // point of per-reader cursors: a helper reading ahead does not make the
 // person's count drop, and here they can see both.
-import { useEffect, useRef, useState, type JSX } from 'react';
+import type { JSX } from 'react';
 
 import { StatusDot } from '@landfall/warroom-ui';
 
 import type { CliDaemonRooms } from '../../daemon/cli-daemon';
 import { buildCliRoomsView } from './cli-rooms-view';
+import { usePopover } from './use-popover';
 
 export interface CliRoomsIndicatorProps {
   rooms: CliDaemonRooms | undefined;
 }
 
 export function CliRoomsIndicator({ rooms }: CliRoomsIndicatorProps): JSX.Element | null {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const { open, toggle, ref } = usePopover();
   const view = buildCliRoomsView(rooms);
-
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (event: MouseEvent): void => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [open]);
 
   if (view.hidden) return null;
 
@@ -49,7 +40,7 @@ export function CliRoomsIndicator({ rooms }: CliRoomsIndicatorProps): JSX.Elemen
         className="edge-cli-rooms__trigger"
         aria-expanded={open}
         aria-label={`Terminal rooms: ${view.label}. Click for details.`}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
       >
         <StatusDot tone={view.tone} />
         <span>{view.label}</span>
