@@ -19,8 +19,11 @@ streams one JSON object per line. Every response carries `ok` and `v`.
 `<runtimeDir>/<workspaceKey>/*.sock`, so the compatibility rule is not a version check but a
 **second socket**: `serve` in daemon mode still binds its per-pid v1 socket and answers
 `status`/`peek`/`consume` there by proxying to the daemon for the workspace's terminal reader. A
-hook or `landfall status` from the same binary uses the daemon socket directly; one from an older
-binary (mid-upgrade, unsupported but harmless) still gets a correct answer from the per-pid socket.
+hook or `landfall status` from the same binary uses the daemon socket directly (since v0.8.7,
+`internal/hooks/daemonquery.go`: the daemon's answer per room, merged per incident with any
+per-pid answer, which contributes attention only, or stands alone for a `serve` running without
+the daemon); one from an older binary (mid-upgrade, unsupported but harmless) still gets a correct
+answer from the per-pid socket.
 
 ## Verbs
 

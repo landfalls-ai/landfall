@@ -25,6 +25,7 @@ import type {
   WriteAck,
 } from '../../daemon/ipc/protocol';
 import type { DiscoveredHarness } from '../../daemon/harness/discover';
+import type { CliDaemonRooms } from '../../daemon/cli-daemon';
 
 /** The bridge `preload.ts` exposes. Declared rather than imported: importing
  * `preload.ts` would execute `contextBridge.exposeInMainWorld` at module scope,
@@ -225,6 +226,14 @@ export async function readHarnessIcons(): Promise<Record<string, string>> {
 export async function readComponents(): Promise<ComponentStatus[]> {
   const envelope = await call<Aged<ComponentStatus[]>>('components');
   return envelope.ok ? envelope.result.value : [];
+}
+
+/** The `landfall` CLI's room daemon as the Edge daemon last saw it (feature
+ * 20260922-local-room-daemon, FR-012). `available: false` is the common case
+ * (no agent has joined a room from this machine), never an error. */
+export async function readCliRooms(): Promise<CliDaemonRooms> {
+  const envelope = await call<Aged<CliDaemonRooms>>('cliRooms');
+  return envelope.ok ? envelope.result.value : { available: false, socketPath: '', rooms: [] };
 }
 
 /** Self-install §3: start the one-click install. Acceptance, never a

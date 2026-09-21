@@ -37,8 +37,8 @@ Every number is from a run directory under `libs/diagnosis-agent/local-harness/.
    (or Cursor,      │                               └────────────┬──────────────┘
     Codex)          │ runs hooks                                  │ unix socket
                     │                               ┌────────────▼──────────────┐
-   landfall hooks … ┼── per-pid socket ── proxy ──► │  landfall daemon           │
-   landfall status ─┘   (protocol 1)               │  one per user per machine  │
+   landfall hooks … ┼── unix socket (protocol 2) ─► │  landfall daemon           │
+   landfall status ─┘   as reader terminal:<ws>    │  one per user per machine  │
                                                     │  rooms · readers · cursors │
                                                     └────────────┬──────────────┘
                                                                  │ Socket.IO + HTTPS
@@ -55,7 +55,9 @@ Every number is from a run directory under `libs/diagnosis-agent/local-harness/.
   presence identity per room, one realtime connection, the event ring, the ranked context frame,
   and a **cursor per reader**. It is spawned on demand by `serve`, single-instance under a lock,
   and exits 60 s after its last agent reader detaches. `LANDFALL_DAEMON=0` runs `serve` the old
-  way, one process with one cursor.
+  way, one process with one cursor; so does a daemon that does not answer at start-up, which is
+  why the probe allows 1.5 s and a freshly spawned daemon 8 s (v0.8.9: a 500 ms probe once missed
+  a healthy daemon while an agent host, two teammate agents and an investigation started together).
 - **Hooks** are short-lived `landfall hooks <event>` processes the agent host runs at lifecycle
   points. They read the room through a socket and say something to the model only when the
   person is owed something.
@@ -148,10 +150,17 @@ agent on connect (`internal/tools/instructions.go`) say, since v0.7.9:
 - **Verbs** (one JSON line per request over `<runtimeDir>/daemon.sock`, protocol 2): `attach`,
   `detach`, `frame`, `delta`, `peek`, `consume`, `status`, `rooms`, `stop`; `share`, `held`,
   `allow-cwd`, `drop-held` behind the working-directory hold.
+- **Hooks read the daemon directly (v0.8.7).** A hook process asks `daemon.sock` `peek` for its
+  workspace and gets one answer per room for the terminal reader; a `consume` after delivery
+  moves that reader only. The per-pid sockets are still asked and merged per incident: a front
+  end's proxy for a room the daemon answered contributes only its session's attention
+  (quarantined citations, awaited positions), never a second copy of the events; a `serve`
+  running without the daemon stands on its own. So one call answers the common case, a hook
+  still works while no front end happens to be alive, and nothing depends on which socket a
+  hook found first (`internal/hooks/daemonquery.go`).
 - **Compatibility.** A `serve` in daemon mode still binds its per-pid protocol-1 socket and
   answers `peek`/`consume`/`status` there from the daemon's terminal reader, so hooks and the
-  status line from an older binary keep working. Two such sockets in one workspace (a serve and
-  a helper) can cite the same line; the hooks dedupe.
+  status line from an older binary keep working.
 - **State.** `<runtimeDir>/daemon/state.json`, 0600 in a 0700 directory: rooms **including the
   redeemed room token** (it lives nowhere else; a short link cannot be re-redeemed), readers and
   cursors, `cwdAllowed`. A `stop` or a signal keeps rooms for the next daemon to rejoin; an idle
@@ -184,11 +193,19 @@ workspace's own spool holds: the daemon never opens a spool.
 receives a room's substantive events as JSON lines as they arrive; it moves no cursor, the
 reader still says what it has shown with `consume` or `delta`. The Edge desktop daemon polls
 the CLI daemon's `rooms` every five seconds and answers the panel's `cliRooms` read from that
-cache (`apps/edge/src/daemon/cli-daemon.ts`, contract `panel-daemon-ipc.md`), so the panel can
-show the same rooms and the same per-reader cursors the person's terminal has. Rendering that in
-the panel's UI is the remaining piece of FR-012.
+cache (`apps/edge/src/daemon/cli-daemon.ts`, contract `panel-daemon-ipc.md`). The panel's status
+bar renders it as a pill, "Terminal: #<incident> · N new", where N is the terminal reader's own
+untold count, the same number the person's status line prints; its popover lists every reader of
+every room with what it has not been shown (`apps/edge/src/panel/ui/CliRoomsIndicator.tsx`,
+`cli-rooms-view.ts`). The pill is absent when no daemon answered, the common case on a machine
+whose agents have joined no room. That closes FR-012.
 
 ## 7. Where the numbers come from
+
+Two instruments. `pnpm nx run diagnosis-agent:terminal-harness-probe` is the small one: no
+agent host, one `landfall serve` that joins and is stopped, one chat line, then the real hook
+processes run from the workspace with no per-pid socket left, so whatever they print came from
+the daemon (`verification-deployed.md`, "The direct hook path"). The large one is below.
 
 `pnpm nx run diagnosis-agent:terminal-harness -- --script=busy|idle [--helper] [--browser]`
 puts a real interactive Claude Code session in a tmux pane recorded by asciinema, joins a fresh
