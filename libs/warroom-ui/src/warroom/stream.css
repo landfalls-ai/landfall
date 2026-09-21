@@ -92,6 +92,262 @@
   }
 }
 
+/* ── Threads (FR-015) ──────────────────────────────────────────────────── */
+/* Replies run indented under their root, on a hairline rail; the sixth
+   reply onward folds into a <details>. */
+.wr-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -6px 0 0 18px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hair);
+}
+.wr-thread-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wr-thread-summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--t3);
+}
+.wr-thread-summary::-webkit-details-marker {
+  display: none;
+}
+.wr-thread-summary::before {
+  content: '▸ ';
+}
+.wr-thread-more[open] > .wr-thread-summary::before {
+  content: '▾ ';
+}
+.wr-reply-qualifier {
+  display: block;
+  margin: 0 0 2px 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--t3);
+  cursor: pointer;
+  text-align: left;
+}
+.wr-reply-qualifier:hover,
+.wr-reply-qualifier:focus-visible {
+  color: var(--t1);
+  text-decoration: underline;
+}
+
+/* ── Reactions and the hover actions row (FR-016, FR-034) ─────────────── */
+.wr-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0 36px;
+}
+.wr-reaction-pill {
+  font-size: 11px;
+  color: var(--t2);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.wr-reaction-pill--mine {
+  border-color: var(--ac);
+  color: var(--t1);
+}
+/* The row keeps `.wr-flaggable` (position: relative) from warroom.css; the
+   actions sit top-right and appear on hover or keyboard focus, like the
+   flag button did before it moved in here. */
+.wr-row-actions {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--s2, #1c1c1c);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.wr-flaggable:hover > .wr-row-actions,
+.wr-row-actions:focus-within {
+  opacity: 1;
+}
+.wr-row-actions > button {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--t2, #aaa);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wr-row-actions > button:hover,
+.wr-row-actions > button:focus-visible {
+  color: var(--t1);
+  border-color: var(--bd, #3a3a3a);
+}
+.wr-react-btn--on {
+  color: var(--t1);
+  border-color: var(--ac) !important;
+}
+.wr-react-label {
+  margin-left: 3px;
+}
+@media (max-width: 720px) {
+  .wr-react-label {
+    display: none;
+  }
+}
+
+/* ── Unread divider, day separators, jump, load-older (FR-017, FR-020) ── */
+.wr-unread-divider,
+.wr-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--t3);
+}
+.wr-unread-divider::before,
+.wr-unread-divider::after,
+.wr-day::before,
+.wr-day::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--hair);
+}
+.wr-unread-divider {
+  color: var(--ac);
+}
+.wr-unread-divider::before,
+.wr-unread-divider::after {
+  border-top-color: var(--ac);
+}
+.wr-jump {
+  position: sticky;
+  bottom: 4px;
+  align-self: center;
+  font: inherit;
+  font-size: 11.5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bd, #3a3a3a);
+  background: var(--s2, #1c1c1c);
+  color: var(--t1);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+.wr-jump:hover,
+.wr-jump:focus-visible {
+  border-color: var(--ac);
+}
+.wr-load-older {
+  text-align: center;
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-load-older-btn {
+  font: inherit;
+  font-size: 11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t3);
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.wr-load-older-btn:hover,
+.wr-load-older-btn:focus-visible {
+  color: var(--t1);
+}
+
+/* ── Room search (FR-019) ──────────────────────────────────────────────── */
+.wr-search {
+  position: relative;
+  flex: none;
+  padding: 6px 14px 0;
+}
+.wr-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--s1, transparent);
+  color: var(--t1);
+}
+.wr-search-input:focus {
+  outline: none;
+  border-color: var(--ac);
+}
+.wr-search-pop {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: calc(100% + 2px);
+  z-index: 5;
+  border: 1px solid var(--bd, #3a3a3a);
+  border-radius: 8px;
+  background: var(--s2, #1c1c1c);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 30%);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.wr-search-results {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  font-size: 12px;
+}
+.wr-search-results--empty,
+.wr-search-results--busy {
+  padding: 8px 10px;
+  color: var(--t3);
+}
+.wr-search-hit-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-search-hit-btn:hover,
+.wr-search-hit-btn:focus-visible {
+  background: var(--s3, rgb(255 255 255 / 6%));
+}
+.wr-search-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.wr-search-meta {
+  font-size: 10.5px;
+  color: var(--t3);
+}
+
 /* ── Collapsed auto-reply failures (FR-010) ────────────────────────────── */
 .wr-autoreply-run {
   display: flex;

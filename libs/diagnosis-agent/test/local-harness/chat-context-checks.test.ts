@@ -70,3 +70,22 @@ test('no-percentage: a pre-rendered confidenceLabel with % or a "confidence NN%"
   const reversed = findPercentageViolation([ev(6, 'agent.hypothesis.raised', { statement: 'I am 75 % confident it is DNS', confidence: 0.75 })]);
   assert.equal(reversed?.seq, 6);
 });
+
+// ---- T036: the chat-reply check addresses Beacon explicitly (FR-021 / R7) -------
+import { CHAT_REPLY_PROMPT, isExplicitlyAddressed } from '../../local-harness/checks/chat';
+
+test('chat-reply: the prompt is a direct address, so it never depends on the question grace window', () => {
+  assert.equal(isExplicitlyAddressed(CHAT_REPLY_PROMPT), true);
+  assert.equal(CHAT_REPLY_PROMPT.startsWith('@agent ') || /^Beacon,/.test(CHAT_REPLY_PROMPT), true);
+});
+
+test('isExplicitlyAddressed mirrors reaction-policy.ts isDirectedAddress', () => {
+  assert.equal(isExplicitlyAddressed('@agent what changed?'), true);
+  assert.equal(isExplicitlyAddressed('hey @Agent look at this'), true);
+  assert.equal(isExplicitlyAddressed('Beacon, what changed in the last hour?'), true);
+  assert.equal(isExplicitlyAddressed('beacon: status'), true);
+  assert.equal(isExplicitlyAddressed('Beacon'), true);
+  assert.equal(isExplicitlyAddressed('what changed in the last hour?'), false);
+  assert.equal(isExplicitlyAddressed('the beacon on the hill'), false);
+  assert.equal(isExplicitlyAddressed('   '), false);
+});

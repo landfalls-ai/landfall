@@ -62,3 +62,18 @@ describe('AppConfigService.integrations.allowInsecureUrls — clamped in product
     expect(config.integrations.allowInsecureUrls).toBe(false);
   });
 });
+
+// specs/20260921-101054-war-room-chat-context (T033, FR-021, research R7).
+describe('AppConfigService.chatReaction — addressing policy (20260921-101054)', () => {
+  it('alwaysReply is opt-in: only the literal "true" enables answer-everything', () => {
+    expect(makeConfig({ CHAT_REACTION_ALWAYS_REPLY: 'false' }).chatReaction.alwaysReply).toBe(false);
+    expect(makeConfig({ CHAT_REACTION_ALWAYS_REPLY: 'true' }).chatReaction.alwaysReply).toBe(true);
+    expect(makeConfig({}).chatReaction.alwaysReply).toBe(false);
+  });
+
+  it('questionGraceMs passes the parsed schema value through, falling back to 20000 on a missing value', () => {
+    expect(makeConfig({ CHAT_REACTION_QUESTION_GRACE_MS: 5000 }).chatReaction.questionGraceMs).toBe(5000);
+    expect(makeConfig({ CHAT_REACTION_QUESTION_GRACE_MS: 0 }).chatReaction.questionGraceMs).toBe(0);
+    expect(makeConfig({}).chatReaction.questionGraceMs).toBe(20_000);
+  });
+});

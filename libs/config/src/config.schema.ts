@@ -288,9 +288,33 @@ export const configSchema = z.object({
   CHAT_REACTION_MAX_PER_MIN: z.coerce.number().default(6),
   /** The @-mention token that addresses the system agent in chat. */
   CHAT_AGENT_MENTION: z.string().default('@agent'),
-  /** 2026-09-13 (operator directive): Beacon answers EVERY human message in an
-   *  open room; `false` restores the explicit-address gate of 20260818-202035. */
-  CHAT_REACTION_ALWAYS_REPLY: z.string().default('true'),
+  /** Whether Beacon answers EVERY human message in an open room (`'true'`), or
+   *  only a directed address plus an unanswered question (`'false'`).
+   *
+   *  Recorded reversal (specs/20260921-101054-war-room-chat-context, research
+   *  R7, spec FR-021): "Beacon answers EVERY human message" was an operator
+   *  directive of 2026-09-13 (PR #2231) and this defaulted to `'true'`. The
+   *  operator's brief of 2026-09-21 asks for the opposite: Beacon takes a model
+   *  turn only when mentioned, or when a question gets no human reply within a
+   *  short window; plain human-to-human text does not. The default is now
+   *  `'false'`; `'true'` restores the 2026-09-13 behaviour per deployment. The
+   *  reversal is deliberate, not drift. */
+  CHAT_REACTION_ALWAYS_REPLY: z.string().default('false'),
+  /** specs/20260921-101054-war-room-chat-context (FR-021, research R7): how long
+   *  a non-directed question waits for a human answer before Beacon takes the
+   *  turn. Milliseconds, >= 0. The per-organization governance setting
+   *  `chatQuestionGraceMs` overrides it; this is the fleet fallback. */
+  CHAT_REACTION_QUESTION_GRACE_MS: z
+    .string()
+    .default('20000')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (!/^\d+$/.test(raw.trim()) || !Number.isFinite(n)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'CHAT_REACTION_QUESTION_GRACE_MS must be a non-negative integer (ms)' });
+        return z.NEVER;
+      }
+      return n;
+    }),
 
   // Feature 029: context-vetting quarantine quorum. An item is quarantined when
   // net-concur >= THRESHOLD AND >= MIN_VOTERS distinct concurring voters (with at

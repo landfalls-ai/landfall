@@ -167,6 +167,30 @@ export async function leavePresence(slug: string, incident: string, tabId: strin
   });
 }
 
+// --- room search (feature 20260921-101054, FR-019, research R15) ----------
+//
+// The member's room search rides the edge context search the CLI already
+// uses (`GET …/edge/context/search?q=`, `edge.controller.ts` `contextSearch`):
+// the controller's guard is the plain session guard, so a member session is
+// accepted with no `agentInstanceId`, and the hits are already filtered to
+// what this viewer may see (the admission gate applies).
+
+/** One hit, as `RoomStatePort.search` shapes it (`FrameSearchHit`). */
+export interface RoomSearchHit {
+  seq: number;
+  type: string;
+  by: string;
+  snippet: string;
+  occurredAt: string;
+}
+
+export async function searchRoom(slug: string, incident: string, q: string): Promise<RoomSearchHit[]> {
+  const r = await fetchJson<{ hits?: RoomSearchHit[] }>(
+    `${incidentPath(slug, incident)}/edge/context/search?q=${encodeURIComponent(q)}`,
+  );
+  return r.hits ?? [];
+}
+
 // --- the roster's Sources group (feature 20260921-101054, research R16) ----
 
 export interface RoomSourceAttachment {

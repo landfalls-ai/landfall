@@ -24,6 +24,7 @@ import { useWarroomStore } from '../warroom/state/warroomStore';
 import { ContextView } from './ContextView';
 import { markerFor } from './seen';
 import { NOW, view } from './fixtures';
+import type { IncidentEvent } from '../api/incidents';
 
 const mockedUseGovernance = useGovernance as jest.MockedFunction<typeof useGovernance>;
 
@@ -53,10 +54,13 @@ function hook(over: Partial<UseGovernance> = {}): UseGovernance {
 interface Seed {
   role?: 'owner' | 'admin' | 'member' | 'billing_admin' | null;
   adminAdmitEnabled?: boolean;
+  /** Feature 20260921-101054 (FR-016): the room's events query, for pinned rows. */
+  events?: IncidentEvent[];
 }
 
 function render(props: Partial<React.ComponentProps<typeof ContextView>> = {}, seed?: Seed): string {
   const qc = new QueryClient();
+  if (seed?.events) qc.setQueryData(['incident-events', 'acme', 'inc-41'], seed.events);
   if (seed) {
     qc.setQueryData(['my-organizations'], [{ slug: 'other', name: 'Other', role: 'owner' }, { slug: 'acme', name: 'Acme', role: seed.role ?? null }]);
     if (seed.adminAdmitEnabled !== undefined) {
@@ -135,6 +139,24 @@ describe('<ContextView>', () => {
 
   it('never prints a raw human actor id', () => {
     expect(render()).not.toContain('h-dana');
+  });
+
+  // Feature 20260921-101054 (FR-016, T031): a pinned chat row is a lifecycle
+  // entry; an un-pinned one is not.
+  it('shows a pinned chat message as a timeline entry, and drops it once un-pinned', () => {
+    const events: IncidentEvent[] = [
+      { seq: 2, type: 'chat.message', actorId: 'u-dana', occurredAt: '2026-09-03T10:05:00.000Z', payload: { text: 'Rollback of origin at 10:02 fixed it', displayName: 'Dana' } },
+      { seq: 47, type: 'chat.reaction', actorId: 'u-maya', occurredAt: '2026-09-03T10:52:00.000Z', payload: { targetSeq: 2, kind: 'pin', displayName: 'Maya' } },
+    ];
+    const html = render({}, { events });
+    expect(html).toContain('data-entry="pinned"');
+    expect(html).toContain('data-tone="lifecycle"');
+    expect(html).toContain('Pinned by Maya: Dana — “Rollback of origin at 10:02 fixed it”');
+    // newest first: the pin (seq 47) sits above the restore (seq 45)
+    expect(html.indexOf('data-entry="pinned"')).toBeLessThan(html.indexOf('data-entry="restored"'));
+    expect(html).not.toContain('u-maya');
+    const unpinned = render({}, { events: [...events, { seq: 48, type: 'chat.reaction', actorId: 'u-maya', payload: { targetSeq: 2, kind: 'pin', remove: true } }] });
+    expect(unpinned).not.toContain('data-entry="pinned"');
   });
 });
 

@@ -21,7 +21,10 @@ import { clockTime, confidenceText, proposerLabel, refKey, relativeTime } from '
 import { sectionOf } from './status';
 import './governance.css';
 
-export type TimelineEntryKind = TransitionKind | 'waiting';
+/** `pinned` (feature 20260921-101054, FR-016): a chat row a member pinned to
+ * the timeline — a lifecycle point built by `governance/pinned.ts`, not a
+ * governance transition. */
+export type TimelineEntryKind = TransitionKind | 'waiting' | 'pinned';
 
 /** The four colours of the legend. */
 export type TimelineTone = 'entered' | 'removed' | 'waiting' | 'lifecycle';
@@ -81,6 +84,12 @@ export function buildTimelineEntries(view: Pick<GovernanceProjection, 'items' | 
       item,
     });
   }
+  return sortTimelineEntries(entries);
+}
+
+/** Newest first, by seq then time. Exported so callers that add entries from
+ * another fold (pinned rows) can merge them into the same order. */
+export function sortTimelineEntries(entries: TimelineEntry[]): TimelineEntry[] {
   return entries.sort((a, b) => b.seq - a.seq || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
@@ -100,6 +109,7 @@ const CAPTION: Record<TimelineEntryKind, string> = {
   restored: 'Restored to the main context',
   rejected: 'Rejected',
   withdrawn: 'Withdrawn',
+  pinned: 'Pinned to the timeline',
 };
 
 const MARK: Record<TimelineTone, string> = { entered: '✓', removed: '✕', waiting: '', lifecycle: '' };

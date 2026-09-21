@@ -65,6 +65,10 @@ const CHECK_NAMES: Record<string, string> = {
   // specs/20260921-101054-war-room-chat-context (T025)
   'run-progress-row': 'an agent.step landed between a run start and its end',
   'no-percentage-rendered': 'every hypothesis confidence is a 0..1 number on the wire, never a NN% string',
+  // specs/20260921-101054-war-room-chat-context (T036, FR-021 / SC-003), collab harness
+  'reactions-visible-to-agents': "a human's chat.reaction reaches another investigator's agent",
+  'beacon-quiet-on-room-talk': 'Beacon takes no turn on plain human-to-human messages',
+  'beacon-replies-when-mentioned': 'an @agent mention after room talk gets exactly one reply',
   'dashboard-widgets-match-scenario': 'dashboard shows scenario-appropriate widgets',
   'dashboard-live-update': 'a second investigation pass produces new widgets',
   'chat-reply': 'a directed chat message gets a real agent reply',

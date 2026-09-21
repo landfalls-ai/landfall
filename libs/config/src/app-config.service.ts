@@ -142,12 +142,21 @@ export class AppConfigService {
     maxPerMin: number;
     mention: string;
     alwaysReply: boolean;
+    /** specs/20260921-101054-war-room-chat-context (FR-021): the fleet fallback
+     * grace a non-directed question waits for a human answer, in ms. The
+     * organization's `chatQuestionGraceMs` governance setting overrides it. */
+    questionGraceMs: number;
   } {
+    // 2026-09-21 reversal (research R7): opt-IN now, so only the literal
+    // 'true' enables answer-everything; the schema default is 'false'.
+    const alwaysReplyRaw = this.get('CHAT_REACTION_ALWAYS_REPLY');
+    const grace = Number(this.get('CHAT_REACTION_QUESTION_GRACE_MS'));
     return {
       enabled: this.get('CHAT_REACTION_ENABLED') === 'true',
       maxPerMin: this.get('CHAT_REACTION_MAX_PER_MIN'),
       mention: this.get('CHAT_AGENT_MENTION'),
-      alwaysReply: this.get('CHAT_REACTION_ALWAYS_REPLY') !== 'false',
+      alwaysReply: String(alwaysReplyRaw ?? 'false') === 'true',
+      questionGraceMs: Number.isFinite(grace) && grace >= 0 ? grace : 20_000,
     };
   }
 

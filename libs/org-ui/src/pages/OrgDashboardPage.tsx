@@ -74,6 +74,7 @@ import { ArchitectureMapPage } from '../features/architecture-map/ArchitectureMa
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
+import { ChatQuestionGraceConfig } from '../admin/ChatQuestionGraceConfig';
 import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
 import { Billing } from '../billing/Billing';
@@ -612,6 +613,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                     <AdmissionPolicyConfig slug={slug} />
                     <AdminAdmitConfig slug={slug} />
                     <RetractionDeliveryConfig slug={slug} />
+                    <ChatQuestionGraceConfig slug={slug} />
                   </>
                 )}
                 {settingsSection === 'members' &&

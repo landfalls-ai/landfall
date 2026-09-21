@@ -1,11 +1,14 @@
 // The scrolling incident-channel stream: central agent chat + every member's
 // edge contributions + remediation lifecycle + human chat messages. The
 // sub-tab narrows it to one member's own trail (US3). Auto-scrolls on append.
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { IncidentEvent } from '../api/incidents';
 import { AGENT_NAME } from '../lib/format';
 import { projectRuns, type Run } from '../lib/projections/runs';
-import { renderMessage, renderQueryGroup } from './messageRenderers';
+import { projectThreads } from '../lib/projections/threads';
+import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
+import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
+import { renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
 import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
@@ -247,6 +250,202 @@ function listeningLine(e: IncidentEvent): string {
   return `${who} turned ${AGENT_NAME} listening ${p.listening === false ? 'off' : 'on'}`;
 }
 
+
+// ── 20260921-101054 (FR-015..FR-017, FR-019; T030) ─────────────────────────
+// Pure pieces of the stream's new anatomy, exported for tests: thread runs,
+// reaction pills, the unread divider, day separators, the jump control.
+
+/** Rows a member can react to (FR-016) and reply to (FR-015). */
+export const REACTABLE: ReadonlySet<string> = new Set([
+  'chat.message',
+  'agent.finding',
+  'edge.finding',
+  'agent.hypothesis.raised',
+]);
+
+/** The four reactions, and nothing else (FR-016). */
+export const REACTION_LABEL: Record<ReactionKind, { emoji: string; label: string }> = {
+  on_it: { emoji: '👀', label: 'on it' },
+  confirmed: { emoji: '✅', label: 'confirmed' },
+  ruled_out: { emoji: '❌', label: 'ruled out' },
+  pin: { emoji: '📌', label: 'pinned' },
+};
+
+/** A thread folds after this many replies; the rest sit in a `<details>`. */
+export const THREAD_FOLD = 5;
+
+/** The stream is "scrolled up" past this many px from the bottom (FR-017). */
+export const JUMP_THRESHOLD_PX = 400;
+
+/** The seq a stream row answers to: the event's own, a query group's first,
+ * a collapsed auto-reply run's last. */
+export function rowSeq(row: StreamRow): number | undefined {
+  if (isAutoReplyRun(row)) return row.events[row.events.length - 1]?.seq;
+  if (isQueryGroup(row)) return row.firstSeq;
+  return row.seq;
+}
+
+/** When the row happened (its first event's `occurredAt`). */
+export function rowTime(row: StreamRow): string | undefined {
+  if (isAutoReplyRun(row)) return row.events[0]?.occurredAt;
+  if (isQueryGroup(row)) return row.events[0]?.occurredAt;
+  return row.occurredAt;
+}
+
+export interface ThreadBlock {
+  row: StreamRow;
+  /** Replies pulled under this root, in seq order; empty for a plain row. */
+  replies: StreamRow[];
+}
+
+/**
+ * FR-015: group the stream rows into thread blocks. A `chat.message` reply
+ * (per `projectThreads`) whose root row is in `rows` moves out of its
+ * chronological slot and under its root; every other row, and a reply whose
+ * root is not visible here, stays where it is. Only human chat rows thread —
+ * Beacon's `agent.message` replies keep the answer-line treatment
+ * (`answers.ts`), which already points them at their question.
+ */
+export function threadRuns(rows: readonly StreamRow[], threads: Map<number, number[]>): ThreadBlock[] {
+  const rootOfReply = new Map<number, number>();
+  for (const [root, replies] of threads) for (const r of replies) rootOfReply.set(r, root);
+  const blocks: ThreadBlock[] = [];
+  const blockByRoot = new Map<number, ThreadBlock>();
+  for (const row of rows) {
+    const seq = rowSeq(row);
+    const isChatEvent = !isAutoReplyRun(row) && !isQueryGroup(row) && row.type === 'chat.message';
+    if (isChatEvent && typeof seq === 'number') {
+      const root = rootOfReply.get(seq);
+      const block = root !== undefined ? blockByRoot.get(root) : undefined;
+      if (block) {
+        block.replies.push(row);
+        continue;
+      }
+    }
+    const block: ThreadBlock = { row, replies: [] };
+    blocks.push(block);
+    if (isChatEvent && typeof seq === 'number') blockByRoot.set(seq, block);
+  }
+  return blocks;
+}
+
+function localDayKey(d: Date): string {
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** "Today", "Yesterday", else a short local date (with the year when it differs). */
+export function dayLabel(d: Date, now: Date = new Date()): string {
+  const key = localDayKey(d);
+  if (key === localDayKey(now)) return 'Today';
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (key === localDayKey(y)) return 'Yesterday';
+  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString(undefined, opts);
+}
+
+/**
+ * FR-017: where a day separator goes — render index → label — whenever the
+ * local calendar day changes between consecutive rows (the first dated row
+ * gets one too). Rows without a time neither get nor reset a separator.
+ */
+export function daySeparators(rows: readonly { occurredAt?: string }[], now: Date = new Date()): Map<number, string> {
+  const out = new Map<number, string>();
+  let prev: string | null = null;
+  rows.forEach((r, i) => {
+    if (!r.occurredAt) return;
+    const d = new Date(r.occurredAt);
+    if (Number.isNaN(d.getTime())) return;
+    const key = localDayKey(d);
+    if (key !== prev) out.set(i, dayLabel(d, now));
+    prev = key;
+  });
+  return out;
+}
+
+/** Whether the viewer currently holds `kind` on row `seq`. */
+export function viewerReacted(
+  reactions: Map<number, ReactionsByKind>,
+  seq: number,
+  kind: ReactionKind,
+  viewerId: string | undefined,
+): boolean {
+  if (!viewerId) return false;
+  return reactions.get(seq)?.[kind]?.has(viewerId) ?? false;
+}
+
+/** Rows the room ruled out by reaction: their confidence chip reads "ruled out". */
+export function ruledOutFromReactions(reactions: Map<number, ReactionsByKind>): Set<number> {
+  const out = new Set<number>();
+  for (const [seq, byKind] of reactions) if (byKind.ruled_out && byKind.ruled_out.size > 0) out.add(seq);
+  return out;
+}
+
+/** actorId → display name, from every row that stamps one (the server stamps
+ * `displayName` on human-only events, so a reaction names its own actor). */
+export function actorNames(events: readonly IncidentEvent[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of events) {
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const name = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
+    if (!name) continue;
+    if (typeof e.actorId === 'string' && e.actorId) out.set(e.actorId, name);
+    if (typeof p.humanActorId === 'string' && p.humanActorId) out.set(p.humanActorId, name);
+  }
+  return out;
+}
+
+/** The name a reply qualifier shows for its parent row. */
+export function authorNameOf(e: IncidentEvent, names: Map<string, string>): string {
+  const p = (e.payload ?? {}) as Record<string, unknown>;
+  if (typeof p.displayName === 'string' && p.displayName.trim()) return p.displayName.trim();
+  if (e.type.startsWith('agent.')) return AGENT_NAME;
+  const id = typeof e.actorId === 'string' && e.actorId ? e.actorId : typeof p.humanActorId === 'string' ? p.humanActorId : '';
+  return (id && names.get(id)) || 'a member';
+}
+
+/** FR-017: the "jump to latest" control shows once the viewer is more than
+ * `JUMP_THRESHOLD_PX` above the bottom. */
+export function jumpVisible(scrollTop: number, scrollHeight: number, clientHeight: number): boolean {
+  return scrollHeight - scrollTop - clientHeight > JUMP_THRESHOLD_PX;
+}
+
+function shortName(id: string, names: Map<string, string>): string {
+  return names.get(id) ?? (/^[0-9a-f-]{20,}$/i.test(id) ? `member ${id.slice(0, 8)}` : id);
+}
+
+function ReactionPills({
+  byKind,
+  names,
+  viewerId,
+}: {
+  byKind: ReactionsByKind;
+  names: Map<string, string>;
+  viewerId?: string;
+}): React.ReactElement | null {
+  const kinds = REACTION_KINDS.filter((k) => (byKind[k]?.size ?? 0) > 0);
+  if (kinds.length === 0) return null;
+  return (
+    <div className="wr-reactions" data-testid="reactions">
+      {kinds.map((k) => {
+        const who = [...(byKind[k] as Set<string>)];
+        const mine = !!viewerId && who.includes(viewerId);
+        return (
+          <span
+            key={k}
+            className={`wr-reaction-pill${mine ? ' wr-reaction-pill--mine' : ''}`}
+            data-kind={k}
+            title={`${REACTION_LABEL[k].label}: ${who.map((id) => shortName(id, names)).join(', ')}`}
+          >
+            <span aria-hidden="true">{REACTION_LABEL[k].emoji}</span> {REACTION_LABEL[k].label} · {who.length}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 interface ChatStreamProps {
   events: IncidentEvent[];
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
@@ -277,8 +476,23 @@ interface ChatStreamProps {
    * in the run; its `payload.inReplyToSeq` names the question to re-ask. */
   onRetry?: (seq: number) => void;
   /** 20260921-101054 (FR-034): a read-only viewer sees every row and none of
-   * the controls (flag, retry). */
+   * the controls (flag, retry, reactions, reply). */
   readOnly?: boolean;
+  /** 20260921-101054 (FR-017): the incident id keys the per-browser last-seen
+   * seq (`projections/unread.ts`). Without it there is no unread divider. */
+  incident?: string;
+  /** 20260921-101054 (FR-016): the viewer's actorId — the `actorId` a
+   * `chat.reaction` of theirs carries — so their own reaction toggles off. */
+  viewerId?: string;
+  /** 20260921-101054 (FR-016): append a `chat.reaction`. The stream never
+   * talks to the API itself; RoomPanel wires this to `useAppendRoomEvent`. */
+  onReact?: (payload: { targetSeq: number; kind: ReactionKind; remove?: true }) => void;
+  /** 20260921-101054 (FR-015): the viewer chose "reply" on a row. */
+  onReply?: (seq: number) => void;
+  /** 20260921-101054 (FR-020): older history exists beyond the loaded window;
+   * scrolling to the top (or the "load earlier" line) calls `onLoadOlder`. */
+  hasOlder?: boolean;
+  onLoadOlder?: () => void;
 }
 
 export function ChatStream({
@@ -294,6 +508,12 @@ export function ChatStream({
   onShowWidget,
   onRetry,
   readOnly = false,
+  incident,
+  viewerId,
+  onReact,
+  onReply,
+  hasOlder = false,
+  onLoadOlder,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -305,6 +525,28 @@ export function ChatStream({
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
   const answers = useMemo(() => answersFor(events), [events]);
+  // 20260921-101054: threads, reactions and names are folds over the FULL
+  // list too — a reply's root or a reaction's target may sit outside the
+  // current sub-tab, and the pills must still count it.
+  const threads = useMemo(() => projectThreads(events), [events]);
+  const reactions = useMemo(() => projectReactions(events), [events]);
+  const ruledOutSeqs = useMemo(() => ruledOutFromReactions(reactions), [reactions]);
+  const names = useMemo(() => actorNames(events), [events]);
+  const bySeq = useMemo(() => {
+    const m = new Map<number, IncidentEvent>();
+    for (const e of events) if (typeof e.seq === 'number') m.set(e.seq, e);
+    return m;
+  }, [events]);
+  // FR-017: the last-seen seq is read ONCE, on mount — the divider marks
+  // "since you last looked", and stays put for the whole visit even as the
+  // value is advanced underneath it.
+  const [lastSeen] = useState<number | null>(() => (incident ? readLastSeen(incident) : null));
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const scrolledUpRef = useRef(false);
+  const loadingOlderRef = useRef(false);
+  const prevHeightRef = useRef<number | null>(null);
+  const maxSeqRef = useRef(-1);
   const jumpTo = (seq: number): void => {
     const el = streamRef.current?.querySelector(`[data-seq="${seq}"]`);
     if (!el) return;
@@ -333,18 +575,263 @@ export function ChatStream({
   const chatEvents = visibleEvents.filter((e) => !folded.has(e.seq ?? -1));
   // The live step count scrolls the stream like a new row would.
   const liveSteps = runs.reduce((n, r) => n + r.steps.length, 0);
+  for (const e of events) if (typeof e.seq === 'number' && e.seq > maxSeqRef.current) maxSeqRef.current = e.seq;
+  const unreadSeq = incident ? firstUnreadSeq(chatEvents, lastSeen) : null;
 
   // 20260903-223324 (US2): the indicator counts as content for the empty state,
   // and a change in its counts scrolls the stream like a new row would.
   const widgetBuild = useMemo(() => deriveWidgetBuild(events, subTab), [events, subTab]);
   const hasWidgetLine = widgetBuild.building + widgetBuild.added + widgetBuild.failed > 0;
 
+  const writeSeen = (): void => {
+    if (incident && maxSeqRef.current >= 0) writeLastSeen(incident, maxSeqRef.current);
+  };
+
   useEffect(() => {
-    if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight;
+    const el = streamRef.current;
+    if (!el) return;
+    // FR-020: older rows were prepended — keep the viewer's place instead of
+    // yanking them to the bottom.
+    if (prevHeightRef.current !== null) {
+      el.scrollTop = el.scrollHeight - prevHeightRef.current;
+      prevHeightRef.current = null;
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+      return;
+    }
+    // A reader who scrolled up keeps their place; the jump control says
+    // there is more below.
+    if (scrolledUpRef.current) return;
+    el.scrollTop = el.scrollHeight;
+    writeSeen();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatEvents.length, liveSteps, widgetBuild.building, widgetBuild.added]);
 
+  // FR-020: nothing older arrived (or nothing older exists any more).
+  useEffect(() => {
+    if (!hasOlder && loadingOlderRef.current) {
+      loadingOlderRef.current = false;
+      prevHeightRef.current = null;
+      setLoadingOlder(false);
+    }
+  }, [hasOlder]);
+
+  // FR-017: leaving the room records what was seen.
+  useEffect(
+    () => () => {
+      writeSeen();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [incident],
+  );
+
+  const loadOlder = (): void => {
+    const el = streamRef.current;
+    if (!hasOlder || !onLoadOlder || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    prevHeightRef.current = el ? el.scrollHeight : 0;
+    setLoadingOlder(true);
+    onLoadOlder();
+  };
+
+  const onScroll = (): void => {
+    const el = streamRef.current;
+    if (!el) return;
+    const up = jumpVisible(el.scrollTop, el.scrollHeight, el.clientHeight);
+    if (up !== scrolledUpRef.current) {
+      scrolledUpRef.current = up;
+      setScrolledUp(up);
+    }
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) writeSeen();
+    if (el.scrollTop <= 0) loadOlder();
+  };
+
+  const jumpToLatest = (): void => {
+    const el = streamRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    scrolledUpRef.current = false;
+    setScrolledUp(false);
+    writeSeen();
+  };
+
+  const ctx: RenderContext = {
+    onFlashWidget: flashWidget,
+    appliedExternally,
+    answers,
+    onJumpTo: jumpTo,
+    incidentOpen,
+    ruledOutSeqs,
+  };
+
+  /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never
+   * for a read-only viewer (FR-034). */
+  const renderActions = (e: IncidentEvent, flaggable: boolean): React.ReactElement | null => {
+    if (readOnly || e.seq == null) return null;
+    const seq = e.seq;
+    const reactable = REACTABLE.has(e.type);
+    const showReact = reactable && !!onReact;
+    const showReply = reactable && !!onReply;
+    if (!showReact && !showReply && !flaggable) return null;
+    return (
+      <div className="wr-row-actions" role="toolbar" aria-label="Message actions" data-testid="row-actions">
+        {showReact &&
+          REACTION_KINDS.map((k) => {
+            const mine = viewerReacted(reactions, seq, k, viewerId);
+            const { emoji, label } = REACTION_LABEL[k];
+            return (
+              <button
+                key={k}
+                type="button"
+                className={`wr-react-btn${mine ? ' wr-react-btn--on' : ''}`}
+                data-kind={k}
+                aria-pressed={mine}
+                title={mine ? `Remove "${label}"` : k === 'pin' ? 'Pin to the timeline' : label}
+                onClick={() => onReact?.({ targetSeq: seq, kind: k, ...(mine ? { remove: true as const } : {}) })}
+              >
+                <span aria-hidden="true">{emoji}</span>
+                <span className="wr-react-label">{k === 'pin' ? 'pin' : label}</span>
+              </button>
+            );
+          })}
+        {showReply && (
+          <button type="button" className="wr-reply-btn" title="Reply to this message" onClick={() => onReply?.(seq)}>
+            ↩ reply
+          </button>
+        )}
+        {flaggable && (
+          <button
+            type="button"
+            className="wr-flag-btn"
+            title="Flag as wrong / misleading context"
+            onClick={() => onFlag?.(seq, flagKindOf(e.type))}
+          >
+            ⚑ flag
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderRow = (row: StreamRow, i: number, isCont: boolean, reply: boolean): React.ReactElement | null => {
+    const contClass = isCont ? ' wr-row--cont' : '';
+    if (isAutoReplyRun(row)) {
+      const first = row.events[0];
+      const last = row.events[row.events.length - 1];
+      const seq = last.seq ?? i;
+      const message = renderMessage(first, first.seq ?? i, ctx);
+      return (
+        <div
+          key={`ar-${seq}`}
+          data-seq={last.seq}
+          className={`wr-row wr-autoreply-run${contClass}`}
+          data-testid="autoreply-run"
+        >
+          {message}
+          <span className="wr-autoreply-count" title="Identical automatic replies, collapsed">
+            ×{row.events.length}
+          </span>
+          {!readOnly && onRetry && typeof last.seq === 'number' ? (
+            <button
+              type="button"
+              className="wr-retry-btn"
+              title="Ask again"
+              onClick={() => onRetry(last.seq as number)}
+            >
+              retry
+            </button>
+          ) : null}
+        </div>
+      );
+    }
+    // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
+    // expandable line; everything else renders as before.
+    if (isQueryGroup(row)) return renderQueryGroup(row);
+    const e = row;
+    const seq = e.seq ?? i;
+    // FR-009: the run's start row IS the progress row.
+    const run = e.type === 'agent.run.started' ? runByStart.get(e.seq ?? -1) : undefined;
+    if (run) {
+      return (
+        <div key={`run-${seq}`} data-seq={e.seq} className="wr-row">
+          <RunProgressRow run={run} events={visibleEvents} />
+        </div>
+      );
+    }
+    const message =
+      renderMessage(e, seq, ctx) ??
+      // The listening toggle has no renderer case of its own (yet): a
+      // plain system line here, in the same `.wr-sysline` dress.
+      (e.type === 'beacon.listening.changed' ? (
+        <div key={seq} className="wr-sysline" data-testid="listening-line">
+          {listeningLine(e)}
+        </div>
+      ) : null);
+    // #253 shadow mode: the row is HERE, and stays here — the badge says
+    // what an enabled gate would have done, in the subjunctive, so an
+    // operator can see the friction before anyone lives with it.
+    const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
+      <span
+        className="wr-shadow-badge"
+        title="The admission gate is in report-only mode for this organization. Nothing has been hidden."
+      >
+        would be held in staging
+      </span>
+    ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
+      // Feature 20260904-095747 (D1): the agent's share is proposed to the
+      // main context; members see it here, other agents only once admitted.
+      <span
+        className="wr-shadow-badge"
+        data-testid="staged-badge"
+        title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab."
+      >
+        waiting for the room
+      </span>
+    ) : null;
+    // FR-034: a read-only viewer gets the row, never the flag control.
+    const flaggable = !readOnly && !!onFlag && FLAGGABLE.has(e.type) && e.seq != null;
+    const byKind = e.seq != null && REACTABLE.has(e.type) ? reactions.get(e.seq) : undefined;
+    const pills = byKind ? <ReactionPills byKind={byKind} names={names} viewerId={viewerId} /> : null;
+    const actions = renderActions(e, flaggable);
+    // FR-015: a reply says whom it answers; the qualifier jumps to the parent.
+    const parentSeq = (e.payload as { inReplyToSeq?: unknown } | undefined)?.inReplyToSeq;
+    const parent = reply && typeof parentSeq === 'number' ? bySeq.get(parentSeq) : undefined;
+    const qualifier = parent ? (
+      <button
+        type="button"
+        className="wr-reply-qualifier"
+        data-testid="reply-qualifier"
+        title="Jump to the message this replies to"
+        onClick={() => jumpTo(parentSeq as number)}
+      >
+        ↳ replying to {authorNameOf(parent, names)}
+      </button>
+    ) : null;
+    const cls = `wr-row${contClass}${actions || shadowBadge ? ' wr-flaggable' : ''}${reply ? ' wr-row--reply' : ''}`;
+    return (
+      <div key={`row-${seq}`} data-seq={e.seq} className={cls}>
+        {qualifier}
+        {message}
+        {shadowBadge}
+        {pills}
+        {actions}
+      </div>
+    );
+  };
+
   return (
-    <div ref={streamRef} className="wr-stream">
+    <div ref={streamRef} className="wr-stream" onScroll={onScroll}>
+      {hasOlder && onLoadOlder ? (
+        <div className="wr-load-older" data-testid="load-older">
+          {loadingOlder ? (
+            <span className="wr-load-older-text">loading earlier messages…</span>
+          ) : (
+            <button type="button" className="wr-load-older-btn" onClick={loadOlder}>
+              load earlier messages
+            </button>
+          )}
+        </div>
+      ) : null}
       {chatEvents.length === 0 && !hasWidgetLine && (
         <div className="wr-empty-stream">
           {archived && investigation === 'idle' ? (
@@ -359,131 +846,85 @@ export function ChatStream({
       {(() => {
         // FR-010: consecutive identical auto-reply failures are one row.
         const rows = collapseAutoReplyFailures(groupChatRows(attachAutoReplies(chatEvents)));
+        // FR-015: replies move under their root; everything is then laid out
+        // in that render order (continuations, day separators, the divider).
+        const blocks = threadRuns(rows, threads);
+        const flat: StreamRow[] = [];
+        const isReply: boolean[] = [];
+        for (const b of blocks) {
+          flat.push(b.row);
+          isReply.push(false);
+          for (const r of b.replies) {
+            flat.push(r);
+            isReply.push(true);
+          }
+        }
         // 2026-09-13: consecutive rows from one voice render as one turn —
         // the avatar and name once, then the bubbles (CSS `.wr-row--cont`).
-        const cont = continuationFlags(rows.map((r) => (isAutoReplyRun(r) ? r.events[0] : r)));
-        return rows.map((row, i) => {
-          // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
-          // expandable line; everything else renders as before.
-          if (isAutoReplyRun(row)) {
-            const first = row.events[0];
-            const last = row.events[row.events.length - 1];
-            const seq = last.seq ?? i;
-            const message = renderMessage(first, first.seq ?? i, {
-              onFlashWidget: flashWidget,
-              appliedExternally,
-              answers,
-              onJumpTo: jumpTo,
-              incidentOpen,
-            });
-            return (
-              <div
-                key={`ar-${seq}`}
-                data-seq={last.seq}
-                className={`wr-row wr-autoreply-run${cont[i] ? ' wr-row--cont' : ''}`}
-                data-testid="autoreply-run"
-              >
-                {message}
-                <span className="wr-autoreply-count" title="Identical automatic replies, collapsed">
-                  ×{row.events.length}
-                </span>
-                {!readOnly && onRetry && typeof last.seq === 'number' ? (
-                  <button
-                    type="button"
-                    className="wr-retry-btn"
-                    title="Ask again"
-                    onClick={() => onRetry(last.seq as number)}
-                  >
-                    retry
-                  </button>
-                ) : null}
-              </div>
+        // A reply, and the row right after a thread, always show their name.
+        const cont = continuationFlags(flat.map((r) => (isAutoReplyRun(r) ? r.events[0] : r))).map(
+          (c, i) => c && !isReply[i] && !(i > 0 && isReply[i - 1]),
+        );
+        const days = daySeparators(flat.map((r) => ({ occurredAt: rowTime(r) })));
+        const dividerAt = unreadSeq !== null ? flat.findIndex((r) => (rowSeq(r) ?? -1) >= unreadSeq) : -1;
+        let idx = 0;
+        const decorate = (i: number, el: React.ReactElement | null): React.ReactNode[] => {
+          const out: React.ReactNode[] = [];
+          const day = days.get(i);
+          if (day) {
+            out.push(
+              <div key={`day-${i}`} className="wr-day" data-testid="day-separator" role="separator">
+                <span>{day}</span>
+              </div>,
             );
           }
-          if (isQueryGroup(row)) return renderQueryGroup(row);
-          const e = row;
-          const seq = e.seq ?? i;
-          const contClass = cont[i] ? ' wr-row--cont' : '';
-          // FR-009: the run's start row IS the progress row.
-          const run = e.type === 'agent.run.started' ? runByStart.get(e.seq ?? -1) : undefined;
-          if (run) {
-            return (
-              <div key={`run-${seq}`} data-seq={e.seq} className="wr-row">
-                <RunProgressRow run={run} events={visibleEvents} />
-              </div>
+          if (i === dividerAt) {
+            out.push(
+              <div key="unread" className="wr-unread-divider" data-testid="unread-divider" role="separator">
+                <span>new since you left</span>
+              </div>,
             );
           }
-          const message =
-            renderMessage(e, seq, {
-              onFlashWidget: flashWidget,
-              appliedExternally,
-              answers,
-              onJumpTo: jumpTo,
-              incidentOpen,
-            }) ??
-            // The listening toggle has no renderer case of its own (yet): a
-            // plain system line here, in the same `.wr-sysline` dress.
-            (e.type === 'beacon.listening.changed' ? (
-              <div key={seq} className="wr-sysline" data-testid="listening-line">
-                {listeningLine(e)}
-              </div>
-            ) : null);
-          // #253 shadow mode: the row is HERE, and stays here — the badge says
-          // what an enabled gate would have done, in the subjunctive, so an
-          // operator can see the friction before anyone lives with it.
-          const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
-            <span
-              className="wr-shadow-badge"
-              title="The admission gate is in report-only mode for this organization. Nothing has been hidden."
-            >
-              would be held in staging
-            </span>
-          ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
-            // Feature 20260904-095747 (D1): the agent's share is proposed to the
-            // main context; members see it here, other agents only once admitted.
-            <span
-              className="wr-shadow-badge"
-              data-testid="staged-badge"
-              title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab."
-            >
-              waiting for the room
-            </span>
-          ) : null;
-          // FR-034: a read-only viewer gets the row, never the flag control.
-          if (readOnly || !onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
-            if (!shadowBadge) {
-              return (
-                <div key={`row-${seq}`} data-seq={e.seq} className={`wr-row${contClass}`}>
-                  {message}
-                </div>
-              );
-            }
-            return (
-              <div key={`sh-${seq}`} data-seq={e.seq} className={`wr-flaggable${contClass}`}>
-                {message}
-                {shadowBadge}
-              </div>
-            );
+          out.push(el);
+          return out;
+        };
+        const out: React.ReactNode[] = [];
+        for (const b of blocks) {
+          const rootIdx = idx;
+          out.push(...decorate(rootIdx, renderRow(b.row, rootIdx, cont[rootIdx], false)));
+          idx += 1;
+          if (b.replies.length === 0) continue;
+          const replyEls: React.ReactNode[] = [];
+          for (const r of b.replies) {
+            replyEls.push(...decorate(idx, renderRow(r, idx, cont[idx], true)));
+            idx += 1;
           }
-          return (
-            <div key={`fw-${seq}`} data-seq={e.seq} className={`wr-flaggable${contClass}`}>
-              {message}
-              {shadowBadge}
-              <button
-                type="button"
-                className="wr-flag-btn"
-                title="Flag as wrong / misleading context"
-                onClick={() => onFlag(e.seq as number, flagKindOf(e.type))}
-              >
-                ⚑ flag
-              </button>
-            </div>
+          const shown = replyEls.slice(0, THREAD_FOLD);
+          const rest = replyEls.slice(THREAD_FOLD);
+          out.push(
+            <div key={`th-${rowSeq(b.row) ?? rootIdx}`} className="wr-thread" data-testid="thread">
+              {shown}
+              {rest.length > 0 ? (
+                <details className="wr-thread-more">
+                  <summary className="wr-thread-summary">
+                    {rest.length} more {rest.length === 1 ? 'reply' : 'replies'}
+                  </summary>
+                  {rest}
+                </details>
+              ) : null}
+            </div>,
           );
-        });
+        }
+        return out;
       })()}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {/* 20260921-101054 (FR-009): the `.wr-typing` pulse is gone — the
           RunProgressRow above says what Beacon is doing, step by step. */}
+      {scrolledUp ? (
+        <button type="button" className="wr-jump" onClick={jumpToLatest} title="Scroll to the newest message">
+          ↓ jump to latest
+        </button>
+      ) : null}
     </div>
   );
 }

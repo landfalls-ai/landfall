@@ -25,8 +25,11 @@ import type { OrgMemoryReadService } from '../org-memory/org-memory-read.service
 import type { SharedRateWindow } from './shared-rate-window';
 import type { ModelProviderPort } from './model-provider.token';
 
+/** The one org row; `chatQuestionGraceMs` is the governance override
+ * (20260921-101054, T034/T035) a test can set. */
+const orgRow: { slug: string; name: string; chatQuestionGraceMs: number | null } = { slug: 'acme', name: 'Acme', chatQuestionGraceMs: null };
 jest.mock('@landfall/persistence', () => ({
-  orgByTenantId: jest.fn(async () => ({ slug: 'acme', name: 'Acme' })),
+  orgByTenantId: jest.fn(async () => ({ ...orgRow })),
 }));
 
 const mockAnswerDirectedMessage = jest.fn();
@@ -61,15 +64,16 @@ function makeFakeIncidents() {
   return { incidents, events };
 }
 
-function makeDeps(chatReaction: Partial<{ alwaysReply: boolean }> = {}) {
+function makeDeps(chatReaction: Partial<{ alwaysReply: boolean; questionGraceMs: number }> = {}) {
   const { incidents, events } = makeFakeIncidents();
   const bus = { subscribe: jest.fn() } as unknown as EventBus;
   const prisma = {} as unknown as PrismaService;
   const config = {
-    // 2026-09-13: `alwaysReply` defaults to true in AppConfigService (Beacon
-    // answers every message); a test that wants the old explicit-address gate
-    // passes `{ alwaysReply: false }`.
-    chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent', alwaysReply: true, ...chatReaction },
+    // 20260921-101054 (research R7, recorded reversal): `alwaysReply` now
+    // defaults to FALSE in AppConfigService; a test that wants the 2026-09-13
+    // answer-everything mode passes `{ alwaysReply: true }`. The grace is kept
+    // tiny here so a deferred question resolves inside the test.
+    chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent', alwaysReply: false, questionGraceMs: 5, ...chatReaction },
     diagnosisRunTimeoutMs: 30_000,
   } as unknown as AppConfigService;
   const signals = {
@@ -111,18 +115,19 @@ const humanChatEvent = (text: string, seq = 0, actorId = 'user-1'): DomainEvent 
 describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-202035)', () => {
   beforeEach(() => {
     mockAnswerDirectedMessage.mockReset();
+    orgRow.chatQuestionGraceMs = null;
   });
 
-  it('2026-09-13: calls the engine for a bare question too — Beacon answers every message by default', async () => {
+  it('with CHAT_REACTION_ALWAYS_REPLY=true (the 2026-09-13 mode, opt-in since 2026-09-21), calls the engine for a bare question immediately', async () => {
     mockAnswerDirectedMessage.mockResolvedValue({ text: 'Checkout is healthy.', result: {}, wallMs: 5 });
-    const { svc } = makeDeps();
+    const { svc } = makeDeps({ alwaysReply: true });
     await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('is checkout healthy?', 0));
     expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
   });
 
-  it('with CHAT_REACTION_ALWAYS_REPLY=false, does NOT call the engine for a message that fails the directed-address gate (bare question, no "Beacon"/@agent)', async () => {
-    const { svc } = makeDeps({ alwaysReply: false });
-    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('is checkout healthy?', 0));
+  it('does NOT call the engine for room talk (no question, no "Beacon"/@agent) — FR-021', async () => {
+    const { svc } = makeDeps();
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('this looks bad, LB is saturated', 0));
     expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
   });
 
@@ -299,5 +304,103 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
     await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(event); // redelivery, same seq
 
     expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+  });
+
+  // specs/20260921-101054-war-room-chat-context (T035, FR-021, research R7).
+  describe('addressing policy (20260921-101054, FR-021)', () => {
+    type Svc = { onEvent(e: DomainEvent): Promise<void>; sleep(ms: number): Promise<void> };
+    const listeningOff = (seq: number): FakeEvent => ({ seq, type: 'beacon.listening.changed', payload: { listening: false } });
+
+    it('a bare question reacts AFTER the grace when no human answered — the wait uses the configured grace', async () => {
+      mockAnswerDirectedMessage.mockResolvedValue({ text: 'Checkout is healthy.', result: {}, wallMs: 5 });
+      const { svc, events } = makeDeps({ questionGraceMs: 7 });
+      const waited: number[] = [];
+      (svc as unknown as Svc).sleep = async (ms: number) => { waited.push(ms); };
+
+      await (svc as unknown as Svc).onEvent(humanChatEvent('is checkout healthy?', 0));
+
+      expect(waited).toEqual([7]);
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+      expect(events.find((e) => e.type === 'agent.message')?.payload.inReplyToSeq).toBe(0);
+    });
+
+    it('the organization\'s chatQuestionGraceMs overrides the environment grace', async () => {
+      mockAnswerDirectedMessage.mockResolvedValue({ text: 'ok', result: {}, wallMs: 1 });
+      orgRow.chatQuestionGraceMs = 30_000;
+      const { svc } = makeDeps({ questionGraceMs: 7 });
+      const waited: number[] = [];
+      (svc as unknown as Svc).sleep = async (ms: number) => { waited.push(ms); };
+
+      await (svc as unknown as Svc).onEvent(humanChatEvent('why is p95 up?', 0));
+
+      expect(waited).toEqual([30_000]);
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('a bare question a human answered during the grace gets no Beacon turn', async () => {
+      const { svc, events, incidents } = makeDeps();
+      (svc as unknown as Svc).sleep = async () => {
+        await incidents.appendSystemEvent('acme', 'inc-1', { type: 'chat.message', expectedSeq: 1, payload: { text: 'yes, it is the LB' } }, 'user-2');
+        (events[events.length - 1] as FakeEvent & { actorType?: string }).actorType = 'human';
+      };
+
+      await (svc as unknown as Svc).onEvent(humanChatEvent('is checkout healthy?', 0));
+
+      expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+      expect(events.find((e) => e.type === 'agent.reaction')).toBeUndefined();
+    });
+
+    it('the grace wait holds no in-flight state: a directed message on the same incident reacts while a question is waiting', async () => {
+      mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
+      const { svc, events } = makeDeps();
+      let release: () => void = () => undefined;
+      (svc as unknown as Svc).sleep = () => new Promise<void>((r) => { release = r; });
+
+      const waiting = (svc as unknown as Svc).onEvent(humanChatEvent('is it the cache?', 0));
+      await new Promise((r) => setImmediate(r));
+      // The directed message is on the timeline by the time it is delivered
+      // (the outbox relay publishes what was appended), as in production.
+      events.push({ seq: 1, type: 'chat.message', payload: { text: 'Beacon, check the ALB' } });
+      (events[events.length - 1] as FakeEvent & { actorType?: string }).actorType = 'human';
+      await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, check the ALB', 1, 'user-2'));
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+
+      release();
+      await waiting;
+      // The directed message at seq 1 was a human chat.message after seq 0, so the question is left alone.
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('listening off (beacon.listening.changed {listening:false}) silences a bare question but not a directed address', async () => {
+      mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
+      const { svc, events } = makeDeps();
+      (svc as unknown as Svc).sleep = async () => undefined;
+      events.push(listeningOff(0));
+
+      await (svc as unknown as Svc).onEvent(humanChatEvent('is checkout healthy?', 1));
+      expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+
+      await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, is checkout healthy?', 2));
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('a question replying inside a thread a human took back after Beacon\'s reply is skipped (thread-paused), a directed reply there is not', async () => {
+      mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
+      const { svc, events } = makeDeps();
+      (svc as unknown as Svc).sleep = async () => undefined;
+      events.push({ seq: 0, type: 'chat.message', payload: { text: 'is it the cache?' } });
+      events.push({ seq: 1, type: 'agent.message', payload: { text: 'Looks like it.', inReplyToSeq: 0 } });
+      events.push({ seq: 2, type: 'chat.message', payload: { text: 'no, I checked, it is the LB', inReplyToSeq: 0 } });
+      (events[0] as FakeEvent & { actorType?: string }).actorType = 'human';
+      (events[2] as FakeEvent & { actorType?: string }).actorType = 'human';
+
+      const inThread = { ...humanChatEvent('so is it the LB?', 3, 'user-3'), payload: { text: 'so is it the LB?', inReplyToSeq: 0 } } as unknown as DomainEvent;
+      await (svc as unknown as Svc).onEvent(inThread);
+      expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+
+      const directed = { ...humanChatEvent('Beacon, so is it the LB?', 4, 'user-3'), payload: { text: 'Beacon, so is it the LB?', inReplyToSeq: 0 } } as unknown as DomainEvent;
+      await (svc as unknown as Svc).onEvent(directed);
+      expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    });
   });
 });
