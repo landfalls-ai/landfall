@@ -351,11 +351,14 @@ export function CanvasPanel({
   const [canvasRef, canvasWidth] = useElementWidth<HTMLElement>(0);
   const docked = canvasWidth >= INFO_DOCK_MIN_WIDTH;
   const infoTitleRef = React.useRef<HTMLHeadingElement>(null);
+  // Focus restore happens OUTSIDE the state updater (updaters must stay pure;
+  // Strict Mode double-invokes them).
+  const infoRef = React.useRef(info);
+  infoRef.current = info;
   const closeInfo = React.useCallback(() => {
-    setInfo((cur) => {
-      cur?.returnFocus?.focus();
-      return null;
-    });
+    const returnFocus = infoRef.current?.returnFocus ?? null;
+    setInfo(null);
+    returnFocus?.focus();
   }, []);
   // A widget that left the canvas (superseded, hidden) closes its panel.
   useEffect(() => {

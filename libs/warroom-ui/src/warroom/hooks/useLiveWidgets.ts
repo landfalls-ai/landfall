@@ -86,7 +86,6 @@ export function mergeLiveWidgets(
       fetchedAt: live.fetchedAt ?? response?.fetchedAt,
       ...(live.window ? { window: live.window } : {}),
       ...(live.provenance ? { provenance: live.provenance } : {}),
-      ...(live.connection !== undefined ? { connection: live.connection } : {}),
     };
     if (live.status === 'rendered' && live.data) {
       return { ...vm, status: 'rendered', data: live.data, error: undefined, stale: false, refresh: fresh, fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window, label), lastRender };

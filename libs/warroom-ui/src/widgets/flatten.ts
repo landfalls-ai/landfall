@@ -126,10 +126,19 @@ export function flattenWidgetData(type: string, data: Record<string, unknown> | 
 
 const BOM = '﻿';
 
-function csvField(v: FlatCell): string {
+/**
+ * A field that a spreadsheet would read as a formula (leading `=`, `+`, `-`,
+ * `@`, tab or CR; CWE-1236) is neutralised with a leading apostrophe and
+ * quoted. Every cell here is telemetry the responder does not control (a log
+ * line, a table cell, a code line), so the export must never hand Excel or
+ * Sheets something executable. A numeric cell is never a formula and keeps its
+ * sign: only STRING values are prefixed.
+ */
+export function csvField(v: FlatCell): string {
   if (v === null) return '';
-  const s = String(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
+  const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[",\r\n']/.test(s) || s !== v ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** RFC-4180: fields quoted when they hold a comma, quote, CR or LF (quotes doubled),

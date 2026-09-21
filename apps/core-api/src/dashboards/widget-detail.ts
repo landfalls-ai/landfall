@@ -101,6 +101,7 @@ export function foldWidgetDetail(events: DetailEvent[], widgetId: string, execut
   let validatedAt: string | undefined;
   let executedAt: string | undefined;
   let firstRender: WidgetDetail['firstRender'] | undefined;
+  let sawExecuted = false;
   let failure: WidgetDetail['failure'] | undefined;
 
   for (const e of events) {
@@ -131,7 +132,10 @@ export function foldWidgetDetail(events: DetailEvent[], widgetId: string, execut
         break;
       }
       case 'agent.widget.executed': {
-        if (!firstRender) {
+        // Only the FIRST executed event is the widget's first render, even when
+        // its payload cannot be folded (a later one must not stand in for it).
+        if (!sawExecuted) {
+          sawExecuted = true;
           firstRender = firstRenderFrom(p);
           if (typeof e.seq === 'number') seqs.executed = e.seq;
           executedAt = at ?? executedAt;

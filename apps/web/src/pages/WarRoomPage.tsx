@@ -280,6 +280,13 @@ export function WarRoomPage({
     }
     setPendingWidget(null);
   }, [pendingWidget, events.length, widgets, flashWidget]);
+  // The notice is transient: it clears itself rather than sitting in the slot
+  // for the rest of the session.
+  React.useEffect(() => {
+    if (!widgetNotice) return;
+    const h = setTimeout(() => setWidgetNotice(null), 8000);
+    return () => clearTimeout(h);
+  }, [widgetNotice]);
   const canvasToolbar = (
     <CanvasToolbar
       view={canvasView.view}

@@ -68,12 +68,10 @@ export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand
   const roomCollapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
   const [copied, setCopied] = React.useState(false);
-  const triggerHolder = React.useRef<HTMLSpanElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const link = widgetLink(slug, incident, widget.id);
 
-  const items: MenuItemSpec[] = [
-    { id: 'info', label: 'Info', onSelect: () => onInfo(triggerHolder.current?.querySelector('button') ?? null) },
-  ];
+  const items: MenuItemSpec[] = [{ id: 'info', label: 'Info', onSelect: () => onInfo(triggerRef.current) }];
   if (onRefresh && widget.moduleId) items.push({ id: 'refresh', label: 'Refresh', onSelect: onRefresh });
   items.push({ id: 'expand', label: 'Expand', onSelect: onExpand });
   if (pin) {
@@ -106,7 +104,7 @@ export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand
   }
 
   return (
-    <span ref={triggerHolder} className="wg-menu-holder">
+    <span className="wg-menu-holder">
       {copied && (
         <span className="wg-copied" role="status" aria-live="polite">
           Link copied
@@ -117,6 +115,7 @@ export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand
         triggerLabel={`Actions for ${widget.title}`}
         triggerClassName="wg-menu"
         triggerAttrs={{ 'data-widget-menu': widget.id }}
+        triggerRef={triggerRef}
         items={items}
         onOpenChange={onOpenChange}
       />

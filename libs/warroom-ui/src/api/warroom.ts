@@ -215,7 +215,6 @@ export interface WidgetDataResult {
   data?: Record<string, unknown> | null;
   error?: { kind?: string; message?: string };
   provenance?: Record<string, unknown>;
-  connection?: unknown;
   window?: { from: string; to: string };
   fetchedAt?: string;
 }

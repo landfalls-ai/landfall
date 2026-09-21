@@ -86,6 +86,7 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   // artifacts — the one row whose tail is not a fixed literal.
   row('GET', `${I}/artifacts/${ID}(?:/[A-Za-z0-9._~-]+)*`, 'ok', 'warroom.ts'),
   row('GET', `${I}/widgets/${ID}/data`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/widgets/${ID}/detail`, 'ok', 'warroom.ts'),
   row('POST', `${I}/widgets/data`, 'ok', 'warroom.ts'),
   row('GET', `${I}/postmortem`, 'ok', 'warroom.ts'),
   row('POST', `${I}/postmortem`, 'ok', 'warroom.ts'),

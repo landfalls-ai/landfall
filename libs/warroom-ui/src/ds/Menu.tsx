@@ -34,6 +34,8 @@ interface MenuProps {
   onOpenChange?: (open: boolean) => void;
   /** Test hook / styling hook for the trigger element. */
   triggerAttrs?: Record<`data-${string}`, string>;
+  /** The trigger element, for a caller that must return focus to it later. */
+  triggerRef?: React.Ref<HTMLButtonElement>;
 }
 
 /** Pure keyboard step: which item receives focus after `key` at `current` (`-1` = none). */
@@ -53,11 +55,19 @@ export function nextIndex(key: string, current: number, count: number): number |
   }
 }
 
-export function Menu({ label, items, triggerLabel, triggerClassName, children, onOpenChange, triggerAttrs }: MenuProps): React.ReactElement {
+export function Menu({ label, items, triggerLabel, triggerClassName, children, onOpenChange, triggerAttrs, triggerRef: externalRef }: MenuProps): React.ReactElement {
   const id = React.useId().replace(/:/g, '');
   const [open, setOpenState] = React.useState(false);
   const [focusIdx, setFocusIdx] = React.useState<number>(0);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const setTriggerRef = React.useCallback(
+    (el: HTMLButtonElement | null) => {
+      (triggerRef as React.MutableRefObject<HTMLButtonElement | null>).current = el;
+      if (typeof externalRef === 'function') externalRef(el);
+      else if (externalRef) (externalRef as React.MutableRefObject<HTMLButtonElement | null>).current = el;
+    },
+    [externalRef],
+  );
   const listRef = React.useRef<HTMLUListElement>(null);
   const rootRef = React.useRef<HTMLSpanElement>(null);
   const enabled = items.filter((i) => !i.disabled);
@@ -126,7 +136,7 @@ export function Menu({ label, items, triggerLabel, triggerClassName, children, o
   return (
     <span className="ds-menu-root" ref={rootRef}>
       <button
-        ref={triggerRef}
+        ref={setTriggerRef}
         type="button"
         className={triggerClassName ?? 'ds-menu-trigger'}
         aria-haspopup="menu"
