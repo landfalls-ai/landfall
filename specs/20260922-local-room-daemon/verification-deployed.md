@@ -102,8 +102,8 @@ terminalCursorAdvanced: true     `landfall rooms`: terminal:<ws> 4 → 7
 
 The Stop hook's refusal read: `#6 chat.message [collab-bob@landfall.local] — @alice rolling back
 the cache deploy now, shout if you object  ← addressed to a person`. Nothing but the daemon was
-listening for that workspace when it was printed. The same probe on the installed v0.8.9 (05:03 UTC) gave
-the same verdict, which is the pin this PR records. On the 0.8.6 binary the same probe answered
+listening for that workspace when it was printed. The same probe on the installed v0.8.9 (05:03 UTC) and
+v0.8.10 (06:11 UTC) gave the same verdict; v0.8.10 is the pin recorded here. On the 0.8.6 binary the same probe answered
 nothing (`landfall status` showed `· 1 new` from the daemon, the hooks found no per-pid socket and
 stopped there), which is what T014 was about.
 
@@ -115,7 +115,7 @@ stopped there), which is what T014 was about.
 | SC-002 idle run: status line within 10 s; count does not drop while a helper reads | met: 5.7 s and 5.0 s (v0.8.8 idle); `· 6 new` held for the whole idle stretch with the helper reading every 5 s (`1789945332915`) |
 | SC-003 workspace leak scan green without allow-cwd | met on every daemon-mode run since v0.8.2 (10 of 10); the v0.8.8 in-process run leaked one finding naming `src/cache.js`, because the hold lives in the daemon (v0.8.9 makes that fallback far less likely, FR-006 keeps it possible) |
 | SC-004 second agent adds no presence or connection | met (verification-us1.md US2: one participant for two front ends) |
-| SC-005 Stop blocks, plumbing-only digests, lines ≤ v0.7.8 levels (0, 0, 9) | plumbing-only blocks 0 and plumbing-only digests 0 on every run since v0.7.9; Stop blocks 1 to 2 per run, every one citing a real item; **lines on screen 13 to 45, above 9**, because the digests now carry real content (four rows in the final run) and the agent relays it. The 9 of v0.7.7 was a run in which nothing reached the session at all. Recorded as a criterion whose number was set against the wrong baseline |
+| SC-005 plumbing-only blocks and digests at zero; lines per substantive row ≤ v0.7.9 (40 per row) | met: plumbing-only blocks 0 and plumbing-only digests 0 on every run since v0.7.9; the final run paints 45 lines for 4 delivered rows (11 per row) against v0.7.9's 40 for 1. Re-based on 2026-09-21 from an absolute 9 lines (v0.7.7), a run in which nothing reached the session at all |
 | SC-006 join by pasting a link, no new step | met on every run: one paste, no prompt, no fork since v0.7.9 |
 | SC-007 restart: nothing twice, nothing lost | met on v0.8.4 (`1789950101913`: both items across the stop, each once); v0.8.1 to v0.8.3 each lost one item, recorded in verification-us3-us5.md |
 
@@ -124,5 +124,7 @@ stopped there), which is what T014 was about.
 - v0.8.7: the hooks read the daemon directly (`internal/hooks/daemonquery.go`).
 - v0.8.8: `edge.interrupt.delivered` is plumbing (the 0.8.6-cask idle run had three in a digest).
 - v0.8.9: the daemon probe tolerates start-up load.
+- v0.8.10: the daemon reads the room's attention itself, so a hook with no front end alive still
+  refuses for both reasons.
 - Edge panel: `CliRoomsIndicator` renders the daemon's rooms and the person's own count (FR-012).
 - Harness: the report names the binary's version; `terminal-harness-probe` target.

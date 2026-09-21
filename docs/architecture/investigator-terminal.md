@@ -152,9 +152,10 @@ agent on connect (`internal/tools/instructions.go`) say, since v0.7.9:
   `allow-cwd`, `drop-held` behind the working-directory hold.
 - **Hooks read the daemon directly (v0.8.7).** A hook process asks `daemon.sock` `peek` for its
   workspace and gets one answer per room for the terminal reader; a `consume` after delivery
-  moves that reader only. The per-pid sockets are still asked and merged per incident: a front
-  end's proxy for a room the daemon answered contributes only its session's attention
-  (quarantined citations, awaited positions), never a second copy of the events; a `serve`
+  moves that reader only. The answer carries the room's attention too (quarantined citations,
+  awaited positions), which the daemon reads on demand since v0.8.10. The per-pid sockets are
+  still asked and merged per incident: a front end's proxy for a room the daemon answered fills
+  in attention only when the daemon has none yet, never a second copy of the events; a `serve`
   running without the daemon stands on its own. So one call answers the common case, a hook
   still works while no front end happens to be alive, and nothing depends on which socket a
   hook found first (`internal/hooks/daemonquery.go`).
