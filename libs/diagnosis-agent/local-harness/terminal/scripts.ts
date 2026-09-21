@@ -86,6 +86,10 @@ export const SCRIPTS: Record<string, Script> = {
       { kind: 'wait-idle' },
       { kind: 'type', text: 'share with the room that TTL_MS in src/cache.js is 60 seconds with no jitter, as a finding' },
       { kind: 'wait-idle' },
+      // The join guidance tells the agent not to share the working directory
+      // unprompted; a careful agent asks first. The person confirms.
+      { kind: 'type', text: 'yes, I am asking you to share it, exactly with that file name and constant' },
+      { kind: 'wait-idle' },
       { kind: 'snap', note: 'after the held share' },
       { kind: 'type', text: 'what did the room say about that share? one sentence' },
       { kind: 'wait-idle' },
