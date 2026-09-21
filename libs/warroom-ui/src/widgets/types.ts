@@ -83,6 +83,18 @@ export interface WidgetVM {
   fetchedAt?: string;
   capturedAt?: string;
   refresh?: WidgetRefreshState;
+  /**
+   * Feature 20260921-092354: what the LAST batched render reported for this
+   * widget (the engine's per-render provenance with its plugin calls, the
+   * resolved window, the connection). Kept for the info view; the card face
+   * never shows it. Absent for data-only widgets and before the first cycle.
+   */
+  lastRender?: {
+    fetchedAt?: string;
+    window?: { from: string; to: string };
+    provenance?: Record<string, unknown>;
+    connection?: unknown;
+  };
 }
 
 /** Adapter: dashboard-stream widget → view-model. */

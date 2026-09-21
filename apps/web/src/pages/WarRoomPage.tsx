@@ -160,6 +160,14 @@ export function WarRoomPage({
     [flashWidget, view, slug, incident, subTab],
   );
   const setSubTab = useWarroomStore((s) => s.setSubTab);
+  // Feature 20260921-092354 (FR-021): a "Copy link" URL names a widget. Captured
+  // in a state initializer, BEFORE the mount-time rewrite below drops unknown
+  // parameters (design review finding 5); resolved only once the events have
+  // loaded and the card can exist (finding 6).
+  const [pendingWidget, setPendingWidget] = React.useState<string | null>(
+    () => new URLSearchParams(window.location.search).get('widget'),
+  );
+  const [widgetNotice, setWidgetNotice] = React.useState<string | null>(null);
   // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
   // the URL too, so it is linkable and survives a reload. Read once on mount;
   // mirror every change back without a navigation.
@@ -262,6 +270,16 @@ export function WarRoomPage({
         (w.status === 'failed' && Boolean(w.moduleId)),
     )
     .map((w) => overlayFindingCount(w, findingCount));
+  // Feature 20260921-092354 (FR-021): resolve a linked widget once, after load.
+  React.useEffect(() => {
+    if (!pendingWidget || events.length === 0) return;
+    if (widgets.some((w) => w.id === pendingWidget)) {
+      flashWidget(pendingWidget);
+    } else {
+      setWidgetNotice('Widget not found on this canvas.');
+    }
+    setPendingWidget(null);
+  }, [pendingWidget, events.length, widgets, flashWidget]);
   const canvasToolbar = (
     <CanvasToolbar
       view={canvasView.view}
@@ -564,10 +582,12 @@ export function WarRoomPage({
               onUnpin={onUnpin}
               incidentOpen={!closedLike}
               onMarkApplied={onMarkApplied}
-              subNotice={subNotice}
+              subNotice={subNotice ?? widgetNotice}
               toolbar={canvasToolbar}
               fetching={liveWidgets.isFetching}
               onRefresh={liveWidgets.refetch}
+              onRefreshOne={liveWidgets.refetchOne}
+              fetchingIds={liveWidgets.fetchingIds}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

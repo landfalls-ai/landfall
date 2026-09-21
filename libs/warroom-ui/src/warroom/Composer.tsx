@@ -15,7 +15,7 @@
 // shipped product. That epic's own scope is the right place to update this
 // copy once it lands. Persistent rather than first-run-only (both are valid
 // per the spec) so it stays discoverable for anyone who missed a first-run tip.
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Chip } from '../ds';
 import { useWarroomStore } from './state/warroomStore';
 
@@ -32,6 +32,28 @@ interface ComposerProps {
 export function Composer({ onSend, sending }: ComposerProps): React.ReactElement {
   const [draft, setDraft] = useState('');
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+  // Feature 20260921-092354 (FR-022): a widget's "Ask Beacon about this widget"
+  // places a reference here without sending. Consumed on MOUNT as well as on
+  // change: when the chat was collapsed this component did not exist, so the
+  // request may predate it (design review finding 10).
+  const prefill = useWarroomStore((s) => s.composerPrefill);
+  const consumedNonce = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!prefill || prefill.nonce === consumedNonce.current) return;
+    consumedNonce.current = prefill.nonce;
+    setDraft(prefill.text);
+    const el = inputRef.current;
+    if (el) {
+      el.focus();
+      const end = prefill.text.length;
+      try {
+        el.setSelectionRange(end, end);
+      } catch {
+        /* not every input type supports a selection range */
+      }
+    }
+  }, [prefill]);
 
   const submit = (): void => {
     const text = draft.trim();
@@ -44,6 +66,7 @@ export function Composer({ onSend, sending }: ComposerProps): React.ReactElement
     <div className="wr-composer">
       <div className="wr-composer-row">
         <input
+          ref={inputRef}
           className="wr-input"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

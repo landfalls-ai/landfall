@@ -1,9 +1,10 @@
 // Feature 20260904-130050: the batched, windowed, cached, rebuild-on-miss data path.
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DashboardsService } from './dashboards.service';
 import type { DashboardsEngine } from './dashboards.engine';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { PrismaService } from '@landfall/persistence';
+import type { AppConfigService } from '@landfall/config';
 
 jest.mock('@landfall/persistence', () => ({ PrismaService: class {}, resolveTenantIdBySlug: async (_p: unknown, slug: string) => (slug === 'acme' ? 'tenant-acme' : slug === 'globex' ? 'tenant-globex' : null) }));
 
@@ -23,9 +24,31 @@ function harness(timeline: Array<Record<string, unknown>>) {
     ensureModule: jest.fn(async () => ({ ok: true })),
     renderWidgetWith: jest.fn(async () => ({ data: { series: [] }, provenance: { moduleId: 'm', hash: 'h', pluginCalls: [] }, window: { from: 'f', to: 't' } })),
   } as unknown as DashboardsEngine;
-  const svc = new DashboardsService(incidents, engine, {} as PrismaService);
+  const config = { widgetExecutor: { executor: 'sandbox-worker', workerUrl: 'http://w', workerToken: 't' } } as unknown as AppConfigService;
+  const svc = new DashboardsService(incidents, engine, {} as PrismaService, config);
   return { svc, incidents, engine };
 }
+
+describe('DashboardsService.getWidgetDetail (20260921-092354 widget info view)', () => {
+  const requested = { type: 'agent.widget.requested', seq: 4, occurredAt: '2026-09-04T14:39:00Z', payload: { widgetId: 'w-a', widgetType: 'chart', title: 'Errors', source: 'cloudwatch', resource: 'r', rationale: 'why' } };
+
+  it('folds the widget events into a detail with the deployment executor kind, reading the timeline once by tenant', async () => {
+    const h = harness([requested, validated('w-a', 'mod-a')]);
+    const out = await h.svc.getWidgetDetail('acme', 'inc-1', 'w-a');
+    expect(h.incidents.getTimelineByTenant).toHaveBeenCalledTimes(1);
+    expect((h.incidents.getTimelineByTenant as jest.Mock).mock.calls[0].slice(0, 2)).toEqual(['tenant-acme', 'inc-1']);
+    expect((h.incidents.getTimelineByTenant as jest.Mock).mock.calls[0][3]).toEqual(['agent.widget.requested', 'agent.widget.validated', 'agent.widget.executed', 'agent.widget.failed']);
+    expect(out).toMatchObject({ widgetId: 'w-a', type: 'chart', title: 'Errors', rationale: 'why', moduleId: 'mod-a', sha256: 'sha256:x', executor: { kind: 'sandbox-worker' }, seqs: { requested: 4, validated: 5 }, requestedAt: '2026-09-04T14:39:00Z' });
+    expect(out).not.toHaveProperty('data');
+    expect(h.engine.renderWidgetWith).not.toHaveBeenCalled();
+  });
+
+  it('404s when no event names the widget, and when the organization is unknown', async () => {
+    const h = harness([requested, validated('w-a', 'mod-a')]);
+    await expect(h.svc.getWidgetDetail('acme', 'inc-1', 'w-missing')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.svc.getWidgetDetail('nope', 'inc-1', 'w-a')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
 
 describe('DashboardsService.getWidgetsData', () => {
   it('reads the timeline once with a type filter, resolves every id, and reports unknown ids per widget', async () => {

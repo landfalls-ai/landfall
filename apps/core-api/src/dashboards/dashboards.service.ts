@@ -13,14 +13,16 @@
 // cache, and a module missing from this process (restart) is rebuilt from the
 // build inputs the `agent.widget.validated` event recorded.
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
-import type { WidgetIntent } from '@landfall/contracts';
+import type { WidgetDetail, WidgetIntent } from '@landfall/contracts';
 import type { WidgetType } from '@landfall/dashboard-engine';
 import { incidentWindow, parseWindow, type ResolvedWindow, type TimeWindow } from '@landfall/widget-catalog';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine, type RenderedWidget } from './dashboards.engine';
 import type { BuildInputs } from './widget-build.service';
 import { WidgetDataCache } from './widget-data-cache';
+import { DETAIL_EVENT_TYPES, foldWidgetDetail } from './widget-detail';
 
 import { MAX_BATCH_WIDGETS } from '@landfall/contracts';
 
@@ -94,7 +96,23 @@ export class DashboardsService {
     private readonly incidents: IncidentsService,
     private readonly engine: DashboardsEngine,
     private readonly prisma: PrismaService,
+    // 20260921-092354 (widget info view): only for `widgetExecutor.executor`, the
+    // deployment's executor kind reported on the widget detail (research R4).
+    private readonly config: AppConfigService,
   ) {}
+
+  /**
+   * 20260921-092354 (widget menu and info view, R4): one widget's build record,
+   * folded from its `agent.widget.*` events. A pure timeline read: never builds,
+   * renders or queries a source. 404 when no event on this incident names the id.
+   */
+  async getWidgetDetail(slug: string, incidentId: string, widgetId: string): Promise<WidgetDetail> {
+    const tenantId = await this.resolveTenantId(slug);
+    const timeline = await this.incidents.getTimelineByTenant(tenantId, incidentId, undefined, DETAIL_EVENT_TYPES);
+    const detail = foldWidgetDetail(timeline, widgetId, this.config.widgetExecutor.executor);
+    if (!detail) throw new NotFoundException(`widget ${widgetId} not found`);
+    return detail;
+  }
 
   /** Build (or extend) the dashboard: produce each widget module, append a new version event. */
   async build(slug: string, incidentId: string, intents: WidgetIntent[], actor: string): Promise<DashboardVersionView> {

@@ -42,7 +42,7 @@ import { App } from './App';
 import { call } from './daemon';
 import { destinationFromRoute, routeFor, type Destination } from './navigation';
 import { createEdgeTransport, EDGE_SENTINEL_ORIGIN } from './transport';
-import { installEdgeOrgHost } from './org-host';
+import { installEdgeOrgHost, orgHostBindings } from './org-host';
 import './panel.css';
 
 /** The one transport, shared by the lib (through the host) and the page
@@ -64,6 +64,9 @@ configureWarRoomUi({
   // rule 4); the lib's own refresh hook stays absent, byte-identical to the
   // pre-feature-114 behaviour.
   transport,
+  // Feature 20260921-092354: the web origin arrives with the daemon's status
+  // after sign-in; `App.tsx` keeps `orgHostBindings.webBase` current.
+  webBase: () => orgHostBindings.webBase || undefined,
   href: {
     org: () => routeFor({ page: 'home' }),
     warroom: (slug, incident, sub) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'canvas', ...(sub ? { sub } : {}) }),
