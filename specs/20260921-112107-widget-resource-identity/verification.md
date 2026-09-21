@@ -60,11 +60,28 @@ CI, so they had drifted:
   tab badge to show the room's waiting count when the 2026-09-13 change made it the viewer's own
   actionable count.
 
-## Not run here (owed)
+## The index, proved against a real Postgres
 
-- The index is exercised only by the unit tests' query shape: CI and local dev use `db push`, so
-  migration `0068` is absent there. An `EXPLAIN` against a Postgres with the migration applied is
-  owed before anyone relies on the page at scale.
+CI and local dev use `db push`, so migration `0068` is absent in both. To check the planner actually
+matches the index, I built a throwaway database on the local Postgres 16, created a table with the
+columns the read touches, loaded 200,000 rows across 20 tenants and 2,000 incidents (one row in
+forty carrying an `entityKey`, so the partial index stays genuinely partial), applied the migration
+verbatim, and ran `EXPLAIN (ANALYZE, BUFFERS)` on the three query shapes the service runs. The
+database was dropped afterwards; the organisation's own database was never touched.
+
+| Query | Plan | Buffers | Time |
+|---|---|---|---|
+| widget rows (`agent.widget.validated`) | Bitmap Index Scan on `timeline_events_entity_key` | 173 | 0.44 ms |
+| trigger rows (`incident.triggered`) | Bitmap Index Scan on `timeline_events_entity_key` | 171 | 0.22 ms |
+| `COUNT(DISTINCT incident_id)` | Bitmap Index Scan on `timeline_events_entity_key` | 170 | 0.08 ms |
+| **control**: the Prisma Json-path form (`payload @> '{...}'`) | **Parallel Seq Scan**, 66,611 rows removed by filter | **3,491** | 6.86 ms |
+
+The control row is the point. The design note in `resources.service.ts` says the read must use
+`$queryRaw` with the identical `payload->>'entityKey'` expression because Prisma's own Json filter
+compiles to a containment test that cannot match an expression index. That is now measured, not
+asserted: the same logical query costs twenty times the buffers and scans the table.
+
+## Not run here (owed)
 - No backfill: widgets built before this feature carry no entity, so they do not appear on a
   resource page. Recorded in the spec's assumptions.
 - `edge.widget.entity` is accepted but nothing sends one yet; a `landfall-cli` follow-up is owed.
