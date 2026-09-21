@@ -2,9 +2,10 @@
 
 **Feature Branch**: `20260921-101054-war-room-chat-context`
 **Created**: 2026-09-21
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
-line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
-because it reads as unbuilt work. See specs/README.md. -->
+**Status**: Implemented (branch `20260921-101054-war-room-chat-context`, PR pending) <!-- Draft →
+Planned → Implemented (PR #N) → Superseded by <spec>. All 62 tasks done; see verification.md for
+the test matrix, the live checks and what is still owed by the operator. Update the PR number when
+it opens. -->
 **Input**: User description: "War-room chat and context upgrade. Two halves, one feature. CONTEXT
 (what the investigation knows): add-context chips, component-scoped investigation, an org
 instructions file, runbook links from the trigger, memory proposals, related past incidents as

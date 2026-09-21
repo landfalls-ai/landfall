@@ -261,42 +261,42 @@ own.
 **Goal**: memory proposals, related cards, change cards, staged placeholder, docs.
 **Independent Test**: quickstart Phase 4; harness `org-memory-cited` with the accept step.
 
-- [ ] T052 [US4] `org-memory-extraction.service.ts` emits `memory.proposed` (≤ 3 facts) instead
+- [x] T052 [US4] `org-memory-extraction.service.ts` emits `memory.proposed` (≤ 3 facts) instead
       of writing; `MemoryProposalService` reactor folds `memory.proposal.decided`, writes through
       `MemoryStore.createManual` (extended with `expiresAt`, `sourceIncidentIds`) guarded by
       `memory_proposal_decisions`; folds on read and on start; `postgres-memory-store.ts`
       excludes expired rows; specs.
-- [ ] T053 [US4] `MemoryProposalCard.tsx` (Accept / Edit / Reject, expiry picker) rendered from
+- [x] T053 [US4] `MemoryProposalCard.tsx` (Accept / Edit / Reject, expiry picker) rendered from
       `memory.proposed` with decisions folded; Beacon `durable: true` findings also raise a
       proposal (finding port); tests.
-- [ ] T054 [US4] `RelatedIncidentsService` reactor: on `agent.run.started`, `findRelevant` →
+- [x] T054 [US4] `RelatedIncidentsService` reactor: on `agent.run.started`, `findRelevant` →
       `related.suggested` under the OCC marker; `related.judged` → `related_incident_judgments`;
       retriever boost/penalty in the lexical retriever; `RelatedIncidentsCard.tsx`; specs.
-- [ ] T055 [US4] `ChangeCardService` reactor (`SignalsService.invoke` `listCommits` with window,
+- [x] T055 [US4] `ChangeCardService` reactor (`SignalsService.invoke` `listCommits` with window,
       `listPullRequests` filtered by `mergedAt`, ≤ 20 each) → `changes.observed`;
       `POST /o/:slug/integrations/github/repo-mappings/confirm` with audit and
       `repo.mapping.confirmed`; `ChangeCard.tsx` with "confirm mapping"; specs.
-- [ ] T056 [US4] `StagedPlaceholder` row for un-admitted `claim.staged` (member sessions) and
+- [x] T056 [US4] `StagedPlaceholder` row for un-admitted `claim.staged` (member sessions) and
       "admitted by" tag on admission in `ChatStream.tsx`/`messageRenderers.tsx`; remediation
       `SuggestionLine` restyled onto the `AgentRow` anatomy; tests.
-- [ ] T057 [US4] Grandbo explorer shows `expiresAt`; `POST /o/:slug/memory` accepts it;
+- [x] T057 [US4] Grandbo explorer shows `expiresAt`; `POST /o/:slug/memory` accepts it;
       `GET …/memory/entries` returns it.
-- [ ] T058 [US4] Harness `org-memory-cited` check posts an accept decision before expecting a
+- [x] T058 [US4] Harness `org-memory-cited` check posts an accept decision before expecting a
       citation; new check `related-card-present`.
-- [ ] T059 [P] [US4] Docs pages `apps/docs/src/pages/architecture/WarRoomChat.tsx` and
+- [x] T059 [P] [US4] Docs pages `apps/docs/src/pages/architecture/WarRoomChat.tsx` and
       `InvestigationContext.tsx`, `nav.ts` entries, `App.tsx` routes; screenshots per
       quickstart.
-- [ ] T060 [US4] Run tests, typecheck, quickstart Phase 4; open PR 4.
+- [x] T060 [US4] Run tests, typecheck, quickstart Phase 4; open PR 4.
 
 ---
 
 ## Phase 5: Close-out
 
-- [ ] T062 [P] FR-034: every new control (listening toggle, reactions, reply, attach, proposal
+- [x] T062 [P] FR-034: every new control (listening toggle, reactions, reply, attach, proposal
       and card buttons, confirm mapping) renders only when the room host reports a writable
       member session (`canWrite` from `WarRoomHost`); rows and chips render regardless. Tests in
       `RosterStrip`, `ChatStream`, and the cards string-render both states.
-- [ ] T061 Update `spec.md` Status to Implemented (PR numbers), record deployed verification in
+- [x] T061 Update `spec.md` Status to Implemented (PR numbers), record deployed verification in
       `verification-deployed.md`, and note the two follow-ups (CLI brief fields + `set_context`
       in `landfalls-ai/landfall-cli`; pinned rows in `libs/scribe`).
 
