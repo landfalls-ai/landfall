@@ -14,11 +14,15 @@ export interface EmptyStateInput {
   /** The card's own status. */
   status: WidgetVM['status'];
   /**
-   * Is the canvas already showing the incident window? The incident window is the
-   * DEFAULT, so on a canvas nobody has narrowed, offering to widen to it would be
-   * offering to change nothing — which reads as a broken button rather than a choice.
+   * Would widening to the incident window actually show MORE than the canvas already
+   * shows? The incident window is the default, so on a canvas nobody has narrowed the
+   * offer would change nothing — a broken button rather than a choice. And it is not
+   * merely "the viewer picked some other preset": the incident window of a ten-minute-old
+   * incident is about forty minutes long, so offering it to somebody on "Last 24 hours"
+   * would NARROW their view while the button promised the opposite. The caller answers
+   * this by comparing the resolved ranges (`widensToIncident` in `state/canvasView.ts`).
    */
-  windowIsIncident: boolean;
+  wideningWidens: boolean;
   /** Whether the source could not be read, as opposed to the window being empty. */
   unavailable: boolean;
   /** Whether the host wired an action at all. An offer that cannot fire is worse than none. */
@@ -50,7 +54,7 @@ export function emptyStateActions(input: EmptyStateInput): EmptyAction[] {
     if (input.canAsk) out.push('ask-beacon');
     return out;
   }
-  if (input.canWiden && !input.windowIsIncident) out.push('widen');
+  if (input.canWiden && input.wideningWidens) out.push('widen');
   if (input.canAsk) out.push('ask-beacon');
   return out;
 }

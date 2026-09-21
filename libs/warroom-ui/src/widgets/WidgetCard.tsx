@@ -42,7 +42,7 @@ export interface WidgetInteractions {
   onAskBeacon?: () => void;
   onRefreshWidget?: () => void;
   /** Whether the canvas is already on the incident window, so widening is not offered. */
-  windowIsIncident?: boolean;
+  wideningWidens?: boolean;
   /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
   compact?: boolean;
 }
@@ -100,7 +100,7 @@ export function statusDot(w: WidgetVM, quarantined: boolean, now: number = Date.
 function emptyActions(w: WidgetVM, ix: WidgetInteractions): React.ReactElement | null {
   const actions = emptyStateActions({
     status: w.status,
-    windowIsIncident: ix.windowIsIncident !== false,
+    wideningWidens: ix.wideningWidens === true,
     unavailable: sourceUnavailable(w),
     canWiden: Boolean(ix.onWidenToIncident),
     canAsk: Boolean(ix.onAskBeacon),
@@ -138,7 +138,7 @@ function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | nu
   if (w.status === 'failed') {
     return (
       <div className="wg-failed">
-        \u26a0 {w.error}
+        ⚠ {w.error}
         {emptyActions(w, ix)}
       </div>
     );
@@ -259,7 +259,7 @@ interface WidgetCardProps {
   onWidenToIncident?: () => void;
   onAskBeacon?: () => void;
   onRefreshWidget?: () => void;
-  windowIsIncident?: boolean;
+  wideningWidens?: boolean;
 }
 
 /** The body alone (the expand overlay and the info view's versions list). */
@@ -267,7 +267,7 @@ export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement
   return <>{body(widget)}</>;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, windowIsIncident }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, wideningWidens }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
@@ -319,7 +319,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
         {statusDot(widget, quarantined, now)}
         {menu}
       </div>
-      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, windowIsIncident })}</div>
+      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, wideningWidens })}</div>
       {footer}
       {chrome?.grip}
     </div>

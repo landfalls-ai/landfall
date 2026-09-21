@@ -7,7 +7,7 @@ Branch `20260921-180000-canvas-polish`, worktree `.claude/worktrees/widget-revie
 
 | Suite | Result |
 |---|---|
-| `libs/warroom-ui` | 81 suites, **647 tests** green. New: `emptyState.test.ts` (6), `viz/describe.test.ts` (11), `state/canvasDensity.test.ts` (9), plus 7 cases added to `status.test.ts`. |
+| `libs/warroom-ui` | 81 suites, **652 tests** green. New: `emptyState.test.ts` (6), `viz/describe.test.ts` (11), `state/canvasDensity.test.ts` (9), plus 7 cases added to `status.test.ts` and 5 to `state/canvasView.test.ts` for the corrected widen rule. |
 | `apps/web` | 83 green. |
 | `apps/edge` | 1035 of 1036. The one failure is `us7-persona-embed`, the uninitialised `landfall-buzz-pack` submodule in this worktree; it passes in CI and is unrelated. The proxy allow-list suite passes and this feature adds no API function. |
 | `tsc --noEmit` | clean for warroom-ui, web and edge. |
@@ -74,8 +74,45 @@ Everything already learned is in that spec so none of it is rediscovered: the wr
 scope dimension, the unimplementable adoption rule, the size bound, the two call sites, and the
 interactions with hidden cards.
 
-## Not run here (owed)
+## The screenshot pass, and what it caught that a unit test could not
 
-- **A Playwright screenshot pass.** Worth doing for the record, but it is **not a gate**: that suite
-  runs on no branch in CI, which is precisely why every rule in this feature is a unit-tested pure
-  function instead.
+`apps/web/test/e2e/canvas-polish.e2e.ts`, ten cases, green, in both themes and at 400px. The whole
+web suite is **73 green**. It is still **not a gate** — that suite runs on no branch in CI — which
+is why every rule here is also a unit-tested pure function.
+
+Its value is measured rather than claimed: rebuilt against the pre-review wiring, **five of the ten
+go red**, including the one written for the live-wiring bug below. A vacuous regression test is
+worse than none, so this was checked by actually running it both ways.
+
+It also found two things nothing else would have, by the simple act of looking at the picture:
+
+1. **The failed card printed `\u26a0` as six literal characters** instead of the warning sign. A
+   JSX escape that is not an escape, introduced by this feature's own edit to that line. No test
+   asserted the glyph, and typecheck cannot see it.
+2. **The density toggle was a card-shaped column.** `.wr-wall` is the CARD flexbox, so a bare
+   button dropped into it becomes a flex item stretched to the height of the tallest card beside
+   it. The canvas controls now share one right-aligned row (`.wr-canvas-controlbar`) with the
+   hidden-widgets menu, which already knew to claim a full-width row of its own.
+
+## What the automated review changed
+
+Three blocking findings, every one real. Two were live-wiring bugs *around* pure functions that were
+themselves correct and covered — the exact seam this feature's own success criterion cannot reach,
+which is worth recording rather than filing away.
+
+| Finding | What was wrong | What it does now |
+|---|---|---|
+| Two `useCanvasLayout` instances | `CanvasWall` made its own and `CanvasPanel` made a second to read card sizes for compact mode. The hook seeds from localStorage at mount, so the panel's copy froze: a card dragged taller kept being shrunk until something remounted the panel. | One instance, owned by `CanvasPanel`, passed down as a `layout` prop. `keepsOwnSize` was never the bug; what it was asked about was stale. |
+| The widen offer tested a *label* | `windowIsIncident = window === 'incident'` — preset identity. The incident window runs from 30 minutes before the incident opened, so a ten-minute-old incident has a forty-minute window, and a viewer on "Last 24 hours" was offered a "widen" that would have cut their view by a factor of thirty-six. | `widensToIncident()` compares the resolved ranges: the incident window must cover everything the current choice covers and reach further. The prop is `wideningWidens`, so the name states the question. A shift is not a widen either, and an unresolvable window earns no offer. |
+| Compact ignored a vertical resize | The width exemption keyed on `[data-span]` only, but a card dragged straight down carries `data-custom-h` and no span. The CSS comment claimed a rule the CSS did not implement. | Both attributes are excluded, so the CSS and `keepsOwnSize()` agree on what "the viewer resized this" means. |
+
+**Found while fixing the first of those, and not in the review:** the shared canvas's `<CanvasWall>`
+never received `density` at all. Compact mode only dressed the wall inside a sub-investigation view
+— the *less* common one. The screenshots looked right because the bodies take `compact` through a
+different path than the widths do.
+
+All three non-blocking notes were taken too: one `askBeaconAbout()` instead of two copies of it, a
+chart description that names the VISIBLE series rather than ones the legend has hidden, and one
+`isAffectedPlace()` predicate shared by the map and its own description (`pulse` arm included, which
+the description's first version had missed — a marker visible to somebody looking and absent for
+somebody listening).

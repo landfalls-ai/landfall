@@ -58,6 +58,7 @@ import {
   useLiveRoom,
   useLiveWidgets,
   useWindowOverrides,
+  widensToIncident,
   usePresence,
   useResolveIncident,
   useVetting,
@@ -419,7 +420,10 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             // The setter lives here because the window is the page's state; the panel
             // has never held it.
             onWidenToIncident={() => canvasView.setWindow('incident')}
-            windowIsIncident={canvasView.view.window === 'incident'}
+            // Not `window === 'incident'`: a viewer on "Last 24 hours" is not on the
+            // incident window either, and for a young incident that window is FORTY
+            // MINUTES, so the offer has to compare the ranges or it narrows.
+            wideningWidens={widensToIncident(canvasView.view.window, incidentOpenedAt)}
             extra={
               <>
                 <OnCallPanel slug={slug} incident={incident} />

@@ -61,6 +61,19 @@ export function describeSeries(series: readonly ChartSeries[] | undefined, unit?
 }
 
 /**
+ * Is this place in trouble?
+ *
+ * `WorldMap` had its own copy of this, which is what decides the highlighted marker,
+ * the label priority and the draw order. The description below must agree with the
+ * picture, so there is now one predicate and the map imports it — including the
+ * `pulse` arm, which the description's first version missed and which would have made
+ * a pulsing marker visible to somebody looking and absent for somebody listening.
+ */
+export function isAffectedPlace(p: GeoPoint): boolean {
+  return p.tone === 'warning' || p.tone === 'serious' || p.tone === 'critical' || p.pulse === true;
+}
+
+/**
  * A map, described by what is actually worth hearing: which places are in trouble, not
  * how many dots were placed. The existing label says "world map with N placed points",
  * which is a fact about the rendering rather than about the incident.
@@ -68,7 +81,7 @@ export function describeSeries(series: readonly ChartSeries[] | undefined, unit?
 export function describePlaces(points: readonly GeoPoint[] | undefined, unit?: string): string {
   const all = points ?? [];
   if (!all.length) return 'No places to describe.';
-  const affected = all.filter((p) => p.tone === 'critical' || p.tone === 'serious' || p.tone === 'warning');
+  const affected = all.filter(isAffectedPlace);
   if (!affected.length) return `${all.length} place${all.length === 1 ? '' : 's'}, none affected.`;
   const named = affected
     .slice(0, 4)

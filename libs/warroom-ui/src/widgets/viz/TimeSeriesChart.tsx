@@ -143,7 +143,10 @@ export function TimeSeriesChart({
   // because they are what lets somebody operate the brush without a mouse. This summary
   // is the <desc>, which maps to the accessible DESCRIPTION, so neither displaces the
   // other. A non-brushable chart has no instructions to protect and takes it as a name.
-  const summary = React.useMemo(() => describeSeries(series, yAxis?.unit), [series, yAxis?.unit]);
+  // The VISIBLE series, not every series: the legend lets a viewer hide one, and a
+  // description that still named it would tell somebody using a screen reader about a
+  // line nobody can see.
+  const summary = React.useMemo(() => describeSeries(drawable.map((d) => d.s), yAxis?.unit), [drawable, yAxis?.unit]);
 
   const w = Math.max(120, width);
   const h = height;

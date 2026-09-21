@@ -2,7 +2,8 @@
 // SORTABLE, per-viewer-arranged flex-wrap: drag a card by its handle (mouse,
 // touch, or keyboard: focus the handle, Space, arrows, Space) to reorder;
 // drag the corner grip to change its height and width span. Arrangement is
-// persisted per viewer per (incident, scope) by `useCanvasLayout`, never sent
+// persisted per viewer per (incident, scope) by the caller's `useCanvasLayout`,
+// passed in as one `layout` object so nobody else can hold a stale copy; never sent
 // to the server, and new cards append without disturbing it. Drag semantics
 // come from @dnd-kit (headless, so the existing `.wr-wall` / `.wg-card` CSS
 // stays — research R10); the resize grip is ~30 lines of pointer events.
@@ -28,7 +29,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useCanvasLayout } from './hooks/useCanvasLayout';
+import type { CanvasLayoutApi } from './hooks/useCanvasLayout';
 import { CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, type CardSize } from './state/canvasLayout';
 
 export interface WallItem {
@@ -79,9 +80,18 @@ export function splitWallItems(items: readonly WallItem[]): { protected: WallIte
 }
 
 interface CanvasWallProps {
-  slug: string;
-  incident: string;
-  scope: string;
+  /**
+   * The viewer's arrangement, owned by the CALLER.
+   *
+   * This used to be three props (slug, incident, scope) and a `useCanvasLayout`
+   * call right here. `CanvasPanel` then grew a second call to the same hook, to
+   * read a card's size when deciding whether compact mode may shrink it — and
+   * `useCanvasLayout` seeds from localStorage once per mount, so the panel's copy
+   * was frozen the moment the wall's grip wrote a new size. Dragging a card
+   * taller did not stop compact mode from shrinking its body, because the two
+   * components were looking at different objects. One instance, passed down.
+   */
+  layout: CanvasLayoutApi;
   items: WallItem[];
   /** Static content rendered BEFORE the sortable cards (vetting panel, empty state). */
   before?: React.ReactNode;
@@ -158,8 +168,7 @@ function SortableCard({
   return <>{item.render(chrome)}</>;
 }
 
-export function CanvasWall({ slug, incident, scope, items, before, children, density }: CanvasWallProps): React.ReactElement {
-  const layout = useCanvasLayout(slug, incident, scope);
+export function CanvasWall({ layout, items, before, children, density }: CanvasWallProps): React.ReactElement {
   const { protected: protectedItems, sortable } = splitWallItems(items);
   // Only sortable ids ever reach the layout: a saved order naming a protected
   // id is inert because that id is never in `ids`.

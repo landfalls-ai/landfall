@@ -13,7 +13,7 @@
 import React from 'react';
 import { landDots, project, resolveGeoPlaces, type GeoData, type GeoPoint } from '@landfall/widget-catalog';
 import { toneColor } from './palette';
-import { describePlaces } from './describe';
+import { describePlaces, isAffectedPlace } from './describe';
 import { useMeasure } from './useMeasure';
 
 export interface WorldMapProps {
@@ -38,7 +38,9 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
   const points = resolved.points as GeoPoint[];
   const placed = points.filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number');
   const unplaced = points.filter((p) => !(typeof p.lat === 'number' && typeof p.lon === 'number'));
-  const affected = (p: GeoPoint): boolean => p.tone === 'warning' || p.tone === 'serious' || p.tone === 'critical' || p.pulse === true;
+  // One predicate, shared with the description below it, so the picture and the
+  // words can never disagree about which places are in trouble.
+  const affected = isAffectedPlace;
   const recovered = (p: GeoPoint): boolean => !affected(p) && p.peakTone !== undefined && p.peakTone !== 'good' && p.peakTone !== 'neutral';
   const fmtPoint = (p: GeoPoint): string => (p.value !== undefined ? `${p.place} · ${fmt(p.value, p.unit ?? resolved.unit)}` : p.place);
   const labelFor = (p: GeoPoint): string | undefined => p.label ?? (affected(p) ? fmtPoint(p) : recovered(p) && p.detail ? `${p.place} · ${p.detail}` : undefined);

@@ -67,8 +67,38 @@ success criterion of this feature, not an accident.
 - [x] T016 Typecheck and unit suites across warroom-ui, web and edge.
 - [x] T017 `apps/edge/test/proxy-allowlist.spec.ts`: confirm no new `libs/warroom-ui/src/api`
   function was added. Standing check since phases 1 and 3.
-- [ ] T018 (OWED, not a gate) `apps/web/test/e2e/canvas-polish.e2e.ts`: the outage wording, the empty-state
+- [x] T018 (not a gate) `apps/web/test/e2e/canvas-polish.e2e.ts`: the outage wording, the empty-state
   actions, compact mode preserving an explicit resize, both themes. A screenshot record, **not a
-  gate** — Playwright runs on no branch in CI, and the verification says so.
+  gate** — Playwright runs on no branch in CI, and the verification says so. Ten cases, green, and
+  **five of them go red against the pre-review build**, measured rather than assumed.
 - [x] T019 `verification.md`, PR to `dev`, squash-merge on green. Record that the shared wall is
   split out and blocked on one operator decision.
+
+## Phase 6: What the automated review changed
+
+Three blocking findings, all real, all verified against the source before being fixed. Two were
+live-wiring bugs around pure functions that were themselves correct and unit-tested — exactly the
+seam this feature's own success criterion does not reach.
+
+- [x] T020 `CanvasWall` no longer creates its own `useCanvasLayout`; it takes the caller's `layout`
+  as a prop and `CanvasPanel` owns the single instance. The hook seeds from localStorage at mount,
+  so the panel's second copy was frozen: a card dragged taller went on being shrunk by compact mode
+  until something remounted the panel. `CanvasWall.test.tsx` gains the host that owns the layout.
+- [x] T021 **Found while fixing T020:** the shared canvas's `<CanvasWall>` never received `density`
+  at all. Compact only dressed the wall inside a sub-investigation view. The widths worked in the
+  screenshots because the bodies take `compact` through a different path.
+- [x] T022 `widensToIncident(choice, openedAt, now)` in `state/canvasView.ts`, with its own tests:
+  the widen offer compares the resolved RANGES instead of testing the preset for the literal string
+  `'incident'`. A ten-minute-old incident has a forty-minute window, so the old check offered a
+  "widen" to somebody on "Last 24 hours" that would have narrowed them by a factor of thirty-six.
+  The interaction prop is renamed `wideningWidens` so the name states the question.
+- [x] T023 The compact width rules exempt `[data-custom-h]` as well as `[data-span]`, so the CSS
+  and `keepsOwnSize()` agree on what "the viewer resized this" means. A vertical drag sets no span.
+- [x] T024 Non-blocking, all three taken: one `askBeaconAbout()` shared by the menu and the empty
+  state; the chart's `<desc>` describes the VISIBLE series, not ones the legend has hidden; and
+  `isAffectedPlace()` is one predicate the map and its description both use, `pulse` arm included.
+- [x] T025 Two defects the screenshot pass itself found, both invisible to typecheck and to every
+  unit test: the failed card printed `\u26a0` as literal characters (a JSX escape that is not one,
+  introduced by this feature's own edit), and the density toggle was a bare flex child of the card
+  wall, so it stretched into a card-shaped column. The canvas controls now share one right-aligned
+  row with the hidden-widgets menu, which already claimed a full-width row of its own.
