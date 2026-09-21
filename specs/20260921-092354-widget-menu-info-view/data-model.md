@@ -21,8 +21,10 @@ Folded from a widget's `agent.widget.*` events; returned by `GET …/widgets/:wi
 | `seqs` | `{ requested?, validated?, executed?, failed? }` (numbers) | event seqs, for "linked into the timeline" |
 | `requestedAt`, `validatedAt`, `executedAt` | ISO? | event `occurredAt` |
 | `firstRender` | `{ fetchedAt, window?, provenance, status }`? | `executed` payload |
-| `sourceSeqs` | number[]? | `executed.sourceSeqs` |
 | `failure` | `{ stage, error }`? | latest `failed` |
+
+(No `sourceSeqs`: the build service never records one; the client already has it on the VM for the two
+widgets that do.)
 
 Validation: `widgetId` must match `[A-Za-z0-9_.:-]{1,128}` (path param). 404 when no event names it.
 Never includes `data` (the batched endpoint owns data).
@@ -44,7 +46,8 @@ value: { v: 1, ids: string[] }
 ```
 
 Rules: `pruneHidden(hidden, presentIds)` drops ids not on the canvas (called on save and on load);
-protected item ids are never written; corrupt or wrong-version values load as empty.
+the status and remediation widget ids (`STATUS_WIDGET_ID`, `REMEDIATION_WIDGET_ID`) are never written
+and are ignored on load; corrupt or wrong-version values load as empty.
 
 ## 4. Info-view UI state (client, in-memory)
 
@@ -55,11 +58,13 @@ infoReturnFocus: HTMLElement | null  // the ⋯ button to refocus on close
 
 Held in `CanvasPanel` (component state), not the global store: the panel belongs to one canvas view.
 
-## 5. Composer prefill (client, `warroomStore`)
+## 5. Composer prefill and chat jump (client, `warroomStore`)
 
 ```
 composerPrefill: { text: string; nonce: number } | null
-prefillComposer(text: string): void   // increments nonce
+prefillComposer(text: string): void   // increments nonce; Composer consumes on mount AND on change
+jumpToSeq: { seq: number; nonce: number } | null
+jumpTo(seq: number): void             // ChatStream scrolls its data-seq row and clears
 ```
 
 ## 6. Widget reference token (plain text in chat)
@@ -79,8 +84,8 @@ Menu: `closed → open` (trigger) → `closed` (Escape, outside, Tab, activation
 trigger on every close.
 
 Panel: `closed → open(A)` → `open(B)` (Info on another card; no close) → `closed` (Escape, close
-button, trigger focus restore). Mode is derived from viewport width each render: `docked` (≥ 900px) or
-`overlay` (< 900px); switching mode keeps `infoWidgetId`.
+button, trigger focus restore). Mode is derived from the measured width of `.wr-canvas` (a
+`ResizeObserver`): `docked` (≥ 960px) or `overlay` (< 960px); switching mode keeps `infoWidgetId`.
 
 Hidden set: `ids ∪ {id}` on Hide; `ids \ {id}` on Show; `∅` on Show all; pruned against present ids
 on every canvas projection.

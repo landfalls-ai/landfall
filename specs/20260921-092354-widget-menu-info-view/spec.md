@@ -95,8 +95,10 @@ the overlay fallback; switch themes.
    switches to B without closing and reopening.
 4. **Given** the info panel is open, **When** the widget's data refreshes, **Then** the panel's freshness
    and data sections update without the panel closing or losing scroll position.
-5. **Given** the info panel is open, **When** the viewport is narrower than 900px (or becomes so), **Then**
-   the same content is shown in a centred overlay that closes on Escape or on its close control.
+5. **Given** the info panel is open, **When** the canvas area is narrower than 960px (a phone, or a
+   desktop with the chat panel open at its default width), **Then** the same content is shown in a
+   centred overlay that closes on Escape or on its close control; collapsing the chat so the canvas
+   widens docks it without closing.
 6. **Given** the info panel is open and the wall is visible beside it, **When** any card is at the wall's
    right edge, **Then** it is fully visible; the panel pushes the wall rather than covering it.
 7. **Given** a widget whose build details cannot be fetched (network error, or an older widget with no
@@ -163,8 +165,8 @@ reload, confirm they stay hidden for this viewer and not for another user; resto
    widget by title with a Show control that restores it in its previous position, and a "Show all".
 5. **Given** a hidden widget that is later superseded or removed from the timeline, **When** the canvas is
    projected, **Then** the stale hidden entry is dropped and the count reflects only widgets that exist.
-6. **Given** the protected widgets (the investigation status and remediation cards), **When** their menu
-   opens, **Then** Hide is not offered.
+6. **Given** the investigation status card or the remediation card, **When** its menu opens, **Then**
+   Hide is not offered.
 
 ---
 
@@ -215,8 +217,11 @@ reload, confirm they stay hidden for this viewer and not for another user; resto
 
 **Info view**
 
-- **FR-008**: Info MUST open a panel docked to the right of the canvas at 900px viewport width and above; the
-  wall MUST narrow so no card is covered. Below 900px the same content MUST open as a centred overlay.
+- **FR-008**: Info MUST open a panel docked to the right of the canvas whenever the canvas area itself
+  (not the viewport: the chat panel shares the width) is at least 960px wide, leaving the wall at least
+  580px; the wall MUST narrow so no card is covered. When the canvas area is narrower, the same content
+  MUST open as a centred overlay; the mode follows the canvas width live (collapsing or resizing the chat
+  can switch it) without losing which widget is shown.
 - **FR-009**: The panel MUST show these sections when the underlying data exists, and omit a section entirely
   when it does not apply to the widget: What it shows; Resource; Query; Freshness and trust; Data; Versions;
   Build.
@@ -226,8 +231,9 @@ reload, confirm they stay hidden for this viewer and not for another user; resto
   parameters formatted for reading, the window, the group-by and the resolved step, and a Copy-as-JSON control
   that copies the query as recorded.
 - **FR-012**: "Freshness and trust" MUST include the fetch or capture time, the age of the shown data, whether
-  the window is sliding or fixed, the quarantine state, the timeline entries the widget depends on as links
-  that scroll the timeline to that entry, and the creator (the investigating agent, or the edge contributor's
+  the window is sliding or fixed, the quarantine state, the timeline entries the widget depends on (only
+  the status and remediation widgets record any) as links that scroll the chat to that entry, or as
+  plain text with a "quarantined" note when the entry is no longer in the feed, and the creator (the investigating agent, or the edge contributor's
   attribution as shown elsewhere in the product, never a raw identifier).
 - **FR-013**: "Data" MUST show the widget's current payload as a flat table appropriate to its type (series as
   time and value columns, rows as-is, log lines and timeline events as rows, map points as rows, a stat as one
@@ -265,7 +271,8 @@ reload, confirm they stay hidden for this viewer and not for another user; resto
   edge contributions (the existing mutation guard is unchanged and its test still passes).
 - **FR-024**: The canvas toolbar MUST show a "hidden (n)" control whenever n > 0 that lists hidden widgets by
   title and restores any one or all; hidden entries for widgets that no longer exist MUST be pruned.
-- **FR-025**: Protected widgets (investigation status, remediation) MUST NOT offer Hide.
+- **FR-025**: The investigation status widget and the remediation widget (identified by their fixed
+  ids; nothing marks a widget "protected" on the wall any more) MUST NOT offer Hide.
 
 **Non-functional**
 
@@ -315,8 +322,10 @@ reload, confirm they stay hidden for this viewer and not for another user; resto
   concern, out of scope here.
 - Per-viewer state (hidden set) follows the existing pattern for layout and time window: browser storage,
   keyed by organisation, incident and canvas scope.
-- The 900px breakpoint follows the war room's existing narrow-layout threshold; if the product already
-  collapses the chat at a different width, the panel uses that same width so the two never fight.
+- The docked/overlay decision measures the canvas area, not the viewport: with the chat open at its
+  default width a 1280px screen leaves about 700px of canvas, too little to dock a 380px panel beside
+  cards (verified in design review), so on such a screen Info opens as an overlay until the chat is
+  collapsed.
 - Copy link relies on the existing highlight-and-scroll path used when chat announces a new widget; the link
   carries the widget identity in the address so it survives reload.
 - The Expand action is unchanged in behaviour and only moves into the menu.

@@ -46,9 +46,13 @@ open, cached 5 minutes client-side.
 
 **Post-design re-check (after Phase 1)**: unchanged. Design added no table, no event, no dependency.
 
-**Mandatory senior design review** (constitution v1.3.0): run 2026-09-21 by a second pass in this
-session against the live source; findings and fixes recorded in `research.md` (see "Senior review" at
-the end once appended). Not yet run at the time this plan was written; `/speckit.tasks` waits on it.
+**Mandatory senior design review** (constitution v1.3.0): run 2026-09-21, independent reviewer pass
+against the live source at `4b3fb4b6`; 23 findings, 8 must-fix, all fixed in spec/plan/research/
+data-model/contracts before tasks (record: `research.md`, "Senior design review"). The five that
+changed the design: Hide exclusion is by widget id (nothing is `protected` on the wall any more), the
+dock/overlay decision measures the canvas width (960px) rather than the viewport, `?widget=` is
+captured on first render and resolved only after events load, the e2e stubs the full `widgets/data`
+envelope, and three `WidgetCardBadge` assertions are rewritten rather than "kept green".
 
 ## Project Structure
 
@@ -77,17 +81,18 @@ libs/contracts/test/widget-detail.spec.ts          NEW
 apps/core-api/src/dashboards/dashboards.controller.ts   +GET widgets/:widgetId/detail
 apps/core-api/src/dashboards/widget-detail.ts           NEW  foldWidgetDetail(events, executorKind) (pure)
 apps/core-api/src/dashboards/widget-detail.spec.ts      NEW
-apps/core-api/src/dashboards/dashboards.service.ts      +getWidgetDetail (timeline read → fold)
+apps/core-api/src/dashboards/dashboards.service.ts      +getWidgetDetail (timeline read → fold); injects AppConfigService for executor kind
 
 libs/warroom-ui/src/ds/Menu.tsx                    NEW  MenuButton, Menu, MenuItem (research R1)
 libs/warroom-ui/src/ds/Menu.test.tsx               NEW
 libs/warroom-ui/src/ds/SidePanel.tsx               NEW  (research R2)
-libs/warroom-ui/src/ds/useMediaQuery.ts            NEW
+libs/warroom-ui/src/ds/useElementWidth.ts          NEW  ResizeObserver hook (dock/overlay decision)
 libs/warroom-ui/src/ds/index.ts                    +exports
 libs/warroom-ui/src/ds/ds.css                      +.ds-menu, .ds-sidepanel
 
 libs/warroom-ui/src/widgets/status.ts              NEW  statusOf(w, quarantined, now) (pulled out of WidgetCard.statusBadge)
-libs/warroom-ui/src/widgets/status.test.ts         NEW  (moves the badge-text cases)
+libs/warroom-ui/src/widgets/status.test.ts         NEW
+libs/warroom-ui/src/widgets/WidgetCardBadge.test.tsx     three face assertions rewritten (research R3)
 libs/warroom-ui/src/widgets/WidgetCard.tsx         face reduced; dot; menu slot; versions/provenance removed
 libs/warroom-ui/src/widgets/WidgetMenu.tsx         NEW  the ⋯ menu for a widget (items per FR-006)
 libs/warroom-ui/src/widgets/WidgetInfoPanel.tsx    NEW  sections 1–7 (contracts/ui-surfaces.md)
@@ -103,16 +108,18 @@ libs/warroom-ui/src/warroom/hooks/useHiddenWidgets.ts    NEW
 libs/warroom-ui/src/warroom/hooks/useLiveWidgets.ts      +refetchOne, fetchingIds, lastRender merge (research R8)
 libs/warroom-ui/src/warroom/hooks/useLiveWidgets.merge.test.ts  +lastRender cases
 libs/warroom-ui/src/warroom/hooks/useWidgetDetail.ts     NEW  useQuery over getWidgetDetail
-libs/warroom-ui/src/warroom/state/warroomStore.ts        +composerPrefill, prefillComposer (research R7)
-libs/warroom-ui/src/warroom/Composer.tsx                 consumes prefill; focuses input
+libs/warroom-ui/src/warroom/state/warroomStore.ts        +composerPrefill/prefillComposer, jumpToSeq/jumpTo (research R7, R4)
+libs/warroom-ui/src/warroom/Composer.tsx                 consumes prefill on mount and change; focuses input
+libs/warroom-ui/src/warroom/ChatStream.tsx               consumes jumpToSeq (scroll to [data-seq])
 libs/warroom-ui/src/warroom/CanvasPanel.tsx              menu wiring, info state, split row, hidden filter, protected exclusion
 libs/warroom-ui/src/warroom/CanvasToolbar.tsx            +hidden (n) control
 libs/warroom-ui/src/warroom/warroom.css                  +.wr-canvas-split, .wr-info, toolbar hidden control
 libs/warroom-ui/src/api/warroom.ts                       +getWidgetDetail
-libs/warroom-ui/src/host.ts                              +optional webBase (Copy link in the panel)
 
-apps/web/src/pages/WarRoomPage.tsx                 ?widget= on mount → flashWidget / notice; passes refetchOne/fetchingIds/prefill wiring
-apps/web/src/host.ts (or wherever warRoomHost is configured)   webBase = window.location.origin
+apps/web/src/pages/WarRoomPage.tsx                 ?widget= captured in a useState initializer (before the mount-time URL rewrite at :171), resolved after events load → flashWidget / notice; passes refetchOne/fetchingIds
+apps/web/src/app/warroomUiHost.ts                  webBase: () => window.location.origin
+libs/warroom-ui/src/host.ts                        +webBase?: () => string | undefined
+apps/edge/src/panel/ui/org-host.ts (or App.tsx)    webBase: () => status.config.webBase
 apps/web/test/e2e/widget-menu.e2e.ts               NEW  (research R10)
 apps/edge/src/panel/ui/pages/IncidentPage.tsx      pass the same new CanvasPanel props (no other change)
 apps/docs/src/pages/reference/Widgets.tsx          one paragraph + screenshot: the menu and the info view

@@ -30,9 +30,12 @@ Removed from the face: `.wg-window`, `.wg-pinned`, `SourceBadge`, `.wg-status` t
   <li role="menuitem">Copy link</li>            (when the host can mint a web link)
   <li role="menuitem">Ask Beacon about this widget</li>
   <li role="separator"></li>
-  <li role="menuitem">Hide</li>                 (not on protected items)
+  <li role="menuitem">Hide</li>                 (not on w-status / w-remediation)
 </ul>
 ```
+
+CSS: `.ds-menu` resets font-size/transform/letter-spacing (the head is 10px uppercase); anchored to
+`.wg-card`; the card with an open menu gets `z-index: 5`.
 
 Keyboard: Enter/Space/ArrowDown open + focus first; ArrowUp open + focus last; ArrowUp/Down wrap;
 Home/End; Escape closes + refocuses trigger; Tab closes; Enter/Space activates; outside pointerdown
@@ -40,9 +43,11 @@ closes. Pointer: click toggles. Items are `<li role="menuitem">` with `tabindex=
 
 ## Info panel (`ds/SidePanel` + `warroom/WidgetInfoPanel`)
 
-Docked (≥ 900px): `<aside class="wr-info" role="complementary" aria-label="Widget info: <title>">` as the
-right child of `.wr-canvas-split`, width 380px, own vertical scroll. Overlay (< 900px): the same
-`WidgetInfoBody` inside `ds/Modal`.
+Docked (canvas area ≥ 960px, measured with a ResizeObserver on `.wr-canvas`): `<aside class="wr-info"
+role="complementary" aria-label="Widget info: <title>">` as the right child of `.wr-canvas-split`,
+width 380px, own vertical scroll. Overlay (canvas < 960px): the same `WidgetInfoBody` inside
+`ds/Modal`. Focus: the caller moves focus to the panel title on open and back to the ⋯ trigger on
+close in both modes (`ds/Modal` manages none of it).
 
 Sections (each a `<section>` with an `<h3>`; omitted when it has nothing to show):
 
@@ -51,8 +56,9 @@ Sections (each a `<section>` with an `<h3>`; omitted when it has nothing to show
 3. **Query**: definition list (source, operation, connection, account, window, group-by, step) +
    `<pre>` of `params` + "Copy as JSON" (copies `detail.query`).
 4. **Freshness and trust**: fetched/captured at (absolute + ago), sliding vs fixed, `refresh` state
-   word, quarantine line, "Depends on timeline #N" links (each calls `onShowSeq(seq)`, which scrolls
-   the chat/timeline to that seq via the existing `flash`/attention path), creator line.
+   word, quarantine line, "Depends on timeline #N" (from `WidgetVM.sourceSeqs`; each is a button that
+   calls the store's `jumpTo(seq)`, consumed by `ChatStream`; a seq in `quarantinedSeqs` renders as
+   text with "quarantined"), creator line.
 5. **Data**: `<table>` from `flattenWidgetData`, 500-row cap with count, "Download CSV".
 6. **Versions**: the former `.wg-versions` list, newest first, each with meta + body.
 7. **Build**: moduleId, sha256, executor kind, `pluginCalls` rows (source, operation, fetchedAt,
@@ -73,4 +79,9 @@ widget ("Show · <title>"), separator, "Show all".
 
 ## Store
 
-`composerPrefill`, `prefillComposer(text)` on `useWarroomStore`.
+`composerPrefill`, `prefillComposer(text)`, `jumpToSeq`, `jumpTo(seq)` on `useWarroomStore`.
+
+## Host
+
+`WarRoomHost.webBase?: () => string | undefined` (web: `window.location.origin`; Edge: the daemon's
+`status.config.webBase`). Copy link is offered only when it returns a value.

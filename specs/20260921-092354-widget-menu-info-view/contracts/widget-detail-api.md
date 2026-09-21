@@ -40,13 +40,14 @@ Read-only: never builds, renders, refreshes or queries a source. Not audited as 
     "fetchedAt": "2026-09-21T09:01:15.900Z",
     "window": { "from": "2026-09-21T06:01:15.000Z", "to": "2026-09-21T09:01:15.000Z" },
     "provenance": { "source": "cloudwatch", "operation": "getMetricData", "resource": "arn:…", "moduleId": "mod_9f2…", "sha256": "3b1c…", "connectionId": "conn_01H…" }
-  },
-  "sourceSeqs": [38]
+  }
 }
 ```
 
 Fields absent when not recorded: `rationale`, `query`, `window`, `moduleId`, `sha256`, `firstRender`,
-`sourceSeqs`, `failure`, each `*At`, each `seqs.*`. `query.params` is returned exactly as signed (no
+`failure`, each `*At`, each `seqs.*`. There is no `sourceSeqs` field: `WidgetBuildService` never writes
+one (design review finding 8); the status and remediation widgets that do carry `sourceSeqs` already
+reach the client through `projectWidgets` (`WidgetVM.sourceSeqs`). `query.params` is returned exactly as signed (no
 redaction, no reformatting), because it is the audit record and is already readable on the timeline.
 
 ## Errors
