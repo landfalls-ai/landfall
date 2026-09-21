@@ -4,7 +4,7 @@
 // The link tests are the ones that matter. Asking the host to open a URL is egress
 // performed on the frame's behalf, and widget data is agent-derived from telemetry and
 // repository integrations, so a URL inside it is attacker-influenceable.
-import { landfallUrl, readPayload, isToolResultNotification, payloadOf, CANVAS_META_KEY } from './bridge';
+import { landfallUrl, readPayload, isToolResultNotification, payloadOf, installBridge, CANVAS_META_KEY, type CanvasPayload } from './bridge';
 
 describe('landfallUrl', () => {
   it('builds a link from a server-supplied base and validated fragments', () => {
@@ -120,5 +120,84 @@ describe('the envelope the SERVER actually sends', () => {
     const msg = { jsonrpc: '2.0' as const, method: 'ui/notifications/tool-result', params: { ...serverResult, _meta: { [CANVAS_META_KEY]: hostile } } };
     const payload = readPayload(payloadOf(msg));
     expect(payload?.openUrl).toBeUndefined();
+  });
+});
+
+describe('installBridge', () => {
+  // The transport itself, driven against a fake window. Worth testing rather than
+  // trusting: the source check below is the frame's only guard on who may drive it,
+  // and an untested security check is a security check that quietly stops working.
+  type Listener = (ev: { data: unknown; source: unknown }) => void;
+
+  function fakeWindow() {
+    const listeners: Listener[] = [];
+    const posted: unknown[] = [];
+    const parent = { postMessage: (m: unknown) => posted.push(m) };
+    const win = {
+      parent,
+      addEventListener: (_t: string, fn: Listener) => listeners.push(fn),
+      removeEventListener: (_t: string, fn: Listener) => {
+        const i = listeners.indexOf(fn);
+        if (i >= 0) listeners.splice(i, 1);
+      },
+    };
+    return { win, parent, posted, deliver: (data: unknown, source: unknown) => listeners.forEach((fn) => fn({ data, source })), count: () => listeners.length };
+  }
+
+  const canvas = { title: 'CloudFront 5xx', widgets: [{ id: 'w', type: 'chart', title: 'c', status: 'rendered', data: {} }] };
+  const note = { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { _meta: { [CANVAS_META_KEY]: canvas } } };
+
+  let env: ReturnType<typeof fakeWindow>;
+  let teardown: () => void;
+  let rendered: Array<CanvasPayload | null>;
+
+  beforeEach(() => {
+    env = fakeWindow();
+    (globalThis as unknown as { window: unknown }).window = env.win;
+    rendered = [];
+    teardown = installBridge((p) => rendered.push(p));
+  });
+
+  afterEach(() => {
+    teardown();
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+
+  it('announces itself to the host exactly once, and asks for nothing else', () => {
+    expect(env.posted).toHaveLength(1);
+    expect(env.posted[0]).toMatchObject({ jsonrpc: '2.0', method: 'ui/initialize' });
+  });
+
+  it('renders a canvas delivered by its parent', () => {
+    env.deliver(note, env.parent);
+    expect(rendered).toHaveLength(1);
+    expect(rendered[0]?.widgets).toHaveLength(1);
+  });
+
+  it('IGNORES a message from anything other than its parent', () => {
+    // The guard the review flagged as untested. A sibling frame or an injected
+    // window must not be able to drive what a responder is shown.
+    env.deliver(note, { notTheParent: true });
+    expect(rendered).toHaveLength(0);
+  });
+
+  it('ignores a message from its parent that is not a tool result', () => {
+    env.deliver({ jsonrpc: '2.0', method: 'ui/something-else' }, env.parent);
+    env.deliver({ hello: 'world' }, env.parent);
+    expect(rendered).toHaveLength(0);
+  });
+
+  it('never calls a tool or asks for a display mode', () => {
+    env.deliver(note, env.parent);
+    const methods = env.posted.map((m) => (m as { method?: string }).method);
+    expect(methods).not.toContain('tools/call');
+    expect(methods).not.toContain('ui/request-display-mode');
+  });
+
+  it('stops listening after teardown', () => {
+    teardown();
+    expect(env.count()).toBe(0);
+    env.deliver(note, env.parent);
+    expect(rendered).toHaveLength(0);
   });
 });

@@ -78,8 +78,12 @@ carries nothing a responder could mistake for a live control.
   transport and why this is the better design anyway. A test asserts the text is byte-identical.
 - **FR-005**: The UI is read-only. It calls no tool, writes nothing, and makes no network request
   of its own.
-- **FR-005a**: **There is no outward link, and the reason is a guardrail.** The first draft had the
-  card offer "Open in Landfall". Building that link needs the incident's id, and `incidentId` is on
+- **FR-005a**: **The card offers no outward link, and the reason is a guardrail.** To be precise
+  about what that means in the code, because "removed" would overstate it: the frame's link
+  machinery is still present and still enforced, it is simply never given inputs. The server sends
+  no origin and no identifier, so `landfallUrl` can never return a URL and the link element never
+  renders. It is starved, not deleted, and it is kept that way on purpose so the rule it encodes
+  stays under test. The first draft had the card offer "Open in Landfall". Building that link needs the incident's id, and `incidentId` is on
   this connector's raw-identifier drop list by name: `redact.ts` records that exempting it was a
   real identity-guardrail violation, and states that a result carrying it is a bug. The web app
   resolves an incident only by that id; no route takes the human-readable reference the connector
