@@ -76,11 +76,43 @@ carries nothing a responder could mistake for a live control.
   ignores an unknown key and renders the text it already renders. The server never inspects client
   capabilities. Research R2 records why the review's negotiated approach cannot work against this
   transport and why this is the better design anyway. A test asserts the text is byte-identical.
-- **FR-005**: The UI is read-only. It may ask the host to open a link into Landfall. It does not
-  call tools, does not write, and does not reach the network.
+- **FR-005**: The UI is read-only. It calls no tool, writes nothing, and makes no network request
+  of its own.
+- **FR-005a**: **Every outward link is constructed by Landfall, never taken from the payload.** The
+  one outward action asks the host to open a page under Landfall's own public base URL, built from
+  the incident and widget identifiers. A URL carried inside widget data renders as inert text.
+  This matters because asking the host to open a link IS egress performed on the frame's behalf,
+  and widget data is agent-derived from telemetry and repository integrations, so a payload URL is
+  attacker-influenceable. Inside the war room such a link is an ordinary anchor on Landfall's own
+  page; inside somebody else's chat client it would be a way to exfiltrate incident text or phish a
+  responder. The design review caught that the first draft of FR-005 claimed "reaches no network"
+  while the plan itself added exactly this channel.
+- **FR-005b**: The UI resource itself carries **no tenant data**. It is a static document; the
+  incident's widgets arrive at render time in the tool result. The resource read is nonetheless
+  gated on the same read scope every tool requires, so that embedding data later cannot silently
+  become an ungated path.
 - **FR-006**: Every string it renders is treated as text, exactly as the canvas treats it.
 - **FR-007**: The suggest-only guarantee, the comms approval gate and the mutation guard are
   untouched. Nothing rendered here can approve, execute or change anything.
+- **FR-008**: The server **declares** the UI extension in its capabilities, unconditionally and
+  identically on every request. It never inspects the client's. Declaring is what makes a host look
+  at the UI metadata at all: a conforming host that sees no server declaration treats every tool as
+  text-only and ignores the metadata entirely. This is safe against the per-request transport
+  because capabilities are fixed when the server object is constructed.
+- **FR-009**: Widget data returned to a host passes the same redaction the connector applies to
+  every other result. No payload leaves by a path that skips it.
+- **FR-010**: A widget that Landfall re-reads live is resolved **per viewer** at request time,
+  through the existing credential wall, rather than served from whatever was last written to the
+  timeline. A responder without entitlement to a source sees what they would see in the war room.
+
+### Stated plainly, because it is a real consequence
+
+**What Landfall renders into somebody else's client is then held in somebody else's transcript.**
+Today the connector returns bounded prose. Widget payloads add chart series, table rows and log
+lines, and the host persists that in a chat history outside Landfall's tenancy and outside its
+retention. Tenant isolation at the point of request is unchanged and per-viewer resolution is
+preserved, but the frozen result afterwards is not Landfall's to govern. Anyone enabling this for an
+organisation should know that.
 
 ### Out of scope
 
@@ -102,6 +134,9 @@ carries nothing a responder could mistake for a live control.
 - **SC-002**: A responder in a non-supporting host sees exactly what they see today.
 - **SC-003**: The rendered document requests nothing from any origin. Verified by asserting the
   built artifact contains no absolute URL, no `fetch`, and no external `src` or `href`.
-- **SC-004**: The document stays small enough to sit in a chat panel. The bundled typefaces are
+- **SC-005**: A chart renders with its actual series, not an empty frame. This is called out because
+  the obvious implementation produces exactly that empty frame: a query-backed widget carries no
+  data on the timeline at all.
+- **SC-004**: The built document is under 400 KB. That is an asserted number, not a sentiment. The bundled typefaces are
   deliberately not shipped (1.6 MB of them); the cards use a system stack and the spec says so
   rather than claiming pixel parity with the canvas.

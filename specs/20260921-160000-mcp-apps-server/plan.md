@@ -1,113 +1,142 @@
 # Implementation Plan: Landfall's tools render as MCP Apps
 
 **Branch**: `20260921-160000-mcp-apps-server` | **Spec**: `spec.md` | **Research**: `research.md`
-**Input**: §7 of `specs/20260921-widget-review/review.md`, corrected by research R1 to R8.
+**Status**: revised after the senior design review, which returned six must-fix findings.
+**Input**: §7 of `specs/20260921-widget-review/review.md`, corrected by research R1 to R11.
 
 ## Summary
 
 Landfall's hosted MCP connector gains a UI resource: one self-contained HTML document that renders
-the incident's real widget cards with Landfall's own renderers, referenced from the tool definitions
-that carry widget data. Every tool result keeps its text unchanged, so a host without the extension
-sees exactly what it sees today.
+widget cards with Landfall's own renderers, referenced from the tool definitions that carry widget
+data. Every tool result keeps its text unchanged, so a host without the extension sees exactly what
+it sees today.
 
-No client-capability inspection, no transport change, no third-party `ui://` hosting anywhere, and
-no change to the suggest-only guarantee, the comms gate or the widget mutation guard.
+No client-capability inspection, no transport change, no third-party `ui://` hosting, and no change
+to the suggest-only guarantee, the comms gate or the widget mutation guard.
 
-## What the research changed
+## What the reviews changed
 
-| The review said | What the source says |
+The origin review was wrong on five points; my own first plan was then wrong on six more. Both sets
+are recorded because each was a way to ship a green build that did nothing or did harm.
+
+| Claim | What the source says |
 |---|---|
-| Check client capabilities and fall back to text | The connector builds a **new stateless `Server` per HTTP request**, so `getClientCapabilities()` is `undefined` during `tools/call`. Fallback is made structural instead: the text always ships. |
-| Put it behind "the artifact viewer's rules (isolated origin, `resourceDomains`…)" | `resourceDomains` exists nowhere in this repo. The artifact CSP is `default-src 'none'; …; sandbox`, which forbids scripts outright. An MCP App is a **new** execution surface, not that one with different bytes. |
-| Four named tools get a UI version | Three of the four carry **no widget data at all**; the reader port has no widget surface. That fold and read is the largest piece of the work. |
-| "Cheap" | core-api cannot compile TSX, `ToolResult` is closed, and the redaction path throws on any 64-plus hex run, which serialized HTML can easily contain. |
-| The Go CLI is a follow-up PR | Its MCP server is hand-rolled, pins an old protocol revision, and has no `_meta` or resources support. Out of scope, recorded. |
+| Check client capabilities and fall back to text | The connector builds a new stateless server per request, so the client's capabilities are absent during a tool call. |
+| …therefore no capability work is needed | **Wrong, and fatal.** The extension is bilateral: the server must *declare* its own support or a conforming host ignores the UI metadata entirely. Declaring is stateless-safe; inspecting is impossible. |
+| Register the resource handlers | **Throws on every request** unless the matching capability is declared too, including ordinary tool calls that have nothing to do with this feature. |
+| Attach the payload outside the redaction gate | A non-sequitur once the document travels separately, and it would have made the widget payload the first-ever exemption to a gate whose design premise is that none exist. |
+| A fold over timeline events yields the cards | **Charts come back empty.** A query-backed widget carries no data on the timeline; it is resolved per viewer through the credential wall. |
+| One outward link is harmless | Asking the host to open a URL is egress on the frame's behalf, and widget data is agent-derived, so a payload URL is attacker-influenceable. |
+| Put it behind the artifact viewer's rules | That CSP is `default-src 'none'` plus `sandbox`, which forbids scripts outright. This is a new execution surface. |
+| Three named tools get a UI version | They carry no widget data at all; the reader port has no widget surface. |
+| The Go CLI is a follow-up PR | Hand-rolled server, pinned old protocol, no `_meta`, no resources. |
+
+## Scope: one feature, deliberately ordered
+
+The design review made a fair case that this is two features, and that the canvas read is where
+every remaining risk lives. I am keeping it as one, but **ordering it so the cut line is clean**:
+the protocol surface lands first and is provable against payloads the connector already returns, and
+the canvas read lands second. If anything has to be dropped, the first half stands alone and is
+still better than text.
 
 ## Technical Context
 
-**Language**: TypeScript 5, strict. **Runtime**: Node 20 (server), a browser iframe (the document).
-**New dependencies**: one, and it needs an argument. Producing a single self-contained HTML file
-from a Vite build is not something the workspace can do today (no `vite-plugin-singlefile`, no
-existing inliner). The plan writes ~40 lines of post-build inlining instead of adding a plugin,
-because the output is one script and one stylesheet and the repo's precedent is to hand-roll small
-build steps (`apps/docs/scripts/prerender.mjs`). **So: no new dependency.**
-**Testing**: Jest per project. The document is asserted as a built artifact (no external origin, no
-`fetch`, size bound) and its renderer is tested through the existing string-render path.
-**Constitution gates**: the new-integration rule does not apply; no external integration is added.
-Buy-over-build is addressed above and in R5.
+**New dependencies**: none. The inliner is about forty lines over one script and one stylesheet,
+consistent with the repo's habit of hand-rolling small build steps. (The forty lines are the
+*inliner*; the entry, the host stub, the explicit CSS list and the alias config are separate work.)
+**Testing**: Jest per project; the document asserted as a built artifact. Research R11 records what
+this class of test structurally cannot catch.
 
 ## Phase ordering
 
-### Phase 1 — the canvas fold and the reader surface (blocking)
-
-`apps/core-api`. The part the review missed.
-
-- `dashboards/canvas-fold.ts`: a pure `foldCanvas(events)` over an incident's widget events,
-  built and tested exactly like its single-widget sibling `widget-detail.ts`. It yields the
-  validated `{ id, type, title, data, entity? }` set, with no renderer and no DOM.
-- The reader port gains one read returning that set, tenant-scoped through the same path every
-  other read uses. It goes through the existing redaction, like every other view.
-- `get_incident_status` carries the widgets. Its existing text is unchanged.
-
-### Phase 2 — the document
-
-`libs/warroom-ui` gains a standalone entry, and a build target produces one HTML file.
-
-- An entry that mounts a minimal read-only root: the cards, nothing else. No room shell, no
-  chat, no live refresh, no brush, no menu. It receives a payload and draws it.
-- A Vite build aliased the way `apps/edge/electron.vite.config.ts:197-255` already does it, in
-  **array form and ordered**, because the object form prefix-rewrites deep CSS imports and breaks
-  the build. Every transitive `@landfall/*` hop needs its own alias; react and react-dom need
-  `dedupe`.
-- A post-build step inlines the one script and the one stylesheet, and asserts the result names no
-  external origin. Fonts are deliberately not inlined (R6).
-- The document is committed as a generated module exporting the string, with a drift test, the
-  `widget-type-table.cjs` pattern.
-
-### Phase 3 — the protocol surface
+### Phase 1 — the protocol surface, provable on its own
 
 `libs/mcp-gateway` and `apps/core-api/src/mcp-gateway`.
 
-- `ToolResult` gains an optional `_meta`, attached at the envelope **outside** `serializeToolResult`,
-  so the document never passes through the redaction assertion that throws on hex runs (R4).
-- A resource catalogue with one entry, `ui://landfall/canvas.html`.
-- `resources/list` and `resources/read` handlers, and the hand-written `mcp-sdk.d.ts` grown to
-  declare the schemas and any `Server` members they need. That file exists because the repo compiles
-  with classic module resolution and cannot read the SDK's `exports` map.
-- `_meta.ui.resourceUri` on the tool definitions that carry widget data.
+- Declare `capabilities.extensions['io.modelcontextprotocol/ui']` **and** `capabilities.resources`,
+  unconditionally, at server construction. Both are required; the second is what stops every
+  request throwing once a resource handler exists.
+- A resource catalogue with one entry, served with `mimeType: 'text/html;profile=mcp-app'`, and
+  **no resource-level `_meta.ui`**, so the host's restrictive default policy applies. That omission
+  is a decision, commented as one.
+- `resources/list` and `resources/read` handlers, gated on the same read scope every tool requires,
+  even though the resource carries no tenant data today.
+- Grow the hand-written `mcp-sdk.d.ts`, which exists because the repo compiles with classic module
+  resolution and cannot read the SDK's `exports` map.
+- `_meta.ui.resourceUri` on the tool descriptors that will carry widget data, **and** on the
+  `tools/list` mapping site, which builds each tool literal field by field and would otherwise drop
+  it silently.
+
+### Phase 2 — the document
+
+`libs/warroom-ui` gains a standalone entry; a build target produces one HTML file.
+
+- A read-only root: cards, nothing else. No room shell, no chat, no live refresh, no menu.
+- **Configure a stub host before the first render**, or the audit-trail and topology cards crash on
+  an unconfigured host lookup inside the entity chip.
+- Deep-import the card and the registry, never the widgets barrel, which drags in a store, the API
+  layer and a markdown library.
+- Import the four stylesheets explicitly and skip the font sheet.
+- `assetsInlineLimit: 0`, or an inline SVG above the default limit emits as a separate file and
+  breaks the no-external-origin guarantee.
+- Aliases in **array form and ordered**; the object form prefix-rewrites deep CSS imports.
+- Commit the result as a generated module with a drift test, the `widget-type-table.cjs` pattern,
+  asserting no external origin and a 400 KB bound.
+
+### Phase 3 — the canvas read, where the risk lives
+
+`libs/mcp-gateway`, `apps/core-api`.
+
+- **Lift the existing browser projection into a package core-api already depends on** and re-export
+  it from `warroom-ui`, so there is one fold and one drift test rather than a second implementation
+  that drifts. It is plain TypeScript; the obstacle was only packaging.
+- Fold the real event vocabulary: the eight `agent.widget.*` types **plus pins**, or the card set
+  differs from the war room's.
+- **Derive the id set from the fold, then delegate execution to the existing per-viewer batch.**
+  This is what makes charts render at all, and it preserves resolve-time entitlement instead of
+  serving whatever was last written to the timeline.
+- Add `serializeToolMeta` beside the existing redaction, applying the same mask, redact and assert
+  steps, following the precedent already set for third-party provider payloads. The widget payload
+  goes through the gate like everything else.
+- `get_incident_status` carries the widgets; its text is unchanged.
 
 ### Phase 4 — the UI side of the protocol
 
-The document speaks the minimum: `ui/initialize`, then receives
-`ui/notifications/tool-result`, and sends `ui/open-link` when a card is clicked. It calls no tool,
-requests no display mode it does not need, and never touches the network. Everything it renders
-comes from the payload the host hands it.
+`ui/initialize`, receive `ui/notifications/tool-result`, send `ui/open-link`. No tool calls, no
+network, no display-mode requests it does not need.
+
+**Every link target is constructed from Landfall's own public base URL.** A URL inside widget data
+renders as inert text. Widget data is agent-derived from telemetry and repository integrations, so a
+payload URL is attacker-influenceable, and inside somebody else's chat client an opened link is a
+way to exfiltrate incident text or phish a responder.
 
 ### Phase 5 — verification
 
-Unit suites, typecheck, the artifact assertions, and the verification record.
+Unit suites, typecheck, artifact assertions, the verification record, and an explicit statement of
+what could not be verified without a live host.
 
 ## Risks, and what is done about each
 
 | Risk | Response |
 |---|---|
-| The redaction path throws on HTML containing a long hex run. | The document never enters that path: `_meta` at the envelope, bytes via `resources/read`. A test feeds a document containing a 64-hex string and asserts no throw. |
-| A stale generated document ships. | A drift test re-renders and compares, the pattern already used for the widget type table. |
-| The Vite alias trap silently rewrites CSS paths. | Array form, ordered, copied from the Edge config with its comment carried over. |
-| The document grows without bound. | A size assertion in the drift test, borrowing the artifact policy's 5 MiB sensibility with a much tighter bound. |
-| Scope creep into the portable-dashboard vision. | Explicit non-goal in the spec. This renders what Landfall already has; authoring from outside is a different feature with per-viewer resolution guarantees a frozen document cannot make. |
-| A new `libs/warroom-ui/src/api` function would break the Edge proxy allow-list. | This feature adds none. Checked before pushing, the standing rule since phases 1 and 3. |
+| The feature silently no-ops because no host looks at the metadata. | Declare the extension capability; assert the declaration in a test. Recorded as unverifiable without a live host. |
+| Every connector request 500s. | Declare `capabilities.resources` in the same edit as the handlers, with a test that a plain tool call still succeeds. |
+| Charts render empty. | Delegate to the per-viewer batch; a test asserts a query-backed widget arrives with series. |
+| The widget payload skips redaction. | It does not: `serializeToolMeta`, same three steps, and a test feeding a real `sha256:` value asserts it is masked rather than thrown on. |
+| A payload URL becomes egress. | Links are constructed from the configured base URL only; payload URLs render as text; a test asserts an attacker-supplied URL never reaches a link target. |
+| Two canvas folds drift. | One fold, lifted into a shared package, with a drift test. |
+| A stale generated document ships. | Drift test re-renders and compares. |
+| A new `libs/warroom-ui/src/api` function would break the Edge proxy allow-list. | This feature adds none; checked before pushing, the standing rule since phases 1 and 3. |
 
 ## Constitution check
 
-- **Buy over build**: a single-file bundler plugin was considered and rejected for ~40 lines of
-  post-build inlining, consistent with `apps/docs/scripts/prerender.mjs`. Recorded in R5.
+- **Buy over build**: a single-file bundler plugin was considered and rejected for a small
+  post-build inliner, consistent with the repo's existing prerender script.
 - **Security first-class**: the document declares no external origin, runs only its own bundled
-  script, renders every string as text through the existing closed contracts, and offers one
-  outward action. No `tools/call` bridge, no network, no write path.
-- **Event-sourced truth**: the canvas fold is a projection over existing timeline events. No new
-  event type.
-- **Human in the loop / suggest only**: untouched. The document cannot approve, execute or change
-  anything.
-- **Test-backed delivery**: the fold, the reader read and the protocol handlers are unit tested; the
-  built document is asserted structurally.
+  script, renders every string as text through the closed contracts, constructs its one outward link
+  itself, and passes its payload through the same redaction as every other result.
+- **Event-sourced truth**: the canvas read is a projection over existing events plus the existing
+  per-viewer executor. No new event type.
+- **Human in the loop / suggest only**: untouched.
+- **Test-backed delivery**: every pure function unit tested; the built document asserted
+  structurally; the limits of that coverage stated rather than implied.

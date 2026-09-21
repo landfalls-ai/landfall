@@ -1,7 +1,17 @@
 # Research: Landfall's tools render as MCP Apps
 
 Every claim below was checked against the live source. The review's §7 recommendation is sound in
-direction and wrong in several specifics, and three of the corrections change what gets built.
+direction and wrong in several specifics.
+
+**Revision, after the senior design review (constitution v1.3.0).** That gate returned six must-fix
+findings, and three of them were errors in THIS document that would have shipped a green build
+doing nothing visible: R2 concluded no capability work was needed when the server must still
+*declare* the extension or no conforming host looks at the metadata; the plan registered resource
+handlers without declaring the matching capability, which throws on every request; and R4 argued a
+real hazard in the wrong place and used it to justify the first-ever exemption to the redaction
+gate, for the one payload that most needs it. Each is corrected below and marked. Two further
+corrections: `resourceDomains` IS a real term from the extension, so R1 was wrong to dismiss it,
+and R5 gave the wrong reason why the browser fold cannot be imported.
 
 ## R1. The review's "cheap" does not survive contact, and one named premise is simply absent
 
@@ -13,8 +23,11 @@ around it is wrong:
 > "If a hosted app is ever wanted, put it behind the artifact viewer's rules (isolated origin,
 > `resourceDomains` only, no `connect-src`, no `tools/call` bridge)"
 
-**`resourceDomains` appears nowhere in this codebase.** The only occurrence of that word in the repo
-is inside the review document itself. The artifact viewer's real posture is stricter and simpler
+**Correction, from the design review**: `resourceDomains` is a real term. It is the extension's own
+resource-level CSP knob (`_meta.ui.csp.resourceDomains`), so the review was naming a protocol field
+rather than inventing one, and dismissing it as fictional was wrong. What is true is narrower and
+still load-bearing: the word appears nowhere in *this codebase*, and the artifact viewer the review
+pointed at does not work the way it implies. The artifact viewer's real posture is stricter and simpler
 (`apps/core-api/src/artifacts/artifacts.controller.ts:82-93`):
 
 ```ts
@@ -47,10 +60,24 @@ its UI on its own definition, as `_meta.ui.resourceUri`, and a tool result carri
 as it always did. A host that does not implement the extension ignores an unknown `_meta` key and
 renders the text. A host that does implement it renders the resource.
 
-**Decision**: this feature never inspects client capabilities. Every tool result keeps its full text
-content unchanged, and the UI is additive. That is a better design than the review's, it removes the
-only genuine blocker, and it makes the graceful-fallback requirement testable by asserting the text
-is unchanged rather than by simulating a host handshake.
+**Correction, from the design review: half of that conclusion was fatal.** The extension is
+*bilateral*. The client advertises its support during `initialize`, and **the server must advertise
+its own** or a conforming host treats every tool as text-only and ignores the UI metadata
+completely. The first draft of this section said "no capability work is needed", which would have
+produced a feature that no host ever rendered, with every test passing.
+
+The distinction that matters:
+
+- **Inspecting** the client's capabilities is impossible here, for the per-request reason above, and
+  is not needed.
+- **Declaring** the server's own capability is both required and trivially safe, because the
+  capabilities object is fixed when the server is constructed and returned from the initialize
+  handler. A per-request server declares it identically every time, carrying no state.
+
+**Decision**: the server unconditionally declares
+`capabilities.extensions['io.modelcontextprotocol/ui']` alongside `tools`, and never reads the
+client's. Every tool result keeps its full text content unchanged, so fallback stays structural and
+testable by asserting the text is byte-identical.
 
 ## R3. Three of the four named tools have no widget data at all
 
@@ -66,11 +93,45 @@ The `IncidentReader` port (`libs/mcp-gateway/src/types.ts:718-743`) has `status`
 reader surface and a new projection. The review does not mention this and it is the largest single
 piece of the idea.
 
-There is a server-side precedent for the fold: `apps/core-api/src/dashboards/widget-detail.ts:95`
-`foldWidgetDetail(events, widgetId, executorKind)` is a pure fold over timeline events for ONE
-widget. The browser's whole-canvas equivalent is `libs/warroom-ui/src/widgets/projectWidgets.ts:41`,
-which core-api cannot import (see R5). The canvas fold therefore lives beside `widget-detail.ts`,
-built the same way and tested the same way.
+### R3a. A fold alone renders EMPTY CHARTS. (New, from the design review, and it is the big one.)
+
+The obvious implementation produces exactly the failure the feature exists to avoid.
+
+**A query-backed widget carries no data on the timeline.** The merge rule is explicit at
+`libs/warroom-ui/src/warroom/hooks/useLiveWidgets.ts:88-91`: no `moduleId` means the timeline
+snapshot IS the data; a `moduleId` means the data must come from the batch. Charts are the
+`moduleId` case. A fold-only payload therefore renders a chart card with no series, and US1's "they
+read the chart" is a blank frame.
+
+The batch is `DashboardsService.getWidgetsData`
+(`apps/core-api/src/dashboards/dashboards.service.ts:186-243`), which re-executes each widget per
+viewer from its signed module through the credential wall (`resolveOne`, `:275-295`).
+
+**This is also the answer to the per-viewer question**, and the reason it is a fix rather than a
+compromise. Delegating to `getWidgetsData` *preserves* the product's resolve-time, per-viewer
+entitlement guarantee. A fold-only payload would have quietly replaced it with whatever the last
+writer happened to put on the timeline, which is a security regression dressed as a simplification.
+
+**Decision**: the reader read derives the widget id set from the fold, then delegates execution to
+`getWidgetsData`. Nothing new is executed; two things that already exist are wired together.
+
+### R3b. Reuse the browser's fold rather than writing a second one
+
+The first draft said `projectWidgets.ts` is something "core-api cannot import (see R5)". The reason
+given was wrong: that file is plain `.ts` with no JSX, no DOM and no React, only a type-only import.
+The real obstacle is packaging, not compilation — `@landfall/warroom-ui` is browser-only by
+construction and is not a core-api dependency.
+
+So the fix is to lift the projection into a package core-api already depends on and have
+`warroom-ui` re-export it, giving **one** fold with **one** drift test. Writing a second
+canvas-membership fold beside `widget-detail.ts` would deliberately create the exact class of
+duplication R7 reports as an actual live bug elsewhere in this repository.
+
+**And the event vocabulary in the first draft was wrong.** There is no `widget.created/updated/removed`.
+The real set is eight `agent.widget.*` types (`libs/contracts/src/dto/agent.ts:143-147`) plus
+`widget.pinned` and `widget.unpinned` (`libs/contracts/src/dto/incidents.ts:30-31`), the latter
+folded browser-side at `libs/warroom-ui/src/warroom/pins.ts:13-16`. **A fold that ignores pins shows
+a different canvas from the war room**, which contradicts the feature's own success criterion.
 
 ## R4. `ToolResult` is closed, and the redaction path will throw on HTML
 
@@ -91,10 +152,34 @@ exit and every result goes through `serializeToolResult`.
 (`:164-168`) **throws** `RedactionViolation` on a match. Any 64-plus hex run in serialized HTML — a
 subresource integrity hash, a content address, a hashed asset name — would trip it.
 
-**Decision**: the HTML never travels inside a serialized view. `_meta` is attached at the
-`ToolResult` envelope, outside `serializeToolResult`, and the document itself is served through
-`resources/read`. That is also the shape the extension wants, so the constraint and the protocol
-agree.
+**Correction, from the design review: the hazard is real, the location was wrong, and the proposed
+escape was worse than the problem.**
+
+The two halves of the original decision did not connect. Once the document is served through
+`resources/read`, which this plan already decided, **no HTML ever reaches `serializeToolResult`**, so
+the stated reason to route around it had already evaporated. What would actually have travelled at
+that envelope is the *widget payload*: chart series, table rows, log lines, entity keys, provenance.
+Routing that around the gate would have dropped both of its layers, the key-shaped drop
+(`tenantid`, `userid`, `incidentid`, `token`, `secret`, `credential`, `redact.ts:25-69`) and the
+value-shaped assertion, for the one payload in this feature that most needs them. `mapping.ts:8-27`
+states the gate's whole premise: every result passes through one function "so both layers are
+applied exactly once and cannot be forgotten by a new capability". This would have been the first
+exemption to a gate designed to have none.
+
+**And the real tripwire is elsewhere.** `libs/dashboard-engine/src/signing/signing.ts:14` emits
+`'sha256:' + …digest('hex')`, a 64-hex run, stamped onto `agent.widget.signed` and
+`agent.widget.validated` and returned by the fold's sibling `foldWidgetDetail`
+(`widget-detail.ts:166-183`). So a canvas payload carrying `sha256` and passing through `ok()`
+throws `RedactionViolation` today. That is reproducible, and it is in the widget *metadata*, not in
+any HTML.
+
+**Decision**: the widget payload goes through redaction like everything else, via a
+`serializeToolMeta` sibling in `redact.ts` that applies `maskRawIdentifiers` then `redact` then
+`assertNoRawIdentifiers`. That is exactly the precedent `get_signal_catalog` and `query_signals`
+already set for third-party payloads (`mapping.ts:296-304`), for the same reason: provider data
+legitimately carries identifiers. The test is a fold output containing a real `sha256:` value,
+asserted to be masked rather than thrown on. The document's bytes still travel by `resources/read`,
+which is the shape the extension wants anyway.
 
 Good news on the SDK side, verified in the installed copy of `@modelcontextprotocol/sdk` 1.29.0
 (pinned at `apps/core-api/package.json:41`): `ToolSchema` carries an optional `_meta`, every result
@@ -173,3 +258,63 @@ one-directional (the CLI's enum must be a subset), so nothing catches it.
 The document Landfall ships must therefore: declare no external origin at all, run only its own
 bundled script, render every string as text through the same renderers, and offer exactly one
 outward action (`ui/open-link` into Landfall). No `tools/call` bridge, no network, no write path.
+
+## R9. The protocol details the first draft never named (new, from the design review)
+
+Each of these is a way to ship something that type-checks and no host renders.
+
+- The resource's `mimeType` MUST be `text/html;profile=mcp-app`.
+- The tool metadata path is `_meta.ui.resourceUri`, with an optional `visibility` defaulting to
+  `["model","app"]`.
+- A result `_meta` key must be namespaced; `modelcontextprotocol.io/` prefixes are reserved.
+- **Registering a `resources/*` handler without declaring `capabilities.resources` throws.** The
+  SDK's `assertRequestHandlerCapability` raises "Server does not support resources"; and because
+  handlers are registered per request inside the request path, this is not a startup failure a smoke
+  test catches, it is a 500 on **every** connector request, including ordinary tool calls that have
+  nothing to do with this feature. The capabilities field is typed loosely enough in the repo's
+  hand-written declarations that the compiler will not save anyone.
+- **The resource-level `_meta.ui` is deliberately omitted.** Not setting `csp.connectDomains`,
+  `resourceDomains`, `frameDomains`, `permissions` or a `domain` is what leaves the host's
+  restrictive default in force. That is a decision, recorded here so nobody later reads its absence
+  as an oversight and "fixes" it.
+- The host's default policy has **no `font-src` at all**, so a base64 font would be blocked outright.
+  That independently confirms the decision to drop the bundled typefaces, on firmer grounds than
+  payload size.
+- `tools/list` builds each tool literal field by field
+  (`apps/core-api/src/mcp-gateway/mcp-gateway.service.ts:258-275`), so a `_meta` added to the tool
+  descriptor never reaches the wire unless that mapping is changed too.
+
+## R10. Four concrete bundle traps (new, from the design review)
+
+The first draft worried about the wrong things. Aliasing is simpler than feared: the card path
+reaches exactly one `@landfall/*` package, so two alias entries plus a react dedupe suffice. The
+Edge config's longer list exists for the panel's API hop, which cards never take. These are the real
+traps:
+
+1. **`EntityChip` throws when the host is unconfigured.** `libs/warroom-ui/src/ds/EntityChip.tsx:47`
+   calls `warRoomHost()` during render, and `libs/warroom-ui/src/host.ts:178-183` throws when it has
+   not been configured. `EntityChip` is rendered by both `EventsBody` and `GraphBody` — the audit
+   trail and topology cards this feature leads with. The entry must configure a stub host before the
+   first render or precisely those two cards crash.
+2. **Do not import the widgets barrel.** `libs/warroom-ui/src/widgets/index.ts` pulls `WidgetMenu`
+   into zustand and `ArtifactCard` into the API layer and a markdown library. Deep-import the card
+   and the registry instead.
+3. **An 11.5 KB inline SVG exceeds Vite's default inline limit** (`ds/AgentMark.tsx`), so it would
+   emit as a separate file and break the no-external-origin guarantee. Set `assetsInlineLimit: 0`.
+4. **The card path does not import its own CSS.** Only the barrel does. The entry must import
+   `ds/base.css`, `ds/tokens.css`, `ds/ds.css` and `widgets.css` explicitly, and must skip
+   `ds/fonts.css`.
+
+Also corrected: the catalogue is a **value** import in three files, not the type-only import the
+first draft implied, and with no `sideEffects: false` the whole catalogue barrel lands in the
+bundle. It carries no dependencies, so this is a size note rather than a blocker. Realistic minified
+single-file size is roughly 275 to 290 KB, of which react and react-dom are about 140 KB. The
+spec's size criterion is therefore an asserted 400 KB rather than a sentiment.
+
+## R11. What cannot be verified here, and must be said
+
+Unit tests, typechecks and artifact assertions all pass whether or not a host ever renders the
+frame. The two failures most likely to ship — not declaring the extension, and throwing on every
+request by registering a handler without its capability — are exactly the class no test in this
+repository can see. A live check against a named host is owed, and the verification record says so
+rather than implying coverage it does not have.
