@@ -52,9 +52,11 @@ export function RunProgressRow({ run, events }: RunProgressRowProps): React.Reac
   const focus = focusLine(run);
   const terminal =
     run.endedSeq != null ? events.find((e) => e.seq === run.endedSeq) : undefined;
+  // A gave-up run's error can be a whole engine dump; the row shows one line
+  // of it and the rest stays in the timeline row for anyone who opens it.
   const error =
     run.status === 'gaveup' && typeof terminal?.payload?.error === 'string'
-      ? String(terminal.payload.error)
+      ? clipError(String(terminal.payload.error))
       : null;
 
   const steps = run.steps;
@@ -117,4 +119,15 @@ export function RunProgressRow({ run, events }: RunProgressRowProps): React.Reac
       {list || <div className="wr-run-steps wr-run-steps--empty">No steps were narrated.</div>}
     </details>
   );
+}
+
+export const RUN_ERROR_MAX = 160;
+
+/** One line, at most RUN_ERROR_MAX characters, never mid-word when avoidable. */
+export function clipError(text: string): string {
+  const oneLine = text.replace(/\s+/g, ' ').trim();
+  if (oneLine.length <= RUN_ERROR_MAX) return oneLine;
+  const cut = oneLine.slice(0, RUN_ERROR_MAX);
+  const atWord = cut.lastIndexOf(' ');
+  return `${atWord > RUN_ERROR_MAX / 2 ? cut.slice(0, atWord) : cut}…`;
 }

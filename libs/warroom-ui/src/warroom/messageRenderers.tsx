@@ -424,7 +424,7 @@ export function HumanRow({
       </span>
       <div className="wr-msg-main">
         <RowMeta name={who} hue={hue} time={time} />
-        <div className="wr-body">{children ?? <Fold text={text ?? ''} />}</div>
+        <div className="wr-msg-body">{children ?? <Fold text={text ?? ''} />}</div>
         {answers && answers.length > 0 && (
           <div className="wr-answered-by">
             {answers.map((a) => (
@@ -478,7 +478,7 @@ export function AgentRow({
       </span>
       <div className="wr-msg-main">
         <RowMeta name={AGENT_NAME} hue="var(--ac)" qualifier={qualifier} time={time} />
-        <div className="wr-body">
+        <div className="wr-msg-body">
           {text !== undefined ? (
             <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} />
           ) : (
@@ -552,7 +552,7 @@ export function ExternalAgentRow({
       </span>
       <div className="wr-msg-main">
         <RowMeta name={name} hue={hue} qualifier={qualifier || via ? q : undefined} time={time} />
-        <div className="wr-body">
+        <div className="wr-msg-body">
           {text !== undefined ? (
             <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} />
           ) : (

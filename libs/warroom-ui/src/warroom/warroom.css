@@ -635,7 +635,10 @@
 .wr-row-time {
   color: var(--t3);
 }
-.wr-body {
+/* The message body inside a row (NOT the page-level .wr-body flex split
+   above; the two used to share a name and the row body inherited
+   row-reverse, which put the chips in the avatar column). */
+.wr-msg-body {
   font-size: 13px;
   line-height: 1.55;
   color: var(--t1);
