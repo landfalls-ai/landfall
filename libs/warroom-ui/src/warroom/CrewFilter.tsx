@@ -3,12 +3,20 @@
 // removed as redundant, feature 024): each carries a small initials avatar.
 //
 // 2026-09-13 (operator directive: "the top bar showing all the connected
-// personnel is getting too big"): the roster opens COLLAPSED — one line with a
-// people icon and the counts (humans here, agents, and how many sessions have
-// left) — and expands on click to the chips. Departed sessions sit behind
-// their own "+N left" toggle even when expanded, so dead sessions never crowd
-// the live ones. While someone is speaking in the voice room, their chip is
-// the one that lights up (`speakingHumanActorId`).
+// personnel is getting too big"): the filter opens COLLAPSED — one line with a
+// people icon — and expands on click to the chips. Departed sessions sit
+// behind their own "+N left" toggle even when expanded, so dead sessions never
+// crowd the live ones. While someone is speaking in the voice room, their chip
+// is the one that lights up (`speakingHumanActorId`).
+//
+// Feature 20260921-101054 (R16): the counts this line used to carry ("2
+// people · 1 agent · 3 left") moved to `RosterStrip`, the row above, which is
+// now the roster. This is the FILTER: the chips narrow the feed to one
+// investigator's trail, and the voice control lives here. `rosterCounts` is
+// kept for the "+N left" toggle and for callers that still read it.
+//
+// Hues are `var(--hue-N)` tokens (research R17); a hex-alpha suffix on one is
+// not a colour, so tints go through `color-mix`.
 import React from 'react';
 import { initials, participantName } from '../lib/format';
 import type { IncidentEvent } from '../api/incidents';
@@ -41,6 +49,11 @@ interface CrewFilterProps {
    * so they are shown from here. */
   voiceParticipants?: string[];
   speakingIdentities?: string[];
+}
+
+/** A translucent tint of a participant hue, safe for a `var()` colour. */
+export function hueTint(color: string, percent = 14): string {
+  return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 }
 
 /** Counts a person once, however many agent sessions they run. */
@@ -110,7 +123,7 @@ export function CrewFilter({
         style={{
           borderColor: color,
           color: active ? '#fff' : color,
-          background: active ? color : `${color}18`,
+          background: active ? color : hueTint(color, 10),
         }}
         onClick={() => setSubTab(p.humanActorId)}
         title={`${p.state === 'present' ? 'Connected now' : p.state === 'away' ? 'Connected, silent' : 'Left the room'}${p.agentInstanceId ? ` · session ${p.agentInstanceId.slice(0, 8)}` : ''}${speaking ? ' · speaking' : ''}`}
@@ -120,7 +133,7 @@ export function CrewFilter({
         <span
           className={`wr-crew-avatar${speaking ? ' wr-crew-avatar--speaking' : ''}`}
           style={{
-            background: `${color}22`,
+            background: hueTint(color),
             borderColor: color,
             color,
             opacity: p.state === 'present' ? 1 : 0.5,
@@ -136,13 +149,10 @@ export function CrewFilter({
     );
   };
 
-  const countLabel = [
-    `${counts.humans} ${counts.humans === 1 ? 'person' : 'people'}`,
-    counts.agents ? `${counts.agents} ${counts.agents === 1 ? 'agent' : 'agents'}` : null,
-    counts.left ? `${counts.left} left` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  // The count line lived here until 20260921-101054; the roster above owns
+  // it now. Only "N left" stays, because departed sessions are not on the
+  // roster (it shows who is here) and this is the one door to their trail.
+  const countLabel = counts.left ? `Filter · ${counts.left} left` : 'Filter';
   // Whoever is speaking shows on the line itself, expanded or not — that is
   // the one presence signal the room needs at a glance.
   const speaker = speakingHumanActorId
@@ -157,8 +167,8 @@ export function CrewFilter({
           className="wr-crew-toggle"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
-          aria-label={expanded ? 'Collapse the roster' : 'Expand the roster'}
-          title={expanded ? 'Collapse the roster' : 'Show everyone in the room'}
+          aria-label={expanded ? 'Collapse the investigator filter' : 'Expand the investigator filter'}
+          title={expanded ? 'Collapse the investigator filter' : "Filter the feed to one investigator's trail"}
         >
           <span className="wr-crew-icon" aria-hidden="true">
             👥
@@ -181,7 +191,7 @@ export function CrewFilter({
                 <span
                   key={id}
                   className={`wr-crew-avatar${talking ? ' wr-crew-avatar--speaking' : ''}`}
-                  style={{ background: `${color}22`, borderColor: color, color }}
+                  style={{ background: hueTint(color), borderColor: color, color }}
                   title={`${nameOf(id)}${talking ? ' · speaking' : ' · in the voice room'}`}
                   data-speaking={talking ? 'true' : undefined}
                 >
@@ -200,7 +210,7 @@ export function CrewFilter({
             <span
               className="wr-crew-avatar wr-crew-avatar--speaking"
               style={{
-                background: `${agentColor(speaker.humanActorId)}22`,
+                background: hueTint(agentColor(speaker.humanActorId)),
                 borderColor: agentColor(speaker.humanActorId),
                 color: agentColor(speaker.humanActorId),
               }}

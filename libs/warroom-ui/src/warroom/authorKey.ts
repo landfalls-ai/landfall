@@ -17,14 +17,26 @@ export interface AuthorLike {
 
 export function authorKey(e: AuthorLike): string | null {
   if (e.type === 'chat.message') return `human:${String(e.actorId ?? '')}`;
+  // 20260921-101054 (T020): a run's progress (`agent.run.*`, `agent.step`) is
+  // folded into one live row by ChatStream and never speaks in the stream, so
+  // it has no voice here and breaks a turn like any system line.
+  if (e.type === 'agent.step') return null;
   if (
     e.type === 'agent.message' ||
     e.type === 'agent.finding' ||
-    e.type === 'agent.hypothesis.raised' ||
-    e.type === 'claim.staged'
+    e.type === 'agent.hypothesis.raised'
   )
     return 'agent';
-  if (e.type === 'edge.finding' || e.type === 'edge.hypothesis') {
+  if (e.type === 'claim.staged') {
+    // 2026-09-13: an admitted claim renders under ITS AUTHOR (messageRenderers
+    // `claim.staged`): a human's (or their agent's) claim is that companion's
+    // voice, only the central agent's own claims are Beacon's.
+    const human = String(e.payload?.['humanActorId'] ?? '');
+    const name = String(e.payload?.['displayName'] ?? '');
+    const central = !human || name === 'Diagnosis Agent' || name === 'diagnosis-agent';
+    return central ? 'agent' : `edge:${human}`;
+  }
+  if (e.type === 'edge.finding' || e.type === 'edge.hypothesis' || e.type === 'edge.query') {
     const human = String(e.payload?.['humanActorId'] ?? '');
     return human ? `edge:${human}` : null;
   }

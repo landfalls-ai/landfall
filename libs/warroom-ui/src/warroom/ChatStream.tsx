@@ -4,14 +4,17 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { IncidentEvent } from '../api/incidents';
 import { AGENT_NAME } from '../lib/format';
+import { projectRuns, type Run } from '../lib/projections/runs';
 import { renderMessage, renderQueryGroup } from './messageRenderers';
 import { deriveAppliedExternally } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
-import { groupChatRows, isQueryGroup } from './coalesceQueries';
+import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
 import { continuationFlags } from './authorKey';
 import { answersFor, attachAutoReplies } from './answers';
 import { WidgetBuildIndicator } from './WidgetBuildIndicator';
 import { deriveWidgetBuild } from './widgetBuild';
+import { RunProgressRow } from './RunProgressRow';
+import './stream.css';
 
 // 20260903-223324 (US2): `edge.widget` left this list — a companion's widget is
 // folded into the one widget-build indicator, not rendered as a chat row.
@@ -111,6 +114,10 @@ export function filterChatEvents(
     // 20260904-090804: a provider's repeat / recovery on an already-open room.
     const isTriggerFollowUp = e.type === 'trigger.repeated' || e.type === 'trigger.recovered';
     const isVoice = VOICE_ROWS.includes(e.type);
+    // 20260921-101054 (FR-009/R5): `agent.step` and the `agent.run.*` trio
+    // already pass through `isAgentChat`; ChatStream folds them into one
+    // RunProgressRow per run. The roster's listening toggle is a system line.
+    const isListening = e.type === 'beacon.listening.changed';
     if (
       !isAgentChat &&
       !isEdge &&
@@ -120,12 +127,14 @@ export function filterChatEvents(
       !isStatus &&
       !isWorkflow &&
       !isTriggerFollowUp &&
-      !isVoice
+      !isVoice &&
+      !isListening
     )
       return false;
     if (subTab !== 'all') {
       // The voice room is the whole room's; it belongs to no sub-investigation.
       if (isVoice) return false;
+      if (isListening) return false;
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
       }
@@ -166,6 +175,78 @@ function flagKindOf(type: string): 'chat.message' | 'finding' {
   return type === 'chat.message' || type === 'agent.message' ? 'chat.message' : 'finding';
 }
 
+/** FR-010: a template-built ("no model") reply, i.e. an automatic failure line. */
+export function isAutoReplyFailure(e: IncidentEvent): boolean {
+  return e.type === 'agent.message' && e.payload?.disclosedAsTemplated === true;
+}
+
+/** A run of consecutive identical auto-reply failures, rendered once with a count. */
+export interface AutoReplyRun {
+  kind: 'autoreply-run';
+  events: IncidentEvent[];
+}
+
+export type StreamRow = ChatRow<IncidentEvent> | AutoReplyRun;
+
+export function isAutoReplyRun(row: StreamRow): row is AutoReplyRun {
+  return (row as AutoReplyRun).kind === 'autoreply-run';
+}
+
+/**
+ * FR-010: consecutive `disclosedAsTemplated` replies with identical text
+ * become one row. Only runs of two or more collapse; a lone failure renders
+ * exactly as before. Pure, so it is testable without React.
+ */
+export function collapseAutoReplyFailures(rows: readonly ChatRow<IncidentEvent>[]): StreamRow[] {
+  const out: StreamRow[] = [];
+  for (const row of rows) {
+    if (!isQueryGroup(row) && isAutoReplyFailure(row)) {
+      const prev = out[out.length - 1];
+      const text = String(row.payload?.text ?? '');
+      if (prev && !isAutoReplyRun(prev) && !isQueryGroup(prev) && isAutoReplyFailure(prev)) {
+        if (String(prev.payload?.text ?? '') === text) {
+          out[out.length - 1] = { kind: 'autoreply-run', events: [prev, row] };
+          continue;
+        }
+      } else if (prev && isAutoReplyRun(prev)) {
+        const last = prev.events[prev.events.length - 1];
+        if (String(last.payload?.text ?? '') === text) {
+          prev.events.push(row);
+          continue;
+        }
+      }
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * FR-009: which visible rows are folded into a RunProgressRow and must not
+ * render on their own — every `agent.step`, and the terminal
+ * `agent.run.concluded|gaveup` of a run that has a visible start. A terminal
+ * with no run open (history from before the start was visible) keeps its
+ * old system-line rendering.
+ */
+export function foldedRunSeqs(events: readonly IncidentEvent[], runs: readonly Run[]): Set<number> {
+  const hidden = new Set<number>();
+  for (const run of runs) {
+    for (const s of run.steps) hidden.add(s.seq);
+    if (run.endedSeq != null) hidden.add(run.endedSeq);
+  }
+  for (const e of events) {
+    if (e.type === 'agent.step' && typeof e.seq === 'number') hidden.add(e.seq);
+  }
+  return hidden;
+}
+
+function listeningLine(e: IncidentEvent): string {
+  const p = e.payload ?? {};
+  const who =
+    typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : 'Someone';
+  return `${who} turned ${AGENT_NAME} listening ${p.listening === false ? 'off' : 'on'}`;
+}
+
 interface ChatStreamProps {
   events: IncidentEvent[];
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
@@ -191,6 +272,13 @@ interface ChatStreamProps {
   /** 20260903-223324 (US2): host override for the widget-build indicator's
    * "show" — a host whose Context tab unmounts the canvas returns to it first. */
   onShowWidget?: (widgetId: string) => void;
+  /** 20260921-101054 (FR-010): retry the question behind a collapsed run of
+   * failed auto-replies. Receives the seq of the LATEST failed `agent.message`
+   * in the run; its `payload.inReplyToSeq` names the question to re-ask. */
+  onRetry?: (seq: number) => void;
+  /** 20260921-101054 (FR-034): a read-only viewer sees every row and none of
+   * the controls (flag, retry). */
+  readOnly?: boolean;
 }
 
 export function ChatStream({
@@ -204,6 +292,8 @@ export function ChatStream({
   shadowExcludedSeqs,
   stagedSourceSeqs,
   onShowWidget,
+  onRetry,
+  readOnly = false,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -230,9 +320,19 @@ export function ChatStream({
   //         VettingPanel's "under review" area;
   //   034 — claims that have not earned admission never enter the feed at all;
   //         they live in the governance widget until they do.
-  const chatEvents = filterChatEvents(events, subTab, admittedClaimSeqs).filter(
+  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs).filter(
     (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
   );
+  // 20260921-101054 (FR-009, R5): one RunProgressRow per run, at the position
+  // of its `agent.run.started`; the steps and the terminal row fold into it.
+  // Projected over the VISIBLE events so a sub-tab never shows a run it
+  // cannot see the start of.
+  const runs = projectRuns(visibleEvents);
+  const runByStart = new Map(runs.map((r) => [r.startedSeq, r]));
+  const folded = foldedRunSeqs(visibleEvents, runs);
+  const chatEvents = visibleEvents.filter((e) => !folded.has(e.seq ?? -1));
+  // The live step count scrolls the stream like a new row would.
+  const liveSteps = runs.reduce((n, r) => n + r.steps.length, 0);
 
   // 20260903-223324 (US2): the indicator counts as content for the empty state,
   // and a change in its counts scrolls the stream like a new row would.
@@ -241,7 +341,7 @@ export function ChatStream({
 
   useEffect(() => {
     if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight;
-  }, [chatEvents.length, widgetBuild.building, widgetBuild.added]);
+  }, [chatEvents.length, liveSteps, widgetBuild.building, widgetBuild.added]);
 
   return (
     <div ref={streamRef} className="wr-stream">
@@ -257,24 +357,77 @@ export function ChatStream({
         </div>
       )}
       {(() => {
-        const rows = groupChatRows(attachAutoReplies(chatEvents));
+        // FR-010: consecutive identical auto-reply failures are one row.
+        const rows = collapseAutoReplyFailures(groupChatRows(attachAutoReplies(chatEvents)));
         // 2026-09-13: consecutive rows from one voice render as one turn —
         // the avatar and name once, then the bubbles (CSS `.wr-row--cont`).
-        const cont = continuationFlags(rows);
+        const cont = continuationFlags(rows.map((r) => (isAutoReplyRun(r) ? r.events[0] : r)));
         return rows.map((row, i) => {
           // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
           // expandable line; everything else renders as before.
+          if (isAutoReplyRun(row)) {
+            const first = row.events[0];
+            const last = row.events[row.events.length - 1];
+            const seq = last.seq ?? i;
+            const message = renderMessage(first, first.seq ?? i, {
+              onFlashWidget: flashWidget,
+              appliedExternally,
+              answers,
+              onJumpTo: jumpTo,
+              incidentOpen,
+            });
+            return (
+              <div
+                key={`ar-${seq}`}
+                data-seq={last.seq}
+                className={`wr-row wr-autoreply-run${cont[i] ? ' wr-row--cont' : ''}`}
+                data-testid="autoreply-run"
+              >
+                {message}
+                <span className="wr-autoreply-count" title="Identical automatic replies, collapsed">
+                  ×{row.events.length}
+                </span>
+                {!readOnly && onRetry && typeof last.seq === 'number' ? (
+                  <button
+                    type="button"
+                    className="wr-retry-btn"
+                    title="Ask again"
+                    onClick={() => onRetry(last.seq as number)}
+                  >
+                    retry
+                  </button>
+                ) : null}
+              </div>
+            );
+          }
           if (isQueryGroup(row)) return renderQueryGroup(row);
           const e = row;
           const seq = e.seq ?? i;
           const contClass = cont[i] ? ' wr-row--cont' : '';
-          const message = renderMessage(e, seq, {
-            onFlashWidget: flashWidget,
-            appliedExternally,
-            answers,
-            onJumpTo: jumpTo,
-            incidentOpen,
-          });
+          // FR-009: the run's start row IS the progress row.
+          const run = e.type === 'agent.run.started' ? runByStart.get(e.seq ?? -1) : undefined;
+          if (run) {
+            return (
+              <div key={`run-${seq}`} data-seq={e.seq} className="wr-row">
+                <RunProgressRow run={run} events={visibleEvents} />
+              </div>
+            );
+          }
+          const message =
+            renderMessage(e, seq, {
+              onFlashWidget: flashWidget,
+              appliedExternally,
+              answers,
+              onJumpTo: jumpTo,
+              incidentOpen,
+            }) ??
+            // The listening toggle has no renderer case of its own (yet): a
+            // plain system line here, in the same `.wr-sysline` dress.
+            (e.type === 'beacon.listening.changed' ? (
+              <div key={seq} className="wr-sysline" data-testid="listening-line">
+                {listeningLine(e)}
+              </div>
+            ) : null);
           // #253 shadow mode: the row is HERE, and stays here — the badge says
           // what an enabled gate would have done, in the subjunctive, so an
           // operator can see the friction before anyone lives with it.
@@ -296,7 +449,8 @@ export function ChatStream({
               waiting for the room
             </span>
           ) : null;
-          if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
+          // FR-034: a read-only viewer gets the row, never the flag control.
+          if (readOnly || !onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
             if (!shadowBadge) {
               return (
                 <div key={`row-${seq}`} data-seq={e.seq} className={`wr-row${contClass}`}>
@@ -328,9 +482,8 @@ export function ChatStream({
         });
       })()}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
-      {investigation === 'running' && (
-        <div className="wr-typing">✦ {AGENT_NAME} is investigating…</div>
-      )}
+      {/* 20260921-101054 (FR-009): the `.wr-typing` pulse is gone — the
+          RunProgressRow above says what Beacon is doing, step by step. */}
     </div>
   );
 }

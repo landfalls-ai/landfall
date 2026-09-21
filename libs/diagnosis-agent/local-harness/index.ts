@@ -14,6 +14,10 @@ import { releaseLock } from './lock';
 import { runDiscoveryCoverageCheck, runInvestigationCheck } from './checks/investigation';
 import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck, runCanvasV3WidgetsCheck, runWidgetWindowRequeryCheck } from './checks/dashboard';
 import { runChatReplyCheck } from './checks/chat';
+// specs/20260921-101054-war-room-chat-context (T025, US1): the run-progress row and
+// the confidence wire contract, both read off the completed timeline.
+import { runRunProgressCheck } from './checks/run-progress';
+import { runNoPercentageCheck } from './checks/no-percentage';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
 import { runOrgMemorySequence } from './checks/org-memory';
@@ -101,6 +105,15 @@ async function runScenarioChecks(session: Session, scenarioKey: string, options:
     ...(await isolated('investigation-concluded', () =>
       runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, scenarioKey),
     )),
+  );
+
+  // specs/20260921-101054-war-room-chat-context (T025): an `agent.step` landed inside
+  // the run, and every hypothesis's confidence is a 0..1 number on the wire.
+  checks.push(
+    ...(await isolated('run-progress-row', () => runRunProgressCheck(session.accessToken, session.orgSlug, incidentId))),
+  );
+  checks.push(
+    ...(await isolated('no-percentage-rendered', () => runNoPercentageCheck(session.accessToken, session.orgSlug, incidentId))),
   );
 
   // 20260906-204144-data-source-sdk (T039, SC-001): on the completed timeline.

@@ -299,6 +299,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           room wrote, never this page's chrome — `no-prose.spec.tsx` skips it. */}
       <div className="wr-body" data-content="">
         <RoomPanel
+          slug={slug}
+          incident={incident}
           events={events}
           presence={presence}
           summary={summary}

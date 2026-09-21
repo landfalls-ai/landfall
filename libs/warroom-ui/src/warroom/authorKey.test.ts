@@ -6,7 +6,23 @@ describe('authorKey', () => {
     expect(authorKey({ type: 'agent.finding' })).toBe('agent');
     expect(authorKey({ type: 'claim.staged' })).toBe('agent');
     expect(authorKey({ type: 'edge.finding', payload: { humanActorId: 'h1' } })).toBe('edge:h1');
+    expect(authorKey({ type: 'edge.query', payload: { humanActorId: 'h1' } })).toBe('edge:h1');
     expect(authorKey({ type: 'voice.segment', payload: { speaker: 'bob' } })).toBe('voice:bob');
+  });
+  it("an admitted claim is its author's voice: the central agent's are Beacon's, a human's are that companion's", () => {
+    expect(authorKey({ type: 'claim.staged', payload: { displayName: 'Diagnosis Agent' } })).toBe(
+      'agent',
+    );
+    expect(
+      authorKey({
+        type: 'claim.staged',
+        payload: { humanActorId: 'h-carol', displayName: 'collab-carol' },
+      }),
+    ).toBe('edge:h-carol');
+  });
+  it('20260921-101054 (T020): run progress has no voice; it is folded into one row elsewhere', () => {
+    expect(authorKey({ type: 'agent.step', payload: { step: 'querying' } })).toBeNull();
+    expect(authorKey({ type: 'agent.run.started' })).toBeNull();
   });
   it('system lines have no voice', () => {
     expect(authorKey({ type: 'status.changed' })).toBeNull();

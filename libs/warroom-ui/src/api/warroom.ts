@@ -140,6 +140,66 @@ export async function getActivitySummary(slug: string, incident: string): Promis
   return r.items ?? [];
 }
 
+// --- web viewer presence (feature 20260921-101054, research R1) -----------
+//
+// A member with the room open in a browser is present (FR-002). The web
+// bundle never joined the edge presence store before this; these two routes
+// record a viewer as `web:<sub>:<tabId>` (`kind: member`) so the roster counts
+// them, folded to one person per human however many tabs they hold. The Edge
+// desktop panel does not call either: its viewer is counted by the daemon's
+// own join.
+
+/** Record this tab as present. Called on mount and every 30 s while the room
+ * is open, under the store's 45 s staleness window. */
+export async function heartbeatPresence(slug: string, incident: string, tabId: string): Promise<void> {
+  await fetchVoid(`${incidentPath(slug, incident)}/edge/presence/heartbeat`, {
+    method: 'POST',
+    body: { tabId },
+  });
+}
+
+/** Mark this tab away. The host's `presence.leave` wraps this for unload,
+ * where a plain request may be cancelled by the navigation. */
+export async function leavePresence(slug: string, incident: string, tabId: string): Promise<void> {
+  await fetchVoid(`${incidentPath(slug, incident)}/edge/presence/leave`, {
+    method: 'POST',
+    body: { tabId },
+  });
+}
+
+// --- the roster's Sources group (feature 20260921-101054, research R16) ----
+
+export interface RoomSourceAttachment {
+  seq: number;
+  kind: string;
+  ref: Record<string, string>;
+  label: string;
+  stale?: boolean;
+}
+
+/** `GET …/context/sources`: what the room is scoped to, in one read — the live
+ * attachments, how many organization-memory entries are in play, the
+ * connected telemetry integrations and the mapped repositories, plus the
+ * listening flag as the server folds it. */
+export interface RoomSources {
+  attachments: RoomSourceAttachment[];
+  memoryInPlay: number;
+  integrations: Array<{ source: string; connection: string; label: string }>;
+  repos: Array<{ owner: string; repo: string; service?: string; status?: string }>;
+  listening: boolean;
+}
+
+export async function getRoomSources(slug: string, incident: string): Promise<RoomSources> {
+  const r = await fetchJson<Partial<RoomSources>>(`${incidentPath(slug, incident)}/context/sources`);
+  return {
+    attachments: Array.isArray(r.attachments) ? r.attachments : [],
+    memoryInPlay: typeof r.memoryInPlay === 'number' && Number.isFinite(r.memoryInPlay) ? r.memoryInPlay : 0,
+    integrations: Array.isArray(r.integrations) ? r.integrations : [],
+    repos: Array.isArray(r.repos) ? r.repos : [],
+    listening: r.listening !== false,
+  };
+}
+
 // --- shared artifacts (feature 025) ----------------------------------------
 
 export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'download';

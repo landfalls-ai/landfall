@@ -1,19 +1,27 @@
-// The left war-room column: presence strip, crew filter, chat stream,
-// composer. Collapses to a 56px vertical rail.
+// The war-room column: roster strip, crew filter, chat stream, composer.
+// Collapses to a 56px vertical rail.
 import React from 'react';
 import type { IncidentEvent } from '../api/incidents';
 import type { Activity, Presence } from '../api/warroom';
+import { warRoomHost } from '../host';
 import { ChatStream } from './ChatStream';
 import { Composer } from './Composer';
 import { CrewFilter } from './CrewFilter';
-import { PresenceStrip } from './PresenceStrip';
+import { RosterStrip } from './RosterStrip';
 import { useWarroomStore } from './state/warroomStore';
 import { clampChatWidth } from './state/chatLayout';
 
 interface RoomPanelProps {
+  /** Feature 20260921-101054: the roster reads the room's sources and appends
+   * the listening flag, so the panel now knows which room it is. */
+  slug: string;
+  incident: string;
   events: IncidentEvent[];
   presence: Presence[];
   summary: Activity[];
+  /** FR-034: a viewer who may not write. Defaults to the host's
+   * `canWrite === false`; rows render, controls do not. */
+  readOnly?: boolean;
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   /** #1132: archived room — passed through to the chat empty state. */
   archived?: boolean;
@@ -45,9 +53,12 @@ interface RoomPanelProps {
 }
 
 export function RoomPanel({
+  slug,
+  incident,
   events,
   presence,
   summary,
+  readOnly,
   investigation,
   archived = false,
   incidentOpen,
@@ -71,6 +82,7 @@ export function RoomPanel({
   const chatWidth = useWarroomStore((s) => s.chatWidth);
   const setChatWidth = useWarroomStore((s) => s.setChatWidth);
   const [dragging, setDragging] = React.useState(false);
+  const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
 
   // Drag the panel's left edge to resize its width (the panel is docked right,
   // so width = viewport-right minus the cursor x). Clamped so it can't be lost
@@ -130,7 +142,7 @@ export function RoomPanel({
         onPointerUp={endResize}
         onPointerCancel={endResize}
       />
-      <PresenceStrip presence={presence} agentActive={investigation === 'running'} />
+      <RosterStrip presence={presence} events={events} slug={slug} incident={incident} readOnly={isReadOnly} />
       <CrewFilter
         presence={presence}
         summary={summary}
@@ -153,8 +165,10 @@ export function RoomPanel({
         shadowExcludedSeqs={shadowExcludedSeqs}
         stagedSourceSeqs={stagedSourceSeqs}
         onShowWidget={onShowWidget}
+        readOnly={isReadOnly}
       />
-      <Composer onSend={onSend} sending={sending} />
+      {/* FR-034: a read-only viewer sees the feed and no composer. */}
+      {!isReadOnly && <Composer onSend={onSend} sending={sending} />}
     </section>
   );
 }

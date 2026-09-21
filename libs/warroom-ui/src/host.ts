@@ -105,6 +105,34 @@ export interface WarRoomHost {
    * fails the build on a fourth.
    */
   transport?: WarRoomTransport;
+  /**
+   * How a viewer of the room is recorded as present (feature
+   * 20260921-101054, research R1; FR-002). `useLiveRoom` calls `heartbeat`
+   * on mount and every 30 s while the room is open, and `leave` on unmount
+   * and on `pagehide`. `apps/web` wires both to `POST …/edge/presence/
+   * heartbeat|leave`; `leave` there is a keepalive request, because a plain
+   * one is cancelled by the navigation it runs during. The Edge panel leaves
+   * this ABSENT: its viewer is already counted by the daemon's own join, and
+   * a second entry would show one person twice.
+   */
+  presence?: WarRoomPresence;
+  /**
+   * Whether this session may write to the room (FR-034). `false` hides every
+   * control that appends — the composer, the listening toggle, reactions,
+   * replies — while rows and chips still render. Absent means `true`, which
+   * is byte-identical to the behaviour before the flag existed: both hosts
+   * today only ever render for a writable member session.
+   */
+  canWrite?: boolean;
+}
+
+/** See {@link WarRoomHost.presence}. */
+export interface WarRoomPresence {
+  /** Record `tabId` as present in the room. Rejections are swallowed by the
+   * caller: a missed heartbeat is a stale dot, not a broken room. */
+  heartbeat(slug: string, incident: string, tabId: string): Promise<void>;
+  /** Mark `tabId` away. Fire-and-forget: it runs during unload. */
+  leave(slug: string, incident: string, tabId: string): void;
 }
 
 /** A replacement for `fetch` + `socket.io-client`, supplied by a host whose

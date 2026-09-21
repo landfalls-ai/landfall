@@ -35,6 +35,48 @@ import { voicePartialKey, voiceSummaryKey, type VoicePartial } from './useVoice'
 import { vettingCachesFor, type VettingCache } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
 import { socketIoRealtime } from './socketIoRealtime';
+import { roomSourcesKey } from './useRoomSources';
+
+// ---- web viewer presence (feature 20260921-101054, research R1) -----------
+//
+// A member with the room open counts as present (FR-002). The heartbeat goes
+// through the host's `presence` capability, which `apps/web` wires to the two
+// member routes and the Edge panel leaves absent (its viewer is the daemon's
+// join). One id per TAB, minted once per page load, so two tabs of one member
+// are two store entries the roster folds to one person.
+
+/** Heartbeat cadence: under the store's 45 s staleness window
+ * (`DEFAULT_STALE_MS`, libs/edge-consolidation/src/types.ts). */
+export const PRESENCE_HEARTBEAT_MS = 30_000;
+
+const TAB_ID_KEY = 'landfall.presence.tabId';
+let tabIdMemo: string | undefined;
+
+function randomId(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** The id this tab presents itself under. `sessionStorage` when there is one
+ * (it survives a reload, and is per tab by definition); a module value
+ * otherwise, which is what a static render or a test gets. */
+export function presenceTabId(): string {
+  if (tabIdMemo) return tabIdMemo;
+  let stored: string | null = null;
+  try {
+    stored = (globalThis as { sessionStorage?: Storage }).sessionStorage?.getItem(TAB_ID_KEY) ?? null;
+  } catch {
+    stored = null;
+  }
+  tabIdMemo = stored && stored.length <= 64 ? stored : randomId();
+  try {
+    (globalThis as { sessionStorage?: Storage }).sessionStorage?.setItem(TAB_ID_KEY, tabIdMemo);
+  } catch {
+    /* private mode or no storage: the module value is enough for this load */
+  }
+  return tabIdMemo;
+}
 
 export interface WireRoomDeps {
   slug: string;
@@ -110,6 +152,7 @@ export function wireRoom(conn: RealtimeConnection, { slug, incident, queryClient
     if (evt?.incidentId && evt.incidentId !== incident) return;
     void queryClient.invalidateQueries({ queryKey: ['edge-presence', slug, incident] });
     void queryClient.invalidateQueries({ queryKey: ['edge-summary', slug, incident] });
+    void queryClient.invalidateQueries({ queryKey: roomSourcesKey(slug, incident) });
   });
 
   conn.on('incident.event', (payload) => {
@@ -128,6 +171,9 @@ export function wireRoom(conn: RealtimeConnection, { slug, incident, queryClient
     if (evt.type?.startsWith('edge.')) {
       void queryClient.invalidateQueries({ queryKey: ['edge-presence', slug, incident] });
       void queryClient.invalidateQueries({ queryKey: ['edge-summary', slug, incident] });
+      // The roster's Sources group (feature 20260921-101054, R16) follows the
+      // same invalidation: an agent joining can bring a repo mapping with it.
+      void queryClient.invalidateQueries({ queryKey: roomSourcesKey(slug, incident) });
     }
 
     // #1030: a finalized segment replaces whatever partial was standing in
@@ -182,4 +228,29 @@ export function useLiveRoom(slug: string, incident: string): void {
       setRealtimeConnected(false);
     };
   }, [slug, incident, queryClient, setRealtimeConnected]);
+
+  // Viewer presence (R1). A separate effect from the feed: it has its own
+  // lifetime (a timer, a `pagehide` listener) and a host that omits the
+  // capability must cost nothing here.
+  useEffect(() => {
+    const presence = warRoomHost().presence;
+    if (!presence) return undefined;
+    const tabId = presenceTabId();
+    const beat = (): void => {
+      presence.heartbeat(slug, incident, tabId).catch(() => {
+        /* a missed beat is a stale dot until the next one; never a thrown room */
+      });
+    };
+    beat();
+    const timer = setInterval(beat, PRESENCE_HEARTBEAT_MS);
+    const leave = (): void => presence.leave(slug, incident, tabId);
+    const win = (globalThis as { window?: Window }).window;
+    const canListen = Boolean(win && typeof win.addEventListener === 'function');
+    if (canListen) win!.addEventListener('pagehide', leave);
+    return () => {
+      clearInterval(timer);
+      if (canListen) win!.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [slug, incident]);
 }

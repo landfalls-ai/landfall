@@ -62,6 +62,9 @@ const CHECK_NAMES: Record<string, string> = {
   // 20260906-204144-data-source-sdk (T039, SC-001)
   'discovery-reaches-declared-kinds':
     'kind-based discovery reached every connected source declaring metrics or logs',
+  // specs/20260921-101054-war-room-chat-context (T025)
+  'run-progress-row': 'an agent.step landed between a run start and its end',
+  'no-percentage-rendered': 'every hypothesis confidence is a 0..1 number on the wire, never a NN% string',
   'dashboard-widgets-match-scenario': 'dashboard shows scenario-appropriate widgets',
   'dashboard-live-update': 'a second investigation pass produces new widgets',
   'chat-reply': 'a directed chat message gets a real agent reply',

@@ -21,6 +21,89 @@ const MAX_WIDGET_ATTEMPTS = 3;
 // libs/widget-catalog/test/drift.spec.ts asserts that snapshot equals the plugins.
 export const FALLBACK_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;
 
+// specs/20260921-101054-war-room-chat-context (T024, research.md R5): the longest
+// step line the tools narrate. The host truncates too (AGENT_STEP_TEXT_MAX in
+// diagnosis.service.ts); this keeps the two in step so a line is never cut mid-word
+// by the host after being built whole here.
+export const STEP_TEXT_MAX = 200;
+
+/**
+ * specs/20260921-101054-war-room-chat-context (T024, research.md R5): the
+ * human-readable line narrated as `{ kind: 'step' }` BEFORE a tool does its work
+ * ("Querying cloudwatch getMetricData for cloudfront/5xxErrorRate"). Pure: a
+ * tool name plus the model's (already schema-validated) input in, a line <= 200
+ * chars out, or `undefined` for a tool that does no real work (check_widget_status,
+ * describe_widget_types) — those narrate nothing. Exported so the wording is
+ * testable without invoking a tool. The runbook step (Phase 3) is a SERVER-side
+ * step and deliberately not produced here.
+ * @param {string} toolName
+ * @param {unknown} args
+ * @returns {string | undefined}
+ */
+export function stepTextFor(toolName, args) {
+  const a = args && typeof args === 'object' ? /** @type {Record<string, unknown>} */ (args) : {};
+  /** @param {string} key */
+  const str = (key) => {
+    const v = a[key];
+    return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+  };
+  const params = a.params && typeof a.params === 'object' ? /** @type {Record<string, unknown>} */ (a.params) : {};
+  /** @param {string} key */
+  const param = (key) => (typeof params[key] === 'string' && String(params[key]).trim() ? String(params[key]).trim() : undefined);
+
+  let text;
+  switch (toolName) {
+    case 'discover_metrics':
+      text = `Discovering metrics on ${str('source') ?? 'a source'}${str('namespace') ? ` in ${str('namespace')}` : ''}`;
+      break;
+    case 'discover_log_groups':
+      text = `Discovering log groups on ${str('source') ?? 'a source'}${str('prefix') ? ` matching ${str('prefix')}` : ''}`;
+      break;
+    case 'query_metric': {
+      // A code read through the GitHub source is worded as what a reader sees it as.
+      const owner = param('owner');
+      const repo = param('repo');
+      if (str('source') === 'github' && owner && repo) {
+        const path = param('path');
+        text = `Reading code ${owner}/${repo}${path ? `:${path}` : ''}${str('operation') ? ` (${str('operation')})` : ''}`;
+      } else {
+        text = `Querying ${str('source') ?? 'a source'} ${str('operation') ?? ''} for ${str('resource') ?? 'a resource'}`;
+      }
+      break;
+    }
+    case 'read_room_activity':
+      text = 'Reading what other investigators have shared in the room';
+      break;
+    case 'post_finding': {
+      const ref = a.codeRef && typeof a.codeRef === 'object' ? /** @type {Record<string, unknown>} */ (a.codeRef) : undefined;
+      const owner = typeof ref?.owner === 'string' ? ref.owner : undefined;
+      const repo = typeof ref?.repo === 'string' ? ref.repo : undefined;
+      const path = typeof ref?.path === 'string' ? ref.path : undefined;
+      text =
+        owner && repo
+          ? `Posting a code finding from ${owner}/${repo}${path ? `:${path}` : ''}`
+          : `Posting a finding on ${str('resource') ?? 'a resource'}`;
+      break;
+    }
+    case 'add_widget':
+      text = `Adding a ${str('widgetType') ?? ''} widget${str('title') ? `: ${str('title')}` : ''}`;
+      break;
+    case 'raise_hypothesis':
+      text = `Raising a hypothesis${str('statement') ? `: ${str('statement')}` : ''}`;
+      break;
+    case 'propose_remediation':
+      text = `Suggesting a remediation${str('description') ? `: ${str('description')}` : ''}`;
+      break;
+    case 'query_org_memory':
+      text = `Searching org memory for ${str('topic') ?? 'this incident'}`;
+      break;
+    default:
+      return undefined;
+  }
+  const oneLine = text.replace(/\s+/g, ' ').trim();
+  return oneLine.length > STEP_TEXT_MAX ? `${oneLine.slice(0, STEP_TEXT_MAX - 1)}…` : oneLine;
+}
+
 /**
  * The read a widget was built from, as add_widget's retry check compares it
  * (type, transform, window, groupBy, params — a different window on the same
@@ -38,6 +121,20 @@ export const FALLBACK_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;
 export function buildTools(ctx, ports) {
   /** @param {string} s @param {string} o @param {string} r */
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
+
+  // specs/20260921-101054-war-room-chat-context (T024, research.md R5): narrate
+  // one `step` line before a tool does its real work. Fire-and-forget and
+  // fail-safe: a host whose narrate throws must never turn a read into a tool
+  // error, so the call is fenced here rather than at every site.
+  /** @param {string} toolName @param {unknown} args */
+  const step = (toolName, args) => {
+    try {
+      const text = stepTextFor(toolName, args);
+      if (text) void ports.narrate?.({ kind: 'step', text });
+    } catch {
+      // narration is observability, never control flow
+    }
+  };
 
   // 20260822-beacon-core-loop-hardening (Story 2): per-run, closure-scoped — same
   // lifetime as buildTools itself (called fresh once per investigation, runner.mjs).
@@ -127,7 +224,10 @@ export function buildTools(ctx, ports) {
       connection: z.string().optional().describe("which of the source's connections to read, when it has more than one"),
       account: z.string().optional().describe('member account id, only under a management connection that declares it'),
     }),
-    callback: (i) => discoverKind('metrics', i),
+    callback: (i) => {
+      step('discover_metrics', i);
+      return discoverKind('metrics', i);
+    },
   });
 
   const discover_log_groups = tool({
@@ -142,7 +242,10 @@ export function buildTools(ctx, ports) {
       connection: z.string().optional().describe("which of the source's connections to read, when it has more than one"),
       account: z.string().optional().describe('member account id, only under a management connection that declares it'),
     }),
-    callback: (i) => discoverKind('logs', i),
+    callback: (i) => {
+      step('discover_log_groups', i);
+      return discoverKind('logs', i);
+    },
   });
 
   const query_metric = tool({
@@ -162,6 +265,7 @@ export function buildTools(ctx, ports) {
       params: z.record(z.string(), z.unknown()).optional().describe("free-form request params, shaped per the source's own capability docs"),
     }),
     callback: async (i) => {
+      step('query_metric', i);
       if (!inScope(i.source, i.operation, i.resource)) {
         // 079 (#1156): narrate the FULL attempted triple — `...i` already
         // carries source/operation/resource, and the app layer now persists
@@ -226,6 +330,7 @@ export function buildTools(ctx, ports) {
         .describe('the exact code lines this finding is about — required alongside codeRef to render a code-finding widget'),
     }),
     callback: (i) => {
+      step('post_finding', i);
       if (!isScopedResource(ctx, i.resource)) return 'REJECTED: finding must cite a real queried resource.';
       if (!i.codeRef !== !i.snippet) {
         // both or neither — a codeRef with no snippet (or vice versa) can't
@@ -261,6 +366,7 @@ export function buildTools(ctx, ports) {
     // (FR-006), not a probabilistic nudge, and no new give-up risk (a rejection
     // loop was a real concern on the weaker production model, Nova Lite).
     callback: async (i) => {
+      step('raise_hypothesis', i);
       if (!orgMemoryConsulted) {
         await consultOrgMemory(i.statement);
       }
@@ -330,6 +436,7 @@ export function buildTools(ctx, ports) {
     // was made, not a confirmed success), tracks real outcomes as they land, and
     // refuses to keep retrying a widget that structurally cannot ever resolve.
     callback: (i) => {
+      step('add_widget', i);
       if (!isScopedResource(ctx, i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
       // The EFFECTIVE triple is checked — the defaults `buildWidgetSpec` fills in
       // count, so omitting `source` or `operation` cannot slip an out-of-scope
@@ -450,6 +557,7 @@ export function buildTools(ctx, ports) {
       sinceSeq: z.number().optional().describe('only events after this timeline seq (default: all)'),
     }),
     callback: async (i) => {
+      step('read_room_activity', i);
       if (!ports.room) return 'room connection not available in this run.';
       const updates = await ports.room.updates(ctx, i.sinceSeq ?? -1);
       return JSON.stringify(updates);
@@ -461,6 +569,7 @@ export function buildTools(ctx, ports) {
     description: 'Suggest a remediation and what it would touch. SUGGESTION ONLY — a human applies it outside Landfall; nothing is approved or run here, and you cannot execute anything.',
     inputSchema: z.object({ description: z.string(), dryRunPreview: z.string() }),
     callback: (i) => {
+      step('propose_remediation', i);
       ports.proposal({ description: i.description, dryRunPreview: i.dryRunPreview, status: 'proposed' });
       return 'suggested — a human applies it outside Landfall; nothing was run.';
     },
@@ -481,6 +590,7 @@ export function buildTools(ctx, ports) {
       'a returned entry into your findings or hypothesis, you are citing it: that is recorded automatically.',
     inputSchema: z.object({ topic: z.string() }),
     callback: async (i) => {
+      step('query_org_memory', i);
       const raw = await consultOrgMemory(i.topic);
       return JSON.stringify(raw);
     },

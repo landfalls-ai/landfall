@@ -1,0 +1,124 @@
+/* stream.css — feature 20260921-101054-war-room-chat-context (FR-009, FR-010).
+   Styles owned by ChatStream.tsx: the run-progress row that replaces the
+   typing pulse, and the collapsed auto-reply failure row. Kept out of
+   warroom.css so the two can move independently. */
+
+/* ── Run progress (FR-009) ─────────────────────────────────────────────── */
+.wr-run {
+  align-self: flex-start;
+  max-width: 92%;
+  font-size: 12.5px;
+  color: var(--t2);
+  padding: 6px 10px;
+  border-left: 2px solid var(--ac);
+  border-radius: 0 6px 6px 0;
+}
+.wr-run--concluded {
+  border-left-color: var(--gn, #3fb950);
+}
+.wr-run--gaveup {
+  border-left-color: var(--warn, #b7791f);
+}
+.wr-run-head {
+  display: inline;
+}
+.wr-run-title {
+  color: var(--t1);
+  font-weight: 600;
+}
+.wr-run-focus,
+.wr-run-counts {
+  color: var(--t3);
+}
+.wr-run-error {
+  color: var(--warn, #b7791f);
+}
+.wr-run-summary {
+  cursor: pointer;
+  list-style: none;
+}
+.wr-run-summary::-webkit-details-marker {
+  display: none;
+}
+.wr-run-summary::before {
+  content: '▸ ';
+  color: var(--t3);
+}
+.wr-run[open] > .wr-run-summary::before {
+  content: '▾ ';
+}
+.wr-run-steps {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wr-run-steps--empty {
+  color: var(--t3);
+}
+.wr-run-step {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.wr-run-mark {
+  font-family: var(--mono);
+  font-size: 11px;
+  width: 1em;
+  text-align: center;
+}
+.wr-run-step--done .wr-run-mark {
+  color: var(--gn, #3fb950);
+}
+.wr-run-step--live .wr-run-mark {
+  color: var(--ac);
+  animation: wrRunLive 1.4s ease-in-out infinite;
+}
+@keyframes wrRunLive {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-run-step--live .wr-run-mark {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ── Collapsed auto-reply failures (FR-010) ────────────────────────────── */
+.wr-autoreply-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.wr-autoreply-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--t3);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.wr-retry-btn {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--bd, #3a3a3a);
+  background: var(--s2, #1c1c1c);
+  color: var(--t2, #aaa);
+  cursor: pointer;
+}
+.wr-retry-btn:hover,
+.wr-retry-btn:focus-visible {
+  color: var(--t1);
+  border-color: var(--ac);
+}

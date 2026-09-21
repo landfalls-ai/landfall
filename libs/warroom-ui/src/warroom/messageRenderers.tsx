@@ -3,6 +3,15 @@
 // honesty: only `remediation.proposed` events carry a real remediationId +
 // version and get the executing Approve button; `agent.remediation.proposed`
 // bubbles are informational (propose-only).
+//
+// 20260921-101054-war-room-chat-context (T017/T018, FR-004..FR-008): one
+// left-aligned row anatomy for every author — a 26px avatar column and a main
+// column. Humans: round initials in their participant hue. Beacon: a square
+// mark on `--ac`, a colour nobody else uses. External agents: a square ◆ in
+// their owner's hue, named "<owner>'s <agent>" with a "via <host>" qualifier.
+// A finding is a headline, a confidence chip from the fixed ladder (never a
+// percentage), citation chips, and a fold past about twelve lines. Markdown
+// renders through `markdownNodes.tsx` (a restricted node tree, no innerHTML).
 import React from 'react';
 import { AgentMark, SourceBadge } from '../ds';
 import { AGENT_NAME, fmtTime, initials, participantName } from '../lib/format';
@@ -15,6 +24,8 @@ import { isNote } from '../lib/findings';
 import type { AnswerRef } from './answers';
 import type { QueryGroup } from './coalesceQueries';
 import { isDirectedAddress } from './isDirectedAddress';
+import { CONFIDENCE_LABELS, confidenceLevel, type ConfidenceLevel } from '../lib/confidence';
+import { estimateLines, renderMarkdown, splitHeadline } from './markdownNodes';
 
 /**
  * Feature 20260818 (T026): a compact, human-readable label for a finding's
@@ -79,26 +90,11 @@ export function friendlyName(name: string): string {
   return at > 0 && !/\s/.test(t) ? t.slice(0, at) : t;
 }
 
-/** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
-export function AgentBubble({
-  time,
-  children,
-}: {
-  time?: string;
-  children: React.ReactNode;
-}): React.ReactElement {
-  return (
-    <div className="wr-msg">
-      <AgentMark avatar />
-      <div className="wr-msg-main">
-        <div className="wr-msg-meta">
-          <b>{AGENT_NAME}</b>
-          {time ? ` · ${time}` : ''}
-        </div>
-        <div className="wr-bubble">{children}</div>
-      </div>
-    </div>
-  );
+/** A translucent fill of a participant hue (`var(--hue-N)`), theme-resolved
+ * by the browser. Replaces the old `${hex}22` alpha suffix, which cannot be
+ * appended to a `var()` reference. */
+export function hueTint(hue: string, pct = 14): string {
+  return `color-mix(in srgb, ${hue} ${pct}%, transparent)`;
 }
 
 /** Was this item published by the investigator's background bridge?
@@ -111,126 +107,324 @@ function publishedViaBridge(payload: Record<string, unknown>): boolean {
   return payload['publishedVia'] === 'bridge';
 }
 
-/** Edge-agent contribution, attributed to the member + their agent (◆), in that
- * participant's color so investigators are visually distinct. */
-function EdgeBubble({
-  who,
-  label,
+// ---------------------------------------------------------------------------
+// Row anatomy (FR-004)
+// ---------------------------------------------------------------------------
+
+/** The name-and-time line above a row's body. `hue` colours the name; the
+ * qualifier (a kind, a "via <host>") sits after it in the muted colour. */
+function RowMeta({
+  name,
+  hue,
+  qualifier,
   time,
-  color,
-  viaBridge,
-  children,
+  title,
 }: {
-  who: string;
-  label: string;
+  name: string;
+  hue?: string;
+  qualifier?: React.ReactNode;
   time?: string;
-  color: string;
-  /** Published by this investigator's background bridge rather than by a direct
-   * action of their agent (war-room bridge, FR-004 / SC-003). */
-  viaBridge?: boolean;
-  children: React.ReactNode;
+  title?: string;
 }): React.ReactElement {
   return (
-    <div className="wr-msg wr-msg--edge">
-      <span
-        className="wr-avatar-edge"
-        style={{ background: `${color}22`, borderColor: color, color }}
-      >
-        ◆
-      </span>
-      <div className="wr-msg-main">
-        <div className="wr-msg-meta">
-          <b style={{ color }}>{who}</b> · {label}
-          {viaBridge ? (
-            // Deliberately quiet. It is the SAME person either way, so this has
-            // to read as a qualifier on the item and not as a second
-            // participant — anything louder would imply two people where there
-            // is one, which is the exact confusion spec D1 avoids by keeping a
-            // single room identity.
-            <span
-              className="wr-via-bridge"
-              title="Published by this investigator's background bridge, not by a direct action of their agent"
-            >
-              {' · via bridge'}
-            </span>
-          ) : null}
-          {time ? ` · ${time}` : ''}
-        </div>
-        <div className="wr-bubble" style={{ borderLeft: `3px solid ${color}` }}>
-          {children}
-        </div>
-      </div>
+    <div className="wr-msg-meta wr-row-meta">
+      <b className="wr-row-name" style={hue ? { color: hue } : undefined} title={title}>
+        {name}
+      </b>
+      {qualifier ? <span className="wr-row-qualifier"> · {qualifier}</span> : null}
+      {time ? <span className="wr-row-time"> · {time}</span> : null}
     </div>
   );
 }
 
-/** A prominent, colored "X joined the investigation" line (feature 022). */
-function JoinLine({
-  who,
-  color,
-  time,
-}: {
-  who: string;
-  color: string;
-  time?: string;
-}): React.ReactElement {
+/** The confidence ladder chip (FR-006, research R4). Five words, never a
+ * number; the level is computed by the caller from `confidenceLevel`. */
+export function ConfidenceChip({ level }: { level: ConfidenceLevel }): React.ReactElement {
   return (
-    <div className="wr-joinline" style={{ borderColor: `${color}55`, background: `${color}14` }}>
-      <span className="wr-joinline-dot" style={{ background: color }} />
-      <span
-        className="wr-joinline-badge"
-        style={{ background: `${color}22`, color, borderColor: color }}
+    <span
+      className={`wr-chip wr-chip--conf wr-chip--conf-${level}`}
+      title={`Confidence: ${CONFIDENCE_LABELS[level]}`}
+    >
+      {CONFIDENCE_LABELS[level]}
+    </span>
+  );
+}
+
+/** An organization-memory citation for a row (research R4:
+ * `org_memory_citations`); the host resolves the link. */
+export interface MemoryRef {
+  id?: string;
+  title: string;
+  href?: string;
+}
+
+interface CodeRef {
+  owner: string;
+  repo: string;
+  ref: string;
+  path?: string;
+  lineStart?: number;
+  lineEnd?: number;
+  pullRequestNumber?: number;
+  permalink: string;
+}
+
+function codeRefOf(p: Record<string, unknown>): CodeRef | undefined {
+  const c = p['codeRef'];
+  if (!c || typeof c !== 'object') return undefined;
+  const r = c as Partial<CodeRef>;
+  if (typeof r.owner !== 'string' || typeof r.repo !== 'string' || typeof r.permalink !== 'string')
+    return undefined;
+  return { ...r, ref: typeof r.ref === 'string' ? r.ref : '' } as CodeRef;
+}
+
+/** The `agent.query` / `edge.query` row that produced a cited resource, when
+ * the caller handed the run's queries in. */
+function matchingQuery(
+  resource: string,
+  queries: readonly IncidentEvent[] | undefined,
+): IncidentEvent | undefined {
+  return queries?.find(
+    (q) =>
+      (q.type === 'agent.query' || q.type === 'edge.query') &&
+      String((q.payload as Record<string, unknown>)['resource'] ?? '') === resource,
+  );
+}
+
+function queryTitle(resource: string, q: IncidentEvent | undefined): string {
+  if (!q) return resource;
+  const qp = q.payload as Record<string, unknown>;
+  const src = String(qp['source'] ?? '');
+  const op = String(qp['operation'] ?? '');
+  const via = src || op ? `${src}${op ? `/${op}` : ''}` : '';
+  return via ? `${via} · ${resource}` : resource;
+}
+
+/**
+ * Citation chips (FR-006/FR-007, T018): one per query resource (hover shows
+ * the query, click focuses it on the canvas), one per code reference (a
+ * permalink), one per evidence resource, one per memory entry. Renders null
+ * when the event cites nothing.
+ */
+export function CitationChips({
+  event,
+  queries,
+  memoryRefs,
+  onFocusQuery,
+}: {
+  event: IncidentEvent;
+  /** The run's `agent.query` rows, for the hover title and `data-seq`. */
+  queries?: readonly IncidentEvent[];
+  memoryRefs?: readonly MemoryRef[];
+  onFocusQuery?: (resource: string) => void;
+}): React.ReactElement | null {
+  const p = event.payload as Record<string, unknown>;
+  const chips: React.ReactNode[] = [];
+  const seen = new Set<string>();
+
+  const queryChip = (resource: string, kind: 'query' | 'evidence'): void => {
+    const r = resource.trim();
+    if (!r || seen.has(r)) return;
+    seen.add(r);
+    const q = matchingQuery(r, queries);
+    chips.push(
+      <button
+        key={`${kind}:${r}`}
+        type="button"
+        className={`wr-chip wr-chip--cite wr-chip--${kind}`}
+        title={queryTitle(r, q)}
+        data-seq={q?.seq}
+        onClick={onFocusQuery ? () => onFocusQuery(r) : undefined}
       >
-        ◆
-      </span>
-      <span>
-        <b style={{ color }}>{who}</b> joined the investigation
-      </span>
-      {time ? <span className="wr-joinline-time">{time}</span> : null}
+        <span className="wr-chip-glyph" aria-hidden="true">
+          {kind === 'query' ? '🔎' : '≡'}
+        </span>
+        {r}
+      </button>,
+    );
+  };
+
+  if (typeof p['resource'] === 'string') queryChip(p['resource'], 'query');
+  const codeRef = codeRefOf(p);
+  if (codeRef) {
+    chips.push(
+      <a
+        key="code"
+        className="wr-chip wr-chip--cite wr-chip--code wr-mono"
+        href={codeRef.permalink}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`${codeRef.owner}/${codeRef.repo}${codeRef.ref ? ` @ ${codeRef.ref.slice(0, 12)}` : ''}`}
+      >
+        <SourceBadge sourceId="github" /> {codeRefLabel(codeRef)}
+      </a>,
+    );
+  }
+  if (Array.isArray(p['evidence'])) {
+    for (const ev of p['evidence'] as unknown[]) {
+      if (typeof ev === 'string') queryChip(ev, 'evidence');
+    }
+  }
+  for (const m of memoryRefs ?? []) {
+    const key = `mem:${m.id ?? m.title}`;
+    chips.push(
+      m.href ? (
+        <a
+          key={key}
+          className="wr-chip wr-chip--cite wr-chip--memory"
+          href={m.href}
+          title={`Organization memory: ${m.title}`}
+        >
+          <span className="wr-chip-glyph" aria-hidden="true">
+            ◎
+          </span>
+          {m.title}
+        </a>
+      ) : (
+        <span
+          key={key}
+          className="wr-chip wr-chip--cite wr-chip--memory"
+          title="Organization memory"
+        >
+          <span className="wr-chip-glyph" aria-hidden="true">
+            ◎
+          </span>
+          {m.title}
+        </span>
+      ),
+    );
+  }
+  if (chips.length === 0) return null;
+  return <div className="wr-chips">{chips}</div>;
+}
+
+export const FOLD_LINES = 12;
+
+/** Where to cut a long message for the fold: the last blank line at or before
+ * `FOLD_LINES` source lines, so the preview ends on a paragraph; never inside
+ * a fenced block. Falls back to a plain line cut when there is no paragraph
+ * boundary that early. */
+function foldSplit(text: string): { head: string; tail: string } {
+  const lines = text.split('\n');
+  let cut = -1;
+  let fence = 0;
+  let count = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fence ^= 1;
+    count += Math.max(1, Math.ceil(lines[i].length / 90));
+    if (count > FOLD_LINES) break;
+    if (fence === 0 && lines[i].trim() === '') cut = i;
+  }
+  if (cut <= 0) {
+    // No paragraph boundary early enough: cut at the line count, but not
+    // inside a fence.
+    fence = 0;
+    count = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (/^\s*(```|~~~)/.test(lines[i])) fence ^= 1;
+      count += Math.max(1, Math.ceil(lines[i].length / 90));
+      if (count >= FOLD_LINES && fence === 0) {
+        cut = i + 1;
+        break;
+      }
+    }
+  }
+  if (cut <= 0 || cut >= lines.length) return { head: text, tail: '' };
+  return { head: lines.slice(0, cut).join('\n'), tail: lines.slice(cut).join('\n') };
+}
+
+/**
+ * Markdown body that folds past about twelve lines (FR-008): the first
+ * paragraphs stay visible, the rest sits in a native `<details>` with a
+ * "show more" summary. No state, no measurement, so it string-renders.
+ */
+export function Fold({ text }: { text: string }): React.ReactElement | null {
+  const src = (text ?? '').trim();
+  if (!src) return null;
+  if (estimateLines(src) <= FOLD_LINES) return <div className="wr-md">{renderMarkdown(src)}</div>;
+  const { head, tail } = foldSplit(src);
+  if (!tail) return <div className="wr-md">{renderMarkdown(src)}</div>;
+  return (
+    <div className="wr-fold">
+      <div className="wr-md">{renderMarkdown(head)}</div>
+      <details className="wr-fold-more">
+        <summary>
+          <span className="wr-fold-label--more">show more</span>
+          <span className="wr-fold-label--less">show less</span>
+        </summary>
+        <div className="wr-md">{renderMarkdown(tail)}</div>
+      </details>
     </div>
   );
 }
 
-/** A human chat message — right-aligned, accent-tinted. Feature
+/** A finding's body (FR-006): headline, chips, the rest folded, and the
+ * collapsed "how I got here" trace when the caller supplied one. */
+function FindingBody({
+  text,
+  level,
+  chips,
+  trace,
+  footer,
+}: {
+  text: string;
+  level?: ConfidenceLevel;
+  chips?: React.ReactNode;
+  trace?: React.ReactNode;
+  footer?: React.ReactNode;
+}): React.ReactElement {
+  const { head, rest } = splitHeadline(text);
+  return (
+    <>
+      {head ? <div className="wr-headline wr-md">{renderMarkdown(head)}</div> : null}
+      {level || chips ? (
+        <div className="wr-chips wr-chips--finding">
+          {level ? <ConfidenceChip level={level} /> : null}
+          {chips}
+        </div>
+      ) : null}
+      {rest ? <Fold text={rest} /> : null}
+      {trace}
+      {footer}
+    </>
+  );
+}
+
+/** A human chat message (FR-004): left-aligned, round initials in the
+ * member's hue, name in the same hue, markdown body. Feature
  * 20260817-095429 (FR-022): when a later edge contribution answers this
- * asker by name, "answered by {name}" links to it.
- * 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): `notDirected`
- * renders a small, room-visible (not sender-only — spec.md Clarifications,
- * 2026-08-20) inline cue when this message wasn't addressed to Beacon by
- * name — a client-side-only signal, no new timeline event, no change to
- * whether Beacon actually replies (that gate is untouched). */
-function HumanBubble({
+ * asker by name, "answered by {name}" links to it. The continuation (`cont`)
+ * treatment — avatar hidden, meta line gone — is CSS on `.wr-row--cont`,
+ * applied by ChatStream. */
+export function HumanRow({
   who,
+  actorId,
   time,
+  text,
   answers,
   onJumpTo,
-  notDirected,
   children,
 }: {
   who: string;
+  /** Hue key: the verified session subject, never the display name. */
+  actorId?: string | null;
   time?: string;
+  /** Markdown source; rendered through `markdownNodes`. */
+  text?: string;
   answers?: AnswerRef[];
   onJumpTo?: (seq: number) => void;
-  notDirected?: boolean;
-  children: React.ReactNode;
+  /** Pre-rendered body, for callers that already have nodes. */
+  children?: React.ReactNode;
 }): React.ReactElement {
+  const hue = agentColor(actorId ?? who);
   return (
     <div className="wr-msg wr-msg--human">
-      <span className="wr-avatar-human">{initials(who)}</span>
+      <span className="wr-avatar wr-avatar--round" style={{ background: hue }} aria-hidden="true">
+        {initials(who)}
+      </span>
       <div className="wr-msg-main">
-        <div className="wr-msg-meta">
-          {who}
-          {time ? ` · ${time}` : ''}
-        </div>
-        <div className="wr-bubble wr-bubble--human">{children}</div>
-        {notDirected && (
-          <div
-            className="wr-not-directed"
-            title='Beacon only replies to a message that starts with "Beacon," or contains @agent'
-          >
-            not addressed to Beacon — start with &quot;Beacon,&quot; to ask directly
-          </div>
-        )}
+        <RowMeta name={who} hue={hue} time={time} />
+        <div className="wr-body">{children ?? <Fold text={text ?? ''} />}</div>
         {answers && answers.length > 0 && (
           <div className="wr-answered-by">
             {answers.map((a) => (
@@ -253,11 +447,158 @@ function HumanBubble({
   );
 }
 
+/** Beacon's row (FR-004/FR-006): the square mark on `--ac`, the name in
+ * `--ac`, an optional kind qualifier, then either a finding body (headline,
+ * confidence chip, citations, fold, trace) or plain children. */
+export function AgentRow({
+  time,
+  qualifier,
+  text,
+  level,
+  chips,
+  trace,
+  footer,
+  children,
+}: {
+  time?: string;
+  /** "finding", "hypothesis", "claim · causal" — after the name. */
+  qualifier?: React.ReactNode;
+  /** Markdown source of the message; the first paragraph is the headline. */
+  text?: string;
+  level?: ConfidenceLevel;
+  chips?: React.ReactNode;
+  trace?: React.ReactNode;
+  footer?: React.ReactNode;
+  children?: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="wr-msg wr-msg--agent">
+      <span className="wr-avatar wr-avatar--square wr-avatar--beacon" aria-hidden="true">
+        <AgentMark avatar />
+      </span>
+      <div className="wr-msg-main">
+        <RowMeta name={AGENT_NAME} hue="var(--ac)" qualifier={qualifier} time={time} />
+        <div className="wr-body">
+          {text !== undefined ? (
+            <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} />
+          ) : (
+            children
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** An external agent's row (FR-004): a square ◆ in the owner's hue, named
+ * "<owner>'s <agent label>" in that hue, "via <host>" as a quiet qualifier.
+ * It is the SAME person's contribution either way, so the qualifier must
+ * read as a note on the item, never as a second participant (bridge spec D1). */
+export function ExternalAgentRow({
+  owner,
+  hue,
+  label,
+  via,
+  guest,
+  qualifier,
+  time,
+  text,
+  level,
+  chips,
+  trace,
+  footer,
+  children,
+}: {
+  /** The person who runs the agent, as displayed (never an id). */
+  owner: string;
+  /** `agentColor(humanActorId)`. */
+  hue: string;
+  /** The agent's own label; "agent" when unknown. */
+  label?: string;
+  /** The host the agent runs in, when known; renders "via <host>". */
+  via?: string;
+  guest?: boolean;
+  qualifier?: React.ReactNode;
+  time?: string;
+  text?: string;
+  level?: ConfidenceLevel;
+  chips?: React.ReactNode;
+  trace?: React.ReactNode;
+  footer?: React.ReactNode;
+  children?: React.ReactNode;
+}): React.ReactElement {
+  const name = `${owner}'s ${label?.trim() || 'agent'}${guest ? ' (guest)' : ''}`;
+  const q = (
+    <>
+      {qualifier}
+      {via ? (
+        <span
+          className="wr-via-bridge"
+          title={`Published from ${via}, the host this agent runs in`}
+        >
+          {qualifier ? ' · ' : ''}via {via}
+        </span>
+      ) : null}
+    </>
+  );
+  return (
+    <div className="wr-msg wr-msg--edge">
+      <span
+        className="wr-avatar wr-avatar--square"
+        style={{ background: hueTint(hue), borderColor: hue, color: hue }}
+        aria-hidden="true"
+      >
+        ◆
+      </span>
+      <div className="wr-msg-main">
+        <RowMeta name={name} hue={hue} qualifier={qualifier || via ? q : undefined} time={time} />
+        <div className="wr-body">
+          {text !== undefined ? (
+            <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} />
+          ) : (
+            children
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A prominent, colored "X joined the investigation" line (feature 022). */
+function JoinLine({
+  who,
+  color,
+  time,
+}: {
+  who: string;
+  color: string;
+  time?: string;
+}): React.ReactElement {
+  return (
+    <div
+      className="wr-joinline"
+      style={{ borderColor: hueTint(color, 40), background: hueTint(color, 9) }}
+    >
+      <span className="wr-joinline-dot" style={{ background: color }} />
+      <span
+        className="wr-joinline-badge"
+        style={{ background: hueTint(color), color, borderColor: color }}
+      >
+        ◆
+      </span>
+      <span>
+        <b style={{ color }}>{who}</b> joined the investigation
+      </span>
+      {time ? <span className="wr-joinline-time">{time}</span> : null}
+    </div>
+  );
+}
+
 /** Feature 20260817-095429 (FR-006/FR-021): a reply the system produced from
  * a fixed template with NO model call (`chat-reaction.service.ts` stamps
  * `disclosedAsTemplated: true`). Rendered as a compact automatic line under
  * the question — never as Beacon's own words. */
-function AutoReplyLine({
+export function AutoReplyLine({
   text,
   provenance,
   time,
@@ -306,19 +647,28 @@ function queryLine(p: Record<string, unknown>): React.ReactNode {
 
 /** Feature 20260817-095429 (FR-005), widened 2026-09-13: a run of routine
  * activity — Beacon's queries AND companions' queries — as ONE expandable
- * row that names who was busy. Native <details>: no state, keyboard-friendly. */
-export function renderQueryGroup(group: QueryGroup<IncidentEvent>): React.ReactElement {
+ * row that names who was busy. Native <details>: no state, keyboard-friendly.
+ * 20260921-101054 (T017): `opts.summary`/`opts.className` let a finding row
+ * reuse it as its collapsed "how I got here" section (FR-006). */
+export function renderQueryGroup(
+  group: QueryGroup<IncidentEvent>,
+  opts?: { summary?: React.ReactNode; className?: string },
+): React.ReactElement {
   const allDenied = group.denied === group.total;
   const by = group.by.length > 0 ? ` · ${group.by.join(', ')}` : '';
   return (
     <details
       key={`qg-${group.firstSeq}`}
-      className={`wr-querygroup${allDenied ? ' wr-querygroup--denied' : ''}`}
+      className={`wr-querygroup${allDenied ? ' wr-querygroup--denied' : ''}${opts?.className ? ` ${opts.className}` : ''}`}
     >
       <summary>
-        {allDenied ? '⛔' : '🔎'} {group.total} {group.total === 1 ? 'query' : 'queries'}
-        {by}
-        {group.denied > 0 ? ` · ${group.denied} denied` : ''}
+        {opts?.summary ?? (
+          <>
+            {allDenied ? '⛔' : '🔎'} {group.total} {group.total === 1 ? 'query' : 'queries'}
+            {by}
+            {group.denied > 0 ? ` · ${group.denied} denied` : ''}
+          </>
+        )}
         <span className="wr-querygroup-hint">show</span>
       </summary>
       <div className="wr-querygroup-body">
@@ -351,9 +701,23 @@ export function renderQueryGroup(group: QueryGroup<IncidentEvent>): React.ReactE
   );
 }
 
+/** The collapsed "how I got here" section of a finding (FR-006): the run's
+ * queries, reusing the query-group row. */
+export function HowIGotHere({ group }: { group: QueryGroup<IncidentEvent> }): React.ReactElement {
+  return renderQueryGroup(group, {
+    className: 'wr-howigothere',
+    summary: (
+      <>
+        how I got here · {group.total} {group.total === 1 ? 'query' : 'queries'}
+        {group.denied > 0 ? ` · ${group.denied} denied` : ''}
+      </>
+    ),
+  });
+}
+
 /** 2026-09-13: one final transcript segment from the voice room, under the
  * speaker's name. The text is what STT heard: shown as data, never trusted. */
-function VoiceLine({
+export function VoiceLine({
   speaker,
   text,
   time,
@@ -379,7 +743,7 @@ function VoiceLine({
   );
 }
 
-function SystemLine({
+export function SystemLine({
   tone,
   children,
 }: {
@@ -389,7 +753,7 @@ function SystemLine({
   return <div className={`wr-sysline${tone ? ` wr-sysline--${tone}` : ''}`}>{children}</div>;
 }
 
-interface RenderContext {
+export interface RenderContext {
   onFlashWidget: (widgetId: string) => void;
   /** Feature 20260817-095429: sourceSeq → applied-externally record (FR-018).
    * 20260903-223324: read here only to suffix a suggestion line; the control
@@ -404,6 +768,20 @@ interface RenderContext {
    * Gates the "not directed at Beacon" indicator: shown only where a reply
    * was ever actually possible in the first place. */
   incidentOpen?: boolean;
+  /** 20260921-101054 (T018): the room's `agent.query`/`edge.query` rows, so a
+   * query chip's hover names the query and carries its `data-seq`. */
+  queries?: readonly IncidentEvent[];
+  /** 20260921-101054 (FR-007): a query chip was activated; the host focuses
+   * that query's group on the canvas. */
+  onFocusQuery?: (resource: string) => void;
+  /** 20260921-101054 (R4): seq → organization-memory citations for the row. */
+  memoryRefs?: Map<number, MemoryRef[]>;
+  /** 20260921-101054 (R4): seqs of findings/hypotheses the room ruled out
+   * (`claim.demoted` / `claim.contested`); their chip reads "ruled out". */
+  ruledOutSeqs?: Set<number>;
+  /** 20260921-101054 (FR-006): the queries a finding drew on, as a group, for
+   * its collapsed "how I got here" section. Undefined/null → no section. */
+  traceFor?: (e: IncidentEvent) => QueryGroup<IncidentEvent> | null | undefined;
 }
 
 /**
@@ -411,7 +789,7 @@ interface RenderContext {
  * suggestion, pointing at the Remediation widget; no approve, no run, no
  * dry-run — Landfall never executes (constitution v2.0.0, Principle V).
  */
-function SuggestionLine({
+export function SuggestionLine({
   mark,
   who,
   label,
@@ -445,6 +823,62 @@ function SuggestionLine({
       {time ? <span className="ds-muted"> · {time}</span> : null}
     </div>
   );
+}
+
+/** The ladder level of a finding/hypothesis row (research R4): ruled out when
+ * the room said so; a numeric or worded `confidence` when the payload carries
+ * one; otherwise a finding that cites a resource is supported by context and
+ * one that does not is an observation. */
+function levelFor(e: IncidentEvent, ctx: RenderContext): ConfidenceLevel {
+  const p = e.payload as Record<string, unknown>;
+  if (e.seq != null && ctx.ruledOutSeqs?.has(e.seq)) return 'ruled-out';
+  const c = p['confidence'];
+  if (typeof c === 'number' || c === 'low' || c === 'medium' || c === 'high')
+    return confidenceLevel(c);
+  return typeof p['resource'] === 'string' && p['resource'].trim() ? 'supported' : 'observation';
+}
+
+function chipsFor(e: IncidentEvent, ctx: RenderContext): React.ReactNode {
+  return (
+    <CitationChips
+      event={e}
+      queries={ctx.queries}
+      memoryRefs={e.seq != null ? ctx.memoryRefs?.get(e.seq) : undefined}
+      onFocusQuery={ctx.onFocusQuery}
+    />
+  );
+}
+
+function traceFor(e: IncidentEvent, ctx: RenderContext): React.ReactNode {
+  const group = ctx.traceFor?.(e);
+  return group ? <HowIGotHere group={group} /> : null;
+}
+
+/** The external-agent identity of an edge/claim payload: owner name, the
+ * agent label, the host qualifier. Through the ONE shared attribution helper
+ * (feature 20260817-095429 FR-001) — never an id. */
+function externalIdentity(p: Record<string, unknown>): {
+  owner: string;
+  label: string | undefined;
+  via: string | undefined;
+  guest: boolean;
+  hue: string;
+} {
+  const attr = attributionFromPayload(p);
+  const owner = attr.displayName?.trim()
+    ? friendlyName(attr.displayName)
+    : participantName({ ...attr, edgeAgentLabel: undefined });
+  const label = attr.edgeAgentLabel?.trim() || undefined;
+  const host = typeof p['host'] === 'string' && p['host'].trim() ? p['host'].trim() : undefined;
+  // The existing "via bridge" qualifier, now naming the host when known.
+  const via = host ?? (publishedViaBridge(p) ? (label ?? 'bridge') : undefined);
+  return {
+    owner,
+    label,
+    via,
+    guest: attr.kind === 'guest',
+    hue: agentColor(typeof p['humanActorId'] === 'string' ? p['humanActorId'] : undefined),
+  };
 }
 
 /** Renders one timeline event as a chat entry (null = not part of the stream). */
@@ -500,15 +934,15 @@ export function renderMessage(
       void isDirectedAddress;
       void ctx.incidentOpen;
       return (
-        <HumanBubble
+        <HumanRow
           key={key}
           who={who}
+          actorId={e.actorId}
           time={time}
+          text={text}
           answers={ctx.answers?.get(e.seq ?? -1)}
           onJumpTo={ctx.onJumpTo}
-        >
-          {text}
-        </HumanBubble>
+        />
       );
     }
 
@@ -543,52 +977,29 @@ export function renderMessage(
         );
       }
       return (
-        <AgentBubble key={key} time={time}>
-          {String(p.text)}
-          {prov.length > 0 && (
-            <div style={{ marginTop: 6, fontSize: 11, color: 'var(--t3)' }}>
-              based on: {prov.join(', ')}
-            </div>
-          )}
-        </AgentBubble>
+        <AgentRow key={key} time={time}>
+          <Fold text={String(p.text ?? '')} />
+          {prov.length > 0 && <div className="wr-provenance">based on: {prov.join(', ')}</div>}
+        </AgentRow>
       );
     }
 
     case 'agent.finding': {
       // Feature 20260818 (T026, FR-015): a finding carrying a `codeRef`
       // (source-control provenance, distinct from `resource`'s telemetry
-      // pointer) gets its own badge + a permalink to the exact commit/file/
-      // line the agent cites — so "somewhere in the repo" is always a link
-      // you can open, never a description to go re-find yourself.
-      const codeRef = p.codeRef as unknown as
-        | {
-            owner: string;
-            repo: string;
-            ref: string;
-            path?: string;
-            lineStart?: number;
-            lineEnd?: number;
-            pullRequestNumber?: number;
-            permalink: string;
-          }
-        | undefined;
+      // pointer) gets a chip linking to the exact commit/file/line the agent
+      // cites — so "somewhere in the repo" is always a link you can open,
+      // never a description to go re-find yourself (CitationChips).
       return (
-        <AgentBubble key={key} time={time}>
-          <b>✦ Finding</b> <span className="wr-mono">[{String(p.resource)}]</span> {String(p.text)}
-          {codeRef && (
-            <div style={{ marginTop: 6 }}>
-              <a
-                className="wr-mono wr-coderef-badge"
-                href={codeRef.permalink}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`${codeRef.owner}/${codeRef.repo} @ ${codeRef.ref.slice(0, 12)}`}
-              >
-                <SourceBadge sourceId="github" /> {codeRefLabel(codeRef)}
-              </a>
-            </div>
-          )}
-        </AgentBubble>
+        <AgentRow
+          key={key}
+          time={time}
+          qualifier="finding"
+          text={String(p.text ?? '')}
+          level={levelFor(e, ctx)}
+          chips={chipsFor(e, ctx)}
+          trace={traceFor(e, ctx)}
+        />
       );
     }
 
@@ -605,39 +1016,52 @@ export function renderMessage(
       const stampedName = typeof p.displayName === 'string' ? p.displayName : '';
       const isCentralAgent =
         !human || stampedName === 'Diagnosis Agent' || stampedName === 'diagnosis-agent';
+      const qualifier = `claim · ${String(p.claimClass ?? 'claim')}`;
       if (isCentralAgent) {
         return (
-          <AgentBubble key={key} time={time}>
-            <b>✦ Claim</b> <span className="wr-mono">[{String(p.claimClass ?? 'claim')}]</span>{' '}
-            {String(p.statement ?? '')}
-          </AgentBubble>
+          <AgentRow
+            key={key}
+            time={time}
+            qualifier={qualifier}
+            text={String(p.statement ?? '')}
+            level={levelFor(e, ctx)}
+            chips={chipsFor(e, ctx)}
+            trace={traceFor(e, ctx)}
+          />
         );
       }
-      const attr = attributionFromPayload(p as Record<string, unknown>);
+      const id = externalIdentity(p as Record<string, unknown>);
       return (
-        <EdgeBubble
+        <ExternalAgentRow
           key={key}
-          who={attributionLabel(attr)}
-          label={`claim · ${String(p.claimClass ?? 'claim')}`}
+          owner={id.owner}
+          hue={id.hue}
+          label={id.label}
+          via={id.via}
+          guest={id.guest}
+          qualifier={qualifier}
           time={time}
-          color={agentColor(human)}
-        >
-          {String(p.statement ?? '')}
-        </EdgeBubble>
+          text={String(p.statement ?? '')}
+          level={levelFor(e, ctx)}
+          chips={chipsFor(e, ctx)}
+          trace={traceFor(e, ctx)}
+        />
       );
     }
 
     case 'agent.hypothesis.raised':
+      // The wire's 0-1 `confidence` becomes a ladder word (research R4); the
+      // number itself is never shown. Evidence resources become chips.
       return (
-        <AgentBubble key={key} time={time}>
-          <b style={{ color: 'var(--ac)' }}>
-            Root-cause hypothesis ({Math.round(Number(p.confidence) * 100)}%):
-          </b>{' '}
-          {String(p.statement)}
-          <div style={{ marginTop: 6, fontSize: 12, color: 'var(--ac)' }}>
-            evidence: {((p.evidence as string[]) ?? []).join(', ')}
-          </div>
-        </AgentBubble>
+        <AgentRow
+          key={key}
+          time={time}
+          qualifier="hypothesis"
+          text={String(p.statement ?? '')}
+          level={levelFor(e, ctx)}
+          chips={chipsFor(e, ctx)}
+          trace={traceFor(e, ctx)}
+        />
       );
 
     // 20260903-223324 (US2): `agent.widget.requested` / `agent.widget.executed`
@@ -895,40 +1319,65 @@ export function renderMessage(
     const name = participantName(attr);
     const guestTag = p.kind === 'guest' ? ' (guest)' : '';
     const who = attributionLabel(attr);
-    const color = agentColor(p.humanActorId ? String(p.humanActorId) : undefined);
+    const id = externalIdentity(p as Record<string, unknown>);
     if (e.type === 'edge.participant.joined') {
-      return <JoinLine key={key} who={`${name}${guestTag}`} color={color} time={time} />;
+      return <JoinLine key={key} who={`${name}${guestTag}`} color={id.hue} time={time} />;
     }
     if (e.type === 'edge.query') {
       return (
-        <EdgeBubble key={key} who={who} label="query" time={time} color={color}>
+        <ExternalAgentRow
+          key={key}
+          owner={id.owner}
+          hue={id.hue}
+          label={id.label}
+          via={id.via}
+          guest={id.guest}
+          qualifier="query"
+          time={time}
+        >
           <span className="wr-mono">
             ✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}
           </span>
-        </EdgeBubble>
+        </ExternalAgentRow>
       );
     }
     if (e.type === 'edge.finding') {
-      // Feature 20260817-095429 (FR-020): a note is a note, not a finding.
+      // Feature 20260817-095429 (FR-020): a note is a note, not a finding —
+      // no confidence chip, no citations, just the words.
       const note = isNote(p as Record<string, unknown>);
       return (
-        <EdgeBubble
+        <ExternalAgentRow
           key={key}
-          who={who}
-          label={note ? 'note' : 'finding'}
+          owner={id.owner}
+          hue={id.hue}
+          label={id.label}
+          via={id.via}
+          guest={id.guest}
+          qualifier={note ? 'note' : 'finding'}
           time={time}
-          color={color}
-          viaBridge={publishedViaBridge(p as Record<string, unknown>)}
-        >
-          {String(p.text)}
-        </EdgeBubble>
+          text={String(p.text ?? '')}
+          level={note ? undefined : levelFor(e, ctx)}
+          chips={note ? undefined : chipsFor(e, ctx)}
+          trace={note ? undefined : traceFor(e, ctx)}
+        />
       );
     }
     if (e.type === 'edge.hypothesis') {
       return (
-        <EdgeBubble key={key} who={who} label="hypothesis" time={time} color={color}>
-          {String(p.statement)}
-        </EdgeBubble>
+        <ExternalAgentRow
+          key={key}
+          owner={id.owner}
+          hue={id.hue}
+          label={id.label}
+          via={id.via}
+          guest={id.guest}
+          qualifier="hypothesis"
+          time={time}
+          text={String(p.statement ?? '')}
+          level={levelFor(e, ctx)}
+          chips={chipsFor(e, ctx)}
+          trace={traceFor(e, ctx)}
+        />
       );
     }
     // 20260903-223324 (US2): `edge.widget` is folded into the widget-build indicator.

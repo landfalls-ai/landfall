@@ -5,7 +5,9 @@
 // within a sub-investigation, and Beacon's real reply to it, must both now
 // render there — confirmed by the senior review that NEITHER did before this
 // feature (only isEdge/isRemediation rows were admitted to a non-'all' tab).
-import { filterChatEvents } from './ChatStream';
+import { collapseAutoReplyFailures, filterChatEvents, foldedRunSeqs, isAutoReplyRun } from './ChatStream';
+import { projectRuns } from '../lib/projections/runs';
+import { groupChatRows } from './coalesceQueries';
 import type { IncidentEvent } from '../api/incidents';
 
 // Feature 20260818-202035 (T017, real bug caught during implementation): a
@@ -142,5 +144,62 @@ describe('filterChatEvents — voice rows (2026-09-13)', () => {
   });
   it('keeps them off a sub-investigation tab', () => {
     expect(filterChatEvents(rows, 'h1')).toEqual([]);
+  });
+});
+
+// 20260921-101054 (FR-009/FR-010, T019/T020): run rows, steps and the
+// listening toggle are feed items; steps fold into the run row.
+describe('filterChatEvents — run progress and listening (feature 20260921-101054)', () => {
+  const rows: IncidentEvent[] = [
+    { seq: 0, type: 'agent.run.started', payload: { entity: 'core-api' } },
+    { seq: 1, type: 'agent.step', payload: { text: 'Reading the runbook', runSeq: 0 } },
+    { seq: 2, type: 'agent.query', payload: { source: 'datadog', operation: 'q', resource: 'r' } },
+    { seq: 3, type: 'agent.run.concluded', payload: {} },
+    { seq: 4, type: 'agent.run.gaveup', payload: { error: 'x' } },
+    { seq: 5, type: 'beacon.listening.changed', payload: { listening: false, displayName: 'Dana' } },
+  ];
+  it('admits agent.step, the agent.run.* trio and beacon.listening.changed on the all tab', () => {
+    expect(filterChatEvents(rows, 'all').map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+  it('keeps them off a member sub-tab', () => {
+    expect(filterChatEvents(rows, 'user-1')).toEqual([]);
+  });
+  it('foldedRunSeqs hides every step and the terminal of a visible run, never the start', () => {
+    const visible = filterChatEvents(rows.slice(0, 4), 'all');
+    const folded = foldedRunSeqs(visible, projectRuns(visible));
+    expect([...folded].sort()).toEqual([1, 3]);
+  });
+  it('foldedRunSeqs hides an orphan step (no run) but keeps an orphan terminal', () => {
+    const visible = [rows[1], rows[3]];
+    const folded = foldedRunSeqs(visible, projectRuns(visible));
+    expect([...folded]).toEqual([1]);
+  });
+});
+
+describe('collapseAutoReplyFailures (FR-010)', () => {
+  const failure = (seq: number, text: string): IncidentEvent => ({
+    seq,
+    type: 'agent.message',
+    payload: { text, inReplyToSeq: 0, disclosedAsTemplated: true },
+  });
+  it('collapses consecutive identical failures into one run and leaves the rest alone', () => {
+    const rows = groupChatRows([
+      humanChat(0, 'u'),
+      failure(1, 'a'),
+      failure(2, 'a'),
+      failure(3, 'a'),
+      agentReply(4, 0),
+      failure(5, 'b'),
+    ]);
+    const out = collapseAutoReplyFailures(rows);
+    expect(out).toHaveLength(4);
+    expect(isAutoReplyRun(out[1])).toBe(true);
+    expect(isAutoReplyRun(out[1]) && out[1].events.map((e) => e.seq)).toEqual([1, 2, 3]);
+    expect(isAutoReplyRun(out[3])).toBe(false);
+  });
+  it('does not merge failures with different text', () => {
+    const out = collapseAutoReplyFailures(groupChatRows([failure(1, 'a'), failure(2, 'b')]));
+    expect(out).toHaveLength(2);
+    expect(out.some(isAutoReplyRun)).toBe(false);
   });
 });

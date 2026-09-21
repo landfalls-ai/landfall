@@ -491,6 +491,8 @@ export function WarRoomPage({
         />
         <div className="wr-body">
           <RoomPanel
+            slug={slug}
+            incident={incident}
             events={events}
             presence={presence}
             summary={summary}
