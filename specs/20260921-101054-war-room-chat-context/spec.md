@@ -36,6 +36,28 @@ Two things hold it back today.
 
 This feature fixes both halves, in an order that lets the readable room ship first.
 
+## Clarifications
+
+### Session 2026-09-21
+
+Resolved by the author with recorded defaults (the operator asked for the plan and the build to
+proceed without pauses; each answer is the conventional choice and can be revisited in review).
+
+- Q: Who may attach or remove context and pin components? → A: any room member; every change is
+  an attributed, audited incident event; no approval step.
+- Q: What does room search cover? → A: every timeline row the member can see (messages, findings,
+  system notices, card headlines), not artifact bodies.
+- Q: Default of the "Beacon is listening" control? → A: on, per room; the state is an incident
+  event so it survives reloads and is visible to agents.
+- Q: How is a time-window attachment stored? → A: absolute start and end; the picker offers
+  presets (last 30 min, last 2 h, since the trigger, custom).
+- Q: Do external agents' messages get markdown rendering too? → A: yes in the web room; the plain
+  text every agent receives is unchanged.
+- Q: Are reactions, steering and listening changes retained after resolution? → A: yes, they are
+  timeline events like any other and appear in the postmortem record.
+- Q: Who may edit the instructions document? → A: organization admins only, under the existing
+  settings admin gating; members can read it from the roster's Sources group.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read the room at a glance (Priority: P1)
