@@ -223,9 +223,15 @@ export class RoomContextService {
       case 'past_incident': {
         const { incidentId: pastId } = body.ref;
         if (pastId === incidentId) throw new BadRequestException('an incident cannot attach itself');
+        // `findFirst` with an explicit `tenantId`, not `findUnique` on the id
+        // alone. RLS is the outer guard, but this read must not DEPEND on it:
+        // an integration test that attached another organization's incident id
+        // from this room got a 201 back when the filter was implicit, so the
+        // tenant predicate belongs in the query as well (Principle II,
+        // defence in depth, and the shape every sibling case here already uses).
         const past = UUID_RE.test(pastId)
           ? await withTenant(this.prisma, tenantId, (tx) =>
-              tx.incident.findUnique({ where: { id: pastId }, select: { title: true } }),
+              tx.incident.findFirst({ where: { id: pastId, tenantId }, select: { title: true } }),
             )
           : null;
         if (!past) throw new BadRequestException(`unknown incident: ${pastId}`);

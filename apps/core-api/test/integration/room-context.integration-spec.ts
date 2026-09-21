@@ -49,14 +49,19 @@ describe('room context and instructions (feature 20260921-101054)', () => {
    * and unrelated to this feature: the same flake was observed intermittently
    * by `web-presence.integration-spec.ts` before this suite existed.
    */
+  let orgCounter = 0;
   async function createOrgWithOwnerAccess(): Promise<string> {
     const deadline = Date.now() + 90_000;
+    // A distinct base per call: a retry reuses the base with a new suffix, but
+    // a SECOND organization (the cross-tenant test needs one) must never
+    // collide with the first one's slug.
+    const base = `room-context-org-${(orgCounter += 1)}`;
     for (let attempt = 1; ; attempt += 1) {
-      const candidate = `room-context-org-${attempt}`;
+      const candidate = `${base}-${attempt}`;
       const created = await request(server)
         .post('/onboarding/organizations')
         .set({ Authorization: `Bearer ${token}` })
-        .send({ name: `Room Context Org ${attempt}`, slug: candidate });
+        .send({ name: `Room Context Org ${candidate}`, slug: candidate });
       if (created.status !== 201) {
         throw new Error(`create org → ${created.status}: ${JSON.stringify(created.body)}`);
       }
@@ -169,6 +174,26 @@ describe('room context and instructions (feature 20260921-101054)', () => {
       kind: 'window',
       ref: { since: '2026-09-19T19:00:00Z', until: '2026-09-19T17:00:00Z' },
     }).expect(400);
+    expect((await sources(id)).attachments).toHaveLength(0);
+  }, 120_000);
+
+  it('refuses a past incident that belongs to another tenant', async () => {
+    // The ref resolution reads inside `withTenant`, so row-level security is
+    // what stops a cross-tenant attach. Nothing proved that until this test:
+    // the same human owning both organizations must still not be able to pull
+    // organization B's incident into organization A's room, and the refusal
+    // must not leak the other incident's title either.
+    const otherSlug = await createOrgWithOwnerAccess();
+    const foreign = await request(server)
+      .post(`/o/${otherSlug}/triggers`)
+      .set(auth())
+      .send({ title: 'Secret other-tenant incident', entityHint: 'service:other', severity: 'sev2' })
+      .expect(201);
+    const foreignId = foreign.body.incidentId as string;
+
+    const id = await openIncident('Cross-tenant attach');
+    const refused = await attach(id, { kind: 'past_incident', ref: { incidentId: foreignId } }).expect(400);
+    expect(JSON.stringify(refused.body)).not.toContain('Secret other-tenant incident');
     expect((await sources(id)).attachments).toHaveLength(0);
   }, 120_000);
 
