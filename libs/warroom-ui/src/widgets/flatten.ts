@@ -1,13 +1,22 @@
 // flatten.ts — feature 20260921-092354 (widget menu + info view, research R9,
 // data-model §7). One pure flattener per catalogue type so the info panel can
 // show "the data behind this card" as a table and hand the same rows to a CSV
-// download. Columns follow libs/widget-catalog/src/types.ts; the catalogue is
-// closed, so the switch is exhaustive, and an unknown type (or no data) falls
-// back to one JSON row rather than throwing. Nothing here renders.
+// download. Columns follow libs/widget-catalog/src/types.ts. Nothing here renders.
+//
+// The switch's `default:` falls back to one JSON row rather than throwing, which is
+// right for an unknown type off the wire and WRONG as a resting place for a catalogue
+// type: a type with no arm here shows the responder one opaque blob in the Info view
+// and exports the same blob as its CSV, with nothing failing anywhere. This header used
+// to claim the catalogue is closed so the switch is exhaustive. It is not exhaustive by
+// construction, and the compiler does not check it; the 20260921-140000 design review
+// found the gap when `events` and `graph` were added. **Adding a catalogue type means
+// adding an arm here.**
 import type {
   ChartData,
   CodeFindingData,
+  EventsData,
   GeoData,
+  GraphData,
   LogViewData,
   StatData,
   TableCell,
@@ -118,6 +127,40 @@ export function flattenWidgetData(type: string, data: Record<string, unknown> | 
           ...lines.map((text, i): FlatCell[] => [...new Array<FlatCell>(refCols).fill(null), start + i, text]),
         ],
       };
+    }
+    case 'events': {
+      const d = data as unknown as EventsData;
+      const rows: FlatCell[][] = (d.events ?? []).map((e) => [
+        cell(e.t),
+        cell(e.actor?.kind),
+        cell(e.actor?.label ?? e.actor?.id),
+        cell(e.action),
+        cell(e.target ? `${e.target.kind}:${e.target.id}` : null),
+        cell(e.outcome ?? 'unknown'),
+        cell(e.errorCode),
+        cell(e.sourceIp),
+      ]);
+      return { columns: ['t', 'actorKind', 'actor', 'action', 'target', 'outcome', 'errorCode', 'sourceIp'], rows };
+    }
+    case 'graph': {
+      const d = data as unknown as GraphData;
+      // One row per node then one per edge, with a `row` column saying which, so the
+      // export is a single table without losing either half of the graph.
+      const byId = new Map((d.nodes ?? []).map((n) => [n.id, n]));
+      const label = (id: string): string => byId.get(id)?.label ?? id;
+      const rows: FlatCell[][] = [
+        ...(d.nodes ?? []).map((n) => [
+          'node' as FlatCell,
+          cell(n.id),
+          cell(n.label),
+          cell(n.entity ? `${n.entity.kind}:${n.entity.id}` : (n.kind ?? null)),
+          cell(null),
+          cell(n.tone),
+          cell(n.trust),
+        ]),
+        ...(d.edges ?? []).map((e) => ['edge' as FlatCell, cell(e.from), cell(label(e.from)), cell(e.kind), cell(label(e.to)), cell(e.tone), cell(e.trust)]),
+      ];
+      return { columns: ['row', 'id', 'label', 'kindOrEntity', 'to', 'tone', 'trust'], rows };
     }
     default:
       return jsonRow(data);
