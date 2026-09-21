@@ -238,6 +238,44 @@ export async function getWidgetsData(
   });
 }
 
+/**
+ * Feature 20260921-092354 (contracts/widget-detail-api.md): a widget's recorded
+ * build inputs and first render, folded server-side from its `agent.widget.*`
+ * events. A pure read: never builds, renders or queries a source. The type is a
+ * browser-side mirror of `WidgetDetailSchema` in `@landfall/contracts` (this lib
+ * cannot import that package, see `package.json` `landfall.why`).
+ */
+export interface WidgetDetail {
+  widgetId: string;
+  type: string;
+  title: string;
+  rationale?: string;
+  query?: {
+    source: string;
+    operation: string;
+    resource: string;
+    params?: Record<string, unknown>;
+    connection?: string;
+    account?: string;
+    window?: { lookback: string } | { from: string; to: string };
+    groupBy?: string;
+  };
+  window?: { lookback: string } | { from: string; to: string };
+  moduleId?: string;
+  sha256?: string;
+  executor: { kind: string };
+  seqs: { requested?: number; validated?: number; executed?: number; failed?: number };
+  requestedAt?: string;
+  validatedAt?: string;
+  executedAt?: string;
+  firstRender?: { status: string; fetchedAt?: string; window?: { from: string; to: string }; provenance?: Record<string, unknown> };
+  failure?: { stage: string; error: string };
+}
+
+export async function getWidgetDetail(slug: string, incident: string, widgetId: string): Promise<WidgetDetail> {
+  return fetchJson(`${incidentPath(slug, incident)}/widgets/${encodeURIComponent(widgetId)}/detail`);
+}
+
 // --- remediation executor (feature 007) ------------------------------------
 
 /**

@@ -50,6 +50,8 @@ export function installWarRoomUiHost(): void {
     // host now, not from `import.meta.env` — which the Edge panel has none of.
     docsBase: DOCS_BASE,
     sandboxBase: SANDBOX_BASE,
+    // Feature 20260921-092354: a widget card's "Copy link" mints a browser URL.
+    webBase: () => window.location.origin,
     // Narrowed to the five routes the war room links to — see `WarRoomRoutes`.
     // Passing the whole `href` object would let the lib link to sign-in or
     // billing, which is not its business.

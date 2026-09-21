@@ -383,6 +383,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             toolbar={canvasToolbar}
             fetching={liveWidgets.isFetching}
             onRefresh={liveWidgets.refetch}
+            onRefreshOne={liveWidgets.refetchOne}
+            fetchingIds={liveWidgets.fetchingIds}
             extra={
               <>
                 <OnCallPanel slug={slug} incident={incident} />

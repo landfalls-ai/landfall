@@ -6,7 +6,7 @@
 import React from 'react';
 import { WINDOW_PRESETS, parseWindow } from '@landfall/widget-catalog';
 import { LIVE_INTERVALS, isPreset, resolveChoice, type CanvasView, type CanvasWindowChoice, type LiveInterval } from './state/canvasView';
-import { agoLabel } from '../widgets/WidgetCard';
+import { agoLabel } from '../widgets/status';
 
 export interface CanvasToolbarProps {
   view: CanvasView;

@@ -57,3 +57,36 @@ describe('mergeLiveWidgets: windows and the live toggle (senior review of PR #21
     expect(out[0].fetchedAt).toBe('2026-09-04T15:00:00Z');
   });
 });
+
+describe('mergeLiveWidgets — lastRender (feature 20260921-092354)', () => {
+  const prov = { moduleId: 'mod-a', hash: 'h', pluginCalls: [{ source: 'cloudwatch', operation: 'getMetricData', fetchedAt: '2026-09-04T15:00:00Z', partial: true }] };
+  const withProv = {
+    ...response,
+    widgets: {
+      'w-a': { ...response.widgets['w-a'], provenance: prov },
+      'w-b': { ...response.widgets['w-b'], provenance: prov, window: { from: 'f', to: 't' } },
+    },
+  };
+
+  it('keeps the last render provenance and window on a rendered result', () => {
+    const out = mergeLiveWidgets(projected, withProv, new Map(), new Set(['w-a', 'w-b']));
+    expect(out[0].lastRender).toMatchObject({ fetchedAt: '2026-09-04T15:00:00Z', window: { from: 'f', to: 't' }, provenance: prov });
+  });
+
+  it('keeps it on a failed result too (stale over last good, or failed outright)', () => {
+    const lastGood: LastGood = new Map([[lastGoodKey('w-b', 'incident'), { data: { series: [] }, fetchedAt: '2026-09-04T14:59:00Z' }]]);
+    const stale = mergeLiveWidgets(projected, withProv, lastGood, new Set(['w-a', 'w-b']));
+    expect(stale[1].refresh).toBe('stale');
+    expect(stale[1].lastRender?.provenance).toEqual(prov);
+    const failed = mergeLiveWidgets(projected, withProv, new Map(), new Set(['w-a', 'w-b']));
+    expect(failed[1].status).toBe('failed');
+    expect(failed[1].lastRender?.provenance).toEqual(prov);
+  });
+
+  it('a data-only widget and a widget before its first response have no lastRender', () => {
+    const out = mergeLiveWidgets(projected, withProv, new Map(), new Set(['w-a', 'w-b']));
+    expect(out[2].lastRender).toBeUndefined();
+    const none = mergeLiveWidgets(projected, undefined, new Map(), new Set());
+    expect(none[0].lastRender).toBeUndefined();
+  });
+});

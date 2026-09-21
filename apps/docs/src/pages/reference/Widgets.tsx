@@ -141,10 +141,40 @@ export function WidgetsDoc(): React.ReactElement {
           </li>
         </ul>
         <p>
-          While a refresh is in flight the previous render stays visible, dimmed; a refresh button on
-          each query-backed card and on the toolbar re-reads immediately. Widgets survive a server
-          restart: the durable record carries everything needed to rebuild them.
+          While a refresh is in flight the previous render stays visible, dimmed. The toolbar's
+          Refresh now re-reads every widget; Refresh in a card's menu re-reads that one widget.
+          Widgets survive a server restart: the durable record carries everything needed to rebuild
+          them.
         </p>
+
+        <h2 id="menu">The card menu and the info view</h2>
+        <p>
+          A card at rest shows its title, its data, one status dot and a ⋯ menu. The dot's colour is
+          the freshness state above; hover or focus it to read the words. The drag handle appears when
+          you hover the card. Everything else is in the menu: <span className="mono">Info</span>,{' '}
+          <span className="mono">Refresh</span>, <span className="mono">Expand</span>, pin or unpin
+          for a shared widget, <span className="mono">Copy link</span> (a URL that opens the war room
+          and highlights the card), <span className="mono">Ask Beacon about this widget</span> (puts a
+          reference in the chat composer, sends nothing) and <span className="mono">Hide</span>, which
+          removes the card from your own canvas only; a <span className="mono">hidden (n)</span>{' '}
+          control beside the toolbar restores it. The investigation status and remediation cards
+          cannot be hidden, and no agent can hide, remove or reorder a widget.
+        </p>
+        <figure>
+          <img src="/images/widgets/menu.png" alt="A widget card with its ⋯ menu open: Info, Refresh, Expand, Copy link, Ask Beacon about this widget, Hide." />
+        </figure>
+        <p>
+          <span className="mono">Info</span> opens a panel docked beside the wall (an overlay when the
+          canvas is narrow) with everything recorded about the widget: what it shows and why the agent
+          built it, the resource and source, the exact query with its signed parameters (copy as
+          JSON), freshness and trust (fetch time, sliding or fixed window, quarantine, the timeline
+          entries it depends on, who created it), the data as a table with a CSV download, previous
+          versions, and build details (module, hash, where it ran, the last source calls with any
+          partial flag). Nothing in the panel is fetched from a source; it is the record.
+        </p>
+        <figure>
+          <img src="/images/widgets/info-panel.png" alt="The info panel docked to the right of the canvas, showing the query section with the signed parameters for a CloudFront 5xx chart." />
+        </figure>
 
         <h2 id="agents">Agents</h2>
         <p>

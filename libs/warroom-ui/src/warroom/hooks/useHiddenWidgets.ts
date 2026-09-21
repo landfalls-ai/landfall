@@ -1,0 +1,67 @@
+// useHiddenWidgets — feature 20260921-092354 (research R5). React binding for
+// the pure `state/canvasHidden.ts`, mirroring `useCanvasLayout`: load the
+// viewer's hidden set for one (incident, scope) on mount, prune it whenever
+// the ids on the canvas change, expose hide / show / showAll, persist on change.
+import React from 'react';
+import {
+  hiddenKey,
+  loadHidden,
+  pruneHidden,
+  saveHidden,
+  withHidden,
+  withoutHidden,
+  type CanvasHidden,
+} from '../state/canvasHidden';
+
+export interface HiddenWidgetsApi {
+  hidden: Set<string>;
+  hide: (id: string) => void;
+  show: (id: string) => void;
+  showAll: () => void;
+}
+
+/**
+ * An EMPTY canvas is "not loaded yet" (the events query starts as `[]`), not
+ * "every hidden widget is gone": pruning against it would wipe the viewer's
+ * hidden set on every reload. Prune only once the canvas has widgets.
+ */
+function prune(hidden: CanvasHidden, present: readonly string[]): CanvasHidden {
+  return present.length === 0 ? hidden : pruneHidden(hidden, present);
+}
+
+export function useHiddenWidgets(slug: string, incident: string, scope: string, presentIds: readonly string[]): HiddenWidgetsApi {
+  const key = hiddenKey(slug, incident, scope);
+  const presentRef = React.useRef(presentIds);
+  presentRef.current = presentIds;
+  const [state, setState] = React.useState<CanvasHidden>(() => prune(loadHidden(key), presentIds));
+  // A key change (another incident or scope) reloads from storage.
+  React.useEffect(() => {
+    setState(prune(loadHidden(key), presentRef.current));
+  }, [key]);
+  // Every change to the ids on the canvas prunes what is hidden (and persists the prune).
+  const presentKey = presentIds.join(' ');
+  React.useEffect(() => {
+    setState((cur) => {
+      const pruned = prune(cur, presentRef.current);
+      if (pruned.ids.length === cur.ids.length) return cur;
+      saveHidden(key, pruned);
+      return pruned;
+    });
+  }, [key, presentKey]);
+  const update = React.useCallback(
+    (next: CanvasHidden) => {
+      setState(next);
+      saveHidden(key, next);
+    },
+    [key],
+  );
+  return React.useMemo(
+    () => ({
+      hidden: new Set(state.ids),
+      hide: (id) => update(withHidden(state, id)),
+      show: (id) => update(withoutHidden(state, id)),
+      showAll: () => update({ v: 1, ids: [] }),
+    }),
+    [state, update],
+  );
+}

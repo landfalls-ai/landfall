@@ -10,6 +10,8 @@ import type { ContextItemRef } from '../../api/governance';
 import { loadChatLayout, saveChatLayout } from './chatLayout';
 
 const initialLayout = loadChatLayout();
+/** Monotonic across clears, so a repeat jump to the same seq is a new request. */
+let jumpNonce = 0;
 
 interface WarroomUiState {
   /** Right room panel collapsed to the 56px rail (persisted). */
@@ -48,6 +50,15 @@ interface WarroomUiState {
    * Per-viewer UI state, never server state — selecting is not a vote.
    */
   selectedGovernanceRef: ContextItemRef | null;
+  /**
+   * Feature 20260921-092354: a widget card's "Ask Beacon about this widget"
+   * puts a reference in the composer without sending. The nonce makes a
+   * repeat request work and lets a freshly mounted Composer (the chat was
+   * collapsed, so it did not exist) consume it on mount.
+   */
+  composerPrefill: { text: string; nonce: number } | null;
+  /** Feature 20260921-092354: the info panel's "depends on timeline #N" jumps the chat to that seq. */
+  jumpToSeq: { seq: number; nonce: number } | null;
   toggleRoom: () => void;
   setChatWidth: (width: number | null) => void;
   toggleVideo: () => void;
@@ -59,6 +70,9 @@ interface WarroomUiState {
   focusAttention: (target: 'staging' | 'vetting') => void;
   clearAttentionFocus: () => void;
   setSelectedGovernanceRef: (ref: ContextItemRef | null) => void;
+  prefillComposer: (text: string) => void;
+  jumpTo: (seq: number) => void;
+  clearJump: () => void;
 }
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
@@ -71,6 +85,8 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   realtimeConnected: false,
   attentionFocus: null,
   selectedGovernanceRef: null,
+  composerPrefill: null,
+  jumpToSeq: null,
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
@@ -92,4 +108,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
     set((s) => ({ attentionFocus: { target, nonce: (s.attentionFocus?.nonce ?? 0) + 1 } })),
   clearAttentionFocus: () => set({ attentionFocus: null }),
   setSelectedGovernanceRef: (selectedGovernanceRef) => set({ selectedGovernanceRef }),
+  prefillComposer: (text) => set((s) => ({ composerPrefill: { text, nonce: (s.composerPrefill?.nonce ?? 0) + 1 } })),
+  jumpTo: (seq) => set(() => ({ jumpToSeq: { seq, nonce: ++jumpNonce } })),
+  clearJump: () => set({ jumpToSeq: null }),
 }));

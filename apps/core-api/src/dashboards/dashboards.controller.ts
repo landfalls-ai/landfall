@@ -2,9 +2,9 @@
 // 003, T050). Mirrors the incidents controller's /o/:slug guard pattern; every
 // mutation is audited automatically by the global AuditInterceptor. Read-only
 // with respect to external systems (constitution V).
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { BuildDashboardSchema, WidgetsDataSchema, type BuildDashboard, type WidgetsDataBody } from '@landfall/contracts';
+import { BuildDashboardSchema, WIDGET_ID_PARAM, WidgetsDataSchema, type BuildDashboard, type WidgetsDataBody } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { DashboardsService } from './dashboards.service';
@@ -58,6 +58,17 @@ export class DashboardsController {
   ) {
     const window = from && to ? { from, to } : undefined;
     return this.dashboards.getWidgetData(slug, incidentId, widgetId, req.user!.sub, window);
+  }
+
+  /**
+   * 20260921-092354 (widget menu and info view): one widget's build record
+   * (contracts/widget-detail-api.md). Read-only; 400 on a malformed id, 404 when
+   * no `agent.widget.*` event on this incident names it.
+   */
+  @Get('widgets/:widgetId/detail')
+  async widgetDetail(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Param('widgetId') widgetId: string) {
+    if (!WIDGET_ID_PARAM.test(widgetId)) throw new BadRequestException('widgetId must match [A-Za-z0-9_.:-]{1,128}');
+    return this.dashboards.getWidgetDetail(slug, incidentId, widgetId);
   }
 
   /** Feature 20260904-130050: one call per refresh cycle for the whole canvas. */

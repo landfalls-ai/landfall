@@ -8,7 +8,7 @@
 // data-only widgets are snapshots and never enter the cycle. The credential wall
 // still re-runs server-side per render (with a short per-tenant cache).
 import React from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWidgetsData, type WidgetDataResult, type WidgetsDataResponse } from '../../api/warroom';
 import { fromProjected, type ProjWidget, type WidgetVM } from '../../widgets';
 import { requestWindowFor, windowKeyFor, type CanvasView } from '../state/canvasView';
@@ -21,6 +21,15 @@ export interface LiveWidgetsResult {
   fetchedAt?: string;
   window?: WidgetsDataResponse['window'];
   refetch: () => void;
+  /**
+   * Feature 20260921-092354 (US3, research R8): re-query ONE widget. Patches
+   * that widget's entry in the batched response's cache; the batch's own
+   * `fetchedAt`/`window` are untouched, so the toolbar's "updated Ns ago" does
+   * not reset. Ignores an id outside the current cycle.
+   */
+  refetchOne: (widgetId: string) => void;
+  /** Widgets with a single-widget refresh in flight (per-card dimming). */
+  fetchingIds: Set<string>;
   /** How many widgets are in the refresh cycle. */
   liveCount: number;
 }
@@ -72,17 +81,23 @@ export function mergeLiveWidgets(
         : { ...vm, refresh: vm.status === 'pending' ? 'building' : 'snapshot', fetchedAt: w.fetchedAt, window: vm.window };
     }
     const label = response?.window.label;
+    // 20260921-092354: the last render's provenance rides along for the info view.
+    const lastRender: WidgetVM['lastRender'] = {
+      fetchedAt: live.fetchedAt ?? response?.fetchedAt,
+      ...(live.window ? { window: live.window } : {}),
+      ...(live.provenance ? { provenance: live.provenance } : {}),
+    };
     if (live.status === 'rendered' && live.data) {
-      return { ...vm, status: 'rendered', data: live.data, error: undefined, stale: false, refresh: fresh, fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window, label) };
+      return { ...vm, status: 'rendered', data: live.data, error: undefined, stale: false, refresh: fresh, fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window, label), lastRender };
     }
     if (live.status === 'no-data') {
-      return { ...vm, status: 'no-data', data: null, error: live.error?.message, stale: false, refresh: fresh, fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window ?? response?.window, label) };
+      return { ...vm, status: 'no-data', data: null, error: live.error?.message, stale: false, refresh: fresh, fetchedAt: live.fetchedAt ?? response?.fetchedAt, window: windowVm(live.window ?? response?.window, label), lastRender };
     }
     // failed: keep the last good data for THIS window if any, marked stale with the reason
     if (good) {
-      return { ...vm, status: 'rendered', data: good.data, error: live.error?.message ?? 'refresh failed', stale: true, refresh: 'stale', fetchedAt: good.fetchedAt, window: good.window };
+      return { ...vm, status: 'rendered', data: good.data, error: live.error?.message ?? 'refresh failed', stale: true, refresh: 'stale', fetchedAt: good.fetchedAt, window: good.window, lastRender };
     }
-    return { ...vm, status: 'failed', error: live.error?.message ?? vm.error ?? 'widget failed', refresh: 'stale', window: windowVm(live.window, label) };
+    return { ...vm, status: 'failed', error: live.error?.message ?? vm.error ?? 'widget failed', refresh: 'stale', window: windowVm(live.window, label), lastRender };
   });
 }
 
@@ -94,9 +109,11 @@ export function useLiveWidgets(slug: string, incident: string, projected: ProjWi
   const idsKey = ids.join(',');
   const windowKey = windowKeyFor(choice);
   const lastGood = React.useRef<LastGood>(new Map());
+  const queryClient = useQueryClient();
+  const queryKey = React.useMemo(() => ['widgets-data', slug, incident, idsKey, windowKey] as const, [slug, incident, idsKey, windowKey]);
 
   const query = useQuery({
-    queryKey: ['widgets-data', slug, incident, idsKey, windowKey] as const,
+    queryKey,
     queryFn: () => getWidgetsData(slug, incident, ids, requestWindowFor(choice, openedAt)),
     enabled: ids.length > 0,
     refetchInterval: live ? intervalMs : false,
@@ -127,5 +144,36 @@ export function useLiveWidgets(slug: string, incident: string, projected: ProjWi
     void query.refetch();
   }, [query]);
 
-  return { widgets, isFetching: query.isFetching, fetchedAt: response?.fetchedAt, window: response?.window, refetch, liveCount: live ? ids.length : 0 };
+  // Feature 20260921-092354 (US3): one widget, one request, one cache patch.
+  const [fetchingIds, setFetchingIds] = React.useState<Set<string>>(() => new Set());
+  const refetchOne = React.useCallback(
+    (widgetId: string) => {
+      if (!inCycle.has(widgetId)) return;
+      setFetchingIds((prev) => new Set(prev).add(widgetId));
+      void getWidgetsData(slug, incident, [widgetId], requestWindowFor(choice, openedAt))
+        .then((one) => {
+          const result = one.widgets[widgetId];
+          if (!result) return;
+          queryClient.setQueryData<WidgetsDataResponse>(queryKey, (prev) =>
+            prev
+              ? { ...prev, widgets: { ...prev.widgets, [widgetId]: result } }
+              : { window: one.window, fetchedAt: one.fetchedAt, widgets: { [widgetId]: result } },
+          );
+        })
+        .catch(() => {
+          // A transport failure leaves the previous result in place; the card keeps
+          // its last state rather than flashing an error the batch cycle will retry.
+        })
+        .finally(() => {
+          setFetchingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(widgetId);
+            return next;
+          });
+        });
+    },
+    [inCycle, slug, incident, choice, openedAt, queryClient, queryKey],
+  );
+
+  return { widgets, isFetching: query.isFetching, fetchedAt: response?.fetchedAt, window: response?.window, refetch, refetchOne, fetchingIds, liveCount: live ? ids.length : 0 };
 }

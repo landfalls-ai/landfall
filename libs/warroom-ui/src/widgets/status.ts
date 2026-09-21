@@ -1,0 +1,70 @@
+// status.ts — feature 20260921-092354 (widget menu + info view, research R3).
+// The one freshness claim a card may make, as a pure function: `statusBadge`
+// in WidgetCard.tsx used to build the badge element and its words inline; the
+// quiet card now shows a status dot whose tooltip and accessible name are these
+// same words, and the info panel repeats them. Exactly one state per widget,
+// `live` ONLY for a widget in the batched refresh cycle (FR-014), and
+// quarantine checked first because "known wrong" is the stronger claim.
+import type { Tone } from '../ds/Chip';
+import type { WidgetVM } from './types';
+
+/** "12s ago" / "3m ago" / "2h ago" for the badge; empty when unknown. Lives here
+ * (not in WidgetCard.tsx, which re-exports it) so the card can import `statusOf`
+ * without a module cycle. */
+export function agoLabel(iso: string | undefined, now: number = Date.now()): string {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+}
+
+export type WidgetState = 'live' | 'snapshot' | 'stale' | 'building' | 'failed' | 'flagged' | 'no-data';
+
+export interface WidgetStatus {
+  state: WidgetState;
+  /** Starts with the state word; the tooltip / aria-label text. */
+  label: string;
+  tone: Tone;
+  pulse: boolean;
+}
+
+/** "14:02" local clock for a snapshot; empty when unknown. */
+export function clockOf(iso: string | undefined): string {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function statusOf(w: WidgetVM, quarantined: boolean, now: number = Date.now()): WidgetStatus {
+  // #1033: content quoting a hypothesis/finding since flagged wrong and
+  // quarantined must stop claiming "live" — checked before anything else.
+  if (quarantined && w.status === 'rendered') {
+    return { state: 'flagged', label: 'flagged wrong · content may be out of date', tone: 'danger', pulse: false };
+  }
+  if (w.status === 'pending' || w.refresh === 'building') {
+    return { state: 'building', label: 'building…', tone: 'neutral', pulse: true };
+  }
+  if (w.status === 'failed') {
+    return { state: 'failed', label: 'failed', tone: 'danger', pulse: false };
+  }
+  if (w.refresh === 'stale' || w.stale) {
+    return { state: 'stale', label: `stale · last good${w.error ? ` · ${w.error}` : ''}`, tone: 'warning', pulse: false };
+  }
+  if (w.status === 'no-data') {
+    return { state: 'no-data', label: 'no data in this window', tone: 'neutral', pulse: false };
+  }
+  if (w.refresh === 'live') {
+    const ago = agoLabel(w.fetchedAt, now);
+    return { state: 'live', label: `live${ago ? ` · updated ${ago}` : ''}`, tone: 'success', pulse: true };
+  }
+  // Anything else is a snapshot: data-only widgets (edge, status, remediation,
+  // code finding) and query-backed widgets outside the refresh cycle.
+  const at = clockOf(w.capturedAt ?? w.fetchedAt);
+  return { state: 'snapshot', label: `snapshot${at ? ` · ${at}` : ''}`, tone: 'neutral', pulse: false };
+}
