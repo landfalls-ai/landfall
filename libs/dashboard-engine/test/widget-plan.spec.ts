@@ -82,7 +82,23 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
     expect(e.target).toBeUndefined();
     expect(e.sourceIp).toBeUndefined();
     expect(e.actor).toEqual({ kind: 'unknown', id: 'unknown' });
+    // The outcome is UNKNOWN, not success. Only a CloudTrailEvent blob we actually
+    // parsed can say a call succeeded, and this event carries none. Defaulting to
+    // success put a green badge on the rows Landfall knew least about.
+    expect(e.outcome).toBe('unknown');
     expect(validateWidgetData('events', plan.data).ok).toBe(true);
+  });
+
+  it('never claims success from a blob it could not read', () => {
+    const plan = planWidget({ Events: [{ EventName: 'X', EventTime: 't', CloudTrailEvent: 'not json {' }] });
+    expect((plan.data.events as Array<Record<string, unknown>>)[0].outcome).toBe('unknown');
+  });
+
+  it('separates a refusal from a failure, because they are different questions', () => {
+    const denied = planWidget({ Events: [{ EventName: 'PutBucketPolicy', EventTime: 't', CloudTrailEvent: JSON.stringify({ errorCode: 'AccessDenied' }) }] });
+    expect((denied.data.events as Array<Record<string, unknown>>)[0].outcome).toBe('denied');
+    const broke = planWidget({ Events: [{ EventName: 'PutBucketPolicy', EventTime: 't', CloudTrailEvent: JSON.stringify({ errorCode: 'ThrottlingException' }) }] });
+    expect((broke.data.events as Array<Record<string, unknown>>)[0].outcome).toBe('failure');
   });
 
   it('reads a failed call as a failure and keeps the error code', () => {
@@ -90,7 +106,7 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
       Events: [{ EventName: 'PutBucketPolicy', EventTime: 't', CloudTrailEvent: JSON.stringify({ errorCode: 'AccessDenied' }) }],
     });
     const [e] = plan.data.events as Array<Record<string, unknown>>;
-    expect(e.outcome).toBe('failure');
+    expect(e.outcome).toBe('denied');
     expect(e.errorCode).toBe('AccessDenied');
   });
 

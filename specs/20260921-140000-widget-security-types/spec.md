@@ -192,6 +192,31 @@ one, and a payload over the render cap degrades honestly.
   the fields involved are a documented, stable, single-call shape and the current code already reads
   two of them, so the risk is mapping breadth rather than mapping existence.
 
+### Two decisions the automated review asked to have made explicitly
+
+Both were raised as questions rather than defects, and both are now settled in code.
+
+**A topology subject is not checked against the incident's scope resources, and that is
+deliberate.** The scope guard exists to stop an agent reading telemetry it was not given, and it
+checks a `(source, operation, resource)` triple. A topology card reads no telemetry: it reads this
+organisation's own architecture map, which every member can already open in full from the
+organisation pages, through a tenant-scoped store call. There is also no such thing as an
+incident-scoped architecture map, so there is no narrower vocabulary to check against. What the
+review's concern reduces to in practice is an agent drawing a card about the wrong part of the
+organisation, and that is now impossible for a different reason: **a subject that matches no
+element in the map is refused**, rather than silently substituting the whole map. So an agent can
+only draw a topology centred on an element that really exists, and can never put the entire map on
+an incident canvas by naming something that does not.
+
+**An edge contributor cannot assert `trust: 'confirmed'`.** Both new types are data-only, so both
+join the edge-shareable set, and the structural contract has no opinion about who may claim what.
+But `confirmed` means "confirmed in this organisation's architecture map", which is a claim only
+Landfall's own builder is in a position to make. A contributor's asserted trust is therefore
+demoted to `inferred` when the payload is accepted, so a contributed link draws dashed like any
+other unconfirmed one. Without this, a prompt-injected local agent could plant a fabricated
+dependency that a teammate pins to the shared canvas, visually indistinguishable from the
+architecture map's own confirmed edges.
+
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: A CloudTrail read puts actor and target on the canvas as structured values rather than

@@ -55,12 +55,19 @@ export interface BuildTopologyResult {
 /**
  * Build the payload. Nodes are kept by distance from the focus, so what a responder
  * sees first is what is nearest the failing thing rather than what is most connected
- * overall. With no matching element the whole map is offered, bounded the same way,
- * which is a truthful "here is what we know" rather than an empty card.
+ * overall.
+ *
+ * A subject that matches no element yields NO graph, and the caller refuses the build
+ * with that reason. The first version substituted the whole (capped) map instead, which
+ * was wrong twice over: the card's title would name a thing that is not in the picture,
+ * and it gave any agent a way to put the organisation's entire architecture map on an
+ * incident canvas by naming an entity that does not exist. Raised by the automated
+ * review on PR #2266.
  */
 export function buildTopologyGraph({ elements, relationships, focusKey, cap = TOPOLOGY_NODE_CAP }: BuildTopologyInput): BuildTopologyResult {
   const byId = new Map(elements.map((e) => [e.id, e]));
   const focusElement = elements.find((e) => entityKey(entityForElement(e)) === focusKey) ?? null;
+  if (!focusElement) return { data: { nodes: [], edges: [] }, focusElement: null };
 
   // Adjacency over the ids the relationships actually name, so a relationship pointing
   // at an element that is gone cannot produce a dangling edge (the widget contract
@@ -76,26 +83,21 @@ export function buildTopologyGraph({ elements, relationships, focusKey, cap = TO
 
   // Breadth-first from the focus, visiting each level in id order so the selection is
   // deterministic; without a focus, every element in id order.
-  const ordered: ArchitectureElement[] = [];
-  if (focusElement) {
-    const seen = new Set<string>([focusElement.id]);
-    let level = [focusElement.id];
-    ordered.push(focusElement);
-    while (level.length && ordered.length < cap) {
-      const next: string[] = [];
-      for (const id of [...level].sort()) {
-        for (const n of [...(neighbours.get(id) ?? [])].sort()) {
-          if (seen.has(n)) continue;
-          seen.add(n);
-          next.push(n);
-          const el = byId.get(n);
-          if (el && ordered.length < cap) ordered.push(el);
-        }
+  const ordered: ArchitectureElement[] = [focusElement];
+  const seen = new Set<string>([focusElement.id]);
+  let level = [focusElement.id];
+  while (level.length && ordered.length < cap) {
+    const next: string[] = [];
+    for (const id of [...level].sort()) {
+      for (const n of [...(neighbours.get(id) ?? [])].sort()) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        next.push(n);
+        const el = byId.get(n);
+        if (el && ordered.length < cap) ordered.push(el);
       }
-      level = next;
     }
-  } else {
-    ordered.push(...[...elements].sort((a, b) => (a.elementKey < b.elementKey ? -1 : 1)).slice(0, cap));
+    level = next;
   }
 
   const kept = new Set(ordered.map((e) => e.id));
@@ -119,7 +121,9 @@ export function buildTopologyGraph({ elements, relationships, focusKey, cap = TO
     data: {
       nodes,
       edges,
-      ...(focusElement ? { focus: focusElement.id } : {}),
+      focus: focusElement.id,
+      // What is NOT drawn: everything in the map this card left out, which includes
+      // elements the focus cannot reach at all. Stated rather than silently dropped.
       omitted: Math.max(0, elements.length - nodes.length),
       ...(anyInferred ? { legend: 'Dashed links were inferred from architecture documents and have not been confirmed.' } : {}),
     },

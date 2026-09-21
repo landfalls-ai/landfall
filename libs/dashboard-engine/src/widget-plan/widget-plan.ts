@@ -100,6 +100,15 @@ function actorKindFrom(v: unknown): string {
   return /^[a-z][a-z0-9_]*$/.test(token) ? token.slice(0, 40) : 'unknown';
 }
 
+/**
+ * An authorisation failure, which the contract distinguishes from an ordinary one
+ * because during an incident "was this refused" is a different question from "did this
+ * break". Matched on the provider's own code rather than a message.
+ */
+function deniedCode(code: string): boolean {
+  return /^(AccessDenied|UnauthorizedAccess|UnauthorizedOperation|Client\.UnauthorizedOperation|AuthFailure|Forbidden)/i.test(code);
+}
+
 /** A CloudTrail `Resources[].ResourceType` ("AWS::S3::Bucket") as an entity kind. */
 function entityKindFromResourceType(v: string): string | undefined {
   const tail = v.split('::').pop();
@@ -175,6 +184,17 @@ export function extractForWidget(raw: unknown, type: WidgetType, shaped?: Shaped
         const identity = isObj(nested?.userIdentity) ? (nested?.userIdentity as Record<string, unknown>) : undefined;
         const actorId = String(o.Username ?? identity?.userName ?? identity?.principalId ?? identity?.arn ?? 'unknown');
         const errorCode = nested?.errorCode !== undefined ? String(nested.errorCode) : undefined;
+        // The outcome is the field a responder scans this card FOR, so it is the one
+        // field that must never be guessed. CloudTrail records a failure as an
+        // `errorCode` inside the `CloudTrailEvent` blob, so only a blob we actually
+        // parsed can tell us a call succeeded. With no blob, or a malformed one, we do
+        // not know — and `classifyRaw` accepts an event carrying nothing but an
+        // `EventName`, so that case is reachable.
+        //
+        // Defaulting to 'success' here put a green badge on exactly the rows Landfall
+        // knew least about: the event least certain to have succeeded was styled the
+        // most confidently. Caught by the automated review on PR #2266.
+        const outcome = !nested ? ('unknown' as const) : errorCode ? (deniedCode(errorCode) ? ('denied' as const) : ('failure' as const)) : ('success' as const);
         const resources = arr(o.Resources);
         const first = resources.length && isObj(resources[0]) ? (resources[0] as Record<string, unknown>) : undefined;
         const targetId = first?.ResourceName !== undefined ? String(first.ResourceName) : undefined;
@@ -184,7 +204,7 @@ export function extractForWidget(raw: unknown, type: WidgetType, shaped?: Shaped
           actor: { kind: actorKindFrom(identity?.type), id: actorId || 'unknown' },
           action: String(o.EventName ?? o.message ?? ''),
           ...(targetId && targetKind ? { target: { kind: targetKind, id: targetId } } : {}),
-          outcome: errorCode ? ('failure' as const) : ('success' as const),
+          outcome,
           ...(errorCode ? { errorCode } : {}),
           ...(nested?.sourceIPAddress !== undefined ? { sourceIp: String(nested.sourceIPAddress) } : {}),
           ...(o.EventSource !== undefined ? { detail: String(o.EventSource) } : {}),

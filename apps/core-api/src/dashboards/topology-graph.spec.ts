@@ -111,11 +111,14 @@ describe('buildTopologyGraph', () => {
     expect(validateWidgetData('graph', data as unknown as Record<string, unknown>).ok).toBe(true);
   });
 
-  it('offers the whole map, bounded, when the focus matches nothing', () => {
+  it('draws NOTHING when the subject matches no element, so the caller can refuse', () => {
+    // Substituting the whole map would title a card after something not in the
+    // picture, and would let an agent draw the entire org map by naming an entity
+    // that does not exist.
     const { data, focusElement } = buildTopologyGraph({ elements, relationships, focusKey: 'service:nope' });
     expect(focusElement).toBeNull();
-    expect(data.focus).toBeUndefined();
-    expect(data.nodes.length).toBe(elements.length);
+    expect(data.nodes).toEqual([]);
+    expect(data.edges).toEqual([]);
   });
 
   it('is deterministic', () => {

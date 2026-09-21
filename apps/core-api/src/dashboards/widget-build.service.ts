@@ -191,7 +191,16 @@ export class WidgetBuildService {
       await append('agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
       return { ok: false, stage: 'build', error };
     }
-    const { data } = buildTopologyGraph({ elements, relationships, focusKey: mapping.subject.key });
+    const { data, focusElement } = buildTopologyGraph({ elements, relationships, focusKey: mapping.subject.key });
+    if (!focusElement) {
+      // Refused rather than degraded. Substituting the whole map would put a card on
+      // the canvas whose title names something that is not in the picture, and would
+      // give any agent a way to draw the organisation's entire architecture map by
+      // naming an entity that does not exist (automated review, PR #2266).
+      const error = `"${mapping.subject.key}" is not in this organisation's architecture map, so there is no topology to draw for it`;
+      await append('agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
+      return { ok: false, stage: 'build', error };
+    }
     const check = validateWidgetData(mapping.type, data as unknown as Record<string, unknown>);
     if (!check.ok) {
       // The builder is ours, so this is a bug rather than bad input. It still fails

@@ -122,7 +122,7 @@ export function contributionEvent(
           ...payload,
           widgetType: sanitizeWidgetType(body.widgetType),
           title: String(body.title ?? 'Untitled widget'),
-          data: isPlainObject(body.data) ? body.data : {},
+          data: demoteContributorTrust(sanitizeWidgetType(body.widgetType), isPlainObject(body.data) ? body.data : {}),
           // Explicitly allowlisted, like widgetType and title above — NOT a
           // reopening of the closed payload. Without it FR-004 was
           // unsatisfiable for widgets specifically, while findings and notes
@@ -203,6 +203,35 @@ function sanitizeConfidence(v: unknown): 'low' | 'medium' | 'high' | undefined {
  * unknown type (400 with the catalog list) before this event is ever built. */
 export function isEdgeWidgetType(raw: unknown): raw is EdgeWidgetType {
   return (EDGE_WIDGET_TYPES as readonly string[]).includes(String(raw));
+}
+
+/**
+ * A contributor cannot vouch for a dependency on Landfall's behalf.
+ *
+ * The `graph` type (20260921-140000) carries a `trust` on every node and edge so that a
+ * link a model inferred from an uploaded document does not read, during an incident,
+ * like one a person confirmed. `confirmed` specifically means "confirmed in this
+ * organisation's architecture map", which is a claim only Landfall's own builder is in a
+ * position to make.
+ *
+ * An edge widget is a data-only payload posted by a war-room member's local agent, and
+ * the structural contract has no opinion about who may claim what. So a contributor's
+ * asserted `confirmed` (or `established`) is demoted to `inferred` here: Landfall is
+ * saying "somebody told us this", which is exactly what it knows. The renderer then
+ * draws it dashed, like any other unconfirmed link.
+ *
+ * Raised by the automated review on PR #2266: a prompt-injected local agent could
+ * otherwise plant a fabricated dependency that a teammate pins to the shared canvas,
+ * indistinguishable from the architecture map's own confirmed edges.
+ */
+function demoteContributorTrust(widgetType: string, data: Record<string, unknown>): Record<string, unknown> {
+  if (widgetType !== 'graph') return data;
+  const demote = (rows: unknown): unknown =>
+    Array.isArray(rows) ? rows.map((r) => (isPlainObject(r) && r.trust !== undefined ? { ...r, trust: 'inferred' } : r)) : rows;
+  const out = { ...data };
+  if (out.nodes !== undefined) out.nodes = demote(out.nodes);
+  if (out.edges !== undefined) out.edges = demote(out.edges);
+  return out;
 }
 
 /**
