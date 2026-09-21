@@ -21,6 +21,9 @@ export interface WidgetMenuProps {
   pin?: { pinned: boolean; onPin?: () => void; onUnpin?: () => void };
   onHide?: () => void;
   onOpenChange?: (open: boolean) => void;
+  /** 20260921-102919: shown only while `widget.override` is set. */
+  onZoomOut?: () => void;
+  onApplyRange?: () => void;
 }
 
 /** The reference "Ask Beacon" places in the composer: the title for people, the id for agents. */
@@ -28,14 +31,16 @@ export function widgetReference(w: Pick<WidgetVM, 'id' | 'title'>): string {
   return `about widget "${w.title}" [${w.id}]: `;
 }
 
-/** The link "Copy link" mints, or undefined when the host has no web origin. */
-export function widgetLink(slug: string, incident: string, widgetId: string): string | undefined {
+/** The link "Copy link" mints, or undefined when the host has no web origin.
+ * 20260921-102919: carries the widget's own window when zoomed. */
+export function widgetLink(slug: string, incident: string, widgetId: string, range?: { from: string; to: string }): string | undefined {
   const host = warRoomHost();
   const base = host.webBase?.();
   if (!base) return undefined;
   const path = host.href.warroom(slug, incident);
   const sep = path.includes('?') ? '&' : '?';
-  return `${base.replace(/\/+$/, '')}${path}${sep}widget=${encodeURIComponent(widgetId)}`;
+  const span = range ? `&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : '';
+  return `${base.replace(/\/+$/, '')}${path}${sep}widget=${encodeURIComponent(widgetId)}${span}`;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -63,15 +68,19 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand, pin, onHide, onOpenChange }: WidgetMenuProps): React.ReactElement {
+export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand, pin, onHide, onOpenChange, onZoomOut, onApplyRange }: WidgetMenuProps): React.ReactElement {
   const prefillComposer = useWarroomStore((s) => s.prefillComposer);
   const roomCollapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
   const [copied, setCopied] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const link = widgetLink(slug, incident, widget.id);
+  const link = widgetLink(slug, incident, widget.id, widget.override);
 
   const items: MenuItemSpec[] = [{ id: 'info', label: 'Info', onSelect: () => onInfo(triggerRef.current) }];
+  if (widget.override) {
+    if (onZoomOut) items.push({ id: 'zoom-out', label: 'Zoom out', onSelect: onZoomOut });
+    if (onApplyRange) items.push({ id: 'apply-range', label: 'Apply this range to canvas', onSelect: onApplyRange });
+  }
   if (onRefresh && widget.moduleId) items.push({ id: 'refresh', label: 'Refresh', onSelect: onRefresh });
   items.push({ id: 'expand', label: 'Expand', onSelect: onExpand });
   if (pin) {

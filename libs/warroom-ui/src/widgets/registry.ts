@@ -12,6 +12,13 @@ export interface WidgetBodyProps {
   data: Record<string, unknown> | null;
   /** True while the card is `refresh === 'live'` (the chart slides instead of redrawing). */
   sliding?: boolean;
+  /** 20260921-102919 (brush to zoom): a span was selected on a time axis. Absent ⇒ the body is not brushable. */
+  onBrush?: (range: { fromMs: number; toMs: number }) => void;
+  /** 20260921-102919: Escape with nothing selected. */
+  onZoomOut?: () => void;
+  /** 20260921-102919: the canvas-wide hovered time to mirror, and this body's own hover for the others. */
+  sharedHoverMs?: number | null;
+  onHoverChange?: (ms: number | null) => void;
 }
 
 export interface WidgetRenderer<T extends string = WidgetType> {

@@ -80,6 +80,6 @@ export class DashboardsController {
     @Body(new ZodValidationPipe(WidgetsDataSchema)) body: WidgetsDataBody,
     @Req() req: SessionRequest,
   ) {
-    return this.dashboards.getWidgetsData(slug, incidentId, body.widgetIds, req.user!.sub, body.window);
+    return this.dashboards.getWidgetsData(slug, incidentId, body.widgetIds, req.user!.sub, body.window, body.windows);
   }
 }

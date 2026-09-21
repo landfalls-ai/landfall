@@ -176,6 +176,34 @@ export function WidgetsDoc(): React.ReactElement {
           <img src="/images/widgets/info-panel.png" alt="The info panel docked to the right of the canvas, showing the query section with the signed parameters for a CloudFront 5xx chart." />
         </figure>
 
+        <h2 id="zoom">Zoom into a time span</h2>
+        <p>
+          Drag across a chart or a timeline to select a span; release, and that widget re-reads
+          just that span, at finer resolution where the source allows it (a 24-hour CloudWatch
+          window read at five-minute points becomes one-minute points for the hour you chose). The
+          card's head shows the range with a <span className="mono">⟲</span> back control, and the
+          dot reads <span className="mono">zoomed · 01:37 → 03:28</span>. Other widgets keep the
+          canvas window until you choose <span className="mono">Apply this range to canvas</span>{' '}
+          from the ⋯ menu, which makes it the toolbar's custom window for every widget. Escape, the
+          back control or <span className="mono">Zoom out</span> restore the canvas window. A drag
+          shorter than thirty seconds is just a hover. Keyboard: Tab to the plot, Left/Right move a
+          crosshair, Shift+Left/Right select, Enter zooms. Only widgets Landfall can re-read are
+          zoomable; a shared snapshot from a colleague's agent is not. Your zoom is yours: it is
+          remembered in this browser and never written to the incident.
+        </p>
+        <figure>
+          <img src="/images/widgets/zoom.png" alt="A zoomed 5xx rate chart: the head shows 01:37 → 03:28 with a back control, the axis spans that range at one-minute points, and the neighbouring chart still shows the full day." />
+        </figure>
+        <p>
+          Click a legend entry to hide or show that series (shift-click to show only that one); the
+          y-axis rescales and every series keeps its colour. Hover a time on one chart and every
+          other chart on the canvas draws its crosshair and values at the same instant. Copy link on
+          a zoomed widget carries the range, so the person who opens it lands on the same minutes.
+        </p>
+        <figure>
+          <img src="/images/widgets/shared-hover.png" alt="Two charts side by side; the pointer hovers the left chart and the right chart shows a crosshair and tooltip at the same time." />
+        </figure>
+
         <h2 id="agents">Agents</h2>
         <p>
           The investigator agent puts a widget on the canvas with the same source, operation,

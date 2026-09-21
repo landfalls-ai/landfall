@@ -5,6 +5,7 @@
 // resolve live data instead of no-data. Mirrors the diagnosis live-data port so
 // the agent's reads and the widgets it builds see the same telemetry.
 import type { ResourceResolver } from '@landfall/dashboard-engine';
+import { stepSecondsFor } from '@landfall/signals';
 
 const DIST = 'E123ABC';
 const CF_DIMS = [
@@ -59,6 +60,11 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
     // pre-v3 render paths that carry none.
     const fromMs = invocation.window?.fromMs ?? now() - LOOKBACK_MS;
     const toMs = invocation.window?.toMs ?? now();
+    // specs/20260921-102919-widget-brush-zoom, research R9: this mapped route bypasses
+    // `applyWindow`, so a fixed `Period: 60` gave a zoomed 17-minute window 17 points.
+    // Derive the period from the span the way the generic route does, floored at
+    // CloudWatch's 60s minimum, so a narrower window gets finer points.
+    const period = stepSecondsFor({ fromMs, toMs }, 60);
     const metric = METRICS[resource];
     if (metric) {
       return {
@@ -70,7 +76,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
           Dimensions: metric.dimensions,
           StartTime: new Date(fromMs),
           EndTime: new Date(toMs),
-          Period: 60,
+          Period: period,
           Statistics: ['Average'],
         },
       };
@@ -89,7 +95,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
             Label: region,
             MetricStat: {
               Metric: { Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate', Dimensions: [{ Name: 'DistributionId', Value: DIST }, { Name: 'Region', Value: region }] },
-              Period: 60,
+              Period: period,
               Stat: 'Average',
             },
             ReturnData: true,
