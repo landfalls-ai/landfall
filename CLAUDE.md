@@ -4,7 +4,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
-**Most recently shipped (2026-09-14, PR #2241):** Landfall Edge desktop parity,
+**Most recently shipped (2026-09-21, PR #2265):** War-room chat and context upgrade,
+`specs/20260921-101054-war-room-chat-context/plan.md`: the room reads as one conversation (every
+row left-aligned, author by avatar shape and hue with the accent reserved for Beacon, a five-value
+confidence ladder instead of percentages, citation chips, folded markdown, one live run row fed by
+new `agent.step` narration) and can be told what the incident is about (six kinds of attachment as
+attributed timeline events that reach every agent through `get_brief`, component-scoped runs, a
+versioned org instructions document, runbook links read from the triggering alert, attributed
+steering). Humans can talk to each other: mentions, replies, four reactions, paste-to-artifact,
+unread divider, room search, and Beacon answers only when mentioned or when a question goes
+unanswered for a grace window (`CHAT_REACTION_ALWAYS_REPLY` now defaults OFF, a deliberate
+reversal of the 2026-09-13 directive). Memory is proposed and written only after a human accepts.
+Chrome above the chat is one 34px room bar after an operator review found the first build left the
+conversation 49% of the panel; it is 78% now, and `FR-001a` makes that testable. Migration 0068.
+Still owed by the operator: the deployed walkthrough on `app.landfalls.ai`, the CLI follow-up
+(`attachments`/`instructions`/`listening`/`focus` in the brief, and a possible `set_context`
+tool), and a decision on the stale OpenAPI contract (`research.md` R21). Live record:
+`verification.md` there.
+
+**Shipped 2026-09-14 (PR #2241):** Landfall Edge desktop parity,
 `specs/20260914-090029-edge-desktop-parity/plan.md`: the macOS app is a Slack-shaped, multi-page
 app that renders the web app's own pages (`libs/org-ui`, new) and war room (`libs/warroom-ui`)
 through one host seam (`WarRoomHost.transport` to the daemon's `api.request`/`room.events`), signs
