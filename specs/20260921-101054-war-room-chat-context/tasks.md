@@ -287,6 +287,10 @@ own.
 
 ## Phase 5: Close-out
 
+- [ ] T062 [P] FR-034: every new control (listening toggle, reactions, reply, attach, proposal
+      and card buttons, confirm mapping) renders only when the room host reports a writable
+      member session (`canWrite` from `WarRoomHost`); rows and chips render regardless. Tests in
+      `RosterStrip`, `ChatStream`, and the cards string-render both states.
 - [ ] T061 Update `spec.md` Status to Implemented (PR numbers), record deployed verification in
       `verification-deployed.md`, and note the two follow-ups (CLI brief fields + `set_context`
       in `landfalls-ai/landfall-cli`; pinned rows in `libs/scribe`).
