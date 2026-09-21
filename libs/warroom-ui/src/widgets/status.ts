@@ -42,6 +42,24 @@ export function clockOf(iso: string | undefined): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/**
+ * Did this widget come back empty because the SOURCE could not be read, rather than
+ * because the window held nothing?
+ *
+ * The discriminator is the `partial` flag the render host records per plugin call, and
+ * deliberately NOT the error message. Both cases carry a message — the empty-window one
+ * says so in words — so sniffing the string would be fragile in exactly the way that
+ * matters, silently reclassifying an outage as silence when a provider reworded itself.
+ *
+ * Returns false when the record cannot say. A widget restored from the timeline carries
+ * a flat provenance with no plugin calls at all, so it keeps the older, weaker wording
+ * rather than guessing which case it was.
+ */
+export function sourceUnavailable(w: WidgetVM): boolean {
+  const calls = w.lastRender?.provenance?.pluginCalls;
+  return Array.isArray(calls) && calls.some((c) => c?.partial === true);
+}
+
 export function statusOf(w: WidgetVM, quarantined: boolean, now: number = Date.now()): WidgetStatus {
   // #1033: content quoting a hypothesis/finding since flagged wrong and
   // quarantined must stop claiming "live" — checked before anything else.
@@ -58,6 +76,17 @@ export function statusOf(w: WidgetVM, quarantined: boolean, now: number = Date.n
     return { state: 'stale', label: `stale · last good${w.error ? ` · ${w.error}` : ''}`, tone: 'warning', pulse: false };
   }
   if (w.status === 'no-data') {
+    // 20260921-180000: a refused source and an empty window arrive here as the SAME
+    // status, and until now said the same sentence. During an incident those lead to
+    // opposite decisions — "nothing is happening" against "we cannot see" — and the
+    // platform already knows which is true.
+    //
+    // Still ONE claim per card: a better word for a state that exists, never a second
+    // badge beside it.
+    if (sourceUnavailable(w)) {
+      const why = w.error ? ` · ${w.error}` : '';
+      return { state: 'no-data', label: `source unavailable${why}`, tone: 'warning', pulse: false };
+    }
     return { state: 'no-data', label: 'no data in this window', tone: 'neutral', pulse: false };
   }
   // Feature 20260921-102919 (brush zoom, R5): a widget read for its own
