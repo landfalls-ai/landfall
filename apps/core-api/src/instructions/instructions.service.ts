@@ -108,7 +108,37 @@ export class InstructionsService {
   /** The highest version, or the empty document when none was ever saved. */
   async current(tenantId: string): Promise<InstructionsView> {
     const row = await withTenant(this.prisma, tenantId, (tx) => this.latest(tx, tenantId));
-    return row ? toView(row) : { ...EMPTY_INSTRUCTIONS };
+    if (!row) return { ...EMPTY_INSTRUCTIONS };
+    const view = toView(row);
+    const names = await this.actorNames([row.actorId]);
+    const name = names.get(row.actorId);
+    return name ? { ...view, updatedByName: name } : view;
+  }
+
+  /**
+   * actor id -> a person's name, for the ids that resolve to a real user.
+   * The settings page was showing a raw uuid as "saved by"; the id stays on
+   * the view for traceability and this is what a reader actually sees.
+   * Mirrors the display-name fallback `IncidentsService` uses when it stamps
+   * a chat message: name, else email, else nothing.
+   */
+  private async actorNames(actorIds: readonly string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(actorIds)].filter((id) => id && id !== LEGACY_SEED_ACTOR);
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    try {
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, displayName: true, email: true },
+      });
+      for (const u of users) {
+        const name = u.displayName?.trim() || u.email?.trim();
+        if (name) out.set(u.id, name);
+      }
+    } catch {
+      // A name is a nicety; never fail the read over it.
+    }
+    return out;
   }
 
   /** Every version, newest first, without bodies. */
@@ -120,9 +150,11 @@ export class InstructionsService {
         select: { version: true, actorId: true, createdAt: true, body: true },
       }),
     );
+    const names = await this.actorNames(rows.map((r) => r.actorId));
     return rows.map((r) => ({
       version: r.version,
       actorId: r.actorId,
+      ...(names.get(r.actorId) ? { actorName: names.get(r.actorId) } : {}),
       createdAt: r.createdAt.toISOString(),
       bodyLength: r.body.length,
     }));

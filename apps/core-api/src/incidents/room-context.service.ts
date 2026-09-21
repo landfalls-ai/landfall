@@ -109,6 +109,15 @@ export function repoRows(mappings: unknown, service: string | undefined): RoomSo
   return out;
 }
 
+/** Two refs name the same thing when every key matches as a trimmed string. */
+function sameRef(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for (const k of keys) {
+    if (String(a?.[k] ?? '').trim() !== String(b?.[k] ?? '').trim()) return false;
+  }
+  return true;
+}
+
 @Injectable()
 export class RoomContextService {
   constructor(
@@ -146,6 +155,19 @@ export class RoomContextService {
     const timeline = (await this.incidents.getTimelineByTenant(tenantId, incidentId)) as unknown as FrameEvent[];
     const enriched = await this.resolveLabel(slug, tenantId, incidentId, timeline, body);
     const label = (body.label ?? '').trim() || enriched;
+
+    // Attaching something the room already has is a no-op, not a second chip.
+    // A `window` is exempt: the projection deliberately lets a newer window
+    // replace the older one, so re-attaching a DIFFERENT window is meaningful.
+    // Found while screenshotting: attaching the same source twice left two
+    // identical chips in the strip and in every later brief.
+    if (body.kind !== 'window') {
+      const live = projectAttachments(timeline).find(
+        (a) => a.kind === body.kind && sameRef(a.ref, body.ref as Record<string, unknown>),
+      );
+      if (live) throw new BadRequestException(`already attached: ${live.label}`);
+    }
+
     const payload: Record<string, unknown> = { kind: body.kind, ref: body.ref, label: label.slice(0, LABEL_MAX) };
     return this.append(slug, incidentId, actor, 'context.attached', payload, timeline);
   }

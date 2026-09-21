@@ -51,6 +51,9 @@ export const InstructionsViewSchema = z.object({
   componentSections: z.record(z.string(), z.string()),
   updatedAt: z.string().optional(),
   updatedBy: z.string().optional(),
+  /** The saver's display name or email when it resolves. `updatedBy` stays
+   * the actor id for traceability; a UI shows a person, not a uuid. */
+  updatedByName: z.string().optional(),
 });
 export type InstructionsView = z.infer<typeof InstructionsViewSchema>;
 
@@ -58,6 +61,8 @@ export type InstructionsView = z.infer<typeof InstructionsViewSchema>;
 export const InstructionsVersionSummarySchema = z.object({
   version: z.number().int().positive(),
   actorId: z.string(),
+  /** As `updatedByName` above: resolved when the actor is a real user. */
+  actorName: z.string().optional(),
   createdAt: z.string(),
   bodyLength: z.number().int().nonnegative(),
 });

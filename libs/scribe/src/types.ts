@@ -211,6 +211,72 @@ export interface OnCallSection {
   channelRef?: string;
 }
 
+/**
+ * A `chat.reaction {kind: 'pin'}` still standing when the record was built
+ * (feature 20260921-101054-war-room-chat-context, research R15): the same
+ * rows `libs/warroom-ui/src/governance/pinned.ts` folds into a Context-tab
+ * entry, materialized here so the postmortem shows what people pinned during
+ * the room. An un-pin (`remove: true`) drops the row the same way it drops
+ * the live pill — the section only ever lists what is STILL pinned as of the
+ * timeline read, not a pin/unpin history.
+ */
+export interface PinnedEntry {
+  /** The timeline seq of the pinned row itself. */
+  targetSeq: number;
+  /**
+   * The pinned row's own text, in its own words.
+   *
+   * ⚠️ NEVER the raw statement of an un-admitted `claim.staged` row — see
+   * {@link PinnedEntry.gated}. When `gated` is true this is a neutral
+   * placeholder ({@link PINNED_GATED_TEXT}), never the claim's content.
+   */
+  text: string;
+  /**
+   * Who wrote the pinned row, resolved the same way every other section in
+   * this file resolves an actor (display name, edge agent label, the
+   * `diagnosis-agent` special case, a role label — never a raw id).
+   *
+   * Absent when the row is gated: naming an un-admitted claim's author is not
+   * itself the leak the gate exists to prevent, but withholding it too keeps
+   * the placeholder row free of any detail drawn from content the gate held
+   * back — the same restraint {@link PinnedEntry.text} takes.
+   */
+  author?: string;
+  /** Who placed the most recent still-live pin — a re-pin by anyone updates
+   * this, mirroring the live Context tab's "who pinned this" line. */
+  pinnedBy: string;
+  /** When the most recent still-live pin was placed. */
+  pinnedAt?: string;
+  /**
+   * True when `target` is an un-admitted `claim.staged` row: the admission
+   * gate never cleared its text for the room, so it must not reach this
+   * forwardable record either. This is the postmortem-side half of the exact
+   * leak a PR review caught on the UI side
+   * (`libs/warroom-ui/src/governance/pinned.ts`'s `gated` field) — a
+   * `chat.reaction{kind:'pin'}` can target ANY timeline seq, including a
+   * still-staged claim's own `claim.staged` row, and rendering its text
+   * unconditionally would launder gated content into the one document meant
+   * to be pasted into tickets and mailed outside the org.
+   */
+  gated: boolean;
+}
+
+/** The neutral placeholder {@link PinnedEntry.text} carries when `gated` is
+ * true. Exported so the renderer and the specs pin the same string. */
+export const PINNED_GATED_TEXT =
+  'A gated finding was pinned. It was never admitted to the main context, so its text is withheld from this record.';
+
+/** Present only when at least one row is still pinned as of the timeline
+ * read (feature 20260921-101054-war-room-chat-context, research R15). An
+ * incident with no live pins has no section at all, matching
+ * `wrongContext?`/`consideredNotAdmitted?`'s "absence is meaningful"
+ * convention elsewhere in this file — except here "meaningful" is simply
+ * "nobody pinned anything (or every pin was later removed)", not a distinct
+ * kind of incident worth a special sentence. */
+export interface PinnedSection {
+  entries: PinnedEntry[];
+}
+
 export interface PostmortemDraft {
   /**
    * The RAW incident uuid — a machine key, never rendered to a reader.
@@ -331,6 +397,12 @@ export interface PostmortemDraft {
    * actor id (research R9).
    */
   mainContext?: MainContextSection;
+  /**
+   * Rows the room pinned (feature 20260921-101054-war-room-chat-context,
+   * research R15) and never later un-pinned. Present only when at least one
+   * such row exists — see {@link PinnedSection}.
+   */
+  pinned?: PinnedSection;
 }
 
 /**

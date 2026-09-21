@@ -26,6 +26,8 @@ export interface InstructionsView {
   componentSections: Record<string, string>;
   updatedAt?: string;
   updatedBy?: string;
+  /** The saver's name when it resolves; `updatedBy` stays the actor id. */
+  updatedByName?: string;
 }
 
 export interface InstructionsInput {
@@ -60,6 +62,7 @@ export function isInstructionsConflict(error: unknown): error is InstructionsCon
 export interface InstructionVersion {
   version: number;
   actorId: string;
+  actorName?: string;
   createdAt: string;
   bodyLength: number;
 }
@@ -77,6 +80,7 @@ function normalize(r: Partial<InstructionsView> | null | undefined): Instruction
   };
   if (typeof r?.updatedAt === 'string' && r.updatedAt) out.updatedAt = r.updatedAt;
   if (typeof r?.updatedBy === 'string' && r.updatedBy) out.updatedBy = r.updatedBy;
+  if (typeof r?.updatedByName === 'string' && r.updatedByName) out.updatedByName = r.updatedByName;
   return out;
 }
 
@@ -122,6 +126,7 @@ export async function listInstructionVersions(slug: string): Promise<Instruction
     .map((v) => ({
       version: v.version,
       actorId: typeof v.actorId === 'string' ? v.actorId : '',
+      ...(typeof v.actorName === 'string' && v.actorName ? { actorName: v.actorName } : {}),
       createdAt: typeof v.createdAt === 'string' ? v.createdAt : '',
       bodyLength: typeof v.bodyLength === 'number' ? v.bodyLength : 0,
     }))

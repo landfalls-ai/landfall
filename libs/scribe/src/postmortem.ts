@@ -56,10 +56,128 @@ import {
   type OwnershipSection,
   type RuledOutSection,
   type MainContextSection,
+  type PinnedEntry,
+  PINNED_GATED_TEXT,
 } from './types';
 
 function s(v: unknown): string {
   return v == null ? '' : String(v);
+}
+
+/**
+ * Research R15 / feature 20260921-101054-war-room-chat-context: fold
+ * `chat.reaction {kind: 'pin', remove?}` into `targetSeq → who still holds a
+ * pin on it`, mirroring `libs/warroom-ui/src/lib/projections/reactions.ts`'s
+ * `projectReactions` narrowed to the one kind this record needs. A target
+ * with no remaining pinner is dropped, exactly as the live fold drops it.
+ */
+function foldLivePins(events: ScribeEvent[]): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  const ordered = events
+    .filter((e) => e.type === 'chat.reaction' && typeof e.seq === 'number')
+    .sort((a, b) => (a.seq as number) - (b.seq as number));
+  for (const e of ordered) {
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const target = p['targetSeq'];
+    if (typeof target !== 'number' || p['kind'] !== 'pin') continue;
+    const actor =
+      (typeof e.actorId === 'string' && e.actorId) ||
+      (typeof p['humanActorId'] === 'string' ? (p['humanActorId'] as string) : '');
+    if (!actor) continue;
+    if (p['remove'] === true) {
+      const set = out.get(target);
+      set?.delete(actor);
+      if (set && set.size === 0) out.delete(target);
+      continue;
+    }
+    (out.get(target) ?? (out.set(target, new Set()), out.get(target)!)).add(actor);
+  }
+  return out;
+}
+
+const PINNED_TEXT_KEYS = ['text', 'summary', 'headline', 'statement', 'hypothesis', 'title'] as const;
+
+/** The pinned row's own words — the same field-priority order the live
+ * Context-tab entry reads (`pinnedText` in `pinned.ts`), unshortened here
+ * because this is the permanent record, not a one-line pill. */
+function pinnedTargetText(e: ScribeEvent): string {
+  const p = e.payload ?? {};
+  for (const k of PINNED_TEXT_KEYS) {
+    const v = p[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return e.type;
+}
+
+/** Who wrote the pinned row — the SAME resolution `@landfall/vetting`'s
+ * `resolveActor` uses (`claims.ts`'s `fallbackName`): an explicit display
+ * name, an edge agent label, the `diagnosis-agent` special case, then a role
+ * label. Never a raw id (invariant 16). */
+function resolveTargetAuthor(e: ScribeEvent): string {
+  const p = e.payload ?? {};
+  const explicitName = typeof p['displayName'] === 'string' ? (p['displayName'] as string).trim() : '';
+  const edgeAgentLabel = typeof p['edgeAgentLabel'] === 'string' ? (p['edgeAgentLabel'] as string).trim() : '';
+  const isAgentActor = e.actorType === 'system' || p['kind'] === 'agent' || e.type.startsWith('agent.');
+  return (
+    explicitName ||
+    edgeAgentLabel ||
+    (e.actorId === 'diagnosis-agent' ? 'Diagnosis Agent' : '') ||
+    (isAgentActor ? 'Agent' : 'Participant')
+  );
+}
+
+/**
+ * The postmortem-side half of BLOCKING 2 (2026-09-21 review, research R15):
+ * every row still pinned as of this timeline read, with the SAME admission
+ * gating `libs/warroom-ui/src/governance/pinned.ts`'s `projectPinned`
+ * enforces on the live Context tab — an un-admitted `claim.staged` target
+ * never contributes its raw text (or its author) to this record.
+ * `admittedClaimSeqs` is the fold's own `admittedSeqs` (built from the same
+ * `@landfall/vetting` projection the headline and the appendix already use),
+ * so the record can never disagree with itself about what was admitted.
+ */
+function buildPinnedEntries(
+  events: ScribeEvent[],
+  admittedClaimSeqs: ReadonlySet<number>,
+): PinnedEntry[] {
+  const pinners = foldLivePins(events);
+  if (pinners.size === 0) return [];
+  const bySeq = new Map<number, ScribeEvent>();
+  for (const e of events) if (typeof e.seq === 'number') bySeq.set(e.seq, e);
+  const out: PinnedEntry[] = [];
+  for (const [targetSeq, actors] of pinners) {
+    const target = bySeq.get(targetSeq);
+    if (!target) continue;
+    // The most recent still-live pin by one of the actors still holding one —
+    // a re-pin is what the room now sees as "pinned by", not whoever pinned
+    // it first (same "latest live pin wins" rule as `pinned.ts`).
+    const pin = events
+      .filter((e) => {
+        if (e.type !== 'chat.reaction' || typeof e.seq !== 'number') return false;
+        const p = (e.payload ?? {}) as Record<string, unknown>;
+        const actor =
+          (typeof e.actorId === 'string' && e.actorId) ||
+          (typeof p['humanActorId'] === 'string' ? (p['humanActorId'] as string) : '');
+        return p['targetSeq'] === targetSeq && p['kind'] === 'pin' && p['remove'] !== true && actors.has(actor);
+      })
+      .sort((a, b) => (b.seq as number) - (a.seq as number))[0];
+    if (!pin) continue;
+    const pp = (pin.payload ?? {}) as Record<string, unknown>;
+    const pinnedBy =
+      typeof pp['displayName'] === 'string' && (pp['displayName'] as string).trim()
+        ? (pp['displayName'] as string).trim()
+        : 'Someone';
+    const gated = target.type === 'claim.staged' && !admittedClaimSeqs.has(targetSeq);
+    out.push({
+      targetSeq,
+      text: gated ? PINNED_GATED_TEXT : pinnedTargetText(target),
+      ...(gated ? {} : { author: resolveTargetAuthor(target) }),
+      pinnedBy,
+      ...(pin.occurredAt ? { pinnedAt: pin.occurredAt } : {}),
+      gated,
+    });
+  }
+  return out.sort((a, b) => a.targetSeq - b.targetSeq);
 }
 
 /**
@@ -786,6 +904,11 @@ export function buildPostmortem(
         }),
       )
     : undefined;
+  // Research R15 / feature 20260921-101054-war-room-chat-context: every row
+  // still pinned, gated against the SAME `admittedSeqs` the headline and the
+  // "considered, not admitted" appendix above already computed. Present only
+  // when non-empty (an un-pinned or never-pinned incident gets no section).
+  const pinnedList = buildPinnedEntries(events, admittedSeqs);
 
   return {
     incidentId,
@@ -812,6 +935,7 @@ export function buildPostmortem(
     ...(ruledOut ? { ruledOut } : {}),
     ...(ownership ? { ownership } : {}),
     ...(mainContext ? { mainContext } : {}),
+    ...(pinnedList.length ? { pinned: { entries: pinnedList } } : {}),
   };
 }
 

@@ -47,10 +47,12 @@ function when(iso: string | undefined): string {
 }
 
 /** "current: v3 · saved by <actor> · <when>" for the version list's head. */
-export function currentVersionLine(view: Pick<InstructionsView, 'version' | 'updatedBy' | 'updatedAt'>): string {
+export function currentVersionLine(view: Pick<InstructionsView, 'version' | 'updatedBy' | 'updatedByName' | 'updatedAt'>): string {
   if (view.version <= 0) return 'No version saved yet';
   const parts = [`current: v${view.version}`];
-  if (view.updatedBy) parts.push(`saved by ${view.updatedBy}`);
+  // Prefer the person's name; the actor id is the fallback, never the point.
+  const who = view.updatedByName?.trim() || view.updatedBy;
+  if (who) parts.push(`saved by ${who}`);
   if (view.updatedAt) parts.push(when(view.updatedAt));
   return parts.join(' · ');
 }
@@ -206,7 +208,7 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
     <div className="card" data-testid="instructions-settings" data-mode="admin">
       <h1>{INSTRUCTIONS_TITLE}</h1>
       <p className="muted">
-        Standing guidance every agent receives on every investigation — house terminology, which systems
+        Standing guidance every agent receives on every investigation, house terminology, which systems
         matter, where the runbooks live. Each save is a new version and is audited. A per-component
         section reaches an agent only while that component is pinned to the room.
       </p>
@@ -327,7 +329,7 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
             {versions.map((v) => (
               <li key={v.version}>
                 v{v.version}
-                {v.version === view.version ? ' (current)' : ''} · saved by {v.actorId || 'unknown'}
+                {v.version === view.version ? ' (current)' : ''} · saved by {v.actorName || v.actorId || 'unknown'}
                 {v.createdAt ? ` · ${when(v.createdAt)}` : ''} · {v.bodyLength.toLocaleString()} chars
               </li>
             ))}

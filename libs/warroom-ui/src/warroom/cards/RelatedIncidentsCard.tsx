@@ -71,7 +71,7 @@ function CandidateRow({
       )}
       {judgment ? (
         <span className="wr-card-related-verdict">
-          {judgment.verdict === 'related' ? '✓ related' : '✕ not related'} — marked by{' '}
+          {judgment.verdict === 'related' ? '✓ related' : '✕ not related'}, marked by{' '}
           {friendlyName(judgment.displayName)}
         </span>
       ) : !readOnly && onJudge ? (
@@ -120,7 +120,7 @@ export function RelatedIncidentsCard({
     <div className="wr-card wr-card--related" data-testid="related-incidents-card">
       <div className="wr-headline">We have seen this before</div>
       <div className="wr-card-subtitle">
-        Something to test, not a conclusion — worth ten minutes before treating it as new.
+        Something to test, not a conclusion, worth ten minutes before treating it as new.
       </div>
       <div className="wr-card-related-rows">
         {candidates.slice(0, 3).map((c) => (

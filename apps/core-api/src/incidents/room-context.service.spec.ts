@@ -301,6 +301,26 @@ describe('RoomContextService.attach / detach (feature 20260921-101054, T038)', (
     await expect(attach({ timeline }, { kind: 'artifact', ref: { artifactId: 'art-2' } })).rejects.toThrow(new BadRequestException('unknown artifact: art-2'));
   });
 
+  it('refuses a second attach of something already live, but a new window still replaces the old', async () => {
+    // Found while screenshotting the room: attaching the same source twice
+    // left two identical chips in the strip and in every later brief.
+    const live = [
+      ...opened(),
+      row(1, 'context.attached', { kind: 'source', ref: { source: 'aws', connection: 'default' }, label: 'AWS' }),
+      row(2, 'context.attached', { kind: 'window', ref: { since: '2026-09-19T17:00:00Z', until: '2026-09-19T19:00:00Z' }, label: 'the deploy window' }),
+    ];
+    await expect(
+      attach({ timeline: live, configs: [config('aws')] }, { kind: 'source', ref: { source: 'aws', connection: 'default' } } as AttachContextBody),
+    ).rejects.toThrow(/already attached/i);
+    // A DIFFERENT window is still allowed: the projection lets the newer one
+    // replace the older, so this is a move, not a duplicate.
+    const { appended } = await attach(
+      { timeline: live, configs: [config('aws')] },
+      { kind: 'window', ref: { since: '2026-09-19T20:00:00Z', until: '2026-09-19T21:00:00Z' } } as AttachContextBody,
+    );
+    expect(appended.type).toBe('context.attached');
+  });
+
   it('past_incident: accepted for an incident of the tenant, labelled with its display id and title', async () => {
     const { incidents } = await attach(
       { timeline: opened(), incidentsById: { [PAST_ID]: { number: 42, title: 'Cache stampede' } } },

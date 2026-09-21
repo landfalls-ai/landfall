@@ -471,7 +471,7 @@ export function HumanRow({
             className="wr-not-directed"
             title='Beacon only replies to a message that starts with "Beacon," or contains @agent'
           >
-            not addressed to Beacon — start with &quot;Beacon,&quot; to ask directly
+            not addressed to Beacon. Start with &quot;Beacon,&quot; to ask directly
           </div>
         )}
         {answers && answers.length > 0 && (

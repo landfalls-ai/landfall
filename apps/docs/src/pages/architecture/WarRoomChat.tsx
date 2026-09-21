@@ -35,9 +35,10 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
           to a second identity.
         </li>
         <li>
-          <strong>The organization's memory.</strong> Grandbo, connected telemetry sources and
-          mapped repositories sit in a Sources group on the roster. They are data the room draws
-          on, never an author: a memory entry or a telemetry source cannot post to the chat.
+          <strong>The organization's memory.</strong> It appears on the roster as "Org Memory",
+          alongside the connected telemetry sources and mapped repositories, in a Sources group.
+          (The architecture pages call the same store Grandbo.) These are data the room draws on,
+          never an author: a memory entry or a telemetry source cannot post to the chat.
         </li>
       </ul>
 

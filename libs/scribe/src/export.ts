@@ -455,6 +455,22 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     }
   }
 
+  // Research R15 / feature 20260921-101054-war-room-chat-context: rows the
+  // room pinned and never later un-pinned. A gated row (a still-staged claim
+  // the room never admitted) prints the neutral placeholder text already
+  // baked into `PinnedEntry.text` by `buildPostmortem` — this function does
+  // no gating of its own, matching every other section's "render what the
+  // already-redacted draft says" rule.
+  if (draft.pinned) {
+    lines.push('', '## Pinned', '');
+    lines.push(
+      ...draft.pinned.entries.map(
+        (p) =>
+          `- **#${p.targetSeq}** “${cell(p.text)}”${p.author ? ` — ${cell(p.author)}` : ''} · pinned by ${cell(p.pinnedBy)}${p.pinnedAt ? ` at ${cell(p.pinnedAt)}` : ''}`,
+      ),
+    );
+  }
+
   lines.push('');
   return {
     filename: `postmortem-${filenameStem(label)}.md`,
