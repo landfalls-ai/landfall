@@ -84,6 +84,25 @@ export function isRunActive(timeline: readonly RunLifecycleRow[]): boolean {
   return !hasTerminatedSince;
 }
 
+/** The longest `agent.step` text the timeline keeps (data-model.md: `text` <= 200). */
+export const AGENT_STEP_TEXT_MAX = 200;
+
+/**
+ * specs/20260921-101054-war-room-chat-context (research.md R5): the `agent.step`
+ * payload both narration ports (the full run's in this file, the directed chat
+ * turn's in chat-reaction.service.ts) append when the engine narrates
+ * `{ kind: 'step', text }`. `runSeq` is the seq of the run this step belongs to —
+ * the `agent.run.started` row for a full investigation, the reaction's source
+ * message for a chat turn — so the war room can fold steps into one live
+ * progress row per run without guessing from ordering. Text is trimmed and
+ * truncated, never rejected: a step is progress narration, not a claim.
+ * Pure and exported so the mapping is unit-testable without the engine.
+ */
+export function agentStepPayload(text: unknown, runSeq: number): { text: string; runSeq: number } {
+  const trimmed = String(text ?? '').trim();
+  return { text: trimmed.length > AGENT_STEP_TEXT_MAX ? trimmed.slice(0, AGENT_STEP_TEXT_MAX) : trimmed, runSeq };
+}
+
 /** Room events the agent may read back via read_room_activity (022) — what other
  * investigators published. Presence plumbing/heartbeats are noise and excluded.
  * Exported (feature 20260818-202035, T006) so ChatReactionService's own
@@ -191,12 +210,12 @@ export class DiagnosisService {
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    await this.claimRunStart(slug, incidentId);
+    const runSeq = await this.claimRunStart(slug, incidentId);
     // Detached on purpose — this is the pre-extraction contract every HTTP
     // caller relies on (returns in milliseconds; the body runs for up to
     // DIAGNOSIS_RUN_TIMEOUT_MS). The body never rejects (its own catch turns
     // failure into `agent.run.gaveup`), so `void` discards nothing.
-    void this.runInvestigationBody(slug, incidentId);
+    void this.runInvestigationBody(slug, incidentId, runSeq);
     return { status: 'started', incidentId };
   }
 
@@ -212,8 +231,8 @@ export class DiagnosisService {
    * run failure, only for a failed CLAIM.
    */
   async executeRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    await this.claimRunStart(slug, incidentId);
-    await this.runInvestigationBody(slug, incidentId);
+    const runSeq = await this.claimRunStart(slug, incidentId);
+    await this.runInvestigationBody(slug, incidentId, runSeq);
     return { status: 'finished', incidentId };
   }
 
@@ -247,7 +266,12 @@ export class DiagnosisService {
     });
   }
 
-  private async claimRunStart(slug: string, incidentId: string): Promise<void> {
+  /**
+   * Returns the seq the `agent.run.started` row landed at — the run's identity
+   * on the timeline, which every `agent.step` of this run carries as `runSeq`
+   * (specs/20260921-101054-war-room-chat-context, research.md R5).
+   */
+  private async claimRunStart(slug: string, incidentId: string): Promise<number> {
     // 112-diagnosis-run-scope-fix — review-caught race (PR #1928, US3): a
     // controller-level "read the timeline, decide, THEN call startRun()"
     // guard is a check-then-act race — two concurrent callers can both read
@@ -258,7 +282,7 @@ export class DiagnosisService {
     // stateless replicas Constitution Principle III requires (no in-process
     // lock narrows the window). Closed here by making the check and the
     // `agent.run.started` append ATOMIC — see withRunStartLock below.
-    await this.withRunStartLock(incidentId, async () => {
+    return this.withRunStartLock(incidentId, async () => {
       const timeline = await this.incidents.getTimeline(slug, incidentId);
       if (isRunActive(timeline)) {
         throw new ConflictException('An investigation is already in progress for this incident.');
@@ -267,7 +291,7 @@ export class DiagnosisService {
       // holding the lock must observe it) before the lock is released, or a
       // second concurrent caller blocked on the same lock could acquire it
       // and re-read the timeline before this write is visible.
-      await this.append(slug, incidentId, 'agent.run.started', { model: this.modelProvider.modelLabel() });
+      return this.append(slug, incidentId, 'agent.run.started', { model: this.modelProvider.modelLabel() });
     });
   }
 
@@ -276,9 +300,11 @@ export class DiagnosisService {
    * (awaited). Assumes the run claim has already been made — callers go
    * through {@link claimRunStart} first. Resolves once the terminal event has
    * landed and the append queue has drained; its own catch converts any
-   * failure into `agent.run.gaveup`, so it never rejects.
+   * failure into `agent.run.gaveup`, so it never rejects. `runSeq` is the seq
+   * of this run's own `agent.run.started` row (from {@link claimRunStart}),
+   * stamped on every `agent.step` the engine narrates.
    */
-  private async runInvestigationBody(slug: string, incidentId: string): Promise<void> {
+  private async runInvestigationBody(slug: string, incidentId: string, runSeq: number): Promise<void> {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
@@ -541,7 +567,15 @@ export class DiagnosisService {
                 { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[]; ageDays?: number; sourceDocumentTitles?: string[] }> },
               ),
           },
-          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string; text?: string }) => {
+            // specs/20260921-101054-war-room-chat-context (research.md R5): a
+            // step is progress narration, not a read — it lands as its own
+            // `agent.step` row tagged with this run's seq, and touches none of
+            // the per-resource error/denial tracking the read kinds maintain.
+            if (e.kind === 'step') {
+              enqueue('agent.step', agentStepPayload(e.text, runSeq));
+              return;
+            }
             if (e.kind === 'query') {
               // A resource that previously failed and now succeeds is no
               // longer tainted (#1103) — "most recent", not monotonic.

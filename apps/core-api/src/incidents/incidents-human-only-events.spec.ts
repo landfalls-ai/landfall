@@ -6,7 +6,7 @@
 // the human-only event types from that principal, and pass every other type
 // through unchanged. Same principal-keyed construction as
 // incidents-edge-timeline.spec.ts.
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { HUMAN_ONLY_EVENT_TYPES } from '@landfall/contracts';
 import { IncidentsController } from './incidents.controller';
 import type { IncidentsService } from './incidents.service';
@@ -19,6 +19,26 @@ const INCIDENT = 'i-1';
 const webSession: SessionUser = { sub: 'u-dana', email: 'dana@acme.test', kind: 'member' };
 const edgeSession: SessionUser = { sub: 'u-dana', email: 'dana@acme.test', kind: 'member', edge: { slug: SLUG, incidentId: INCIDENT } };
 const reqAs = (user: SessionUser): SessionRequest => ({ headers: {}, user });
+
+/**
+ * A payload that satisfies each type's published schema where one exists
+ * (specs/20260921-101054-war-room-chat-context, T012). The pre-existing
+ * human-only types have no payload schema at this boundary, so any object
+ * passes for them, same as before.
+ */
+function validPayload(type: string): Record<string, unknown> {
+  switch (type) {
+    case 'context.attached': return { kind: 'repo', ref: { owner: 'landfalls-ai', repo: 'landfall' } };
+    case 'context.detached': return { attachedSeq: 3 };
+    case 'steer.recorded': return { focus: 'the origin rollback' };
+    case 'beacon.listening.changed': return { listening: false };
+    case 'chat.reaction': return { targetSeq: 2, kind: 'on_it' };
+    case 'memory.proposal.decided': return { proposedSeq: 5, factKey: 'f1', decision: 'accepted' };
+    case 'related.judged': return { suggestedSeq: 6, incidentId: 'i-2', verdict: 'related' };
+    case 'repo.mapping.confirmed': return { service: 'core-api', owner: 'landfalls-ai', repo: 'landfall' };
+    default: return { status: 'resolved' };
+  }
+}
 
 function build() {
   const incidents = {
@@ -40,8 +60,27 @@ describe('POST events: human-only event types', () => {
 
   it.each(HUMAN_ONLY_EVENT_TYPES)('%s from a member session passes through', async (type) => {
     const { controller, incidents } = build();
-    await controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: { status: 'resolved' } }, reqAs(webSession));
+    await controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(webSession));
     expect(incidents.appendEvent).toHaveBeenCalledWith(SLUG, INCIDENT, expect.objectContaining({ type }), 'u-dana');
+  });
+
+  // specs/20260921-101054-war-room-chat-context (T002/T012): the 403 fires
+  // BEFORE payload validation, so an edge principal learns nothing about the
+  // schema of an event it may not append — and a member sending a malformed
+  // room-context event gets the 400, not a silent append.
+  it('an edge principal sending a malformed human-only room event still gets the 403, not a 400', async () => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type: 'chat.reaction', expectedSeq: 1, payload: { kind: 'nope' } }, reqAs(edgeSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+  it('a member sending a malformed human-only room event gets a 400', async () => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type: 'chat.reaction', expectedSeq: 1, payload: { kind: 'nope' } }, reqAs(webSession)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
   });
 
   it('an edge principal can still post an ordinary event (chat.message)', async () => {

@@ -103,6 +103,17 @@
   --viz-map-dot: rgba(34, 38, 70, 0.14);
   --viz-map-quiet: rgba(20, 20, 20, 0.45);
 
+  /* Participant hues (feature 20260921-101054-war-room-chat-context, research
+   * R17). Four theme-aware tones that tell one investigator from another on
+   * avatars, chips and join lines; `agentColor.ts` hashes an actor id onto
+   * them. Literal copies of --viz-1, --viz-2, --viz-5, --viz-7 in this block
+   * (blue, orange, pink, indigo): the green series would read as --gn and the
+   * yellow one as a warning. Beacon never takes a hue; it uses --ac. */
+  --hue-1: #2a78d6;
+  --hue-2: #eb6834;
+  --hue-3: #e87ba4;
+  --hue-4: #4a3aa7;
+
   color-scheme: light;
 }
 
@@ -163,6 +174,12 @@
     --viz-axis: #383835;
     --viz-map-dot: rgba(255, 255, 255, 0.14);
     --viz-map-quiet: rgba(255, 255, 255, 0.45);
+    /* Participant hues (20260921-101054-war-room-chat-context, R17): dark
+     * --viz-1/-2/-5/-7. */
+    --hue-1: #3987e5;
+    --hue-2: #d95926;
+    --hue-3: #d55181;
+    --hue-4: #9085e9;
     color-scheme: dark;
   }
 }
@@ -219,5 +236,11 @@
   --viz-axis: #383835;
   --viz-map-dot: rgba(255, 255, 255, 0.14);
   --viz-map-quiet: rgba(255, 255, 255, 0.45);
+  /* Participant hues (20260921-101054-war-room-chat-context, R17): dark
+   * --viz-1/-2/-5/-7. */
+  --hue-1: #3987e5;
+  --hue-2: #d95926;
+  --hue-3: #d55181;
+  --hue-4: #9085e9;
   color-scheme: dark;
 }

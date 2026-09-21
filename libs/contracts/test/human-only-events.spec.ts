@@ -5,7 +5,7 @@
 import { HUMAN_ONLY_EVENT_TYPES, isHumanOnlyEventType } from '../src';
 
 describe('HUMAN_ONLY_EVENT_TYPES', () => {
-  it('names resolution, pin/unpin, applied-externally, and stage advance', () => {
+  it('names resolution, pin/unpin, applied-externally, stage advance, and the room-context decisions', () => {
     expect([...HUMAN_ONLY_EVENT_TYPES].sort()).toEqual(
       [
         'category.changed',
@@ -14,8 +14,22 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
         'status.changed',
         'widget.pinned',
         'widget.unpinned',
+        // specs/20260921-101054-war-room-chat-context (T002)
+        'context.attached',
+        'context.detached',
+        'steer.recorded',
+        'beacon.listening.changed',
+        'chat.reaction',
+        'memory.proposal.decided',
+        'related.judged',
+        'repo.mapping.confirmed',
       ].sort(),
     );
+  });
+  it('leaves the agent-authored room-context types (step, proposal, suggestion, card) open to any principal', () => {
+    for (const t of ['agent.step', 'memory.proposed', 'related.suggested', 'changes.observed']) {
+      expect(isHumanOnlyEventType(t)).toBe(false);
+    }
   });
   it('classifies types', () => {
     for (const t of HUMAN_ONLY_EVENT_TYPES) expect(isHumanOnlyEventType(t)).toBe(true);

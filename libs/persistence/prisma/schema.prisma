@@ -217,6 +217,13 @@ model Organization {
   /// service. `FallbackResponder[]` (libs/oncall/src/types.ts) — NULL/empty
   /// both mean "no fallback list configured" (FR-005/FR-006).
   escalationFallbackResponders Json? @map("escalation_fallback_responders")
+  /// specs/20260921-101054-war-room-chat-context (data-model.md, research.md R7):
+  /// how long a NON-directed question in the war room waits for a human reply
+  /// before Beacon takes a model turn, in milliseconds. NULL is the normal state
+  /// and means "use the environment default" (`CHAT_REACTION_QUESTION_GRACE_MS`,
+  /// 20 000) — deliberately NOT backfilled, same reasoning as
+  /// onCallHandoffWarningMinutes above. Exposed through governance settings.
+  chatQuestionGraceMs Int? @map("chat_question_grace_ms")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
 
@@ -294,6 +301,10 @@ model Organization {
   /// 20260905-104436-buzz-acp-integration: derived outbound-delivery ledger for
   /// the Buzz channel bridge. Droppable/rebuildable from `buzz.post.*`.
   buzzDeliveries BuzzDelivery[]
+  /// specs/20260921-101054-war-room-chat-context (migration 0068).
+  instructionVersions      OrgInstructionVersion[]
+  relatedIncidentJudgments RelatedIncidentJudgment[]
+  memoryProposalDecisions  MemoryProposalDecision[]
 
   @@map("organizations")
 }
@@ -1467,12 +1478,105 @@ model OrgMemoryEntry {
   /// sequential scan is both faster and more correct there).
   embedding Unsupported("vector(1024)")?
 
+  /// specs/20260921-101054-war-room-chat-context (migration 0068): an entry a
+  /// human accepted from an in-room memory proposal with an expiry. NULL means
+  /// never expires. `listActive`, `listVisible` and both retrievers exclude
+  /// rows with `expires_at < now()`; the Grandbo explorer shows them greyed.
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+
   organization Organization @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId])
   @@index([tenantId, subjectType, subjectKey])
   @@index([tenantId, status])
+  @@index([tenantId, expiresAt])
   @@map("org_memory_entries")
+}
+
+/// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):
+/// one APPEND-ONLY version of an organization's agent instructions — the
+/// document Beacon is briefed with, plus per-component sections keyed by
+/// architecture element id. The current document is the row with the highest
+/// `version`; the first save seeds it from `Organization.agentInstructions`
+/// when that column is non-null. Never updated or deleted. Tenant-scoped, RLS.
+model OrgInstructionVersion {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// Monotonic per tenant; unique on (tenantId, version).
+  version Int
+  /// <= 20 000 chars, validated at the API.
+  body String
+  /// `{ [architectureElementId]: string }`, each <= 4 000 chars, <= 50 sections.
+  componentSections Json @default("{}") @map("component_sections")
+  /// The member who saved this version.
+  actorId String @map("actor_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, version])
+  @@index([tenantId])
+  @@map("org_instruction_versions")
+}
+
+/// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):
+/// a human's `related` / `not_related` verdict on a past incident the system
+/// suggested for the one being investigated. Rebuildable from `related.judged`
+/// timeline events; kept as a table so the related-incident retriever can join
+/// without scanning timelines. A later judgment by the same actor replaces the
+/// earlier one (unique on tenant, incident, related incident, actor). Incident
+/// ids are soft references (no FK), matching `OrgMemoryCitation`.
+model RelatedIncidentJudgment {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// The incident being investigated.
+  incidentId String @map("incident_id") @db.Uuid
+  /// The suggested candidate.
+  relatedIncidentId String @map("related_incident_id") @db.Uuid
+  /// 'related' | 'not_related'.
+  verdict String
+  actorId String @map("actor_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, incidentId, relatedIncidentId, actorId])
+  @@index([tenantId])
+  @@index([tenantId, incidentId])
+  @@index([tenantId, relatedIncidentId])
+  @@map("related_incident_judgments")
+}
+
+/// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):
+/// the at-most-once guard for the org-memory write a `memory.proposal.decided`
+/// event authorizes — unique on (tenant, incident, proposedSeq, factKey), so
+/// two processes folding the same decision can write the memory entry only
+/// once (first decision wins). Rebuildable from those events. `entryId` is a
+/// soft reference to the `OrgMemoryEntry` written; null for `rejected`.
+model MemoryProposalDecision {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  incidentId String @map("incident_id") @db.Uuid
+  /// The seq of the `memory.proposed` timeline event.
+  proposedSeq Int    @map("proposed_seq")
+  factKey     String @map("fact_key")
+  entryId     String? @map("entry_id") @db.Uuid
+  /// 'accepted' | 'edited' | 'rejected'.
+  decision String
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, incidentId, proposedSeq, factKey])
+  @@index([tenantId])
+  @@index([tenantId, incidentId])
+  @@map("memory_proposal_decisions")
 }
 
 /// Grandbo epic (Story 4, spec.md's Citation Record): records that a

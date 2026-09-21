@@ -256,6 +256,26 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
     expect(hyp?.payload.toolError).toBe(true);
   });
 
+  it('specs/20260921-101054-war-room-chat-context (T010, R5): a `step` narration lands as an agent.step row carrying the source message seq as runSeq, and never as an agent.query', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'step', text: '  Checking the ECS service health  ' });
+      ports.narrate({ kind: 'query', source: 'aws', operation: 'describeServices', resource: 'ecs/service' });
+      return { text: 'looks healthy', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, is the ECS service healthy?', 3));
+
+    const steps = events.filter((e) => e.type === 'agent.step');
+    expect(steps).toHaveLength(1);
+    expect(steps[0].payload).toEqual({ text: 'Checking the ECS service health', runSeq: 3 });
+    // The read narration still lands as before; the step did not leak into it.
+    const queries = events.filter((e) => e.type === 'agent.query');
+    expect(queries).toHaveLength(1);
+    expect(queries[0].payload).toEqual({ source: 'aws', operation: 'describeServices', resource: 'ecs/service' });
+    expect(queries[0].payload).not.toHaveProperty('text');
+  });
+
   it('feature 20260819 follow-up: a finding with no codeRef/snippet produces no codeFinding widget (unchanged behavior)', async () => {
     mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
       ports.finding({ text: 'error rate spiked', resource: 'cloudwatch/query' });

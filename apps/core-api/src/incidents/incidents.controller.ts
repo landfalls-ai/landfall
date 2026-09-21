@@ -18,10 +18,13 @@ import {
   AppendEventSchema,
   isHumanOnlyEventType,
   ListIncidentsQuerySchema,
+  ROOM_EVENT_PAYLOAD_SCHEMAS,
+  TimelineQuerySchema,
   type AppendEvent,
   type IncidentState,
   type ListIncidentsQuery,
   type TimelineEvent,
+  type TimelineQuery,
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
@@ -115,28 +118,39 @@ export class IncidentsController {
     if (req.user?.edge && isHumanOnlyEventType(body.type)) {
       throw new ForbiddenException('human-only event type');
     }
+    // specs/20260921-101054-war-room-chat-context (T012): the event types that
+    // feature adds carry a published payload schema (`ROOM_EVENT_PAYLOAD_SCHEMAS`),
+    // so a malformed reaction / attachment / decision is a 400 here rather than
+    // an unrenderable row in every viewer's feed. Looked up by `type`; a type
+    // without a schema (every pre-existing one) passes through exactly as before.
+    validateRoomEventPayload(body.type, body.payload);
     return this.incidents.appendEvent(slug, id, body, req.user!.sub);
   }
 
   /**
    * Read the ordered timeline (optionally up to `throughSeq`, for replay, or
    * strictly after `sinceSeq` — the edge bridge's durable-cursor delta reads, 021).
+   *
+   * specs/20260921-101054-war-room-chat-context (T011, research R6): `limit`
+   * (1..500) and `beforeSeq` page the room backwards. Both apply AFTER
+   * `visibleTo` (the edge filter folds over the whole stream) and after the
+   * `sinceSeq` slice; with `limit`, the newest `limit` rows below `beforeSeq`
+   * are returned, still ascending. Without either the response is unchanged.
    */
   @Get(':id/events')
   async getTimeline(
     @Param('slug') slug: string,
     @Param('id') id: string,
     @Req() req: SessionRequest,
-    @Query('throughSeq') throughSeq?: string,
-    @Query('sinceSeq') sinceSeq?: string,
-    @Query('agentInstanceId') agentInstanceId?: string,
+    @Query(new ZodValidationPipe(TimelineQuerySchema)) query: TimelineQuery = {},
   ): Promise<TimelineEvent[]> {
+    const { throughSeq, sinceSeq, agentInstanceId, limit, beforeSeq } = query;
     const events = await this.incidents.getTimeline(slug, id, parseThroughSeq(throughSeq));
     const visible = await this.visibleTo(req.user, slug, events, id);
     const since = parseThroughSeq(sinceSeq);
     const served = since === undefined ? visible : visible.filter((e) => (e.seq ?? -1) > since);
     await this.recordPull(req, slug, id, agentInstanceId, events);
-    return served;
+    return pageBackwards(served, limit, beforeSeq);
   }
 
   /**
@@ -244,6 +258,46 @@ export class IncidentsController {
     @Query('throughSeq') throughSeq?: string,
   ): Promise<IncidentState> {
     return this.incidents.getState(slug, id, parseThroughSeq(throughSeq));
+  }
+}
+
+/**
+ * The newest `limit` rows with `seq < beforeSeq`, in ascending seq order
+ * (T011). Identity when neither is given — same array instance, so the raw
+ * web-session path still copies nothing (incidents-edge-timeline.spec.ts pins
+ * that). `beforeSeq` alone caps the window without truncating it.
+ */
+function pageBackwards(
+  rows: TimelineEvent[],
+  limit: number | undefined,
+  beforeSeq: number | undefined,
+): TimelineEvent[] {
+  if (limit === undefined && beforeSeq === undefined) return rows;
+  const below = beforeSeq === undefined ? rows : rows.filter((e) => (e.seq ?? -1) < beforeSeq);
+  if (limit === undefined || below.length <= limit) return below;
+  return below.slice(below.length - limit);
+}
+
+/**
+ * Validates an appended payload against the feature's published schema for
+ * its `type`, if one exists (T012). Throws the same `{ message, issues }` 400
+ * shape as `ZodValidationPipe`, so a client sees one error format for the
+ * envelope and the payload alike.
+ */
+function validateRoomEventPayload(type: string, payload: unknown): void {
+  const schema = Object.prototype.hasOwnProperty.call(ROOM_EVENT_PAYLOAD_SCHEMAS, type)
+    ? ROOM_EVENT_PAYLOAD_SCHEMAS[type]
+    : undefined;
+  if (!schema) return;
+  const result = schema.safeParse(payload);
+  if (!result.success) {
+    throw new BadRequestException({
+      message: `Validation failed for ${type} payload`,
+      issues: result.error.issues.map((issue) => ({
+        path: issue.path.join('.') || '(root)',
+        message: issue.message,
+      })),
+    });
   }
 }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TRIGGER_SOURCES } from './trigger-sources';
+import { IncidentTriggeredLinksSchema } from './dto/room-events';
 
 // New TimelineEvent `type` values emitted by feature 002 onto feature 001's
 // existing append-only timeline (no schema change). See
@@ -160,6 +161,15 @@ export const IncidentTriggeredPayloadSchema = z.object({
    * the same field.
    */
   externalRef: ExternalTriggerRefSchema.optional(),
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-026): runbook / dashboard /
+   * alert links a provider found on the alert (Alertmanager annotations,
+   * Grafana panel URLs, PagerDuty links), ≤ 10. Additive and optional, so every
+   * pre-existing `incident.triggered` payload stays valid unchanged. The runbook
+   * reader fetches `kind: 'runbook'` entries for the first run; the room header
+   * renders the rest.
+   */
+  links: IncidentTriggeredLinksSchema.optional(),
 });
 export type IncidentTriggeredPayload = z.infer<
   typeof IncidentTriggeredPayloadSchema

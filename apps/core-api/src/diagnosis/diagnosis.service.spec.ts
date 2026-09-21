@@ -7,7 +7,32 @@
 // independent of the LOCKING that makes checking it and acting on it
 // atomic — that half can only be proven by a real concurrent-request test
 // against real Postgres (diagnosis-run-concurrency.integration-spec.ts).
-import { isRunActive } from './diagnosis.service';
+import { AGENT_STEP_TEXT_MAX, agentStepPayload, isRunActive } from './diagnosis.service';
+
+// specs/20260921-101054-war-room-chat-context (T010, research.md R5): the
+// `agent.step` payload both narration ports append for a `{ kind: 'step' }`
+// narration — the same pure-helper shape as isRunActive, so the mapping is
+// covered without the engine, the Nest container, or a fake timeline.
+describe('agentStepPayload', () => {
+  it('carries the step text and the run it belongs to', () => {
+    expect(agentStepPayload('Querying core-api error rate', 4)).toEqual({ text: 'Querying core-api error rate', runSeq: 4 });
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(agentStepPayload('  Reading the runbook \n', 0)).toEqual({ text: 'Reading the runbook', runSeq: 0 });
+  });
+
+  it('truncates to 200 characters rather than rejecting (a step is progress narration, not a claim)', () => {
+    const long = 'x'.repeat(AGENT_STEP_TEXT_MAX + 50);
+    const out = agentStepPayload(long, 7);
+    expect(out.text).toHaveLength(AGENT_STEP_TEXT_MAX);
+    expect(out.runSeq).toBe(7);
+  });
+
+  it('never throws on a missing text (the engine is untrusted input here)', () => {
+    expect(agentStepPayload(undefined, 2)).toEqual({ text: '', runSeq: 2 });
+  });
+});
 
 describe('isRunActive', () => {
   it('is false when no run has ever started', () => {

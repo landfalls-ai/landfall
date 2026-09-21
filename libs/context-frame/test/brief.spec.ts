@@ -263,6 +263,59 @@ describe('assembleFrame — `awaitingDecision`, the pending items with their tal
   });
 });
 
+describe('assembleFrame — room scope: attachments, listening, instructions, focus (feature 20260921-101054, contracts/brief.md)', () => {
+  const attach = (kind: string, ref: Record<string, string>, label: string): FrameEvent =>
+    wrap({ type: 'context.attached', payload: { kind, ref, label, humanActorId: 'u-dana', displayName: 'Dana Ops' } });
+  const steer = (focus: string): FrameEvent => wrap({ type: 'steer.recorded', payload: { focus, humanActorId: 'u-ravi', displayName: 'Ravi IC' } });
+  const runStarted = (extra: Record<string, unknown> = {}): FrameEvent => wrap({ type: 'agent.run.started', payload: { runId: 'r', ...extra } });
+
+  it('an empty room has no attachments, is listening, and carries neither instructions nor focus', () => {
+    const frame = assembleFrame([], noParticipants, baseOpts(true));
+    expect(frame.attachments).toEqual([]);
+    expect(frame.listening).toBe(true);
+    expect(frame).not.toHaveProperty('instructions');
+    expect(frame).not.toHaveProperty('focus');
+  });
+
+  it('folds attachments and the listening toggle from the timeline, and passes instructions through', () => {
+    const events = [
+      attach('repo', { owner: 'landfalls-ai', repo: 'landfall' }, 'landfalls-ai/landfall'),
+      attach('component', { elementId: 'el-1' }, 'core-api'),
+      wrap({ type: 'context.detached', payload: { attachedSeq: 1, humanActorId: 'u-dana' } }),
+      wrap({ type: 'beacon.listening.changed', payload: { listening: false, humanActorId: 'u-dana' } }),
+    ];
+    const instructions = { version: 3, body: 'Check the CDN first.', componentSections: { 'el-1': 'core-api owns the ALB.' } };
+    const frame = assembleFrame(events, noParticipants, { ...baseOpts(true), instructions });
+    expect(frame.attachments).toEqual([
+      { seq: 0, kind: 'repo', ref: { owner: 'landfalls-ai', repo: 'landfall' }, label: 'landfalls-ai/landfall', by: { humanActorId: 'u-dana', displayName: 'Dana Ops' } },
+    ]);
+    expect(frame.listening).toBe(false);
+    expect(frame.instructions).toEqual(instructions);
+  });
+
+  it('the caller’s focus wins; otherwise the newest steer since the last run start; otherwise the run’s own recorded focus', () => {
+    const explicit = { focus: 'the origin pool', by: { humanActorId: 'u-x', displayName: 'X' } };
+    expect(assembleFrame([steer('DNS')], noParticipants, { ...baseOpts(true), focus: explicit }).focus).toEqual(explicit);
+
+    const steered = assembleFrame([runStarted(), steer('DNS')], noParticipants, baseOpts(true));
+    expect(steered.focus).toEqual({ focus: 'DNS', by: { humanActorId: 'u-ravi', displayName: 'Ravi IC' } });
+
+    const consumed = assembleFrame(
+      [steer('DNS'), runStarted({ focus: 'DNS', focusedBy: { humanActorId: 'u-ravi', displayName: 'Ravi IC' } })],
+      noParticipants,
+      baseOpts(true),
+    );
+    expect(consumed.focus).toEqual({ focus: 'DNS', by: { humanActorId: 'u-ravi', displayName: 'Ravi IC' } });
+
+    expect(assembleFrame([steer('DNS'), runStarted()], noParticipants, baseOpts(true))).not.toHaveProperty('focus');
+  });
+
+  it('is pure: the same inputs produce the same scope twice', () => {
+    const events = [attach('source', { source: 'datadog' }, 'Datadog'), steer('the CDN')];
+    expect(assembleFrame(events, noParticipants, baseOpts(true))).toEqual(assembleFrame(events, noParticipants, baseOpts(true)));
+  });
+});
+
 describe('assembleFrame — an agent viewer receives only the claims it may see (feature 20260904-095747, D1 / FR-003)', () => {
   const danaAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Claude Code', edgeAgentLabel: 'Claude Code', kind: 'agent' };
   const events = (): FrameEvent[] => [

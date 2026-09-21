@@ -9,7 +9,7 @@ import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
-import { ROOM_ACTIVITY_TYPES } from './diagnosis.service';
+import { ROOM_ACTIVITY_TYPES, agentStepPayload } from './diagnosis.service';
 import { SignalsService } from '../signals/signals.service';
 import { shouldReact } from './reaction-policy';
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
@@ -392,7 +392,17 @@ export class ChatReactionService implements OnModuleInit {
               };
             }),
       },
-      narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+      narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string; text?: string }) => {
+        // specs/20260921-101054-war-room-chat-context (research.md R5): a step
+        // is progress narration, not a read. A directed chat turn has no
+        // `agent.run.started` of its own, so its steps carry the reaction's
+        // source message seq (the human message being answered) as `runSeq` —
+        // the same identity the at-most-once `agent.reaction` claim uses.
+        if (e.kind === 'step') {
+          this.appendOcc(slug, incidentId, 'agent.step', agentStepPayload(e.text, inReplyToSeq))
+            .catch((err: Error) => this.logger.warn(`agent.step append failed: ${err.message}`));
+          return;
+        }
         if (e.kind === 'query' && e.resource && !toolProvenance.includes(e.resource)) toolProvenance.push(e.resource);
         if (e.kind === 'query' && e.resource) erroredResources.delete(e.resource);
         if (e.kind === 'query-failed' && e.resource) erroredResources.add(e.resource);
