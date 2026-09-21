@@ -230,7 +230,7 @@ export function ChatStream({
     if (!jumpRequest) return;
     jumpTo(jumpRequest.seq);
     clearJump();
-  }, [jumpRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jumpRequest]);
   // feature 029: quarantined items leave the MAIN feed (hide-not-delete; they
   // live in the "under review" area of the VettingPanel) so wrong context can no
   // longer mislead the room.

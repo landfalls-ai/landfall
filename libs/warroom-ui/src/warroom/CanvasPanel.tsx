@@ -339,9 +339,9 @@ export function CanvasPanel({
   // ---- Feature 20260921-092354: menu, info view, hidden set -----------------
   const scope = sub ? `sub:${sub.humanActorId}` : 'shared';
   const allWidgets: WidgetVM[] = sub ? sub.widgets : [...widgets, ...pinnedWidgets];
-  const presentIds = React.useMemo(() => allWidgets.map((w) => w.id), [allWidgets]); // eslint-disable-line react-hooks/exhaustive-deps
+  const presentIds = allWidgets.map((w) => w.id);
   const hiddenApi = useHiddenWidgets(slug, incident, scope, presentIds);
-  const titles = React.useMemo(() => new Map(allWidgets.map((w) => [w.id, w.title])), [allWidgets]); // eslint-disable-line react-hooks/exhaustive-deps
+  const titles = new Map(allWidgets.map((w) => [w.id, w.title]));
 
   const [menuOpenId, setMenuOpenId] = React.useState<string | null>(null);
   const [expanded, setExpanded] = React.useState<WidgetVM | null>(null);
@@ -364,7 +364,7 @@ export function CanvasPanel({
   // Focus moves to the panel title on open / switch (the caller's job, R2).
   useEffect(() => {
     if (info) infoTitleRef.current?.focus();
-  }, [info?.widgetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [info?.widgetId]);
 
   const infoBody = infoWidget ? (
     <WidgetInfoBody widget={infoWidget} detail={detail.detail} detailState={detail.state} quarantinedSeqs={quarantinedSeqs} onJumpToSeq={jumpTo} />
