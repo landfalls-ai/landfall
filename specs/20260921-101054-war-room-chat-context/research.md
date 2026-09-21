@@ -365,6 +365,48 @@ serve` consumes the same frame route; a follow-up in `landfalls-ai/landfall-cli`
 four fields to its brief and may add a `set_context` tool so agents can attach context
 themselves; recorded, not in scope.
 
+## R21. The OpenAPI contract is dead scaffolding (found during implementation)
+
+**Finding**: `plan.md` and `tasks.md` (T051) required OpenAPI entries for the eight new routes,
+citing `libs/contracts/project.json:22`'s `gen-client` target. Checked against the source: the
+document it reads, `specs/001-base-infrastructure/contracts/openapi.yaml`, holds 19 paths, was
+last touched by the July 2026 rebrand commit, and contains none of the routes added by the
+features since — no admission/claims, org-memory, architecture-map, governance-settings or
+signal-catalog route appears in it. Its generated output, `libs/contracts/src/client/api-types.ts`,
+is imported by nothing outside `libs/contracts` itself.
+
+**Decision**: do not add to it. Adding eight routes to a document that is 60 features stale, whose
+generated client has no consumers, would imply a currency the file does not have and that no
+feature since 001 has maintained. T051 is dropped, not silently skipped; the authoritative
+contracts for this feature are the zod schemas in `libs/contracts/src/dto/` (which the server
+enforces at the append and request boundaries) and `contracts/http.md` here.
+
+**Recorded for whoever owns that surface**: either retire the `gen-client` target and the stale
+YAML, or restore it as a real, CI-checked contract. That is a decision about the repo's API
+contract strategy, not something this feature should settle on its own.
+
+## R22. Integration setup races OpenFGA readiness (pre-existing, found during implementation)
+
+**Symptom**: every call in a fresh integration suite answers `403 Insufficient permission` for the
+organization's own owner, all-or-nothing per run, and a bounded retry of the permission check
+never recovers. First seen intermittently by `web-presence.integration-spec.ts` (T015), whose
+author added a 15 s retry and could not explain the cause.
+
+**Cause**: the authorizer is eventual by construction — `OpenFgaService.capabilities()` reports
+`consistency: 'eventual'` (`libs/auth/src/openfga.service.ts:162-165`) and `check` default-denies
+while `storeId` is unset (`:177-180`), logging "OpenFGA initialization failed; authorization will
+default-deny". `startStack()` can return before that initialization completes, so an organization
+created inside the window writes its owner tuple best-effort against a store that is not ready and
+the grant is lost for the life of the run. Retrying the *check* cannot help: there is no tuple to
+find. Retrying the *create* does.
+
+**Decision**: `room-context.integration-spec.ts` creates the organization through
+`createOrgWithOwnerAccess()`, which proves a member-gated read returns 200 before any test runs
+and creates a fresh organization if the grant never appears. Stable across three consecutive runs.
+Not fixed in the product here: a proper fix is either a readiness gate in `startStack()` or a
+non-best-effort owner-tuple write, both outside this feature's scope. Recorded so the next author
+does not re-diagnose it.
+
 ## Senior design review outcome (constitution v1.3.0)
 
 Run 2026-09-21 as an independent source-verifying pass over spec, plan, research, data model
