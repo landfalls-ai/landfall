@@ -12,6 +12,8 @@ export * from './dto/incidents';
 export * from './dto/dashboards';
 // Canvas widget menu and info view (20260921-092354): the widget detail read.
 export * from './dto/widget-detail';
+export * from './dto/resources';
+export * from './entity';
 export * from './dto/audit';
 export * from './dto/agent';
 export * from './dto/slo';

@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { WIDGET_TYPES } from '@landfall/widget-catalog';
 import { TimeWindowSchema } from './dashboards';
+import { EntityRefSchema } from '../entity';
 
 /** The path-param shape the detail route accepts; anything else is a 400. */
 export const WIDGET_ID_PARAM = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -60,6 +61,8 @@ export const WidgetDetailSchema = z
       .strict()
       .optional(),
     failure: z.object({ stage: z.string(), error: z.string() }).strict().optional(),
+    /** 20260921-112107: the entity the read was about, derived at build (research R2). */
+    entity: EntityRefSchema.optional(),
   })
   .strict();
 
