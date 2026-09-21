@@ -100,6 +100,13 @@ export interface WidgetVM {
    * window. Viewer-local; never on the timeline.
    */
   override?: { from: string; to: string };
+  /**
+   * Feature 20260921-112107: the entity the widget's read was about, derived
+   * server-side at build and recorded on the render provenance. Absent when no
+   * single entity could be derived (a generic `<source>/query` read) or for a
+   * widget built before this feature.
+   */
+  entity?: { kind: string; id: string; label?: string };
 }
 
 /** Adapter: dashboard-stream widget → view-model. */

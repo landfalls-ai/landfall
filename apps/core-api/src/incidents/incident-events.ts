@@ -41,6 +41,19 @@ export type LifecycleStage = 'triggered' | 'converging' | 'mitigating' | 'landfa
 /** Union of the recognized incident timeline event types. */
 export type IncidentEventType = (typeof INCIDENT_EVENT_TYPES)[number];
 
+/**
+ * The entity an alert resolved to, as folded from `incident.triggered.entity`
+ * (20260921-112107: the contracts `EntityRef` shape, kept structurally so this
+ * reducer stays dependency-light). `label` and `relations` are present only
+ * when the payload carried them well-formed.
+ */
+export interface AlertEntity {
+  kind: string;
+  id: string;
+  label?: string;
+  relations?: Array<{ kind: string; id: string }>;
+}
+
 /** The projected read-model of an incident (a fold over its timeline). */
 export interface IncidentState {
   /** Human title, set when the incident is opened. */
@@ -131,7 +144,7 @@ export interface IncidentState {
    * `null` when there is no `incident.triggered` event, or the trigger
    * resolved to no specific entity.
    */
-  alertEntity: { kind: string; id: string } | null;
+  alertEntity: AlertEntity | null;
   /**
    * Feature 20260818 (incident-lifecycle-workflows): the incident's lifecycle stage, folded from
    * `stage.changed` events exactly like `severity` folds from `severity.changed` — a simple
@@ -216,15 +229,18 @@ function readBoolean(
 }
 
 /**
- * Reads an `{kind, id}` entity ref field from an event payload, or `null`
- * when absent/malformed. Mirrors `EventEntityRefSchema` structurally rather
- * than importing `@landfall/contracts`'s zod schema here — this fold is a
- * pure, dependency-light reducer and a shape check is all it needs.
+ * Reads an `{kind, id, label?, relations?}` entity ref field from an event
+ * payload, or `null` when absent/malformed. Mirrors `EntityRefSchema`
+ * structurally rather than importing `@landfall/contracts`'s zod schema here —
+ * this fold is a pure, dependency-light reducer and a shape check is all it
+ * needs. 20260921-112107: `label` and the one-level `relations` are KEPT when
+ * present and well-formed (a malformed member is dropped, never coerced);
+ * a malformed `kind`/`id` still yields `null`.
  */
 function readEntity(
   payload: Record<string, unknown>,
   key: string,
-): { kind: string; id: string } | null {
+): AlertEntity | null {
   const value = payload[key];
   if (
     value &&
@@ -232,7 +248,21 @@ function readEntity(
     typeof (value as { kind?: unknown }).kind === 'string' &&
     typeof (value as { id?: unknown }).id === 'string'
   ) {
-    return { kind: (value as { kind: string }).kind, id: (value as { id: string }).id };
+    const v = value as { kind: string; id: string; label?: unknown; relations?: unknown };
+    const out: AlertEntity = { kind: v.kind, id: v.id };
+    if (typeof v.label === 'string' && v.label.length > 0) out.label = v.label;
+    if (Array.isArray(v.relations)) {
+      const relations = v.relations.flatMap((r) =>
+        r &&
+        typeof r === 'object' &&
+        typeof (r as { kind?: unknown }).kind === 'string' &&
+        typeof (r as { id?: unknown }).id === 'string'
+          ? [{ kind: (r as { kind: string }).kind, id: (r as { id: string }).id }]
+          : [],
+      );
+      if (relations.length > 0) out.relations = relations;
+    }
+    return out;
   }
   return null;
 }

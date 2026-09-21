@@ -10,9 +10,11 @@
 // actor + provenance, and the `validated` event records the BUILD INPUTS so a
 // module can be rebuilt after a restart (research.md R8).
 import { Injectable, Logger } from '@nestjs/common';
+import { entityKey } from '@landfall/contracts';
 import type { Scope, WidgetIntent, WidgetTransform } from '@landfall/dashboard-engine';
 import { parseWindow } from '@landfall/widget-catalog';
 import { DashboardsEngine } from './dashboards.engine';
+import { deriveWidgetEntity } from './widget-entity';
 import { mapWidgetRequest, type AgentWidgetSpec, type RunScopeForWidgets } from './widget-request';
 
 /** Everything `DashboardsEngine.buildAgentWidget` needs; recorded on `agent.widget.validated`. */
@@ -80,6 +82,11 @@ export class WidgetBuildService {
       return { ok: false, stage: 'build', error };
     }
     const build: BuildInputs = { intent: mapping.intent, scope: mapping.scope, transform: mapping.transform };
+    // 20260921-112107 (research R2): the entity this read is ABOUT, derived here once
+    // and never again on read. `entityKey` is the flat projection the resource page's
+    // indexed lookup matches on; `title` rides along because that page reads only
+    // `validated` rows and cannot reach the `requested` event's title.
+    const entity = deriveWidgetEntity({ source: mapping.source, operation: mapping.operation, resource: mapping.resource, params: mapping.scope.query?.params });
     // record the trusted descriptor + build inputs so the live endpoint can re-render
     // this widget per viewer on demand (US3) — and rebuild it after a restart — without
     // trusting any client-supplied indices.
@@ -88,9 +95,11 @@ export class WidgetBuildService {
       moduleId: built.moduleId,
       sha256: built.hash,
       type: mapping.type,
+      title: spec.title,
       descriptor: mapping.descriptor,
       build,
       ...(mapping.window ? { window: mapping.window } : {}),
+      ...(entity ? { entity, entityKey: entityKey(entity) } : {}),
     });
     await append('agent.widget.signed', { widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash });
 
@@ -101,6 +110,7 @@ export class WidgetBuildService {
       moduleId: built.moduleId,
       sha256: built.hash,
       ...(mapping.scope.connectionId ? { connectionId: mapping.scope.connectionId } : {}),
+      ...(entity ? { entity } : {}),
     };
     const parsedWindow = mapping.window ? parseWindow(mapping.window) : undefined;
     const window = parsedWindow && !('error' in parsedWindow) ? { fromMs: parsedWindow.fromMs, toMs: parsedWindow.toMs } : undefined;

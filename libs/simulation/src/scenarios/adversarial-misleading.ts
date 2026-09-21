@@ -65,7 +65,7 @@ export function adversarialMisleadingScenario(): Scenario {
   const entity: EntityRef = {
     kind: 'service',
     id: refs.serviceName,
-    relations: [{ kind: 'unknown', id: 'ebs:log-volume', relations: [] }],
+    relations: [{ kind: 'host', id: 'ebs:log-volume', relations: [] }],
   };
 
   // Disk fill is a slow, pre-existing trend (not something that started at fault

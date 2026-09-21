@@ -100,6 +100,20 @@ describe('WidgetInfoBody (US2)', () => {
     expect(html).toContain('flagged wrong');
   });
 
+  it('shows the entity as a chip when one was derived (feature 20260921-112107)', () => {
+    const withEntity = { ...chart, entity: { kind: 'cloudfront_distribution', id: 'E123ABC' } };
+    const html = renderToStaticMarkup(<WidgetInfoBody widget={withEntity} detail={detail} detailState="ok" slug="acme" now={NOW} />);
+    expect(html).toContain('data-entity-key="cloudfront_distribution:E123ABC"');
+    expect(html).toContain('distribution');
+    expect(html).not.toContain('No single entity for this read');
+  });
+
+  it('says so when no single entity could be derived', () => {
+    const html = renderToStaticMarkup(<WidgetInfoBody widget={chart} detail={detail} detailState="ok" slug="acme" now={NOW} />);
+    expect(html).toContain('No single entity for this read');
+    expect(html).not.toContain('data-entity-key');
+  });
+
   it('caps the visible table at 500 rows and says so', () => {
     const many: WidgetVM = { ...chart, data: { series: [{ label: 'a', points: Array.from({ length: 700 }, (_, i) => ({ t: new Date(i * 60000).toISOString(), v: i })) }] } };
     const html = renderToStaticMarkup(<WidgetInfoBody widget={many} detail={detail} detailState="ok" now={NOW} />);

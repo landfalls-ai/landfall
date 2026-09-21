@@ -61,6 +61,7 @@ export function installEdgeOrgHost(): void {
       integrations: (_slug, section) => routeFor(withQuery({ page: 'integrations' }, section ? { section } : undefined)),
       grandbo: () => routeFor({ page: 'grandbo' }),
       architecture: () => routeFor({ page: 'architecture' }),
+      resources: (_slug, key) => routeFor(withQuery({ page: 'resources' }, key ? { resource: key } : undefined)),
       settings: (_slug, section) => routeFor(withQuery({ page: 'settings' }, section ? { section } : undefined)),
       me: (_slug, tab) => routeFor(withQuery({ page: 'me' }, tab ? { tab } : undefined)),
       // A signed-out person in the panel signs in through the daemon; the

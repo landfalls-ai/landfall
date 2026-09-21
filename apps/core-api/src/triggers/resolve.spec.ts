@@ -44,3 +44,50 @@ describe('resolveTrigger — heartbeat arm (M1)', () => {
     expect(result.entity).toEqual({ kind: 'heartbeat', id: 'hb-123' });
   });
 });
+
+// 20260921-112107 (resource identity on every widget, research R1 / FR-003):
+// every arm records WHERE the entity came from, off the entity object.
+describe('resolveTrigger — entityDerived (20260921-112107)', () => {
+  function manualTrigger(overrides: Partial<NormalizedTrigger> = {}): NormalizedTrigger {
+    return {
+      source: 'manual',
+      title: 'Checkout is slow',
+      occurredAt: new Date().toISOString(),
+      entityHints: [],
+      severityHints: {},
+      rawSummary: 'declared by hand',
+      rawPayload: {},
+      ...overrides,
+    };
+  }
+
+  it('an unhinted trigger keeps the title placeholder entity but marks it derived from the title', () => {
+    const r = resolveTrigger(manualTrigger());
+    expect(r.entity).toEqual({ kind: 'unknown', id: 'Checkout is slow' });
+    expect(r.entityDerived).toBe('title');
+  });
+
+  it('a hinted trigger marks its entity derived from a hint, and the kind is kept verbatim', () => {
+    const r = resolveTrigger(manualTrigger({ entityHints: ['service:checkout-api'] }));
+    expect(r.entity).toEqual({ kind: 'service', id: 'checkout-api' });
+    expect(r.entityDerived).toBe('hint');
+  });
+
+  it('a registered provider trigger with no hint is derived from the title; with a hint, from the hint', () => {
+    const base = manualTrigger({ source: 'datadog', title: 'core-api-db-cpu-high' });
+    expect(resolveTrigger(base).entityDerived).toBe('title');
+    expect(resolveTrigger({ ...base, entityHints: ['service:core-api'] }).entityDerived).toBe('hint');
+  });
+
+  it('the heartbeat and vendor-status arms are always hint-derived (the entity IS the match)', () => {
+    expect(resolveTrigger(heartbeatTrigger()).entityDerived).toBe('hint');
+    expect(
+      resolveTrigger(manualTrigger({ source: 'vendor-status', entityHints: ['elem-1'], severityHints: { priority: 'major' } })).entityDerived,
+    ).toBe('hint');
+  });
+
+  it('does not put the derivation on the entity object itself', () => {
+    const r = resolveTrigger(manualTrigger());
+    expect(Object.keys(r.entity).sort()).toEqual(['id', 'kind']);
+  });
+});

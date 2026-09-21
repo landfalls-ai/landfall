@@ -743,3 +743,44 @@ button.ds-chip:hover {
     animation: none;
   }
 }
+
+/* ---- Entity chip (feature 20260921-112107) ---- */
+.ds-entity {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--t1);
+  text-decoration: none;
+  overflow: hidden;
+  vertical-align: middle;
+}
+a.ds-entity:hover,
+a.ds-entity:focus-visible,
+.ds-entity:focus-visible {
+  border-color: var(--ac);
+  outline: none;
+}
+.ds-entity-kind {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+  background: var(--sf2);
+  padding: 1px 6px;
+  white-space: nowrap;
+  flex: none;
+}
+.ds-entity-id {
+  font-family: var(--mono);
+  padding: 1px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

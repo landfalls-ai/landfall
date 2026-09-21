@@ -5,13 +5,13 @@
 //
 // What each event carries is decided by `widget-build.service.ts`:
 //   requested → widgetType, title, rationale, window?, groupBy?
-//   validated → moduleId, sha256, type, build.scope (the signed query), window?
+//   validated → moduleId, sha256, type, build.scope (the signed query), window?, entity?
 //   executed  → status, fetchedAt, window?, provenance
 //   failed    → stage, error
 // Only the FIRST `executed` is the widget's first render (a later re-upsert
 // appends another `validated`+`executed`; the panel's Freshness section reads
 // the live batched result for the latest one). The LATEST `failed` wins.
-import type { WidgetDetail, WidgetExecutorKind } from '@landfall/contracts';
+import { EntityRefSchema, type EntityRef, type WidgetDetail, type WidgetExecutorKind } from '@landfall/contracts';
 import { WIDGET_TYPES, type WidgetType } from '@landfall/widget-catalog';
 
 export const DETAIL_EVENT_TYPES = ['agent.widget.requested', 'agent.widget.validated', 'agent.widget.executed', 'agent.widget.failed'] as const;
@@ -67,6 +67,12 @@ function queryFromScope(scope: unknown): WidgetDetail['query'] | undefined {
   };
 }
 
+/** 20260921-112107: the entity `WidgetBuildService` derived at build; dropped when it fails the strict schema. */
+function asEntity(v: unknown): EntityRef | undefined {
+  const parsed = EntityRefSchema.safeParse(v);
+  return parsed.success ? parsed.data : undefined;
+}
+
 function firstRenderFrom(p: Rec): WidgetDetail['firstRender'] | undefined {
   const status = p.status;
   if (status !== 'rendered' && status !== 'no-data' && status !== 'failed') return undefined;
@@ -96,6 +102,7 @@ export function foldWidgetDetail(events: DetailEvent[], widgetId: string, execut
   let window: WidgetDetail['window'] | undefined;
   let moduleId: string | undefined;
   let sha256: string | undefined;
+  let entity: EntityRef | undefined;
   const seqs: WidgetDetail['seqs'] = {};
   let requestedAt: string | undefined;
   let validatedAt: string | undefined;
@@ -127,6 +134,7 @@ export function foldWidgetDetail(events: DetailEvent[], widgetId: string, execut
         const build = isRec(p.build) ? p.build : undefined;
         query = queryFromScope(build?.scope) ?? query;
         window = asWindow(p.window) ?? window;
+        entity = asEntity(p.entity) ?? entity;
         if (typeof e.seq === 'number') seqs.validated = e.seq;
         validatedAt = at ?? validatedAt;
         break;
@@ -164,6 +172,7 @@ export function foldWidgetDetail(events: DetailEvent[], widgetId: string, execut
     ...(window ? { window } : {}),
     ...(moduleId ? { moduleId } : {}),
     ...(sha256 ? { sha256 } : {}),
+    ...(entity ? { entity } : {}),
     executor: { kind: executorKind },
     seqs,
     ...(requestedAt ? { requestedAt } : {}),

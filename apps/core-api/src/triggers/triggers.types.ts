@@ -2,7 +2,7 @@
 // persisted — a trigger is normalized, resolved to an entity + proposed
 // severity, and then seeded onto the incident timeline. See data-model.md.
 
-import type { NormalizedTrigger } from '@landfall/triggers';
+import type { NormalizedTrigger, EntityRef } from '@landfall/triggers';
 
 /**
  * A Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger,
@@ -107,16 +107,26 @@ export interface NormalizedOpsgenieAction {
   raw: Record<string, unknown>;
 }
 
-/** A resolved entity reference with its best-effort upstream/downstream chain. */
-export interface ResolvedEntity {
-  kind: string;
-  id: string;
-  relations?: Array<{ kind: string; id: string }>;
-}
+/**
+ * A resolved entity reference with its best-effort upstream/downstream chain.
+ * 20260921-112107: the `@landfall/contracts` `EntityRef` (`kind`, `id`,
+ * optional `label`, one-level `relations`) — the same alias `@landfall/triggers`
+ * exports, so a provider's `resolveEntity` and this resolution agree by type.
+ */
+export type ResolvedEntity = EntityRef;
 
 /** The deterministic resolution of a normalized trigger. */
 export interface TriggerResolution {
   entity: ResolvedEntity;
+  /**
+   * 20260921-112107 (research R1, FR-003). Where `entity` came from: a real
+   * hint (`'hint'`) or the `{ kind: 'unknown', id: title }` placeholder
+   * `resolveEntityFromHints` falls back to (`'title'`). Kept OFF the entity
+   * object so `entity` keeps its exact shape for every `toEqual` on it. Only a
+   * `'hint'` entity is written in full with an `entityKey` on
+   * `incident.triggered`; a title placeholder never reaches a resource page.
+   */
+  entityDerived: 'hint' | 'title';
   /** `sev1`..`sev4`. */
   proposedSeverity: string;
   /** Which payload fields/thresholds drove the severity (provenance). */

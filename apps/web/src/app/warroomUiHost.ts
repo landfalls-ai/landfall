@@ -90,6 +90,7 @@ export function installOrgUiHost(): void {
       integrations: (slug, section) => href.integrations(slug, section),
       grandbo: href.grandbo,
       architecture: href.architecture,
+      resources: (slug, key) => href.resources(slug, key),
       settings: (slug, section) => href.settings(slug, section),
       me: (slug, tab) => href.me(slug, tab),
       signIn: href.signIn,

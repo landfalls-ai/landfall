@@ -14,6 +14,7 @@ import {
   type TriggerResult,
   type CategorySuggestedPayload,
   suggestCategoryForSource,
+  entityKey,
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -1034,7 +1035,7 @@ export class TriggersService {
      */
     suppressible = true,
   ): Promise<TriggerResult> {
-    const { entity, proposedSeverity, severityBasis } =
+    const { entity, entityDerived, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
 
     // Maintenance-window suppression (epic #201, story #230). `this.maintenanceWindows` is
@@ -1071,10 +1072,27 @@ export class TriggersService {
       : await this.incidents.create(org.slug, actorId, undefined, 'trigger');
 
     // `incident.triggered` is the incident's first timeline event (seq 0).
+    // 20260921-112107 (research R1, FR-003). The FULL resolved entity — `kind`
+    // verbatim (nothing flattens it any more), `relations` when the provider
+    // resolved a chain (this line used to write `{kind, id}` only, which is
+    // where the ALB → service chain was lost), `label` when it has one — and
+    // `entityKey` ONLY when the entity came from a real hint with a non-empty
+    // id. A title placeholder (`{ kind: 'unknown', id: title }`) keeps its
+    // display shape on the wire but never forms a key, so it can never reach
+    // a resource page.
+    const hasKey = entityDerived === 'hint' && entity.id.trim().length > 0;
     const triggeredPayload: IncidentTriggeredPayload = {
       source: normalized.source,
       title: normalized.title,
-      entity: { kind: entity.kind, id: entity.id },
+      entity: {
+        kind: entity.kind,
+        id: entity.id,
+        ...(entity.label ? { label: entity.label } : {}),
+        ...(entity.relations && entity.relations.length > 0
+          ? { relations: entity.relations.map((r) => ({ kind: r.kind, id: r.id })) }
+          : {}),
+      },
+      ...(hasKey ? { entityKey: entityKey(entity) } : {}),
       rawSummary: normalized.rawSummary,
       ingest,
       ...(externalRef ? { externalRef } : {}),

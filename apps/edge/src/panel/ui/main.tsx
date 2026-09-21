@@ -74,6 +74,8 @@ configureWarRoomUi({
     comms: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms' }),
     status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'status' }),
     context: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'context' }),
+    // 20260921-112107: entity chips in the war room link to the organisation's resource page.
+    resources: (_slug, key) => routeFor({ page: 'resources', query: { resource: key } }),
   },
   handleLinkClick: (event, href) => {
     const dest = href ? destinationFromRoute(href) : undefined;

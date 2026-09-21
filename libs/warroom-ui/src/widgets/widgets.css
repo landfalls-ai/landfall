@@ -411,6 +411,16 @@
 .wg-card--zoomed {
   border-left-color: var(--ac);
 }
+/* 20260921-112107 (FR-009): another entity is highlighted; this card is not it */
+.wg-card--dimmed {
+  opacity: 0.45;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-card--dimmed {
+    transition: none;
+  }
+}
 
 /* 20260921-102919: brush to zoom */
 .wg-tschart {

@@ -176,6 +176,25 @@ export function resolveEntityFromHints(trigger: NormalizedTrigger): EntityRef {
 }
 
 /**
+ * 20260921-112107 (research R1, FR-003). Whether a resolved entity is the
+ * title placeholder {@link resolveEntityFromHints} falls back to when a trigger
+ * carries no usable hint — `{ kind: 'unknown', id: trigger.title }`. The
+ * placeholder stays non-null on the resolution (eight dereferences in
+ * `triggers.service.ts` and four provider contract assertions pin it), so the
+ * decision "did a REAL entity come out of this trigger" is made here, once,
+ * and recorded as `TriggerResolution.entityDerived` rather than on the entity
+ * object itself. A title can never form an `entityKey`.
+ */
+export function isTitlePlaceholder(entity: EntityRef, trigger: NormalizedTrigger): boolean {
+  return entity.kind === 'unknown' && entity.id === trigger.title;
+}
+
+/** `'hint'` when the entity came from a hint, `'title'` when it is the title placeholder. */
+export function entityDerivation(entity: EntityRef, trigger: NormalizedTrigger): 'hint' | 'title' {
+  return isTitlePlaceholder(entity, trigger) ? 'title' : 'hint';
+}
+
+/**
  * The canonical `SEV-n` vocabulary the `@landfall/triggers` mappers speak
  * (`pdSeverity`, `coralogixSeverity`, …) → the timeline's `sevn`. Vocabulary
  * translation only; the mapping tables stay where they are, so the pure
