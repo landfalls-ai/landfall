@@ -49,7 +49,7 @@
 - [x] T024 typecheck (warroom-ui, contracts, web, edge, core-api) + unit suites green; existing guards unchanged
 - [x] T025 `apps/web/test/e2e/widget-brush.e2e.ts`: phase-1 stub pattern; `widgets/data` stub reads `body.windows[id]` and returns points spaced by the server's step rule; tests: pointer brush → one POST with one id + `windows`, chip + back, zoomed dot label, other cards not re-fetched; Escape / back / menu Zoom out; canvas window change keeps the override; Apply → toolbar custom inputs + one batched POST; keyboard zoom (Tab, Right×3, Shift+Right×3, Enter); legend click/shift-click/restore with colour check; shared crosshair on the second chart; Copy link with range → new tab zoomed; invalid range link → notice; screenshots both themes (selection in progress via `page.mouse` mid-drag, zoomed card, applied toolbar, legend off, shared crosshair)
 - [x] T026 `verification.md`; docs paragraph + screenshots on `apps/docs/src/pages/reference/Widgets.tsx`
-- [ ] T027 PR to `dev`; spec status; squash-merge on green
+- [x] T027 (PR #2263 open; squash-merge on green) PR to `dev`; spec status; squash-merge on green
 
 ## Dependencies
 

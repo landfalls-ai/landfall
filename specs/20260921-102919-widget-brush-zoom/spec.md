@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260921-102919-widget-brush-zoom`
 **Created**: 2026-09-21
-**Status**: Planned <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
+**Status**: Implemented (PR #2263) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: User description: "Make the widgets clickable, meaning having the ability to zoom down in to a timeframe selected by marking a time on the widget." Phase 2 of `specs/20260921-widget-review/review.md` (Proposal A, plus improvement items 3, 4 and 8: legend toggle, cross-widget hover, deep links with a range).
 
 **Source**: the widget review; phase 1 (`specs/20260921-092354-widget-menu-info-view/`, PR #2262) shipped the card menu and info view this feature builds on.
