@@ -15,6 +15,12 @@ describe('brush helpers (widget brush zoom, R1/R14)', () => {
   it('clampRange never lets to pass now', () => {
     expect(clampRange({ fromMs: 1_200_000, toMs: 1_900_000 }, axis, 1_500_000)).toEqual({ fromMs: 1_200_000, toMs: 1_500_000 });
   });
+  it('clampRange never inverts: a range starting after now collapses onto now (PR #2263 review)', () => {
+    // axis end ahead of the browser clock + a drag at the live edge
+    expect(clampRange({ fromMs: 1_600_000, toMs: 1_900_000 }, axis, 1_500_000)).toEqual({ fromMs: 1_500_000, toMs: 1_500_000 });
+    // and the collapsed span fails the brush rule rather than reaching the server
+    expect(meetsBrushRule(50, 0)).toBe(false);
+  });
   it('clampRange leaves an in-bounds range alone', () => {
     expect(clampRange({ fromMs: 1_200_000, toMs: 1_800_000 }, axis, 9_000_000)).toEqual({ fromMs: 1_200_000, toMs: 1_800_000 });
   });

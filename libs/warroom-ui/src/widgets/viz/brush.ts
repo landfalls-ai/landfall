@@ -24,12 +24,21 @@ export function orderRange(aMs: number, bMs: number): MsRange {
   return aMs <= bMs ? { fromMs: aMs, toMs: bMs } : { fromMs: bMs, toMs: aMs };
 }
 
-/** Clamp to the axis and to now: `from = max(from, x0)`, `to = min(to, x1, now)` (R14). */
+/**
+ * Clamp to the axis and to now (R14). BOTH endpoints are clamped into
+ * `[x0, min(x1, now)]`, so the result can never be inverted: an axis whose end
+ * sits a little ahead of the browser's clock (a server-stamped window) plus a
+ * drag near the live edge used to yield `from > to`, which the server refused
+ * as "reversed" (PR #2263 review). A degenerate result (`from === to`) is
+ * filtered by `meetsBrushRule`.
+ */
 export function clampRange(range: MsRange, axis: BrushAxis, nowMs: number): MsRange {
-  return {
-    fromMs: Math.max(range.fromMs, axis.x0Ms),
-    toMs: Math.min(range.toMs, axis.x1Ms, nowMs),
-  };
+  const lo = axis.x0Ms;
+  const hi = Math.max(lo, Math.min(axis.x1Ms, nowMs));
+  const clamp = (ms: number): number => Math.min(hi, Math.max(lo, ms));
+  const a = clamp(range.fromMs);
+  const b = clamp(range.toMs);
+  return a <= b ? { fromMs: a, toMs: b } : { fromMs: b, toMs: a };
 }
 
 /** A gesture counts as a brush only when it spans at least 6px AND 30s. */

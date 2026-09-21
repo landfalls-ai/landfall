@@ -167,6 +167,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
         // (an open menu consumes Escape first to close itself).
         if (e.key === 'Escape' && zoomed && onZoomOut && !e.defaultPrevented) {
           e.preventDefault();
+          e.stopPropagation(); // the zoom-out IS the Escape; no ancestor gets a second one
           onZoomOut();
         }
       }}
