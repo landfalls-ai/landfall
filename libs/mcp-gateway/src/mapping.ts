@@ -40,9 +40,11 @@ import {
   parseIncidentReference,
   resolveIncidentReference,
 } from './incident-ref';
-import { maskRawIdentifiers, serializeToolResult } from './redact';
+import { maskRawIdentifiers, serializeToolResult, serializeToolMeta } from './redact';
+import { UI_CANVAS_URI } from './ui-resource';
 import { PRESENTATION_RULES, isKnownTool, isReadOnlyTool, toolByName } from './tools';
 import type {
+  IncidentCanvasView,
   IncidentReader,
   ResolvedIncident,
   SessionScope,
@@ -52,6 +54,43 @@ import type {
 import { catalogForAgents } from '@landfall/widget-catalog';
 
 /** Build the standard MCP text-content result from a JSON-serializable view. */
+/**
+ * The incident's cards, or undefined. Never throws into the tool: a reader without a
+ * canvas, or a canvas that fails to resolve, means the responder gets the text they
+ * always got rather than an error where an answer used to be.
+ */
+async function readCanvas(
+  reader: IncidentReader,
+  scope: SessionScope,
+  incident: ResolvedIncident,
+): Promise<IncidentCanvasView | undefined> {
+  if (typeof reader.canvas !== 'function') return undefined;
+  try {
+    const view = await reader.canvas(scope, incident);
+    return view.widgets.length ? view : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Attach the canvas to a result's `_meta` for a host that renders MCP Apps.
+ *
+ * The payload goes through `serializeToolMeta`, the same gate every other result
+ * passes: masked, redacted, asserted. The first draft of this feature proposed the
+ * envelope precisely BECAUSE it sits outside the text serializer, which would have made
+ * the widget payload the one thing in this connector to skip redaction.
+ */
+function withUi(result: ToolResult, canvas: IncidentCanvasView): ToolResult {
+  return {
+    ...result,
+    _meta: {
+      ui: { resourceUri: UI_CANVAS_URI },
+      'ai.landfalls/canvas': serializeToolMeta(canvas),
+    },
+  };
+}
+
 function ok(view: unknown): ToolResult {
   const withRules =
     view && typeof view === 'object' && !Array.isArray(view)
@@ -275,8 +314,15 @@ export async function dispatchTool(
     : {};
 
   switch (name) {
-    case 'get_incident_status':
-      return ok({ ...(await reader.status(scope, incident)), ...assumedNote });
+    case 'get_incident_status': {
+      const view = { ...(await reader.status(scope, incident)), ...assumedNote };
+      // 20260921-160000: the incident's cards ride ALONGSIDE the text, never instead
+      // of it. `ok()` below produces exactly the content it always did, byte for byte,
+      // which is what makes a host that does not implement the UI extension see
+      // today's answer unchanged. A canvas that cannot be read is simply absent.
+      const canvas = await readCanvas(reader, scope, incident);
+      return canvas ? withUi(ok(view), canvas) : ok(view);
+    }
     case 'get_investigation_summary':
       return ok({ ...(await reader.summary(scope, incident)), ...assumedNote });
     case 'read_shared_context':

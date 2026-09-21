@@ -109,8 +109,15 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * `get_signal_catalog`/`query_signals` (feature 20260906-204144-data-source-sdk,
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
+ *
+ * Re-pinned 2026-09-21 to v0.8.11 (landfall-cli#32): the CLI's widget enum had
+ * fallen two types behind the server's catalog (`events` and `graph`, monorepo
+ * feature 20260921-140000). That change adds no tool and moves no verb between
+ * modes, so the Minimum-tier counts below are unchanged and were re-verified
+ * against this pin rather than assumed — which is the whole point of pinning the
+ * fixture to a commit instead of to a branch.
  */
-export const CLI_PINNED_COMMIT = '5276149e499b69b6ddc8ef92569f836a76fd9b6d';
+export const CLI_PINNED_COMMIT = '2f007e348cd65aa85a867c42622f0a11788df112';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

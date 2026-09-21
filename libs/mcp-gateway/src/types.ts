@@ -343,6 +343,14 @@ export interface ToolDescriptor {
   /** True for the ChatGPT aliases, which are advertised only behind the flag. */
   alias?: boolean;
   /**
+   * 20260921-160000 (MCP Apps): the UI resource that renders this tool's result.
+   * Set only on tools that carry widget data. `mcp-gateway.service.ts`'s
+   * `tools/list` mapping is what puts it on the wire as `_meta.ui.resourceUri` —
+   * that mapping builds each tool literal field by field, so a descriptor field it
+   * does not name is silently dropped.
+   */
+  uiResourceUri?: string;
+  /**
    * 20260906-204144-data-source-sdk (research R4): dispatchable ONLY on a
    * session pinned to one incident. An organization-scoped session is refused
    * at the gate, before the reader is touched: the signals proxy audits and
@@ -365,6 +373,19 @@ export interface ToolDescriptor {
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
+  /**
+   * 20260921-160000 (MCP Apps): optional metadata a host that implements the UI
+   * extension reads to decide which resource renders this result. A host that does
+   * not implement it ignores an unknown key, which is what makes fallback
+   * structural: `content` above is ALWAYS the full text, unchanged.
+   *
+   * Anything placed here that came from incident data must be serialized through
+   * `serializeToolMeta`, not dropped in raw. The design review caught the first
+   * draft proposing this field as a way AROUND the redaction gate, which would have
+   * made it the only payload in the connector to skip it — and the widget payload is
+   * the one that most needs it.
+   */
+  _meta?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------
@@ -715,6 +736,51 @@ export interface SignalQueryView {
  * platform's existing tenant-isolated read surfaces. Every method except
  * {@link IncidentReader.acknowledge} is read-only.
  */
+/**
+ * One card on the incident canvas, as the MCP App renders it
+ * (feature 20260921-160000). `data` is the widget's contract-validated payload —
+ * resolved per viewer for a query-backed widget, read from the timeline for a
+ * data-only one — or null when this viewer could not resolve it.
+ */
+export interface CanvasWidgetView {
+  id: string;
+  type: string;
+  title: string;
+  status: 'pending' | 'rendered' | 'no-data' | 'failed';
+  data: Record<string, unknown> | null;
+  entity?: { kind: string; id: string; label?: string };
+  window?: { from: string; to: string };
+  fetchedAt?: string;
+}
+
+/** The incident's canvas: the same cards the war room renders. */
+export interface IncidentCanvasView {
+  incident: string;
+  title: string;
+  widgets: CanvasWidgetView[];
+  /** How many sub-investigation widgets a human pinned to the shared canvas. */
+  pinnedCount: number;
+  /** Before the cap, so a truncated canvas says so rather than implying it is whole. */
+  totalWidgets: number;
+  /**
+   * **There is deliberately no deep link back into Landfall, and this is the note
+   * that stops someone adding one.**
+   *
+   * A link to an incident needs its id, and `incidentId` is on this connector's
+   * raw-identifier drop list ON PURPOSE: `redact.ts` records that exempting it was a
+   * real identity-guardrail violation, and states that "a key called `incidentId` in
+   * a result is a bug". The web app resolves an incident only by that id; there is no
+   * route that takes the human-readable `Acme 42` this connector does expose.
+   *
+   * So the three ways to have the link are: carry a raw id (forbidden), embed it in a
+   * URL string (the same id, masked to `[uuid]` by the same gate, yielding a broken
+   * link), or weaken the guardrail. None is acceptable, so the card has no link.
+   *
+   * Restoring it is a real feature with a real prerequisite: a route that resolves a
+   * display id, or an opaque deep-link token that identifies nothing on its own.
+   */
+}
+
 export interface IncidentReader {
   /** Ongoing incidents the caller may see. */
   listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]>;
@@ -724,6 +790,12 @@ export interface IncidentReader {
    */
   lookup(scope: SessionScope, query: IncidentQuery): Promise<IncidentCandidate[]>;
   status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView>;
+  /**
+   * 20260921-160000: the incident's widget cards, for the MCP App. Optional on the
+   * port so a reader that cannot render a canvas simply does not implement it, and
+   * the tool falls back to its text.
+   */
+  canvas?(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentCanvasView>;
   summary(scope: SessionScope, incident: ResolvedIncident): Promise<InvestigationSummaryView>;
   sharedContext(
     scope: SessionScope,
