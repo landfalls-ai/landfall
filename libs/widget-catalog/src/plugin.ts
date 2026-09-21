@@ -185,6 +185,12 @@ export function renderWidgetTypeTableModule(registry: WidgetTypeRegistry = defau
   const table = widgetTypeTable(registry);
   const ops = codegenOpTable(registry);
   const queryBacked = Object.values(table).filter((e) => e.queryBacked).map((e) => e.type);
+  // 20260921-140000: types Landfall builds from its OWN records. The agent may ask for
+  // one by naming a subject instead of a query, so the ESM engine needs the list too.
+  const platformBuilt = registry
+    .plugins()
+    .filter((p) => p.entry.options.built === 'platform')
+    .map((p) => p.type);
   const rows = Object.values(table)
     .map((e) => `  ${e.type}: Object.freeze(${JSON.stringify(e)}),`)
     .join('\n');
@@ -221,9 +227,13 @@ export function renderWidgetTypeTableModule(registry: WidgetTypeRegistry = defau
     '/** The types an agent may build from a query (tools.mjs `FALLBACK_WIDGET_TYPES`). @type {readonly string[]} */',
     `const QUERY_BACKED_WIDGET_TYPES = Object.freeze(${JSON.stringify(queryBacked)});`,
     '',
+    '/** Types Landfall builds from its own records; requested with a subject, not a query. @type {readonly string[]} */',
+    `const PLATFORM_BUILT_WIDGET_TYPES = Object.freeze(${JSON.stringify(platformBuilt)});`,
+    '',
     'exports.WIDGET_TYPE_TABLE = WIDGET_TYPE_TABLE;',
     'exports.OP_FOR = OP_FOR;',
     'exports.QUERY_BACKED_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;',
+    'exports.PLATFORM_BUILT_WIDGET_TYPES = PLATFORM_BUILT_WIDGET_TYPES;',
     '',
   ].join('\n');
 }

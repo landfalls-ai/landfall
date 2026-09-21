@@ -41,6 +41,10 @@ const OP_FOR = Object.freeze({
 /** The types an agent may build from a query (tools.mjs `FALLBACK_WIDGET_TYPES`). @type {readonly string[]} */
 const QUERY_BACKED_WIDGET_TYPES = Object.freeze(["stat","chart","table","logView","timeline","geo","events"]);
 
+/** Types Landfall builds from its own records; requested with a subject, not a query. @type {readonly string[]} */
+const PLATFORM_BUILT_WIDGET_TYPES = Object.freeze(["graph"]);
+
 exports.WIDGET_TYPE_TABLE = WIDGET_TYPE_TABLE;
 exports.OP_FOR = OP_FOR;
 exports.QUERY_BACKED_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;
+exports.PLATFORM_BUILT_WIDGET_TYPES = PLATFORM_BUILT_WIDGET_TYPES;

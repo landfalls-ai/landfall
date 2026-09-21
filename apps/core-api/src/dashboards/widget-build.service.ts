@@ -9,13 +9,15 @@
 // same codegen → validate → sign → sandbox-execute pipeline, event-sourced with
 // actor + provenance, and the `validated` event records the BUILD INPUTS so a
 // module can be rebuilt after a restart (research.md R8).
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { entityKey } from '@landfall/contracts';
 import type { Scope, WidgetIntent, WidgetTransform } from '@landfall/dashboard-engine';
-import { parseWindow } from '@landfall/widget-catalog';
+import { parseWindow, validateWidgetData } from '@landfall/widget-catalog';
+import { ARCHITECTURE_MAP_STORE, type ArchitectureMapStore } from '@landfall/architecture-map';
 import { DashboardsEngine } from './dashboards.engine';
 import { deriveWidgetEntity } from './widget-entity';
-import { mapWidgetRequest, type AgentWidgetSpec, type RunScopeForWidgets } from './widget-request';
+import { mapWidgetRequest, type AgentWidgetSpec, type MappedWidget, type RunScopeForWidgets } from './widget-request';
+import { buildTopologyGraph } from './topology-graph';
 
 /** Everything `DashboardsEngine.buildAgentWidget` needs; recorded on `agent.widget.validated`. */
 export interface BuildInputs {
@@ -36,7 +38,18 @@ export type AppendFn = (type: string, payload: Record<string, unknown>) => Promi
 @Injectable()
 export class WidgetBuildService {
   private readonly logger = new Logger(WidgetBuildService.name);
-  constructor(private readonly engine: DashboardsEngine) {}
+  constructor(
+    private readonly engine: DashboardsEngine,
+    /**
+     * 20260921-140000: read directly through the STORE port rather than through
+     * `ArchitectureMapService`, because that service's read takes an organisation slug
+     * while this build path is keyed by `tenantId`, and a reverse lookup here would be
+     * a second query for something the caller already knows. Optional so a test or a
+     * deployment without the architecture map still constructs; the platform branch
+     * refuses with a reason rather than throwing.
+     */
+    @Optional() @Inject(ARCHITECTURE_MAP_STORE) private readonly architectureMap?: ArchitectureMapStore,
+  ) {}
 
   /**
    * Turn one agent widget request into REAL executed data on the canvas. Maps the
@@ -72,6 +85,16 @@ export class WidgetBuildService {
     if (!mapping.ok) {
       await append('agent.widget.failed', { widgetId: spec.widgetId, stage: mapping.stage, error: mapping.error });
       return { ok: false, stage: mapping.stage, error: mapping.error };
+    }
+
+    // ---- platform-built widgets (20260921-140000) -----------------------------
+    // No codegen, no module, no sandbox, no credential: Landfall assembles this one
+    // from its own tenant-scoped records. It still appends the same `validated` and
+    // `executed` pair every other widget produces, so the timeline, the Info view,
+    // the resource page and the phase-3 entity stamping all keep working unchanged.
+    const subject = mapping.subject;
+    if (subject) {
+      return this.buildPlatformWidget(tenantId, { ...mapping, subject }, spec, append);
     }
     await append('agent.widget.codegen', { widgetId: mapping.widgetId, transform: mapping.transform, type: mapping.type });
 
@@ -136,6 +159,69 @@ export class WidgetBuildService {
     }
     await append('agent.widget.rendered', { widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type });
     this.logger.debug(`widget ${mapping.widgetId} rendered (${mapping.type}) for ${mapping.source}/${mapping.operation}`);
+    return { ok: true };
+  }
+
+  /**
+   * A widget Landfall builds from its own records. Today that means the topology card,
+   * assembled from the organisation's architecture map and centred on the entity the
+   * request named as its subject.
+   *
+   * Refusals are explicit rather than empty cards: an organisation with no architecture
+   * map is told that, because a blank topology would read as "nothing depends on this",
+   * which is a much stronger and quite different claim.
+   */
+  private async buildPlatformWidget(
+    tenantId: string,
+    mapping: MappedWidget & { subject: { kind: string; id: string; key: string } },
+    spec: AgentWidgetSpec,
+    append: AppendFn,
+  ): Promise<WidgetBuildOutcome> {
+    if (!this.architectureMap) {
+      const error = 'topology widgets need the architecture map, which is not available here';
+      await append('agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
+      return { ok: false, stage: 'build', error };
+    }
+    const [elements, relationships] = await Promise.all([
+      this.architectureMap.listActiveElements(tenantId),
+      this.architectureMap.listActiveRelationships(tenantId),
+    ]);
+    if (!elements.length) {
+      const error = 'this organisation has no architecture map yet, so there is no topology to draw';
+      await append('agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
+      return { ok: false, stage: 'build', error };
+    }
+    const { data } = buildTopologyGraph({ elements, relationships, focusKey: mapping.subject.key });
+    const check = validateWidgetData(mapping.type, data as unknown as Record<string, unknown>);
+    if (!check.ok) {
+      // The builder is ours, so this is a bug rather than bad input. It still fails
+      // closed: a payload the contract refuses never reaches a canvas.
+      const error = `topology payload failed its own contract: ${check.errors.slice(0, 3).join('; ')}`;
+      this.logger.error(`widget ${mapping.widgetId}: ${error}`);
+      await append('agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
+      return { ok: false, stage: 'build', error };
+    }
+    const entity = { kind: mapping.subject.kind, id: mapping.subject.id };
+    const fetchedAt = new Date().toISOString();
+    const provenance = { source: mapping.source, operation: mapping.operation, resource: mapping.resource, entity };
+    await append('agent.widget.validated', {
+      widgetId: mapping.widgetId,
+      type: mapping.type,
+      title: spec.title,
+      builtBy: 'platform',
+      entity,
+      entityKey: entityKey(entity),
+    });
+    await append('agent.widget.executed', {
+      widgetId: mapping.widgetId,
+      type: mapping.type,
+      status: 'rendered',
+      data: data as unknown as Record<string, unknown>,
+      provenance,
+      fetchedAt,
+    });
+    await append('agent.widget.rendered', { widgetId: mapping.widgetId, type: mapping.type });
+    this.logger.debug(`widget ${mapping.widgetId} built by the platform (${mapping.type}) about ${mapping.subject.key}`);
     return { ok: true };
   }
 }

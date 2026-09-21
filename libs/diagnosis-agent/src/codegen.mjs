@@ -141,7 +141,8 @@ export function defaultOperationFor(ctx, source, widgetType) {
  *   title: string;
  *   source?: string;
  *   operation?: string;
- *   resource: string;
+ *   resource?: string;
+ *   subject?: string;
  *   params?: Record<string, unknown>;
  *   connection?: string;
  *   account?: string;
@@ -158,10 +159,27 @@ export function defaultOperationFor(ctx, source, widgetType) {
  * @returns {import('./ports.d.mts').AgentWidgetSpec}
  */
 export function buildWidgetSpec(ctx, req) {
+  // 20260921-140000: a platform-built widget (the catalog's `built: 'platform'`, today
+  // `graph`) names the thing it is ABOUT instead of a read. Landfall assembles it from
+  // its own records, so there is no source, operation, params or transform to carry,
+  // and `mapWidgetRequest` takes a separate branch for it server-side.
+  if (req.subject) {
+    const widgetId = widgetIdFor(req.title, req.subject, {}, undefined, undefined, ctx.incidentId, req.widgetType);
+    return {
+      widgetId,
+      type: req.widgetType,
+      title: req.title,
+      dataContractRef: `${req.widgetType}@1`,
+      request: { subject: { entityKey: req.subject }, transform: 'passthrough' },
+      rationale: req.rationale,
+      provenance: { resource: req.subject },
+    };
+  }
   // 20260904-130050: the widget carries the SAME read as query_metric — the agent's
   // source/operation/params/connection/account — plus its window and grouping hint.
   // The legacy resource-only call keeps its defaults (capability prefix, kind-based operation).
-  const source = req.source ?? widgetSource(ctx, req.resource);
+  const resource = /** @type {string} */ (req.resource);
+  const source = req.source ?? widgetSource(ctx, resource);
   const operation = req.operation ?? defaultOperationFor(ctx, source, req.widgetType);
   const query = {
     // A scope with no capabilities leaves `source` undefined; add_widget then
@@ -169,12 +187,12 @@ export function buildWidgetSpec(ctx, req) {
     // so a spec that is handed to a port always carries a string here.
     source: /** @type {string} */ (source),
     operation,
-    resource: req.resource,
+    resource,
     ...(req.params && typeof req.params === 'object' ? { params: req.params } : {}),
     ...(req.connection ? { connection: req.connection } : {}),
     ...(req.account ? { account: req.account } : {}),
   };
-  const widgetId = widgetIdFor(req.title, req.resource, query, req.window, req.groupBy, ctx.incidentId, req.widgetType);
+  const widgetId = widgetIdFor(req.title, resource, query, req.window, req.groupBy, ctx.incidentId, req.widgetType);
   return {
     widgetId,
     type: req.widgetType,
@@ -188,6 +206,6 @@ export function buildWidgetSpec(ctx, req) {
       ...(req.groupBy ? { groupBy: req.groupBy } : {}),
     },
     rationale: req.rationale,
-    provenance: { resource: req.resource },
+    provenance: { resource },
   };
 }
