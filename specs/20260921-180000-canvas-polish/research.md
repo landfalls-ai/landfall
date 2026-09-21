@@ -1,5 +1,12 @@
 # Research: the canvas answers back
 
+**Revision, after the senior design review (constitution v1.3.0).** That gate returned three
+must-fix findings and eight lesser ones, and two of the three were errors in THIS document. The
+security claim below was insufficient rather than wrong: listing the event type protects against a
+share-link guest and NOT against the two machine principals that also reach the route. And the cut's
+lead justification was simply false: an edge agent can emit chart markers today. Both are corrected
+in place and marked. The shared-layout item has been split out of this feature as a result; see R8.
+
 Every claim checked against the live source. The origin review's §8 is a list of eleven
 improvements written before any of them was attempted; five have since shipped in phases 1 to 5,
 and of the six that remain **two rest on a premise that is false** and **one has no target in the
@@ -32,9 +39,10 @@ export interface CanvasLayout { v: 1; order: string[]; size: Record<string, Card
 
 Nothing in the app can consume an `x`/`y`. **Decision**: put `CanvasLayout` on the wire as it is.
 
-**There are four per-viewer keys, not one**, and each carries a `scope` segment because layout is
-per sub-investigation, not merely per incident: `canvasLayout`, `canvasView` (window and live
-interval), `canvasHidden`, `canvasOverrides` (per-widget zoom).
+**There are four per-viewer keys, not one**: `canvasLayout`, `canvasView` (window and live
+interval), `canvasHidden`, `canvasOverrides` (per-widget zoom). **Three of the four** carry a
+`scope` segment because layout is per sub-investigation; `canvasView` does not (`canvasView.ts:26`
+is `viewKey(slug, incident)`, two segments). The first draft said all four.
 
 **This feature reverses a decision three file headers state explicitly.** `canvasLayout.ts:4`:
 
@@ -57,8 +65,14 @@ always wins until they take the shared one.
   one-line precedent for a human-authored canvas event.
 - **Conflict handling exists.** `hooks/useHumanEvent.ts:29-52` reads the tail seq, appends, and
   retries once on a seq conflict.
-- **The fold precedent exists.** `libs/widget-catalog/src/project.ts:115`'s `pinnedWidgetSeqs` is
-  last-writer-wins over the timeline in ten lines.
+- **The fold precedent exists**, though not the location: `libs/widget-catalog/src/project.ts:115`'s
+  `pinnedWidgetSeqs` is last-writer-wins over the timeline in ten lines, but that package is
+  dependency-free and browser-safe and `CanvasLayout` lives in `warroom-ui`, with the dependency
+  running warroom-ui → widget-catalog. A shared-layout fold belongs in `warroom-ui` unless the shape
+  moves, which is its own decision.
+- **And it needs no new threading at all.** `CanvasPanel` has exactly **two** call sites (the web
+  war-room page and the Edge panel's incident page; the demo wizard is a child passed through
+  `extra`, not a caller), and **both already pass `events`**. The first draft said three pages.
 - **No new proxy allow-list row**, because `POST {incident}/events` is already allow-listed
   (`apps/edge/src/daemon/ipc/proxy-allowlist.ts:78`). This is the trap that bit phases 1 and 3, and
   it bites again only if someone invents a dedicated layout route. **Do not.**
@@ -80,10 +94,31 @@ somebody's coding agent joined on a share link. So a naive implementation lets a
 every responder's wall **without tripping the mutation guard at all**, because the guard is not
 watching that door.
 
-**Decision, and it is the load-bearing one in this feature**: `canvas.layout.saved` goes into
-`HUMAN_ONLY_EVENT_TYPES` in the same change that introduces it, and a test asserts an edge
-principal is refused. The guard's spirit is that only a human arranges the wall; this is where that
-spirit has to be spelled out for a route the guard cannot see.
+**Correction, from the design review: listing the type is NOT sufficient, and the first draft of
+this section claimed closure it does not achieve.**
+
+The chain holds as far as it goes. The controller really is default-allow, `HUMAN_ONLY_EVENT_TYPES`
+really is six types, and a share-link guest really does carry `edge`, so the check catches that
+case. But `req.user?.edge` is not the set of machine principals:
+
+1. **An API key carries no `edge` claim at all.**
+   `apps/core-api/src/onboarding/session-auth.guard.ts:128-137` builds the user from `verifyApiKey`,
+   and `apps/core-api/src/api-keys/api-key-verifier.ts:69-78` returns `kind: 'member'` with
+   `issuer: 'api-key'`. The docs site describes an API key as the credential for "a CI job, a cron
+   job, a headless machine" — precisely the thing this check is meant to exclude. **An API key can
+   already POST every existing human-only type**, so this is a pre-existing gap that a shared layout
+   would widen from "write an event" to "change what every responder sees".
+2. **An Edge-proxied append from a signed-in member also carries no `edge` claim.**
+   `apps/edge/src/daemon/ipc/protocol.ts:147` attaches the org session when signed in, and
+   `POST {incident}/events` is allow-listed with an unvalidated body.
+
+So the honest statement is narrower than the first draft's: listing the type closes the share-link
+guest path and leaves the machine-credential path open. Whether to close that too is a product
+decision with a blast radius beyond this feature — extending the check would start refusing appends
+from any API-key automation that writes a human-only type today.
+
+**Decision**: this is raised rather than assumed, and it is the reason the shared layout is no
+longer part of this feature. See R8.
 
 ### R1c. The design fork worth naming
 
@@ -96,23 +131,25 @@ attributable to a deliberate act, and it avoids a shared wall that twitches whil
 
 §8: "Markers (deploys, alerts) are drawn but not clickable."
 
-They are drawn *in fixtures*. `libs/dashboard-engine/src/widget-plan/widget-plan.ts:158`'s chart arm
-returns series and nothing else. Repo-wide, `markers` appears in exactly four places: the contract,
-the validator, the catalogue's illustrative `example`, and the renderer. The only data is two
-end-to-end fixtures.
+**Correction, from the design review: the first draft said "nothing in production emits either",
+and that is false.** The *planner* does not — `widget-plan.ts:158`'s chart arm returns series and
+nothing else. But an edge agent can: `libs/edge-consolidation/src/types.ts:77` sets
+`EDGE_WIDGET_TYPES = dataOnlyTypes()`, its own test asserts `chart` is among them, and
+`validate.ts:109-118` accepts `markers` on a chart, which `bodies.tsx:116` then renders. A coding
+agent working in the responder's own repository is in fact the most natural producer of a deploy
+marker.
 
-So making markers clickable ships nothing a responder would ever see. It is two features: produce
-deploy and alert markers from real reads, then make them interactive.
+So the cut does not rest on "nobody can emit one". It rests on the two reasons that do survive:
 
-**And the threshold half has no target whatsoever.** "Open the alert rule's info" assumes an
-alert-rule surface. `grep -rn "alertRule|alert_rule|AlertRule"` across `libs` and `apps` returns
-**zero hits**. The nearest thing is SLOs, a different concept, not linked to chart thresholds
-anywhere.
-
-**It is also the only one of the six that would reopen a closed contract.** A marker is
-`{ t, label, kind? }` and `validate.ts:114` closes it, so a `seq` to jump to is a validation error,
-not an ignored field: it would mean the type, the validator, the `dataShape`, the example, and both
-regenerated snapshots.
+1. **The threshold half has no target whatsoever.** "Open the alert rule's info" assumes an
+   alert-rule surface. Searching `libs` and `apps` for one returns **zero hits** outside a vendored
+   fixture string. The nearest thing is SLOs, a different concept, not linked to thresholds
+   anywhere.
+2. **A marker carries nothing that resolves to a timeline event, and the contract is closed.** A
+   marker is `{ t, label, kind? }` and `validate.ts:114` closes it, so a `seq` to jump to is a
+   validation **error**, not an ignored field. Adding one means the type, the validator, the
+   `dataShape`, the example and both regenerated snapshots — the only contract change of the six.
+   And an edge-emitted marker has no seq to carry even if the field existed.
 
 **Decision: cut item 5.** Recorded with the evidence so nobody re-proposes it as a small change.
 (One thing to keep: `jumpToSeq` is reusable with no prop threading at all, via the zustand store, if
@@ -209,3 +246,48 @@ that string.
   `appendIncidentEvent`. The allow-list trap that caught phases 1 and 3 stays shut.
 - **Already done and not reflected in §8**: the info panel's partial marker, the keyboard brush, the
   graph card's generated label, and the "Try the incident window" prose.
+
+## R8. Why the shared layout left this feature (new, from the design review)
+
+The review made the case and the evidence supports it. The shared arrangement carries, alone:
+
+- **the only server surface** in the phase,
+- **the only security decision**, and one whose honest answer is "a product call with a blast radius
+  beyond this feature" rather than a line of code,
+- **a client rule that cannot be implemented as specified.** The spec said a viewer's own
+  arrangement always wins. But `canvasLayout.ts:67-87`'s `loadLayout` returns the same empty value
+  for a missing key as `useCanvasLayout.ts:46`'s `reset()` persists, so **"never arranged" and
+  "deliberately reset" are byte-identical**. A viewer who reset their wall on purpose would be
+  silently overwritten by the next share. Making the rule real needs three persisted states rather
+  than two, plus the sequence number of the arrangement last adopted or dismissed, so that the offer
+  means "there is a newer one" instead of "there is one",
+- **and the only acceptance criterion CI cannot run.** `.github/workflows/ci.yml` does not run
+  Playwright on any branch, and `libs/warroom-ui` tests in node with no jsdom, where
+  `loadLayout`'s storage access is caught and returns empty — so every string-render test sees a
+  viewer who never arranged. The riskiest behaviour in the phase would have had no automated cover.
+
+The other four items share none of that: no server surface, no new event, no security decision, no
+storage ambiguity, and each is a pure function beside its own test. Holding four ready things behind
+one unresolved product question is the wrong trade.
+
+**Decision**: the shared arrangement becomes its own feature, specified separately, opening with the
+machine-principal question for the operator. This feature ships the four that are ready.
+
+## R9. Smaller corrections from the review, folded in
+
+- **`human-only-events.spec.ts:9` asserts the list equals a hardcoded six-element array.** Any
+  addition fails it. That belongs to the split-out feature, recorded here so it is not a surprise.
+- **The incident window is the DEFAULT** (`canvasView.ts:24`). So an empty card on an un-narrowed
+  canvas would offer to widen to the window it is already showing. The offer must be conditional.
+- **Name which signal decides.** `pluginCalls[].partial` decides *which* sentence the card says;
+  `w.error` supplies *what the provider reported*. Without saying so an implementer will sniff the
+  message string, which is fragile because the empty-window case carries one too.
+- **`statusOf` can do it.** Its signature takes the whole `WidgetVM` and `lastRender.provenance` is
+  on it, populated even on the no-data branch, so the refinement really is a pure function there.
+- **Density: only the body threading is new.** `TimeSeriesChart`'s `height` is *already* a prop; it
+  is `GraphBody`'s hard-coded `280` and the `WidgetBodyProps` hop that are not. And there is no
+  CSS-only route, because the height feeds the `viewBox`, so scaling would shrink the text rather
+  than re-lay out the chart.
+- **Accessibility: an SVG `<desc>` child is simpler than `aria-describedby`** and needs no generated
+  id, mapping to the accessible description while leaving the instructional label as the name. The
+  brushable chart sets `tabIndex={0}`, so a description is announced either way.
