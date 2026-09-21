@@ -7,7 +7,7 @@
 //
 // Dependency-free by design (no zod): the validator is the security boundary, so
 // it stays explicit and auditable.
-import { TONES, WIDGET_TYPES, type WidgetType } from './types';
+import { EVENT_OUTCOMES, GRAPH_TRUSTS, TONES, WIDGET_TYPES, type WidgetType } from './types';
 
 export interface ValidationResult {
   ok: boolean;
@@ -20,6 +20,12 @@ const MAX_ROWS = 2000;
 const MAX_LINES = 2000;
 const MAX_EVENTS = 500;
 const MAX_GEO_POINTS = 500;
+const MAX_AUDIT_EVENTS = 500;
+// 120 nodes / 400 edges: the review proposed 300, but 60 nodes in a card whose flex
+// basis is 340-460px is already unreadable. The renderer caps again at 24 and the
+// payload states how many it left out.
+const MAX_GRAPH_NODES = 120;
+const MAX_GRAPH_EDGES = 400;
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isString = (v: unknown): v is string => typeof v === 'string';
@@ -230,6 +236,129 @@ function validateCodeFinding(d: Record<string, unknown>, e: string[]): void {
   }
 }
 
+// ---- events / graph (feature 20260921-140000) -----------------------------
+// Both are data-only as well as (for events) query-backed, so an edge agent can post
+// either. Everything below is checked explicitly for that reason.
+
+/** The same bounds `@landfall/contracts`'s `EntityRefSchema` enforces, re-stated because
+ *  this package cannot import it (contracts depends on this one). `entity-compat.spec.ts`
+ *  asserts they stay in step. */
+function validateEntityRef(v: unknown, where: string, e: string[]): void {
+  if (!isObject(v)) {
+    e.push(`${where} must be an object`);
+    return;
+  }
+  closed(v, ['kind', 'id', 'label'], where, e);
+  if (!isString(v.kind) || !ENTITY_KIND_RE.test(v.kind) || v.kind.length > 40) {
+    e.push(`${where}.kind must be a lower-case token of at most 40 characters`);
+  }
+  if (!isString(v.id) || !v.id || v.id.length > 512) e.push(`${where}.id must be 1..512 characters`);
+  if (v.label !== undefined && (!isString(v.label) || v.label.length > 200)) e.push(`${where}.label must be a string of at most 200 characters`);
+}
+
+const ENTITY_KIND_RE = /^[a-z][a-z0-9_]*$/;
+const isTrust = (v: unknown): boolean => v === undefined || (isString(v) && (GRAPH_TRUSTS as readonly string[]).includes(v));
+
+function validateEvents(d: Record<string, unknown>, e: string[]): void {
+  closed(d, ['events', 'truncated', 'window'], 'events', e);
+  if (!Array.isArray(d.events)) {
+    e.push('events.events must be an array');
+  } else if (d.events.length > MAX_AUDIT_EVENTS) {
+    e.push(`events.events exceeds ${MAX_AUDIT_EVENTS}`);
+  } else {
+    d.events.forEach((ev, i) => {
+      const w = `events.events[${i}]`;
+      if (!isObject(ev)) {
+        e.push(`${w} must be an object`);
+        return;
+      }
+      closed(ev, ['t', 'actor', 'action', 'target', 'outcome', 'sourceIp', 'userAgent', 'errorCode', 'detail'], w, e);
+      if (!isString(ev.t) || !ev.t) e.push(`${w}.t must be a non-empty string`);
+      if (!isString(ev.action) || !ev.action) e.push(`${w}.action must be a non-empty string`);
+      if (!isObject(ev.actor)) {
+        e.push(`${w}.actor must be an object`);
+      } else {
+        closed(ev.actor, ['kind', 'id', 'label'], `${w}.actor`, e);
+        if (!isString(ev.actor.kind) || !ENTITY_KIND_RE.test(ev.actor.kind) || ev.actor.kind.length > 40) {
+          e.push(`${w}.actor.kind must be a lower-case token of at most 40 characters`);
+        }
+        if (!isString(ev.actor.id) || !ev.actor.id || ev.actor.id.length > 512) e.push(`${w}.actor.id must be 1..512 characters`);
+        if (ev.actor.label !== undefined && !isString(ev.actor.label)) e.push(`${w}.actor.label must be a string`);
+      }
+      if (ev.target !== undefined) validateEntityRef(ev.target, `${w}.target`, e);
+      if (ev.outcome !== undefined && !(EVENT_OUTCOMES as readonly string[]).includes(ev.outcome as string)) e.push(`${w}.outcome invalid`);
+      for (const k of ['sourceIp', 'userAgent', 'errorCode', 'detail']) optString(ev, k, w, e);
+    });
+  }
+  if (d.truncated !== undefined && !isBool(d.truncated)) e.push('events.truncated must be a boolean');
+  if (d.window !== undefined) {
+    if (!isObject(d.window)) e.push('events.window must be an object');
+    else {
+      closed(d.window, ['from', 'to'], 'events.window', e);
+      for (const k of ['from', 'to']) if (!isString(d.window[k])) e.push(`events.window.${k} must be a string`);
+    }
+  }
+}
+
+function validateGraph(d: Record<string, unknown>, e: string[]): void {
+  closed(d, ['nodes', 'edges', 'focus', 'omitted', 'legend'], 'graph', e);
+  const ids = new Set<string>();
+  if (!Array.isArray(d.nodes)) {
+    e.push('graph.nodes must be an array');
+  } else if (d.nodes.length > MAX_GRAPH_NODES) {
+    e.push(`graph.nodes exceeds ${MAX_GRAPH_NODES}`);
+  } else {
+    d.nodes.forEach((n, i) => {
+      const w = `graph.nodes[${i}]`;
+      if (!isObject(n)) {
+        e.push(`${w} must be an object`);
+        return;
+      }
+      closed(n, ['id', 'label', 'kind', 'tone', 'entity', 'trust', 'detail'], w, e);
+      if (!isString(n.id) || !n.id) e.push(`${w}.id must be a non-empty string`);
+      else if (ids.has(n.id)) e.push(`${w}.id "${n.id}" is not unique`);
+      else ids.add(n.id);
+      if (!isString(n.label) || !n.label) e.push(`${w}.label must be a non-empty string`);
+      optString(n, 'kind', w, e);
+      optString(n, 'detail', w, e);
+      if (!isTone(n.tone)) e.push(`${w}.tone invalid`);
+      if (!isTrust(n.trust)) e.push(`${w}.trust invalid`);
+      if (n.entity !== undefined) validateEntityRef(n.entity, `${w}.entity`, e);
+    });
+  }
+  if (!Array.isArray(d.edges)) {
+    e.push('graph.edges must be an array');
+  } else if (d.edges.length > MAX_GRAPH_EDGES) {
+    e.push(`graph.edges exceeds ${MAX_GRAPH_EDGES}`);
+  } else {
+    d.edges.forEach((g, i) => {
+      const w = `graph.edges[${i}]`;
+      if (!isObject(g)) {
+        e.push(`${w} must be an object`);
+        return;
+      }
+      closed(g, ['from', 'to', 'label', 'kind', 'tone', 'trust', 'direction'], w, e);
+      // A dangling endpoint is an ERROR, not something the renderer papers over: a
+      // renderer that has to invent a node draws a claim the data did not make.
+      for (const k of ['from', 'to'] as const) {
+        if (!isString(g[k]) || !g[k]) e.push(`${w}.${k} must be a non-empty string`);
+        else if (!ids.has(g[k] as string)) e.push(`${w}.${k} names no node in graph.nodes`);
+      }
+      optString(g, 'label', w, e);
+      optString(g, 'kind', w, e);
+      if (!isTone(g.tone)) e.push(`${w}.tone invalid`);
+      if (!isTrust(g.trust)) e.push(`${w}.trust invalid`);
+      if (g.direction !== undefined && !['forward', 'both', 'none'].includes(g.direction as string)) e.push(`${w}.direction invalid`);
+    });
+  }
+  if (d.focus !== undefined) {
+    if (!isString(d.focus)) e.push('graph.focus must be a string');
+    else if (!ids.has(d.focus)) e.push('graph.focus names no node in graph.nodes');
+  }
+  if (d.omitted !== undefined && !(isFiniteNumber(d.omitted) && d.omitted >= 0)) e.push('graph.omitted must be a non-negative number');
+  optString(d, 'legend', 'graph', e);
+}
+
 const VALIDATORS: Record<WidgetType, (d: Record<string, unknown>, e: string[]) => void> = {
   stat: validateStat,
   chart: validateChart,
@@ -238,6 +367,8 @@ const VALIDATORS: Record<WidgetType, (d: Record<string, unknown>, e: string[]) =
   timeline: validateTimeline,
   geo: validateGeo,
   codeFinding: validateCodeFinding,
+  events: validateEvents,
+  graph: validateGraph,
 };
 
 /** Validate produced data against a widget type's contract. */
@@ -253,4 +384,4 @@ export function validateWidgetData(type: string, data: unknown): ValidationResul
   return { ok: errors.length === 0, errors };
 }
 
-export const WIDGET_LIMITS = { MAX_SERIES, MAX_POINTS, MAX_ROWS, MAX_LINES, MAX_EVENTS, MAX_GEO_POINTS } as const;
+export const WIDGET_LIMITS = { MAX_SERIES, MAX_POINTS, MAX_ROWS, MAX_LINES, MAX_EVENTS, MAX_GEO_POINTS, MAX_AUDIT_EVENTS, MAX_GRAPH_NODES, MAX_GRAPH_EDGES } as const;

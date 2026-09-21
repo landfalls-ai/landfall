@@ -307,7 +307,8 @@ export function buildTools(ctx, ports) {
       'connection you used with query_metric, so the canvas shows exactly what you looked at, plus the window ' +
       'you looked at and a groupBy hint when the values split by region/zone/service. Choose widgetType from ' +
       'describe_widget_types (chart for a metric over time, stat for one current number, geo when values are ' +
-      'keyed by a place, table for ranked rows, logView for lines, timeline for events). The dashboard engine ' +
+      'keyed by a place, table for ranked rows, logView for lines, timeline for incident events, events for an ' +
+      'audit trail where the rows have a principal and a resource). The dashboard engine ' +
       'compiles + sandboxes it — this REQUESTS the build; it does not confirm success. Call ' +
       'check_widget_status afterward (with the returned widgetId) before telling anyone the widget exists.',
     inputSchema: z.object({

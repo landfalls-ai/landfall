@@ -18,7 +18,15 @@
 // plugin table (`widget-type-table.cjs`; the catalog's drift test keeps it in sync).
 import { OP_FOR } from '@landfall/widget-catalog/src/widget-type-table.cjs';
 
-const KIND_FOR = { chart: 'metrics', stat: 'metrics', table: 'metrics', logView: 'logs', timeline: 'logs' };
+// The SourceKind each widget type reads. This is not documentation: `defaultOperationFor`
+// below picks the widget's default operation BY this kind, so a type missing from here
+// falls to `metrics` and silently reads the wrong thing. An `events` widget without the
+// `changes` entry would resolve to CloudWatch's canonical metrics range descriptor and
+// read `getMetricData` — a metrics call aimed at an audit trail, with no error anywhere.
+// This file is ESM that `tsc` never checks, so only the spec catches a missing entry.
+// (Feature 20260921-140000, research R1: `changes` is the EXISTING kind CloudTrail's
+// `lookupEvents` already declares, which is why no new `SourceKind` member was added.)
+const KIND_FOR = { chart: 'metrics', stat: 'metrics', table: 'metrics', logView: 'logs', timeline: 'logs', events: 'changes' };
 
 /**
  * Pick a sensible numeric transform for the widget TYPE. A time-series widget
@@ -93,10 +101,10 @@ export function widgetIdFor(title, resource, query, window, groupBy, incidentId,
 
 /** The kind a widget type reads (unknown types read metrics).
  * @param {string} widgetType
- * @returns {'metrics' | 'logs'}
+ * @returns {'metrics' | 'logs' | 'changes'}
  */
 export function kindForWidgetType(widgetType) {
-  return /** @type {'metrics' | 'logs'} */ (KIND_FOR[/** @type {keyof typeof KIND_FOR} */ (widgetType)] ?? 'metrics');
+  return /** @type {'metrics' | 'logs' | 'changes'} */ (KIND_FOR[/** @type {keyof typeof KIND_FOR} */ (widgetType)] ?? 'metrics');
 }
 
 /**
