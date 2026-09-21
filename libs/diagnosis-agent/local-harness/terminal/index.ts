@@ -32,7 +32,7 @@
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
 // (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
@@ -69,14 +69,27 @@ function version(bin: string, arg = '--version'): string {
   return 'unknown';
 }
 
-/** The Go CLI prints no version yet (landfalls-ai/landfall-cli follow-up); the
- * submodule pin is the next best identity for the binary under test. */
+/** The binary's own version, as `landfall serve` reports it in the MCP
+ * `serverInfo.version` (the only place the Go CLI records its release). The
+ * probe runs `serve` without the daemon for one `initialize` round trip. A run
+ * used to be labelled with the SUBMODULE's tag instead, which is the pin, not
+ * the binary on PATH: two "v0.8.7" runs on 2026-09-21 were in fact made on a
+ * 0.8.6 cask whose upgrade had not relinked. The submodule tag stays as the
+ * last resort, marked as such. */
 function landfallVersion(bin: string): string {
   const direct = version(bin);
   if (direct !== 'unknown') return direct;
   try {
+    const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'terminal-harness', version: '0' } } });
+    const r = spawnSync(bin, ['serve'], { input: `${init}\n`, encoding: 'utf8', timeout: 5000, env: { ...process.env, LANDFALL_DAEMON: '0' } });
+    const m = /"version":"([^"]+)"/.exec(r.stdout ?? '');
+    if (m?.[1]) return `v${m[1].replace(/^v/, '')}`;
+  } catch {
+    /* fall through */
+  }
+  try {
     const sub = join(__dirname, '..', '..', '..', '..', 'external', 'landfall-cli');
-    return `submodule ${execFileSync('git', ['-C', sub, 'describe', '--tags', '--always'], { stdio: 'pipe' }).toString().trim()}`;
+    return `submodule ${execFileSync('git', ['-C', sub, 'describe', '--tags', '--always'], { stdio: 'pipe' }).toString().trim()} (the pin, not the binary)`;
   } catch {
     return 'unknown';
   }

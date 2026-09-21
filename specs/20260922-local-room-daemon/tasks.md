@@ -28,7 +28,7 @@
 - [x] T011 Implement the attach path in `cli:internal/cli/serve.go`: try `DaemonSocketPath`; if absent spawn `landfall daemon` detached (`exec.Cmd{SysProcAttr: &syscall.SysProcAttr{Setsid: true}}`, stdio to `daemon.log`) and retry for 2 s; on success run in **front-end mode** (session delegates queue/cursor to the daemon, reader name `<host|LANDFALL_AGENT_LABEL|agent>:<workspaceKey>:<pid>` using T004's clientInfo); on failure log `daemon unavailable; running in-process (one cursor per process)` once and run today's path (FR-006); `LANDFALL_DAEMON=0` forces the fallback; test both branches with a fake spawner
 - [x] T012 Keep the per-pid v1 hook socket in front-end mode as a proxy (research R11): `hooks.StartHookSocket`'s `SocketSession` is satisfied by a `daemonSession` adapter whose `Pending/PendingForHuman/Cursor` read the daemon's `peek` for `terminal:<workspaceKey>` and whose `Consume` forwards `consume`; test that a v1 `peek`/`consume` through the per-pid socket moves only the terminal reader
 - [x] T013 `landfall status` (`cli:internal/cli/status.go`) asks the daemon `status` for `WorkspaceKey(cwd)` first and falls back to today's per-pid probing; the line gains `· M held` and `· disconnected` per `contracts/person-commands.md`; update `status_test.go`
-- [~] T014 (hooks reach the daemon through the front end's proxied per-pid socket, research R11; a direct daemon-first path is deferred) Hooks (`cli:internal/hooks/userpromptsubmit.go`, `stop.go`, `filechanged.go`) query the daemon socket first with reader `terminal:<workspaceKey>` (prompt hook, `consume` after delivery) and the agent reader's model cursor for `stop` (research R3), falling back to per-pid sockets; existing tests keep passing, new tests cover the daemon-first path with a fake daemon socket
+- [x] T014 (v0.8.7, landfall-cli#28: `internal/hooks/daemonquery.go`, daemon first, per-pid answers merged per incident) Hooks (`cli:internal/hooks/userpromptsubmit.go`, `stop.go`, `filechanged.go`) query the daemon socket first with reader `terminal:<workspaceKey>` (prompt hook, `consume` after delivery) and the agent reader's model cursor for `stop` (research R3), falling back to per-pid sockets; existing tests keep passing, new tests cover the daemon-first path with a fake daemon socket
 
 ## Phase 3: US1 — What one reader reads is not marked seen for another (P1)
 
@@ -36,7 +36,7 @@
 **Independent test**: quickstart §1 (`--helper`): both injected items reach the person's next prompt; the status count does not decrease while the helper reads.
 
 - [x] T015 [US1] Front-end tool-result flush in `cli:internal/tools/wrapper.go` calls the daemon `delta` for **its own** reader instead of `session.FlushPending`; render with `narrate.RenderDelta` unchanged; test that two front ends attached to one fake room each receive the full delta once
-- [~] T016 (delivered through the proxied per-pid socket; direct daemon path deferred with T014) [US1] The prompt hook's digest for `terminal:<workspaceKey>` comes from `peek` (addressed first, plumbing excluded) and `consume` advances only that reader; the Stop hook reads the agent reader named by the hook's cwd+pid; tests in `cli:internal/hooks/userpromptsubmit_test.go` and `stop_test.go` with a fake daemon
+- [x] T016 (v0.8.7 with T014; the Stop hook reads the terminal reader, as the proxy did, since the daemon carries no per-agent attention) [US1] The prompt hook's digest for `terminal:<workspaceKey>` comes from `peek` (addressed first, plumbing excluded) and `consume` advances only that reader; the Stop hook reads the agent reader named by the hook's cwd+pid; tests in `cli:internal/hooks/userpromptsubmit_test.go` and `stop_test.go` with a fake daemon
 - [x] T017 [US1] Daemon `rooms` verb output and `landfall rooms [--json]` (`cli:internal/cli/rooms.go`) listing room, reader name, kind, host, cursor, connected (FR-015); golden test of the table
 - [x] T018 [US1] Harness run: `mono:` `pnpm nx run diagnosis-agent:terminal-harness -- --script=busy --helper --browser` against a feature build (`LANDFALL_BIN`); record the ledger path and the Staleness + Readers tables in `specs/20260922-local-room-daemon/verification-us1.md` (SC-001, SC-002)
 
@@ -71,7 +71,7 @@
 - [x] T030 [P] [US4] Move `cli:internal/cli/notify.go` into `cli:internal/daemon/notify.go`; the room's event stream calls `Maybe` for addressed chat; rate limit and `LANDFALL_NOTIFY=0` unchanged; move its test
 - [x] T031 [P] [US4] Daemon writes the `hooks.Doorbell` for every workspace with a terminal reader (`RingOnEdge` semantics unchanged) in `room.go`; test the edge-only ring
 - [x] T032 [US4] `status` verb returns per room `{incidentId, untold, held, votesAwaited, connection}` for the terminal reader; `FormatStatusLine` renders `· disconnected` when `connection != live`; tests
-- [~] T033 (idle run measured in #2254 on v0.7.8; status line and notification now daemon-served) [US4] Harness `idle` run recorded in `verification-us4.md`: status line within 10 s (SC-002), one notification, machinery never counted
+- [x] T033 (idle run on the daemon build: `terminal-1789965633107`, v0.8.8, status line 5.7 s and 5.1 s, digest 4 substantive / 0 plumbing; recorded in verification-deployed.md) [US4] Harness `idle` run recorded in `verification-us4.md`: status line within 10 s (SC-002), one notification, machinery never counted
 
 ## Phase 7: US5 — Other hosts and a future push plug into the same place (P3)
 
@@ -80,14 +80,14 @@
 
 - [x] T034 [US5] `subscribe` verb (the one long-lived connection, research R10): streams substantive events as `{seq,event}` lines; cursor moves only on explicit `consume`/`delta`; test with two subscribers
 - [x] T035 [US5] Reader names from `clientInfo.name` (T004) mapped to `claude-code | cursor | codex | unknown`; `landfall rooms` shows the host; test the mapping table
-- [~] T036 (Edge daemon polls the CLI daemon and serves the panel's cliRooms read; UI rendering of the count remains) [US5] `mono:apps/edge/src/daemon/` attaches to the CLI daemon as a `panel` reader over `DaemonSocketPath` when present, reading `status`/`subscribe` instead of its own `control-plane/live-room.ts` connection for rooms the CLI daemon owns; falls back to today's path when absent; tests in `mono:apps/edge/test/`; record FR-012 in `verification-us5.md`
+- [x] T036 (Edge daemon polls the CLI daemon and serves the panel's cliRooms read; the panel's status bar renders it, `CliRoomsIndicator.tsx`) [US5] `mono:apps/edge/src/daemon/` attaches to the CLI daemon as a `panel` reader over `DaemonSocketPath` when present, reading `status`/`subscribe` instead of its own `control-plane/live-room.ts` connection for rooms the CLI daemon owns; falls back to today's path when absent; tests in `mono:apps/edge/test/`; record FR-012 in `verification-us5.md`
 
 ## Phase 8: Polish & cross-cutting
 
 - [x] T037 [P] `cli:README.md` and `cli:docs/`: the daemon, `landfall rooms/held/allow-cwd`, `LANDFALL_DAEMON=0`, where `state.json` lives and what it holds (the room token, 0600)
 - [x] T038 [P] `mono:.specify/local-investigation-harness/TERMINAL-UX-QUICKSTART.md`: `--helper`, `--kill-daemon-at`, the Readers section
-- [~] T039 (v0.8.0, v0.8.1, v0.8.2 released with pin bumps; a single v0.8.x line rather than one per phase) CLI releases: Phase 0/2 as v0.8.0, US1+US2 as v0.8.1, US3 as v0.8.2, US4 as v0.8.3, US5 (CLI side) as v0.8.4; after each, `mono:` pin bump PR with `apps/edge/test/fixtures/minimum-tier-tool-surface.json` `source.pin` re-recorded and `require-cli-submodule.ts` `CLI_PINNED_COMMIT` updated (tool surface unchanged, counts 17/19/12/20)
-- [~] T040 (before/after tables in verification-us1.md and verification-us3-us5.md; a final full-matrix table remains a follow-up) Before/after ledger: `busy` and `idle` on the v0.7.9 cask and on the final build, table in `specs/20260922-local-room-daemon/verification-deployed.md` against SC-001 to SC-007; update spec `Status` line to Implemented with PR numbers
+- [x] T039 (v0.8.0 to v0.8.7 released, each with a pin bump: #2257 v0.8.0, #2258 v0.8.1 to v0.8.6, this PR v0.8.7; a single v0.8.x line rather than one per phase) CLI releases: Phase 0/2 as v0.8.0, US1+US2 as v0.8.1, US3 as v0.8.2, US4 as v0.8.3, US5 (CLI side) as v0.8.4; after each, `mono:` pin bump PR with `apps/edge/test/fixtures/minimum-tier-tool-surface.json` `source.pin` re-recorded and `require-cli-submodule.ts` `CLI_PINNED_COMMIT` updated (tool surface unchanged, counts 17/19/12/20)
+- [x] T040 (full matrix over every recorded run in verification-deployed.md, against SC-001 to SC-007) Before/after ledger: `busy` and `idle` on the v0.7.9 cask and on the final build, table in `specs/20260922-local-room-daemon/verification-deployed.md` against SC-001 to SC-007; update spec `Status` line to Implemented with PR numbers
 
 ## Dependencies
 

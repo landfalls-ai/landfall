@@ -90,6 +90,26 @@ the same lock the other harnesses use, because Beacon shares the one local model
 
 Environment: `CORE_API_BASE_URL`, `WEB_BASE_URL`, `LANDFALL_BIN`, `CLAUDE_BIN`.
 
+**Which binary ran.** The report's header names the CLI by the version `landfall serve` reports
+in its MCP `serverInfo` (one `initialize` round trip, no daemon). It used to name the submodule's
+tag, which is the pin, not the binary on `PATH`: on 2026-09-21 two runs labelled "v0.8.7" were
+made on a 0.8.6 cask whose upgrade had announced itself and not relinked. After `brew upgrade
+landfall`, check `readlink -f "$(command -v landfall)"` before trusting a run.
+
+## The direct-hooks probe (no Claude Code)
+
+```
+pnpm nx run diagnosis-agent:terminal-harness-probe
+```
+
+Proves that a hook answers from the room daemon alone (CLI v0.8.7+): alice's `serve` joins a
+fresh room from a scratch workspace on the machine's own runtime dir, is stopped (its per-pid
+socket disappears), bob posts a chat line, and `landfall hooks stop` then
+`landfall hooks user-prompt-submit` run from the workspace. With no per-pid socket left, the
+block the Stop hook prints can only have come from the daemon, and `landfall rooms` afterwards
+shows the terminal reader moved by the consume. About forty seconds; the room is resolved at the
+end. The verdict line is machine-readable and the exit code is 1 when any leg fails.
+
 ## Reading the ledger
 
 - **Readers (the room daemon's view).** With CLI v0.8.0 or later the ledger lists every reader of

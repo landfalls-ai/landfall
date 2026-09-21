@@ -132,8 +132,18 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
             exit forgets the rooms nobody was reading.
           </li>
           <li>
+            <strong>Hooks read the daemon directly.</strong> Since v0.8.7 a hook or the status
+            line asks the daemon once, as your terminal reader, instead of asking every agent
+            process in the checkout; a process running without the daemon is still found.
+          </li>
+          <li>
             <strong>Older tools keep working.</strong> A front end still binds the per-process
             socket earlier hooks and status lines look for, and answers it from the daemon.
+          </li>
+          <li>
+            <strong>The Edge desktop panel shows the same rooms.</strong> Its status bar carries
+            a "Terminal" pill with your own unread count, the number your status line prints,
+            and a popover listing every reader of every room with what it has not seen.
           </li>
           <li>
             <strong>Fallback.</strong> If the daemon cannot run,{' '}
