@@ -6,9 +6,19 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall/observability';
-import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
-import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import type { IncidentLink, TimelineEvent as TimelineEventDto } from '@landfall/contracts';
+import { lastRunStartedSeq, latestSteer, projectAttachments, type FrameActorRef, type FrameAttachment, type FrameEvent } from '@landfall/context-frame';
 import { IncidentsService } from '../incidents/incidents.service';
+// specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): the
+// PURE repo-mapping row reader the room roster already uses — imported as a
+// function, not the service, so the same "confirmed preferred" reading holds.
+import { repoRows } from '../incidents/room-context.service';
+// Same feature (FR-025, research.md R9): the versioned instructions document
+// replaces the bare `agentInstructions` column read this file used to make.
+import { InstructionsService } from '../instructions/instructions.service';
+// Same feature (FR-026, research.md R10): the alert-linked runbooks.
+import { RunbookReaderService } from './runbook-reader.service';
 import { SignalsService } from '../signals/signals.service';
 import type { AgentWidgetSpec, RunScopeForWidgets } from '../dashboards/widget-request';
 import { WidgetBuildService, type WidgetBuildOutcome } from '../dashboards/widget-build.service';
@@ -20,7 +30,7 @@ import { catalogForAgents } from '@landfall/widget-catalog';
 export type { WidgetBuildOutcome };
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import type { AgentContext, AgentPorts } from './agent-ports';
-import { loadDiagnosisEngine } from './esm-loader';
+import { loadDiagnosisEngine, type RunScope } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
@@ -103,6 +113,122 @@ export function agentStepPayload(text: unknown, runSeq: number): { text: string;
   return { text: trimmed.length > AGENT_STEP_TEXT_MAX ? trimmed.slice(0, AGENT_STEP_TEXT_MAX) : trimmed, runSeq };
 }
 
+/** What a run starter may pass beyond the identity of the run (FR-027). */
+export interface RunStartOptions {
+  /** A person's suspicion line (`POST …/diagnose { focus }`), ≤ 500 chars. */
+  focus?: string;
+}
+
+/** The focus recorded on `agent.run.started` (`AgentRunStartedAdditionsSchema`). */
+export interface RunFocus {
+  focus: string;
+  focusedBy: FrameActorRef;
+}
+
+/** The longest focus the run records — the DTO's bound, re-applied here so a
+ * non-HTTP caller (the queue) cannot exceed it. */
+export const RUN_FOCUS_MAX = 500;
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-027, research.md R14): which
+ * focus this run starts under. A body focus from the starter wins and is
+ * attributed to that actor; otherwise the newest `steer.recorded` appended
+ * AFTER the last run started (a steer an earlier run already consumed is never
+ * re-applied — `latestSteer`'s own contract); otherwise none. Pure, so the
+ * decision is unit-testable without the lock or the engine.
+ */
+export function resolveRunFocus(
+  timeline: readonly RunLifecycleRow[],
+  actor: string,
+  bodyFocus: string | undefined,
+  displayName?: string,
+): RunFocus | undefined {
+  const trimmed = (bodyFocus ?? '').trim();
+  if (trimmed) {
+    return {
+      focus: trimmed.length > RUN_FOCUS_MAX ? trimmed.slice(0, RUN_FOCUS_MAX) : trimmed,
+      focusedBy: displayName ? { humanActorId: actor, displayName } : { humanActorId: actor },
+    };
+  }
+  const events = timeline as unknown as readonly FrameEvent[];
+  const steer = latestSteer(events, lastRunStartedSeq(events));
+  return steer ? { focus: steer.focus, focusedBy: steer.by } : undefined;
+}
+
+/** The `incident.triggered` row's `links`, when the trigger carried any (FR-026). */
+export function triggerLinks(timeline: readonly TimelineEventDto[]): IncidentLink[] {
+  const triggered = timeline.find((e) => e.type === 'incident.triggered');
+  const links = (triggered?.payload as { links?: unknown } | undefined)?.links;
+  return Array.isArray(links) ? (links as IncidentLink[]) : [];
+}
+
+/** The lookups `scopeFromAttachments` needs; injected so the fold stays pure. */
+export interface RunScopeLookups {
+  /** The architecture element and its `depends_on` targets' titles; `null` when it no longer exists. */
+  component: (elementId: string) => Promise<{ title: string; elementKey: string; dependencies: string[] } | null>;
+  /** The GitHub connection's `repoMappings` rows for a service (`repoRows` shape). */
+  reposForService: (service: string) => Promise<Array<{ owner: string; repo: string; service: string; status: 'confirmed' | 'pending-confirmation' }>>;
+}
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): fold
+ * the room's live attachments into the `RunScope` the engine renders. The
+ * first component that still resolves becomes THE component (its title is the
+ * run's `entityHint`); a component whose element was deleted is skipped, so
+ * scoping falls back exactly as the spec says a stale chip should. Repos are
+ * the attached repositories plus the mapping rows for the component's service,
+ * CONFIRMED rows preferred — pending ones are used only when no confirmed row
+ * exists. Returns `undefined` when nothing is pinned, so the fixture/eval
+ * prompt stays byte-identical. Every lookup failure degrades to "not pinned".
+ */
+export async function scopeFromAttachments(
+  attachments: readonly FrameAttachment[],
+  lookups: RunScopeLookups,
+): Promise<{ scope: RunScope | undefined; componentIds: string[] }> {
+  const scope: RunScope = {};
+  const componentIds = attachments.filter((a) => a.kind === 'component' && a.ref['elementId']).map((a) => a.ref['elementId']!);
+  for (const id of componentIds) {
+    if (scope.component) break;
+    const found = await lookups.component(id).catch(() => null);
+    if (found) scope.component = found;
+  }
+  const window = attachments.find((a) => a.kind === 'window' && a.ref['since'] && a.ref['until']);
+  if (window) scope.window = { since: window.ref['since']!, until: window.ref['until']! };
+
+  const repos: NonNullable<RunScope['repos']> = [];
+  const seen = new Set<string>();
+  const addRepo = (r: { owner: string; repo: string; service?: string }) => {
+    const key = `${r.owner}/${r.repo}`.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    repos.push(r);
+  };
+  for (const a of attachments) {
+    if (a.kind === 'repo' && a.ref['owner'] && a.ref['repo']) addRepo({ owner: a.ref['owner'], repo: a.ref['repo'] });
+  }
+  if (scope.component) {
+    const rows = await lookups.reposForService(scope.component.title).catch(() => []);
+    const confirmed = rows.filter((r) => r.status === 'confirmed');
+    for (const r of confirmed.length ? confirmed : rows) addRepo({ owner: r.owner, repo: r.repo, service: r.service });
+  }
+  if (repos.length) scope.repos = repos;
+
+  const sources = attachments
+    .filter((a) => a.kind === 'source' && a.ref['source'])
+    .map((a) => (a.ref['connection'] ? `${a.ref['source']} (connection ${a.ref['connection']})` : a.ref['source']!));
+  if (sources.length) scope.sources = sources;
+
+  const withLabel = (id: string, label: string) => (label && label !== id ? `${label} [${id}]` : id);
+  const artifacts = attachments.filter((a) => a.kind === 'artifact' && a.ref['artifactId']).map((a) => withLabel(a.ref['artifactId']!, a.label));
+  if (artifacts.length) scope.artifacts = artifacts;
+  const pastIncidents = attachments
+    .filter((a) => a.kind === 'past_incident' && a.ref['incidentId'])
+    .map((a) => withLabel(a.ref['incidentId']!, a.label));
+  if (pastIncidents.length) scope.pastIncidents = pastIncidents;
+
+  return { scope: Object.keys(scope).length ? scope : undefined, componentIds };
+}
+
 /** Room events the agent may read back via read_room_activity (022) — what other
  * investigators published. Presence plumbing/heartbeats are noise and excluded.
  * Exported (feature 20260818-202035, T006) so ChatReactionService's own
@@ -137,6 +263,10 @@ export class DiagnosisService {
     private readonly widgetBuild: WidgetBuildService,
     // pluggable-core T021: the resolved model provider (label + config).
     @Inject(MODEL_PROVIDER) private readonly modelProvider: ModelProviderPort,
+    // specs/20260921-101054-war-room-chat-context: the instructions document
+    // (FR-025) and the alert-linked runbook reader (FR-026).
+    private readonly instructions: InstructionsService,
+    private readonly runbooks: RunbookReaderService,
   ) {}
 
   /**
@@ -209,13 +339,13 @@ export class DiagnosisService {
   }
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
-  async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    const runSeq = await this.claimRunStart(slug, incidentId);
+  async startRun(slug: string, incidentId: string, actor: string, opts: RunStartOptions = {}): Promise<{ status: string; incidentId: string }> {
+    const { runSeq, focus } = await this.claimRunStart(slug, incidentId, actor, opts);
     // Detached on purpose — this is the pre-extraction contract every HTTP
     // caller relies on (returns in milliseconds; the body runs for up to
     // DIAGNOSIS_RUN_TIMEOUT_MS). The body never rejects (its own catch turns
     // failure into `agent.run.gaveup`), so `void` discards nothing.
-    void this.runInvestigationBody(slug, incidentId, runSeq);
+    void this.runInvestigationBody(slug, incidentId, runSeq, focus);
     return { status: 'started', incidentId };
   }
 
@@ -230,9 +360,9 @@ export class DiagnosisService {
    * appended and the ordered append queue has drained; never rejects for a
    * run failure, only for a failed CLAIM.
    */
-  async executeRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    const runSeq = await this.claimRunStart(slug, incidentId);
-    await this.runInvestigationBody(slug, incidentId, runSeq);
+  async executeRun(slug: string, incidentId: string, actor: string, opts: RunStartOptions = {}): Promise<{ status: string; incidentId: string }> {
+    const { runSeq, focus } = await this.claimRunStart(slug, incidentId, actor, opts);
+    await this.runInvestigationBody(slug, incidentId, runSeq, focus);
     return { status: 'finished', incidentId };
   }
 
@@ -269,9 +399,21 @@ export class DiagnosisService {
   /**
    * Returns the seq the `agent.run.started` row landed at — the run's identity
    * on the timeline, which every `agent.step` of this run carries as `runSeq`
-   * (specs/20260921-101054-war-room-chat-context, research.md R5).
+   * (specs/20260921-101054-war-room-chat-context, research.md R5) — and the
+   * focus the row recorded (R14): the starter's body focus, else the newest
+   * un-consumed `steer.recorded`, decided from the SAME timeline read the
+   * claim itself makes, so a steer appended between the read and the write
+   * cannot be consumed by two runs.
    */
-  private async claimRunStart(slug: string, incidentId: string): Promise<number> {
+  private async claimRunStart(
+    slug: string,
+    incidentId: string,
+    actor: string,
+    opts: RunStartOptions,
+  ): Promise<{ runSeq: number; focus?: RunFocus }> {
+    // A body focus is a person's line: name them the way chat.message does
+    // (the global users table; best-effort, the id alone is still correct).
+    const displayName = (opts.focus ?? '').trim() ? await this.displayNameFor(actor) : undefined;
     // 112-diagnosis-run-scope-fix — review-caught race (PR #1928, US3): a
     // controller-level "read the timeline, decide, THEN call startRun()"
     // guard is a check-then-act race — two concurrent callers can both read
@@ -287,12 +429,68 @@ export class DiagnosisService {
       if (isRunActive(timeline)) {
         throw new ConflictException('An investigation is already in progress for this incident.');
       }
+      const focus = resolveRunFocus(timeline, actor, opts.focus, displayName);
       // Awaited, not enqueued — this append must land (and the transaction
       // holding the lock must observe it) before the lock is released, or a
       // second concurrent caller blocked on the same lock could acquire it
       // and re-read the timeline before this write is visible.
-      return this.append(slug, incidentId, 'agent.run.started', { model: this.modelProvider.modelLabel() });
+      const runSeq = await this.append(slug, incidentId, 'agent.run.started', {
+        model: this.modelProvider.modelLabel(),
+        ...(focus ? { focus: focus.focus, focusedBy: focus.focusedBy } : {}),
+      });
+      return focus ? { runSeq, focus } : { runSeq };
     });
+  }
+
+  /** `users` is a global table (not tenant-scoped); a failed read names nobody. */
+  private async displayNameFor(actor: string): Promise<string | undefined> {
+    const user = await this.prisma.user
+      .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
+      .catch(() => null);
+    return user?.displayName?.trim() || user?.email || undefined;
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): the
+   * lookups `scopeFromAttachments` folds with — the architecture element (and
+   * its `depends_on` targets) read straight off the map's own tables under the
+   * tenant's RLS scope, never through ArchitectureMapModule (a module import
+   * DiagnosisModule cannot afford), and the GitHub `repoMappings` rows exactly
+   * as the room roster reads them.
+   */
+  private runScopeLookups(tenantId: string): RunScopeLookups {
+    return {
+      component: (elementId) =>
+        withTenant(this.prisma, tenantId, async (tx) => {
+          const row = await tx.architectureElement.findFirst({
+            where: { id: elementId, tenantId, status: { not: 'deleted' } },
+            select: { title: true, elementKey: true },
+          });
+          if (!row) return null;
+          const rels = await tx.architectureRelationship.findMany({
+            where: { tenantId, fromElementId: elementId, relationshipType: 'depends_on', status: 'active' },
+            select: { toElementId: true },
+          });
+          const targets = rels.length
+            ? await tx.architectureElement.findMany({
+                where: { tenantId, id: { in: rels.map((r) => r.toElementId) }, status: { not: 'deleted' } },
+                select: { title: true },
+              })
+            : [];
+          return { title: row.title, elementKey: row.elementKey, dependencies: targets.map((t) => t.title).sort() };
+        }),
+      reposForService: async (service) => {
+        const row = await withTenant(this.prisma, tenantId, (tx) =>
+          tx.integrationConfig.findFirst({
+            where: { tenantId, integrationId: 'github', configured: true },
+            orderBy: { configuredAt: 'asc' },
+            select: { nonSecrets: true },
+          }),
+        );
+        const nonSecrets = (row?.nonSecrets ?? {}) as { repoMappings?: unknown };
+        return repoRows(nonSecrets.repoMappings, service);
+      },
+    };
   }
 
   /**
@@ -302,9 +500,10 @@ export class DiagnosisService {
    * landed and the append queue has drained; its own catch converts any
    * failure into `agent.run.gaveup`, so it never rejects. `runSeq` is the seq
    * of this run's own `agent.run.started` row (from {@link claimRunStart}),
-   * stamped on every `agent.step` the engine narrates.
+   * stamped on every `agent.step` the engine narrates; `focus` is what that
+   * row recorded (FR-027), handed to the engine as untrusted DATA.
    */
-  private async runInvestigationBody(slug: string, incidentId: string, runSeq: number): Promise<void> {
+  private async runInvestigationBody(slug: string, incidentId: string, runSeq: number, focus?: RunFocus): Promise<void> {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
@@ -389,17 +588,30 @@ export class DiagnosisService {
         setActiveSpanAttribute('tenant.id', tenantId);
         const engine = await loadDiagnosisEngine();
         const { buildModel, runInvestigation, SCENARIO } = engine;
-        // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): a
-        // genuinely new query (research.md R2a — there is no pre-fetched
-        // Organization row in scope here to read a field off of), accepted
-        // as small relative to this run's other DB reads and multi-minute
-        // duration. `orgByTenantId` already swallows any read failure and
-        // returns `null` (its own existing contract, not something this
-        // feature changes) — a genuine "never configured" and a transient
-        // read failure are therefore indistinguishable here, and both
-        // degrade the same, safe direction: the unmodified default prompt.
+        // specs/20260921-101054-war-room-chat-context (FR-024/FR-026): ONE raw
+        // timeline read for the room's pinned scope (`context.attached`, a
+        // human-only type, so the admission filter has nothing to say about
+        // it) and the trigger's runbook links. Best-effort: a failed read
+        // means "nothing pinned, nothing linked", never a failed run.
+        const rawTimeline = await this.incidents.getTimeline(slug, incidentId).catch((e) => {
+          this.logger.warn(`room-scope read failed, running unscoped: ${(e as Error).message}`);
+          return [] as TimelineEventDto[];
+        });
+        const { scope: runScope, componentIds } = await scopeFromAttachments(
+          projectAttachments(rawTimeline as unknown as FrameEvent[]),
+          this.runScopeLookups(tenantId),
+        );
+        // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"), moved
+        // to the versioned instructions document (FR-025, research.md R9):
+        // the current body plus a section per PINNED component. The service
+        // falls back to the legacy column while no version exists; a read
+        // failure degrades the same safe direction as before — the
+        // unmodified default prompt — rather than blocking the run.
         const orgInstructions =
-          (await orgByTenantId(this.prisma, tenantId, { agentInstructions: true }))?.agentInstructions ?? undefined;
+          (await this.instructions.orgInstructionsForRun(tenantId, componentIds).catch((e) => {
+            this.logger.warn(`instructions read failed, using the default prompt: ${(e as Error).message}`);
+            return null;
+          })) ?? undefined;
         // Data port (022): 'live' routes reads through the credential-proxied
         // signals plugins (CloudWatch → LocalStack in dev/CTF); default stays
         // the deterministic recorded fixture.
@@ -462,10 +674,12 @@ export class DiagnosisService {
         // the CJS mirror of the engine's ports.d.mts, so a port the engine
         // calls but this construction lacks (or a mistyped payload) is a
         // compile error here, not a TypeError inside a tool callback.
+        // FR-024: a pinned component IS what the incident is about, so its
+        // title outranks the alert-derived hint.
         const ctx: AgentContext = {
           tenantId,
           incidentId,
-          entityHint: narrative?.entityHint ?? SCENARIO.ctx.entityHint,
+          entityHint: runScope?.component?.title ?? narrative?.entityHint ?? SCENARIO.ctx.entityHint,
           ...(narrative ? { narrative: narrative.narrative } : {}),
           scope,
           // Feature 20260904-130050: the widget catalog the model chooses types from
@@ -474,6 +688,11 @@ export class DiagnosisService {
           // cannot import a workspace TypeScript lib (research.md R11).
           widgetCatalog: catalogForAgents(),
         };
+        // specs/20260921-101054-war-room-chat-context (research.md R5): a step
+        // is progress narration, not a read — it lands as its own `agent.step`
+        // row tagged with this run's seq. Shared by the engine's narrate port
+        // below and the runbook reader, so both land under the same runSeq.
+        const narrateStep = (text: unknown) => enqueue('agent.step', agentStepPayload(text, runSeq));
         const ports: AgentPorts = {
           data: {
             query: live
@@ -568,12 +787,10 @@ export class DiagnosisService {
               ),
           },
           narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string; text?: string }) => {
-            // specs/20260921-101054-war-room-chat-context (research.md R5): a
-            // step is progress narration, not a read — it lands as its own
-            // `agent.step` row tagged with this run's seq, and touches none of
-            // the per-resource error/denial tracking the read kinds maintain.
+            // A step touches none of the per-resource error/denial tracking
+            // the read kinds below maintain (see narrateStep above).
             if (e.kind === 'step') {
-              enqueue('agent.step', agentStepPayload(e.text, runSeq));
+              narrateStep(e.text);
               return;
             }
             if (e.kind === 'query') {
@@ -685,12 +902,21 @@ export class DiagnosisService {
         // `withDeadline`, which now aborts it at the exact moment the
         // deadline fires — real cooperative cancellation, not just an
         // abandoned wait.
+        // FR-026: read the alert-linked runbooks BEFORE the model starts, each
+        // narrated as a step of this run ("Read the runbook linked in the
+        // alert: …" / "Could not read …"). Never throws; an unreadable page
+        // is skipped, and the run proceeds with whatever was read.
+        const runbooks = await this.runbooks.read(triggerLinks(rawTimeline), (e) => narrateStep(e.text));
         const runDeadlineController = new AbortController();
         await withDeadline(
           runInvestigation(ctx, ports, {
             model: buildModel(this.modelProvider.config),
             cancelSignal: runDeadlineController.signal,
             orgInstructions,
+            // FR-027 / FR-024 / FR-026: rendered by the engine as fenced DATA.
+            ...(focus ? { focus: focus.focus } : {}),
+            ...(runScope ? { scope: runScope } : {}),
+            ...(runbooks.length ? { runbooks } : {}),
           }),
           this.config.diagnosisRunTimeoutMs,
           runDeadlineController,

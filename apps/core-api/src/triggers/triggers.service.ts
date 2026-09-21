@@ -1078,6 +1078,10 @@ export class TriggersService {
       rawSummary: normalized.rawSummary,
       ingest,
       ...(externalRef ? { externalRef } : {}),
+      // specs/20260921-101054-war-room-chat-context (FR-026): the provider's
+      // runbook/dashboard/alert links, already http(s)-only and capped by
+      // `normalizeTriggerLinks`; omitted (not `[]`) when the source found none.
+      ...(normalized.links?.length ? { links: normalized.links } : {}),
     };
     await this.incidents.appendSystemEvent(
       org.slug,

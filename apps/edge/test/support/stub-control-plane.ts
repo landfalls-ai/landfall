@@ -105,6 +105,11 @@ export interface StubControlPlane {
     open: StubBriefItem[];
   };
   participants: Array<Record<string, unknown>>;
+  /** specs/20260921-101054-war-room-chat-context (T042): extra top-level
+   * fields `context/frame` answers with (`attachments`, `instructions`,
+   * `listening`, `focus`), spread onto the frame as the server would. Mutate
+   * it directly; empty means the frame carries none of them. */
+  frameExtras: Record<string, unknown>;
   /** Every request path this stub has served, in order. */
   requests: string[];
   /** The request headers of every request, index-aligned with `requests` —
@@ -163,6 +168,7 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
       open: [] as StubBriefItem[],
     },
     participants: [] as Array<Record<string, unknown>>,
+    frameExtras: {} as Record<string, unknown>,
     requests: [] as string[],
     requestHeaders: [] as Array<Record<string, string | undefined>>,
     replayFloor: -1,
@@ -367,6 +373,7 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
         },
         brief: state.brief,
         participants: state.participants,
+        ...state.frameExtras,
       });
       return;
     }
@@ -512,6 +519,9 @@ export async function startStubControlPlane(): Promise<StubControlPlane> {
     },
     get participants() {
       return state.participants;
+    },
+    get frameExtras() {
+      return state.frameExtras;
     },
     get requests() {
       return state.requests;

@@ -3,7 +3,8 @@
 // chrome moved to the persistent `AppRail` and the side menu that used to
 // hold these is deleted. Rendered to a static string (no jsdom needed).
 import { renderToStaticMarkup } from 'react-dom/server';
-import { WarRoomHeader } from './WarRoomHeader';
+import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
+import { START_FOCUS_PLACEHOLDER, StartInvestigation, WarRoomHeader, startInput } from './WarRoomHeader';
 
 const RAW_UUID = '018f9c2a-1b3d-7e4f-9a2b-1c2d3e4f5a6b';
 
@@ -205,6 +206,50 @@ describe('WarRoomHeader — "votes needed" badge', () => {
       <WarRoomHeader {...baseProps} votesNeeded={5} onOpenAttention={() => undefined} />,
     );
     expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i);
+  });
+});
+
+// 20260921-101054-war-room-chat-context (T049, FR-027): "what do you
+// suspect?" — the start control opens a small inline field on its first
+// press; Enter or the button starts, with the focus when one was typed and
+// immediately without one when the field is empty.
+describe('StartInvestigation — the suspicion line (FR-027)', () => {
+  it('is one button before the first press, with no field', () => {
+    const html = renderToStaticMarkup(<StartInvestigation onStart={() => undefined} variant="primary" label="▶ Start investigation" />);
+    expect(html).toContain('Start investigation');
+    expect(html).not.toContain('wr-start-focus');
+    expect(html).not.toContain(START_FOCUS_PLACEHOLDER);
+  });
+
+  it('shows the optional field and the start button once open, capped at the focus limit', () => {
+    const html = renderToStaticMarkup(<StartInvestigation onStart={() => undefined} variant="primary" label="▶ Start investigation" defaultOpen />);
+    expect(html).toContain('data-testid="start-investigation"');
+    expect(html).toContain(`placeholder="${START_FOCUS_PLACEHOLDER}"`);
+    expect(html).toContain('aria-label="What do you suspect? (optional)"');
+    expect(html).toContain(`maxLength="${DIAGNOSIS_FOCUS_MAX}"`);
+    expect(html).toContain('Start investigation');
+    // An empty field: the button starts immediately, as before the feature.
+    expect(html).toContain('title="Start now"');
+  });
+
+  it('the header renders the closed control for idle and the retry for gave-up', () => {
+    const idle = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
+    expect(idle).toContain('Start investigation');
+    expect(idle).not.toContain('wr-start-focus');
+    const gaveup = renderToStaticMarkup(<WarRoomHeader {...baseProps} investigation="gaveup" />);
+    expect(gaveup).toContain('Investigate again');
+  });
+
+  it('startInput carries a trimmed focus and nothing for an empty one', () => {
+    expect(startInput('  the 13:58   deploy ')).toEqual({ focus: 'the 13:58 deploy' });
+    expect(startInput('   ')).toBeUndefined();
+    expect(startInput('x'.repeat(900))?.focus).toHaveLength(DIAGNOSIS_FOCUS_MAX);
+  });
+
+  it('a pre-feature () => void handler still fits the prop', () => {
+    const noArgs = (): void => undefined;
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} onStart={noArgs} />);
+    expect(html).toContain('Start investigation');
   });
 });
 

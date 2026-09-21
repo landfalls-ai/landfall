@@ -10,8 +10,29 @@ import {
   type SourcePlugin,
   type TenantContext,
 } from '@landfall/signals';
+import { projectAttachments, type FrameEvent } from '@landfall/context-frame';
 import { IncidentsService } from '../incidents/incidents.service';
 import type { TenantPluginRegistry } from './tenant-plugin-registry';
+
+/**
+ * specs/20260921-101054-war-room-chat-context (T041, research R8, FR-024):
+ * what the room has pinned that narrows a signal read — the attached `source`
+ * ids and the live time window. `null` when the room has attached neither.
+ */
+export interface CatalogScope {
+  /** The `source` ids of every live `source` attachment; absent when none. */
+  sources?: Set<string>;
+  /** The live `window` attachment (at most one, per `projectAttachments`). */
+  window?: { since: string; until: string };
+}
+
+/** The scoped view of a catalog: the entries whose `source` is attached when
+ * any source is, the whole catalog otherwise (an incident with only a window
+ * pinned still sees every source). Pure; exported for the controller spec. */
+export function applyCatalogScope(plugins: ConnectedPlugin[], scope: CatalogScope | null): ConnectedPlugin[] {
+  if (!scope?.sources?.size) return plugins;
+  return plugins.filter((p) => scope.sources!.has(p.source));
+}
 
 /** The resolved caller/entity context a plugin invocation for an incident runs under. */
 export interface SignalContext {
@@ -83,6 +104,32 @@ export class SignalsService {
    */
   listPlugins(tenantId: string): Promise<ConnectedPlugin[]> {
     return this.tenantRegistry.listFor(tenantId);
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (T041): the room's catalog
+   * scope, folded by `projectAttachments` over the incident's own
+   * `context.attached` / `context.detached` rows (a type-filtered read, the
+   * push-down `getTimelineByTenant` already offers). `null` when nothing that
+   * narrows a read is attached, so a caller can tell "unscoped" from "scoped
+   * to nothing". A `source` attachment that names a connection still scopes
+   * by source id: the catalog lists one entry per connection and the agent
+   * picks the connection on the invoke, as before.
+   */
+  async scopeFor(tenantId: string, incidentId: string): Promise<CatalogScope | null> {
+    const rows = (await this.incidents.getTimelineByTenant(tenantId, incidentId, undefined, [
+      'context.attached',
+      'context.detached',
+    ])) as unknown as FrameEvent[];
+    const attachments = projectAttachments(rows);
+    const sources = new Set<string>();
+    let window: CatalogScope['window'];
+    for (const a of attachments) {
+      if (a.kind === 'source' && a.ref['source']) sources.add(a.ref['source']);
+      if (a.kind === 'window' && a.ref['since'] && a.ref['until']) window = { since: a.ref['since'], until: a.ref['until'] };
+    }
+    if (!sources.size && !window) return null;
+    return { ...(sources.size ? { sources } : {}), ...(window ? { window } : {}) };
   }
 
   /**

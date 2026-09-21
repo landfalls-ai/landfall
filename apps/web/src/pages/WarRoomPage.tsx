@@ -38,7 +38,7 @@ import {
 } from '@landfall/warroom-ui';
 import { overlayFindingCount } from '@landfall/warroom-ui';
 import { countFindings } from '@landfall/warroom-ui';
-import { WarRoomHeader } from '@landfall/warroom-ui';
+import { WarRoomHeader, type StartInput } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
@@ -339,7 +339,7 @@ export function WarRoomPage({
         }
       : null;
 
-  const startMutation = useMutation({ mutationFn: () => startDiagnosis(slug, incident) });
+  const startMutation = useMutation({ mutationFn: (input?: StartInput) => startDiagnosis(slug, incident, input) });
   // #1304: fold from the LATEST run marker, not "any conclusion ever" — a
   // gave-up run must not present as "✓ complete", and a retry after a gave-up
   // (a new agent.run.started) flips the room back to running.
@@ -391,7 +391,7 @@ export function WarRoomPage({
   const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = concludedButContradicted
     ? 'running'
     : rawInvestigation;
-  const onStart = (): void => startMutation.mutate();
+  const onStart = (input?: StartInput): void => startMutation.mutate(input);
   // #1031: the server refuses a manual start for a guided demo whose
   // dual-connection gate isn't satisfied yet (already a human sentence).
   const startError = startMutation.isError ? (startMutation.error as Error).message : null;

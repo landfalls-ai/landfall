@@ -21,11 +21,24 @@
 // Guidance line (FR-021's addressing policy replaces feature 20260818-202035's
 // "Beacon answers every message here"): mention @Beacon to ask; a question no
 // one answers gets a reply; past incidents live in Org Memory, not here.
+//
+// Feature 20260921-101054 (US3, T039/T049):
+//   - FR-022: a `+` control opens the attach menu — Repository, Component,
+//     Source, Time window (presets and a custom range), Artifact, Past
+//     incident — and choosing one calls `onAttach`; the `@` picker's
+//     `entities` are the same components, repositories and sources, and
+//     picking one both inserts the mention AND attaches it (`onPickEntity`).
+//   - FR-027: `parseSteering` recognises "@Beacon focus on …" (and look at /
+//     check / start with) so `RoomPanel` can record `steer.recorded`
+//     alongside the message. The composer itself renders nothing extra.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Chip } from '../ds';
+import { Button, Chip } from '../ds';
 import { shareArtifact } from '../api/artifacts';
+import type { ContextAttachInput } from '../api/warroom';
 import { useWarroomStore } from './state/warroomStore';
 import type { ComposerAttachment, ComposerMention, ComposerSendInput } from './hooks/useComposer';
+import type { ContextEntities, ContextEntity } from './hooks/useContextEntities';
+import { ATTACHMENT_KIND_LABEL, ATTACHMENT_KIND_MARK } from './ContextStrip';
 import {
   MentionPicker,
   activeMentions,
@@ -77,6 +90,226 @@ export interface ComposerReplyTo {
   preview: string;
 }
 
+// --- steering (FR-027, research R14) ---------------------------------------
+
+/** `steer.recorded.focus` is capped at 500 chars (`contracts/events.md`). */
+export const STEER_FOCUS_MAX = 500;
+
+/** "@Beacon focus on the 13:58 deploy" / "@agent, look at …" / "check …" /
+ * "start with …". Group 3 is the focus. The server re-validates that the
+ * message is directed; this is the client's reading only. */
+export const STEERING_PATTERN = /^@(beacon|agent)\b[\s,:]*(focus on|look at|check|start with)\s+([\s\S]+)/i;
+
+/** The focus a sent message gives the investigator, or null when it is not
+ * a steering message. Trimmed, one line, ≤ 500 chars. */
+export function parseSteering(text: string): string | null {
+  const m = STEERING_PATTERN.exec(text.trim());
+  if (!m) return null;
+  const focus = m[3].replace(/\s+/g, ' ').trim().slice(0, STEER_FOCUS_MAX).trim();
+  return focus.length > 0 ? focus : null;
+}
+
+// --- the attach menu (FR-022) ----------------------------------------------
+
+export type WindowPreset = 'last-30m' | 'last-2h' | 'since-trigger';
+
+export const WINDOW_PRESETS: Array<{ id: WindowPreset; label: string }> = [
+  { id: 'last-30m', label: 'Last 30 minutes' },
+  { id: 'last-2h', label: 'Last 2 hours' },
+  { id: 'since-trigger', label: 'Since the trigger' },
+];
+
+/** The absolute window a preset means right now (the spec stores absolute
+ * bounds; "since the trigger" needs the room's first event time and is
+ * unavailable without it). */
+export function windowPreset(preset: WindowPreset, now: Date = new Date(), triggeredAt?: string): ContextAttachInput | null {
+  const until = now.toISOString();
+  switch (preset) {
+    case 'last-30m':
+      return { kind: 'window', ref: { since: new Date(now.getTime() - 30 * 60_000).toISOString(), until }, label: 'Last 30 minutes' };
+    case 'last-2h':
+      return { kind: 'window', ref: { since: new Date(now.getTime() - 2 * 3_600_000).toISOString(), until }, label: 'Last 2 hours' };
+    case 'since-trigger': {
+      if (!triggeredAt) return null;
+      const t = new Date(triggeredAt);
+      if (Number.isNaN(t.getTime()) || t.getTime() > now.getTime()) return null;
+      return { kind: 'window', ref: { since: t.toISOString(), until }, label: 'Since the trigger' };
+    }
+  }
+}
+
+/** A custom range from two `datetime-local` values; null unless ordered. */
+export function customWindow(sinceLocal: string, untilLocal: string): ContextAttachInput | null {
+  const since = new Date(sinceLocal);
+  const until = new Date(untilLocal);
+  if (Number.isNaN(since.getTime()) || Number.isNaN(until.getTime()) || since.getTime() >= until.getTime()) return null;
+  return { kind: 'window', ref: { since: since.toISOString(), until: until.toISOString() } };
+}
+
+export const ATTACH_MENU_MAX = 12;
+
+/** Case-insensitive name filter, prefix matches first, capped. */
+export function filterEntities(list: readonly ContextEntity[], query: string, max: number = ATTACH_MENU_MAX): ContextEntity[] {
+  const q = query.trim().toLowerCase();
+  const matched = q ? list.filter((e) => e.name.toLowerCase().includes(q)) : [...list];
+  matched.sort((a, b) => {
+    const ap = q && a.name.toLowerCase().startsWith(q) ? 0 : 1;
+    const bp = q && b.name.toLowerCase().startsWith(q) ? 0 : 1;
+    return ap - bp;
+  });
+  return matched.slice(0, max);
+}
+
+type AttachMenuLevel = 'root' | ContextAttachInput['kind'];
+
+const ATTACH_MENU_ROOT: Array<{ kind: ContextAttachInput['kind']; hint: (c: ContextEntities) => string }> = [
+  { kind: 'repo', hint: (c) => `${c.repos.length}` },
+  { kind: 'component', hint: (c) => `${c.components.length}` },
+  { kind: 'source', hint: (c) => `${c.sources.length}` },
+  { kind: 'window', hint: () => '' },
+  { kind: 'artifact', hint: (c) => `${c.artifacts.length}` },
+  { kind: 'past_incident', hint: (c) => `${c.pastIncidents.length}` },
+];
+
+interface AttachMenuProps {
+  context: ContextEntities;
+  onAttach: (input: ContextAttachInput) => void;
+  onClose: () => void;
+  /** Opens directly on one kind (the tests, and a keyboard shortcut later). */
+  initialLevel?: AttachMenuLevel;
+}
+
+/** The `+` menu: six kinds at the root; a kind lists its items (filterable),
+ * the window kind its presets and a custom range. */
+export function AttachMenu({ context, onAttach, onClose, initialLevel = 'root' }: AttachMenuProps): React.ReactElement {
+  const [level, setLevel] = useState<AttachMenuLevel>(initialLevel);
+  const [query, setQuery] = useState('');
+  const [since, setSince] = useState('');
+  const [until, setUntil] = useState('');
+
+  const choose = (input: ContextAttachInput | null): void => {
+    if (!input) return;
+    onAttach(input);
+    onClose();
+  };
+
+  const listFor = (kind: ContextAttachInput['kind']): readonly ContextEntity[] => {
+    switch (kind) {
+      case 'repo':
+        return context.repos;
+      case 'component':
+        return context.components;
+      case 'source':
+        return context.sources;
+      case 'artifact':
+        return context.artifacts;
+      case 'past_incident':
+        return context.pastIncidents;
+      default:
+        return [];
+    }
+  };
+
+  if (level === 'root') {
+    return (
+      <div className="wr-attach-menu" role="menu" aria-label="Attach context" data-testid="attach-menu">
+        <div className="wr-attach-menu-head">Add to the incident&apos;s context</div>
+        {ATTACH_MENU_ROOT.map((item) => (
+          <button
+            type="button"
+            key={item.kind}
+            role="menuitem"
+            className="wr-attach-item"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setQuery('');
+              setLevel(item.kind);
+            }}
+          >
+            <span>
+              <span className="wr-attach-item-mark" aria-hidden="true">
+                {ATTACHMENT_KIND_MARK[item.kind]}
+              </span>
+              {ATTACHMENT_KIND_LABEL[item.kind]}
+            </span>
+            <span className="wr-attach-item-hint">{item.hint(context)}</span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  const head = (
+    <div className="wr-attach-menu-head">
+      <button type="button" className="wr-attach-menu-back" onClick={() => setLevel('root')} aria-label="Back" title="Back">
+        ‹
+      </button>
+      {ATTACHMENT_KIND_LABEL[level]}
+    </div>
+  );
+
+  if (level === 'window') {
+    return (
+      <div className="wr-attach-menu" role="menu" aria-label="Attach a time window" data-testid="attach-menu-window">
+        {head}
+        {WINDOW_PRESETS.map((p) => {
+          const input = windowPreset(p.id, new Date(), context.triggeredAt);
+          return (
+            <button
+              type="button"
+              key={p.id}
+              role="menuitem"
+              className="wr-attach-item"
+              disabled={!input}
+              title={input ? undefined : 'The room has no trigger time yet'}
+              onClick={() => choose(windowPreset(p.id, new Date(), context.triggeredAt))}
+            >
+              <span>{p.label}</span>
+            </button>
+          );
+        })}
+        <div className="wr-attach-custom">
+          <label htmlFor="wr-attach-since">since</label>
+          <input id="wr-attach-since" className="wr-attach-when" type="datetime-local" value={since} onChange={(e) => setSince(e.target.value)} />
+          <label htmlFor="wr-attach-until">until</label>
+          <input id="wr-attach-until" className="wr-attach-when" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+          <Button small variant="outline" disabled={!customWindow(since, until)} onClick={() => choose(customWindow(since, until))}>
+            Attach range
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const items = filterEntities(listFor(level), query);
+  const searchable = level === 'past_incident' || level === 'component' || listFor(level).length > ATTACH_MENU_MAX;
+  return (
+    <div className="wr-attach-menu" role="menu" aria-label={`Attach a ${ATTACHMENT_KIND_LABEL[level].toLowerCase()}`} data-testid={`attach-menu-${level}`}>
+      {head}
+      {searchable && (
+        <input
+          className="wr-attach-filter"
+          type="search"
+          value={query}
+          placeholder={level === 'past_incident' ? 'Search by title…' : 'Filter…'}
+          aria-label={level === 'past_incident' ? 'Search past incidents by title' : 'Filter'}
+          onChange={(e) => setQuery(e.target.value)}
+          autoFocus
+        />
+      )}
+      {items.length === 0 ? (
+        <div className="wr-attach-empty">{query ? 'No match.' : `Nothing to attach: no ${ATTACHMENT_KIND_LABEL[level].toLowerCase()} is available.`}</div>
+      ) : (
+        items.map((e) => (
+          <button type="button" key={e.id} role="menuitem" className="wr-attach-item" title={e.name} onClick={() => choose(e.attach)}>
+            <span className="wr-ctxstrip-text">{e.name}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
 interface ComposerProps {
   /**
    * Always called with a `ComposerSendInput` object. Declared as a METHOD
@@ -98,8 +331,13 @@ interface ComposerProps {
   /** FR-012 mention candidates; Beacon is always offered. */
   people?: MentionCandidateSource['people'];
   agents?: MentionCandidateSource['agents'];
-  /** US3 will supply components/repositories/sources. Empty by default. */
+  /** FR-012 (US3): components, repositories and sources for the `@` picker.
+   * Derived from `context.mentionable` when `context` is given. */
   entities?: MentionCandidateSource['entities'];
+  /** FR-022: what the `+` menu offers. Without it the control is not shown. */
+  context?: ContextEntities;
+  /** FR-022: a menu choice or an entity mention attaches this to the room. */
+  onAttach?: (input: ContextAttachInput) => void;
   /** An error from the send path (`useComposer().error`), shown inline. */
   error?: string | null;
 }
@@ -179,6 +417,8 @@ export function Composer({
   people,
   agents,
   entities,
+  context,
+  onAttach,
   error,
 }: ComposerProps): React.ReactElement | null {
   const [draft, setDraft] = useState('');
@@ -188,15 +428,41 @@ export function Composer({
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const [pasteError, setPasteError] = useState<string | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
   const uploadKey = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const attachRef = useRef<HTMLDivElement>(null);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+
+  // FR-012: the picker's entities come from the room's context lists when
+  // given, else from the explicit prop (the pre-US3 shape).
+  const pickerEntities = useMemo<MentionCandidateSource['entities']>(
+    () => (context ? context.mentionable.map((e) => ({ id: e.id, name: e.name, kind: e.kind })) : entities),
+    [context, entities],
+  );
 
   const open = useMemo(() => mentionQueryAt(draft, caret), [draft, caret]);
   const candidates = useMemo(
-    () => (open ? mentionCandidates({ people, agents, entities }, open.query) : []),
-    [open, people, agents, entities],
+    () => (open ? mentionCandidates({ people, agents, entities: pickerEntities }, open.query) : []),
+    [open, people, agents, pickerEntities],
   );
+
+  // The attach menu closes on Escape or a click outside it.
+  useEffect(() => {
+    if (!attachOpen) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setAttachOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent): void => {
+      if (attachRef.current && !attachRef.current.contains(e.target as Node)) setAttachOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [attachOpen]);
   useEffect(() => {
     setActiveIndex(0);
   }, [open?.query]);
@@ -231,6 +497,12 @@ export function Composer({
     setDraft(next.text);
     setCaret(next.caret);
     setMentions((prev) => [...prev, mention]);
+    // FR-022: an entity mention is one action with two effects — the mention
+    // text, and the attachment the entity stands for.
+    if (mention.kind === 'entity' && context && onAttach) {
+      const entity = context.mentionable.find((e) => e.id === mention.id);
+      if (entity) onAttach(entity.attach);
+    }
     const el = textareaRef.current;
     if (el) {
       requestAnimationFrame(() => {
@@ -359,6 +631,22 @@ export function Composer({
           <MentionPicker candidates={candidates} activeIndex={activeIndex} onPick={pick} onHover={setActiveIndex} />
         )}
         <div className="wr-composer-row">
+          {context && onAttach && (
+            <div className="wr-attach" ref={attachRef}>
+              <button
+                type="button"
+                className="wr-attach-btn"
+                aria-label="Add context"
+                aria-haspopup="menu"
+                aria-expanded={attachOpen}
+                title="Add a repository, component, source, time window, artifact or past incident to the incident's context"
+                onClick={() => setAttachOpen((v) => !v)}
+              >
+                +
+              </button>
+              {attachOpen && <AttachMenu context={context} onAttach={onAttach} onClose={() => setAttachOpen(false)} />}
+            </div>
+          )}
           <textarea
             ref={textareaRef}
             className="wr-textarea"

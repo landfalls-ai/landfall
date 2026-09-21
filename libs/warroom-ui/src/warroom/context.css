@@ -1,0 +1,274 @@
+/* context.css — the room's context chips and the composer's attach menu
+   (feature 20260921-101054, FR-022/FR-023). Tokens only, both themes follow.
+   The strip renders twice: the full row under the roster (with a label and
+   "by <name>") and the compact row above the composer. */
+
+.wr-ctxstrip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--hair);
+  font-size: 11px;
+  color: var(--t2);
+  min-width: 0;
+}
+/* Above the composer: the strip takes the composer's top rule so the two
+   read as one block (the composer's own border-top is in warroom.css). */
+.wr-composer-stack {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wr-ctxstrip--compact {
+  padding: 8px 14px 0;
+  border-bottom: none;
+  border-top: 1px solid var(--hair);
+}
+.wr-ctxstrip--compact + .wr-composer {
+  border-top: none;
+  padding-top: 8px;
+}
+
+/* "What do you suspect?" — the focus line on Start investigation (FR-027).
+   Inline in the header's right cluster and in the canvas empty state. */
+.wr-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wr-start-focus {
+  width: 220px;
+  max-width: 40vw;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--wl);
+  color: var(--t1);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 120ms;
+}
+.wr-start-focus:focus {
+  border-color: var(--ac);
+}
+.wr-start-focus::placeholder {
+  color: var(--t3);
+}
+.wr-wall-empty-cta .wr-start {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.wr-wall-empty-cta .wr-start-focus {
+  width: 280px;
+}
+
+.wr-ctxstrip-label {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--t3);
+  flex: none;
+}
+
+.wr-ctxstrip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px 2px 8px;
+  border: 1px solid var(--acbd);
+  border-radius: 999px;
+  background: var(--acdim);
+  color: var(--t1);
+  line-height: 1.5;
+}
+.wr-ctxstrip-chip.is-stale {
+  border-style: dashed;
+  color: var(--t2);
+}
+.wr-ctxstrip-chip.is-pending {
+  opacity: 0.6;
+}
+.wr-ctxstrip-mark {
+  color: var(--ac);
+  font-size: 11px;
+  flex: none;
+}
+.wr-ctxstrip-chip--window .wr-ctxstrip-mark,
+.wr-ctxstrip-chip--past_incident .wr-ctxstrip-mark {
+  color: var(--t2);
+}
+.wr-ctxstrip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.wr-ctxstrip-by,
+.wr-ctxstrip-stale {
+  color: var(--t3);
+  white-space: nowrap;
+}
+.wr-ctxstrip-stale {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.wr-ctxstrip-remove {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--t3);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.wr-ctxstrip-remove:hover:not(:disabled) {
+  color: var(--t1);
+  background: var(--wl);
+}
+.wr-ctxstrip-remove:disabled {
+  cursor: default;
+}
+
+/* The composer's "+" control and its menu (FR-022). The menu is anchored
+   above the box like the mention picker; a second level lists one kind's
+   items with an optional filter, or the time-window presets. */
+.wr-attach {
+  position: relative;
+  flex: none;
+  align-self: flex-end;
+  padding-bottom: 3px;
+}
+.wr-attach-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: border-color 120ms, color 120ms;
+}
+.wr-attach-btn:hover,
+.wr-attach-btn[aria-expanded='true'] {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-attach-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  min-width: 240px;
+  max-width: 340px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wr-attach-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--t3);
+}
+.wr-attach-menu-back {
+  border: none;
+  background: transparent;
+  color: var(--t2);
+  cursor: pointer;
+  font: inherit;
+  padding: 0 4px;
+}
+.wr-attach-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t1);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.wr-attach-item:hover:not(:disabled) {
+  background: var(--acdim);
+}
+.wr-attach-item:disabled {
+  color: var(--t3);
+  cursor: default;
+}
+.wr-attach-item-mark {
+  color: var(--ac);
+  margin-right: 6px;
+}
+.wr-attach-item-hint {
+  flex: none;
+  font-size: 10px;
+  color: var(--t3);
+}
+.wr-attach-filter,
+.wr-attach-when {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 2px 0 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: var(--wl);
+  color: var(--t1);
+  font: inherit;
+  font-size: 12px;
+}
+.wr-attach-empty {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-attach-custom {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--t2);
+}
+.wr-attach-custom .ds-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}

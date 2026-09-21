@@ -32,6 +32,10 @@ export * from './dto/marketplace';
 // War-room chat and context (20260921-101054-war-room-chat-context, T001): the
 // twelve new timeline payloads + the additive fields on existing ones.
 export * from './dto/room-events';
+// Same feature (FR-025, R9): the organization's versioned instructions document.
+export * from './dto/instructions';
+// Same feature (FR-027, R14): the optional `{ focus }` body of POST …/diagnose.
+export * from './dto/diagnosis';
 export * from './events';
 export * from './trigger-sources';
 export * from './trigger-events';

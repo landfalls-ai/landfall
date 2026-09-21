@@ -14,10 +14,10 @@
   border-radius: 0 6px 6px 0;
 }
 .wr-run--concluded {
-  border-left-color: var(--gn, #3fb950);
+  border-left-color: var(--gn);
 }
 .wr-run--gaveup {
-  border-left-color: var(--warn, #b7791f);
+  border-left-color: var(--am);
 }
 .wr-run-head {
   display: inline;
@@ -31,7 +31,7 @@
   color: var(--t3);
 }
 .wr-run-error {
-  color: var(--warn, #b7791f);
+  color: var(--am);
 }
 .wr-run-summary {
   cursor: pointer;
@@ -70,7 +70,7 @@
   text-align: center;
 }
 .wr-run-step--done .wr-run-mark {
-  color: var(--gn, #3fb950);
+  color: var(--gn);
 }
 .wr-run-step--live .wr-run-mark {
   color: var(--ac);
@@ -172,7 +172,7 @@
   padding: 2px;
   border: 1px solid var(--hair);
   border-radius: 8px;
-  background: var(--s2, #1c1c1c);
+  background: var(--sf2);
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -188,14 +188,14 @@
   border-radius: 6px;
   border: 1px solid transparent;
   background: none;
-  color: var(--t2, #aaa);
+  color: var(--t2);
   cursor: pointer;
   white-space: nowrap;
 }
 .wr-row-actions > button:hover,
 .wr-row-actions > button:focus-visible {
   color: var(--t1);
-  border-color: var(--bd, #3a3a3a);
+  border-color: var(--bd);
 }
 .wr-react-btn--on {
   color: var(--t1);
@@ -243,8 +243,8 @@
   font-size: 11.5px;
   padding: 4px 12px;
   border-radius: 999px;
-  border: 1px solid var(--bd, #3a3a3a);
-  background: var(--s2, #1c1c1c);
+  border: 1px solid var(--bd);
+  background: var(--sf2);
   color: var(--t1);
   cursor: pointer;
   box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
@@ -287,7 +287,7 @@
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--hair);
-  background: var(--s1, transparent);
+  background: var(--wl);
   color: var(--t1);
 }
 .wr-search-input:focus {
@@ -300,9 +300,9 @@
   right: 14px;
   top: calc(100% + 2px);
   z-index: 5;
-  border: 1px solid var(--bd, #3a3a3a);
+  border: 1px solid var(--bd);
   border-radius: 8px;
-  background: var(--s2, #1c1c1c);
+  background: var(--sf2);
   box-shadow: 0 6px 18px rgb(0 0 0 / 30%);
   max-height: 320px;
   overflow-y: auto;
@@ -335,7 +335,7 @@
 }
 .wr-search-hit-btn:hover,
 .wr-search-hit-btn:focus-visible {
-  background: var(--s3, rgb(255 255 255 / 6%));
+  background: var(--wl);
 }
 .wr-search-snippet {
   overflow: hidden;
@@ -368,9 +368,9 @@
   font-size: 11px;
   padding: 1px 8px;
   border-radius: 6px;
-  border: 1px solid var(--bd, #3a3a3a);
-  background: var(--s2, #1c1c1c);
-  color: var(--t2, #aaa);
+  border: 1px solid var(--bd);
+  background: var(--sf2);
+  color: var(--t2);
   cursor: pointer;
 }
 .wr-retry-btn:hover,

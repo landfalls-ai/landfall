@@ -1,7 +1,8 @@
 // War-room data plane: diagnosis runs, edge presence/activity, live widget
 // data, the approval-gated remediation executor, and the postmortem draft.
-import { apiBase, authHeaders, fetchJson, fetchVoid, incidentPath, parseError } from './client';
+import { apiBase, authHeaders, fetchJson, fetchVoid, incidentPath, orgPath, parseError } from './client';
 import { warRoomHost } from '../host';
+import type { TimelineEvent } from './incidents';
 // The post-incident record's shape, from the lib that PRODUCES it — see the
 // `Postmortem` declaration below for the drift class this removes (T189).
 // Type-only: erased at compile time, so no runtime module enters the bundle.
@@ -9,9 +10,75 @@ import type { PostIncidentRecord } from '@landfall/scribe';
 
 // --- diagnosis ------------------------------------------------------------
 
-/** Kick off the server-side run of Beacon, the diagnosis agent. */
-export async function startDiagnosis(slug: string, incident: string): Promise<void> {
-  await fetchVoid(`${incidentPath(slug, incident)}/diagnose`, { method: 'POST' });
+/**
+ * Kick off the server-side run of Beacon, the diagnosis agent.
+ *
+ * Feature 20260921-101054 (FR-027, research R14): an optional `focus` — the
+ * "what do you suspect?" line — travels as the request body `{ focus }`
+ * (≤ 500 chars, trimmed here; the server re-validates). With no focus the
+ * request has no body at all, exactly as before.
+ */
+export const DIAGNOSIS_FOCUS_MAX = 500;
+
+export async function startDiagnosis(slug: string, incident: string, opts: { focus?: string } = {}): Promise<void> {
+  const focus = (opts.focus ?? '').trim().slice(0, DIAGNOSIS_FOCUS_MAX);
+  await fetchVoid(`${incidentPath(slug, incident)}/diagnose`, focus ? { method: 'POST', body: { focus } } : { method: 'POST' });
+}
+
+// --- context attachments (feature 20260921-101054, FR-022, research R8) ----
+//
+// What the room is declared to be about. `POST …/context/attachments`
+// validates the ref server-side (a repo on the allow-list, a live map
+// element, a connected integration, an artifact of this incident, a tenant
+// incident, an ordered window), enriches the label and appends
+// `context.attached`; `DELETE …/context/attachments/:attachedSeq` appends
+// `context.detached`. Both are attributed to the member by the server.
+
+export type ContextAttachmentKind = 'repo' | 'component' | 'source' | 'window' | 'artifact' | 'past_incident';
+
+export type ContextAttachmentRef =
+  | { owner: string; repo: string }
+  | { elementId: string }
+  | { source: string; connection?: string; account?: string }
+  | { since: string; until: string }
+  | { artifactId: string }
+  | { incidentId: string };
+
+export interface ContextAttachInput {
+  kind: ContextAttachmentKind;
+  ref: ContextAttachmentRef;
+  /** ≤ 120 chars; the server fills it in when omitted. */
+  label?: string;
+}
+
+export async function attachContext(slug: string, incident: string, input: ContextAttachInput): Promise<TimelineEvent> {
+  const body: Record<string, unknown> = { kind: input.kind, ref: input.ref };
+  if (input.label && input.label.trim()) body.label = input.label.trim().slice(0, 120);
+  return fetchJson<TimelineEvent>(`${incidentPath(slug, incident)}/context/attachments`, { method: 'POST', body });
+}
+
+export async function detachContext(slug: string, incident: string, attachedSeq: number): Promise<void> {
+  await fetchVoid(`${incidentPath(slug, incident)}/context/attachments/${encodeURIComponent(String(attachedSeq))}`, {
+    method: 'DELETE',
+  });
+}
+
+/** One element of the organization's architecture map, as the `+` menu and
+ * the `@` picker offer it (the map route is `libs/org-ui`'s; this lib reads
+ * only the fields the room needs and never the conflicts or sources). */
+export interface ArchitectureElementSummary {
+  id: string;
+  title: string;
+  elementType: string;
+  status: string;
+}
+
+export async function getArchitectureElements(slug: string): Promise<ArchitectureElementSummary[]> {
+  const r = await fetchJson<{ elements?: Array<Partial<ArchitectureElementSummary>> }>(`${orgPath(slug)}/architecture-map`);
+  return (Array.isArray(r.elements) ? r.elements : [])
+    .filter((e): e is ArchitectureElementSummary => typeof e.id === 'string' && typeof e.title === 'string')
+    .filter((e) => e.status !== 'deleted')
+    .map((e) => ({ id: e.id, title: e.title, elementType: e.elementType ?? 'component', status: e.status ?? 'active' }));
 }
 
 // --- edge presence + activity (feature 006) --------------------------------

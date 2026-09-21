@@ -6,7 +6,7 @@
 // route that let a member land on a form they could not save. (Feature
 // 20260819 originally kept GET at `member`; nothing outside the settings panel
 // ever read it.)
-import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Put, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { AgentDefinitionService, type AgentDefinitionView } from './agent-definition.service';
@@ -27,7 +27,10 @@ export class AgentDefinitionController {
   put(
     @Param('slug') slug: string,
     @Body() body: { orgInstructions: string | null },
+    // specs/20260921-101054-war-room-chat-context (FR-025): every save is a
+    // new instructions version credited to the member who made it.
+    @Req() req: { user?: { sub?: string } },
   ): Promise<AgentDefinitionView> {
-    return this.agentDefinition.put(slug, body.orgInstructions);
+    return this.agentDefinition.put(slug, body.orgInstructions, req.user?.sub ?? 'unknown');
   }
 }

@@ -6,6 +6,8 @@ import { createHmac } from 'node:crypto';
 import {
   MAX_SIGNATURES,
   PAGERDUTY_EVENT_TYPES,
+  normalizeTriggerLinks,
+  pdTriggerLinks,
   PD_EVENT_TYPES,
   computePdSignature,
   normalizePagerDuty,
@@ -315,5 +317,62 @@ describe('the timeline vocabulary this feature adds', () => {
       'pagerduty.resolved',
     ]);
     expect(Object.values(PAGERDUTY_EVENT_TYPES)).not.toContain('status.changed');
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (FR-026, research.md R10, T046):
+// the incident's `links[]` (`{href, text}`) survive envelope parsing and are
+// classified for `incident.triggered.links` by their caption.
+describe('PagerDuty incident links (FR-026)', () => {
+  const links = [
+    { href: 'https://wiki.example.com/runbooks/checkout', text: 'Checkout RUNBOOK' },
+    { href: 'https://grafana.example.com/d/checkout', text: 'Checkout dashboard' },
+    { href: 'https://status.example.com' },
+    { nope: true },
+    { href: 42 },
+  ];
+
+  it('parses well-formed {href, text?} entries and skips the rest', () => {
+    const parsed = parsePdWebhookEnvelope(triggeredPayload({ data: { links } }));
+    if (parsed === null || 'unsupported' in parsed) throw new Error('fixture must parse');
+    expect(parsed.data.links).toEqual([
+      { href: 'https://wiki.example.com/runbooks/checkout', text: 'Checkout RUNBOOK' },
+      { href: 'https://grafana.example.com/d/checkout', text: 'Checkout dashboard' },
+      { href: 'https://status.example.com' },
+    ]);
+    const bare = parsePdWebhookEnvelope(triggeredPayload());
+    if (bare === null || 'unsupported' in bare) throw new Error('fixture must parse');
+    expect(bare.data).not.toHaveProperty('links');
+  });
+
+  it('classifies a caption mentioning "runbook" (any case) as runbook, everything else as dashboard, caption as label', () => {
+    const parsed = parsePdWebhookEnvelope(triggeredPayload({ data: { links } }));
+    if (parsed === null || 'unsupported' in parsed) throw new Error('fixture must parse');
+    expect(pdTriggerLinks(parsed.data)).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/checkout', label: 'Checkout RUNBOOK' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/checkout', label: 'Checkout dashboard' },
+      { kind: 'dashboard', url: 'https://status.example.com' },
+    ]);
+    expect(pdTriggerLinks({ id: 'x' })).toEqual([]);
+  });
+});
+
+describe('normalizeTriggerLinks — the one filter every provider passes links through', () => {
+  it('keeps http(s) only, dedups by URL, trims labels to 120 chars, caps at 10, never throws', () => {
+    const out = normalizeTriggerLinks([
+      { kind: 'runbook', url: ' https://a.example.com/rb ', label: 'x'.repeat(200) },
+      { kind: 'runbook', url: 'https://a.example.com/rb' },
+      { kind: 'alert', url: 'http://prom:9090/graph' },
+      { kind: 'dashboard', url: 'javascript:alert(1)' },
+      { kind: 'dashboard', url: 'file:///etc/passwd' },
+      { kind: 'dashboard', url: 'not a url' },
+      { kind: 'dashboard', url: 42 },
+      { kind: 'dashboard', url: '' },
+      ...Array.from({ length: 12 }, (_, i) => ({ kind: 'alert' as const, url: `https://b.example.com/${i}` })),
+    ]);
+    expect(out).toHaveLength(10);
+    expect(out[0]).toEqual({ kind: 'runbook', url: 'https://a.example.com/rb', label: 'x'.repeat(120) });
+    expect(out[1]).toEqual({ kind: 'alert', url: 'http://prom:9090/graph' });
+    expect(out.every((l) => /^https?:/.test(l.url))).toBe(true);
   });
 });

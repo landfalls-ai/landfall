@@ -94,6 +94,7 @@ export {
 
 // ---- the war room itself -------------------------------------------------
 export { WarRoomHeader } from './warroom/WarRoomHeader';
+export type { StartInput } from './warroom/WarRoomHeader';
 export { RoomPanel } from './warroom/RoomPanel';
 export { providerLabel } from './warroom/messageRenderers';
 export { CanvasPanel } from './warroom/CanvasPanel';

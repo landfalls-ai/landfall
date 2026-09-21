@@ -5,20 +5,98 @@
 // the reply state (a "reply" on a row → the composer's `replyTo`), appends
 // reactions through `useAppendRoomEvent`, mounts the room search above the
 // stream, and wires "load older" from `useIncidentHistory`.
+//
+// Feature 20260921-101054 (US3, FR-022/FR-023/FR-027): the panel folds the
+// room's context attachments from the events in hand (`projectAttachments`)
+// and mounts `ContextStrip` twice (under the roster, compact above the
+// composer); it owns attach/detach (`POST`/`DELETE …/context/attachments`)
+// and hands the composer the room's attachable entities; and when a sent
+// message steers the investigator ("@Beacon focus on …") it appends
+// `steer.recorded` right after the message.
 import React from 'react';
-import type { IncidentEvent } from '../api/incidents';
-import type { Activity, Presence } from '../api/warroom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { appendIncidentEvent, getIncidentEvents, type IncidentEvent } from '../api/incidents';
+import { attachContext, detachContext, type Activity, type ContextAttachInput, type Presence } from '../api/warroom';
 import { warRoomHost } from '../host';
+import { projectAttachments } from '../lib/projections/attachments';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
-import { Composer, type ComposerReplyTo } from './Composer';
+import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
+import { ContextStrip } from './ContextStrip';
 import { CrewFilter } from './CrewFilter';
 import { RoomSearch } from './RoomSearch';
 import { RosterStrip } from './RosterStrip';
-import { useAppendRoomEvent } from './hooks/useAppendRoomEvent';
+import { lastSeqOf, mergeEvents, nextExpectedSeq } from './hooks/eventsPolling';
+import { isSeqConflict, useAppendRoomEvent } from './hooks/useAppendRoomEvent';
 import type { ComposerSendInput } from './hooks/useComposer';
-import { useIncidentHistory } from './hooks/useIncidentEvents';
+import { useContextEntities } from './hooks/useContextEntities';
+import { eventsKey, useIncidentHistory } from './hooks/useIncidentEvents';
+import { roomSourcesKey } from './hooks/useRoomSources';
 import { useWarroomStore } from './state/warroomStore';
 import { clampChatWidth } from './state/chatLayout';
+
+export const STEER_RECORDED = 'steer.recorded';
+
+/**
+ * The `steer.recorded` payload for a steering message (FR-027): the focus
+ * and, when the composer knows which seq the message will claim, that seq.
+ */
+export function steerPayload(focus: string, sourceSeq?: number): Record<string, unknown> {
+  return typeof sourceSeq === 'number' && Number.isFinite(sourceSeq) && sourceSeq >= 0 ? { focus, sourceSeq } : { focus };
+}
+
+/**
+ * Appends `steer.recorded` for a message the composer has JUST sent. The
+ * message claims `sourceSeq` (the cached tail when it was sent), so the steer
+ * claims the slot after it — computed here rather than from the cache, which
+ * does not hold the message's echo yet when this runs. A seq conflict (the
+ * message failed, or someone else got in between) refetches the delta and
+ * retries once, the `useAppendRoomEvent` rule.
+ */
+export async function appendSteerAfter(
+  deps: {
+    sourceSeq: number;
+    readCached: () => readonly IncidentEvent[] | undefined;
+    fetchDelta: (sinceSeq: number) => Promise<readonly IncidentEvent[]>;
+    append: (expectedSeq: number, payload: Record<string, unknown>) => Promise<unknown>;
+  },
+  focus: string,
+): Promise<void> {
+  const payload = steerPayload(focus, deps.sourceSeq);
+  try {
+    await deps.append(deps.sourceSeq + 1, payload);
+  } catch (first) {
+    if (!isSeqConflict(first)) throw first;
+    const cached = deps.readCached();
+    const fresh = await deps.fetchDelta(lastSeqOf(cached));
+    const merged = mergeEvents([...(cached ?? [])], [...fresh]);
+    await deps.append(nextExpectedSeq(merged), payload);
+  }
+}
+
+/** Feature 20260921-101054 (FR-027): records a steer alongside the message. */
+function useSteerRecorder(slug: string, incident: string): (focus: string, sourceSeq: number) => void {
+  const queryClient = useQueryClient();
+  return React.useCallback(
+    (focus: string, sourceSeq: number) => {
+      const key = eventsKey(slug, incident);
+      const done = (): void => void queryClient.invalidateQueries({ queryKey: key });
+      void appendSteerAfter(
+        {
+          sourceSeq,
+          readCached: () => queryClient.getQueryData<IncidentEvent[]>(key),
+          fetchDelta: async (sinceSeq) => {
+            const fresh = sinceSeq >= 0 ? await getIncidentEvents(slug, incident, sinceSeq) : await getIncidentEvents(slug, incident);
+            queryClient.setQueryData<IncidentEvent[]>(key, (prev) => mergeEvents(prev ?? [], fresh));
+            return fresh;
+          },
+          append: (expectedSeq, payload) => appendIncidentEvent(slug, incident, { type: STEER_RECORDED, expectedSeq, payload }),
+        },
+        focus,
+      ).then(done, done);
+    },
+    [slug, incident, queryClient],
+  );
+}
 
 /** The `sub` claim of the host's access token — the actorId a member's own
  * `chat.reaction` carries — decoded without verification (the server is the
@@ -143,6 +221,40 @@ export function RoomPanel({
   // FR-020: older history on scroll-top.
   const history = useIncidentHistory(slug, incident);
 
+  // FR-022/FR-023: the room's live context, and what can be attached to it.
+  const queryClient = useQueryClient();
+  const attachments = React.useMemo(() => projectAttachments(events), [events]);
+  const contextEntities = useContextEntities(slug, incident, events);
+  const invalidateContext = React.useCallback((): void => {
+    void queryClient.invalidateQueries({ queryKey: eventsKey(slug, incident) });
+    void queryClient.invalidateQueries({ queryKey: roomSourcesKey(slug, incident) });
+  }, [queryClient, slug, incident]);
+  const attach = useMutation({
+    mutationFn: (input: ContextAttachInput) => attachContext(slug, incident, input),
+    onSettled: invalidateContext,
+  });
+  const [detaching, setDetaching] = React.useState<ReadonlySet<number>>(() => new Set());
+  const detach = useMutation({
+    mutationFn: (attachedSeq: number) => detachContext(slug, incident, attachedSeq),
+    onMutate: (seq) => setDetaching((prev) => new Set([...prev, seq])),
+    onSettled: (_r, _e, seq) => {
+      setDetaching((prev) => {
+        const next = new Set(prev);
+        next.delete(seq);
+        return next;
+      });
+      invalidateContext();
+    },
+  });
+  const attachAsync = attach.mutateAsync;
+  const detachAsync = detach.mutateAsync;
+  const onAttach = React.useCallback((input: ContextAttachInput): void => void attachAsync(input).catch(() => undefined), [attachAsync]);
+  const onDetach = React.useCallback((seq: number): void => void detachAsync(seq).catch(() => undefined), [detachAsync]);
+  const contextError = attach.error?.message ?? detach.error?.message ?? null;
+
+  // FR-027: a message that steers the investigator also records the steer.
+  const recordSteer = useSteerRecorder(slug, incident);
+
   const onReply = React.useCallback(
     (seq: number) => {
       setReplyTo(replyTargetFor(events, seq));
@@ -150,8 +262,14 @@ export function RoomPanel({
     [events],
   );
   const send = (input: string | ComposerSendInput): void => {
+    const text = typeof input === 'string' ? input : input.text;
+    const focus = parseSteering(text);
+    // The seq the message is about to claim: the cached tail, read BEFORE
+    // the send so the echo the composer inserts does not move it.
+    const sourceSeq = focus ? nextExpectedSeq(queryClient.getQueryData<IncidentEvent[]>(eventsKey(slug, incident))) : -1;
     onSend(input);
     setReplyTo(null);
+    if (focus) recordSteer(focus, sourceSeq);
   };
 
   // Drag the panel's left edge to resize its width (the panel is docked right,
@@ -213,6 +331,8 @@ export function RoomPanel({
         onPointerCancel={endResize}
       />
       <RosterStrip presence={presence} events={events} slug={slug} incident={incident} readOnly={isReadOnly} />
+      {/* FR-023: what the incident is about, at the top of the room. */}
+      <ContextStrip attachments={attachments} readOnly={isReadOnly} onDetach={onDetach} pendingSeqs={detaching} />
       {/* FR-019: search the room; a hit scrolls the stream to its row. */}
       <RoomSearch slug={slug} incident={incident} />
       <CrewFilter
@@ -247,14 +367,21 @@ export function RoomPanel({
       />
       {/* FR-034: a read-only viewer sees the feed and no composer. */}
       {!isReadOnly && (
-        <Composer
-          onSend={send}
-          sending={sending}
-          slug={slug}
-          incident={incident}
-          replyTo={replyTo ?? undefined}
-          onCancelReply={() => setReplyTo(null)}
-        />
+        <div className="wr-composer-stack">
+          {/* FR-023: the same chips, compact, right above the box. */}
+          <ContextStrip attachments={attachments} compact onDetach={onDetach} pendingSeqs={detaching} />
+          <Composer
+            onSend={send}
+            sending={sending}
+            slug={slug}
+            incident={incident}
+            replyTo={replyTo ?? undefined}
+            onCancelReply={() => setReplyTo(null)}
+            context={contextEntities}
+            onAttach={onAttach}
+            error={contextError}
+          />
+        </div>
       )}
     </section>
   );

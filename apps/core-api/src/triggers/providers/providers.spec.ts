@@ -644,3 +644,82 @@ describe('trigger-body-limit — one parser per provider, from maxBodyBytes', ()
     expect(registrations.filter((r) => r.kind === 'urlencoded').map((r) => r.providerId)).toEqual(['buzz']);
   });
 });
+
+// specs/20260921-101054-war-room-chat-context (FR-026, research.md R10, T046):
+// the runbook / dashboard / alert links each provider lifts off its delivery,
+// already filtered (http(s) only, deduplicated, ≤ 10) so they ride verbatim
+// onto `incident.triggered.links`.
+describe('trigger links (FR-026) — Alertmanager, Grafana, PagerDuty', () => {
+  it('alertmanager: runbook_url (batch, then per alert) → runbook; each alert\'s generatorURL → alert; non-http(s) and duplicates dropped', () => {
+    const body = {
+      ...alertmanagerBatch(),
+      commonAnnotations: { summary: 's', runbook_url: 'https://wiki.example.com/runbooks/otel-collector' },
+      alerts: [
+        {
+          ...alertmanagerBatch().alerts[0],
+          annotations: { runbook_url: 'https://wiki.example.com/runbooks/otel-collector' }, // duplicate of the batch-level one
+          generatorURL: 'http://prometheus:9090/graph?g0.expr=up%7Bjob%3D%22otel-collector%22%7D%20%3D%3D%200',
+        },
+        { labels: { alertname: 'Other' }, annotations: { runbook_url: 'javascript:alert(1)' }, generatorURL: 'ftp://nope' },
+      ],
+    };
+    const r = replay(registry.require('alertmanager'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/otel-collector', label: 'Runbook' },
+      { kind: 'alert', url: 'http://prometheus:9090/graph?g0.expr=up%7Bjob%3D%22otel-collector%22%7D%20%3D%3D%200', label: 'OtelCollectorDown' },
+    ]);
+    // The pre-existing fixture carries none → the key is absent, not `[]` (byte-identical payloads).
+    expect(replay(registry.require('alertmanager'), alertmanagerBatch()).normalized).not.toHaveProperty('links');
+  });
+
+  it('grafana: runbook_url → runbook; dashboardURL / panelURL → dashboard, labeled by rule', () => {
+    const base = grafanaBody();
+    const body = {
+      ...base,
+      alerts: [
+        {
+          ...base.alerts[0],
+          annotations: { summary: 'p99', runbook_url: 'https://wiki.example.com/runbooks/p99' },
+          dashboardURL: 'https://grafana.example.com/d/abc/origin',
+          panelURL: 'https://grafana.example.com/d/abc/origin?viewPanel=3',
+        },
+      ],
+    };
+    const r = replay(registry.require('grafana'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/p99', label: 'Runbook: HighP99Latency' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/abc/origin', label: 'Dashboard: HighP99Latency' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/abc/origin?viewPanel=3', label: 'Panel: HighP99Latency' },
+    ]);
+    expect(replay(registry.require('grafana'), base).normalized).not.toHaveProperty('links');
+  });
+
+  it('pagerduty: links[] {href, text} → runbook when the caption says runbook, else dashboard; the caption is the label', () => {
+    const env = pagerdutyEnvelope();
+    const body = {
+      event: {
+        ...env.event,
+        data: {
+          ...env.event.data,
+          links: [
+            { href: 'https://wiki.example.com/runbooks/checkout', text: 'Checkout Runbook' },
+            { href: 'https://grafana.example.com/d/checkout', text: 'Checkout dashboard' },
+            { href: 'not a url', text: 'Runbook (broken)' },
+          ],
+        },
+      },
+    };
+    const r = replay(registry.require('pagerduty'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/checkout', label: 'Checkout Runbook' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/checkout', label: 'Checkout dashboard' },
+    ]);
+    expect(replay(registry.require('pagerduty'), env).normalized).not.toHaveProperty('links');
+  });
+
+  it('caps at ten links per trigger', () => {
+    const alerts = Array.from({ length: 12 }, (_, i) => ({ labels: { alertname: `A${i}` }, generatorURL: `https://prom.example.com/g/${i}` }));
+    const r = replay(registry.require('alertmanager'), { ...alertmanagerBatch(), alerts });
+    expect(r.normalized.links).toHaveLength(10);
+  });
+});

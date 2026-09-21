@@ -15,14 +15,25 @@
 // (AuthBrandHeader.tsx:20) — no new asset, no cross-app import. Same
 // `.ds-figurehead` treatment as GrandboPage, so the two character-named
 // surfaces read as a pair rather than two one-off decorations.
+//
+// Feature 20260921-101054 (FR-025, research R9): the guidance is now the
+// organization's versioned instructions document. This screen reads the
+// current version's `body` from `GET /o/:slug/instructions` and writes
+// through `PUT /o/:slug/instructions`, preserving the per-component sections
+// the Investigation settings section owns — so a save here can never be
+// silently shadowed by a newer version, and a save there is never wiped by
+// this one. The default instructions and the fixed rules still come from the
+// agent definition read. The look is unchanged.
 import React, { useCallback, useEffect, useState } from 'react';
-import { getAgentDefinition, putAgentDefinition, type AgentDefinitionView } from '../api';
+import { getAgentDefinition, type AgentDefinitionView } from '../api';
+import { INSTRUCTIONS_BODY_MAX, getInstructions, putInstructions, type InstructionsView } from '../api/instructions';
 import { Button, SectionLabel } from '@landfall/warroom-ui';
 import { humanizeApiError } from '../features/org/apiErrors';
 import beaconMascot from '@landfall/warroom-ui/src/ds/assets/sprites/beacon-mascot.svg';
 
 export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   const [view, setView] = useState<AgentDefinitionView | null>(null);
+  const [doc, setDoc] = useState<InstructionsView | null>(null);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -32,9 +43,10 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
     setLoading(true);
     setError(null);
     try {
-      const v = await getAgentDefinition(slug);
+      const [v, d] = await Promise.all([getAgentDefinition(slug), getInstructions(slug)]);
       setView(v);
-      setDraft(v.orgInstructions ?? '');
+      setDoc(d);
+      setDraft(d.body);
     } catch (err) {
       setError(humanizeApiError(err, 'Could not load the agent definition.'));
     } finally {
@@ -46,13 +58,15 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
     void load();
   }, [load]);
 
-  async function save(orgInstructions: string | null): Promise<void> {
+  async function save(body: string): Promise<void> {
     setSaving(true);
     setError(null);
     try {
-      const v = await putAgentDefinition(slug, orgInstructions);
-      setView(v);
-      setDraft(v.orgInstructions ?? '');
+      // The sections are this document's other half (Settings → Investigation);
+      // carry the ones we loaded so a body-only save keeps them.
+      const d = await putInstructions(slug, { body, componentSections: doc?.componentSections ?? {} });
+      setDoc(d);
+      setDraft(d.body);
     } catch (err) {
       setError(humanizeApiError(err, 'Could not save the agent definition.'));
       await load(); // resync — the server is the authority on what was stored
@@ -62,9 +76,9 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   }
 
   if (loading) return <div className="card"><h1>Beacon</h1><p className="muted small">Loading…</p></div>;
-  if (!view) return <div className="card"><h1>Beacon</h1>{error && <p className="error">{error}</p>}</div>;
+  if (!view || !doc) return <div className="card"><h1>Beacon</h1>{error && <p className="error">{error}</p>}</div>;
 
-  const dirty = draft.trim() !== (view.orgInstructions ?? '');
+  const dirty = draft.trim() !== doc.body.trim();
 
   return (
     <div className="card">
@@ -108,21 +122,25 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
         className="ds-input"
         style={{ width: '100%', minHeight: 120, fontSize: 13 }}
         value={draft}
-        maxLength={2000}
+        maxLength={INSTRUCTIONS_BODY_MAX}
         disabled={saving}
         placeholder="e.g. Prioritize the payments service. We call our staging environment &quot;canary.&quot;"
         onChange={(e) => setDraft(e.target.value)}
       />
-      <p className="muted small">{draft.length}/2000</p>
+      <p className="muted small">
+        {draft.length.toLocaleString()}/{INSTRUCTIONS_BODY_MAX.toLocaleString()}
+        {doc.version > 0 ? ` · current: v${doc.version}` : ''}
+        {' · per-component sections and the version history are under Settings → Investigation'}
+      </p>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-        <Button variant="primary" disabled={saving || !dirty} onClick={() => void save(draft)}>
+        <Button variant="primary" disabled={saving || !dirty} onClick={() => void save(draft.trim())}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         <Button
           variant="ghost"
-          disabled={saving || !view.orgInstructions}
-          onClick={() => void save(null)}
+          disabled={saving || !doc.body}
+          onClick={() => void save('')}
         >
           Revert to default
         </Button>

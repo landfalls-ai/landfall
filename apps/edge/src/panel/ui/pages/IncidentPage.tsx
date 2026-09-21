@@ -64,6 +64,7 @@ import {
   useWarroomStore,
   warroomApi,
   type IncidentTab,
+  type StartInput,
   type SubInvestigation,
   type WidgetVM,
 } from '@landfall/warroom-ui';
@@ -210,7 +211,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         }
       : null;
 
-  const startMutation = useMutation({ mutationFn: () => warroomApi.startDiagnosis(slug, incident) });
+  const startMutation = useMutation({ mutationFn: (input?: StartInput) => warroomApi.startDiagnosis(slug, incident, input) });
   const lastRun = [...agentEvents].reverse().find((e) => e.type === 'agent.run.started' || e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
   const rawInvestigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
     ? 'running'
@@ -230,7 +231,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
       return events.some((a) => a.type === 'claim.admitted' && (a.payload as { claimSeq?: number } | null)?.claimSeq === e.seq);
     });
   const investigation = concludedButContradicted ? 'running' : rawInvestigation;
-  const onStart = (): void => startMutation.mutate();
+  const onStart = (input?: StartInput): void => startMutation.mutate(input);
   const startError = startMutation.isError ? (startMutation.error as Error).message : null;
 
   const openedAt = events[0]?.occurredAt ?? null;
