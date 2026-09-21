@@ -15,7 +15,7 @@
 import React from 'react';
 import type { WidgetVM } from './types';
 import { DEFAULT_FLEX_BASIS, rendererFor } from './registry';
-import { StatusDot } from '../ds';
+import { StatusDot, entityKeyOf } from '../ds';
 import { agoLabel, statusOf } from './status';
 import { rangeChipLabel } from './viz/brush';
 
@@ -141,6 +141,8 @@ interface WidgetCardProps {
   /** 20260921-102919: the canvas-wide hover to mirror, and this card's own hover. */
   sharedHoverMs?: number | null;
   onHoverChange?: (ms: number | null) => void;
+  /** 20260921-112107 (FR-009): another entity is being highlighted; this card is not it. */
+  dimmed?: boolean;
 }
 
 /** The body alone (the expand overlay and the info view's versions list). */
@@ -148,7 +150,7 @@ export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement
   return <>{body(widget)}</>;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, dimmed }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
@@ -156,10 +158,11 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
   const zoomed = Boolean(widget.override);
   return (
     <div
-      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${zoomed ? ' wg-card--zoomed' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
+      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${zoomed ? ' wg-card--zoomed' : ''}${dimmed ? ' wg-card--dimmed' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
       style={{ flex: flexFor(widget.type), ...chromeStyle }}
       data-widget-id={widget.id}
       data-widget-type={widget.type}
+      data-entity={widget.entity ? entityKeyOf(widget.entity) : undefined}
       ref={chromeRef}
       {...chromeData}
       onKeyDown={(e) => {

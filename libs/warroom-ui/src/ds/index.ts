@@ -14,3 +14,4 @@ export { SourceBadge } from './SourceBadge';
 export { Menu, nextIndex, type MenuItemSpec } from './Menu';
 export { SidePanel } from './SidePanel';
 export { useElementWidth } from './useElementWidth';
+export { EntityChip, entityKindLabel, entityKeyOf, type EntityLike } from './EntityChip';

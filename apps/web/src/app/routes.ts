@@ -123,6 +123,8 @@ export const href = {
   incidents: (slug: string) => q({ org: '1', slug, tab: 'incidents' }),
   grandbo: (slug: string) => q({ org: '1', slug, tab: 'grandbo' }),
   architecture: (slug: string) => q({ org: '1', slug, tab: 'architecture' }),
+  // 20260921-112107: one entity's page (`resource` = `<kind>:<id>`).
+  resources: (slug: string, key?: string | null) => q(key ? { org: '1', slug, tab: 'resources', resource: key } : { org: '1', slug, tab: 'resources' }),
   settings: (slug: string, section?: string | null) =>
     q(section ? { org: '1', slug, tab: 'settings', section } : { org: '1', slug, tab: 'settings' }),
   me: (slug: string, tab?: string | null) => q(tab ? { me: '1', slug, tab } : { me: '1', slug }),

@@ -1,0 +1,129 @@
+/* ResourcePage — feature 20260921-112107 */
+.rp {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 880px;
+}
+.rp-h {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+.rp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rp-chip {
+  font-size: 14px;
+}
+.rp-kind {
+  color: var(--t3);
+  font-size: 12px;
+}
+.rp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.rp-list,
+.rp-widgets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rp-incident {
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+  padding: 8px 12px;
+}
+.rp-incident-link,
+.rp-widget,
+.rp-arch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  text-decoration: none;
+  color: var(--t1);
+}
+.rp-incident-id,
+.rp-widget-type,
+.rp-arch-type {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t3);
+}
+.rp-incident-title,
+.rp-widget-title,
+.rp-arch-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-incident-status {
+  font-family: var(--mono);
+  font-size: 10px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 7px;
+  color: var(--t2);
+}
+.rp-incident-date,
+.rp-widget-date {
+  font-size: 11px;
+  color: var(--t3);
+  white-space: nowrap;
+}
+.rp-widgets {
+  margin-top: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hair);
+}
+.rp-widget {
+  padding: 3px 0;
+  font-size: 13px;
+}
+.rp-widget:hover .rp-widget-title,
+.rp-incident-link:hover .rp-incident-title,
+.rp-arch:hover .rp-arch-title {
+  color: var(--ac);
+}
+.rp-arch {
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+  padding: 8px 12px;
+}
+.rp-arch-summary {
+  flex: 1 1 100%;
+  color: var(--t2);
+  font-size: 12.5px;
+}
+.rp-arch-conf {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--t3);
+}
+.rp-memory {
+  color: var(--ac);
+  text-decoration: none;
+  font-size: 13px;
+}

@@ -3,6 +3,7 @@
 // agentInstanceId) are stamped on every payload for attribution. Callers pass
 // humanActorId from the VERIFIED SESSION — never from client input (INV-1).
 
+import { EntityRefSchema } from '@landfall/contracts';
 import {
   EDGE_EVENT_TYPES,
   EDGE_WIDGET_TYPES,
@@ -130,6 +131,12 @@ export function contributionEvent(
           publishedVia: sanitizePublishedVia(body.publishedVia),
           // 20260904-130050: when the snapshot was taken (the card's "snapshot · HH:MM").
           ...(typeof body.capturedAt === 'string' ? { capturedAt: body.capturedAt } : {}),
+          // 20260921-112107 (research R8): the resource this widget is about,
+          // allowlisted like every field above and VALIDATED against the one
+          // platform entity shape (`EntityRefSchema`, strict). Present only when
+          // the body carried a valid one — a conditional spread, so a widget
+          // without it keeps its exact key set (agent-no-widget-mutation.spec).
+          ...sanitizeEntity(body.entity),
         },
       };
     case 'capture':
@@ -196,6 +203,18 @@ function sanitizeConfidence(v: unknown): 'low' | 'medium' | 'high' | undefined {
  * unknown type (400 with the catalog list) before this event is ever built. */
 export function isEdgeWidgetType(raw: unknown): raw is EdgeWidgetType {
   return (EDGE_WIDGET_TYPES as readonly string[]).includes(String(raw));
+}
+
+/**
+ * The optional `entity` on an edge widget (20260921-112107). Returns `{ entity }`
+ * when `raw` is a valid `EntityRefSchema` (strict: `kind`, `id`, optional
+ * `label`/`relations`, nothing else) and `{}` otherwise — never a partially
+ * accepted or coerced value.
+ */
+function sanitizeEntity(raw: unknown): { entity?: Record<string, unknown> } {
+  if (raw === undefined || raw === null) return {};
+  const parsed = EntityRefSchema.safeParse(raw);
+  return parsed.success ? { entity: parsed.data } : {};
 }
 
 function sanitizeWidgetType(raw: unknown): EdgeWidgetType {

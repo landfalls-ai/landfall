@@ -57,4 +57,32 @@ describe('WidgetBuildService.buildAndRender', () => {
     expect(out).toMatchObject({ ok: false, stage: 'execute' });
     expect(broken.events.map((e) => e.type)).toContain('agent.widget.failed');
   });
+
+  // 20260921-112107 (T007, research R2): the entity is derived once at build and stamped
+  // on `validated` (with its flat key and the title the resource page needs) and on the
+  // render provenance; a read that names nothing carries none.
+  it('stamps entity, entityKey and title on validated and entity on provenance for a distribution read', async () => {
+    const h = harness();
+    const distribution: AgentWidgetSpec = {
+      ...spec,
+      request: {
+        ...spec.request,
+        query: { source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudwatch/query', params: { MetricDataQueries: [{ Id: 'm0', MetricStat: { Metric: { Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate', Dimensions: [{ Name: 'DistributionId', Value: 'E1ABC' }] }, Period: 60, Stat: 'Average' } }] } },
+      },
+    };
+    await h.svc.buildAndRender('t1', runScope, distribution, h.append, 'diagnosis-agent');
+    const validated = h.events[2].payload;
+    expect(validated).toMatchObject({ title: '5xx', entity: { kind: 'cloudfront_distribution', id: 'E1ABC' }, entityKey: 'cloudfront_distribution:E1ABC' });
+    expect(h.events[4].payload).toMatchObject({ provenance: { resource: 'cloudwatch/query', entity: { kind: 'cloudfront_distribution', id: 'E1ABC' } } });
+  });
+
+  it('a generic read that names no entity stamps none (title still recorded)', async () => {
+    const h = harness();
+    await h.svc.buildAndRender('t1', runScope, spec, h.append, 'diagnosis-agent');
+    const validated = h.events[2].payload;
+    expect(validated).toMatchObject({ title: '5xx' });
+    expect(validated).not.toHaveProperty('entity');
+    expect(validated).not.toHaveProperty('entityKey');
+    expect(h.events[4].payload.provenance).not.toHaveProperty('entity');
+  });
 });

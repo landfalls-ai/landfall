@@ -1,8 +1,43 @@
 // live-resource-catalog.spec.ts, 20260906-204144-data-source-sdk (T043): the demo catalog's
 // resolved resources carry the `SourceKind` vocabulary (`metrics` / `logs`) for provenance;
 // the proxy no longer keys any payload rewrite off the kind.
+import { EntityRefSchema } from '@landfall/contracts';
 import { stepSecondsFor } from '@landfall/signals';
-import { buildLiveResourceResolver, DEMO_REGIONS } from './live-resource-catalog';
+import { buildLiveResourceResolver, DEMO_REGIONS, entityForCatalogKey } from './live-resource-catalog';
+
+// 20260921-112107 (T005, research R2 rule 5): the entity each catalogue key is about.
+describe('entityForCatalogKey (20260921-112107)', () => {
+  it('cloudfront metric keys and the per-region split answer the demo distribution', () => {
+    for (const key of ['cloudfront/5xxErrorRate', 'cloudfront/CacheHitRate', 'origin/p99', 'cloudfront/5xxErrorRateByRegion']) {
+      const out = entityForCatalogKey(key);
+      expect(out).toEqual({ kind: 'cloudfront_distribution', id: 'E123ABC' });
+      expect(EntityRefSchema.safeParse(out).success).toBe(true);
+    }
+  });
+
+  it('the alb key answers the target group as its dimension names it', () => {
+    expect(entityForCatalogKey('alb/HealthyHostCount')).toEqual({ kind: 'alb_target_group', id: 'targetgroup/web-edge-origin/E123ABC' });
+  });
+
+  it('service-named keys answer the service (first segment); the dynamodb key its table', () => {
+    for (const key of ['payments/PaymentErrorRate', 'payments/PaymentLatencyP99', 'payments/PaymentTimeoutCount']) {
+      expect(entityForCatalogKey(key)).toEqual({ kind: 'service', id: 'payments' });
+    }
+    expect(entityForCatalogKey('dynamodb/ReadThrottleEvents')).toEqual({ kind: 'table', id: 'fraud-scores' });
+  });
+
+  it('log keys answer their log group', () => {
+    expect(entityForCatalogKey('cloudfront/errorlogs')).toEqual({ kind: 'log_group', id: '/landfall/cloudfront/E123ABC' });
+    expect(entityForCatalogKey('deploy/changes')).toEqual({ kind: 'log_group', id: '/landfall/deployments/web-edge' });
+    expect(entityForCatalogKey('payments/logs')).toEqual({ kind: 'log_group', id: '/landfall/services/payments' });
+    expect(entityForCatalogKey('payments/deploy')).toEqual({ kind: 'log_group', id: '/landfall/deployments/payments' });
+  });
+
+  it('answers null for a key the catalogue does not know', () => {
+    expect(entityForCatalogKey('nope')).toBeNull();
+    expect(entityForCatalogKey('cloudwatch/query')).toBeNull();
+  });
+});
 
 describe('buildLiveResourceResolver (20260906-204144-data-source-sdk, T043)', () => {
   const now = () => Date.parse('2026-01-01T01:00:00.000Z');

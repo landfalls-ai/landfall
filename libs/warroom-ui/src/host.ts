@@ -162,6 +162,9 @@ export interface WarRoomRoutes {
   status(slug: string, incident: string): string;
   /** Main-Context Governance (feature 20260903-101046): the incident's Context view. */
   context(slug: string, incident: string): string;
+  /** 20260921-112107: the organisation's page for one entity (`key` = `<kind>:<id>`). Optional: a
+   * host without organisation pages omits it and entity chips render as plain text. */
+  resources?(slug: string, key: string): string;
 }
 
 let host: WarRoomHost | undefined;

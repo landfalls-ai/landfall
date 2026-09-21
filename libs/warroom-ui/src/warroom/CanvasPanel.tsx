@@ -1,7 +1,7 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
-import { AgentMark, Button, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth } from '../ds';
+import { AgentMark, Button, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth, entityKeyOf } from '../ds';
 import { WidgetCard, WidgetBody, ArtifactCard, type WidgetVM, type ArtifactVM } from '../widgets';
 import { WidgetMenu } from '../widgets/WidgetMenu';
 import { WidgetInfoBody } from '../widgets/WidgetInfoPanel';
@@ -381,8 +381,18 @@ export function CanvasPanel({
     if (info) infoTitleRef.current?.focus();
   }, [info?.widgetId]);
 
+  // 20260921-112107 (FR-009): while an entity chip is hovered, cards on other entities dim.
+  const [highlightEntity, setHighlightEntity] = React.useState<string | null>(null);
   const infoBody = infoWidget ? (
-    <WidgetInfoBody widget={infoWidget} detail={detail.detail} detailState={detail.state} quarantinedSeqs={quarantinedSeqs} onJumpToSeq={jumpTo} />
+    <WidgetInfoBody
+      widget={infoWidget}
+      detail={detail.detail}
+      detailState={detail.state}
+      quarantinedSeqs={quarantinedSeqs}
+      onJumpToSeq={jumpTo}
+      slug={slug}
+      onEntityHover={setHighlightEntity}
+    />
   ) : null;
   const infoLabel = infoWidget ? `Widget info: ${infoWidget.title}` : 'Widget info';
   const infoOverlay =
@@ -430,6 +440,7 @@ export function CanvasPanel({
         // 20260921-102919: only a query-backed widget can be re-queried for a narrower range (R12).
         onBrush={onBrush && w.moduleId ? (r) => onBrush(w.id, { from: new Date(r.fromMs).toISOString(), to: new Date(r.toMs).toISOString() }) : undefined}
         onZoomOut={onZoomOut && w.override ? () => onZoomOut(w.id) : undefined}
+        dimmed={highlightEntity !== null && (!w.entity || entityKeyOf(w.entity) !== highlightEntity)}
         sharedHoverMs={hoverMs}
         onHoverChange={setHoverMs}
         menu={

@@ -25,6 +25,8 @@ export type Destination = (
   | { page: 'integrations'; section?: 'catalog' | 'marketplace' | 'vendor-status' }
   | { page: 'grandbo' }
   | { page: 'architecture' }
+  /** 20260921-112107: one entity's page; the key rides in `query.resource`. */
+  | { page: 'resources' }
   | { page: 'settings'; section?: OrgSettingsSection }
   | { page: 'me'; tab?: 'profile' | 'assistants' | 'api-keys' }
   | { page: 'attach' }
@@ -92,6 +94,7 @@ export function destinationFromRoute(route: string): Destination | undefined {
     integrations: 'integrations',
     grandbo: 'grandbo',
     architecture: 'architecture',
+    resources: 'resources',
     settings: 'settings',
   };
   if (segments[0] === 'home' && q.get('tab') && HOME_TABS[q.get('tab')!]) {
@@ -108,6 +111,7 @@ export function destinationFromRoute(route: string): Destination | undefined {
     case 'integrations':
     case 'grandbo':
     case 'architecture':
+    case 'resources':
     case 'settings':
     case 'me':
     case 'attach':

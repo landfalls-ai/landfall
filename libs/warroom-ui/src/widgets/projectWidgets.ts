@@ -26,6 +26,16 @@ export interface ProjWidget {
   /** 20260904-130050: when the executed data was fetched / the widget's own window. */
   fetchedAt?: string;
   window?: { from: string; to: string };
+  /** 20260921-112107: the entity the read was about (from `provenance.entity`). */
+  entity?: { kind: string; id: string; label?: string };
+}
+
+/** A well-formed `{kind, id}` from a payload, or undefined. Mirrors the contracts shape loosely. */
+export function readEntity(v: unknown): { kind: string; id: string; label?: string } | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.kind !== 'string' || !o.kind || typeof o.id !== 'string' || !o.id) return undefined;
+  return { kind: o.kind, id: o.id, ...(typeof o.label === 'string' && o.label ? { label: o.label } : {}) };
 }
 
 export function projectWidgets(events: WidgetEvent[]): ProjWidget[] {
@@ -49,10 +59,12 @@ export function projectWidgets(events: WidgetEvent[]): ProjWidget[] {
       case 'agent.widget.validated':
         w.moduleId = String(p.moduleId ?? '');
         w.type = String(p.type ?? w.type);
+        w.entity = readEntity(p.entity) ?? w.entity;
         break;
       case 'agent.widget.executed':
         w.type = String(p.type ?? w.type);
         w.provenance = p.provenance as Record<string, unknown>;
+        w.entity = readEntity((p.provenance as Record<string, unknown> | undefined)?.entity) ?? w.entity;
         w.status = p.status === 'no-data' ? 'no-data' : 'rendered';
         w.data = (p.data as Record<string, unknown> | null) ?? null;
         w.sourceSeqs = Array.isArray(p.sourceSeqs)
@@ -88,5 +100,6 @@ export function fromProjected(w: ProjWidget): WidgetVM {
     sourceSeqs: w.sourceSeqs,
     fetchedAt: w.fetchedAt,
     ...(w.window ? { window: { ...w.window, label: '' } } : {}),
+    ...(w.entity ? { entity: w.entity } : {}),
   };
 }

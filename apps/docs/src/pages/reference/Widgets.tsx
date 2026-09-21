@@ -204,6 +204,24 @@ export function WidgetsDoc(): React.ReactElement {
           <img src="/images/widgets/shared-hover.png" alt="Two charts side by side; the pointer hovers the left chart and the right chart shows a crosshair and tooltip at the same time." />
         </figure>
 
+        <h2 id="resource">What a widget is looking at</h2>
+        <p>
+          When the agent builds a widget, Landfall works out the thing the read is about — a
+          CloudFront distribution, an ALB target group, a log group, a service, a table, a queue —
+          from the read itself: an ARN, a CloudWatch dimension, a log-group parameter, or a
+          catalogued metric key. The Info view shows it as a chip; a read that cannot be pinned to
+          one thing says so rather than guessing. Hovering the chip dims every card on the canvas
+          that is looking at something else, so you can see at a glance which widgets share a
+          resource.
+        </p>
+        <p>
+          Clicking the chip opens that resource's page for your organisation: the architecture
+          element it matches, every incident that was triggered about it, and every incident in
+          which a widget read it, with those widgets linking straight back to their cards. The same
+          chip appears on an incident's alert line, so a resource is reachable from anywhere it is
+          mentioned.
+        </p>
+
         <h2 id="agents">Agents</h2>
         <p>
           The investigator agent puts a widget on the canvas with the same source, operation,

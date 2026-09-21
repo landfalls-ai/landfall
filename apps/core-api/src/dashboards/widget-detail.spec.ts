@@ -131,6 +131,25 @@ describe('foldWidgetDetail', () => {
     expect(WidgetDetailSchema.safeParse(out).success).toBe(true);
   });
 
+  // 20260921-112107 (T007): `entity` folds from `validated` when it passes the strict
+  // schema; absent when not recorded or invalid, so the strict `WidgetDetailSchema` holds.
+  it('folds the entity recorded on validated', () => {
+    const v = validated('w-1');
+    const withEntity: DetailEvent = { ...v, payload: { ...v.payload, entity: { kind: 'cloudfront_distribution', id: 'E1ABC' }, entityKey: 'cloudfront_distribution:E1ABC' } };
+    const out = foldWidgetDetail([requested('w-1'), withEntity, executed('w-1')], 'w-1', 'inprocess');
+    expect(out?.entity).toEqual({ kind: 'cloudfront_distribution', id: 'E1ABC' });
+    expect(WidgetDetailSchema.safeParse(out).success).toBe(true);
+  });
+
+  it('has no entity when validated recorded none or an invalid one', () => {
+    expect(foldWidgetDetail([requested('w-1'), validated('w-1'), executed('w-1')], 'w-1', 'inprocess')).not.toHaveProperty('entity');
+    const v = validated('w-1');
+    const bad: DetailEvent = { ...v, payload: { ...v.payload, entity: { kind: 'Not A Token', id: '' } } };
+    const out = foldWidgetDetail([requested('w-1'), bad], 'w-1', 'inprocess');
+    expect(out).not.toHaveProperty('entity');
+    expect(WidgetDetailSchema.safeParse(out).success).toBe(true);
+  });
+
   it('returns null for an id no event names', () => {
     expect(foldWidgetDetail([requested('w-1'), validated('w-1')], 'w-nope', 'inprocess')).toBeNull();
     expect(foldWidgetDetail([], 'w-1', 'inprocess')).toBeNull();

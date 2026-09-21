@@ -62,6 +62,9 @@ export function installWarRoomUiHost(): void {
       comms: href.comms,
       status: href.status,
       context: href.context,
+      // 20260921-112107: an entity chip in a widget's Info view links to the
+      // organisation's page for that entity.
+      resources: (slug, key) => href.resources(slug, key),
     },
     handleLinkClick,
   });
@@ -90,6 +93,7 @@ export function installOrgUiHost(): void {
       integrations: (slug, section) => href.integrations(slug, section),
       grandbo: href.grandbo,
       architecture: href.architecture,
+      resources: (slug, key) => href.resources(slug, key),
       settings: (slug, section) => href.settings(slug, section),
       me: (slug, tab) => href.me(slug, tab),
       signIn: href.signIn,

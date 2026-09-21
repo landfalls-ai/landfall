@@ -17,7 +17,11 @@
 // provider is adding one object to the registry; nothing else in the ingest
 // path learns its name.
 
-import type { ExternalTriggerRef, TriggerSource } from '@landfall/contracts';
+import type {
+  EntityRef as ContractsEntityRef,
+  ExternalTriggerRef,
+  TriggerSource,
+} from '@landfall/contracts';
 
 /**
  * The three authentication shapes the public trigger surface has ever needed —
@@ -129,12 +133,13 @@ export interface NormalizedTrigger {
   kind?: 'trigger' | 'recovery' | 'no-data';
 }
 
-/** A resolved entity reference with its best-effort upstream/downstream chain. */
-export interface EntityRef {
-  kind: string;
-  id: string;
-  relations?: Array<{ kind: string; id: string }>;
-}
+/**
+ * A resolved entity reference with its best-effort upstream/downstream chain.
+ * 20260921-112107 (research R1): the ONE platform shape, `@landfall/contracts`'
+ * `EntityRef` (`kind`, `id`, optional `label`, one-level `relations`), rather
+ * than a third structurally-similar declaration.
+ */
+export type EntityRef = ContractsEntityRef;
 
 /** A proposed severity (`sev1`..`sev4`) and the payload facts that drove it. */
 export interface Severity {

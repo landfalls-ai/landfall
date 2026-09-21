@@ -11,7 +11,7 @@ import React from 'react';
 import { WIDGET_CATALOG, stepForWindow, type WidgetType } from '@landfall/widget-catalog';
 import type { WidgetDetail } from '../api/warroom';
 import type { WidgetDetailState } from '../warroom/hooks/useWidgetDetail';
-import { SourceBadge } from '../ds';
+import { EntityChip, SourceBadge } from '../ds';
 import { attributionLabel } from '../lib/attribution';
 import { AGENT_NAME } from '../lib/format';
 import { sourceMeta } from '../lib/sourceMeta';
@@ -30,6 +30,10 @@ export interface WidgetInfoBodyProps {
   /** "Depends on timeline #N" → scroll the chat to that seq. */
   onJumpToSeq?: (seq: number) => void;
   now?: number;
+  /** 20260921-112107: the organisation slug, so the entity chip can link to the resource page. */
+  slug?: string;
+  /** 20260921-112107: the entity chip is hovered (its key) or left (null) — the canvas dims the rest. */
+  onEntityHover?: (key: string | null) => void;
 }
 
 function fmtIso(iso: string | undefined): string {
@@ -103,7 +107,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 const UNAVAILABLE = 'Build details are not available for this widget.';
 
-export function WidgetInfoBody({ widget, detail, detailState, quarantinedSeqs, onJumpToSeq, now = Date.now() }: WidgetInfoBodyProps): React.ReactElement {
+export function WidgetInfoBody({ widget, detail, detailState, quarantinedSeqs, onJumpToSeq, now = Date.now(), slug, onEntityHover }: WidgetInfoBodyProps): React.ReactElement {
   const catalog = (WIDGET_CATALOG as Record<string, { label: string; purpose: string } | undefined>)[widget.type as WidgetType];
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const status = statusOf(widget, quarantined, now);
@@ -138,6 +142,16 @@ export function WidgetInfoBody({ widget, detail, detailState, quarantinedSeqs, o
         <Section id="resource" title="Resource">
           <Dl
             rows={[
+              {
+                k: 'Entity',
+                v: widget.entity ? (
+                  <EntityChip entity={widget.entity} slug={slug} onHoverChange={onEntityHover} />
+                ) : queryBacked ? (
+                  <span className="wg-info-muted" data-info-no-entity>
+                    No single entity for this read
+                  </span>
+                ) : undefined,
+              },
               { k: 'Resource', v: widget.resource ? <code className="wg-info-code">{widget.resource}</code> : undefined },
               {
                 k: 'Source',
