@@ -13,6 +13,7 @@
 import React from 'react';
 import { landDots, project, resolveGeoPlaces, type GeoData, type GeoPoint } from '@landfall/widget-catalog';
 import { toneColor } from './palette';
+import { describePlaces, isAffectedPlace } from './describe';
 import { useMeasure } from './useMeasure';
 
 export interface WorldMapProps {
@@ -37,7 +38,9 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
   const points = resolved.points as GeoPoint[];
   const placed = points.filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number');
   const unplaced = points.filter((p) => !(typeof p.lat === 'number' && typeof p.lon === 'number'));
-  const affected = (p: GeoPoint): boolean => p.tone === 'warning' || p.tone === 'serious' || p.tone === 'critical' || p.pulse === true;
+  // One predicate, shared with the description below it, so the picture and the
+  // words can never disagree about which places are in trouble.
+  const affected = isAffectedPlace;
   const recovered = (p: GeoPoint): boolean => !affected(p) && p.peakTone !== undefined && p.peakTone !== 'good' && p.peakTone !== 'neutral';
   const fmtPoint = (p: GeoPoint): string => (p.value !== undefined ? `${p.place} · ${fmt(p.value, p.unit ?? resolved.unit)}` : p.place);
   const labelFor = (p: GeoPoint): string | undefined => p.label ?? (affected(p) ? fmtPoint(p) : recovered(p) && p.detail ? `${p.place} · ${p.detail}` : undefined);
@@ -62,7 +65,10 @@ export function WorldMap({ data, height = 200 }: WorldMapProps): React.ReactElem
   return (
     <div className="wg-geo">
       <div ref={ref} className="wg-geo-map" style={{ height: h }}>
-        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`world map with ${placed.length} placed points`} style={{ display: 'block' }}>
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img"
+        // 20260921-180000: what is AFFECTED, not how many dots were placed. The old
+        // label was a fact about the rendering rather than about the incident.
+        aria-label={describePlaces(points, resolved.unit)} style={{ display: 'block' }}>
           <g className="wg-geo-land">
             {dots.map(([x, y], i) => (
               <circle key={i} cx={x} cy={y} r={1.4} />

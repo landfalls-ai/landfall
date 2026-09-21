@@ -16,6 +16,7 @@
 import React from 'react';
 import type { ChartData, ChartSeries } from '@landfall/widget-catalog';
 import { seriesColor, toneColor } from './palette';
+import { describeSeries } from './describe';
 import { useMeasure } from './useMeasure';
 import { clampRange, keyboardStep, meetsBrushRule, orderRange } from './brush';
 
@@ -136,6 +137,16 @@ export function TimeSeriesChart({
   const drawable = visibleSeries(series, hiddenSeries);
   const timeAxis = isTimeAxis(series.filter((s) => s.points.length > 0));
   const brushable = timeAxis && Boolean(onBrush);
+  // 20260921-180000: what this chart says to somebody who cannot see it. Pure, and
+  // tested in `describe.test.ts` rather than only through a rendered snapshot.
+  // 20260921-180000: on a brushable chart the INSTRUCTIONS stay the accessible name,
+  // because they are what lets somebody operate the brush without a mouse. This summary
+  // is the <desc>, which maps to the accessible DESCRIPTION, so neither displaces the
+  // other. A non-brushable chart has no instructions to protect and takes it as a name.
+  // The VISIBLE series, not every series: the legend lets a viewer hide one, and a
+  // description that still named it would tell somebody using a screen reader about a
+  // line nobody can see.
+  const summary = React.useMemo(() => describeSeries(drawable.map((d) => d.s), yAxis?.unit), [drawable, yAxis?.unit]);
 
   const w = Math.max(120, width);
   const h = height;
@@ -303,7 +314,7 @@ export function TimeSeriesChart({
         height={h}
         viewBox={`0 0 ${w} ${h}`}
         role={brushable ? 'group' : 'img'}
-        aria-label={brushable ? 'Time series chart. Drag or use Shift+Arrow keys to select a range, Enter to zoom, Escape to zoom out.' : 'time series chart'}
+        aria-label={brushable ? 'Time series chart. Drag or use Shift+Arrow keys to select a range, Enter to zoom, Escape to zoom out.' : summary}
         tabIndex={brushable ? 0 : undefined}
         data-brushable={timeAxis ? String(brushable) : undefined}
         onPointerMove={onMove}
@@ -314,6 +325,9 @@ export function TimeSeriesChart({
         onKeyDown={onKey}
         style={{ display: 'block', touchAction: brushable ? 'none' : undefined }}
       >
+        {/* The accessible DESCRIPTION. An SVG <desc> needs no generated id, unlike an
+            aria-describedby, and leaves the brush instructions as the name. */}
+        <desc>{summary}</desc>
         <defs>
           <linearGradient id={`g-${gradId}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor={seriesColor(first.idx)} stopOpacity={0.25} />

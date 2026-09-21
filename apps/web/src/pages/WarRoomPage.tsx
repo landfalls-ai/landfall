@@ -69,7 +69,7 @@ import { useWarroomOpened } from '../analytics/useViewOnce';
 import { useLiveRoom } from '@landfall/warroom-ui';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { usePresence } from '@landfall/warroom-ui';
-import { CanvasToolbar, useCanvasView, useLiveWidgets, useWindowOverrides, parseWindow } from '@landfall/warroom-ui';
+import { CanvasToolbar, useCanvasView, useLiveWidgets, useWindowOverrides, parseWindow, widensToIncident } from '@landfall/warroom-ui';
 import { useVetting } from '@landfall/warroom-ui';
 import { useVoice } from '@landfall/warroom-ui';
 import { useAttention } from '@landfall/warroom-ui';
@@ -646,6 +646,14 @@ export function WarRoomPage({
               onBrush={onBrush}
               onZoomOut={onZoomOut}
               onApplyRange={onApplyRange}
+              // 20260921-180000: an empty card can widen the canvas to the incident window.
+              // The setter lives here because the window is the page's state; the panel
+              // has never held it.
+              onWidenToIncident={() => canvasView.setWindow('incident')}
+              // Not `window === 'incident'`: a viewer on "Last 24 hours" is not on the
+              // incident window either, and for a young incident that window is FORTY
+              // MINUTES, so the offer has to compare the ranges or it narrows.
+              wideningWidens={widensToIncident(canvasView.view.window, incidentOpenedAt)}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

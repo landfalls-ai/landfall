@@ -11,6 +11,9 @@ import { attributionLabel } from '../lib/attribution';
 import { isNote } from '../lib/findings';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
+import { keepsOwnSize, loadDensity, saveDensity, type CanvasDensity } from './state/canvasDensity';
+import { useCanvasLayout } from './hooks/useCanvasLayout';
+import { askBeaconAbout } from '../widgets/WidgetMenu';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { RemediationFooter } from './RemediationFooter';
@@ -282,6 +285,15 @@ interface CanvasPanelProps {
   onZoomOut?: (widgetId: string) => void;
   /** 20260921-102919: promote the widget's window to the canvas window. */
   onApplyRange?: (widgetId: string) => void;
+  /**
+   * 20260921-180000: widen the canvas to the incident window, offered from an empty
+   * card. It has to come from the page because the window setter lives there; the
+   * panel has never received it. `onApplyRange` is the opposite direction — it
+   * promotes one widget's range to the canvas.
+   */
+  onWidenToIncident?: () => void;
+  /** Whether the canvas is already on the incident window, so widening is not offered. */
+  wideningWidens?: boolean;
 }
 
 /** Feature 20260921-092354: the `hidden (n)` control beside the toolbar. */
@@ -289,7 +301,7 @@ function HiddenControl({ hidden, titles, onShow, onShowAll }: { hidden: Set<stri
   const ids = [...hidden].filter((id) => titles.has(id));
   if (ids.length === 0) return null;
   return (
-    <div className="wr-canvas-hiddenbar" data-testid="hidden-control">
+    <div className="wr-hidden-control" data-testid="hidden-control">
       <Menu
         label="Hidden widgets"
         triggerLabel={`${ids.length} hidden widget${ids.length === 1 ? '' : 's'}`}
@@ -334,6 +346,8 @@ export function CanvasPanel({
   onBrush,
   onZoomOut,
   onApplyRange,
+  onWidenToIncident,
+  wideningWidens,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -356,6 +370,12 @@ export function CanvasPanel({
   const allWidgets: WidgetVM[] = sub ? sub.widgets : [...widgets, ...pinnedWidgets];
   const presentIds = allWidgets.map((w) => w.id);
   const hiddenApi = useHiddenWidgets(slug, incident, scope, presentIds);
+  // 20260921-180000: the ONE per-viewer layout instance. It lives here and is passed
+  // down to `CanvasWall`, which used to create its own; a second instance here would
+  // read a frozen copy (the hook seeds from localStorage at mount and reloads only on
+  // a key change), so a card dragged taller in the wall would still be shrunk by
+  // compact mode. Compact must see the size the grip just wrote.
+  const cardLayout = useCanvasLayout(slug, incident, scope);
   const titles = new Map(allWidgets.map((w) => [w.id, w.title]));
 
   const [menuOpenId, setMenuOpenId] = React.useState<string | null>(null);
@@ -386,6 +406,16 @@ export function CanvasPanel({
 
   // 20260921-112107 (FR-009): while an entity chip is hovered, cards on other entities dim.
   const [highlightEntity, setHighlightEntity] = React.useState<string | null>(null);
+  // 20260921-180000: how tightly this viewer likes the wall. Read once on mount,
+  // because it is a preference rather than incident state and nothing else writes it.
+  const [density, setDensity] = React.useState<CanvasDensity>(() => loadDensity());
+  const toggleDensity = React.useCallback(() => {
+    setDensity((cur) => {
+      const next: CanvasDensity = cur === 'compact' ? 'comfortable' : 'compact';
+      saveDensity(next);
+      return next;
+    });
+  }, []);
   const infoBody = infoWidget ? (
     <WidgetInfoBody
       widget={infoWidget}
@@ -451,6 +481,13 @@ export function CanvasPanel({
         dimmed={highlightEntity !== null && !widgetEntityKeys(w).includes(highlightEntity)}
         sharedHoverMs={hoverMs}
         onHoverChange={setHoverMs}
+        compact={density === 'compact' && !keepsOwnSize(cardLayout.sizeOf(w.id))}
+        // 20260921-180000: what an empty card offers next. Ask Beacon needs nothing
+        // from the page; widening does, which is why it is a prop.
+        onWidenToIncident={onWidenToIncident}
+        wideningWidens={wideningWidens}
+        onAskBeacon={() => askBeaconAbout(w)}
+        onRefreshWidget={onRefreshOne ? () => onRefreshOne(w.id) : onRefresh}
         menu={
           <WidgetMenu
             widget={w}
@@ -489,6 +526,27 @@ export function CanvasPanel({
   };
   const visible = (list: WidgetVM[]): WidgetVM[] => list.filter((w) => !hiddenApi.hidden.has(w.id));
   const hiddenControl = <HiddenControl hidden={hiddenApi.hidden} titles={titles} onShow={hiddenApi.show} onShowAll={hiddenApi.showAll} />;
+  // One right-aligned row for the canvas's own controls. It has to be a row of its
+  // own (`flex-basis: 100%`) because `.wr-wall` is the card flexbox: a bare button
+  // dropped in here becomes a flex ITEM and stretches to the height of the tallest
+  // card beside it, which is what the first screenshot pass caught.
+  const canvasControls = (
+    <div className="wr-canvas-controlbar">
+      {/* 20260921-180000: the wall packed tighter, for the long incident that has
+          accumulated twenty cards. A preference, remembered for this viewer only
+          and across every room they open. */}
+      <button
+        type="button"
+        className="wr-toolbar-btn wr-density-toggle"
+        aria-pressed={density === 'compact'}
+        title={density === 'compact' ? 'Show the wall at full size' : 'Fit more cards on the wall'}
+        onClick={toggleDensity}
+      >
+        {density === 'compact' ? 'Comfortable' : 'Compact'}
+      </button>
+      {hiddenControl}
+    </div>
+  );
 
   // Sub-investigation mode (022): one member's dashboard + trail.
   if (sub) {
@@ -526,13 +584,12 @@ export function CanvasPanel({
         <div className="wr-canvas-split">
           <div className="wr-wall-col">
             <CanvasWall
-              slug={slug}
-              incident={incident}
-              scope={scope}
+              density={density}
+              layout={cardLayout}
               items={[...visible(sub.widgets).map((w) => widgetItem(w, pinFor(w))), ...sub.artifacts.map(artifactItem)]}
               before={
                 <>
-                  {hiddenControl}
+                  {canvasControls}
                   {sub.widgets.length === 0 ? (
                     <div className="wr-wall-empty">
                       <div>
@@ -589,9 +646,8 @@ export function CanvasPanel({
       <div className="wr-canvas-split">
       <div className="wr-wall-col">
       <CanvasWall
-        slug={slug}
-        incident={incident}
-        scope={scope}
+        density={density}
+        layout={cardLayout}
         items={[
           ...visible(widgets).map((w) => widgetItem(w)),
           ...visible(pinnedWidgets).map((w) => widgetItem(w, pinFor(w))),
@@ -600,7 +656,7 @@ export function CanvasPanel({
         before={
           <>
             {toolbar}
-            {hiddenControl}
+            {canvasControls}
             {extra}
             {!hasContent && (
               <div className="wr-wall-empty">

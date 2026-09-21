@@ -31,6 +31,20 @@ export function widgetReference(w: Pick<WidgetVM, 'id' | 'title'>): string {
   return `about widget "${w.title}" [${w.id}]: `;
 }
 
+/**
+ * The whole "Ask Beacon about this widget" action: open the room if this viewer has
+ * it collapsed, then put the reference in the composer WITHOUT sending it.
+ *
+ * One function because there are two callers — the card menu here and the empty-state
+ * offer on the card itself — and the "open the room first" half is the easy one to
+ * forget, which would leave somebody with a prefilled composer they cannot see.
+ */
+export function askBeaconAbout(w: Pick<WidgetVM, 'id' | 'title'>): void {
+  const { roomCollapsed, toggleRoom, prefillComposer } = useWarroomStore.getState();
+  if (roomCollapsed) toggleRoom();
+  prefillComposer(widgetReference(w));
+}
+
 /** The link "Copy link" mints, or undefined when the host has no web origin.
  * 20260921-102919: carries the widget's own window when zoomed. */
 export function widgetLink(slug: string, incident: string, widgetId: string, range?: { from: string; to: string }): string | undefined {
@@ -69,9 +83,6 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand, pin, onHide, onOpenChange, onZoomOut, onApplyRange }: WidgetMenuProps): React.ReactElement {
-  const prefillComposer = useWarroomStore((s) => s.prefillComposer);
-  const roomCollapsed = useWarroomStore((s) => s.roomCollapsed);
-  const toggleRoom = useWarroomStore((s) => s.toggleRoom);
   const [copied, setCopied] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const link = widgetLink(slug, incident, widget.id, widget.override);
@@ -103,10 +114,7 @@ export function WidgetMenu({ widget, slug, incident, onInfo, onRefresh, onExpand
   items.push({
     id: 'ask',
     label: 'Ask Beacon about this widget',
-    onSelect: () => {
-      if (roomCollapsed) toggleRoom();
-      prefillComposer(widgetReference(widget));
-    },
+    onSelect: () => askBeaconAbout(widget),
   });
   if (onHide && !NEVER_HIDDEN.includes(widget.id)) {
     items.push({ id: 'hide', label: 'Hide', separatorBefore: true, onSelect: onHide });

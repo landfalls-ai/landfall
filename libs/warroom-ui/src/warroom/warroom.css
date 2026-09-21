@@ -1915,12 +1915,21 @@ a.wr-chip--cite:focus-visible {
   font-size: 12.5px;
   color: var(--t2);
 }
-.wr-canvas-hiddenbar {
+/* The canvas's own controls (density toggle, the hidden-widgets menu), right
+   aligned on a row of their own. `flex-basis: 100%` is load-bearing: `.wr-wall`
+   is the CARD flexbox, so anything dropped into it without this becomes a card-
+   shaped flex item stretched to the height of its tallest neighbour. */
+.wr-canvas-controlbar {
   flex-basis: 100%;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   padding: 0 2px;
   margin-top: -4px;
+}
+.wr-density-toggle {
+  font-size: 11px;
 }
 .wr-hidden-trigger {
   font-size: 11px;
@@ -2216,4 +2225,63 @@ a.wr-chip--cite:focus-visible {
 }
 .wr-crew-voice-people .wr-crew-avatar {
   margin: 0;
+}
+
+/* ---- compact wall (20260921-180000) --------------------------------------
+   The flex basis is an inline style set per widget type, so a variant has to
+   out-specify it. `!important` here follows the [data-span] rules above, which
+   exist for exactly the same reason and set the precedent in this file.
+
+   Widths only. A chart's HEIGHT feeds its SVG viewBox, so shrinking it in CSS
+   would scale the text down with it rather than re-laying out the chart; that
+   half is a prop the bodies read. */
+.wr-wall[data-density='compact'] {
+  gap: 8px;
+}
+/* A card the viewer explicitly resized keeps the size they chose: an explicit
+   choice outranks a global preference. BOTH dimensions count, and each is a
+   separate attribute — `data-span` for a horizontal drag, `data-custom-h` for a
+   vertical one — so a card dragged straight DOWN carries no span at all. Excluding
+   both here rather than overriding afterwards means the exempt card simply keeps
+   its own inline basis, and `.wg-card[data-span]`'s existing `!important` rules
+   above still size a spanned one. This is the same set `keepsOwnSize()` answers
+   true for, so the CSS and the predicate cannot disagree about what "resized" means. */
+.wr-wall[data-density='compact'] .wg-card:not([data-span]):not([data-custom-h]) {
+  flex-basis: 260px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='stat']:not([data-span]):not([data-custom-h]) {
+  flex-basis: 180px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='chart']:not([data-span]):not([data-custom-h]),
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='geo']:not([data-span]):not([data-custom-h]),
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='graph']:not([data-span]):not([data-custom-h]),
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='events']:not([data-span]):not([data-custom-h]) {
+  flex-basis: 360px !important;
+}
+.wr-wall[data-density='compact'] .wg-card-head {
+  padding-bottom: 2px;
+}
+
+/* ---- what an empty card offers next (20260921-180000) -------------------- */
+.wg-empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: 8px;
+}
+.wg-empty-action {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: transparent;
+  border: 1px solid var(--acdim);
+  border-radius: 999px;
+  padding: 1px 9px;
+  cursor: pointer;
+}
+.wg-empty-action:hover {
+  border-color: var(--ac);
+}
+.wg-empty--unavailable {
+  color: var(--t2);
 }

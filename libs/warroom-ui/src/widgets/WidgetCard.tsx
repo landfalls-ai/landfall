@@ -16,7 +16,8 @@ import React from 'react';
 import type { WidgetVM } from './types';
 import { DEFAULT_FLEX_BASIS, rendererFor } from './registry';
 import { StatusDot, entityKeyOf } from '../ds';
-import { agoLabel, statusOf } from './status';
+import { agoLabel, sourceUnavailable, statusOf } from './status';
+import { EMPTY_ACTION_LABEL, emptyStateActions, type EmptyAction } from './emptyState';
 import { rangeChipLabel } from './viz/brush';
 
 /** 20260921-102919: the interaction handlers a body may take (brush, hover). */
@@ -29,6 +30,21 @@ export interface WidgetInteractions {
   slug?: string;
   /** 20260921-140000: a body's own ENTITY hover (distinct from the time hover above). */
   onEntityHover?: (key: string | null) => void;
+  /**
+   * 20260921-180000: what an empty card can offer to do next. Each is optional
+   * because an offer that cannot fire is worse than no offer, and the rule in
+   * `emptyState.ts` drops any the host did not wire.
+   *
+   * `onWidenToIncident` has to come from the page: the canvas window setter lives
+   * there and the panel has never received it. The other two are already reachable.
+   */
+  onWidenToIncident?: () => void;
+  onAskBeacon?: () => void;
+  onRefreshWidget?: () => void;
+  /** Whether the canvas is already on the incident window, so widening is not offered. */
+  wideningWidens?: boolean;
+  /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
+  compact?: boolean;
 }
 
 export { agoLabel };
@@ -77,6 +93,36 @@ export function statusDot(w: WidgetVM, quarantined: boolean, now: number = Date.
   );
 }
 
+/**
+ * The offers on a card that is showing nothing. The DECISION lives in
+ * `emptyState.ts` as a pure function with its own test; this only draws it.
+ */
+function emptyActions(w: WidgetVM, ix: WidgetInteractions): React.ReactElement | null {
+  const actions = emptyStateActions({
+    status: w.status,
+    wideningWidens: ix.wideningWidens === true,
+    unavailable: sourceUnavailable(w),
+    canWiden: Boolean(ix.onWidenToIncident),
+    canAsk: Boolean(ix.onAskBeacon),
+    canRefresh: Boolean(ix.onRefreshWidget),
+  });
+  if (!actions.length) return null;
+  const run = (a: EmptyAction): void => {
+    if (a === 'widen') ix.onWidenToIncident?.();
+    else if (a === 'ask-beacon') ix.onAskBeacon?.();
+    else ix.onRefreshWidget?.();
+  };
+  return (
+    <span className="wg-empty-actions">
+      {actions.map((a) => (
+        <button key={a} type="button" className="wg-empty-action" onClick={() => run(a)}>
+          {EMPTY_ACTION_LABEL[a]}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | null {
   if (w.status === 'pending') {
     // feature 024 (US5): a live "building" skeleton while the agent drafts the
@@ -90,10 +136,30 @@ function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | nu
     );
   }
   if (w.status === 'failed') {
-    return <div className="wg-failed">⚠ {w.error}</div>;
+    return (
+      <div className="wg-failed">
+        ⚠ {w.error}
+        {emptyActions(w, ix)}
+      </div>
+    );
   }
   if (w.status === 'no-data' && !w.data) {
-    return <div className="wg-empty">No data in this window{w.error ? ` (${w.error})` : ''}. Try the incident window.</div>;
+    // 20260921-180000: the card's words and the dot's words come from the SAME
+    // decision, so the two can never disagree about whether a source was unreachable
+    // or a window was simply empty.
+    if (sourceUnavailable(w)) {
+      return (
+        <div className="wg-empty wg-empty--unavailable">
+          The source could not be read{w.error ? `: ${w.error}` : ''}. That is not the same as no activity.
+          {emptyActions(w, ix)}
+        </div>
+      );
+    }
+    return (
+      <div className="wg-empty">
+        No data in this window{w.error ? ` (${w.error})` : ''}.{emptyActions(w, ix)}
+      </div>
+    );
   }
   // pluggable-core US5 (T106): the body per type is a registry lookup (registry.ts),
   // no longer a switch here; an unknown type keeps its visible failure line.
@@ -111,6 +177,7 @@ function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | nu
       onHoverChange={ix.onHoverChange}
       slug={ix.slug}
       onEntityHover={ix.onEntityHover}
+      compact={ix.compact}
     />
   );
 }
@@ -186,6 +253,13 @@ interface WidgetCardProps {
   /** 20260921-112107 (FR-009): another entity is being highlighted and this card does
    *  not hold it. 20260921-140000 changed the caller's rule from equals to CONTAINS. */
   dimmed?: boolean;
+  /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
+  compact?: boolean;
+  /** 20260921-180000: what an empty or failed card offers to do next. */
+  onWidenToIncident?: () => void;
+  onAskBeacon?: () => void;
+  onRefreshWidget?: () => void;
+  wideningWidens?: boolean;
 }
 
 /** The body alone (the expand overlay and the info view's versions list). */
@@ -193,7 +267,7 @@ export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement
   return <>{body(widget)}</>;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, wideningWidens }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
@@ -245,7 +319,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
         {statusDot(widget, quarantined, now)}
         {menu}
       </div>
-      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover })}</div>
+      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, wideningWidens })}</div>
       {footer}
       {chrome?.grip}
     </div>
