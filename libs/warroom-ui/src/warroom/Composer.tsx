@@ -433,6 +433,31 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachRef = useRef<HTMLDivElement>(null);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+  // Feature 20260921-092354 (FR-022): a widget's "Ask Beacon about this widget"
+  // places a reference here without sending. Consumed on MOUNT as well as on
+  // change: when the chat was collapsed this component did not exist, so the
+  // request may predate it (design review finding 10).
+  // Merge note (20260921-101054): the input this used to focus is now the
+  // textarea below, so the ref and the caret state are this feature's; the
+  // prefill behaviour itself is unchanged.
+  const prefill = useWarroomStore((s) => s.composerPrefill);
+  const consumedNonce = useRef(0);
+  useEffect(() => {
+    if (!prefill || prefill.nonce === consumedNonce.current) return;
+    consumedNonce.current = prefill.nonce;
+    setDraft(prefill.text);
+    const end = prefill.text.length;
+    setCaret(end);
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      try {
+        el.setSelectionRange(end, end);
+      } catch {
+        /* a detached or unsupported element simply keeps the caret it had */
+      }
+    }
+  }, [prefill]);
 
   // FR-012: the picker's entities come from the room's context lists when
   // given, else from the explicit prop (the pre-US3 shape).

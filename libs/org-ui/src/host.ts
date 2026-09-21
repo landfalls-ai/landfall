@@ -48,6 +48,8 @@ export interface OrgRoutes extends WarRoomRoutes {
   integrations(slug: string, section?: IntegrationsSection): string;
   grandbo(slug: string): string;
   architecture(slug: string): string;
+  /** 20260921-112107: the organisation's page for one entity (`key` = `<kind>:<id>`). */
+  resources(slug: string, key?: string): string;
   settings(slug: string, section?: OrgSettingsSection): string;
   me(slug: string, tab?: YourSettingsTab): string;
   /** Where a signed-out visitor is sent, carrying where they were. */
@@ -133,6 +135,7 @@ export const href: OrgRoutes = {
   integrations: (slug, section) => orgHost().href.integrations(slug, section),
   grandbo: (slug) => orgHost().href.grandbo(slug),
   architecture: (slug) => orgHost().href.architecture(slug),
+  resources: (slug, key) => orgHost().href.resources(slug, key),
   settings: (slug, section) => orgHost().href.settings(slug, section),
   me: (slug, tab) => orgHost().href.me(slug, tab),
   signIn: (returnTo) => orgHost().href.signIn(returnTo),

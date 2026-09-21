@@ -89,12 +89,13 @@ import { orgHostBindings } from './org-host';
 const POLL_MS = 1_000;
 
 /** The destinations `@landfall/org-ui`'s dashboard renders, and its tab for each. */
-const ORG_TAB: Partial<Record<Destination['page'], 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture'>> = {
+const ORG_TAB: Partial<Record<Destination['page'], 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'resources'>> = {
   home: 'overview',
   incidents: 'incidents',
   integrations: 'integrations',
   grandbo: 'grandbo',
   architecture: 'architecture',
+  resources: 'resources',
   settings: 'settings',
 };
 const ORG_PAGES: ReadonlySet<string> = new Set([...Object.keys(ORG_TAB), 'me']);

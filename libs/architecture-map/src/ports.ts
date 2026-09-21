@@ -52,6 +52,9 @@ export interface ArchitectureMapStore {
   getElement(tenantId: string, elementId: string): Promise<ArchitectureElement | null>;
   getRelationship(tenantId: string, relationshipId: string): Promise<ArchitectureRelationship | null>;
   findElementByKey(tenantId: string, elementType: ArchitectureElementType, elementKey: string): Promise<ArchitectureElement | null>;
+  /** 20260921-112107 (research R4): every ACTIVE element whose key is one of
+   * `keys`, any element type — one query instead of four types × two key forms. */
+  findElementByKeys(tenantId: string, keys: string[]): Promise<ArchitectureElement[]>;
   findRelationshipByKey(tenantId: string, relationshipKey: string): Promise<ArchitectureRelationship | null>;
 
   /** Applies data-model.md §7's decision for one candidate: create / revise /

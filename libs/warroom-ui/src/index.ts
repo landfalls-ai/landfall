@@ -136,6 +136,8 @@ export * from './warroom/hooks/useAdvanceStage';
 export * from './warroom/hooks/useAttention';
 export * from './warroom/hooks/useAttentionFocus';
 export * from './warroom/hooks/useCanvasLayout';
+export * from './warroom/hooks/useHiddenWidgets';
+export * from './warroom/hooks/useWindowOverrides';
 export * from './warroom/hooks/useComposer';
 export * from './warroom/hooks/useHumanEvent';
 export * from './warroom/hooks/useIncidentEvents';
@@ -143,6 +145,10 @@ export * from './warroom/hooks/useIncidentMeta';
 export * from './warroom/hooks/useLiveMetrics';
 export * from './warroom/hooks/useLiveRoom';
 export * from './warroom/hooks/useLiveWidgets';
+// 20260921-102919: the window rules, for hosts without a direct @landfall/widget-catalog
+// dependency (the Edge panel) — the same functions the canvas toolbar uses.
+export { parseWindow, stepForWindow, MAX_WINDOW_MS } from '@landfall/widget-catalog';
+export * from './warroom/hooks/useWidgetDetail';
 export * from './warroom/hooks/useCanvasView';
 export * from './warroom/state/canvasView';
 export { CanvasToolbar, type CanvasToolbarProps } from './warroom/CanvasToolbar';
@@ -155,5 +161,7 @@ export * from './warroom/hooks/useVoice';
 export * from './governance/useGovernance';
 export * from './warroom/state/warroomStore';
 export * from './warroom/state/canvasLayout';
+export * from './warroom/state/canvasHidden';
+export * from './warroom/state/canvasOverrides';
 export * from './warroom/state/chatLayout';
 export type { SubInvestigation } from './warroom/CanvasPanel';

@@ -5,10 +5,19 @@
 // pulsing "now" dot on a sliding window, and a crosshair + tooltip that lists
 // EVERY series at the nearest timestamp. Renders to static markup with no
 // pointer state (no window/document access at render time).
+//
+// Feature 20260921-102919 (brush to zoom): drag (pointer capture) or
+// Shift+Arrow keys select a span; on release / Enter the span is clamped to
+// the axis and to now and handed to `onBrush` when it meets the 6px / 30s rule.
+// Series colours are by ORIGINAL index so hiding one (the legend toggle) never
+// recolours the rest; the y-domain follows the visible series. A shared hover
+// (`sharedHoverMs`) draws the crosshair at another chart's time; the owning
+// chart publishes its own hover at most once per animation frame.
 import React from 'react';
 import type { ChartData, ChartSeries } from '@landfall/widget-catalog';
 import { seriesColor, toneColor } from './palette';
 import { useMeasure } from './useMeasure';
+import { clampRange, keyboardStep, meetsBrushRule, orderRange } from './brush';
 
 export interface TimeSeriesChartProps {
   series: ChartSeries[];
@@ -19,6 +28,16 @@ export interface TimeSeriesChartProps {
   height?: number;
   /** The window ends at "now" and slides on refresh: pulse the last point. */
   sliding?: boolean;
+  /** 20260921-102919: a span was selected (already clamped and rule-checked). Absent ⇒ not brushable. */
+  onBrush?: (range: { fromMs: number; toMs: number }) => void;
+  /** 20260921-102919: Escape with no selection in progress. */
+  onZoomOut?: () => void;
+  /** 20260921-102919: series labels hidden by the legend; colours stay by original index. */
+  hiddenSeries?: ReadonlySet<string>;
+  /** 20260921-102919: another chart's hovered time (ms) to mirror; null clears. */
+  sharedHoverMs?: number | null;
+  /** 20260921-102919: this chart's hovered time, published for the others. */
+  onHoverChange?: (ms: number | null) => void;
 }
 
 const PAD = { l: 40, r: 10, t: 12, b: 20 };
@@ -77,12 +96,46 @@ interface Hover {
   values: Array<{ label: string; v: number | undefined; color: string; unit?: string; decimals?: number }>;
 }
 
-export function TimeSeriesChart({ series, thresholds = [], markers = [], window, yAxis, height = 220, sliding }: TimeSeriesChartProps): React.ReactElement {
+/** A series with its ORIGINAL index (colour), after the empty/NaN and hidden filters. */
+interface Drawable {
+  s: ChartSeries;
+  idx: number;
+}
+
+/** The visible series, colour-stable: pairs each with its original index first, then filters. */
+export function visibleSeries(series: ChartSeries[], hidden?: ReadonlySet<string>): Drawable[] {
+  return series
+    .map((s, idx) => ({ s, idx }))
+    .filter(({ s }) => s.points.length > 0 && s.points.every((p) => Number.isFinite(p.v)))
+    .filter(({ s }) => !hidden?.has(s.label));
+}
+
+export function TimeSeriesChart({
+  series,
+  thresholds = [],
+  markers = [],
+  window,
+  yAxis,
+  height = 220,
+  sliding,
+  onBrush,
+  onZoomOut,
+  hiddenSeries,
+  sharedHoverMs = null,
+  onHoverChange,
+}: TimeSeriesChartProps): React.ReactElement {
   const [ref, width] = useMeasure<HTMLDivElement>(600);
   const gradId = React.useId().replace(/:/g, '');
   const [hover, setHover] = React.useState<Hover | null>(null);
-  const drawable = series.filter((s) => s.points.length > 0 && s.points.every((p) => Number.isFinite(p.v)));
-  const timeAxis = isTimeAxis(drawable);
+  // 20260921-102919: a drag in progress (x positions) and a keyboard crosshair/selection (times).
+  const [drag, setDrag] = React.useState<{ x0: number; x1: number } | null>(null);
+  const dragRef = React.useRef<{ x0: number; x1: number } | null>(null);
+  const [kbMs, setKbMs] = React.useState<number | null>(null);
+  const [kbSel, setKbSel] = React.useState<{ fromMs: number; toMs: number } | null>(null);
+  const rafRef = React.useRef<number | null>(null);
+  const drawable = visibleSeries(series, hiddenSeries);
+  const timeAxis = isTimeAxis(series.filter((s) => s.points.length > 0));
+  const brushable = timeAxis && Boolean(onBrush);
 
   const w = Math.max(120, width);
   const h = height;
@@ -92,7 +145,7 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
   if (!drawable.length) {
     return (
       <div ref={ref} className="wg-tschart wg-tschart--empty" style={{ height: h }}>
-        <div className="wg-empty">No points in this window.</div>
+        <div className="wg-empty">{series.length && hiddenSeries?.size ? 'Every series is hidden.' : 'No points in this window.'}</div>
       </div>
     );
   }
@@ -101,7 +154,7 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
   let x0: number;
   let x1: number;
   if (timeAxis) {
-    const all = drawable.flatMap((s) => s.points.map((p) => parseT(p.t)));
+    const all = drawable.flatMap(({ s }) => s.points.map((p) => parseT(p.t)));
     const wf = window ? parseT(window.from) : NaN;
     const wt = window ? parseT(window.to) : NaN;
     x0 = Number.isFinite(wf) ? wf : Math.min(...all);
@@ -109,10 +162,10 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
     if (!(x1 > x0)) x1 = x0 + 60e3;
   } else {
     x0 = 0;
-    x1 = Math.max(1, ...drawable.map((s) => s.points.length - 1));
+    x1 = Math.max(1, ...drawable.map(({ s }) => s.points.length - 1));
   }
   // y domain: from 0 (or the data minimum when negative) to the data/threshold maximum, padded
-  const ys = drawable.flatMap((s) => s.points.map((p) => p.v)).concat(thresholds.map((t) => t.value));
+  const ys = drawable.flatMap(({ s }) => s.points.map((p) => p.v)).concat(thresholds.map((t) => t.value));
   const dataMin = ys.length ? Math.min(...ys) : 0;
   const dataMax = ys.length ? Math.max(...ys) : 1;
   const y0 = yAxis?.min ?? Math.min(0, dataMin);
@@ -120,6 +173,7 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
   if (!(y1 > y0)) y1 = y0 + 1; // a declared or degenerate domain never divides by zero
 
   const X = (t: number): number => PAD.l + ((t - x0) / (x1 - x0)) * iw;
+  const T = (x: number): number => x0 + ((x - PAD.l) / iw) * (x1 - x0);
   const Y = (v: number): number => PAD.t + ih - ((v - y0) / (y1 - y0)) * ih;
   const px = (s: ChartSeries, p: { t: string; v: number }, i: number): [number, number] => [X(timeAxis ? parseT(p.t) : i), Y(p.v)];
 
@@ -130,39 +184,140 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
 
   const yTicks = niceTicks(y0, y1, 3).filter((v) => v >= y0 && v <= y1);
   const xTicks = timeAxis ? timeTicks(x0, x1) : niceTicks(x0, x1, 4);
-  const unit = drawable[0]?.unit ?? yAxis?.unit;
+  const unit = drawable[0]?.s.unit ?? yAxis?.unit;
 
-  const onMove = (e: React.PointerEvent<SVGSVGElement>): void => {
-    if (!drawable.length) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const t = x0 + ((mx - PAD.l) / iw) * (x1 - x0);
-    // nearest timestamp across all series
+  /** The hover for a time: nearest timestamp across every visible series. */
+  const hoverAt = (t: number): Hover | null => {
     let best: number | null = null;
-    for (const s of drawable) {
+    for (const { s } of drawable) {
       for (let i = 0; i < s.points.length; i++) {
         const pt = timeAxis ? parseT(s.points[i].t) : i;
         if (best === null || Math.abs(pt - t) < Math.abs(best - t)) best = pt;
       }
     }
-    if (best === null) return;
-    const values = drawable.map((s, i) => {
+    if (best === null) return null;
+    const values = drawable.map(({ s, idx }) => {
       const hit = s.points.find((p, j) => (timeAxis ? parseT(p.t) : j) === best);
-      return { label: s.label, v: hit?.v, color: seriesColor(i), unit: s.unit, decimals: s.decimals };
+      return { label: s.label, v: hit?.v, color: seriesColor(idx), unit: s.unit, decimals: s.decimals };
     });
-    setHover({ x: X(best), tMs: best, values });
+    return { x: X(best), tMs: best, values };
+  };
+
+  const publishHover = (ms: number | null): void => {
+    if (!onHoverChange || !timeAxis) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      onHoverChange(ms);
+      return;
+    }
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      onHoverChange(ms);
+    });
+  };
+
+  const localX = (e: React.PointerEvent<SVGSVGElement>): number => e.clientX - e.currentTarget.getBoundingClientRect().left;
+
+  const onMove = (e: React.PointerEvent<SVGSVGElement>): void => {
+    const mx = localX(e);
+    if (dragRef.current) {
+      const next = { x0: dragRef.current.x0, x1: Math.min(Math.max(mx, PAD.l), PAD.l + iw) };
+      dragRef.current = next;
+      setDrag(next);
+      setHover(null); // no tooltip while selecting: the range label is the only text moving
+      return;
+    }
+    const t = T(mx);
+    setHover(hoverAt(t));
+    publishHover(timeAxis ? t : null);
+  };
+  const onLeave = (): void => {
+    setHover(null);
+    publishHover(null);
+  };
+  const onDown = (e: React.PointerEvent<SVGSVGElement>): void => {
+    if (!brushable || e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const mx = Math.min(Math.max(localX(e), PAD.l), PAD.l + iw);
+    dragRef.current = { x0: mx, x1: mx };
+    setDrag(dragRef.current);
+    setKbSel(null);
+  };
+  const finishDrag = (e: React.PointerEvent<SVGSVGElement>): void => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDrag(null);
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    if (!d || !onBrush) return;
+    const range = clampRange(orderRange(T(d.x0), T(d.x1)), { x0Ms: x0, x1Ms: x1 }, Date.now());
+    if (meetsBrushRule(Math.abs(d.x1 - d.x0), range.toMs - range.fromMs)) onBrush(range);
+  };
+
+  const onKey = (e: React.KeyboardEvent<SVGSVGElement>): void => {
+    if (!brushable) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (kbSel || kbMs !== null) {
+        setKbSel(null);
+        setKbMs(null);
+      } else {
+        onZoomOut?.();
+      }
+      return;
+    }
+    if (e.key === 'Enter') {
+      if (!kbSel) return;
+      e.preventDefault();
+      const range = clampRange(kbSel, { x0Ms: x0, x1Ms: x1 }, Date.now());
+      if (meetsBrushRule(Math.abs(X(range.toMs) - X(range.fromMs)), range.toMs - range.fromMs)) onBrush?.(range);
+      setKbSel(null);
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const dir = e.key === 'ArrowLeft' ? -1 : 1;
+      const next = keyboardStep(xTicks, kbMs, dir, { x0Ms: x0, x1Ms: x1 });
+      setKbMs(next);
+      if (e.shiftKey) {
+        const anchor = kbSel ? (dir === 1 ? kbSel.fromMs : kbSel.toMs) : (kbMs ?? next);
+        setKbSel(orderRange(anchor, next));
+      } else {
+        setKbSel(null);
+      }
+      setHover(hoverAt(next));
+    }
   };
 
   const first = drawable[0];
-  const lastPt = first && first.points.length ? px(first, first.points[first.points.length - 1], first.points.length - 1) : null;
+  const lastPt = first && first.s.points.length ? px(first.s, first.s.points[first.s.points.length - 1], first.s.points.length - 1) : null;
+  // The crosshair another chart asked for: only when inside this axis.
+  const mirrored = !hover && timeAxis && sharedHoverMs !== null && sharedHoverMs >= x0 && sharedHoverMs <= x1 ? hoverAt(sharedHoverMs) : null;
+  const shown = hover ?? mirrored;
+  const sel = drag ? { xa: Math.min(drag.x0, drag.x1), xb: Math.max(drag.x0, drag.x1) } : kbSel ? { xa: X(kbSel.fromMs), xb: X(kbSel.toMs) } : null;
 
   return (
     <div ref={ref} className="wg-tschart" style={{ height: h }}>
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="time series chart" onPointerMove={onMove} onPointerLeave={() => setHover(null)} style={{ display: 'block' }}>
+      <svg
+        width={w}
+        height={h}
+        viewBox={`0 0 ${w} ${h}`}
+        role={brushable ? 'group' : 'img'}
+        aria-label={brushable ? 'Time series chart. Drag or use Shift+Arrow keys to select a range, Enter to zoom, Escape to zoom out.' : 'time series chart'}
+        tabIndex={brushable ? 0 : undefined}
+        data-brushable={timeAxis ? String(brushable) : undefined}
+        onPointerMove={onMove}
+        onPointerLeave={onLeave}
+        onPointerDown={onDown}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onKeyDown={onKey}
+        style={{ display: 'block', touchAction: brushable ? 'none' : undefined }}
+      >
         <defs>
           <linearGradient id={`g-${gradId}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={seriesColor(0)} stopOpacity={0.25} />
-            <stop offset="1" stopColor={seriesColor(0)} stopOpacity={0} />
+            <stop offset="0" stopColor={seriesColor(first.idx)} stopOpacity={0.25} />
+            <stop offset="1" stopColor={seriesColor(first.idx)} stopOpacity={0} />
           </linearGradient>
         </defs>
         {yTicks.map((v) => (
@@ -179,11 +334,11 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
             {timeAxis ? fmtClock(t) : String(t)}
           </text>
         ))}
-        {first && first.points.length > 1 && (
-          <path d={`${pathFor(first)} L${px(first, first.points[first.points.length - 1], first.points.length - 1)[0].toFixed(1)},${(PAD.t + ih).toFixed(1)} L${px(first, first.points[0], 0)[0].toFixed(1)},${(PAD.t + ih).toFixed(1)} Z`} fill={`url(#g-${gradId})`} />
+        {first.s.points.length > 1 && (
+          <path d={`${pathFor(first.s)} L${px(first.s, first.s.points[first.s.points.length - 1], first.s.points.length - 1)[0].toFixed(1)},${(PAD.t + ih).toFixed(1)} L${px(first.s, first.s.points[0], 0)[0].toFixed(1)},${(PAD.t + ih).toFixed(1)} Z`} fill={`url(#g-${gradId})`} />
         )}
-        {drawable.map((s, i) => (
-          <path key={s.label + i} d={pathFor(s)} fill="none" stroke={seriesColor(i)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" data-series={s.label} />
+        {drawable.map(({ s, idx }) => (
+          <path key={s.label + idx} d={pathFor(s)} fill="none" stroke={seriesColor(idx)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" data-series={s.label} />
         ))}
         {thresholds.map((t, i) => {
           const y = Y(t.value);
@@ -214,15 +369,24 @@ export function TimeSeriesChart({ series, thresholds = [], markers = [], window,
             </g>
           );
         })}
-        {sliding && lastPt && <circle cx={lastPt[0]} cy={lastPt[1]} r={4} fill={seriesColor(0)} className="wg-now-dot" />}
-        {hover && <line x1={hover.x} x2={hover.x} y1={PAD.t} y2={PAD.t + ih} className="wg-crosshair" />}
-        {hover && hover.values.map((v, i) => (v.v === undefined ? null : <circle key={i} cx={hover.x} cy={Y(v.v)} r={3.5} fill={v.color} stroke="var(--sf)" strokeWidth={2} />))}
+        {sliding && lastPt && <circle cx={lastPt[0]} cy={lastPt[1]} r={4} fill={seriesColor(first.idx)} className="wg-now-dot" />}
+        {sel && (
+          <g className="wg-brush-g">
+            <rect x={sel.xa} y={PAD.t} width={Math.max(0, sel.xb - sel.xa)} height={ih} className="wg-brush" />
+            <text x={(sel.xa + sel.xb) / 2} y={PAD.t - 2} textAnchor="middle" className="wg-brush-label">
+              {fmtClock(T(sel.xa))} → {fmtClock(T(sel.xb))}
+            </text>
+          </g>
+        )}
+        {kbMs !== null && !sel && <line x1={X(kbMs)} x2={X(kbMs)} y1={PAD.t} y2={PAD.t + ih} className="wg-crosshair wg-crosshair--kb" />}
+        {shown && <line x1={shown.x} x2={shown.x} y1={PAD.t} y2={PAD.t + ih} className={`wg-crosshair${mirrored ? ' wg-crosshair--shared' : ''}`} />}
+        {shown && shown.values.map((v, i) => (v.v === undefined ? null : <circle key={i} cx={shown.x} cy={Y(v.v)} r={3.5} fill={v.color} stroke="var(--sf)" strokeWidth={2} />))}
       </svg>
       {!timeAxis && drawable.length > 0 && <div className="wg-axis-note">index axis (no timestamps)</div>}
-      {hover && (
-        <div className="wg-tooltip" style={{ left: hover.x > w / 2 ? undefined : hover.x + 12, right: hover.x > w / 2 ? w - hover.x + 12 : undefined }} role="status">
-          <div className="wg-tooltip-time">{timeAxis ? new Date(hover.tMs).toLocaleTimeString() : `#${hover.tMs}`}</div>
-          {hover.values.map((v, i) => (
+      {shown && (
+        <div className="wg-tooltip" style={{ left: shown.x > w / 2 ? undefined : shown.x + 12, right: shown.x > w / 2 ? w - shown.x + 12 : undefined }} role="status">
+          <div className="wg-tooltip-time">{timeAxis ? new Date(shown.tMs).toLocaleTimeString() : `#${shown.tMs}`}</div>
+          {shown.values.map((v, i) => (
             <div key={i} className="wg-tooltip-row">
               <span className="wg-tooltip-key" style={{ background: v.color }} />
               <strong>{v.v === undefined ? '—' : fmtValue(v.v, v.unit, v.decimals)}</strong>

@@ -717,6 +717,15 @@ export function ChatStream({
     el.classList.add('wr-row--flash');
     setTimeout(() => el.classList.remove('wr-row--flash'), 1200);
   };
+  // Feature 20260921-092354: the widget info panel's "depends on timeline #N"
+  // asks for the same jump from outside the stream, through the store.
+  const jumpRequest = useWarroomStore((s) => s.jumpToSeq);
+  const clearJump = useWarroomStore((s) => s.clearJump);
+  useEffect(() => {
+    if (!jumpRequest) return;
+    jumpTo(jumpRequest.seq);
+    clearJump();
+  }, [jumpRequest]);
   // feature 029: quarantined items leave the MAIN feed (hide-not-delete; they
   // live in the "under review" area of the VettingPanel) so wrong context can no
   // longer mislead the room.

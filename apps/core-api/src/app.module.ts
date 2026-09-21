@@ -25,6 +25,7 @@ import { TriggersModule } from './triggers/triggers.module';
 import { SlackBridgeModule } from './triggers/slack-bridge.module';
 import { SignalsModule } from './signals/signals.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
+import { ResourcesModule } from './resources/resources.module';
 import { WidgetDataModule } from './widget-data/widget-data.module';
 import { LiveMetricsModule } from './live-metrics/live-metrics.module';
 import { DiagnosisModule } from './diagnosis/diagnosis.module';
@@ -143,6 +144,9 @@ import { InstructionsModule } from './instructions/instructions.module';
     WatcherModule,
     // Feature 003 — dynamic dashboard engine (per-incident, event-sourced on the timeline).
     DashboardsModule,
+    // 20260921-112107 widget resource identity: `GET /o/:slug/resources?key=` —
+    // the organisation's per-entity page (incidents whose widgets/trigger named it).
+    ResourcesModule,
     // Feature 046: the capability-token endpoint sandboxed widget code calls
     // instead of holding a credential (FR-030/FR-040).
     WidgetDataModule,

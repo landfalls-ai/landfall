@@ -1,8 +1,10 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
-import { AgentMark, Card, Chip, SectionLabel, BackButton } from '../ds';
+import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth, entityKeyOf } from '../ds';
 import { WidgetCard, WidgetBody, ArtifactCard, type WidgetVM, type ArtifactVM } from '../widgets';
+import { WidgetMenu } from '../widgets/WidgetMenu';
+import { WidgetInfoBody } from '../widgets/WidgetInfoPanel';
 import type { IncidentEvent } from '../api/incidents';
 import { AGENT_NAME, fmtTime } from '../lib/format';
 import { attributionLabel } from '../lib/attribution';
@@ -11,10 +13,19 @@ import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
-import { CardActions } from './CardActions';
 import { RemediationFooter } from './RemediationFooter';
 import { REMEDIATION_WIDGET_ID } from './suggestions';
 import { StartInvestigation, type StartInput } from './WarRoomHeader';
+import { useHiddenWidgets } from './hooks/useHiddenWidgets';
+import { useWidgetDetail } from './hooks/useWidgetDetail';
+
+/**
+ * Feature 20260921-092354 (FR-008, research R2): the info panel docks beside
+ * the wall only when the CANVAS is at least this wide; narrower, it is an
+ * overlay. Measured on `.wr-canvas` itself, never the viewport — the chat
+ * panel shares the row and its width is the viewer's.
+ */
+export const INFO_DOCK_MIN_WIDTH = 960;
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -261,6 +272,38 @@ interface CanvasPanelProps {
   fetching?: boolean;
   /** 20260904-130050: re-query the canvas now (one batched call). */
   onRefresh?: () => void;
+  /** 20260921-092354 (US3): re-query ONE widget from its menu. */
+  onRefreshOne?: (widgetId: string) => void;
+  /** 20260921-092354 (US3): widgets with a single-widget refresh in flight. */
+  fetchingIds?: Set<string>;
+  /** 20260921-102919 (brush to zoom): a span was selected on a query-backed widget. */
+  onBrush?: (widgetId: string, range: { from: string; to: string }) => void;
+  /** 20260921-102919: clear the widget's own window. */
+  onZoomOut?: (widgetId: string) => void;
+  /** 20260921-102919: promote the widget's window to the canvas window. */
+  onApplyRange?: (widgetId: string) => void;
+}
+
+/** Feature 20260921-092354: the `hidden (n)` control beside the toolbar. */
+function HiddenControl({ hidden, titles, onShow, onShowAll }: { hidden: Set<string>; titles: Map<string, string>; onShow: (id: string) => void; onShowAll: () => void }): React.ReactElement | null {
+  const ids = [...hidden].filter((id) => titles.has(id));
+  if (ids.length === 0) return null;
+  return (
+    <div className="wr-canvas-hiddenbar" data-testid="hidden-control">
+      <Menu
+        label="Hidden widgets"
+        triggerLabel={`${ids.length} hidden widget${ids.length === 1 ? '' : 's'}`}
+        triggerClassName="wr-toolbar-btn wr-hidden-trigger"
+        triggerAttrs={{ 'data-hidden-count': String(ids.length) }}
+        items={[
+          ...ids.map((id) => ({ id: `show-${id}`, label: `Show · ${titles.get(id) ?? id}`, onSelect: () => onShow(id) })),
+          { id: 'show-all', label: 'Show all', separatorBefore: true, onSelect: onShowAll },
+        ]}
+      >
+        hidden ({ids.length})
+      </Menu>
+    </div>
+  );
 }
 
 export function CanvasPanel({
@@ -286,9 +329,18 @@ export function CanvasPanel({
   toolbar = null,
   fetching = false,
   onRefresh,
+  onRefreshOne,
+  fetchingIds,
+  onBrush,
+  onZoomOut,
+  onApplyRange,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
+  const jumpTo = useWarroomStore((s) => s.jumpTo);
+  // 20260921-102919 (FR-012): one hovered time for every time-axis chart on the canvas.
+  const hoverMs = useWarroomStore((s) => s.hoverMs);
+  const setHoverMs = useWarroomStore((s) => s.setHoverMs);
 
   useEffect(() => {
     if (!flashWidgetId) return;
@@ -299,9 +351,85 @@ export function CanvasPanel({
     return () => clearTimeout(h);
   }, [flashWidgetId, clearFlash]);
 
+  // ---- Feature 20260921-092354: menu, info view, hidden set -----------------
+  const scope = sub ? `sub:${sub.humanActorId}` : 'shared';
+  const allWidgets: WidgetVM[] = sub ? sub.widgets : [...widgets, ...pinnedWidgets];
+  const presentIds = allWidgets.map((w) => w.id);
+  const hiddenApi = useHiddenWidgets(slug, incident, scope, presentIds);
+  const titles = new Map(allWidgets.map((w) => [w.id, w.title]));
+
+  const [menuOpenId, setMenuOpenId] = React.useState<string | null>(null);
+  const [expanded, setExpanded] = React.useState<WidgetVM | null>(null);
+  const [info, setInfo] = React.useState<{ widgetId: string; returnFocus: HTMLElement | null } | null>(null);
+  const infoWidget = info ? allWidgets.find((w) => w.id === info.widgetId) ?? null : null;
+  const detail = useWidgetDetail(slug, incident, infoWidget?.id ?? null, infoWidget?.moduleId);
+  const [canvasRef, canvasWidth] = useElementWidth<HTMLElement>(0);
+  const docked = canvasWidth >= INFO_DOCK_MIN_WIDTH;
+  const infoTitleRef = React.useRef<HTMLHeadingElement>(null);
+  // Focus restore happens OUTSIDE the state updater (updaters must stay pure;
+  // Strict Mode double-invokes them).
+  const infoRef = React.useRef(info);
+  infoRef.current = info;
+  const closeInfo = React.useCallback(() => {
+    const returnFocus = infoRef.current?.returnFocus ?? null;
+    setInfo(null);
+    returnFocus?.focus();
+  }, []);
+  // A widget that left the canvas (superseded, hidden) closes its panel.
+  useEffect(() => {
+    if (info && !infoWidget) setInfo(null);
+  }, [info, infoWidget]);
+  // Focus moves to the panel title on open / switch (the caller's job, R2).
+  useEffect(() => {
+    if (info) infoTitleRef.current?.focus();
+  }, [info?.widgetId]);
+
+  // 20260921-112107 (FR-009): while an entity chip is hovered, cards on other entities dim.
+  const [highlightEntity, setHighlightEntity] = React.useState<string | null>(null);
+  const infoBody = infoWidget ? (
+    <WidgetInfoBody
+      widget={infoWidget}
+      detail={detail.detail}
+      detailState={detail.state}
+      quarantinedSeqs={quarantinedSeqs}
+      onJumpToSeq={jumpTo}
+      slug={slug}
+      onEntityHover={setHighlightEntity}
+    />
+  ) : null;
+  const infoLabel = infoWidget ? `Widget info: ${infoWidget.title}` : 'Widget info';
+  const infoOverlay =
+    infoWidget && !docked ? (
+      <div className="wr-info-overlay">
+        <Modal title={infoWidget.title} onClose={closeInfo} width={720}>
+          <h2 className="wr-info-overlay-title" tabIndex={-1} ref={infoTitleRef}>
+            {infoLabel}
+          </h2>
+          {infoBody}
+        </Modal>
+      </div>
+    ) : null;
+  const infoDocked =
+    infoWidget && docked ? (
+      <SidePanel title={infoWidget.title} label={infoLabel} onClose={closeInfo} titleRef={infoTitleRef} className="wr-info">
+        {infoBody}
+      </SidePanel>
+    ) : null;
+  const expandOverlay = expanded ? (
+    <div className="wr-expand">
+      <Modal title={expanded.title} onClose={() => setExpanded(null)}>
+        <div className="wr-expand-body">
+          <div className="wg-body">
+            <WidgetBody widget={expanded} />
+          </div>
+        </div>
+      </Modal>
+    </div>
+  ) : null;
+
   // Feature 20260817-095429 (FR-015/FR-016): every card in the wall is a
-  // sortable item; expand/pin actions live in the card head.
-  const widgetItem = (w: WidgetVM, extra?: React.ReactNode): WallItem => ({
+  // sortable item. Feature 20260921-092354: its actions live in ONE ⋯ menu.
+  const widgetItem = (w: WidgetVM, pin?: { pinned: boolean; onPin?: () => void; onUnpin?: () => void }): WallItem => ({
     id: w.id,
     render: (chrome) => (
       <WidgetCard
@@ -310,12 +438,31 @@ export function CanvasPanel({
         flash={flashWidgetId === w.id}
         quarantinedSeqs={quarantinedSeqs}
         chrome={chrome}
-        fetching={fetching && Boolean(w.moduleId)}
-        onRefresh={onRefresh}
-        actions={
-          <CardActions title={w.title} expanded={() => <div className="wg-body"><WidgetBody widget={w} /></div>}>
-            {extra}
-          </CardActions>
+        fetching={Boolean(fetchingIds?.has(w.id)) || (fetching && Boolean(w.moduleId))}
+        menuOpen={menuOpenId === w.id}
+        // 20260921-102919: only a query-backed widget can be re-queried for a narrower range (R12).
+        onBrush={onBrush && w.moduleId ? (r) => onBrush(w.id, { from: new Date(r.fromMs).toISOString(), to: new Date(r.toMs).toISOString() }) : undefined}
+        onZoomOut={onZoomOut && w.override ? () => onZoomOut(w.id) : undefined}
+        dimmed={highlightEntity !== null && (!w.entity || entityKeyOf(w.entity) !== highlightEntity)}
+        sharedHoverMs={hoverMs}
+        onHoverChange={setHoverMs}
+        menu={
+          <WidgetMenu
+            widget={w}
+            slug={slug}
+            incident={incident}
+            onInfo={(returnFocus) => setInfo({ widgetId: w.id, returnFocus })}
+            onRefresh={onRefreshOne ? () => onRefreshOne(w.id) : onRefresh}
+            onExpand={() => setExpanded(w)}
+            onZoomOut={onZoomOut ? () => onZoomOut(w.id) : undefined}
+            onApplyRange={onApplyRange ? () => onApplyRange(w.id) : undefined}
+            pin={pin}
+            onHide={() => {
+              if (info?.widgetId === w.id) closeInfo();
+              hiddenApi.hide(w.id);
+            }}
+            onOpenChange={(open) => setMenuOpenId(open ? w.id : (cur) => (cur === w.id ? null : cur))}
+          />
         }
         footer={
           w.id === REMEDIATION_WIDGET_ID ? (
@@ -329,21 +476,14 @@ export function CanvasPanel({
     id: `artifact-${a.artifactId}`,
     render: (chrome) => <ArtifactCard key={a.artifactId} artifact={a} chrome={chrome} />,
   });
-  const pinAction = (w: WidgetVM): React.ReactNode => {
-    if (w.sourceSeq == null) return null;
-    if (w.pinned) {
-      return onUnpin ? (
-        <button type="button" className="wg-action" title="Remove from the shared canvas" onClick={() => onUnpin(w.sourceSeq as number)}>
-          unpin
-        </button>
-      ) : null;
-    }
-    return onPin ? (
-      <button type="button" className="wg-action" title="Show this widget on the shared canvas for everyone" onClick={() => onPin(w.sourceSeq as number)}>
-        ⌖ pin to canvas
-      </button>
-    ) : null;
+  const pinFor = (w: WidgetVM): { pinned: boolean; onPin?: () => void; onUnpin?: () => void } | undefined => {
+    if (w.sourceSeq == null) return undefined;
+    const seq = w.sourceSeq;
+    if (w.pinned) return onUnpin ? { pinned: true, onUnpin: () => onUnpin(seq) } : undefined;
+    return onPin ? { pinned: false, onPin: () => onPin(seq) } : undefined;
   };
+  const visible = (list: WidgetVM[]): WidgetVM[] => list.filter((w) => !hiddenApi.hidden.has(w.id));
+  const hiddenControl = <HiddenControl hidden={hiddenApi.hidden} titles={titles} onShow={hiddenApi.show} onShowAll={hiddenApi.showAll} />;
 
   // Sub-investigation mode (022): one member's dashboard + trail.
   if (sub) {
@@ -354,7 +494,7 @@ export function CanvasPanel({
     // construction (otherInvestigators only reads edge.* events).
     const others = otherInvestigators(events, sub.humanActorId);
     return (
-      <main className="wr-canvas">
+      <main className="wr-canvas" ref={canvasRef}>
         {/* Design revision 2026-09-03: the sub-investigation's own line (who,
             artifact count, the back control) sits at the end of the tab strip
             rather than on a header row of its own. */}
@@ -378,25 +518,35 @@ export function CanvasPanel({
             </>
           }
         />
-        <CanvasWall
-          slug={slug}
-          incident={incident}
-          scope={`sub:${sub.humanActorId}`}
-          items={[...sub.widgets.map((w) => widgetItem(w, pinAction(w))), ...sub.artifacts.map(artifactItem)]}
-          before={
-            sub.widgets.length === 0 ? (
-              <div className="wr-wall-empty">
-                <div>
-                  No dashboard yet.
-                  <small>Their agent adds widgets here with post_widget.</small>
-                </div>
-              </div>
-            ) : null
-          }
-        >
-          <SubInvestigationTrail sub={sub} />
-          <OtherInvestigatorsSection groups={others} />
-        </CanvasWall>
+        <div className="wr-canvas-split">
+          <div className="wr-wall-col">
+            <CanvasWall
+              slug={slug}
+              incident={incident}
+              scope={scope}
+              items={[...visible(sub.widgets).map((w) => widgetItem(w, pinFor(w))), ...sub.artifacts.map(artifactItem)]}
+              before={
+                <>
+                  {hiddenControl}
+                  {sub.widgets.length === 0 ? (
+                    <div className="wr-wall-empty">
+                      <div>
+                        No dashboard yet.
+                        <small>Their agent adds widgets here with post_widget.</small>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              }
+            >
+              <SubInvestigationTrail sub={sub} />
+              <OtherInvestigatorsSection groups={others} />
+            </CanvasWall>
+          </div>
+          {infoDocked}
+        </div>
+        {infoOverlay}
+        {expandOverlay}
       </main>
     );
   }
@@ -408,7 +558,7 @@ export function CanvasPanel({
   const hasContent = widgets.length > 0 || artifacts.length > 0 || pinnedWidgets.length > 0 || building;
   const total = widgets.length + pinnedWidgets.length;
   return (
-    <main className="wr-canvas">
+    <main className="wr-canvas" ref={canvasRef}>
       {/* Design revision 2026-09-03: the canvas note and the widget count ride
           the tab strip's right end; the canvas used to open with two header
           rows of its own (this note, then the main-context line) under the
@@ -431,18 +581,21 @@ export function CanvasPanel({
         }
       />
       {subNotice && <div className="wr-sub-notice">{subNotice}</div>}
+      <div className="wr-canvas-split">
+      <div className="wr-wall-col">
       <CanvasWall
         slug={slug}
         incident={incident}
-        scope="shared"
+        scope={scope}
         items={[
-          ...widgets.map((w) => widgetItem(w)),
-          ...pinnedWidgets.map((w) => widgetItem(w, pinAction(w))),
+          ...visible(widgets).map((w) => widgetItem(w)),
+          ...visible(pinnedWidgets).map((w) => widgetItem(w, pinFor(w))),
           ...artifacts.map(artifactItem),
         ]}
         before={
           <>
             {toolbar}
+            {hiddenControl}
             {extra}
             {!hasContent && (
               <div className="wr-wall-empty">
@@ -506,6 +659,11 @@ export function CanvasPanel({
         <HypothesisCard events={events} />
         <AgentActivityCard events={events} investigation={investigation} />
       </CanvasWall>
+      </div>
+      {infoDocked}
+      </div>
+      {infoOverlay}
+      {expandOverlay}
     </main>
   );
 }

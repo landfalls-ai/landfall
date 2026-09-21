@@ -72,6 +72,7 @@ configureOrgUi({
     integrations: (slug, section) => q({ org: '1', slug, tab: 'integrations', section }),
     grandbo: (slug) => q({ org: '1', slug, tab: 'grandbo' }),
     architecture: (slug) => q({ org: '1', slug, tab: 'architecture' }),
+    resources: (slug, key) => q(key ? { org: '1', slug, tab: 'resources', resource: key } : { org: '1', slug, tab: 'resources' }),
     settings: (slug, section) => q({ org: '1', slug, tab: 'settings', section }),
     me: (slug, tab) => q({ me: '1', slug, tab }),
     signIn: (returnTo) => q({ returnTo }),

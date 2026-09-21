@@ -34,6 +34,234 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Feature 20260921-092354 — the quiet face: handle on hover/focus, one dot, one ⋯ */
+.wg-handle {
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.wg-card:hover .wg-handle,
+.wg-card:focus-within .wg-handle,
+.wg-handle:focus-visible {
+  opacity: 1;
+}
+.wg-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  cursor: default;
+  flex: none;
+}
+.wg-dot:focus-visible {
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-menu {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--t3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+.wg-menu:hover,
+.wg-menu:focus-visible,
+.wg-menu[aria-expanded='true'] {
+  color: var(--ac);
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-menu-holder {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.wg-card--menu-open {
+  z-index: 5;
+}
+.wg-copied {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ac);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-handle {
+    transition: none;
+  }
+}
+
+/* Feature 20260921-092354 — the info view's sections (US2) */
+.wg-info {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.wg-info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wg-info-h {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wg-info-sub {
+  font-size: 11px;
+  color: var(--t3);
+  margin-top: 6px;
+}
+.wg-info-dl {
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.wg-info-dl dt {
+  color: var(--t3);
+  font-size: 11px;
+  padding-top: 1px;
+}
+.wg-info-dl dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--t1);
+}
+.wg-info-code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--sf2);
+  border-radius: 4px;
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+.wg-info-pre {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  background: var(--sf2);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  overflow-x: auto;
+  max-height: 260px;
+  color: var(--t1);
+}
+.wg-info-btn {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: var(--acdim);
+  border: 1px solid var(--acbd);
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.wg-info-btn:hover,
+.wg-info-btn:focus-visible {
+  border-color: var(--ac);
+  outline: none;
+}
+.wg-info-muted {
+  color: var(--t3);
+  font-size: 11.5px;
+}
+.wg-info-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-info-seqs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wg-info-seq {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: none;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.wg-info-seq--q {
+  color: var(--t3);
+  cursor: default;
+  text-decoration: line-through;
+}
+.wg-info-tablewrap {
+  overflow: auto;
+  max-height: 320px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+}
+.wg-info-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-info-table th,
+.wg-info-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--hair);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wg-info-table th {
+  position: sticky;
+  top: 0;
+  background: var(--sf2);
+  color: var(--t3);
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 10px;
+}
+.wg-info-tablefoot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wg-info-calls {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+}
+.wg-info-partial {
+  color: var(--am);
 }
 
 .wg-status {
@@ -125,6 +353,121 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  /* 20260921-102919: a legend entry is a toggle button */
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.wg-legend-item:hover,
+.wg-legend-item:focus-visible {
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-legend-item--off {
+  color: var(--t3);
+  text-decoration: line-through;
+}
+.wg-legend-item--off .wg-legend-swatch {
+  opacity: 0.3;
+}
+
+/* 20260921-102919: the range chip + back control, shown only while zoomed */
+.wg-range {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ac);
+  background: var(--acdim);
+  border: 1px solid var(--acbd);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+  flex: none;
+}
+.wg-range-back {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ac);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+.wg-range-back:hover,
+.wg-range-back:focus-visible {
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-card--zoomed {
+  border-left-color: var(--ac);
+}
+/* 20260921-112107 (FR-009): another entity is highlighted; this card is not it */
+.wg-card--dimmed {
+  opacity: 0.45;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-card--dimmed {
+    transition: none;
+  }
+}
+
+/* 20260921-102919: brush to zoom */
+.wg-tschart {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wg-tschart svg[data-brushable='true'] {
+  cursor: crosshair;
+}
+.wg-tschart svg:focus-visible {
+  outline: 1px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.wg-brush {
+  fill: var(--ac);
+  fill-opacity: 0.14;
+  stroke: var(--ac);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.wg-brush-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  fill: var(--ac);
+}
+.wg-crosshair--kb {
+  stroke: var(--ac);
+  stroke-dasharray: 1 3;
+}
+.wg-crosshair--shared {
+  stroke: var(--ac);
+}
+.wg-timeline--brushable {
+  cursor: crosshair;
+  user-select: none;
+}
+.wg-timeline--brushable:focus-visible {
+  outline: 1px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.wg-timeline-row--sel {
+  background: var(--acdim);
+}
+.wg-timeline-row[aria-current='true'] {
+  box-shadow: inset 2px 0 0 var(--ac);
 }
 .wg-legend-swatch {
   width: 10px;

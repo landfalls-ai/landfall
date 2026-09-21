@@ -285,12 +285,24 @@ export class SignalsService {
       (event) => event.type === TRIGGER_EVENT_TYPES.INCIDENT_TRIGGERED,
     );
     const raw = triggered?.payload?.['entity'] as
-      | { kind?: string; id?: string }
+      | { kind?: string; id?: string; relations?: unknown }
       | undefined;
 
+    // 20260921-112107 (research R1): the kind is passed through VERBATIM. The
+    // read-side `coerceEntityKind` that flattened every kind outside a closed
+    // four-member list to `unknown` is gone — the vocabulary is open, and a
+    // provider's `database`/`heartbeat`/`external_dependency` reaches the
+    // plugins as resolved. The `unknown`-keyed-off-the-incident fallback
+    // survives ONLY for a timeline with no entity at all.
     const entity: EntityRef =
       raw && typeof raw.id === 'string'
-        ? { kind: coerceEntityKind(raw.kind), id: raw.id }
+        ? {
+            kind: typeof raw.kind === 'string' && raw.kind.length > 0 ? raw.kind : 'unknown',
+            id: raw.id,
+            ...(Array.isArray(raw.relations) && raw.relations.length > 0
+              ? { relations: readRelations(raw.relations) }
+              : {}),
+          }
         : { kind: 'unknown', id: incidentId };
 
     return { ctx: { tenantId, actorId }, entity };
@@ -391,14 +403,21 @@ export class SignalsService {
   }
 }
 
-/** Narrow an arbitrary payload `kind` string to a known {@link EntityRef} kind. */
-function coerceEntityKind(kind: string | undefined): EntityRef['kind'] {
-  switch (kind) {
-    case 'cloudfront_distribution':
-    case 'alb_target_group':
-    case 'service':
-      return kind;
-    default:
-      return 'unknown';
+/**
+ * Reads the one-level `relations` an `incident.triggered` payload carries
+ * (`@landfall/contracts` `EntityRefSchema`), dropping malformed members.
+ */
+function readRelations(raw: unknown[]): EntityRef[] {
+  const out: EntityRef[] = [];
+  for (const r of raw) {
+    if (
+      r &&
+      typeof r === 'object' &&
+      typeof (r as { kind?: unknown }).kind === 'string' &&
+      typeof (r as { id?: unknown }).id === 'string'
+    ) {
+      out.push({ kind: (r as { kind: string }).kind, id: (r as { id: string }).id });
+    }
   }
+  return out;
 }

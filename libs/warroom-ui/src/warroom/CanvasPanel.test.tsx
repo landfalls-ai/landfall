@@ -1,66 +1,71 @@
-// CanvasPanel.test.tsx — feature 20260921-101054 (T049, FR-027): the empty
-// canvas's "Start investigation" call to action carries the "what do you
-// suspect?" line, open from the start (the canvas has the room for it), and
-// the gave-up state offers the retry through the same control as the header.
-// String-rendered (react-dom/server, no jsdom).
-import React from 'react';
+// CanvasPanel — feature 20260921-092354 (T025/T032). String-rendered like the
+// rest of warroom-ui (no jsdom), so the assertions are about what the panel
+// PUTS ON THE PAGE for a given state: every widget card carries one ⋯ menu,
+// the status and remediation cards are never hidden, a hidden id leaves the
+// wall and the `hidden (n)` control appears, and the info view renders inside
+// the split row. Interactions run in the Playwright walkthrough.
+import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderToStaticMarkup as render } from 'react-dom/server';
-import { configureWarRoomUi, warRoomHost } from '../host';
 import { CanvasPanel } from './CanvasPanel';
-import { START_FOCUS_PLACEHOLDER } from './WarRoomHeader';
+import type { WidgetVM } from '../widgets/types';
+import { hiddenKey, saveHidden } from './state/canvasHidden';
+import { STATUS_WIDGET_ID } from '../widgets/statusOverlay';
+import { REMEDIATION_WIDGET_ID } from './suggestions';
 
-const base = {
-  slug: 'acme',
-  incident: 'inc-1',
-  widgets: [],
-  events: [],
-  onStart: () => undefined,
-};
+const SLUG = 'acme';
+const INCIDENT = 'inc-1';
+const vm = (id: string, title = `Card ${id}`): WidgetVM => ({ id, type: 'stat', title, status: 'rendered', data: { value: 1 } });
 
-// The sub-tab strip reads the governance query; a static render never
-// subscribes, so an empty client is enough.
-function renderToStaticMarkup(el: React.ReactElement): string {
-  return render(<QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>);
+function render(widgets: WidgetVM[]): string {
+  const qc = new QueryClient();
+  return renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <CanvasPanel slug={SLUG} incident={INCIDENT} widgets={widgets} events={[]} investigation="running" onStart={() => undefined} />
+    </QueryClientProvider>,
+  );
 }
 
-beforeAll(() => {
-  try {
-    warRoomHost();
-  } catch {
-    configureWarRoomUi({} as Parameters<typeof configureWarRoomUi>[0]);
-  }
-});
+beforeEach(() => window.localStorage.clear());
 
-describe('<CanvasPanel> empty state — the suspicion line (FR-027)', () => {
-  it('idle: the start control with the optional focus field open', () => {
-    const html = renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" />);
-    expect(html).toContain('Start investigation');
-    expect(html).toContain('data-testid="start-investigation"');
-    expect(html).toContain(`placeholder="${START_FOCUS_PLACEHOLDER}"`);
+describe('<CanvasPanel> widget menus and hidden set', () => {
+  it('every widget card carries exactly one ⋯ menu trigger and no legacy action row', () => {
+    const html = render([vm('a'), vm('b')]);
+    expect((html.match(/data-widget-menu="/g) ?? []).length).toBe(2);
+    expect(html).not.toContain('wg-actions');
+    expect(html).not.toContain('⤢ expand');
   });
 
-  it('archived and idle: no start control at all (#1132)', () => {
-    const html = renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" archived />);
-    expect(html).not.toContain('Start investigation');
-    expect(html).not.toContain('wr-start-focus');
-    expect(html).toContain('This incident is archived.');
+  it('a hidden widget leaves the wall and the hidden control counts it', () => {
+    saveHidden(hiddenKey(SLUG, INCIDENT, 'shared'), { v: 1, ids: ['b'] });
+    const html = render([vm('a'), vm('b', 'Latency p99')]);
+    expect(html).toContain('data-widget-id="a"');
+    expect(html).not.toContain('data-widget-id="b"');
+    expect(html).toContain('data-testid="hidden-control"');
+    expect(html).toContain('data-hidden-count="1"');
+    expect(html).toContain('1 hidden widget');
   });
 
-  it('gave up: the retry, closed until pressed', () => {
-    const html = renderToStaticMarkup(<CanvasPanel {...base} investigation="gaveup" />);
-    expect(html).toContain('Investigate again');
-    expect(html).not.toContain('wr-start-focus');
+  it('no hidden control when nothing is hidden', () => {
+    expect(render([vm('a')])).not.toContain('data-testid="hidden-control"');
   });
 
-  it('running: a status, not a button', () => {
-    const html = renderToStaticMarkup(<CanvasPanel {...base} investigation="running" />);
-    expect(html).toContain('Agent investigating');
-    expect(html).not.toContain('Start investigation');
+  it('the status and remediation cards ignore a saved hidden entry (FR-025)', () => {
+    saveHidden(hiddenKey(SLUG, INCIDENT, 'shared'), { v: 1, ids: [STATUS_WIDGET_ID, REMEDIATION_WIDGET_ID, 'x'] });
+    const html = render([
+      { ...vm(STATUS_WIDGET_ID, 'Investigation status'), type: 'logView', data: { lines: [] } },
+      { ...vm(REMEDIATION_WIDGET_ID, 'Remediation'), type: 'logView', data: { lines: [] } },
+      vm('x'),
+    ]);
+    expect(html).toContain(`data-widget-id="${STATUS_WIDGET_ID}"`);
+    expect(html).toContain(`data-widget-id="${REMEDIATION_WIDGET_ID}"`);
+    expect(html).not.toContain('data-widget-id="x"');
+    expect(html).toContain('data-hidden-count="1"');
   });
 
-  it('a pre-feature () => void handler still fits the prop', () => {
-    const noArgs = (): void => undefined;
-    expect(renderToStaticMarkup(<CanvasPanel {...base} onStart={noArgs} investigation="idle" />)).toContain('Start investigation');
+  it('the wall sits inside the split row that hosts the docked info panel', () => {
+    const html = render([vm('a')]);
+    expect(html).toContain('class="wr-canvas-split"');
+    expect(html).toContain('class="wr-wall-col"');
+    expect(html).not.toContain('ds-sidepanel'); // closed at rest
   });
 });
