@@ -629,9 +629,16 @@ export function GraphBody({ data, slug, onEntityHover }: WidgetBodyProps): React
           </li>
         ))}
       </ul>
-      {anyInferred ? <p className="wg-graph-note">Dashed links were inferred from architecture documents and have not been confirmed by anyone.</p> : null}
+      {/* A producer's own legend wins; the built-in sentence is the fallback when a
+          payload has inferred links and says nothing about them itself. Rendering both
+          printed the same sentence twice, because the topology builder sets exactly
+          this legend (caught by the end-to-end test, not by review). */}
+      {d?.legend ? (
+        <p className="wg-graph-note">{d.legend}</p>
+      ) : anyInferred ? (
+        <p className="wg-graph-note">Dashed links were inferred from architecture documents and have not been confirmed by anyone.</p>
+      ) : null}
       {layout.omitted > 0 ? <p className="wg-graph-note">{layout.omitted} more not shown. Open the architecture map to see all of them.</p> : null}
-      {d?.legend ? <p className="wg-graph-note">{d.legend}</p> : null}
     </div>
   );
 }
