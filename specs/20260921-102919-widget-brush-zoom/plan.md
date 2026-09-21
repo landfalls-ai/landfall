@@ -41,8 +41,7 @@ state against an empty canvas; the chart must keep rendering to static markup wi
 
 **Post-design re-check (after Phase 1)**: unchanged.
 
-**Mandatory senior design review** (constitution v1.3.0): [not yet run; recorded in research.md
-once run].
+**Mandatory senior design review** (constitution v1.3.0): run 2026-09-21 against `03f46580`, 25 findings, 6 must-fix, all folded into research (R5, R7, R9, R12–R14), spec and contracts; record in `research.md` ("Senior design review").
 
 ## Project Structure
 
@@ -82,7 +81,11 @@ libs/warroom-ui/src/widgets/widgets.css              .wg-brush, .wg-brush-label,
 libs/warroom-ui/src/warroom/state/canvasOverrides.ts       NEW
 libs/warroom-ui/src/warroom/state/canvasOverrides.test.ts  NEW
 libs/warroom-ui/src/warroom/hooks/useWindowOverrides.ts    NEW
-libs/warroom-ui/src/warroom/hooks/useLiveWidgets.ts        overrides → windows; overridesKey; lastGood key; vm.override; refetchOne
+libs/warroom-ui/src/warroom/hooks/useLiveWidgets.ts        overrides ref → windows (NOT in the query key); per-widget lastGood key; vm.override + label; refetchOne with windows + sequence token
+apps/core-api/src/dashboards/live-resource-catalog.ts      Period from stepSecondsFor(bounds, 60) (research R9)
+apps/core-api/src/dashboards/live-resource-catalog.spec.ts +period cases
+libs/warroom-ui/src/warroom/CanvasToolbar.tsx              custom inputs follow view.window (research R13)
+libs/warroom-ui/src/warroom/CanvasToolbar.test.tsx         NEW
 libs/warroom-ui/src/warroom/hooks/useLiveWidgets.merge.test.ts  +override cases
 libs/warroom-ui/src/warroom/state/warroomStore.ts          +hoverMs
 libs/warroom-ui/src/warroom/CanvasPanel.tsx                overrides/onBrush/onZoomOut/onApplyRange wiring

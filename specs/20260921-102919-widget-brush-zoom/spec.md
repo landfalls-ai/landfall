@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260921-102919-widget-brush-zoom`
 **Created**: 2026-09-21
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
+**Status**: Planned <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. -->
 **Input**: User description: "Make the widgets clickable, meaning having the ability to zoom down in to a timeframe selected by marking a time on the widget." Phase 2 of `specs/20260921-widget-review/review.md` (Proposal A, plus improvement items 3, 4 and 8: legend toggle, cross-widget hover, deep links with a range).
 
 **Source**: the widget review; phase 1 (`specs/20260921-092354-widget-menu-info-view/`, PR #2262) shipped the card menu and info view this feature builds on.
@@ -138,7 +138,16 @@ already zoomed to the same range.
 
 ### Edge Cases
 
-- A widget with an index axis (no timestamps): no brush, no shared hover.
+- A widget with an index axis (no timestamps): no brush, no shared hover. A timeline row whose time
+  is a bare index is not part of any selection.
+- A data-only widget (shared edge widget, older snapshot): no brush; its chart still shows the
+  shared crosshair when its axis contains the hovered time.
+- Zooming one widget MUST NOT re-fetch the others: the brush issues one request naming one widget,
+  and the next live cycle carries every widget's own window in the one batched request.
+- Two quick brushes: the later selection wins; an earlier request that lands afterwards is dropped.
+- The toolbar's custom-range inputs show the applied range after "Apply this range to canvas", not
+  whatever was typed before.
+- The range chip shows local time like the chart's axis; the toolbar label keeps its existing form.
 - A widget whose refresh failed while zoomed keeps its last good data for the zoomed range, marked
   stale, exactly as today for the canvas window.
 - The zoomed widget is refreshed by the live cycle: it is requested with its own window each cycle;
@@ -160,12 +169,16 @@ already zoomed to the same range.
 
 **Brush and zoom**
 
-- **FR-001**: A time-axis chart and a timeline widget MUST let the viewer select a time span by
-  dragging (pointer or one-finger touch), drawing the selection while dragging.
+- **FR-001**: A query-backed (re-queryable) time-axis chart or timeline widget MUST let the viewer
+  select a time span by dragging (pointer or one-finger touch), drawing the selection while dragging.
+  A data-only widget (a shared edge widget, an older snapshot) has nothing to re-query and MUST NOT
+  offer a selection.
 - **FR-002**: A selection narrower than 6px or 30 seconds MUST be ignored; the hover tooltip MUST
   keep working during and after such an attempt.
-- **FR-003**: On release, the widget's own window MUST become the selection, clamped by the same
-  rules the canvas window obeys (maximum span, no future, start before end).
+- **FR-003**: On release, the widget's own window MUST become the selection, clamped to the chart's
+  own axis and to now (start no earlier than the axis start, end no later than the axis end or now);
+  a clamped selection under 30 seconds is ignored. The result always satisfies the canvas window
+  rules (maximum span, no future, start before end).
 - **FR-004**: A widget with its own window MUST be requested with that window; the step MUST follow
   the existing step rule for that span; other widgets in the same request MUST keep the canvas window.
 - **FR-005**: The card head MUST show the range and a back control while an override is active; the
@@ -189,16 +202,18 @@ already zoomed to the same range.
 
 - **FR-011**: Clicking a legend entry MUST toggle that series; shift-click MUST show only that series;
   a plain click on the sole visible series MUST restore all. The y-axis MUST rescale to the visible
-  series. State is per viewer and per session.
+  series and every series MUST keep its colour while others are hidden. State is per viewer and per
+  session.
 - **FR-012**: Hovering a time on one time-axis chart MUST show the crosshair and tooltip at the
   nearest point on every other time-axis chart on the canvas whose window contains that time; leaving
   MUST clear all.
 
 **Links**
 
-- **FR-013**: Copy link on a zoomed widget MUST include the range; opening such a link MUST, after
-  the events load, highlight the widget and set its override, then strip the parameters from the
-  address. An invalid range MUST produce a one-line notice and no override.
+- **FR-013**: Copy link on a zoomed widget MUST include the range (in both hosts); opening such a
+  link in the web app MUST, after the events load, highlight the widget and set its override, then
+  strip the parameters from the address. An invalid range MUST produce a one-line notice and no
+  override. (The Edge panel has no address bar and mints links only.)
 
 **Non-functional**
 
@@ -223,8 +238,11 @@ already zoomed to the same range.
 
 - **SC-001**: Zooming one widget on a 20-widget canvas issues one request naming one widget; the
   other 19 are not re-fetched.
-- **SC-002**: A zoom from a 3-hour window to a 17-minute span returns at least three times as many
-  points per series for that widget (the step rule at work), verified in the walkthrough fixture.
+- **SC-002**: For a source whose operation lets the platform choose the resolution (CloudWatch
+  metric statistics, Prometheus range queries, and the catalogued CloudWatch metrics once their fixed
+  60-second period follows the span), a zoom from a 3-hour window to a 17-minute span returns at least
+  three times as many points per series for that widget; verified in the walkthrough against a stub
+  that mirrors the server's step rule, and by a unit test of the server rule itself.
 - **SC-003**: Zooming, applying, toggling a legend entry and hovering write zero events to the
   incident record.
 - **SC-004**: Every zoom gesture has a keyboard equivalent; the walkthrough performs one zoom by

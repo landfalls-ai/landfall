@@ -40,6 +40,15 @@ range from it.
 
 ## Client (`libs/warroom-ui/src/api/warroom.ts`)
 
-`getWidgetsData(slug, incident, widgetIds, window?, windows?)`; `useLiveWidgets` sends `windows`
-built from the viewer's overrides restricted to `ids`; `refetchOne(id)` sends `[id]` with that
-widget's own window in `windows` when overridden.
+`getWidgetsData(slug, incident, widgetIds, window?, windows?)`; `useLiveWidgets` reads the viewer's
+overrides from a ref inside `queryFn` (never from the query key) and sends `windows` restricted to
+`ids`; `refetchOne(id)` sends `[id]` with that widget's own window in `windows` when overridden, with
+a per-widget sequence token so a superseded response is dropped. Last-good entries are keyed
+`widgetId|from..to` for an overridden widget and `widgetId|<canvas windowKey>` otherwise.
+
+## Server-side resolution (`apps/core-api/src/dashboards/live-resource-catalog.ts`)
+
+The mapped CloudWatch route computes `Period` from the requested bounds
+(`stepSecondsFor({fromMs, toMs}, 60)`) instead of the fixed 60, so a narrower window gets finer
+points; the generic route already does this through `applyWindow` for operations with a step
+descriptor.
