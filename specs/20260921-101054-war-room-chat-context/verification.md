@@ -84,6 +84,37 @@ different things, and one real interaction needed care: dev's "Ask Beacon about 
 prefill targeted the old `<input>`, which this feature replaced with a `<textarea>`, so the effect
 was repointed at the new ref and now also sets the caret state the mention picker reads.
 
+## Design correction (2026-09-21, operator review of the built room)
+
+The operator's words: so much information at the top that it made the chat itself small. Measured
+before changing anything, against an 874px panel: four stacked strips above the first message
+totalling **261px** (roster 92, a second copy of the context chips 93, search 33, filter 43),
+leaving the conversation **426px, 49%**. Chrome and conversation were almost exactly even in a
+product whose premise is that the conversation is the hero.
+
+The information was right; its weight was wrong. It is reference consulted occasionally, not text
+read continuously. It is now one **34px** room bar of chips, each opening a popover that holds the
+detail: stacked avatars for who is here, a Beacon chip with its state and current step, and a scope
+chip that absorbed both the Sources group and the entire duplicate top context strip. Search
+collapses to an icon that expands inline; the filter joins the same row. The chips above the
+composer stay, because that is where the control that creates them lives.
+
+Measured after: **chrome 41px, stream 681px, 78% of the panel.**
+
+`FR-001` and `FR-023` had mandated the rejected layout, so both are amended in `spec.md` with the
+measured reason, and a new `FR-001a` makes the conversation outranking its chrome a testable
+requirement rather than a matter of taste.
+
+## A conflicting PR silently blocks CI (recorded 2026-09-21)
+
+After a push, only the push-triggered `Verify Feature Branch` ran; the `CI` workflow did not fire
+at all, with no skipped or cancelled run to show for it. Cause: `dev` had moved again and put the
+PR into a CONFLICTING state, and GitHub cannot build the merge commit a `pull_request`-triggered
+workflow runs against, so it runs nothing. Not a flake, and re-running or re-pushing the same
+commit would never have helped. The fix is to merge the base in and resolve; CI fired within
+seconds of the PR going MERGEABLE again. Worth knowing because the absence of a run reads like a
+queue delay rather than a blocked state.
+
 ## Owed by the operator
 
 - Screenshots for the two new docs pages (`/architecture/war-room-chat`,
