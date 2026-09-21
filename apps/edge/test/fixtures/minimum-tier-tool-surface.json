@@ -8,7 +8,7 @@
     "against a recorded enumeration, so here it is.",
     "",
     "READ FROM: external/landfall-cli/internal/tools/tools.go at pin",
-    "cc08fe2f23881b6df009e1b9459148e0003133bf. The submodule must be initialized for",
+    "ba979d2056d132d2c36922d74d038afa69febdb0. The submodule must be initialized for",
     "this fixture to mean anything (T008) — against an empty directory a diff finds",
     "no difference and passes vacuously.",
     "",
@@ -46,7 +46,7 @@
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "cc08fe2f23881b6df009e1b9459148e0003133bf",
+    "pin": "ba979d2056d132d2c36922d74d038afa69febdb0",
     "submodulePath": "external/landfall-cli",
     "recordedOn": "2026-09-21",
     "recordedBy": "20260921-daemon-us3-us5"
