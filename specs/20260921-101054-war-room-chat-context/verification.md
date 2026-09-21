@@ -55,12 +55,28 @@ and the `local-investigation-harness` organization, with the operator's own `:30
 4. A gave-up run printed a raw engine dump into the run row. Clipped to one line.
 5. The queue-mode diagnosis consumer dropped the starter's focus. Now carried.
 
-## Not run
+## Review round (2026-09-21, after the PR opened)
 
-The repo's own `/code-review high` pass over this diff could not complete: its agents terminated on
-the account's monthly spend limit. Recorded rather than quietly skipped. The constitution's
-mandatory senior design review DID run, at the plan stage, and its 18 findings are fixed (see the
-end of `research.md`); what is missing is a second read of the finished diff.
+The repo's own `/code-review high` pass over this diff terminated on the account's monthly spend
+limit. Two automated review passes were posted on PR #2265 instead, and they covered that gap
+properly: between them they raised nine blocking findings. Every one was verified against the
+source before anything was changed, and every one was real. All nine are fixed, with twelve
+non-blocking items taken in the same pass. The reply on the PR lists them individually.
+
+**The finding that mattered most was filed as non-blocking.** One review noted that
+`room-context.service.ts`'s `past_incident` ref resolution read inside `withTenant` but without an
+explicit `tenantId` predicate, unlike every sibling case, and that no test proved the boundary
+held. Writing that test showed the boundary did NOT hold: attaching another organization's incident
+id from a room returned `201`. The read is now `findFirst` with the tenant in the `where`, RLS
+stays the outer guard, and both the integration suite and the unit fake assert it. A second finding
+was equally consequential for the product rather than for security: `ChatStream` declared the four
+card-control props and `RoomPanel` passed none of them, so memory proposals, related-incident
+judging, repo-mapping confirmation and the staged-review link rendered read-only for every viewer.
+Four of this feature's own headline requirements had no controls in the shipped product.
+
+CI's `verify` job is green on the branch tip (run 35605485911). The constitution's mandatory
+senior design review ran earlier, at the plan stage; its 18 findings are recorded at the end of
+`research.md`.
 
 `origin/dev` moved three commits ahead during implementation (the canvas widget-identity work) and
 was merged in; seven files conflicted. The resolutions kept both sides everywhere they added
