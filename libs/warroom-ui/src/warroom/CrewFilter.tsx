@@ -24,6 +24,7 @@ import type { Activity, Presence } from '../api/warroom';
 import { useWarroomStore } from './state/warroomStore';
 import { agentColor } from './agentColor';
 import { chipKey } from './chipKey';
+import { useDismiss } from './hooks/useDismiss';
 import { projectInvestigators, type RosterEntry } from './investigators';
 
 interface CrewFilterProps {
@@ -49,6 +50,12 @@ interface CrewFilterProps {
    * so they are shown from here. */
   voiceParticipants?: string[];
   speakingIdentities?: string[];
+  /** 2026-09-21 (the room bar): the filter lives INSIDE the one 34px row, so
+   * it may not own a row of its own. Compact keeps every behaviour — the same
+   * chips, the same "+N left" toggle, the same activity summary and sub-tab
+   * note — and moves all of it into a popover anchored to the toggle, closed
+   * by Escape or an outside click like the bar's other popovers. */
+  compact?: boolean;
 }
 
 /** A translucent tint of a participant hue, safe for a `var()` colour. */
@@ -79,12 +86,15 @@ export function CrewFilter({
   voiceMicMuted = false,
   voiceParticipants = [],
   speakingIdentities = [],
+  compact = false,
 }: CrewFilterProps): React.ReactElement | null {
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const expanded = useWarroomStore((s) => s.crewExpanded);
   const setExpanded = useWarroomStore((s) => s.setCrewExpanded);
   const [showLeft, setShowLeft] = React.useState(false);
+  const collapse = React.useCallback(() => setExpanded(false), [setExpanded]);
+  const dismissRef = useDismiss(compact && expanded, collapse);
   // Feature 20260817-095429 (FR-012): every investigator who contributed edge
   // activity, present/away/left — not only whoever is connected right now.
   const roster = React.useMemo(
@@ -159,14 +169,67 @@ export function CrewFilter({
     ? live.find((p) => p.humanActorId === speakingHumanActorId)
     : undefined;
 
+  // The expanded content: the chips, the activity summary and the sub-tab
+  // note. In the bar (compact) these sit in a popover anchored to the toggle;
+  // full-width they follow the head as they always have.
+  const body = expanded ? (
+    <>
+      <div className="wr-crew-chips">
+        <button
+          type="button"
+          className={`wr-crew-chip${subTab === 'all' ? ' wr-crew-chip--active' : ''}`}
+          onClick={() => setSubTab('all')}
+        >
+          All
+        </button>
+        {live.map(chip)}
+        {gone.length > 0 && (
+          <button
+            type="button"
+            className="wr-crew-chip wr-crew-chip--left-toggle"
+            onClick={() => setShowLeft((v) => !v)}
+            aria-expanded={showLeft}
+            title={showLeft ? 'Hide sessions that left' : 'Show sessions that left'}
+          >
+            {showLeft ? 'hide' : `+${gone.length}`} left
+          </button>
+        )}
+        {showLeft && gone.map(chip)}
+      </div>
+      {summary.length > 0 && (
+        <div className="wr-activity">
+          <b>Who's doing what:</b>{' '}
+          {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
+        </div>
+      )}
+      {subTab !== 'all' && (
+        <div className="wr-subtab-note">
+          Showing{' '}
+          <b>
+            {participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}
+          </b>
+          's sub-tab (their edge-agent trail).{' '}
+          <button type="button" onClick={() => setSubTab('all')}>
+            show all
+          </button>
+        </div>
+      )}
+    </>
+  ) : null;
+
   return (
-    <div className="wr-crew" data-expanded={expanded ? 'true' : 'false'}>
+    <div
+      className={`wr-crew${compact ? ' wr-crew--compact' : ''}`}
+      data-expanded={expanded ? 'true' : 'false'}
+      ref={compact ? dismissRef : undefined}
+    >
       <div className="wr-crew-head">
         <button
           type="button"
           className="wr-crew-toggle"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
+          aria-haspopup={compact ? 'dialog' : undefined}
           aria-label={expanded ? 'Collapse the investigator filter' : 'Expand the investigator filter'}
           title={expanded ? 'Collapse the investigator filter' : "Filter the feed to one investigator's trail"}
         >
@@ -263,48 +326,14 @@ export function CrewFilter({
           </span>
         )}
       </div>
-      {expanded && (
-        <div className="wr-crew-chips">
-          <button
-            type="button"
-            className={`wr-crew-chip${subTab === 'all' ? ' wr-crew-chip--active' : ''}`}
-            onClick={() => setSubTab('all')}
-          >
-            All
-          </button>
-          {live.map(chip)}
-          {gone.length > 0 && (
-            <button
-              type="button"
-              className="wr-crew-chip wr-crew-chip--left-toggle"
-              onClick={() => setShowLeft((v) => !v)}
-              aria-expanded={showLeft}
-              title={showLeft ? 'Hide sessions that left' : 'Show sessions that left'}
-            >
-              {showLeft ? 'hide' : `+${gone.length}`} left
-            </button>
-          )}
-          {showLeft && gone.map(chip)}
-        </div>
-      )}
-      {expanded && summary.length > 0 && (
-        <div className="wr-activity">
-          <b>Who's doing what:</b>{' '}
-          {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
-        </div>
-      )}
-      {expanded && subTab !== 'all' && (
-        <div className="wr-subtab-note">
-          Showing{' '}
-          <b>
-            {participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}
-          </b>
-          's sub-tab (their edge-agent trail).{' '}
-          <button type="button" onClick={() => setSubTab('all')}>
-            show all
-          </button>
-        </div>
-      )}
+      {body != null &&
+        (compact ? (
+          <div className="wr-crew-pop" role="dialog" aria-label="Filter the feed" data-testid="crew-filter-pop">
+            {body}
+          </div>
+        ) : (
+          body
+        ))}
     </div>
   );
 }

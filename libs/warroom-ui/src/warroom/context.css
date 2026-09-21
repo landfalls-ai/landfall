@@ -1,7 +1,12 @@
 /* context.css — the room's context chips and the composer's attach menu
    (feature 20260921-101054, FR-022/FR-023). Tokens only, both themes follow.
-   The strip renders twice: the full row under the roster (with a label and
-   "by <name>") and the compact row above the composer. */
+
+   2026-09-21 design correction: the full-width row that used to sit under the
+   roster is gone — it was 93px of permanent chrome for reference nobody reads
+   continuously. The same component now renders in the room bar's SCOPE
+   popover (`.wr-rb-pop .wr-ctxstrip`, styled in roster.css) and, still
+   inline, as the COMPACT row above the composer — the one that earns its
+   height, because that is where the "+" that creates an attachment lives. */
 
 .wr-ctxstrip {
   flex: none;

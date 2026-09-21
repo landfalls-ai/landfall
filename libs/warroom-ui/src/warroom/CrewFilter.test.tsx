@@ -50,4 +50,22 @@ describe('CrewFilter', () => {
     expect(html).toContain('color-mix(in srgb, var(--hue-');
     expect(html).not.toMatch(/var\(--hue-\d\)[0-9a-f]{2}/);
   });
+
+  // 2026-09-21 (the room bar): the filter no longer owns a 43px row. Compact
+  // renders the SAME control in the bar and moves its expanded content into a
+  // popover, so the row stays one row.
+  it('compact keeps the toggle and marks itself as a popover trigger', () => {
+    const html = renderToStaticMarkup(<CrewFilter compact presence={presence} summary={[]} />);
+    expect(html).toContain('wr-crew wr-crew--compact');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('Filter');
+    // Closed at rest: a static render sees the store's initial state.
+    expect(html).not.toContain('crew-filter-pop');
+  });
+
+  it('full-width is unchanged: no compact class, no popup role', () => {
+    const html = renderToStaticMarkup(<CrewFilter presence={presence} summary={[]} />);
+    expect(html).not.toContain('wr-crew--compact');
+    expect(html).not.toContain('aria-haspopup');
+  });
 });

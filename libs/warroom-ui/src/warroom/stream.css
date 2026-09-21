@@ -294,6 +294,18 @@
   outline: none;
   border-color: var(--ac);
 }
+/* 2026-09-21 (the room bar): the box no longer owns a 33px row. It opens
+   from ⌕ over the bar's own content, so it fills the slot it is given and its
+   results hang off that slot, not off a full-width strip's 14px gutters. */
+.wr-rb-search .wr-search-input {
+  height: 24px;
+  padding: 2px 10px;
+}
+.wr-rb-search .wr-search-pop {
+  left: 0;
+  right: 0;
+  top: calc(100% + 7px);
+}
 .wr-search-pop {
   position: absolute;
   left: 14px;

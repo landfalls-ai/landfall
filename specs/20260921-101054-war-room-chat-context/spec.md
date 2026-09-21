@@ -279,11 +279,20 @@ repository mapping from the room and see a change card for the window.
 
 **Roster and presence**
 
-- **FR-001**: The room MUST show a roster strip listing every present human with a presence
-  indicator, the house investigator with one of the states idle, investigating, replying and its
-  current step when investigating, every joined external agent named after its owner and the host
-  it runs in, and a Sources group listing the organization memory with the count of entries in
-  play plus every telemetry source and repository scoped to this incident.
+- **FR-001**: The room MUST make the following glanceable from a SINGLE row at the top of the
+  chat panel, about one line tall: who is present, the house investigator's state (idle,
+  investigating, replying) and its current step while investigating, every joined external agent
+  named after its owner and the host it runs in, and the room's scope (its attachments, the
+  organization memory with the count of entries in play, and every telemetry source and repository
+  scoped to this incident). Detail beyond what fits on that line MUST be reachable on demand, from
+  that row, rather than rendered permanently above the conversation. **Amended 2026-09-21 after
+  operator review of the built room**: the first implementation stacked four strips totalling
+  261px above the first message and left the conversation 49% of a 874px panel. The requirement is
+  the information, not the inventory: a reference the reader consults occasionally must not
+  permanently outrank the conversation it describes.
+- **FR-001a**: The conversation MUST be the largest thing in the panel. Chrome above the stream
+  MUST stay at one row; a change that pushes the stream below about two thirds of the panel at
+  the default height is a regression.
 - **FR-002**: A member viewing the room in a browser MUST count as present; the roster MUST never
   show zero people while at least one member has the room open.
 - **FR-003**: The roster MUST offer a per-room "Beacon is listening" control whose state is
@@ -349,8 +358,11 @@ repository mapping from the room and see a change card for the window.
   picker: a connected repository, an architecture-map component, a telemetry source, a time
   window, an artifact, or a past incident. Each attachment and removal MUST be an incident event
   attributed to the member.
-- **FR-023**: Attachments MUST render as chips above the composer and in a context strip at the
-  top of the room, and MUST be part of every agent's brief and updates.
+- **FR-023**: Attachments MUST render as chips above the composer, where the control that
+  creates them lives and where they are relevant while typing, and MUST be summarised in the room
+  bar's scope control with the detail one click away. They MUST be part of every agent's brief and
+  updates. **Amended 2026-09-21**: this originally required a second, permanent copy at the top of
+  the room. Built, it cost 93px of the panel to duplicate what already sat above the composer.
 - **FR-024**: When a component is pinned, the investigator's query planning and the signal
   catalog returned to any agent for this incident MUST be scoped to the component's tags, code
   lookups MUST use the component's confirmed repository mapping, and the canvas MUST be seeded from

@@ -66,9 +66,14 @@ export interface RoomSearchProps {
   incident: string;
   /** Override the jump (tests, hosts with their own scroller). */
   onJump?: (seq: number) => void;
+  /** 2026-09-21 (the room bar): the box now opens from an icon, over the
+   * bar's own content, so it takes the caret as it appears. */
+  autoFocus?: boolean;
+  /** Escape (or the bar's close control) hands the row back to the bar. */
+  onClose?: () => void;
 }
 
-export function RoomSearch({ slug, incident, onJump }: RoomSearchProps): React.ReactElement {
+export function RoomSearch({ slug, incident, onJump, autoFocus, onClose }: RoomSearchProps): React.ReactElement {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<RoomSearchHit[]>([]);
   const [searched, setSearched] = useState('');
@@ -121,6 +126,9 @@ export function RoomSearch({ slug, incident, onJump }: RoomSearchProps): React.R
         value={q}
         placeholder="Search the room…"
         aria-label="Search the room"
+        // The box only exists once the member has just pressed ⌕, so the
+        // caret belongs in it; it is never auto-focused on page load.
+        autoFocus={autoFocus}
         onChange={(e) => {
           setQ(e.target.value);
           setOpen(true);
@@ -130,6 +138,7 @@ export function RoomSearch({ slug, incident, onJump }: RoomSearchProps): React.R
           if (e.key === 'Escape') {
             setQ('');
             setOpen(false);
+            onClose?.();
           }
         }}
       />

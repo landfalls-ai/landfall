@@ -14,7 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatStream } from './ChatStream';
-import { RosterStrip } from './RosterStrip';
+import { BeaconPopover, RoomBar, ScopePopover } from './RoomBar';
 import { ContextStrip } from './ContextStrip';
 import { Composer } from './Composer';
 import { MemoryProposalCard } from './cards/MemoryProposalCard';
@@ -72,23 +72,25 @@ const events: IncidentEvent[] = [
   },
 ];
 
+const attachments = [
+  {
+    seq: 9,
+    kind: 'window' as const,
+    ref: { since: '2026-09-19T17:00:00Z', until: '2026-09-19T19:00:00Z' },
+    label: 'the deploy window',
+    by: { humanActorId: 'u1', displayName: 'Dana' },
+  },
+];
+
 function readOnlyRoom(): string {
   return [
-    withClient(<RosterStrip presence={[]} events={events} slug={SLUG} incident={INCIDENT} readOnly />),
-    renderToStaticMarkup(
-      <ContextStrip
-        attachments={[
-          {
-            seq: 9,
-            kind: 'window',
-            ref: { since: '2026-09-19T17:00:00Z', until: '2026-09-19T19:00:00Z' },
-            label: 'the deploy window',
-            by: { humanActorId: 'u1', displayName: 'Dana' },
-          },
-        ]}
-        readOnly
-      />,
-    ),
+    // 2026-09-21: the room bar, and the two popovers that hold its write
+    // controls — a static render cannot click one open, so they are rendered
+    // directly, which is also the only way this suite can see them at all.
+    withClient(<RoomBar presence={[]} events={events} slug={SLUG} incident={INCIDENT} attachments={attachments} readOnly />),
+    renderToStaticMarkup(<BeaconPopover state="investigating" step="Querying 5xx" listening />),
+    renderToStaticMarkup(<ScopePopover attachments={attachments} sources={[]} readOnly onDetach={() => undefined} />),
+    renderToStaticMarkup(<ContextStrip attachments={attachments} readOnly />),
     renderToStaticMarkup(<ChatStream events={events} investigation="idle" readOnly />),
     renderToStaticMarkup(<Composer onSend={() => undefined} sending={false} readOnly />),
     renderToStaticMarkup(
@@ -158,7 +160,8 @@ describe('a read-only viewer sees the room but cannot change it (FR-034)', () =>
     // Without this, a component that rendered nothing at all would pass the
     // first test for the wrong reason.
     const writable = [
-      withClient(<RosterStrip presence={[]} events={events} slug={SLUG} incident={INCIDENT} />),
+      renderToStaticMarkup(<BeaconPopover state="idle" listening onListening={() => undefined} />),
+      renderToStaticMarkup(<ScopePopover attachments={attachments} sources={[]} onDetach={() => undefined} />),
       renderToStaticMarkup(<Composer onSend={() => undefined} sending={false} />),
       renderToStaticMarkup(
         <MemoryProposalCard
@@ -176,6 +179,7 @@ describe('a read-only viewer sees the room but cannot change it (FR-034)', () =>
       ),
     ].join('\n');
     expect(writable).toContain('roster-listening');
+    expect(writable).toContain('wr-ctxstrip-remove');
     expect(writable).toContain('wr-composer');
     expect(writable).toContain('wr-card-btn');
   });

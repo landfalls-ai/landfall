@@ -1,5 +1,12 @@
-// The war-room column: roster strip, room search, crew filter, chat stream,
-// composer. Collapses to a 56px vertical rail.
+// The war-room column: one room bar, the chat stream, the composer (with its
+// own compact context strip). Collapses to a 56px vertical rail.
+//
+// 2026-09-21 design correction: the roster, the top context strip, the search
+// box and the crew filter were four stacked full-width strips — 261px of
+// permanent chrome that left the conversation 49% of the panel. They are now
+// one ~34px `RoomBar` of chips with popovers (see that file's header). The
+// COMPACT context strip above the composer stays: it carries the "+" that
+// creates an attachment, and it is the one that earns its height while typing.
 //
 // Feature 20260921-101054 (FR-015..FR-017, FR-019, FR-020): the panel owns
 // the reply state (a "reply" on a row → the composer's `replyTo`), appends
@@ -32,9 +39,7 @@ import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
 import { ContextStrip } from './ContextStrip';
-import { CrewFilter } from './CrewFilter';
-import { RoomSearch } from './RoomSearch';
-import { RosterStrip } from './RosterStrip';
+import { RoomBar } from './RoomBar';
 import { lastSeqOf, mergeEvents, nextExpectedSeq } from './hooks/eventsPolling';
 import { isSeqConflict, useAppendRoomEvent } from './hooks/useAppendRoomEvent';
 import type { ComposerSendInput } from './hooks/useComposer';
@@ -395,15 +400,21 @@ export function RoomPanel({
         onPointerUp={endResize}
         onPointerCancel={endResize}
       />
-      <RosterStrip presence={presence} events={events} slug={slug} incident={incident} readOnly={isReadOnly} />
-      {/* FR-023: what the incident is about, at the top of the room. */}
-      <ContextStrip attachments={attachments} readOnly={isReadOnly} onDetach={onDetach} pendingSeqs={detaching} />
-      {/* FR-019: search the room; a hit scrolls the stream to its row. */}
-      <RoomSearch slug={slug} incident={incident} />
-      <CrewFilter
+      {/* 2026-09-21: ONE bar — who is here (FR-001/FR-002), Beacon and its
+          listening toggle (FR-003), the room's scope and sources (FR-023),
+          search (FR-019) and the investigator filter — each a chip with a
+          popover, in place of the four stacked strips that used to take 261px
+          off the conversation. */}
+      <RoomBar
         presence={presence}
-        summary={summary}
         events={events}
+        slug={slug}
+        incident={incident}
+        readOnly={isReadOnly}
+        attachments={attachments}
+        onDetach={onDetach}
+        pendingSeqs={detaching}
+        summary={summary}
         speakingHumanActorId={speakingHumanActorId}
         onVoice={onVoice}
         voiceJoined={voiceJoined}
