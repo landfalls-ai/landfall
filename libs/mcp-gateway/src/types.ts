@@ -343,6 +343,14 @@ export interface ToolDescriptor {
   /** True for the ChatGPT aliases, which are advertised only behind the flag. */
   alias?: boolean;
   /**
+   * 20260921-160000 (MCP Apps): the UI resource that renders this tool's result.
+   * Set only on tools that carry widget data. `mcp-gateway.service.ts`'s
+   * `tools/list` mapping is what puts it on the wire as `_meta.ui.resourceUri` —
+   * that mapping builds each tool literal field by field, so a descriptor field it
+   * does not name is silently dropped.
+   */
+  uiResourceUri?: string;
+  /**
    * 20260906-204144-data-source-sdk (research R4): dispatchable ONLY on a
    * session pinned to one incident. An organization-scoped session is refused
    * at the gate, before the reader is touched: the signals proxy audits and
@@ -365,6 +373,19 @@ export interface ToolDescriptor {
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
+  /**
+   * 20260921-160000 (MCP Apps): optional metadata a host that implements the UI
+   * extension reads to decide which resource renders this result. A host that does
+   * not implement it ignores an unknown key, which is what makes fallback
+   * structural: `content` above is ALWAYS the full text, unchanged.
+   *
+   * Anything placed here that came from incident data must be serialized through
+   * `serializeToolMeta`, not dropped in raw. The design review caught the first
+   * draft proposing this field as a way AROUND the redaction gate, which would have
+   * made it the only payload in the connector to skip it — and the widget payload is
+   * the one that most needs it.
+   */
+  _meta?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------

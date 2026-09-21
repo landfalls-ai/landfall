@@ -35,6 +35,16 @@ export {
 } from './tools';
 
 export { dispatchTool } from './mapping';
+// 20260921-160000 (MCP Apps): the one UI resource this connector serves.
+export {
+  UI_CANVAS_URI,
+  MCP_APP_MIME,
+  UI_EXTENSION_KEY,
+  UI_RESOURCES,
+  uiResourceFor,
+  uiMetaFor,
+  type UiResourceDescriptor,
+} from './ui-resource';
 
 export {
   redact,
