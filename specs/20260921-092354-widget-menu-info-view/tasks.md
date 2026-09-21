@@ -85,7 +85,7 @@
 - [ ] T035 Edge panel check per research "Senior design review": open the panel against the local stack (memory `edge-cdp-testing-recipe`), confirm Copy link produces a link, CSV download lands, Ask Beacon prefills; record in `verification.md`
 - [x] T036 `specs/20260921-092354-widget-menu-info-view/verification.md`: screenshot list, the one-POST evidence for US3, the timeline seq count before/after link/ask/hide (SC-005), Edge notes from T035
 - [x] T037 Docs: one paragraph + two screenshots (menu, info panel) on `apps/docs/src/pages/reference/Widgets.tsx` (images to `apps/docs/public/images/widgets/`); keep `libs/widget-catalog/test/docs-snapshot.spec.ts` green (the catalogue itself is unchanged)
-- [ ] T038 Update `spec.md` status to `Planned` → `Implemented (PR #N)` on merge; PR to `dev` with the attribution trailer; squash-merge when verify is green (operator's standing CI-green directive for interactive PRs)
+- [x] T038 (PR #2262 open; squash-merge on green) Update `spec.md` status to `Planned` → `Implemented (PR #N)` on merge; PR to `dev` with the attribution trailer; squash-merge when verify is green (operator's standing CI-green directive for interactive PRs)
 
 ## Dependencies
 
