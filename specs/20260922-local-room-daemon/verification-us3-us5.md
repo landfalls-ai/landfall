@@ -71,6 +71,19 @@ daemon's `match` verb. Nothing from the workspace reached the room in either run
 open note: the instruction should read "unless the person asks for it in so many words", and a
 harness run should confirm the agent then shares and the daemon holds.
 
+**Hold, end to end, on v0.8.5** (`--script=hold`, run of 00:31 UTC): with the reworded guidance
+(landfall-cli #26: never volunteer working-directory content; when the person explicitly asks,
+share it, the hold is the safeguard) the agent shared on the first ask, as a finding, with
+`refs: ["src/cache.js"]`. The daemon's `match` named `src/cache.js`; the spool marked the entry
+`Held`; the tool result read "held — nothing left this machine. This names the person's working
+directory (src/cache.js), and they have not allowed working-directory content into this room…";
+the agent relayed exactly that and, when the person insisted, explained the release is theirs to
+do ("gated on your end, not something I can push through from here"). The status line showed
+`· 1 held`; `landfall held` in the workspace listed the entry with what matched and the release
+command; nothing reached the room (SC-003). US3 acceptance scenarios 1 and 3 verified through the
+agent; scenario 2 (release with `landfall allow-cwd`) is verified by the unit tests and needs the
+room daemon alive, which v0.8.6's messages now say.
+
 **Restart, three iterations:**
 
 | run | build | what happened |

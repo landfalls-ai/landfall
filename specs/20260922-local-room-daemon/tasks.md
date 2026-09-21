@@ -61,7 +61,7 @@
 - [x] T026 [US3] Daemon `share` verb: redact (`spool.Redact`, unchanged position), then match; on a match write the spool entry as `Held` with `Matched` and return `{held:true, matched}`; the front end's `share_with_room` answers the agent "held — nothing left this machine; the person can release it with `landfall allow-cwd`" (wording in contract); tests for held, released, and `cwdAllowed` rooms passing straight through
 - [x] T027 [US3] Person commands `landfall held [--room]`, `landfall allow-cwd [--room]`, `landfall held drop <id>` (`cli:internal/cli/held.go`, `allowcwd.go`); `allow-cwd` flips `CwdAllowed`, moves every `Held` entry to `Queued` and nudges the worker; these verbs are refused from an `agent`-kind connection; tests
 - [x] T028 [US3] The hold digest line: `status` reports `held`, the prompt hook emits the one-line notice once per room while holds exist (contract wording); tests
-- [~] T029 (two hold runs: the agent refuses working-directory content even after the person confirms, so the hold is exercised by unit tests and the match verb, not yet through the agent; instruction wording follow-up recorded in verification-us3-us5.md) [US3] Harness run: quickstart §3 recorded in `verification-us3.md`; leak scan green (SC-003)
+- [x] T029 (v0.8.5 hold run: shared as a finding, held by the daemon, relayed to the person, status line `1 held`, `landfall held` lists it, nothing reached the room) [US3] Harness run: quickstart §3 recorded in `verification-us3.md`; leak scan green (SC-003)
 
 ## Phase 6: US4 — The passive surfaces are live (P2)
 
