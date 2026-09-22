@@ -1,0 +1,254 @@
+// related-incidents.service.ts — related past incidents as hypothesis cards
+// (specs/20260921-101054-war-room-chat-context, T054, FR-029, research.md
+// R12). A continuous reactor, same shape as `chat-reaction.service.ts` and
+// `org-memory-extraction.service.ts`: subscribes to the tenant-wide incident
+// wildcard, and on `agent.run.started` calls the ONE org-memory read seam
+// (`OrgMemoryReadService.findRelevant`, `org-memory-read.service.ts`'s own
+// header) with the incident's title + entity hint, maps the returned
+// entries' `sourceIncidentIds` to up to three DISTINCT past incidents of this
+// tenant, and appends `related.suggested { candidates[] }` ONCE PER INCIDENT
+// — never re-suggested on a later run of the same incident.
+//
+// OCC CLAIM MARKER, same idiom as `org-memory-extraction.service.ts`'s
+// `claimStart`/`ChatReactionService.claim()`, but simpler: `related.suggested`
+// is its own marker — there is no separate started/completed pair, because
+// (unlike extraction) a partial failure here has no state to clean up, only
+// a missed suggestion a later run's own attempt would naturally retry. The
+// append is attempted at `expectedSeq`; a 409 re-reads the timeline and, if a
+// `related.suggested` row already landed (this instance's own retry, or a
+// concurrent replica's), the append is simply skipped — matching R12's "a
+// conflict re-reads the timeline and stops if one already exists" verbatim.
+//
+// `related.judged` (human-only, FR-029's "Related"/"Not related" controls)
+// upserts a `related_incident_judgments` row (migration 0068) — unique on
+// (tenant, incident, related incident, actor), so a later judgment by the
+// SAME actor on the SAME candidate replaces their earlier one, exactly the
+// data-model's stated contract. This is the table
+// `postgres-memory-retriever.ts`'s `findRelevant` reads to boost/penalize a
+// future ranking (T054's other half).
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
+import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
+import type { RelatedCandidate } from '@landfall/contracts';
+import type { MemoryEntry } from '@landfall/org-memory';
+import { IncidentsService } from '../incidents/incidents.service';
+import { OrgMemoryReadService } from './org-memory-read.service';
+import { deriveOpeningNarrative, type NarrativeRow } from '../diagnosis/opening-context';
+import { formatIncidentDisplayId } from '../incidents/incident-display-id';
+
+const AGENT_ACTOR = 'system:related-incidents';
+const RELATED_SUGGESTED_EVENT = 'related.suggested';
+const RELATED_JUDGED_EVENT = 'related.judged';
+/** FR-029: "up to three". */
+const MAX_CANDIDATES = 3;
+/** Wildcard subject for every tenant's incident events (streamKey `incident:{id}`). */
+const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
+
+@Injectable()
+export class RelatedIncidentsService implements OnModuleInit {
+  private readonly logger = new Logger(RelatedIncidentsService.name);
+  /** One suggestion pass in flight per incident at a time (mirrors
+   * `ChatReactionService.inFlight` — defends against a duplicate delivery
+   * landing while the first is still computing, on top of the durable
+   * "already suggested" check below). */
+  private readonly inFlight = new Set<string>();
+
+  constructor(
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly orgMemory: OrgMemoryReadService,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    // Same role gate as every other NATS-subscribing reactor in this codebase
+    // (20260825-service-extraction-roadmap, design-review F14): an ephemeral
+    // deliver-new consumer means every subscribing process reacts to every
+    // event, so the background worker importing OrgMemoryModule would suggest
+    // (and judge-record) TWICE without this gate.
+    if (!this.config.runsBackgroundRole('reactors')) {
+      this.logger.log('related-incidents reactor left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
+    try {
+      await this.bus.subscribe(INCIDENT_SUBJECT, (e) => this.onEvent(e));
+      this.logger.log(`related-incidents reactor listening on ${INCIDENT_SUBJECT}`);
+    } catch (err) {
+      this.logger.warn(`related-incidents subscribe failed (continuing without it): ${(err as Error).message}`);
+    }
+  }
+
+  /** Best-effort (throwing would nack + redeliver); never throws to the bus. */
+  private async onEvent(event: DomainEvent): Promise<void> {
+    try {
+      if (!event?.streamKey?.startsWith('incident:')) return;
+      if (event.type === RELATED_JUDGED_EVENT) {
+        await this.recordJudgment(event);
+        return;
+      }
+      if (event.type !== 'agent.run.started') return;
+
+      const incidentId = event.streamKey.slice('incident:'.length);
+      if (this.inFlight.has(incidentId)) return;
+      const slug = await this.slugForTenant(event.tenantId);
+      if (!slug) return;
+
+      this.inFlight.add(incidentId);
+      try {
+        await this.suggestRelated(slug, incidentId, event.tenantId);
+      } finally {
+        this.inFlight.delete(incidentId);
+      }
+    } catch (err) {
+      this.logger.warn(`related-incidents reactor error: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * On `agent.run.started`: look up the org's memory for something like this
+   * incident, map hits to up to three distinct past incidents, and append the
+   * card ONCE for the lifetime of this incident. Skips silently (FR-029: "up
+   * to three" — zero is a valid, unremarkable outcome) when there is nothing
+   * to suggest, and equally silently when a suggestion already exists.
+   */
+  private async suggestRelated(slug: string, incidentId: string, tenantId: string): Promise<void> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    if (tl.some((e) => e.type === RELATED_SUGGESTED_EVENT)) return; // once per incident (R12)
+
+    const state = await this.incidents.getState(slug, incidentId).catch(() => null);
+    const title = typeof (state?.state as Record<string, unknown> | undefined)?.['title'] === 'string' ? String((state!.state as Record<string, unknown>)['title']) : '';
+    const narrative = deriveOpeningNarrative(tl as unknown as NarrativeRow[]);
+    const topic = [title, narrative.entityHint].filter(Boolean).join(' ').trim();
+    if (!topic) return;
+
+    const entries = await this.orgMemory.findRelevant(tenantId, topic).catch((err: Error) => {
+      this.logger.warn(`related-incidents findRelevant failed for ${incidentId}: ${err.message}`);
+      return [] as MemoryEntry[];
+    });
+    if (!entries.length) return;
+
+    const candidates = await this.buildCandidates(tenantId, incidentId, entries);
+    if (!candidates.length) return;
+
+    await this.appendOnce(slug, incidentId, RELATED_SUGGESTED_EVENT, { candidates });
+  }
+
+  /**
+   * Map ranked memory entries (best-first — `findRelevant`'s own contract) to
+   * up to `MAX_CANDIDATES` DISTINCT past incidents, excluding the incident
+   * being investigated itself. `findRelevant` exposes no raw numeric score to
+   * this caller (`OrgMemoryReadService.findRelevant` returns `MemoryEntry[]`,
+   * already ordered, not `RankedEntry[]`), so a rank-derived score
+   * (`1 / (rank + 1)`, best entry first) stands in — monotonic with the
+   * retriever's own ordering, which is all a hypothesis card needs to sort
+   * by. A candidate cited by more than one entry keeps every citing entry's
+   * id in `entryIds` and the BEST (lowest-rank) score of the two.
+   */
+  private async buildCandidates(tenantId: string, incidentId: string, entries: readonly MemoryEntry[]): Promise<RelatedCandidate[]> {
+    const byIncident = new Map<string, { score: number; entryIds: string[] }>();
+    entries.forEach((entry, rank) => {
+      const score = 1 / (rank + 1);
+      for (const sourceId of entry.sourceIncidentIds) {
+        if (sourceId === incidentId) continue; // never suggest the incident to itself
+        const existing = byIncident.get(sourceId);
+        if (existing) {
+          existing.entryIds.push(entry.id);
+          existing.score = Math.max(existing.score, score);
+          continue;
+        }
+        if (byIncident.size >= MAX_CANDIDATES) continue; // stop admitting NEW distinct incidents past the cap; existing ones above still accrue their entries
+        byIncident.set(sourceId, { score, entryIds: [entry.id] });
+      }
+    });
+    if (byIncident.size === 0) return [];
+
+    const orgName = (await orgByTenantId(this.prisma, tenantId, { name: true }))?.name ?? '';
+    const ids = [...byIncident.keys()];
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, number: true, title: true } }),
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+
+    return ids
+      .filter((id) => byId.has(id)) // a stale/deleted incident id is silently dropped, never surfaced broken
+      .map((id) => ({ id, ...byIncident.get(id)! }))
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+      .slice(0, MAX_CANDIDATES)
+      .map((c) => {
+        const row = byId.get(c.id)!;
+        return {
+          incidentId: c.id,
+          displayId: formatIncidentDisplayId(orgName, row.number),
+          title: row.title ?? '',
+          score: c.score,
+          entryIds: c.entryIds,
+        };
+      });
+  }
+
+  /**
+   * `related.judged` (human-only): upsert the judgment row, unique on
+   * (tenant, incident, related incident, actor) — a later judgment by the
+   * same actor on the same candidate REPLACES the earlier one (data-model.md,
+   * migration 0068), never accumulates a history of flip-flops.
+   * `payload.incidentId` names the CANDIDATE incident (the table's
+   * `related_incident_id`); the investigated incident is the event's own
+   * `streamKey` (the table's `incident_id`) — the payload field and the
+   * column are deliberately named from two different vantage points (the
+   * card is "about" the candidate; the row is "for" the investigation), see
+   * `contracts/events.md`'s `related.judged` row.
+   */
+  private async recordJudgment(event: DomainEvent): Promise<void> {
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const relatedIncidentId = typeof payload['incidentId'] === 'string' ? payload['incidentId'] : '';
+    const verdict = payload['verdict'] === 'related' || payload['verdict'] === 'not_related' ? (payload['verdict'] as string) : '';
+    const actorId = typeof event.actorId === 'string' ? event.actorId : '';
+    if (!relatedIncidentId || !verdict || !actorId) return;
+    const incidentId = event.streamKey.slice('incident:'.length);
+
+    try {
+      await withTenant(this.prisma, event.tenantId, (tx) =>
+        tx.relatedIncidentJudgment.upsert({
+          where: {
+            tenantId_incidentId_relatedIncidentId_actorId: {
+              tenantId: event.tenantId,
+              incidentId,
+              relatedIncidentId,
+              actorId,
+            },
+          },
+          create: { tenantId: event.tenantId, incidentId, relatedIncidentId, actorId, verdict },
+          update: { verdict },
+        }),
+      );
+    } catch (err) {
+      this.logger.warn(`related.judged upsert failed for incident ${incidentId}: ${(err as Error).message}`);
+    }
+  }
+
+  private async slugForTenant(tenantId: string): Promise<string | null> {
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
+    return org?.slug ?? null;
+  }
+
+  /** Append with OCC retry; skips (does not retry/throw) once a
+   * `related.suggested` for this incident is already present — the "claim
+   * marker" IS the event itself, per R12. */
+  private async appendOnce(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      if (tl.some((e) => e.type === type)) return;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, AGENT_ACTOR);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer — re-read and reassess
+        throw e;
+      }
+    }
+    this.logger.warn(`could not append ${type} for incident ${incidentId} after retries`);
+  }
+}

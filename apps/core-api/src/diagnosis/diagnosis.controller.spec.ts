@@ -37,7 +37,7 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline);
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
   });
 
   it('refuses a premature manual start on a demo incident with neither LocalStack nor an agent connected', async () => {
@@ -53,7 +53,7 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline, { status: 'archived' });
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
   });
 });
 
@@ -71,6 +71,17 @@ describe('DiagnosisController.diagnose — no controller-level "already running"
     const { controller, diagnosis } = buildController(timeline);
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (FR-027, T048): the optional body.
+describe('DiagnosisController.diagnose — optional { focus } body', () => {
+  it('passes a body focus to the launcher, and an empty options object when the body carries none', async () => {
+    const { controller, diagnosis } = buildController([{ seq: 0, type: 'incident.triggered' }]);
+    await controller.diagnose('org', 'inc-1', req, { focus: 'the CDN origin' });
+    expect(diagnosis.launch).toHaveBeenLastCalledWith('org', 'inc-1', 'user-1', undefined, { focus: 'the CDN origin' });
+    await controller.diagnose('org', 'inc-1', req, {});
+    expect(diagnosis.launch).toHaveBeenLastCalledWith('org', 'inc-1', 'user-1', undefined, {});
   });
 });

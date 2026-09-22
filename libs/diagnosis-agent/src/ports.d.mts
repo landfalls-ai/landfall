@@ -131,18 +131,30 @@ export type DataQueryResult = unknown;
  * What the tools narrate to the host, one event per read attempt. Every site in
  * `tools.mjs` carries the full triple (discovery narrates `resource: '(discovery)'`,
  * the org-memory consultation narrates the topic as its resource).
+ *
+ * specs/20260921-101054-war-room-chat-context (research.md R5): a `step` is the
+ * one non-read narration — a short line of what the agent is about to do
+ * ("Querying core-api error rate"), emitted before a tool call. The host lands
+ * it as an `agent.step` timeline event `{ text, runSeq }`; the war room folds
+ * those into the run's live progress row.
  */
-export type NarrationEvent = {
-  kind: 'query' | 'query-failed' | 'denied';
-  source: string;
-  operation: string;
-  resource: string;
-  connection?: string;
-  account?: string;
-  params?: Record<string, unknown>;
-  /** `query-failed` only: `String(raw.error)`. */
-  error?: string;
-};
+export type NarrationEvent =
+  | {
+      kind: 'query' | 'query-failed' | 'denied';
+      source: string;
+      operation: string;
+      resource: string;
+      connection?: string;
+      account?: string;
+      params?: Record<string, unknown>;
+      /** `query-failed` only: `String(raw.error)`. */
+      error?: string;
+    }
+  | {
+      kind: 'step';
+      /** <= 200 chars; the host truncates anything longer. */
+      text: string;
+    };
 
 /** `post_finding`'s payload. `codeRef` and `snippet` travel together or not at all. */
 export type AgentFinding = {

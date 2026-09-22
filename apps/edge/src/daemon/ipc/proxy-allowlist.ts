@@ -84,6 +84,21 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/share/redeem`, 'ok', 'warroom.ts'),
   row('GET', `${I}/edge/presence`, 'ok', 'warroom.ts'),
   row('GET', `${I}/edge/summary`, 'ok', 'warroom.ts'),
+  // Feature 20260921-101054 (war-room chat and context). Presence: a panel
+  // viewer is counted by the daemon's own join, so these two are here for the
+  // web host's sake and are harmless from a panel. Everything else is the
+  // room's own scope and governance, reachable by any room member.
+  row('POST', `${I}/edge/presence/heartbeat`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/edge/presence/leave`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/edge/context/search`, 'ok', 'warroom.ts'),
+  row('GET', `${I}/context/sources`, 'ok', 'warroom.ts'),
+  row('POST', `${I}/context/attachments`, 'ok', 'warroom.ts'),
+  // The tail is the attached event's seq. Matched with the generic segment
+  // pattern like every other row: the allow-list routes, the controller
+  // validates (a non-integer seq is a 400 there, not a silent proxy miss).
+  row('DELETE', `${I}/context/attachments/${ID}`, 'ok', 'warroom.ts'),
+  // A paste becomes an incident artifact (FR-014); the GET rows are above.
+  row('POST', `${I}/artifacts`, 'ok', 'artifacts.ts'),
   row('GET', `${I}/artifacts`, 'ok', 'warroom.ts'),
   // `fetchArtifactBlob(openUrl)`: a server-derived path under the incident's
   // artifacts — the one row whose tail is not a fixed literal.
@@ -156,6 +171,15 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('DELETE', `/me/api-keys/${ID}`, '401', 'apiKeys.ts'),
   row('GET', `/o/${SLUG}/agent-definition`, '401', 'agentDefinition.ts'),
   row('PUT', `/o/${SLUG}/agent-definition`, '401', 'agentDefinition.ts'),
+  // Feature 20260921-101054 (FR-025): the organization's instructions
+  // document. Members read it, admins write it; both need an org session, so
+  // a guest is refused locally like every other `/o/<slug>` row.
+  row('GET', `/o/${SLUG}/instructions`, '401', 'instructions.ts'),
+  row('PUT', `/o/${SLUG}/instructions`, '401', 'instructions.ts'),
+  row('GET', `/o/${SLUG}/instructions/versions`, '401', 'instructions.ts'),
+  // FR-030: confirming a pending service-to-repository mapping from a change
+  // card. A write to the org's integration config, never to the repository.
+  row('POST', `/o/${SLUG}/integrations/github/repo-mappings/confirm`, '401', 'warroom.ts'),
   row('GET', `/o/${SLUG}/architecture-map`, '401', 'architectureMap.ts'),
   row('GET', `/o/${SLUG}/architecture-map/sources`, '401', 'architectureMap.ts'),
   row('POST', `/o/${SLUG}/architecture-map/sources`, '401', 'architectureMap.ts'),

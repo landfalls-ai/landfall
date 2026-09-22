@@ -38,7 +38,7 @@ import {
 } from '@landfall/warroom-ui';
 import { overlayFindingCount } from '@landfall/warroom-ui';
 import { countFindings } from '@landfall/warroom-ui';
-import { WarRoomHeader } from '@landfall/warroom-ui';
+import { WarRoomHeader, type StartInput } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
@@ -69,7 +69,7 @@ import { useWarroomOpened } from '../analytics/useViewOnce';
 import { useLiveRoom } from '@landfall/warroom-ui';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { usePresence } from '@landfall/warroom-ui';
-import { CanvasToolbar, useCanvasView, useLiveWidgets, useWindowOverrides, parseWindow } from '@landfall/warroom-ui';
+import { CanvasToolbar, useCanvasView, useLiveWidgets, useWindowOverrides, parseWindow, widensToIncident } from '@landfall/warroom-ui';
 import { useVetting } from '@landfall/warroom-ui';
 import { useVoice } from '@landfall/warroom-ui';
 import { useAttention } from '@landfall/warroom-ui';
@@ -405,7 +405,7 @@ export function WarRoomPage({
         }
       : null;
 
-  const startMutation = useMutation({ mutationFn: () => startDiagnosis(slug, incident) });
+  const startMutation = useMutation({ mutationFn: (input?: StartInput) => startDiagnosis(slug, incident, input) });
   // #1304: fold from the LATEST run marker, not "any conclusion ever" — a
   // gave-up run must not present as "✓ complete", and a retry after a gave-up
   // (a new agent.run.started) flips the room back to running.
@@ -457,7 +457,7 @@ export function WarRoomPage({
   const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = concludedButContradicted
     ? 'running'
     : rawInvestigation;
-  const onStart = (): void => startMutation.mutate();
+  const onStart = (input?: StartInput): void => startMutation.mutate(input);
   // #1031: the server refuses a manual start for a guided demo whose
   // dual-connection gate isn't satisfied yet (already a human sentence).
   const startError = startMutation.isError ? (startMutation.error as Error).message : null;
@@ -557,6 +557,8 @@ export function WarRoomPage({
         />
         <div className="wr-body">
           <RoomPanel
+            slug={slug}
+            incident={incident}
             events={events}
             presence={presence}
             summary={summary}
@@ -581,6 +583,11 @@ export function WarRoomPage({
             voiceMicMuted={voice.micMuted}
             voiceParticipants={voice.voiceParticipants}
             speakingIdentities={voice.speakingIdentities}
+            // 20260921-101054 (FR-031, 2026-09-21 review BLOCKING 1): the
+            // panel has no router of its own; "review" a staged finding
+            // navigates the same way the attention badge's votes-awaited
+            // click already does.
+            onReviewStaged={() => navigate(href.context(slug, incident))}
           />
           {view !== 'canvas' ? (
             <main className="wr-canvas" data-testid={`${view}-tab`}>
@@ -639,6 +646,14 @@ export function WarRoomPage({
               onBrush={onBrush}
               onZoomOut={onZoomOut}
               onApplyRange={onApplyRange}
+              // 20260921-180000: an empty card can widen the canvas to the incident window.
+              // The setter lives here because the window is the page's state; the panel
+              // has never held it.
+              onWidenToIncident={() => canvasView.setWindow('incident')}
+              // Not `window === 'incident'`: a viewer on "Last 24 hours" is not on the
+              // incident window either, and for a young incident that window is FORTY
+              // MINUTES, so the offer has to compare the ranges or it narrows.
+              wideningWidens={widensToIncident(canvasView.view.window, incidentOpenedAt)}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

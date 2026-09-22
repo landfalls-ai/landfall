@@ -473,6 +473,24 @@ export const PAGES: DocPage[] = [
       'How a war room’s shared main context works: how findings and proposals earn their way in, who can vote, how agents supply evidence without deciding, who pulled the current picture, how an item is voted out and how the agents that had it are told.',
   },
   {
+    // specs/20260921-101054-war-room-chat-context (T059, US4)
+    path: '/architecture/war-room-chat',
+    label: 'The war room chat',
+    section: 'Architecture',
+    title: 'The war room chat · Landfall Docs',
+    description:
+      'Who shares a room (people, Beacon, each responder’s own agent, and the organization’s memory as a source that never speaks), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and what a read-only viewer sees.',
+  },
+  {
+    // specs/20260921-101054-war-room-chat-context (T059, US4)
+    path: '/architecture/investigation-context',
+    label: 'What the investigation knows',
+    section: 'Architecture',
+    title: 'What the investigation knows · Landfall Docs',
+    description:
+      'The six kinds of context a room can attach, what pinning an architecture component changes, the organization instructions document, runbook links read from the triggering alert, steering an investigation, and the memory loop.',
+  },
+  {
     path: '/architecture/investigator-terminal',
     label: 'Your terminal and the CLI',
     section: 'Architecture',

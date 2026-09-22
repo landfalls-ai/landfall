@@ -10,3 +10,5 @@ export * from './window';
 export * from './gazetteer';
 export * from './palette';
 export * from './world';
+// 20260921-160000: the timeline fold, shared by the war room and the MCP connector.
+export { projectWidgets, pinnedWidgetSeqs, readEntity, needsResolution, type ProjWidget, type WidgetEvent, type ProjectedWidgetStatus } from './project';

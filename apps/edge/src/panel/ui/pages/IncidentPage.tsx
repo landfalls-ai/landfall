@@ -58,6 +58,7 @@ import {
   useLiveRoom,
   useLiveWidgets,
   useWindowOverrides,
+  widensToIncident,
   usePresence,
   useResolveIncident,
   useVetting,
@@ -65,6 +66,7 @@ import {
   useWarroomStore,
   warroomApi,
   type IncidentTab,
+  type StartInput,
   type SubInvestigation,
   type WidgetVM,
 } from '@landfall/warroom-ui';
@@ -237,7 +239,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         }
       : null;
 
-  const startMutation = useMutation({ mutationFn: () => warroomApi.startDiagnosis(slug, incident) });
+  const startMutation = useMutation({ mutationFn: (input?: StartInput) => warroomApi.startDiagnosis(slug, incident, input) });
   const lastRun = [...agentEvents].reverse().find((e) => e.type === 'agent.run.started' || e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
   const rawInvestigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
     ? 'running'
@@ -257,7 +259,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
       return events.some((a) => a.type === 'claim.admitted' && (a.payload as { claimSeq?: number } | null)?.claimSeq === e.seq);
     });
   const investigation = concludedButContradicted ? 'running' : rawInvestigation;
-  const onStart = (): void => startMutation.mutate();
+  const onStart = (input?: StartInput): void => startMutation.mutate(input);
   const startError = startMutation.isError ? (startMutation.error as Error).message : null;
 
   const openedAt = events[0]?.occurredAt ?? null;
@@ -326,6 +328,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           room wrote, never this page's chrome — `no-prose.spec.tsx` skips it. */}
       <div className="wr-body" data-content="">
         <RoomPanel
+          slug={slug}
+          incident={incident}
           events={events}
           presence={presence}
           summary={summary}
@@ -346,6 +350,10 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           voiceMicMuted={voice.micMuted}
           voiceParticipants={voice.voiceParticipants}
           speakingIdentities={voice.speakingIdentities}
+          // 20260921-101054 (FR-031, 2026-09-21 review BLOCKING 1): same
+          // callback-navigation seam `onOpenAttention` already uses above —
+          // the panel has no address bar of its own.
+          onReviewStaged={() => onNavigateTab('context')}
         />
         {tab !== 'canvas' ? (
           <main className="wr-canvas" data-testid={`${tab}-tab`}>
@@ -415,6 +423,14 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             onBrush={onBrush}
             onZoomOut={onZoomOut}
             onApplyRange={onApplyRange}
+            // 20260921-180000: an empty card can widen the canvas to the incident window.
+            // The setter lives here because the window is the page's state; the panel
+            // has never held it.
+            onWidenToIncident={() => canvasView.setWindow('incident')}
+            // Not `window === 'incident'`: a viewer on "Last 24 hours" is not on the
+            // incident window either, and for a young incident that window is FORTY
+            // MINUTES, so the offer has to compare the ranges or it narrows.
+            wideningWidens={widensToIncident(canvasView.view.window, incidentOpenedAt)}
             extra={
               <>
                 <OnCallPanel slug={slug} incident={incident} />

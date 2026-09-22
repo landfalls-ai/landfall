@@ -4,12 +4,13 @@
 // every other Edge-Bridge-reachable route already uses. Two controllers in one
 // file, same pattern as `declared-intent.controller.ts`'s member/admin split,
 // here it's incident-scoped vs. org-scoped instead (contracts/edge-bridge-tool.md).
-import { Controller, Get, Inject, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Inject, Logger, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
 import { AUTHORIZER, PoliciesGuard, RequirePermission, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { orgByTenantId, resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
+import { MemoryProposalService } from './memory-proposal.service';
 import { toIncidentDisplayIds } from './display-ids';
 
 async function requireTenantId(prisma: PrismaService, slug: string): Promise<string> {
@@ -31,10 +32,13 @@ async function requireTenant(prisma: PrismaService, slug: string): Promise<{ id:
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class OrgMemoryIncidentHistoryController {
+  private readonly logger = new Logger(OrgMemoryIncidentHistoryController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly read: OrgMemoryReadService,
     private readonly incidents: IncidentsService,
+    private readonly memoryProposals: MemoryProposalService,
   ) {}
 
   @Get()
@@ -42,6 +46,15 @@ export class OrgMemoryIncidentHistoryController {
     const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
     // 404s on an unknown incident, same as every other incident-scoped route.
     const raw = (await this.incidents.getState(slug, incidentId)) as { state?: { title?: string | null; severity?: string | null } };
+    // specs/20260921-101054-war-room-chat-context (T052b, research.md R11):
+    // the EventBus subscription that would normally apply a
+    // `memory.proposal.decided` is deliver-new only — replay any pair this
+    // reactor missed (e.g. it was down) before this route's own read, so a
+    // member who opens the incident's memory tab always sees the decision.
+    // Best-effort: a fold failure must not break the read itself.
+    await this.memoryProposals.foldDecisions(tenantId, incidentId).catch((e: unknown) => {
+      this.logger.warn(`memory-proposal foldDecisions failed for incident ${incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+    });
     const topic = [raw.state?.title, raw.state?.severity].filter(Boolean).join(' ') || incidentId;
     const entries = await this.read.findRelevant(tenantId, topic);
     // PR #464 review finding: never leave a raw incident id in a response this
@@ -109,6 +122,11 @@ export class OrgMemorySummaryController {
       ...(e.createdByName ? { createdByName: e.createdByName } : {}),
       createdAt: e.createdAt,
       updatedAt: e.updatedAt,
+      // T057: an accepted memory-proposal expiry (`org_memory_entries.
+      // expires_at`, migration 0068) — `null` for every entry without one
+      // (extraction, an admin's own hand-written entry, or a proposal
+      // accepted with no expiry).
+      expiresAt: e.expiresAt ?? null,
     }));
     const canAdminister = await this.authz.check(userSubject(req.user!.sub), 'admin', orgObject(tenantId));
     return { entries, canAdminister };

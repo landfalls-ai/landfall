@@ -4,6 +4,7 @@
 // admission, established-vs-open confidence, remediation tracks, attention) is
 // imported from its existing owning library, never re-derived here.
 import type { ParticipantKind } from '@landfall/edge-consolidation';
+import { CONTEXT_ATTACHMENT_KINDS } from '@landfall/contracts';
 
 /** One live participant, folded from the presence store, falling back to
  * `edge.participant.joined`/`left` identity when presence itself is unknown
@@ -74,6 +75,52 @@ export interface FrameBrief {
   awaitingDecision: AwaitingDecisionItem[];
 }
 
+/** The human a room-level decision is attributed to (feature 20260921-101054,
+ * contracts/brief.md). `displayName` is the server-stamped one from the payload;
+ * `humanActorId` is the row's actor. Never a raw id where a name exists. */
+export interface FrameActorRef {
+  humanActorId: string;
+  displayName?: string;
+}
+
+/** The six things a human can pin to a room as its scope (contracts/events.md).
+ * Derived from `@landfall/contracts`' `CONTEXT_ATTACHMENT_KINDS` (PR review:
+ * this list used to be hand-duplicated here, so a kind added to one and not
+ * the other would silently vanish from `get_brief`) — `context-frame` already
+ * imports `@landfall/contracts` elsewhere (`interrupt-policy.ts`, `route.ts`),
+ * so this is not a new dependency. */
+export type FrameAttachmentKind = (typeof CONTEXT_ATTACHMENT_KINDS)[number];
+
+export const FRAME_ATTACHMENT_KINDS: readonly FrameAttachmentKind[] = CONTEXT_ATTACHMENT_KINDS;
+
+/** One live attachment — a `context.attached` row not yet detached (R8). */
+export interface FrameAttachment {
+  /** The `context.attached` row's own seq: what a `context.detached` names. */
+  seq: number;
+  kind: FrameAttachmentKind;
+  /** Kind-specific ids, as strings (`{owner, repo}`, `{elementId}`, `{since, until}`, …). */
+  ref: Record<string, string>;
+  label: string;
+  by: FrameActorRef;
+  /** Set by the SERVER when it enriches labels and the component's element no
+   * longer exists; the pure projection never looks anything up (data-model.md). */
+  stale?: boolean;
+}
+
+/** The organization's current instructions document (R9), as the server
+ * passes it through `AssembleFrameOptions`. */
+export interface FrameInstructions {
+  version: number;
+  body: string;
+  componentSections: Record<string, string>;
+}
+
+/** What a human most recently asked Beacon to focus on (R14). */
+export interface FrameFocus {
+  focus: string;
+  by: FrameActorRef;
+}
+
 /** The single, freshness-stamped snapshot handed to an investigator on join/brief. */
 export interface ContextFrame {
   /** Increments only on a durable timeline event; a presence-only change never
@@ -87,6 +134,18 @@ export interface ContextFrame {
   /** Feature 20260904-130050: the widget types a joining agent may share, with
    * what each is for (the agent view of @landfall/widget-catalog). Static. */
   widgetCatalog?: Array<{ type: string; label: string; purpose: string; bestFor: string[]; dataShape: string }>;
+  /** Feature 20260921-101054 (contracts/brief.md): the room's pinned scope,
+   * folded from `context.attached`/`context.detached` by `projectAttachments`. */
+  attachments?: FrameAttachment[];
+  /** The organization's instructions document, passed through by the server
+   * (never derived from events). The manager brief does not carry it. */
+  instructions?: FrameInstructions;
+  /** Whether Beacon reacts to chat in this room (`beacon.listening.changed`,
+   * default true). */
+  listening?: boolean;
+  /** The current human focus for Beacon: the caller's, or the newest
+   * `steer.recorded` since the last run started. */
+  focus?: FrameFocus;
 }
 
 export type DeltaClass = 'addressed' | 'substantive' | 'routine';

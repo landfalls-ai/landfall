@@ -69,9 +69,11 @@ describe('event-name drift guard (plan.md Complexity Tracking)', () => {
   });
 
   // 13 → 15 (2026-08-17): `integration.connected` and `edge_agent.joined`
-  // added (activation instrumentation).
-  it('the lib declares the 15-event server canon', () => {
-    expect(server).toHaveLength(15);
+  // added (activation instrumentation). 15 → 27 (feature 20260921-101054):
+  // the twelve war-room chat-context timeline types, each folded by
+  // map-timeline-event.ts.
+  it('the lib declares the 27-event server canon', () => {
+    expect(server).toHaveLength(27);
   });
 
   it('apps/web matches the lib browser canon exactly (same set, same order)', () => {

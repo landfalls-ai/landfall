@@ -39,14 +39,21 @@ import {
   type McpScopeName,
   type SessionScope,
   type ToolResult,
+  MCP_APP_MIME,
+  UI_EXTENSION_KEY,
+  UI_RESOURCES,
+  uiResourceFor,
 } from '@landfall/mcp-gateway';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   ListToolsRequestSchema,
   CallToolRequestSchema,
+  ListResourcesRequestSchema,
+  ReadResourceRequestSchema,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
+import { MCP_APP_CANVAS_HTML } from './mcp-app-canvas.generated';
 import { McpIncidentReader } from './incident-reader';
 import { buildResourceUrl, normalizeResource } from './oauth-provider';
 
@@ -252,7 +259,32 @@ export class McpGatewayService {
 
     const server = new Server(
       { name: 'landfall-connector', version: '1.0.0' },
-      { capabilities: { tools: {} }, instructions: CONNECTOR_INSTRUCTIONS },
+      {
+        capabilities: {
+          tools: {},
+          // 20260921-160000 (MCP Apps). BOTH of these are load-bearing and both
+          // were missing from the first draft of that feature's plan:
+          //
+          // `resources` — the SDK's `assertRequestHandlerCapability` THROWS when a
+          // handler is registered for a capability that was not declared. Handlers
+          // are registered below, inside this per-request path, so omitting it is
+          // not a startup failure a smoke test catches: it is a 500 on every
+          // connector request, including ordinary tool calls with nothing to do
+          // with the UI extension.
+          //
+          // `extensions` — the UI extension is BILATERAL. A conforming host that
+          // sees no server declaration treats every tool as text-only and ignores
+          // `_meta.ui` entirely, so without this the whole feature silently does
+          // nothing while every test passes. Declaring is safe against this
+          // stateless, per-request transport precisely because it is fixed here at
+          // construction and carries no session state; INSPECTING the client's
+          // capabilities is what cannot work (a `tools/call` POST carries no
+          // `initialize`), and this connector never does.
+          resources: {},
+          extensions: { [UI_EXTENSION_KEY]: { mimeTypes: [MCP_APP_MIME] } },
+        },
+        instructions: CONNECTOR_INSTRUCTIONS,
+      },
     );
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -271,8 +303,34 @@ export class McpGatewayService {
           readOnlyHint: t.readOnly,
           ...(t.readOnly ? {} : { destructiveHint: false }),
         },
+        // 20260921-160000: the UI resource that renders this tool's result, for a
+        // host that implements the extension. This mapping builds each tool literal
+        // field by field, so a descriptor field not named here never reaches the
+        // wire — which is how a correct-looking `uiResourceUri` on the descriptor
+        // would otherwise have been silently dropped.
+        ...(t.uiResourceUri ? { _meta: { ui: { resourceUri: t.uiResourceUri } } } : {}),
       })),
     }));
+
+    // 20260921-160000 (MCP Apps): the UI resource. Gated on the same read scope
+    // every tool requires. The document carries NO tenant data — it is a static
+    // renderer, and the incident's widgets arrive separately in the tool result —
+    // but the gate is here anyway so that embedding data later cannot quietly
+    // become an ungated path.
+    const mayReadResources = (): boolean => scope.scopes.includes('mcp:read');
+    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+      resources: mayReadResources() ? UI_RESOURCES.map((r) => ({ ...r })) : [],
+    }));
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+      const uri = String((request.params as { uri?: unknown } | undefined)?.uri ?? '');
+      const descriptor = mayReadResources() ? uiResourceFor(uri) : undefined;
+      if (!descriptor) {
+        // Same answer for "not served here" and "not permitted", so the response
+        // never tells an unentitled caller what exists.
+        throw new Error(`resource not found: ${uri}`);
+      }
+      return { contents: [{ uri: descriptor.uri, mimeType: descriptor.mimeType, text: MCP_APP_CANVAS_HTML }] };
+    });
 
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const name = String(request.params?.name ?? '');

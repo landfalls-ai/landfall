@@ -89,17 +89,28 @@ export type DiscoveryInput = {
 /** A raw provider response, returned to the model untouched; only a truthy `error` is inspected. */
 export type DataQueryResult = unknown;
 
-/** One narrated read attempt; the engine always carries the full triple. */
-export type NarrationEvent = {
-  kind: 'query' | 'query-failed' | 'denied';
-  source: string;
-  operation: string;
-  resource: string;
-  connection?: string;
-  account?: string;
-  params?: Record<string, unknown>;
-  error?: string;
-};
+/**
+ * One narrated read attempt (the engine always carries the full triple), or —
+ * specs/20260921-101054-war-room-chat-context (research.md R5) — one `step`:
+ * a short line of what the agent is about to do ("Querying core-api error
+ * rate"), which the host lands as an `agent.step` timeline event.
+ */
+export type NarrationEvent =
+  | {
+      kind: 'query' | 'query-failed' | 'denied';
+      source: string;
+      operation: string;
+      resource: string;
+      connection?: string;
+      account?: string;
+      params?: Record<string, unknown>;
+      error?: string;
+    }
+  | {
+      kind: 'step';
+      /** <= 200 chars; the host truncates anything longer. */
+      text: string;
+    };
 
 export type AgentFinding = {
   text: string;

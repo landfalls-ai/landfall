@@ -20,8 +20,10 @@ import { getGovernanceSettings, type ContextItemRef } from '../api/governance';
 import { getMyOrganizations, isAdminRole, MY_ORGANIZATIONS_KEY } from '../api/me';
 import { useWarroomStore } from '../warroom/state/warroomStore';
 import { useAdmission } from '../warroom/hooks/useAdmission';
+import { useIncidentEvents } from '../warroom/hooks/useIncidentEvents';
 import { AutonomousModeBanner } from './AutonomousModeBanner';
-import { ContextTimeline, TONES, TONE_LABEL, buildTimelineEntries, countByTone, toneOf, type TimelineTone } from './ContextTimeline';
+import { ContextTimeline, TONES, TONE_LABEL, buildTimelineEntries, countByTone, sortTimelineEntries, toneOf, type TimelineTone } from './ContextTimeline';
+import { pinnedEntries } from './pinned';
 import { type ItemActions } from './ItemList';
 import { ProposeForm } from './ProposeForm';
 import { PullRoster } from './PullRoster';
@@ -52,6 +54,18 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
   // the two toggle mutations — shares its query cache with any other
   // `useAdmission` call in the room via the same queryKey.
   const admission = useAdmission(slug, incident);
+  // Feature 20260921-101054 (FR-016): pinned chat rows are timeline entries.
+  // The fold reads the room's own events query (shared cache key with the
+  // chat stream), so inside the war-room shell this costs no extra request.
+  const events = useIncidentEvents(slug, incident);
+  // BLOCKING 2 (2026-09-21 review): a pin on a still-staged claim must not
+  // leak its raw text past the admission gate — `admission.admittedSeqs` is
+  // the same set `ChatStream` uses to decide `StagedPlaceholder` vs. the
+  // full row.
+  const pinned = React.useMemo(
+    () => pinnedEntries(events, now ?? new Date().toISOString(), admission.admittedSeqs),
+    [events, now, admission.admittedSeqs],
+  );
   const qc = useQueryClient();
   const selectedRef = useWarroomStore((s) => s.selectedGovernanceRef);
   const setSelectedRef = useWarroomStore((s) => s.setSelectedGovernanceRef);
@@ -159,7 +173,7 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
 
   const { status, roster } = view;
   const notice = gateNotice(status);
-  const entries = buildTimelineEntries(view);
+  const entries = sortTimelineEntries([...buildTimelineEntries(view), ...pinned]);
   const counts = countByTone(entries);
   const open = new Set<string>();
   for (const e of entries) {

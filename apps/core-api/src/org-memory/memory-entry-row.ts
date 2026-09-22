@@ -17,6 +17,10 @@ export function toMemoryEntry(row: {
   createdByName?: string | null;
   createdAt: Date;
   updatedAt: Date;
+  // specs/20260921-101054-war-room-chat-context (T057, migration 0068):
+  // absent on any row read before this feature (older Prisma Client
+  // generations of the same table shape) — treated as never-expiring.
+  expiresAt?: Date | null;
 }): MemoryEntry {
   return {
     id: row.id,
@@ -38,5 +42,6 @@ export function toMemoryEntry(row: {
     ...(row.createdByName ? { createdByName: row.createdByName } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    ...(row.expiresAt ? { expiresAt: row.expiresAt.toISOString() } : {}),
   };
 }

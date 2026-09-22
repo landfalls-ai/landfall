@@ -13,7 +13,16 @@ export interface GovernanceSettings {
    * Default on; a change is audited as `governance.settings.changed` with
    * `setting: 'adminAdmit'` (FR-010). */
   adminAdmitEnabled: boolean;
+  /** specs/20260921-101054-war-room-chat-context (FR-021, T034): how long the
+   * investigator waits for a human to answer a question nobody addressed to it
+   * before it takes the turn itself. Milliseconds; `null` means the product
+   * default (`CHAT_REACTION_QUESTION_GRACE_MS`, 20 s). Absent on a server that
+   * predates the field, which the panel treats as `null`. */
+  chatQuestionGraceMs?: number | null;
 }
+
+/** The product default the panel shows when the organization has not set one. */
+export const DEFAULT_CHAT_QUESTION_GRACE_MS = 20_000;
 
 function governanceError(status: number, message: string): string {
   return status === 403 && message.startsWith('Request failed')
@@ -27,7 +36,12 @@ export async function getGovernanceSettings(slug: string): Promise<GovernanceSet
 
 export async function setGovernanceSettings(
   slug: string,
-  patch: { retractionDeliveryMode?: RetractionDeliveryMode; adminAdmitEnabled?: boolean },
+  patch: {
+    retractionDeliveryMode?: RetractionDeliveryMode;
+    adminAdmitEnabled?: boolean;
+    /** Milliseconds, or `null` to return to the product default. */
+    chatQuestionGraceMs?: number | null;
+  },
 ): Promise<GovernanceSettings> {
   return fetchJson(`${orgPath(slug)}/governance-settings`, {
     method: 'PATCH',

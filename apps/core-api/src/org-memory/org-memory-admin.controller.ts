@@ -4,13 +4,35 @@
 // Admin-gated exactly like every other admin-only mutation surface in this
 // platform (contracts/admin-api.md) — no new permission tier (R11).
 import { Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, UseGuards, Req } from '@nestjs/common';
+import { z } from 'zod';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
 import { computeTags, MEMORY_STORE, MemoryNotFoundError, type MemoryStore } from '@landfall/org-memory';
-import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, type CorrectMemoryEntry, type CreateMemoryEntry } from '@landfall/contracts';
+import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, type CorrectMemoryEntry } from '@landfall/contracts';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrgMemoryReadService } from './org-memory-read.service';
+
+/**
+ * specs/20260921-101054-war-room-chat-context (T057): `POST /o/:slug/memory`
+ * also accepts an optional `expiresAt` — an admin's hand-written entry can
+ * carry the same expiry an accepted in-room proposal can
+ * (`org_memory_entries.expires_at`, migration 0068). Built as a LOCAL
+ * `.extend()` of the shared `CreateMemoryEntrySchema` (`@landfall/contracts`)
+ * rather than widening that schema itself: `.extend()` on a `.strict()`
+ * ZodObject preserves the strict (no-unknown-keys) behaviour while adding
+ * the one new key, so every other consumer of `CreateMemoryEntrySchema` is
+ * unaffected. Validation: an ISO 8601 datetime string strictly in the
+ * future, or `null` (never-expires, the same as omitting the field). */
+export const CreateMemoryEntryWithExpirySchema = CreateMemoryEntrySchema.extend({
+  expiresAt: z
+    .string()
+    .datetime()
+    .refine((s) => Date.parse(s) > Date.now(), { message: 'expiresAt must be in the future' })
+    .nullable()
+    .optional(),
+});
+export type CreateMemoryEntryWithExpiry = z.infer<typeof CreateMemoryEntryWithExpirySchema>;
 
 /** The port's `MemoryNotFoundError` (unknown id OR an invalid-state
  * correction — byte-identical by design) is this controller's 404, exactly
@@ -79,7 +101,7 @@ export class OrgMemoryAdminController {
   @Post()
   async create(
     @Param('slug') slug: string,
-    @Body(new ZodValidationPipe(CreateMemoryEntrySchema)) body: CreateMemoryEntry,
+    @Body(new ZodValidationPipe(CreateMemoryEntryWithExpirySchema)) body: CreateMemoryEntryWithExpiry,
     @Req() req: SessionRequest,
   ) {
     const tenantId = await this.resolveTenantId(slug);
@@ -88,7 +110,14 @@ export class OrgMemoryAdminController {
     const tags = computeTags([body.title, body.summary, body.subjectKey].join(' '));
     return this.repo.createManual(
       tenantId,
-      { subjectType: body.subjectType, subjectKey: body.subjectKey, title: body.title, summary: body.summary, tags },
+      {
+        subjectType: body.subjectType,
+        subjectKey: body.subjectKey,
+        title: body.title,
+        summary: body.summary,
+        tags,
+        expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+      },
       actorUserId,
       actorName,
     );

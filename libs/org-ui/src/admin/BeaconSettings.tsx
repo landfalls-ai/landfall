@@ -15,26 +15,55 @@
 // (AuthBrandHeader.tsx:20) — no new asset, no cross-app import. Same
 // `.ds-figurehead` treatment as GrandboPage, so the two character-named
 // surfaces read as a pair rather than two one-off decorations.
+//
+// Feature 20260921-101054 (FR-025, research R9): the guidance is now the
+// organization's versioned instructions document. This screen reads the
+// current version's `body` from `GET /o/:slug/instructions` and writes
+// through `PUT /o/:slug/instructions`, preserving the per-component sections
+// the Investigation settings section owns. The default instructions and the
+// fixed rules still come from the agent definition read. The look is
+// unchanged.
+//
+// PR review finding (concurrent-edit data loss): a save here sends the
+// `baseVersion` this screen last loaded; the server refuses a stale one with
+// a 409 instead of silently overwriting a section the Investigation settings
+// screen saved underneath it. That refusal is shown as a distinct,
+// non-destructive notice with an explicit Reload control — the draft is left
+// untouched (never auto-reloaded, never auto-merged) so the admin can decide
+// whether to reload and reapply.
 import React, { useCallback, useEffect, useState } from 'react';
-import { getAgentDefinition, putAgentDefinition, type AgentDefinitionView } from '../api';
+import { getAgentDefinition, type AgentDefinitionView } from '../api';
+import {
+  INSTRUCTIONS_BODY_MAX,
+  getInstructions,
+  isInstructionsConflict,
+  putInstructions,
+  type InstructionsView,
+} from '../api/instructions';
 import { Button, SectionLabel } from '@landfall/warroom-ui';
 import { humanizeApiError } from '../features/org/apiErrors';
 import beaconMascot from '@landfall/warroom-ui/src/ds/assets/sprites/beacon-mascot.svg';
 
+const CONFLICT_MESSAGE = 'Someone else saved a newer version. Reload to see it, then reapply your change.';
+
 export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   const [view, setView] = useState<AgentDefinitionView | null>(null);
+  const [doc, setDoc] = useState<InstructionsView | null>(null);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     setError(null);
+    setConflict(false);
     try {
-      const v = await getAgentDefinition(slug);
+      const [v, d] = await Promise.all([getAgentDefinition(slug), getInstructions(slug)]);
       setView(v);
-      setDraft(v.orgInstructions ?? '');
+      setDoc(d);
+      setDraft(d.body);
     } catch (err) {
       setError(humanizeApiError(err, 'Could not load the agent definition.'));
     } finally {
@@ -46,25 +75,38 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
     void load();
   }, [load]);
 
-  async function save(orgInstructions: string | null): Promise<void> {
+  async function save(body: string): Promise<void> {
     setSaving(true);
     setError(null);
+    setConflict(false);
     try {
-      const v = await putAgentDefinition(slug, orgInstructions);
-      setView(v);
-      setDraft(v.orgInstructions ?? '');
+      // The sections are this document's other half (Settings → Investigation);
+      // carry the ones we loaded so a body-only save keeps them. `baseVersion`
+      // is what makes that safe: the write is refused, not silently applied,
+      // if the document moved since this screen last loaded it.
+      const d = await putInstructions(slug, { body, componentSections: doc?.componentSections ?? {}, baseVersion: doc?.version ?? 0 });
+      setDoc(d);
+      setDraft(d.body);
     } catch (err) {
-      setError(humanizeApiError(err, 'Could not save the agent definition.'));
-      await load(); // resync — the server is the authority on what was stored
+      if (isInstructionsConflict(err)) {
+        // Non-destructive: leave the draft exactly as the admin typed it and
+        // let them choose to reload, rather than silently resyncing (which
+        // would discard the edit they were trying to save) or merging.
+        setConflict(true);
+        setError(CONFLICT_MESSAGE);
+      } else {
+        setError(humanizeApiError(err, 'Could not save the agent definition.'));
+        await load(); // resync — the server is the authority on what was stored
+      }
     } finally {
       setSaving(false);
     }
   }
 
   if (loading) return <div className="card"><h1>Beacon</h1><p className="muted small">Loading…</p></div>;
-  if (!view) return <div className="card"><h1>Beacon</h1>{error && <p className="error">{error}</p>}</div>;
+  if (!view || !doc) return <div className="card"><h1>Beacon</h1>{error && <p className="error">{error}</p>}</div>;
 
-  const dirty = draft.trim() !== (view.orgInstructions ?? '');
+  const dirty = draft.trim() !== doc.body.trim();
 
   return (
     <div className="card">
@@ -108,26 +150,42 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
         className="ds-input"
         style={{ width: '100%', minHeight: 120, fontSize: 13 }}
         value={draft}
-        maxLength={2000}
+        maxLength={INSTRUCTIONS_BODY_MAX}
         disabled={saving}
         placeholder="e.g. Prioritize the payments service. We call our staging environment &quot;canary.&quot;"
         onChange={(e) => setDraft(e.target.value)}
       />
-      <p className="muted small">{draft.length}/2000</p>
+      <p className="muted small">
+        {draft.length.toLocaleString()}/{INSTRUCTIONS_BODY_MAX.toLocaleString()}
+        {doc.version > 0 ? ` · current: v${doc.version}` : ''}
+        {' · per-component sections and the version history are under Settings → Investigation'}
+      </p>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-        <Button variant="primary" disabled={saving || !dirty} onClick={() => void save(draft)}>
+        <Button variant="primary" disabled={saving || !dirty} onClick={() => void save(draft.trim())}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         <Button
           variant="ghost"
-          disabled={saving || !view.orgInstructions}
-          onClick={() => void save(null)}
+          disabled={saving || !doc.body}
+          onClick={() => void save('')}
         >
           Revert to default
         </Button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+          {conflict && (
+            <>
+              {' '}
+              <Button variant="outline" small disabled={saving} onClick={() => void load()}>
+                Reload
+              </Button>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }

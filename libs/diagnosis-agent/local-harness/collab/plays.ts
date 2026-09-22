@@ -8,6 +8,7 @@
 // tool surface of a REAL `landfall serve` process, and every unlock (admit /
 // corroborate) through the real REST route a human's browser would call.
 import { randomBytes } from 'node:crypto';
+import { api } from '../bootstrap';
 import { makeCheck, type Check } from '../report';
 import {
   adminAdmit,
@@ -20,7 +21,7 @@ import {
   speakIntoVoiceRoom,
   type TimelineEvent,
 } from './incident';
-import type { AgentHandle, CollabContext, DeliveryRecord } from './types';
+import type { AgentHandle, CollabContext, DeliveryRecord, Investigator } from './types';
 
 /** A letters-only marker: no digits, so it can never trip the CLI's
  * deterministic finding classifier (`"50"`, `"5xx"`, ...) by accident. */
@@ -858,4 +859,254 @@ export async function runSearchPlay(ctx: CollabContext, needle: string): Promise
       genuineEvidence: ok,
     }),
   ];
+}
+
+// ---- plays 8 + 9: the room's own conversation, as agents and Beacon see it ---
+//
+// specs/20260921-101054-war-room-chat-context (T036; spec FR-021 / SC-003,
+// research.md R7). Two plays about the HUMAN side of the room. Both post as the
+// investigators themselves through the same `POST …/events` route a browser
+// uses (chat.message and chat.reaction are human-only event types, and the
+// server stamps the sender's display name), never through an agent.
+//
+//   reactions-visible-to-agents: A posts a message, B reacts "confirmed" to it,
+//   and B's agent must see the `chat.reaction` row through its own tools.
+//
+//   beacon-quiet-on-room-talk: A and B exchange four plain statements (no
+//   question mark, no `@agent`, no leading "Beacon", no question opener) and
+//   Beacon must NOT take a turn on any of them; then A mentions `@agent` and
+//   exactly one reply must arrive. This play needs a core-api whose
+//   `CHAT_REACTION_ALWAYS_REPLY` is unset or `false` (the default since this
+//   feature; the 2026-09-13 "always reply" directive was reversed by R7) — with
+//   it on, Beacon answers every line and the quiet half fails by design. The
+//   reply half is the ONE place in this harness that needs a model behind
+//   core-api (the same Beacon the feature-119 `chat-reply` check waits on), so it
+//   polls up to five minutes like that check; `--skip=quiet` leaves it out of a
+//   model-less run.
+
+/** The `chat.reaction` payload as a human posts it (`ChatReactionPayloadSchema`). */
+export type ReactionKind = 'on_it' | 'confirmed' | 'ruled_out' | 'pin';
+
+/** Mirrors `isQuestionOrMention` + `isDirectedAddress` in
+ * `apps/core-api/src/diagnosis/reaction-policy.ts`: true when the text is
+ * plain room talk that must never earn Beacon a turn — no mention, no leading
+ * "Beacon", no trailing `?`, no question opener. Kept here, tested, so the
+ * play's fixture lines cannot drift into something the policy treats as a
+ * question. */
+export function isPlainRoomTalk(text: string, mention = '@agent'): boolean {
+  const t = String(text ?? '').trim();
+  if (!t) return false;
+  if (t.toLowerCase().includes(mention.toLowerCase())) return false;
+  if (/^beacon\s*[:,]?\s+/i.test(t) || /^beacon$/i.test(t)) return false;
+  if (t.endsWith('?')) return false;
+  return !/^(who|what|when|where|why|how|which|is|are|was|were|do|does|did|can|could|should|would|will|has|have|any|status|update)\b/i.test(
+    t,
+  );
+}
+
+/** The four statements A and B trade. Each carries the run's marker so the
+ * rows are unmistakably this play's, and each is asserted plain by the test. */
+export function roomTalkLines(m: string): string[] {
+  return [
+    `${m} I am looking at the cache tier now, hit ratio dropped right after the deploy`,
+    `${m} same here, origin p99 went from under two hundred ms to four seconds`,
+    `${m} the TTL change in the deploy looks like the thing, checking the config diff`,
+    `${m} agreed, I will pull the rollout timeline next`,
+  ];
+}
+
+/** The mention that must earn exactly one turn once the room has gone quiet. */
+export const DIRECTED_QUESTION = '@agent what changed?';
+
+/** Every `agent.message` that replies (`inReplyToSeq`) to a row in [from, to]. */
+export function repliesInRange(events: TimelineEvent[], from: number, to: number): TimelineEvent[] {
+  return events.filter((e) => {
+    if (e.type !== 'agent.message') return false;
+    const r = e.payload?.['inReplyToSeq'];
+    return typeof r === 'number' && r >= from && r <= to;
+  });
+}
+
+/** The `chat.reaction` row of `kind` targeting `targetSeq`, if present. */
+export function findReaction(events: TimelineEvent[], targetSeq: number, kind: ReactionKind): TimelineEvent | undefined {
+  return events.find(
+    (e) => e.type === 'chat.reaction' && e.payload?.['targetSeq'] === targetSeq && e.payload?.['kind'] === kind,
+  );
+}
+
+/** Append a human-only event as `who`, retrying once on a 409 with a freshly
+ * read `expectedSeq` (the optimistic-concurrency pattern `checks/chat.ts` uses).
+ * Returns the seq the row landed at. */
+async function appendAsHuman(
+  ctx: CollabContext,
+  who: Investigator,
+  type: 'chat.message' | 'chat.reaction',
+  payload: Record<string, unknown>,
+): Promise<number> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const timeline = await readTimeline(who.accessToken, ctx.orgSlug, ctx.incidentId);
+    const expectedSeq = timeline.reduce((max, e) => Math.max(max, e.seq ?? 0), 0) + 1;
+    const res = await api(`/o/${ctx.orgSlug}/incidents/${ctx.incidentId}/events`, {
+      method: 'POST',
+      token: who.accessToken,
+      body: { type, expectedSeq, payload },
+    });
+    if (res.ok) {
+      const row = (await res.json()) as { seq?: number };
+      return typeof row.seq === 'number' ? row.seq : expectedSeq;
+    }
+    if (res.status === 409 && attempt === 0) continue;
+    throw new Error(`${type} post as ${who.name} failed: ${res.status} ${await res.text()}`);
+  }
+  throw new Error(`${type} post as ${who.name} lost the seq race twice`);
+}
+
+/** Two distinct humans when the run has them (the play is about what crosses
+ * between people); the owner twice otherwise, and the check says so. */
+function twoHumans(ctx: CollabContext): { a: Investigator; b: Investigator; distinct: boolean } {
+  const a = ctx.investigators[0];
+  const b = ctx.investigators.find((i) => i !== a);
+  return { a, b: b ?? a, distinct: Boolean(b) };
+}
+
+export async function runReactionsVisiblePlay(ctx: CollabContext): Promise<Check[]> {
+  const start = Date.now();
+  const id = 'reactions-visible-to-agents';
+  const { a, b, distinct } = twoHumans(ctx);
+  const observer = ctx.agents.find((ag) => ag.investigator === b) ?? ctx.agents[0];
+  const m = marker('react');
+
+  const targetSeq = await appendAsHuman(ctx, a, 'chat.message', {
+    text: `${m} I think the deploy is the trigger, marking it on the board`,
+    actorType: 'human',
+  });
+  ctx.log(`  ${a.name} posted chat.message seq ${targetSeq}`);
+  const reactionSeq = await appendAsHuman(ctx, b, 'chat.reaction', { targetSeq, kind: 'confirmed' });
+  const publishedAt = Date.now();
+  ctx.log(`  ${b.name} reacted confirmed → chat.reaction seq ${reactionSeq}`);
+
+  // The row must reach B's agent through its own read; get_updates first so a
+  // read_timeline does not drain the delta the way the voice play records.
+  const viaUpdates = await poll(
+    async () => {
+      const text = await observer.proc.call('get_updates', {});
+      return text.includes('chat.reaction') || text.includes(`#${reactionSeq}`) ? text : null;
+    },
+    Math.min(ctx.observeTimeoutMs, 20_000),
+  );
+  const viaTimeline = await poll(
+    async () => findReaction(await agentTimeline(observer), targetSeq, 'confirmed') ?? null,
+    ctx.observeTimeoutMs,
+  );
+  const seen = viaTimeline.value !== null;
+  ctx.deliveries.push({
+    play: id,
+    publisher: b.name,
+    observer: observer.label,
+    publishedAt,
+    visibleAt: seen ? Date.now() : null,
+    latencyMs: seen ? Date.now() - publishedAt : null,
+    polls: viaTimeline.polls,
+    tool: 'read_timeline',
+    ...(seen ? { seq: viaTimeline.value!.seq } : {}),
+  });
+  ctx.log(
+    `  ${observer.label} ${seen ? 'saw' : 'did NOT see'} the chat.reaction row via read_timeline (${viaTimeline.polls} polls, ${viaTimeline.elapsedMs}ms); get_updates ${viaUpdates.value ? 'carried' : 'did not carry'} it`,
+  );
+  return [
+    makeCheck({
+      id,
+      verdict: seen ? 'pass' : 'fail',
+      evidence: seen ? { seq: viaTimeline.value!.seq } : {},
+      shortfall: seen
+        ? null
+        : `${observer.label}: read_timeline never showed chat.reaction{targetSeq:${targetSeq},kind:confirmed} within ${ctx.observeTimeoutMs}ms${distinct ? '' : ' (single-user run: the reactor was the author)'}`,
+      durationMs: Date.now() - start,
+      genuineEvidence: seen && distinct,
+    }),
+  ];
+}
+
+/** The organization's question grace, from the same governance route the admin
+ * panel edits; the product default when unset or when the server predates it. */
+async function readQuestionGraceMs(ctx: CollabContext): Promise<number> {
+  const fallback = 20_000;
+  try {
+    const res = await api(`/o/${ctx.orgSlug}/governance-settings`, { token: ctx.owner.accessToken });
+    if (!res.ok) return fallback;
+    const body = (await res.json()) as { chatQuestionGraceMs?: number | null };
+    return typeof body.chatQuestionGraceMs === 'number' ? body.chatQuestionGraceMs : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const DIRECTED_REPLY_TIMEOUT_MS = 5 * 60_000;
+
+export async function runBeaconQuietPlay(ctx: CollabContext): Promise<Check[]> {
+  const start = Date.now();
+  const id = 'beacon-quiet-on-room-talk';
+  const { a, b } = twoHumans(ctx);
+  const m = marker('talk');
+  const lines = roomTalkLines(m);
+
+  const seqs: number[] = [];
+  for (const [i, text] of lines.entries()) {
+    seqs.push(await appendAsHuman(ctx, i % 2 === 0 ? a : b, 'chat.message', { text, actorType: 'human' }));
+  }
+  const from = seqs[0];
+  const to = seqs[seqs.length - 1];
+  const graceMs = await readQuestionGraceMs(ctx);
+  const quietWaitMs = 2 * graceMs + 5_000;
+  ctx.log(`  ${a.name} and ${b.name} traded ${lines.length} plain lines (seq ${from}..${to}); waiting ${quietWaitMs}ms (2× grace ${graceMs}ms + 5s)`);
+  await new Promise((r) => setTimeout(r, quietWaitMs));
+
+  const afterQuiet = await readTimeline(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
+  const unwanted = repliesInRange(afterQuiet, from, to);
+  const quiet = unwanted.length === 0;
+  ctx.log(`  Beacon ${quiet ? 'stayed quiet' : `replied ${unwanted.length}× to room talk (seq ${unwanted.map((e) => e.seq).join(', ')})`}`);
+  const checks: Check[] = [
+    makeCheck({
+      id,
+      verdict: quiet ? 'pass' : 'fail',
+      evidence: unwanted[0]?.seq !== undefined ? { seq: unwanted[0].seq } : {},
+      shortfall: quiet
+        ? null
+        : `${unwanted.length} agent.message row(s) reply to plain human-to-human lines ${from}..${to} (is CHAT_REACTION_ALWAYS_REPLY still on?)`,
+      durationMs: Date.now() - start,
+      genuineEvidence: quiet,
+    }),
+  ];
+
+  // Then a mention: exactly one turn.
+  const askedSeq = await appendAsHuman(ctx, a, 'chat.message', { text: `${DIRECTED_QUESTION} ${m}`, actorType: 'human' });
+  ctx.log(`  ${a.name} asked "${DIRECTED_QUESTION}" at seq ${askedSeq}; waiting up to ${DIRECTED_REPLY_TIMEOUT_MS}ms for one reply`);
+  const reply = await poll(
+    async () => {
+      const events = await readTimeline(ctx.owner.accessToken, ctx.orgSlug, ctx.incidentId);
+      const hits = repliesInRange(events, askedSeq, askedSeq);
+      return hits.length > 0 ? hits : null;
+    },
+    DIRECTED_REPLY_TIMEOUT_MS,
+    3_000,
+  );
+  const replies = reply.value ?? [];
+  const text = String(replies[0]?.payload?.['text'] ?? '');
+  const one = replies.length === 1 && text.trim().length > 0;
+  ctx.log(`  ${replies.length} reply(ies) to the mention after ${reply.elapsedMs}ms`);
+  checks.push(
+    makeCheck({
+      id: 'beacon-replies-when-mentioned',
+      verdict: one ? 'pass' : 'fail',
+      evidence: replies[0]?.seq !== undefined ? { seq: replies[0].seq } : {},
+      shortfall: one
+        ? null
+        : replies.length === 0
+          ? `no agent.message replied to the @agent mention at seq ${askedSeq} within ${DIRECTED_REPLY_TIMEOUT_MS}ms (is a model behind core-api?)`
+          : `expected exactly one reply to seq ${askedSeq}, found ${replies.length}`,
+      durationMs: Date.now() - start,
+      genuineEvidence: one,
+    }),
+  );
+  return checks;
 }

@@ -1,0 +1,392 @@
+/* stream.css — feature 20260921-101054-war-room-chat-context (FR-009, FR-010).
+   Styles owned by ChatStream.tsx: the run-progress row that replaces the
+   typing pulse, and the collapsed auto-reply failure row. Kept out of
+   warroom.css so the two can move independently. */
+
+/* ── Run progress (FR-009) ─────────────────────────────────────────────── */
+.wr-run {
+  align-self: flex-start;
+  max-width: 92%;
+  font-size: 12.5px;
+  color: var(--t2);
+  padding: 6px 10px;
+  border-left: 2px solid var(--ac);
+  border-radius: 0 6px 6px 0;
+}
+.wr-run--concluded {
+  border-left-color: var(--gn);
+}
+.wr-run--gaveup {
+  border-left-color: var(--am);
+}
+.wr-run-head {
+  display: inline;
+}
+.wr-run-title {
+  color: var(--t1);
+  font-weight: 600;
+}
+.wr-run-focus,
+.wr-run-counts {
+  color: var(--t3);
+}
+.wr-run-error {
+  color: var(--am);
+}
+.wr-run-summary {
+  cursor: pointer;
+  list-style: none;
+}
+.wr-run-summary::-webkit-details-marker {
+  display: none;
+}
+.wr-run-summary::before {
+  content: '▸ ';
+  color: var(--t3);
+}
+.wr-run[open] > .wr-run-summary::before {
+  content: '▾ ';
+}
+.wr-run-steps {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wr-run-steps--empty {
+  color: var(--t3);
+}
+.wr-run-step {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.wr-run-mark {
+  font-family: var(--mono);
+  font-size: 11px;
+  width: 1em;
+  text-align: center;
+}
+.wr-run-step--done .wr-run-mark {
+  color: var(--gn);
+}
+.wr-run-step--live .wr-run-mark {
+  color: var(--ac);
+  animation: wrRunLive 1.4s ease-in-out infinite;
+}
+@keyframes wrRunLive {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-run-step--live .wr-run-mark {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ── Threads (FR-015) ──────────────────────────────────────────────────── */
+/* Replies run indented under their root, on a hairline rail; the sixth
+   reply onward folds into a <details>. */
+.wr-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -6px 0 0 18px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hair);
+}
+.wr-thread-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wr-thread-summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--t3);
+}
+.wr-thread-summary::-webkit-details-marker {
+  display: none;
+}
+.wr-thread-summary::before {
+  content: '▸ ';
+}
+.wr-thread-more[open] > .wr-thread-summary::before {
+  content: '▾ ';
+}
+.wr-reply-qualifier {
+  display: block;
+  margin: 0 0 2px 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--t3);
+  cursor: pointer;
+  text-align: left;
+}
+.wr-reply-qualifier:hover,
+.wr-reply-qualifier:focus-visible {
+  color: var(--t1);
+  text-decoration: underline;
+}
+
+/* ── Reactions and the hover actions row (FR-016, FR-034) ─────────────── */
+.wr-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0 36px;
+}
+.wr-reaction-pill {
+  font-size: 11px;
+  color: var(--t2);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.wr-reaction-pill--mine {
+  border-color: var(--ac);
+  color: var(--t1);
+}
+/* The row keeps `.wr-flaggable` (position: relative) from warroom.css; the
+   actions sit top-right and appear on hover or keyboard focus, like the
+   flag button did before it moved in here. */
+.wr-row-actions {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--sf2);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.wr-flaggable:hover > .wr-row-actions,
+.wr-row-actions:focus-within {
+  opacity: 1;
+}
+.wr-row-actions > button {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--t2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wr-row-actions > button:hover,
+.wr-row-actions > button:focus-visible {
+  color: var(--t1);
+  border-color: var(--bd);
+}
+.wr-react-btn--on {
+  color: var(--t1);
+  border-color: var(--ac) !important;
+}
+.wr-react-label {
+  margin-left: 3px;
+}
+@media (max-width: 720px) {
+  .wr-react-label {
+    display: none;
+  }
+}
+
+/* ── Unread divider, day separators, jump, load-older (FR-017, FR-020) ── */
+.wr-unread-divider,
+.wr-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--t3);
+}
+.wr-unread-divider::before,
+.wr-unread-divider::after,
+.wr-day::before,
+.wr-day::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--hair);
+}
+.wr-unread-divider {
+  color: var(--ac);
+}
+.wr-unread-divider::before,
+.wr-unread-divider::after {
+  border-top-color: var(--ac);
+}
+.wr-jump {
+  position: sticky;
+  bottom: 4px;
+  align-self: center;
+  font: inherit;
+  font-size: 11.5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bd);
+  background: var(--sf2);
+  color: var(--t1);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+.wr-jump:hover,
+.wr-jump:focus-visible {
+  border-color: var(--ac);
+}
+.wr-load-older {
+  text-align: center;
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-load-older-btn {
+  font: inherit;
+  font-size: 11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t3);
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.wr-load-older-btn:hover,
+.wr-load-older-btn:focus-visible {
+  color: var(--t1);
+}
+
+/* ── Room search (FR-019) ──────────────────────────────────────────────── */
+.wr-search {
+  position: relative;
+  flex: none;
+  padding: 6px 14px 0;
+}
+.wr-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t1);
+}
+.wr-search-input:focus {
+  outline: none;
+  border-color: var(--ac);
+}
+/* 2026-09-21 (the room bar): the box no longer owns a 33px row. It opens
+   from ⌕ over the bar's own content, so it fills the slot it is given and its
+   results hang off that slot, not off a full-width strip's 14px gutters. */
+.wr-rb-search .wr-search-input {
+  height: 24px;
+  padding: 2px 10px;
+}
+.wr-rb-search .wr-search-pop {
+  left: 0;
+  right: 0;
+  top: calc(100% + 7px);
+}
+.wr-search-pop {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: calc(100% + 2px);
+  z-index: 5;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: var(--sf2);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 30%);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.wr-search-results {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  font-size: 12px;
+}
+.wr-search-results--empty,
+.wr-search-results--busy {
+  padding: 8px 10px;
+  color: var(--t3);
+}
+.wr-search-hit-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-search-hit-btn:hover,
+.wr-search-hit-btn:focus-visible {
+  background: var(--wl);
+}
+.wr-search-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.wr-search-meta {
+  font-size: 10.5px;
+  color: var(--t3);
+}
+
+/* ── Collapsed auto-reply failures (FR-010) ────────────────────────────── */
+.wr-autoreply-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.wr-autoreply-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--t3);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.wr-retry-btn {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--bd);
+  background: var(--sf2);
+  color: var(--t2);
+  cursor: pointer;
+}
+.wr-retry-btn:hover,
+.wr-retry-btn:focus-visible {
+  color: var(--t1);
+  border-color: var(--ac);
+}

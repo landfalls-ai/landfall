@@ -132,6 +132,58 @@ describe('classifyEvent — a voice segment is substantive', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Feature 20260921-101054 — every new type is CLASSIFIED EXPLICITLY, in exactly
+// one of the two sets, so none of them reaches the fall-through `routine`.
+// ---------------------------------------------------------------------------
+import { KNOWN_ROUTINE_TYPES, SUBSTANTIVE_EVENT_TYPES } from '../src/delta';
+
+describe('classifyEvent — the war-room-chat-context vocabulary is listed, never left to fall through (contracts/events.md)', () => {
+  const SUBSTANTIVE = ['context.attached', 'context.detached', 'steer.recorded', 'memory.proposed', 'related.suggested', 'memory.proposal.decided'];
+  const ROUTINE = ['agent.step', 'chat.reaction', 'beacon.listening.changed', 'changes.observed', 'related.judged', 'repo.mapping.confirmed'];
+
+  it.each([...SUBSTANTIVE, ...ROUTINE])('%s is in exactly one of SUBSTANTIVE_EVENT_TYPES / KNOWN_ROUTINE_TYPES', (type) => {
+    expect(Number(SUBSTANTIVE_EVENT_TYPES.has(type)) + Number(KNOWN_ROUTINE_TYPES.has(type))).toBe(1);
+  });
+
+  it('the two sets never overlap', () => {
+    expect([...KNOWN_ROUTINE_TYPES].filter((t) => SUBSTANTIVE_EVENT_TYPES.has(t))).toEqual([]);
+  });
+
+  it.each(SUBSTANTIVE)("%s from another investigator is substantive, the viewer's own is routine", (type) => {
+    expect(classifyEvent(othersEvent(1, type, { label: 'x', focus: 'y', decision: 'accepted' }), viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('substantive');
+    expect(classifyEvent(ownEvent(2, type), viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('routine');
+  });
+
+  it.each(ROUTINE)('%s from another investigator is routine (counted, never an item)', (type) => {
+    expect(classifyEvent(othersEvent(1, type, {}), viewer, new Set(), { viewerNames: ['jhonny'] })).toBe('routine');
+  });
+
+  it('a delta carries the words of each substantive row, and none of the routine ones', () => {
+    const events: FrameEvent[] = [
+      othersEvent(1, 'context.attached', { kind: 'repo', ref: { owner: 'o', repo: 'r' }, label: 'landfalls-ai/landfall' }),
+      othersEvent(2, 'steer.recorded', { focus: 'the origin pool' }),
+      othersEvent(3, 'memory.proposed', { facts: [{ key: 'f1', title: 'ALB drains slowly' }, { key: 'f2', title: 'CDN is not in the path' }] }),
+      othersEvent(4, 'related.suggested', { candidates: [{ incidentId: 'i', displayId: 'INC-7', title: 'Origin 5xx in June' }] }),
+      othersEvent(5, 'memory.proposal.decided', { proposedSeq: 3, factKey: 'f1', decision: 'accepted' }),
+      othersEvent(6, 'context.detached', { attachedSeq: 1 }),
+      othersEvent(7, 'agent.step', { text: 'querying cloudwatch', runSeq: 0 }),
+      othersEvent(8, 'chat.reaction', { targetSeq: 2, kind: 'on_it' }),
+      othersEvent(9, 'changes.observed', { repo: { owner: 'o', repo: 'r' }, commits: [], pulls: [], mappingStatus: 'confirmed' }),
+    ];
+    const delta = buildDelta(events, viewer, 0, 9, { viewerNames: ['jhonny'] });
+    expect(delta.items.map((i) => [i.seq, i.summary])).toEqual([
+      [1, 'landfalls-ai/landfall'],
+      [2, 'the origin pool'],
+      [3, 'ALB drains slowly; CDN is not in the path'],
+      [4, 'Origin 5xx in June'],
+      [5, 'accepted #3/f1'],
+      [6, 'detached #1'],
+    ]);
+    expect(delta.routineCount).toBe(3);
+  });
+});
+
 describe('newlyVisibleSince — an item admitted after the cursor passed it is delivered', () => {
   const gatedFinding: FrameEvent = { seq: 10, type: 'edge.finding', payload: { humanActorId: 'u-dana', agentInstanceId: 'agent-2', displayName: 'dana', text: 'cache hit ratio collapsed', gated: true } };
   const staged: FrameEvent = { seq: 11, type: 'claim.staged', payload: { humanActorId: 'u-dana', agentInstanceId: 'agent-2', statement: 'cache hit ratio collapsed', provenance: [{ sourceType: 'finding', sourceSeq: 10 }] } };

@@ -26,6 +26,13 @@ export interface WidgetBodyProps {
    */
   slug?: string;
   /**
+   * 20260921-180000: draw shorter. Only the two bodies that bake a height into their
+   * SVG need this — a height there feeds the `viewBox`, so CSS cannot shrink it
+   * without shrinking the text with it, which is why density is not purely a
+   * stylesheet change.
+   */
+  compact?: boolean;
+  /**
    * 20260921-140000: this body's own ENTITY hover, for the canvas cross-highlight.
    * Distinct from `onHoverChange`, which is the shared TIME hover from phase 2 — a body
    * can raise both, and conflating them was one of the design review's findings.

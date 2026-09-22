@@ -1,0 +1,231 @@
+/* cards.css — feature 20260921-101054-war-room-chat-context (FR-028..FR-032,
+   T053/T056). Styles for the four "card" row kinds that share the agent-row
+   anatomy from stream/warroom.css's `.wr-msg`/`.wr-headline`/`.wr-chip`: a
+   memory proposal, related incidents, a repository change, and the
+   remediation SuggestionLine now restyled onto the same anatomy. Also the
+   muted `StagedPlaceholder` line (FR-031), which deliberately stays OUTSIDE
+   the agent-row anatomy — a held finding reads quieter than a rendered one.
+
+   Design tokens only (`libs/warroom-ui/src/ds/tokens.css`) — every color here
+   is a `var(--…)` reference, so light/dark both resolve for free. Imported
+   once, by `ChatStream.tsx`, the same pattern `stream.css` already uses. */
+
+.wr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wr-card-subtitle {
+  font-size: 11.5px;
+  color: var(--t3);
+  font-style: italic;
+  margin-top: -2px;
+}
+
+/* ── Memory proposal (FR-028) ────────────────────────────────────────── */
+.wr-card-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+.wr-card-fact {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--wl);
+}
+.wr-card-fact--decided {
+  opacity: 0.85;
+}
+.wr-card-fact-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t1);
+  margin-bottom: 2px;
+}
+.wr-card-fact-summary {
+  font-size: 12.5px;
+  color: var(--t2);
+}
+.wr-card-fact-outcome {
+  font-size: 12px;
+  color: var(--t3);
+  font-style: italic;
+}
+.wr-card-fact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.wr-card-expiry {
+  font-size: 11.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  background: var(--sf);
+  color: var(--t2);
+  padding: 3px 6px;
+}
+.wr-card-btn {
+  font-size: 11.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  background: var(--sf);
+  color: var(--t1);
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.wr-card-btn:hover,
+.wr-card-btn:focus-visible {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-card-btn--accept {
+  border-color: var(--gnbd);
+  color: var(--gn);
+}
+.wr-card-btn--reject {
+  border-color: var(--rdbd);
+  color: var(--rd);
+}
+.wr-card-edit {
+  display: inline-block;
+}
+.wr-card-edit > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.wr-card-edit > summary::-webkit-details-marker {
+  display: none;
+}
+.wr-card-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: var(--sf2);
+}
+.wr-card-edit-title,
+.wr-card-edit-summary {
+  font: inherit;
+  font-size: 12.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 5px 7px;
+  background: var(--sf);
+  color: var(--t1);
+  width: 100%;
+  box-sizing: border-box;
+}
+.wr-card-edit-summary {
+  min-height: 56px;
+  resize: vertical;
+}
+
+/* ── Related incidents (FR-029) ──────────────────────────────────────── */
+.wr-card-related-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.wr-card-related-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--wl);
+}
+.wr-card-related-link {
+  color: var(--t1);
+  text-decoration: none;
+  font-size: 12.5px;
+}
+.wr-card-related-link:hover,
+.wr-card-related-link:focus-visible {
+  text-decoration: underline;
+  color: var(--ac);
+}
+.wr-card-related-title .wr-mono {
+  color: var(--t3);
+}
+.wr-card-related-verdict {
+  font-size: 11.5px;
+  color: var(--t3);
+}
+
+/* ── Change card (FR-030) ────────────────────────────────────────────── */
+.wr-card-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wr-card-change-row {
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-card-change-link {
+  color: var(--ac);
+  text-decoration: none;
+}
+.wr-card-change-link:hover,
+.wr-card-change-link:focus-visible {
+  text-decoration: underline;
+}
+.wr-card-change-author {
+  color: var(--t3);
+}
+.wr-card-mapping-status {
+  font-size: 11.5px;
+  color: var(--gn);
+}
+
+/* ── Staged placeholder (FR-031) — deliberately NOT the agent-row anatomy,
+   a held finding reads quieter than a rendered one. ────────────────────── */
+.wr-staged-placeholder {
+  display: flex;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--t3);
+  padding: 4px 2px;
+}
+.wr-staged-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t3);
+  margin-right: 8px;
+  align-self: center;
+  flex: none;
+}
+.wr-staged-review {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ac);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wr-staged-review--static {
+  color: var(--t3);
+  cursor: default;
+  text-decoration: none;
+}
+.wr-staged-time {
+  color: var(--t3);
+}

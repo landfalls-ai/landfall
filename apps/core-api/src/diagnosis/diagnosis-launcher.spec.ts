@@ -31,9 +31,27 @@ describe('DiagnosisLauncher.launch', () => {
   it("inline (default): delegates straight to startRun — byte-identical pre-extraction path", async () => {
     const { launcher, startRun, enqueue } = makeLauncher({ mode: 'inline' });
     const res = await launcher.launch('org', 'i1', 'user-1');
-    expect(startRun).toHaveBeenCalledWith('org', 'i1', 'user-1');
+    expect(startRun).toHaveBeenCalledWith('org', 'i1', 'user-1', {});
     expect(enqueue).not.toHaveBeenCalled();
     expect(res.status).toBe('started');
+  });
+
+  // specs/20260921-101054-war-room-chat-context (FR-027, T048): the human
+  // endpoint's `{ focus }` reaches the run on both paths.
+  it('inline: threads a trimmed body focus into startRun, and none when it is whitespace', async () => {
+    const { launcher, startRun } = makeLauncher({ mode: 'inline' });
+    await launcher.launch('org', 'i1', 'user-1', undefined, { focus: '  the CDN origin ' });
+    expect(startRun).toHaveBeenLastCalledWith('org', 'i1', 'user-1', { focus: 'the CDN origin' });
+    await launcher.launch('org', 'i1', 'user-1', undefined, { focus: '   ' });
+    expect(startRun).toHaveBeenLastCalledWith('org', 'i1', 'user-1', {});
+  });
+
+  it('queue: carries the focus on the job payload (and omits the key when there is none)', async () => {
+    const { launcher, enqueue } = makeLauncher({ mode: 'queue' });
+    await launcher.launch('org', 'i1', 'user-1', TENANT, { focus: 'the ALB' });
+    expect(enqueue.mock.calls[0][1].payload).toMatchObject({ focus: 'the ALB' });
+    await launcher.launch('org', 'i1', 'user-1', TENANT);
+    expect(enqueue.mock.calls[1][1].payload).not.toHaveProperty('focus');
   });
 
   it('queue with a caller-provided tenantId: enqueues, never resolves the slug', async () => {
@@ -52,7 +70,7 @@ describe('DiagnosisLauncher.launch', () => {
     const enqueue = jest.fn().mockRejectedValue(new Error('bus down'));
     const { launcher, startRun } = makeLauncher({ mode: 'queue', enqueue });
     const res = await launcher.launch('org', 'i1', 'user-1', TENANT);
-    expect(startRun).toHaveBeenCalledWith('org', 'i1', 'user-1');
+    expect(startRun).toHaveBeenCalledWith('org', 'i1', 'user-1', {});
     expect(res.status).toBe('started');
   });
 });

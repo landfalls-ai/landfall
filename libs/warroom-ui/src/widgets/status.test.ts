@@ -1,4 +1,4 @@
-import { clockOf, statusOf } from './status';
+import { clockOf, sourceUnavailable, statusOf } from './status';
 import { rangeChipLabel } from './viz/brush';
 import type { WidgetVM } from './types';
 
@@ -93,5 +93,56 @@ describe('statusOf (widget menu + info view, R3)', () => {
       const s = statusOf(w, q, NOW);
       expect(s.label.startsWith(words[s.state] ?? s.state)).toBe(true);
     }
+  });
+});
+
+describe('an outage does not read as silence (20260921-180000)', () => {
+  const empty = { id: 'w', type: 'chart', title: 'c', status: 'no-data' } as unknown as WidgetVM;
+  const withCalls = (calls: Array<{ partial?: boolean }>, error?: string) =>
+    ({ ...empty, ...(error ? { error } : {}), lastRender: { provenance: { pluginCalls: calls } } }) as unknown as WidgetVM;
+
+  it('says the source was unavailable, and what the provider reported', () => {
+    const s = statusOf(withCalls([{ partial: true }], 'CloudWatch throttled the request'), false);
+    expect(s.state).toBe('no-data');
+    expect(s.label).toBe('source unavailable \u00b7 CloudWatch throttled the request');
+    expect(s.tone).toBe('warning');
+  });
+
+  it('still says the window was empty when the read succeeded', () => {
+    const s = statusOf(withCalls([{ partial: false }]), false);
+    expect(s.label).toBe('no data in this window');
+    expect(s.tone).toBe('neutral');
+  });
+
+  it('does NOT guess when the record cannot say', () => {
+    // A widget restored from the timeline carries a flat provenance with no plugin
+    // calls. Claiming an outage from that would be inventing a fact about a source.
+    expect(statusOf(empty, false).label).toBe('no data in this window');
+    expect(statusOf({ ...empty, lastRender: { provenance: {} } } as unknown as WidgetVM, false).label).toBe('no data in this window');
+  });
+
+  it('discriminates on the FLAG, never on the message', () => {
+    // The empty-window case carries a message too. A string test would silently
+    // reclassify an outage as silence the first time a provider reworded itself.
+    const emptyWithMessage = withCalls([{ partial: false }], 'no datapoints in the requested period');
+    expect(statusOf(emptyWithMessage, false).label).toBe('no data in this window');
+  });
+
+  it('keeps exactly one claim: a stronger state still wins', () => {
+    const flagged = { ...withCalls([{ partial: true }]), status: 'rendered' } as unknown as WidgetVM;
+    expect(statusOf(flagged, true).state).toBe('flagged');
+    expect(statusOf({ ...withCalls([{ partial: true }]), status: 'failed' } as unknown as WidgetVM, false).state).toBe('failed');
+  });
+});
+
+describe('sourceUnavailable', () => {
+  it('is true only when a plugin call actually reports partial', () => {
+    const w = (calls: unknown) => ({ lastRender: { provenance: { pluginCalls: calls } } }) as unknown as WidgetVM;
+    expect(sourceUnavailable(w([{ partial: true }]))).toBe(true);
+    expect(sourceUnavailable(w([{ partial: false }, { partial: true }]))).toBe(true);
+    expect(sourceUnavailable(w([{ partial: false }]))).toBe(false);
+    expect(sourceUnavailable(w([]))).toBe(false);
+    expect(sourceUnavailable(w(undefined))).toBe(false);
+    expect(sourceUnavailable({} as unknown as WidgetVM)).toBe(false);
   });
 });

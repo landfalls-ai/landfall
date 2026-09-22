@@ -166,3 +166,48 @@ export function serializeToolResult(view: unknown): string {
   assertNoRawIdentifiers(serialized);
   return serialized;
 }
+
+/**
+ * The same gate, for a payload that travels in a result's `_meta` rather than its text
+ * (feature 20260921-160000: the incident's widget cards, rendered by the MCP App).
+ *
+ * **Why this exists at all.** That feature's first plan proposed attaching the widget
+ * payload at the result envelope precisely BECAUSE it sits outside `serializeToolResult`,
+ * which would have made it the only payload in the connector to skip redaction — and it
+ * is the payload that most needs it, carrying chart series, table rows, log lines,
+ * entity keys and provenance. The design review caught it. Nothing skips the gate.
+ *
+ * **Why it masks rather than throws.** A widget legitimately carries a
+ * `sha256:<64 hex>` module hash (`libs/dashboard-engine/src/signing/signing.ts`), and
+ * `OPAQUE_TOKEN_RE` matches any 64-plus hex run, so asserting first would reject an
+ * honest payload. Masking first and asserting after is exactly what
+ * `get_signal_catalog` and `query_signals` already do for third-party provider data,
+ * for the same reason: real payloads contain real identifiers.
+ *
+ * Key-shaped secrets are still DROPPED by `redact`, never masked.
+ */
+export function serializeToolMeta<T>(view: T): T {
+  const masked = maskRawIdentifiers(maskModuleHashes(view));
+  const redacted = redact(masked) as T;
+  assertNoRawIdentifiers(JSON.stringify(redacted));
+  return redacted;
+}
+
+const HASH_RE_GLOBAL = /\b[A-Fa-f0-9]{64,}\b/g;
+
+/**
+ * Replace long hex runs with a stable marker. A module hash identifies a build, not a
+ * person or a tenant, and a responder reading a card has no use for sixty-four
+ * characters of it — but leaving it raw would trip the opaque-token assertion that
+ * exists to stop real secrets leaving.
+ */
+function maskModuleHashes(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(HASH_RE_GLOBAL, '[hash]');
+  if (Array.isArray(value)) return value.map(maskModuleHashes);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = maskModuleHashes(v);
+    return out;
+  }
+  return value;
+}
