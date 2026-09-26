@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 
-import { startDaemonProcess, type SpawnedDaemon } from './support/daemon-process';
+import { SOCKET_TIMEOUT_MS, daemonTestBudget, startDaemonProcess, type SpawnedDaemon } from './support/daemon-process';
 
 const REPO_ROOT = resolve(__dirname, '..', '..', '..');
 
@@ -124,7 +124,9 @@ describe('the panel/daemon process split (T026)', () => {
     const first = await whoami(socketPath);
     daemonPid = first.pid;
     baselinePanels = first.panels;
-  }, 90_000);
+    // Every `it` below depends on this one spawn, which is why a startup that
+    // outran its deadline reported as six failures rather than one.
+  }, daemonTestBudget());
 
   afterAll(async () => {
     await daemon?.stop();
@@ -208,7 +210,8 @@ describe('the panel/daemon process split (T026)', () => {
         {
           cwd: REPO_ROOT,
           encoding: 'utf8',
-          timeout: 60_000,
+          // A second cold ts-node start, so it gets the same budget as the first.
+          timeout: SOCKET_TIMEOUT_MS,
           env: {
             ...process.env,
             LANDFALL_EDGE_TEST_STATE_DIR: dir,
@@ -225,7 +228,7 @@ describe('the panel/daemon process split (T026)', () => {
     expect(out).toContain('already running for this workspace');
     // And the FIRST daemon is untouched by the second one having tried.
     expect(daemon.child.exitCode).toBeNull();
-  }, 120_000);
+  }, daemonTestBudget(2));
 
   it('leaves the first daemon serving after the refusal', async () => {
     expect((await whoami(socketPath)).pid).toBe(daemonPid);
