@@ -17,9 +17,14 @@ unanswered for a grace window (`CHAT_REACTION_ALWAYS_REPLY` now defaults OFF, a 
 reversal of the 2026-09-13 directive). Memory is proposed and written only after a human accepts.
 Chrome above the chat is one 34px room bar after an operator review found the first build left the
 conversation 49% of the panel; it is 78% now, and `FR-001a` makes that testable. Migration 0068.
-Still owed by the operator: the deployed walkthrough on `app.landfalls.ai`, the CLI follow-up
-(`attachments`/`instructions`/`listening`/`focus` in the brief, and a possible `set_context`
-tool), and a decision on the stale OpenAPI contract (`research.md` R21). Live record:
+The CLI follow-up shipped 2026-09-26 as `landfalls-ai/landfall-cli#33`: `get_brief` renders the
+attachments, instructions, focus and listening the frame already carried, and the submodule pin
+moved with it. No `set_context` tool: the server holds `context.attached`, `steer.recorded` and
+`beacon.listening.changed` in `HUMAN_ONLY_EVENT_TYPES`, so an agent principal cannot append them
+— the room's scope is the people's call. Still owed by the operator: the deployed walkthrough on
+`app.landfalls.ai`, a live `get_brief` against a room with something pinned (the local CLI
+credentials have expired and the refresh token is rejected, so re-authenticating needs `landfall
+login`), and a decision on the stale OpenAPI contract (`research.md` R21). Live record:
 `verification.md` there.
 
 **Shipped 2026-09-14 (PR #2241):** Landfall Edge desktop parity,
@@ -65,12 +70,15 @@ connector signal tools. Docs: `/integrations/remote-source`, `/triggering/remote
 Still owed by the operator: the deployed walkthrough with docs screenshots
 (`verification-deployed-TEMPLATE.md` in that feature's directory), and the CLI follow-up in
 `landfalls-ai/landfall-cli` (`landfalls-ai/landfall-cli#12`, `get_signal_catalog`/`query_signals`
-for `landfall serve`). Known gap, pre-existing and unrelated to this feature: three Edge unit
-suites (`cli-submodule-precondition`, `us5-coexistence`, `minimum-tier-baseline`) fail on `dev`'s
-own tip because the `external/landfall-cli` submodule was bumped past the commit the Minimum-tier
-fixtures were pinned to, in an unrelated PR — verified red on `dev` independently before this
-merge, not touched by it; needs either a fixture re-verification against the current CLI pin or a
-deliberate re-pin, by someone who owns that surface.
+for `landfall serve`). The CLI-submodule-pin gap recorded here (three Edge unit suites red
+because the submodule had drifted past the commit the Minimum-tier fixtures were read from) was
+closed the same day by PR #2196 and has stayed closed: `cli-submodule-precondition`,
+`us5-coexistence` and `minimum-tier-baseline` are green at the current pin. Moving the pin is a
+deliberate, four-part edit, not a bump — the submodule pointer, `CLI_PINNED_COMMIT` in
+`apps/edge/test/setup/require-cli-submodule.ts`, and the `source.pin`/`recordedOn` block in
+`apps/edge/test/fixtures/minimum-tier-tool-surface.json`, each with a note saying what moved in
+the CLI and why the tool counts did or did not change. Those three suites are the thing that
+catches a pin moved without that.
 The feature just before it, Pluggable core
 (`specs/20260906-202137-pluggable-core/plan.md`), keeps its own record. Merged as four stacked PRs
 (#2188 Phase 0, #2189 Phase 1, #2191 Phase 2, #2192 Phase 3, 2026-09-07); every selector defaults
