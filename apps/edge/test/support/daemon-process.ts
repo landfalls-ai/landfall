@@ -47,11 +47,31 @@ export interface SpawnedDaemon {
  */
 export const SOCKET_TIMEOUT_MS = process.env.CI ? 90_000 : 30_000;
 
-/** A Jest budget for a test that starts N daemons, with room for its own work.
- * Derived so the per-test timeout and the startup deadline cannot drift apart:
- * a budget smaller than the deadline means Jest kills the test first and the
- * diagnosis above is never printed. */
-export const daemonTestBudget = (daemons = 1): number => daemons * SOCKET_TIMEOUT_MS + 30_000;
+/**
+ * The refusal path spawns a SECOND daemon of its own, through `execFileSync`,
+ * so it pays the cold compile a second time and needs its own budget.
+ *
+ * Never below the flat 60s it carried before these constants existed. Locally
+ * `SOCKET_TIMEOUT_MS` is 30s, and handing a cold compile on a loaded laptop half
+ * the slack it used to have would be this file's own bug pointed the other way:
+ * a deadline that measures the machine rather than the daemon.
+ */
+export const SECOND_DAEMON_TIMEOUT_MS = Math.max(SOCKET_TIMEOUT_MS, 60_000);
+
+/**
+ * A Jest budget that CONTAINS a startup deadline, with room for the test's own
+ * work after the daemon is up.
+ *
+ * It takes the deadline rather than a count of daemons because those are not the
+ * same question: the refusal test starts one daemon in its body and waits
+ * `SECOND_DAEMON_TIMEOUT_MS` for it, which a "two daemons" argument would
+ * describe wrongly in both directions.
+ *
+ * The derivation is the point. A budget smaller than the deadline it contains
+ * means Jest kills the test first and prints a bare timeout where the diagnosis
+ * above should be, which is half of why one slow start read as six failures.
+ */
+export const budgetFor = (startupMs: number): number => startupMs + 30_000;
 
 /** Waits for the socket file to exist — proof the daemon is bound and
  * listening, rather than a sleep that is either flaky or slow. */
