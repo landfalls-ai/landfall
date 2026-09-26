@@ -1,6 +1,8 @@
 import {
   createParamDecorator,
   ExecutionContext,
+  InternalServerErrorException,
+  NotFoundException,
   SetMetadata,
 } from '@nestjs/common';
 import { TenantContext } from './tenant-context';
@@ -93,6 +95,39 @@ export const CurrentUser = createParamDecorator(
     return request.user;
   },
 );
+
+/**
+ * Reads the organization tenant id that {@link PoliciesGuard} resolved and
+ * checked for this request (see `AuthenticatedRequest.orgTenant`).
+ *
+ * Use it in place of calling `resolveTenantIdBySlug` in a handler: the lookup
+ * already happened in the guard, and the handler then acts on exactly the
+ * tenant the caller was authorized against.
+ *
+ * - Throws `NotFoundException` when the slug names no organization (only
+ *   possible past the guard on a `notFoundOnUnresolved` route).
+ * - Throws `InternalServerErrorException` when the guard resolved nothing,
+ *   which means the route has no `organization` `@RequirePermission`. That is
+ *   a wiring mistake, so it fails loudly rather than returning `undefined`.
+ */
+export const OrgTenantId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): string =>
+    orgTenantIdOf(context.switchToHttp().getRequest<AuthenticatedRequest>()),
+);
+
+/** The value behind {@link OrgTenantId}, for callers holding the request. */
+export function orgTenantIdOf(request: Pick<AuthenticatedRequest, 'orgTenant'>): string {
+  const org = request.orgTenant;
+  if (!org) {
+    throw new InternalServerErrorException(
+      '@OrgTenantId() needs an organization @RequirePermission and PoliciesGuard on the route',
+    );
+  }
+  if (!org.tenantId) {
+    throw new NotFoundException(`Organization not found: ${org.slug}`);
+  }
+  return org.tenantId;
+}
 
 /**
  * Param decorator returning the request-scoped {@link TenantContext}, or a

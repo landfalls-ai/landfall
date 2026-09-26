@@ -13,7 +13,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  NotFoundException,
   Param,
   Post,
   Put,
@@ -23,7 +22,6 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import {
   RotateTenantIdpSecretSchema,
   SetTenantIdpSchema,
@@ -33,6 +31,7 @@ import {
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MeService } from '../onboarding/me.service';
+import { resolveOrgActor } from '../common/org-actor';
 import { EntitlementsGuard, RequiresEntitlement } from '../billing/entitlements.guard';
 import { TenantIdpService } from './tenant-idp.service';
 import { TenantAuthService } from './tenant-auth.service';
@@ -46,7 +45,6 @@ const CONFIG_THROTTLE = { default: { limit: 10, ttl: 3_600_000 } };
 @RequiresEntitlement('sso')
 export class TenantIdpAdminController {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly service: TenantIdpService,
     private readonly auth: TenantAuthService,
     private readonly me: MeService,
@@ -60,13 +58,13 @@ export class TenantIdpAdminController {
     @Body(new ZodValidationPipe(SetTenantIdpSchema)) body: SetTenantIdp,
     @Req() req: SessionRequest,
   ) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.configure(tenantId, actorUserId, body, replace === 'true');
   }
 
   @Get()
   async get(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId } = await this.resolve(slug, req);
+    const { tenantId } = await resolveOrgActor(this.me, req);
     return this.service.get(tenantId);
   }
 
@@ -75,7 +73,7 @@ export class TenantIdpAdminController {
   @HttpCode(200)
   @Throttle(CONFIG_THROTTLE)
   async test(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { actorUserId } = await this.resolve(slug, req);
+    const { actorUserId } = await resolveOrgActor(this.me, req);
     const { redirectUrl, state } = await this.auth.start({
       slug,
       mode: 'test',
@@ -87,7 +85,7 @@ export class TenantIdpAdminController {
   @Post('activate')
   @HttpCode(200)
   async activate(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.activate(tenantId, actorUserId);
   }
 
@@ -95,14 +93,14 @@ export class TenantIdpAdminController {
   @HttpCode(200)
   @Throttle(CONFIG_THROTTLE)
   async revalidate(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.revalidate(tenantId, actorUserId);
   }
 
   @Post('disable')
   @HttpCode(200)
   async disable(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.disable(tenantId, actorUserId);
   }
 
@@ -114,27 +112,15 @@ export class TenantIdpAdminController {
     @Body(new ZodValidationPipe(RotateTenantIdpSecretSchema)) body: RotateTenantIdpSecret,
     @Req() req: SessionRequest,
   ) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     await this.service.rotateSecret(tenantId, actorUserId, body.clientSecret);
   }
 
   @Delete()
   @HttpCode(204)
   async remove(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     await this.service.remove(tenantId, actorUserId);
   }
 
-  private async resolve(
-    slug: string,
-    req: SessionRequest,
-  ): Promise<{ tenantId: string; actorUserId: string }> {
-    // #1166: SECURITY DEFINER resolver — a bare by-slug read matches zero
-    // rows under the landfall_app FORCE-RLS role.
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException({ error: 'not_found' });
-    const actorUserId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
-    if (!actorUserId) throw new NotFoundException({ error: 'not_found' });
-    return { tenantId, actorUserId };
-  }
 }

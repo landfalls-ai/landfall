@@ -3,14 +3,12 @@
 // (`org_memory_entries.expires_at`, migration 0068) alongside the Story 3
 // hand-written-entry fields it already accepted. Same plain-construction,
 // hand-built-fake style as `members.controller.spec.ts`.
-import { NotFoundException } from '@nestjs/common';
 import { OrgMemoryAdminController, CreateMemoryEntryWithExpirySchema } from './org-memory-admin.controller';
 
-const resolveTenantIdBySlug = jest.fn(async (_prisma: unknown, slug: string) => (slug === 'acme' ? 't-acme' : undefined));
-
-jest.mock('@landfall/persistence', () => ({
-  resolveTenantIdBySlug: (...args: unknown[]) => (resolveTenantIdBySlug as (...a: unknown[]) => unknown)(...args),
-}));
+// The tenant arrives from `@OrgTenantId()` (PoliciesGuard resolved and
+// checked it), so an unknown slug never reaches the handler; that 404 is
+// covered by libs/auth's policies-guard spec.
+jest.mock('@landfall/persistence', () => ({}));
 
 function fakePrisma() {
   return {
@@ -48,7 +46,7 @@ describe('OrgMemoryAdminController.create — expiresAt (T057)', () => {
     const controller = controllerWith(createManual);
     const futureIso = new Date(Date.now() + 86_400_000).toISOString();
 
-    await controller.create('acme', { subjectType: 'service', subjectKey: 'checkout-api', title: 'x', summary: 'y', expiresAt: futureIso } as never, REQ);
+    await controller.create('t-acme', { subjectType: 'service', subjectKey: 'checkout-api', title: 'x', summary: 'y', expiresAt: futureIso } as never, REQ);
 
     expect(createManual).toHaveBeenCalledTimes(1);
     const [tenantId, input] = createManual.mock.calls[0]!;
@@ -61,7 +59,7 @@ describe('OrgMemoryAdminController.create — expiresAt (T057)', () => {
     const createManual = makeCreateManual();
     const controller = controllerWith(createManual);
 
-    await controller.create('acme', { subjectType: 'service', subjectKey: 'checkout-api', title: 'x', summary: 'y' } as never, REQ);
+    await controller.create('t-acme', { subjectType: 'service', subjectKey: 'checkout-api', title: 'x', summary: 'y' } as never, REQ);
 
     const [, input] = createManual.mock.calls[0]!;
     expect(input.expiresAt).toBeNull();
@@ -71,18 +69,10 @@ describe('OrgMemoryAdminController.create — expiresAt (T057)', () => {
     const createManual = makeCreateManual();
     const controller = controllerWith(createManual);
 
-    await controller.create('acme', { subjectType: 'service', subjectKey: 'checkout-api', title: 'x', summary: 'y', expiresAt: null } as never, REQ);
+    await controller.create('t-acme', { subjectType: 'service', subjectKey: 'checkout-api', title: 'x', summary: 'y', expiresAt: null } as never, REQ);
 
     const [, input] = createManual.mock.calls[0]!;
     expect(input.expiresAt).toBeNull();
-  });
-
-  it('throws NotFoundException for an unknown org slug', async () => {
-    const createManual = makeCreateManual();
-    const controller = controllerWith(createManual);
-    await expect(
-      controller.create('nope', { subjectType: 'service', subjectKey: 'x', title: 'x', summary: 'y' } as never, REQ),
-    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

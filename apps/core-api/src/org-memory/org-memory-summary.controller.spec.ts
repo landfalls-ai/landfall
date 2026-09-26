@@ -7,11 +7,9 @@
 // `members.controller.spec.ts`.
 import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from './org-memory-summary.controller';
 
-const resolveTenantIdBySlug = jest.fn(async (_prisma: unknown, slug: string) => (slug === 'acme' ? 't-acme' : undefined));
 const orgByTenantId = jest.fn(async () => ({ name: 'Acme Co' }));
 
 jest.mock('@landfall/persistence', () => ({
-  resolveTenantIdBySlug: (...args: unknown[]) => (resolveTenantIdBySlug as (...a: unknown[]) => unknown)(...args),
   orgByTenantId: (...args: unknown[]) => (orgByTenantId as (...a: unknown[]) => unknown)(...args),
 }));
 
@@ -39,7 +37,7 @@ describe('OrgMemoryIncidentHistoryController.history — folds missed decisions 
     };
     const controller = new OrgMemoryIncidentHistoryController(PRISMA, read as never, incidents as never, memoryProposals as never);
 
-    const result = await controller.history('acme', 'inc-1');
+    const result = await controller.history('acme', 't-acme', 'inc-1');
 
     expect(memoryProposals.foldDecisions).toHaveBeenCalledWith('t-acme', 'inc-1');
     // getState resolves the 404 check first; the fold still lands BEFORE the
@@ -55,7 +53,7 @@ describe('OrgMemoryIncidentHistoryController.history — folds missed decisions 
     const memoryProposals = { foldDecisions: jest.fn(async () => { throw new Error('reactor db unavailable'); }) };
     const controller = new OrgMemoryIncidentHistoryController(PRISMA, read as never, incidents as never, memoryProposals as never);
 
-    await expect(controller.history('acme', 'inc-1')).resolves.toEqual({ entries: [] });
+    await expect(controller.history('acme', 't-acme', 'inc-1')).resolves.toEqual({ entries: [] });
   });
 });
 
@@ -71,7 +69,7 @@ describe('OrgMemorySummaryController.entries — expiresAt (T057)', () => {
     const controller = controllerWith([
       { id: 'e1', subjectType: 'service', subjectKey: 'checkout-api', tags: [], title: 't', summary: 's', confidence: 'established', status: 'active', revision: 1, sourceIncidentIds: [], createdAt: 'c', updatedAt: 'u', expiresAt },
     ]);
-    const result = await controller.entries('acme', { user: { sub: 'u-dana' } } as never);
+    const result = await controller.entries('t-acme', { user: { sub: 'u-dana' } } as never);
     expect(result.entries[0]!.expiresAt).toBe(expiresAt);
   });
 
@@ -79,7 +77,7 @@ describe('OrgMemorySummaryController.entries — expiresAt (T057)', () => {
     const controller = controllerWith([
       { id: 'e1', subjectType: 'service', subjectKey: 'checkout-api', tags: [], title: 't', summary: 's', confidence: 'established', status: 'active', revision: 1, sourceIncidentIds: [], createdAt: 'c', updatedAt: 'u' },
     ]);
-    const result = await controller.entries('acme', { user: { sub: 'u-dana' } } as never);
+    const result = await controller.entries('t-acme', { user: { sub: 'u-dana' } } as never);
     expect(result.entries[0]!.expiresAt).toBeNull();
   });
 });

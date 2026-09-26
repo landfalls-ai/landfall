@@ -89,6 +89,8 @@ export interface SessionRequest {
   headers: Record<string, string | string[] | undefined>;
   params?: Record<string, string | undefined>;
   user?: SessionUser;
+  /** The organization PoliciesGuard checked (read it with `@OrgTenantId()`). */
+  orgTenant?: { slug: string; tenantId: string | null };
 }
 
 /**

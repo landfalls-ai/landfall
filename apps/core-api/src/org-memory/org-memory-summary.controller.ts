@@ -4,26 +4,19 @@
 // every other Edge-Bridge-reachable route already uses. Two controllers in one
 // file, same pattern as `declared-intent.controller.ts`'s member/admin split,
 // here it's incident-scoped vs. org-scoped instead (contracts/edge-bridge-tool.md).
-import { Controller, Get, Inject, Logger, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
-import { AUTHORIZER, PoliciesGuard, RequirePermission, orgObject, userSubject, type Authorizer } from '@landfall/auth';
-import { orgByTenantId, resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
+import { Controller, Get, Inject, Logger, Param, Req, UseGuards } from '@nestjs/common';
+import { AUTHORIZER, OrgTenantId, PoliciesGuard, RequirePermission, orgObject, userSubject, type Authorizer } from '@landfall/auth';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { MemoryProposalService } from './memory-proposal.service';
 import { toIncidentDisplayIds } from './display-ids';
 
-async function requireTenantId(prisma: PrismaService, slug: string): Promise<string> {
-  const id = await resolveTenantIdBySlug(prisma, slug);
-  if (!id) throw new NotFoundException(`Organization not found: ${slug}`);
-  return id;
-}
-
-/** Same lookup, plus the org name `toIncidentDisplayIds` needs. */
-async function requireTenant(prisma: PrismaService, slug: string): Promise<{ id: string; name: string }> {
-  const id = await requireTenantId(prisma, slug);
-  const org = await orgByTenantId(prisma, id, { name: true });
-  return { id, name: org?.name ?? '' };
+/** The org name `toIncidentDisplayIds` needs, for the tenant PoliciesGuard resolved. */
+async function orgNameOf(prisma: PrismaService, tenantId: string): Promise<string> {
+  const org = await orgByTenantId(prisma, tenantId, { name: true });
+  return org?.name ?? '';
 }
 
 /** History relevant to the CURRENTLY JOINED incident — same data/confidence
@@ -42,8 +35,12 @@ export class OrgMemoryIncidentHistoryController {
   ) {}
 
   @Get()
-  async history(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
-    const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
+  async history(
+    @Param('slug') slug: string,
+    @OrgTenantId() tenantId: string,
+    @Param('incidentId') incidentId: string,
+  ) {
+    const orgName = await orgNameOf(this.prisma, tenantId);
     // 404s on an unknown incident, same as every other incident-scoped route.
     const raw = (await this.incidents.getState(slug, incidentId)) as { state?: { title?: string | null; severity?: string | null } };
     // specs/20260921-101054-war-room-chat-context (T052b, research.md R11):
@@ -81,8 +78,7 @@ export class OrgMemorySummaryController {
   ) {}
 
   @Get('summary')
-  async summary(@Param('slug') slug: string) {
-    const tenantId = await requireTenantId(this.prisma, slug);
+  async summary(@OrgTenantId() tenantId: string) {
     return this.read.getSummary(tenantId);
   }
 
@@ -98,8 +94,8 @@ export class OrgMemorySummaryController {
    * `{incidentId, incidentDisplayId}` pairs (research.md R16/S9), the same
    * conversion the Edge-Bridge history route below already applies. */
   @Get('entries')
-  async entries(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
+  async entries(@OrgTenantId() tenantId: string, @Req() req: SessionRequest) {
+    const orgName = await orgNameOf(this.prisma, tenantId);
     const rows = await this.read.listVisibleForMember(tenantId);
     const rawIds = [...new Set(rows.flatMap((e) => e.sourceIncidentIds))];
     const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
@@ -137,8 +133,8 @@ export class OrgMemorySummaryController {
    * matches this module's existing "absence looks like nothing on record"
    * convention (FR-016). */
   @Get(':entryId/citations')
-  async citations(@Param('slug') slug: string, @Param('entryId') entryId: string) {
-    const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
+  async citations(@OrgTenantId() tenantId: string, @Param('entryId') entryId: string) {
+    const orgName = await orgNameOf(this.prisma, tenantId);
     const rows = await this.read.getCitations(tenantId, entryId);
     const rawIds = [...new Set(rows.map((r) => r.citingIncidentId))];
     const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);

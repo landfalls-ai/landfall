@@ -5,8 +5,8 @@
 // platform (contracts/admin-api.md) — no new permission tier (R11).
 import { Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, UseGuards, Req } from '@nestjs/common';
 import { z } from 'zod';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
+import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { PrismaService } from '@landfall/persistence';
 import { computeTags, MEMORY_STORE, MemoryNotFoundError, type MemoryStore } from '@landfall/org-memory';
 import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, type CorrectMemoryEntry } from '@landfall/contracts';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -85,8 +85,7 @@ export class OrgMemoryAdminController {
 
   /** GET /o/:slug/memory — every entry, any status (FR-012, Story 6 scenario 4). */
   @Get()
-  async list(@Param('slug') slug: string) {
-    const tenantId = await this.resolveTenantId(slug);
+  async list(@OrgTenantId() tenantId: string) {
     const entries = await this.read.listAllForAdmin(tenantId);
     return { entries };
   }
@@ -100,11 +99,10 @@ export class OrgMemoryAdminController {
    * and would be `undefined` for a native session). */
   @Post()
   async create(
-    @Param('slug') slug: string,
+    @OrgTenantId() tenantId: string,
     @Body(new ZodValidationPipe(CreateMemoryEntryWithExpirySchema)) body: CreateMemoryEntryWithExpiry,
     @Req() req: SessionRequest,
   ) {
-    const tenantId = await this.resolveTenantId(slug);
     const actorUserId = req.user!.sub;
     const actorName = await resolveActorDisplayName(this.prisma, actorUserId, req.user!.issuer);
     const tags = computeTags([body.title, body.summary, body.subjectKey].join(' '));
@@ -126,12 +124,11 @@ export class OrgMemoryAdminController {
   /** PATCH /o/:slug/memory/:entryId — correct; also resolves a conflict. */
   @Patch(':entryId')
   async correct(
-    @Param('slug') slug: string,
+    @OrgTenantId() tenantId: string,
     @Param('entryId') entryId: string,
     @Body(new ZodValidationPipe(CorrectMemoryEntrySchema)) body: CorrectMemoryEntry,
     @Req() req: SessionRequest,
   ) {
-    const tenantId = await this.resolveTenantId(slug);
     return or404(this.repo.correct(tenantId, entryId, req.user!.sub, body));
   }
 
@@ -139,14 +136,8 @@ export class OrgMemoryAdminController {
    * from every retrieval path from this point on (FR-014). */
   @Delete(':entryId')
   @HttpCode(204)
-  async remove(@Param('slug') slug: string, @Param('entryId') entryId: string, @Req() req: SessionRequest): Promise<void> {
-    const tenantId = await this.resolveTenantId(slug);
+  async remove(@OrgTenantId() tenantId: string, @Param('entryId') entryId: string, @Req() req: SessionRequest): Promise<void> {
     await or404(this.repo.delete(tenantId, entryId, req.user!.sub));
   }
 
-  private async resolveTenantId(slug: string): Promise<string> {
-    const id = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!id) throw new NotFoundException(`Organization not found: ${slug}`);
-    return id;
-  }
 }

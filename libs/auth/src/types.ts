@@ -37,4 +37,12 @@ export interface AuthenticatedRequest {
   user?: AuthenticatedUser;
   /** The request-scoped {@link TenantContext}, attached for param decorators. */
   tenantContext?: TenantContext;
+  /**
+   * The organization {@link PoliciesGuard} checked this request against, set
+   * whenever it resolves an `organization` requirement. `tenantId` is `null`
+   * when the slug names no organization (only reachable past the guard on a
+   * `notFoundOnUnresolved` route). Read it with `@OrgTenantId()` instead of
+   * resolving the slug again in the handler.
+   */
+  orgTenant?: { slug: string; tenantId: string | null };
 }

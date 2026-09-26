@@ -17,11 +17,11 @@
 // `resolveTenantIdBySlug`, so the real absent-vs-errored contract of that
 // resolver (`undefined` for an unknown slug, throw for a genuine failure) is
 // part of what is under test.
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { PrismaService } from '@landfall/persistence';
 import { PoliciesGuard } from '../src/policies.guard';
-import { PERMISSION_METADATA_KEY, type PermissionRequirement } from '../src/decorators';
+import { orgTenantIdOf, PERMISSION_METADATA_KEY, type PermissionRequirement } from '../src/decorators';
 import type { Authorizer } from '../src/authorizer';
 import type { AuthenticatedRequest } from '../src/types';
 
@@ -308,5 +308,49 @@ describe('PoliciesGuard — an edge ticket is not an organization role', () => {
     await expect(guard.canActivate(context(ADMIN_ON_ORG, req))).rejects.toThrow(
       ForbiddenException,
     );
+  });
+});
+
+describe('PoliciesGuard — records the organization it checked (@OrgTenantId)', () => {
+  it('records the resolved tenant for the handler', async () => {
+    const { guard } = guardFor(MEMBER_STRICT, { kind: 'resolves', tenantId: TENANT });
+    const req = request();
+    await guard.canActivate(context(MEMBER_STRICT, req));
+    expect(req.orgTenant).toEqual({ slug: 'org-b', tenantId: TENANT });
+    expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('records a confirmed-absent organization, which the decorator turns into a 404', async () => {
+    const { guard } = guardFor(MEMBER_OPT_OUT, { kind: 'misses' });
+    const req = request();
+    await expect(guard.canActivate(context(MEMBER_OPT_OUT, req))).resolves.toBe(true);
+    expect(req.orgTenant).toEqual({ slug: 'org-b', tenantId: null });
+    expect(() => orgTenantIdOf(req)).toThrow(NotFoundException);
+  });
+
+  it('records a tenant taken from TenantContext', async () => {
+    const { guard } = guardFor(MEMBER_STRICT, { kind: 'fails' });
+    const req = {
+      user: { sub: 'user-1' },
+      params: { slug: 'org-b' },
+      tenantContext: { tenantId: TENANT },
+    } as unknown as AuthenticatedRequest;
+    await guard.canActivate(context(MEMBER_STRICT, req));
+    expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('records the tenant on the edge short-circuit too, without an authz check', async () => {
+    const { guard, openfga } = guardFor(MEMBER_STRICT, { kind: 'resolves', tenantId: TENANT }, false);
+    const req = {
+      user: { sub: 'guest:1', edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-1' },
+    } as unknown as AuthenticatedRequest;
+    await expect(guard.canActivate(context(MEMBER_STRICT, req))).resolves.toBe(true);
+    expect(openfga.checks).toEqual([]);
+    expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('fails loudly when the guard resolved no organization for the route', () => {
+    expect(() => orgTenantIdOf(request())).toThrow(InternalServerErrorException);
   });
 });

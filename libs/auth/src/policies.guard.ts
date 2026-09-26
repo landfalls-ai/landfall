@@ -121,6 +121,11 @@ export class PoliciesGuard implements CanActivate {
       const slug = params['slug'];
       const incidentId = params['incidentId'] ?? params['id'];
       if (slug === edge.slug && incidentId === edge.incidentId) {
+        if (requirement.objectType === 'organization') {
+          // No permission check on this path, but the handler still needs
+          // the tenant (`@OrgTenantId()`); resolving it here records it.
+          await this.resolveTenantId(requirement, request);
+        }
         return true;
       }
     }
@@ -208,13 +213,15 @@ export class PoliciesGuard implements CanActivate {
     requirement: PermissionRequirement,
     request: AuthenticatedRequest,
   ): Promise<ObjectResolution> {
+    const paramName = requirement.param ?? 'slug';
+    const slug = request.params?.[paramName];
+
     const fromContext = request.tenantContext?.tenantId;
     if (fromContext) {
+      request.orgTenant = { slug: slug ?? request.tenantContext?.slug ?? '', tenantId: fromContext };
       return { kind: 'resolved', object: fromContext };
     }
 
-    const paramName = requirement.param ?? 'slug';
-    const slug = request.params?.[paramName];
     if (!slug) {
       return { kind: 'indeterminate' };
     }
@@ -225,6 +232,9 @@ export class PoliciesGuard implements CanActivate {
       // read is RLS default-denied under `landfall_app`. See
       // `resolveTenantIdBySlug`.
       const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+      // Recorded for the handler, so it acts on exactly the tenant checked
+      // here rather than resolving the slug a second time.
+      request.orgTenant = { slug, tenantId: tenantId ?? null };
       return tenantId
         ? { kind: 'resolved', object: tenantId }
         : { kind: 'absent' };
