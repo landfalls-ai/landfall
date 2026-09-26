@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AppConfig } from './config.schema';
+import { isUnsafeSessionSecret, type AppConfig } from './config.schema';
 
 /**
  * Typed accessor over the validated Landfall environment configuration.
@@ -369,7 +369,18 @@ export class AppConfigService {
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
    */
   get authSessionSecret(): string {
-    return this.get('AUTH_SESSION_SECRET');
+    const secret = this.get('AUTH_SESSION_SECRET');
+    // Refuse to sign or verify with the development key in production, rather
+    // than issue sessions anyone could forge. On AWS `validate()` already
+    // failed boot for this; this covers Fly/Helm, where only the processes
+    // that actually use the key should be affected.
+    if (this.get('NODE_ENV') === 'production' && isUnsafeSessionSecret(secret)) {
+      throw new Error(
+        'AUTH_SESSION_SECRET is empty or still the development default; set a real secret ' +
+          'before this process signs or verifies sessions',
+      );
+    }
+    return secret;
   }
 
   /**

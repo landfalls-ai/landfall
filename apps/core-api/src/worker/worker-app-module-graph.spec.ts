@@ -10,7 +10,46 @@
 // graph check of its own before this file — only Testcontainers integration specs reference it
 // (`background-roles.integration-spec.ts`, `diagnosis-queue-mode.integration-spec.ts`), which
 // do not run on every PR (CLAUDE.md: `integration` is gated to the `dev` push).
-import { Test } from '@nestjs/testing';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { Test, type TestingModule } from '@nestjs/testing';
+
+const SRC_ROOT = join(__dirname, '..');
+
+/**
+ * Role-gated services that are deliberately absent from the worker graph in
+ * this spec's environment. Their modules are flag-gated `register()` modules,
+ * default-off here, so they are absent from EVERY process (see the comment on
+ * the register() pair in worker-app.module.ts).
+ */
+const FLAG_GATED = new Set(['McpSweepService', 'SelfMonReconcileService']);
+
+/**
+ * Every class in core-api that only acts where BACKGROUND_ROLES grants it a
+ * role: `@ScheduledJobProvider` jobs (the registry gates them on `ownedBy`)
+ * and services that check `runsBackgroundRole(...)` themselves. Deployed
+ * core-api runs with BACKGROUND_ROLES=none, so each one must be reachable
+ * from the worker's graph or it runs nowhere.
+ */
+function roleGatedServices(): Array<{ name: string; file: string }> {
+  const found: Array<{ name: string; file: string }> = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(path);
+        continue;
+      }
+      if (!entry.name.endsWith('.ts') || /\.(spec|module)\.ts$/.test(entry.name)) continue;
+      const source = readFileSync(path, 'utf8');
+      if (!/runsBackgroundRole\(|@ScheduledJobProvider\(/.test(source)) continue;
+      const name = /export class (\w+)/.exec(source)?.[1];
+      if (name) found.push({ name, file: path });
+    }
+  };
+  walk(SRC_ROOT);
+  return found;
+}
 
 function stubEnvironment(): void {
   process.env.NODE_ENV = 'test';
@@ -30,13 +69,40 @@ function stubEnvironment(): void {
 }
 
 describe('the background-worker module graph', () => {
+  let moduleRef: TestingModule | undefined;
+
+  afterAll(async () => {
+    await moduleRef?.close();
+  });
+
   it('compiles — every module resolves, with no unbroken require cycle', async () => {
     stubEnvironment();
     const { WorkerAppModule } = require('./worker-app.module') as typeof import('./worker-app.module');
 
-    const moduleRef = await Test.createTestingModule({ imports: [WorkerAppModule] }).compile();
+    moduleRef = await Test.createTestingModule({ imports: [WorkerAppModule] }).compile();
 
     expect(moduleRef).toBeDefined();
-    await moduleRef.close();
   }, 120_000);
+
+  it('holds every role-gated service, so none of them runs nowhere', () => {
+    expect(moduleRef).toBeDefined();
+    const services = roleGatedServices();
+    // Guards the scan itself: an empty result would pass vacuously.
+    expect(services.length).toBeGreaterThan(20);
+
+    const missing = services
+      .filter(({ name }) => !FLAG_GATED.has(name))
+      .filter(({ name, file }) => {
+        const cls = (require(file) as Record<string, unknown>)[name];
+        try {
+          moduleRef!.get(cls as never, { strict: false });
+          return false;
+        } catch {
+          return true;
+        }
+      })
+      .map(({ name, file }) => `${name} (${relative(SRC_ROOT, file)})`);
+
+    expect(missing).toEqual([]);
+  });
 });

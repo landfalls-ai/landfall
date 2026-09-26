@@ -7,6 +7,18 @@ import { z } from 'zod';
  * `.env.example` so the app validates cleanly in local dev without a `.env`
  * file present.
  */
+/** Development-only session key; refused on a deployed environment (see {@link isUnsafeSessionSecret}). */
+export const DEV_AUTH_SESSION_SECRET = 'dev-only-session-secret-change-me';
+
+/**
+ * True when `secret` must not sign sessions on a deployed environment: empty,
+ * or still the development default that anyone can read in this file.
+ */
+export function isUnsafeSessionSecret(secret: string): boolean {
+  const trimmed = secret.trim();
+  return trimmed === '' || trimmed === DEV_AUTH_SESSION_SECRET;
+}
+
 export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
   /** Issue #943 — Terraform's own `dev`/`prod` deploy tier, threaded through by
@@ -105,7 +117,7 @@ export const configSchema = z.object({
 
   // Native onboarding session JWT (app-level magic-link path). Signs the
   // short-lived Landfall session token; distinct from Keycloak enterprise SSO.
-  AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
+  AUTH_SESSION_SECRET: z.string().default(DEV_AUTH_SESSION_SECRET),
 
   // Feature 104: the CLI browser-handoff session's refresh-token lifetime,
   // seconds (sliding — resets on every successful refresh). Byte-identical
@@ -635,6 +647,29 @@ export const configSchema = z.object({
 export type AppConfig = z.infer<typeof configSchema>;
 
 /**
+ * Fails boot on AWS when the process would sign sessions with the key in this
+ * file. The default exists so local dev and tests run with no setup; if the
+ * variable goes missing on a real deployment, the schema default fills it in
+ * silently and every session is signed with a value anyone can read here.
+ *
+ * Only `DEPLOY_ENV` (set on AWS, where every container reads the same `.env`)
+ * fails boot. Elsewhere `NODE_ENV=production` also covers processes that never
+ * sign a session (sandbox-worker on Fly has no reason to hold the key), so
+ * those are refused at the point of use instead, in
+ * `AppConfigService.authSessionSecret`.
+ */
+function assertDeployedSecrets(config: AppConfig): string[] {
+  if (config.DEPLOY_ENV.trim() === '') return [];
+  if (isUnsafeSessionSecret(config.AUTH_SESSION_SECRET)) {
+    return [
+      'AUTH_SESSION_SECRET: must be set to a real secret on a deployed environment ' +
+        '(it is empty or still the development default)',
+    ];
+  }
+  return [];
+}
+
+/**
  * Validates and coerces a raw environment record (typically `process.env`).
  *
  * Passed to `ConfigModule.forRoot({ validate })`. Throws an error listing every
@@ -648,6 +683,13 @@ export function validate(config: Record<string, unknown>): AppConfig {
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+
+  const deployedIssues = assertDeployedSecrets(result.data);
+  if (deployedIssues.length > 0) {
+    throw new Error(
+      `Invalid environment configuration:\n${deployedIssues.map((i) => `  - ${i}`).join('\n')}`,
+    );
   }
 
   return result.data;

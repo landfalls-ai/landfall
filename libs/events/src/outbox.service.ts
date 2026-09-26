@@ -6,6 +6,11 @@ import { EVENT_BUS, type EventBus } from './event-bus';
 /** Default number of pending rows drained per {@link OutboxService.relayPendingEvents} pass. */
 const DEFAULT_RELAY_BATCH = 100;
 
+/** Consecutive failed publishes of one row before the relay logs it as stuck. */
+const STUCK_AFTER_FAILURES = 10;
+
+type PendingRow = { id: string; payload: unknown };
+
 /** Postgres `undefined_function` — the discovery resolver has not been migrated in. */
 const UNDEFINED_FUNCTION = '42883';
 
@@ -38,10 +43,25 @@ function isUndefinedFunction(error: unknown): boolean {
  * read + publish + mark. Where the function is genuinely absent (`db push`
  * schemas: local dev and CI, always superuser, no RLS in force) it falls
  * back to the original direct read — any other error propagates.
+ *
+ * ── Publish outside the transaction ──────────────────────────────────────
+ * A pass reads a batch in one short transaction, publishes with no
+ * transaction open, then marks the published rows in a second one. Holding
+ * the transaction across the publishes let a slow NATS push it past Prisma's
+ * interactive-transaction timeout: the publishes had gone out, the marks
+ * rolled back, and the whole batch went out again next pass. The bus also
+ * dedups by event id, so the remaining crash-between-publish-and-mark window
+ * does not produce a second copy either.
+ *
+ * Each tenant is drained independently: one tenant's failure is logged and
+ * the pass moves on to the next tenant. Within a tenant, a failed publish
+ * stops that tenant's batch so events are never published out of order.
  */
 @Injectable()
 export class OutboxService {
   private readonly logger = new Logger(OutboxService.name);
+  /** Consecutive publish failures per row id, for the stuck-row log. */
+  private readonly failures = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -100,7 +120,15 @@ export class OutboxService {
 
     let relayed = 0;
     for (const tenantId of tenantIds) {
-      relayed += await this.relayTenant(tenantId, batchSize);
+      try {
+        relayed += await this.relayTenant(tenantId, batchSize);
+      } catch (error) {
+        this.logger.warn(
+          `outbox relay failed for tenant ${tenantId}; continuing with the next tenant: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
     if (relayed > 0) {
       this.logger.log(`Relayed ${relayed} outbox event(s) to NATS`);
@@ -127,24 +155,59 @@ export class OutboxService {
 
   /** Drains one tenant's pending rows inside that tenant's own RLS scope. */
   private async relayTenant(tenantId: string, batchSize: number): Promise<number> {
-    return withTenant(this.prisma, tenantId, async (tx) => {
-      const pending = await tx.outboxEvent.findMany({
+    const pending = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.outboxEvent.findMany({
         where: { publishedAt: null },
         orderBy: [{ occurredAt: 'asc' }, { seq: 'asc' }],
         take: batchSize,
-      });
-      let relayed = 0;
-      for (const row of pending) {
-        const event = row.payload as unknown as DomainEvent;
-        await this.bus.publish(subjectForEvent(event), event);
-        await tx.outboxEvent.update({
-          where: { id: row.id },
+        select: { id: true, payload: true },
+      }),
+    );
+    const published = await this.publishInOrder(pending);
+    if (published.length > 0) {
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.outboxEvent.updateMany({
+          where: { id: { in: published } },
           data: { publishedAt: new Date() },
-        });
-        relayed += 1;
+        }),
+      );
+    }
+    return published.length;
+  }
+
+  /**
+   * Publishes `rows` in order with no transaction open, stopping at the first
+   * failure so later events never overtake an earlier one. Returns the ids
+   * that were published.
+   */
+  private async publishInOrder(rows: PendingRow[]): Promise<string[]> {
+    const published: string[] = [];
+    for (const row of rows) {
+      const event = row.payload as DomainEvent;
+      try {
+        await this.bus.publish(subjectForEvent(event), event);
+      } catch (error) {
+        this.recordFailure(row.id, event, error);
+        break;
       }
-      return relayed;
-    });
+      this.failures.delete(row.id);
+      published.push(row.id);
+    }
+    return published;
+  }
+
+  private recordFailure(rowId: string, event: DomainEvent, error: unknown): void {
+    const count = (this.failures.get(rowId) ?? 0) + 1;
+    this.failures.set(rowId, count);
+    const reason = error instanceof Error ? error.message : String(error);
+    const where = `outbox row ${rowId} (${event.type}, tenant ${event.tenantId})`;
+    if (count >= STUCK_AFTER_FAILURES) {
+      this.logger.error(
+        `${where} has failed to publish ${count} times in a row and is holding back its tenant's later events: ${reason}`,
+      );
+    } else {
+      this.logger.warn(`${where} failed to publish (attempt ${count}); will retry: ${reason}`);
+    }
   }
 
   /** The original single-query relay — valid only where RLS is not enforced. */
@@ -153,18 +216,17 @@ export class OutboxService {
       where: { publishedAt: null },
       orderBy: [{ occurredAt: 'asc' }, { seq: 'asc' }],
       take: batchSize,
+      select: { id: true, payload: true },
     });
 
-    let relayed = 0;
-    for (const row of pending) {
-      const event = row.payload as unknown as DomainEvent;
-      await this.bus.publish(subjectForEvent(event), event);
-      await this.prisma.outboxEvent.update({
-        where: { id: row.id },
+    const published = await this.publishInOrder(pending);
+    if (published.length > 0) {
+      await this.prisma.outboxEvent.updateMany({
+        where: { id: { in: published } },
         data: { publishedAt: new Date() },
       });
-      relayed += 1;
     }
+    const relayed = published.length;
 
     if (relayed > 0) {
       this.logger.log(`Relayed ${relayed} outbox event(s) to NATS`);

@@ -45,6 +45,7 @@ interface Row {
  * dev-shaped behavior the fix exists for. */
 function makeRlsPrisma(rows: Row[], tenantsWithPending: string[]) {
   let currentTenant: string | null = null;
+  let inTx = false;
   const visible = () => rows.filter((r) => r.tenantId === currentTenant);
   const tx = {
     $executeRaw: jest.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -53,27 +54,31 @@ function makeRlsPrisma(rows: Row[], tenantsWithPending: string[]) {
     }),
     outboxEvent: {
       findMany: jest.fn(async () => visible().filter((r) => r.publishedAt === null)),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: { publishedAt: Date } }) => {
-        const row = rows.find((r) => r.id === where.id);
-        if (row) row.publishedAt = data.publishedAt;
-        return row;
+      updateMany: jest.fn(async ({ where, data }: { where: { id: { in: string[] } }; data: { publishedAt: Date } }) => {
+        const hit = visible().filter((r) => where.id.in.includes(r.id));
+        hit.forEach((r) => (r.publishedAt = data.publishedAt));
+        return { count: hit.length };
       }),
     },
   };
   const prisma = {
     $queryRaw: jest.fn(async () => tenantsWithPending.map((t) => ({ tenant_id: t }))),
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => {
-      const out = await fn(tx);
-      currentTenant = null;
-      return out;
+      inTx = true;
+      try {
+        return await fn(tx);
+      } finally {
+        inTx = false;
+        currentTenant = null;
+      }
     }),
     outboxEvent: {
       // The bare root-client read — under FORCE RLS this sees NOTHING.
       findMany: jest.fn(async () => []),
-      update: jest.fn(),
+      updateMany: jest.fn(),
     },
   };
-  return { prisma, tx };
+  return { prisma, tx, isInTx: () => inTx };
 }
 
 describe('OutboxService.relayPendingEvents (#1303 — RLS-safe relay)', () => {
@@ -109,7 +114,7 @@ describe('OutboxService.relayPendingEvents (#1303 — RLS-safe relay)', () => {
       }),
       outboxEvent: {
         findMany: jest.fn(async () => pending),
-        update: jest.fn(async () => undefined),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
     };
     const publish = jest.fn(async () => undefined);
@@ -130,7 +135,7 @@ describe('OutboxService.relayPendingEvents (#1303 — RLS-safe relay)', () => {
       $queryRaw: jest.fn(async () => {
         throw new Error('connection refused');
       }),
-      outboxEvent: { findMany: jest.fn(), update: jest.fn() },
+      outboxEvent: { findMany: jest.fn(), updateMany: jest.fn() },
     };
     const svc = new OutboxService(
       prisma as never,
@@ -138,5 +143,66 @@ describe('OutboxService.relayPendingEvents (#1303 — RLS-safe relay)', () => {
     );
 
     await expect(svc.relayPendingEvents()).rejects.toThrow('connection refused');
+  });
+});
+
+describe('OutboxService.relayPendingEvents — publish outside the transaction', () => {
+  const T1 = '11111111-1111-4111-8111-111111111111';
+  const T2 = '22222222-2222-4222-8222-222222222222';
+  const row = (id: string, tenantId: string, n: number): Row => ({
+    id,
+    tenantId,
+    payload: makeEvent(tenantId, n),
+    publishedAt: null,
+  });
+
+  it('never publishes while a transaction is open', async () => {
+    const rows = [row('a1', T1, 1), row('a2', T1, 2)];
+    const { prisma, isInTx } = makeRlsPrisma(rows, [T1]);
+    const openDuringPublish: boolean[] = [];
+    const publish = jest.fn(async () => {
+      openDuringPublish.push(isInTx());
+    });
+    const svc = new OutboxService(prisma as never, { publish } as unknown as NatsEventBus);
+
+    await svc.relayPendingEvents();
+
+    expect(openDuringPublish).toEqual([false, false]);
+    expect(rows.every((r) => r.publishedAt !== null)).toBe(true);
+  });
+
+  it('stops a tenant at the first failed publish and marks only what went out', async () => {
+    const rows = [row('a1', T1, 1), row('a2', T1, 2), row('a3', T1, 3)];
+    const { prisma } = makeRlsPrisma(rows, [T1]);
+    const publish = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('nats slow'));
+    const svc = new OutboxService(prisma as never, { publish } as unknown as NatsEventBus);
+
+    const relayed = await svc.relayPendingEvents();
+
+    expect(relayed).toBe(1);
+    // a3 is never attempted: it must not overtake a2.
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(rows.map((r) => r.publishedAt !== null)).toEqual([true, false, false]);
+  });
+
+  it('keeps draining other tenants when one tenant fails', async () => {
+    const rows = [row('a1', T1, 1), row('b1', T2, 1)];
+    const { prisma, tx } = makeRlsPrisma(rows, [T1, T2]);
+    const realFindMany = tx.outboxEvent.findMany.getMockImplementation()!;
+    tx.outboxEvent.findMany.mockImplementationOnce(async () => {
+      throw new Error('tenant one is broken');
+    });
+    tx.outboxEvent.findMany.mockImplementation(realFindMany);
+    const publish = jest.fn(async () => undefined);
+    const svc = new OutboxService(prisma as never, { publish } as unknown as NatsEventBus);
+
+    const relayed = await svc.relayPendingEvents();
+
+    expect(relayed).toBe(1);
+    expect(rows.find((r) => r.id === 'b1')!.publishedAt).not.toBeNull();
+    expect(rows.find((r) => r.id === 'a1')!.publishedAt).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ const RELAY_INTERVAL_MS = 1000;
 export class OutboxRelayWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OutboxRelayWorker.name);
   private timer?: ReturnType<typeof setInterval>;
-  private running = false;
+  private inFlight?: Promise<void>;
 
   constructor(
     private readonly config: AppConfigService,
@@ -36,20 +36,27 @@ export class OutboxRelayWorker implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`outbox relay running every ${RELAY_INTERVAL_MS}ms`);
   }
 
-  onModuleDestroy(): void {
+  /**
+   * Stops the timer and waits for a pass already under way, so shutdown does
+   * not disconnect Prisma or NATS underneath it.
+   */
+  async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    await this.inFlight;
   }
 
   /** One relay pass; re-entrancy-guarded so slow passes don't overlap. */
-  private async tick(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    try {
-      await this.outbox.relayPendingEvents();
-    } catch (err) {
-      this.logger.warn(`outbox relay pass failed: ${(err as Error).message}`);
-    } finally {
-      this.running = false;
-    }
+  private tick(): Promise<void> {
+    if (this.inFlight) return this.inFlight;
+    this.inFlight = this.outbox
+      .relayPendingEvents()
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        this.logger.warn(`outbox relay pass failed: ${(err as Error).message}`);
+      })
+      .finally(() => {
+        this.inFlight = undefined;
+      });
+    return this.inFlight;
   }
 }

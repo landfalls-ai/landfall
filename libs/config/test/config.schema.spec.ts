@@ -127,3 +127,27 @@ describe('config.schema — chat addressing policy (20260921-101054, FR-021)', (
     expect(() => validate({ ...BASE_ENV, CHAT_REACTION_QUESTION_GRACE_MS: 'soon' })).toThrow(/CHAT_REACTION_QUESTION_GRACE_MS/);
   });
 });
+
+describe('config.schema — session secret on a deployed environment', () => {
+  const DEFAULT = 'dev-only-session-secret-change-me';
+
+  it('keeps the development default for local dev and tests', () => {
+    expect(validate({}).AUTH_SESSION_SECRET).toBe(DEFAULT);
+  });
+
+  it('fails boot on the default when DEPLOY_ENV is set', () => {
+    const env = { DEPLOY_ENV: 'dev' };
+    expect(() => validate(env)).toThrow(/AUTH_SESSION_SECRET/);
+    expect(() => validate({ ...env, AUTH_SESSION_SECRET: DEFAULT })).toThrow(/AUTH_SESSION_SECRET/);
+    expect(() => validate({ ...env, AUTH_SESSION_SECRET: '   ' })).toThrow(/AUTH_SESSION_SECRET/);
+  });
+
+  it('still boots with NODE_ENV=production alone (refused at use instead)', () => {
+    expect(() => validate({ NODE_ENV: 'production' })).not.toThrow();
+  });
+
+  it('accepts a real secret on a deployed environment', () => {
+    const cfg = validate({ DEPLOY_ENV: 'prod', AUTH_SESSION_SECRET: 's'.repeat(48) });
+    expect(cfg.AUTH_SESSION_SECRET).toBe('s'.repeat(48));
+  });
+});
