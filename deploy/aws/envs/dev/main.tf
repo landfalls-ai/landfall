@@ -418,8 +418,9 @@ module "secrets" {
     # is filtered by value, and that filter must only ever see plan-time-known
     # values).
     VOICE_MEDIA_PROVIDER = "livekit"
-    # Caddyfile.tftpl's `/rtc/*` handle proxies this path to the livekit container's
-    # signaling port; the actual media (RTP over ICE) never crosses Caddy — it
+    # Caddyfile.tftpl's `/rtc/*` handle_path proxies this path to the livekit container's
+    # signaling port with `/rtc` stripped, because livekit-client appends its own
+    # `/rtc`, `/rtc/v1` and `/rtc/validate` to this URL's path; the actual media (RTP over ICE) never crosses Caddy — it
     # reaches the instance directly on the ports network.aws_security_group.app_instance
     # opens for exactly that.
     LIVEKIT_URL     = "wss://api-dev.landfalls.ai/rtc"
