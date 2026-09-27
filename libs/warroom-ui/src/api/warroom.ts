@@ -103,7 +103,8 @@ export async function confirmRepoMapping(
 
 /** feature 024: a participant is shown by displayName + initials (never the raw
  * humanActorId). `kind` distinguishes members / guests / agents for badging. */
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { ParticipantKind } from '@landfall/edge-consolidation';
 
 export interface Presence {
   humanActorId: string;

@@ -45,6 +45,7 @@ import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { ContextPullService, channelFromHeaders } from '../edge/context-pull.service';
 import { EdgeService } from '../edge/edge.service';
+import { errorMessage } from '../common/error-message';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -215,7 +216,7 @@ export class IncidentsController {
         gateEnabled: gate.gateEnabled,
       });
     } catch (e) {
-      this.logger.warn(`governance.pull (events) skipped incident=${incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`governance.pull (events) skipped incident=${incidentId}: ${errorMessage(e)}`);
     }
   }
 

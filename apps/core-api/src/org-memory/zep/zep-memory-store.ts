@@ -34,6 +34,7 @@ import {
   type SourceClaimRef,
 } from '@landfall/org-memory';
 import { entryToEpisode, foldEpisodes, graphIdFor, ZEP_DOCUMENT_KIND, type FoldedEntry, type ZepEntryDocument } from './zep-mapping';
+import { errorMessage } from '../../common/error-message';
 
 /** The most episodes one tenant graph is read back with (`lastn`). A tenant
  * with more entry states than this would need cursor paging through
@@ -59,7 +60,7 @@ export class ZepMemoryStore implements MemoryStore {
   }
 
   private unavailable(op: string, e: unknown): MemoryUnavailableError {
-    const detail = e instanceof Error ? e.message : String(e);
+    const detail = errorMessage(e);
     const status = e instanceof ZepError && e.statusCode ? ` (HTTP ${e.statusCode})` : '';
     return new MemoryUnavailableError('zep', `${op}${status}: ${detail}`);
   }

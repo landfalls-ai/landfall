@@ -20,6 +20,7 @@ import {
 } from '@landfall/org-memory';
 import { edgesToRanked, graphIdFor } from './zep-mapping';
 import type { ZepMemoryStore } from './zep-memory-store';
+import { errorMessage } from '../../common/error-message';
 
 export class ZepMemoryRetriever implements MemoryRetriever {
   readonly name = 'zep';
@@ -48,7 +49,7 @@ export class ZepMemoryRetriever implements MemoryRetriever {
       const lexicalIds = matchRelevantEntries(active, topic, CANDIDATE_POOL).map((e) => e.id);
       return { entries: rankEntries(active, lexicalIds, [], limit), degraded: false };
     } catch (e) {
-      this.logger.warn(`zep graph.search failed, degrading to lexical: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`zep graph.search failed, degrading to lexical: ${errorMessage(e)}`);
       const lexicalIds = matchRelevantEntries(active, topic, CANDIDATE_POOL).map((e) => e.id);
       return { entries: rankEntries(active, lexicalIds, [], limit), degraded: true };
     }

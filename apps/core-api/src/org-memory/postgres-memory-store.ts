@@ -34,6 +34,7 @@ import {
 } from '@landfall/org-memory';
 import { toMemoryEntry } from './memory-entry-row';
 import { POSTGRES_EMBEDDING_DIMENSIONS, PostgresMemoryRetriever } from './postgres-memory-retriever';
+import { errorMessage } from '../common/error-message';
 
 const MAX_APPEND_ATTEMPTS = 6;
 
@@ -74,7 +75,7 @@ export class PostgresMemoryStore implements MemoryStore {
    */
   private embedAndStore(tenantId: string, entryId: string, title: string, summary: string): void {
     void this.retriever.indexEntry(tenantId, { id: entryId, title, summary }).catch((e: unknown) => {
-      this.logger.warn(`embedAndStore failed for entry ${entryId}, embedding left NULL: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`embedAndStore failed for entry ${entryId}, embedding left NULL: ${errorMessage(e)}`);
     });
   }
 

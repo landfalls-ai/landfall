@@ -77,3 +77,25 @@ describe('AppConfigService.chatReaction — addressing policy (20260921-101054)'
     expect(makeConfig({}).chatReaction.questionGraceMs).toBe(20_000);
   });
 });
+
+describe('AppConfigService.authSessionSecret', () => {
+  const DEFAULT = 'dev-only-session-secret-change-me';
+
+  it('returns the development default outside production', () => {
+    expect(makeConfig({ NODE_ENV: 'development', AUTH_SESSION_SECRET: DEFAULT }).authSessionSecret).toBe(DEFAULT);
+  });
+
+  it('refuses the development default or an empty key in production', () => {
+    expect(() => makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: DEFAULT }).authSessionSecret).toThrow(
+      /AUTH_SESSION_SECRET/,
+    );
+    expect(() => makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: '' }).authSessionSecret).toThrow(
+      /AUTH_SESSION_SECRET/,
+    );
+  });
+
+  it('returns a real key in production', () => {
+    const secret = 'k'.repeat(64);
+    expect(makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: secret }).authSessionSecret).toBe(secret);
+  });
+});

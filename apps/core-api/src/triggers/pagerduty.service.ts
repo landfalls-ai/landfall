@@ -44,6 +44,7 @@ import { TriggersService } from './triggers.service';
 import type { TriggerOrg } from './ingest-token.guard';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PagingLinkService } from '../comms/paging-link.service';
+import { errorMessage } from '../common/error-message';
 
 /**
  * How far back a replay is recognized.
@@ -418,7 +419,7 @@ export class PagerDutyWebhookService {
       // An audit failure must never turn a processed delivery into a 500 that
       // makes PagerDuty retry a delivery we already acted on.
       this.logger.warn(
-        `failed to audit ${action}: ${error instanceof Error ? error.message : String(error)}`,
+        `failed to audit ${action}: ${errorMessage(error)}`,
       );
     }
   }

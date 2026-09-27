@@ -47,6 +47,7 @@ import { SELF_MONITORING_ALARMS } from './alarm-allowlist';
 // TriggersService.ingest() at all, so it needs its own MaintenanceWindowsService injection to get
 // the same suppression coverage every other automated source gets (research.md R2b).
 import { MaintenanceWindowsService } from '../maintenance-windows/maintenance-windows.service';
+import { errorMessage } from '../common/error-message';
 
 /** The status values that mean "this episode is over" (data-model.md §4.2). */
 const CLOSED_STATUSES = ['resolved', 'closed', 'archived'];
@@ -156,7 +157,7 @@ export class SelfMonService {
     } catch (error) {
       this.logger.warn(
         `SNS subscription confirmation GET failed: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       // No retry loop. SNS re-sends the confirmation on its own schedule, and a
@@ -671,7 +672,7 @@ export class SelfMonService {
       });
     } catch (error) {
       this.logger.debug(
-        `failed to audit ${action}: ${error instanceof Error ? error.message : String(error)}`,
+        `failed to audit ${action}: ${errorMessage(error)}`,
       );
     }
   }

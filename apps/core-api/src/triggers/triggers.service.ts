@@ -39,6 +39,7 @@ import { OpsgenieLinkService } from './opsgenie-link.service';
 // window suppression check, gated on an explicit `suppressible` argument each caller states —
 // NEVER on `IngestPath` (see the M1 note further down, and research.md R2).
 import { MaintenanceWindowsService } from '../maintenance-windows/maintenance-windows.service';
+import { errorMessage } from '../common/error-message';
 
 /**
  * How the trigger was admitted — an ingest token, a user session, or (feature
@@ -386,7 +387,7 @@ export class TriggersService {
         metadata: { reason, source: 'remote', ...(connectionId ? { connectionId } : {}) },
       });
     } catch (error) {
-      this.logger.warn(`Failed to audit trigger rejection: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`Failed to audit trigger rejection: ${errorMessage(error)}`);
     }
   }
 

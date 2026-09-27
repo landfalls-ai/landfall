@@ -11,6 +11,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { AppConfigService } from '@landfall/config';
 import type { EmbeddingProvider } from '@landfall/org-memory';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Production: Amazon Bedrock Titan Embed v2 (`BEDROCK_EMBEDDING_MODEL_ID`,
@@ -63,7 +64,7 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
     } catch (e) {
       // FR-007: never throw — the caller's own contract is "null means
       // degrade gracefully", exactly like a timeout.
-      this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${errorMessage(e)}`);
       return null;
     }
   }
@@ -103,7 +104,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
       const embedding = parsed.data?.[0]?.embedding;
       return Array.isArray(embedding) ? embedding : null;
     } catch (e) {
-      this.logger.warn(`Ollama embed failed, degrading to no embedding: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`Ollama embed failed, degrading to no embedding: ${errorMessage(e)}`);
       return null;
     }
   }

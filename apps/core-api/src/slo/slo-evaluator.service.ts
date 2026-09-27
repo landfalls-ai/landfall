@@ -25,6 +25,7 @@ import {
 } from '@landfall/slo';
 import { SloDefinitionsService } from './slo-definitions.service';
 import { SloBurnRateCache } from './slo-burn-rate.cache';
+import { errorMessage } from '../common/error-message';
 
 @ScheduledJobProvider()
 @Injectable()
@@ -82,7 +83,7 @@ export class SloEvaluatorService implements ScheduledJob {
           await this.evaluateOne(def);
         } catch (error) {
           this.logger.warn(
-            `SLO evaluation failed for ${def.id}: ${error instanceof Error ? error.message : String(error)}`,
+            `SLO evaluation failed for ${def.id}: ${errorMessage(error)}`,
           );
         }
       }

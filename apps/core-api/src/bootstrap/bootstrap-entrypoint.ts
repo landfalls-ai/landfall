@@ -45,6 +45,7 @@ import { createLogger, initTelemetry } from '@landfall/observability';
 import { RedisIoAdapter } from '../realtime/redis-io.adapter';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { requireRedisClient } from './require-redis-client';
+import { PrismaExceptionFilter } from '../common/prisma-exception.filter';
 
 /**
  * How this process takes part in realtime fan-out:
@@ -129,6 +130,12 @@ export async function bootstrapEntrypoint(
           ...(options.nestOptions ?? {}),
           logger: nestLogger,
         });
+
+  if (options.microservice === undefined) {
+    // HTTP only: `useGlobalFilters` does not reach gateways, which is intended.
+    const http = app as NestExpressApplication;
+    http.useGlobalFilters(new PrismaExceptionFilter(http.getHttpAdapter()));
+  }
 
   const logger = new Logger(serviceName);
   const config = app.get(AppConfigService);

@@ -10,24 +10,17 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { DISTRIBUTED_LOCK, type DistributedLock, type LockHandle } from '@landfall/kv';
-import { orgByTenantId, Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { isUndefinedFunction, orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { extForAudioType, recordingExpiredPayload, recordingObjectKey, VOICE_EVENT_TYPES } from '@landfall/voice';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ObjectStore } from '../object-store/object-store.port';
+import { errorMessage } from '../common/error-message';
 
 const SYSTEM_ACTOR = 'system:voice-retention';
 const LOCK_KEY = 'voice:retention:sweep-lock';
 const LOCK_TTL_MS = 50 * 60 * 1000; // shorter than the hourly cadence (crash fallback only)
 
-/** Postgres `undefined_function` — the SECURITY DEFINER routine has not been migrated in (db push / test env). */
-const UNDEFINED_FUNCTION = '42883';
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 /** A row exactly as read for the sweep — the fields `expireOne` needs. */
 interface ExpirableRow {
@@ -120,7 +113,7 @@ export class VoiceRetentionService implements ScheduledJob {
           const expired = await this.expireOne(tenantId, row, 'retention');
           if (expired) recordingsExpired += 1;
         } catch (e) {
-          this.logger.warn(`voice-retention expireOne failed for ${row.id}: ${e instanceof Error ? e.message : String(e)}`);
+          this.logger.warn(`voice-retention expireOne failed for ${row.id}: ${errorMessage(e)}`);
         }
       }
     }

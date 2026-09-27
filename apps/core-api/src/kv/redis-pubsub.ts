@@ -11,6 +11,7 @@ import type { Redis } from 'ioredis';
 import type { PubSub, Unsubscribe } from '@landfall/kv';
 import { OutageLog } from './outage-log';
 import { closeRedisClient } from './redis-client.provider';
+import { errorMessage } from '../common/error-message';
 
 type Handler = (message: string) => void;
 
@@ -45,7 +46,7 @@ export class RedisPubSub implements PubSub {
       try {
         handler(message);
       } catch (e) {
-        this.logger.warn(`pub/sub handler for ${channel} threw: ${e instanceof Error ? e.message : String(e)}`);
+        this.logger.warn(`pub/sub handler for ${channel} threw: ${errorMessage(e)}`);
       }
     }
   }

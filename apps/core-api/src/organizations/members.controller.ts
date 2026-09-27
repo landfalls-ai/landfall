@@ -16,9 +16,9 @@
 // `org-admin.ts`'s existing `listOrgAdmins()` already established this exact
 // narrowing ("exposes names only") for the admins route; this one matches it
 // rather than reversing it.
-import { Controller, Get, NotFoundException, Param, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 
 export interface MemberSummary {
@@ -34,9 +34,7 @@ export class MembersController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
-  async list(@Param('slug') slug: string): Promise<{ items: MemberSummary[] }> {
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+  async list(@OrgTenantId() tenantId: string): Promise<{ items: MemberSummary[] }> {
 
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.membership.findMany({

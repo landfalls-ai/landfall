@@ -20,17 +20,10 @@
 // a superuser anyway, so the direct read is both correct and the only option.
 // Only a genuine `undefined_function` falls back; any other error propagates.
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
+import { isUndefinedFunction } from '../postgres-errors';
 
-/** Postgres `undefined_function` — the resolver has not been migrated in. */
-const UNDEFINED_FUNCTION = '42883';
 
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 /**
  * Resolves an invitation token hash to the invitation's `{ id, tenantId }`,

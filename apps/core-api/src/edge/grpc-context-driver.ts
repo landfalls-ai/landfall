@@ -38,6 +38,7 @@ import {
   type WirePresence,
   type WireDriverCapabilities,
 } from '@landfall/cxi';
+import { errorMessage } from '../common/error-message';
 
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024; // matches the server's own channel options (research.md R4)
 
@@ -95,7 +96,7 @@ function toFailure(e: unknown): GrpcFailure {
     const se = e as ServiceError;
     return { code: typeof se.code === 'number' ? se.code : undefined, message: se.message };
   }
-  return { message: e instanceof Error ? e.message : String(e) };
+  return { message: errorMessage(e) };
 }
 
 export class GrpcContextDriver implements ContextDriver, OnModuleDestroy {
