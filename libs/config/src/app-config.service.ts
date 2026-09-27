@@ -402,6 +402,11 @@ export class AppConfigService {
     return this.get('CLI_REFRESH_TOKEN_TTL');
   }
 
+  /** How long a just-replaced refresh token is still accepted as a retry. */
+  get cliRefreshReuseGraceSeconds(): number {
+    return this.get('CLI_REFRESH_REUSE_GRACE_SECONDS');
+  }
+
   /**
    * AWS access config for the read-only telemetry adapters (feature 002).
    * `endpoint` targets LocalStack locally/CI (never production AWS); the
