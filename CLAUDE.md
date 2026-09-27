@@ -4,27 +4,31 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
-**Most recently shipped (2026-09-21, PRs #2262, #2263, #2264, #2266, #2267, #2268):** the canvas
-widget review, six features against one review (`specs/20260921-widget-review/review.md`), each
-with its own spec directory and record. The card's resting face is a title, one status dot and a
-⋯ menu, with everything the platform knows about a widget behind an info panel (#2262). A chart or
-timeline can be brushed to re-read one widget for its own narrower window (#2263). A widget names
-the resource it is about as a typed `EntityRef` rather than a string, and an org-level Resources
-tab reads them through a partial expression index, migration 0068 (#2264). Two new widget types,
-`events` (audit trail) and `graph` (topology), bring the catalog to nine; `findings` was cut and
-stays cut until somebody captures a real GuardDuty and Security Hub payload (#2266). Landfall's
-own MCP tools render as MCP Apps: the connector declares
-`capabilities.extensions['io.modelcontextprotocol/ui']`, serves a self-contained
-`ui://landfall/canvas.html`, and answers with the incident's real cards, re-executed per viewer
-through the credential wall (#2267). And the canvas answers back: an outage stopped reading as
-silence, an empty card offers what would actually help, the wall packs tighter on request, and
-charts and maps describe themselves (#2268). Still owed by the operator: **a live MCP host check**
-(attach the connector in Claude or VS Code and confirm the frame renders real series — no test in
-the repo can see this, and the two most likely failures are invisible to CI), a real GuardDuty +
-Security Hub capture to unblock `findings`, a real CloudTrail capture to confirm the `events`
-mapping, and the Edge-panel checks each phase's record names. One follow-up feature is specified
-and **blocked on one operator decision**, `specs/20260921-190000-shared-canvas-wall/`: should the
-human-only event check also refuse an API-key principal?
+**Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
+#2273):** the canvas widget review, seven features against one review
+(`specs/20260921-widget-review/review.md`), each with its own spec directory and record. The
+card's resting face is a title, one status dot and a ⋯ menu, with everything the platform knows
+about a widget behind an info panel (#2262). A chart or timeline can be brushed to re-read one
+widget for its own narrower window (#2263). A widget names the resource it is about as a typed
+`EntityRef` rather than a string, and an org-level Resources tab reads them through a partial
+expression index, migration 0068 (#2264). Two new widget types, `events` (audit trail) and `graph`
+(topology), bring the catalog to nine; `findings` was cut and stays cut until somebody captures a
+real GuardDuty and Security Hub payload (#2266). Landfall's own MCP tools render as MCP Apps: the
+connector declares `capabilities.extensions['io.modelcontextprotocol/ui']`, serves a
+self-contained `ui://landfall/canvas.html`, and answers with the incident's real cards, re-executed
+per viewer through the credential wall (#2267). The canvas answers back: an outage stopped reading
+as silence, an empty card offers what would actually help, the wall packs tighter on request, and
+charts and maps describe themselves (#2268). And an incident commander can share the wall's
+arrangement so every non-diverged responder sees it — one new human-only timeline event folded
+client-side, no new route; a viewer's own arrangement always wins once they've made one, which a
+third explicit adoption state (`unset`/`own`/`following`) is what makes buildable at all (#2273,
+`specs/20260921-190000-shared-canvas-wall/`, unblocked 2026-09-27 once the operator answered its
+one held-open decision: an API-key principal stays allowed, inheriting the same exposure every
+other human-only type already has). Still owed by the operator: **a live MCP host check** (attach
+the connector in Claude or VS Code and confirm the frame renders real series — no test in the repo
+can see this, and the two most likely failures are invisible to CI), a real GuardDuty + Security
+Hub capture to unblock `findings`, a real CloudTrail capture to confirm the `events` mapping, and
+the Edge-panel checks each phase's record names.
 
 **Shipped the same day (PR #2265):** War-room chat and context upgrade,
 `specs/20260921-101054-war-room-chat-context/plan.md`: the room reads as one conversation (every
