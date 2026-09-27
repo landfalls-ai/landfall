@@ -77,8 +77,13 @@ gets automated cover: Playwright does not run in CI, and the node test runner ha
   so the projection needs no new threading; and reusing the event append means no new allow-list row.
 - **The fold cannot live beside `pinnedWidgetSeqs`** unless the layout shape moves: that package is
   dependency-free and the dependency runs the other way.
-- **`human-only-events.spec.ts` asserts the list equals a hardcoded six-element array** and will
-  fail on any addition.
+- **`human-only-events.spec.ts` asserts the list equals a hardcoded array** (fourteen elements as
+  of 2026-09-27, not the six this line originally said — corrected in the senior design review)
+  and will fail on any addition. **A second, separate exhaustive test also breaks on addition**:
+  `apps/core-api/src/incidents/incidents-human-only-events.spec.ts`'s `validPayload()` switch has
+  no `default` case that satisfies a schema-validated type, so adding a payload schema for a new
+  human-only type without a matching `case` there fails that test too — found by the senior
+  design review, not by inspection of this file alone.
 - **Listing the type also buys the author's display name** free, stamped onto every human-only
   event, which is what lets the offer say who shared it.
 - **Sharing must be an explicit act**, not a drag side effect: a write per drag burns an incident
