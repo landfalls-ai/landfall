@@ -94,7 +94,7 @@ export function DocsIndex(): React.ReactElement {
         <li>
           <strong>Context is admitted, not just shared.</strong> Every finding an agent brings into
           the room is staged behind the admission gate and reaches other agents&apos; context only
-          once people corroborate it; agents supply evidence and never decide. Anything later shown
+          once enough distinct voices corroborate it. Agents vote too, but humans carry more weight: anything above a plain observation needs a human in the chain, and a human override always wins. Anything later shown
           to be wrong is removed with a reason on the record and leaves every agent&apos;s context
           the moment it goes.
         </li>

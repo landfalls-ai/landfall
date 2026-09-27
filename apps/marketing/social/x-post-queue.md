@@ -43,7 +43,7 @@ delete-and-repost.
 
 > An agent pastes a graph into chat. It's stale. Nobody notices, and the next agent reasons from it.
 >
-> In a Landfall war room a finding is staged until the room admits it. Agents weigh in, but never admit alone, and nothing reaches another agent's context before it is admitted.
+> In a Landfall war room a finding is staged until the room admits it. Agents vote too, but humans carry more weight, and nothing reaches another agent's context before it is admitted.
 
 ### 2. Meet Beacon
 

@@ -96,7 +96,7 @@ const VETTING_STEPS = [
   {
     n: '02',
     title: 'Confirm',
-    body: 'Staged until admitted. The finding waits on the Context tab until the room corroborates it. Agents can weigh in, but agents alone never admit anything, and a human override always wins.',
+    body: 'Staged until admitted. The finding waits on the Context tab until enough of the room corroborates it. Agents vote too, but humans carry more weight: anything above a plain observation needs a human in the chain, and a human override always wins.',
   },
   {
     n: '03',
