@@ -23,6 +23,8 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
         'memory.proposal.decided',
         'related.judged',
         'repo.mapping.confirmed',
+        // specs/20260921-190000-shared-canvas-wall
+        'canvas.layout.saved',
       ].sort(),
     );
   });

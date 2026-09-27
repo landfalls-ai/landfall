@@ -11,7 +11,7 @@
 // for a reaction (frequent, cheap).
 import { useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { appendIncidentEvent, getIncidentEvents, isSeqConflict, type IncidentEvent } from '../../api/incidents';
+import { appendIncidentEvent, getIncidentEvents, isSeqConflict, type IncidentEvent, type TimelineEvent } from '../../api/incidents';
 import { nextExpectedSeq } from './eventsPolling';
 import { eventsKey } from './useIncidentEvents';
 
@@ -37,32 +37,45 @@ export interface AppendDeps {
   readCached: () => readonly IncidentEvent[] | undefined;
   /** The live tail, used only after a conflict. */
   refetch: () => Promise<readonly IncidentEvent[]>;
-  append: (type: string, expectedSeq: number, payload: Record<string, unknown>) => Promise<unknown>;
+  append: (type: string, expectedSeq: number, payload: Record<string, unknown>) => Promise<TimelineEvent>;
 }
 
 /**
  * Append `type` with `payload` at the cached tail; on a seq conflict refetch
  * and retry exactly once. Pure over its dependencies so it is testable
  * without React or a network.
+ *
+ * Resolves with the APPENDED event (feature 20260921-190000) — this used to
+ * discard it, which was fine for every caller until sharing a canvas
+ * arrangement needed the server-assigned `seq` back immediately (the
+ * sharer's own adoption-state transition, `state/layoutAdoption.ts`'s
+ * `justShared`, has no other way to know it without re-reading the fold or
+ * comparing an identity this library's host does not carry). The one
+ * existing production caller (`RoomPanel.tsx`'s `void reaction.append(...)`)
+ * already discards the resolved value, so widening it is safe for it.
  */
 export async function appendWithRetry(
   deps: AppendDeps,
   type: string,
   payload: Record<string, unknown>,
-): Promise<void> {
+): Promise<TimelineEvent> {
   try {
-    await deps.append(type, nextExpectedSeq(deps.readCached()), payload);
+    return await deps.append(type, nextExpectedSeq(deps.readCached()), payload);
   } catch (first) {
     if (!isSeqConflict(first)) throw first;
     const fresh = await deps.refetch();
-    await deps.append(type, nextExpectedSeq(fresh), payload);
+    return await deps.append(type, nextExpectedSeq(fresh), payload);
   }
 }
 
 export function useAppendRoomEvent(
   slug: string,
   incident: string,
-): { append: (type: string, payload: Record<string, unknown>) => Promise<void>; pending: boolean; error: string | null } {
+): {
+  append: (type: string, payload: Record<string, unknown>) => Promise<TimelineEvent | undefined>;
+  pending: boolean;
+  error: string | null;
+} {
   const queryClient = useQueryClient();
   const key = eventsKey(slug, incident);
   const mutation = useMutation({
@@ -87,7 +100,7 @@ export function useAppendRoomEvent(
   const append = useCallback(
     (type: string, payload: Record<string, unknown>) =>
       mutation.mutateAsync({ type, payload }).then(
-        () => undefined,
+        (event) => event,
         () => undefined,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
