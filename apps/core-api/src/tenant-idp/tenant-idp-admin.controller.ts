@@ -122,5 +122,4 @@ export class TenantIdpAdminController {
     const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     await this.service.remove(tenantId, actorUserId);
   }
-
 }

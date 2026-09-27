@@ -64,5 +64,4 @@ export class SsoPolicyController {
     const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.revokeAllSessions(tenantId, actorUserId);
   }
-
 }

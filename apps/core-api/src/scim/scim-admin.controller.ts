@@ -139,6 +139,4 @@ export class ScimAdminController {
     const { actorUserId } = await resolveOrgActor(this.me, req);
     await this.scim.removeGroupRoleMapping(actorUserId, slug, normalized);
   }
-
-  /** Resolves the acting admin's internal user id (mirrors `DomainClaimController`). */
 }

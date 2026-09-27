@@ -76,5 +76,4 @@ export class DomainClaimController {
     const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     await this.service.revoke(tenantId, actorUserId, domain);
   }
-
 }
