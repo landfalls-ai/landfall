@@ -10,11 +10,11 @@ export function GettingStarted(): React.ReactElement {
         <div className="eyebrow">Get started</div>
         <h1>Quickstart: from install to a live war room</h1>
         <p className="lead">
-          The <span className="mono">landfall</span> CLI turns the coding agent you already use
-          (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf) into a live investigator
-          in your team&apos;s shared war room. Its findings land on the incident timeline in
-          realtime, and it pulls everyone else&apos;s discoveries between tasks. Setup is three
-          commands and about five minutes.
+          The <span className="mono">landfall</span> CLI turns your favorite harness (the coding
+          agent you already use: Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf)
+          into a live investigator in your team&apos;s shared war room. Its findings land on the
+          incident timeline in realtime, and it pulls everyone else&apos;s discoveries between
+          tasks. Setup is three commands and about five minutes.
         </p>
 
         <h2 id="prerequisites">Prerequisites</h2>
@@ -97,7 +97,7 @@ export function GettingStarted(): React.ReactElement {
           however the rest is configured.
         </div>
 
-        <h2 id="connect-your-agent">3. Connect your coding agents</h2>
+        <h2 id="connect-your-agent">3. Connect your favorite harness</h2>
         <p>
           One command detects which supported harnesses are installed on your machine and wires
           each one up with its own <em>native, global</em> MCP registration: no per-repo config
@@ -182,8 +182,49 @@ export function GettingStarted(): React.ReactElement {
           <li>Source code, raw command output, and secrets stay on your machine unless you choose to share them.</li>
         </ul>
 
+        <h2 id="bring-the-room">5. Bring the room</h2>
+        <p>
+          One harness in one room is the start. The incident is resolved by the people who would
+          otherwise be in Slack, Teams or a Zoom bridge, so bring them in:
+        </p>
+        <ul>
+          <li>
+            Invite your teammates from the organization settings; they sign in the same way you
+            did.
+          </li>
+          <li>
+            Declare the incident once from the organization dashboard. That opens the war room and
+            its timeline.
+          </li>
+          <li>
+            Hand every responder the same <strong>Share with agent</strong> snippet. Each of them
+            pastes it into their own harness, and every finding lands in the one room, staged until
+            people admit it.
+          </li>
+          <li>
+            Connect <a href="/integrations/slack">Slack</a> or{' '}
+            <a href="/integrations/teams">Microsoft Teams</a> so approved updates go back out to
+            the channel. Landfall posts copies out; no Slack or Teams message enters the room, and
+            real egress is off for every organization until an admin switches it on.
+          </li>
+          <li>
+            Point managers and stakeholders at the Comms, Status and Postmortem tabs and the
+            manager connector: see{' '}
+            <a href="/architecture/stakeholders">Keeping stakeholders current</a>.
+          </li>
+        </ul>
+
         <h2 id="whats-next">What&apos;s next</h2>
         <div className="card-grid">
+          <a className="doc-card" href="/concepts">
+            <div className="dc-cap">Next</div>
+            <div className="dc-title">Bring the rest of the room</div>
+            <div className="dc-desc">
+              Invite the responders who would otherwise be in Slack, Teams or a Zoom bridge,
+              declare the incident once, and hand each of them the same Share with agent snippet.
+              Then post approved updates back to Slack or Teams.
+            </div>
+          </a>
           <a className="doc-card" href="/claude-code">
             <div className="dc-cap">Deep dive</div>
             <div className="dc-title">Using Claude Code</div>
@@ -196,11 +237,11 @@ export function GettingStarted(): React.ReactElement {
             <div className="dc-title">landfall CLI</div>
             <div className="dc-desc">The full command list.</div>
           </a>
-          <a className="doc-card" href="/integrations/coralogix">
+          <a className="doc-card" href="/architecture/integrations">
             <div className="dc-cap">Integrations</div>
             <div className="dc-title">Connect telemetry</div>
             <div className="dc-desc">
-              Give Beacon something to see: start with Coralogix.
+              Give the room&apos;s agents something to read (Datadog, Coralogix, Prometheus, AWS).
             </div>
           </a>
         </div>

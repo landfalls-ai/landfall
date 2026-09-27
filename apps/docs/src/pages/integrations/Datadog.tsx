@@ -13,7 +13,7 @@ export function DatadogDoc(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>As a source</strong>: Beacon, Landfall's diagnosis agent, queries your Datadog metrics and
+          <strong>As a source</strong>: Beacon, the room's AI agent, queries your Datadog metrics and
           logs while it works an incident. Two keys and your site.
         </li>
         <li>

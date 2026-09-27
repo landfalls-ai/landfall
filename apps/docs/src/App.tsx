@@ -1,6 +1,7 @@
 import React from 'react';
 import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
+import { ConceptsDoc } from './pages/Concepts';
 import { GettingStarted } from './pages/GettingStarted';
 import { ClaudeCode } from './pages/ClaudeCode';
 import { EdgeDoc } from './pages/Edge';
@@ -45,6 +46,7 @@ import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
 import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
 import { ArchitectureMapDoc } from './pages/integrations/ArchitectureMap';
+import { StakeholdersDoc } from './pages/architecture/Stakeholders';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
@@ -70,6 +72,7 @@ import { syncHead } from './head';
 // the page registry in nav.ts, which drives the sidebar and prev/next navigation.
 const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
+  '/concepts': () => <ConceptsDoc />,
   '/getting-started': () => <GettingStarted />,
   '/claude-code': () => <ClaudeCode />,
   '/edge': () => <EdgeDoc />,
@@ -115,6 +118,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/reference/source-sdk': () => <SourceSdkDoc />,
   '/integrations/mcp-server': () => <McpServerDoc />,
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
+  '/architecture/stakeholders': () => <StakeholdersDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/main-context': () => <MainContextArchitectureDoc />,
   '/architecture/war-room-chat': () => <WarRoomChatArchitectureDoc />,

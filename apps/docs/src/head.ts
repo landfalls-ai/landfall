@@ -29,6 +29,17 @@ function upsertMeta(name: string, content: string): void {
   el.setAttribute('content', content);
 }
 
+/** Same as upsertMeta, keyed on `property` (the Open Graph tags) rather than `name`. */
+function upsertMetaByProperty(property: string, content: string): void {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[property="${property}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute('property', property);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
 function upsertCanonical(href: string): void {
   let el = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (!el) {
@@ -51,7 +62,8 @@ function upsertJsonLd(json: object): void {
 }
 
 /**
- * Set this route's title, meta description, canonical, and JSON-LD.
+ * Set this route's title, meta description, social-card title and
+ * description (Open Graph and Twitter), canonical, and JSON-LD.
  * `route` must be a matched key from App.tsx's ROUTES (never raw
  * window.location), so the canonical is always drawn from the fixed page
  * registry and can never echo a query string or a typo'd path.
@@ -59,6 +71,13 @@ function upsertJsonLd(json: object): void {
 export function syncHead(route: string, title: string, description: string): void {
   document.title = title;
   upsertMeta('description', description);
+  // Mirrors the four per-route social-card replacements in
+  // scripts/prerender.mjs, so a route served through the SPA fallback
+  // carries the same card as its prerendered file.
+  upsertMetaByProperty('og:title', title);
+  upsertMeta('twitter:title', title);
+  upsertMetaByProperty('og:description', description);
+  upsertMeta('twitter:description', description);
   upsertCanonical(canonicalFor(route));
   upsertJsonLd(buildJsonLd(route, title, description));
 }

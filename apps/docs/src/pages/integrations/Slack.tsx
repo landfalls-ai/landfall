@@ -79,7 +79,7 @@ export function SlackDoc(): React.ReactElement {
                 <span className="label">Slack app OAuth &amp; Permissions page, with the four bot token scopes added and the Bot User OAuth token at the top of the page.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>The Slack app's OAuth &amp; Permissions page with chat:write, users:read, users:read.email and channels:manage added, and the Bot User OAuth token at the top.</figcaption>
           </figure>
         </li>
         <li>
@@ -92,7 +92,11 @@ export function SlackDoc(): React.ReactElement {
       <p className="lead">
         In Landfall, open <span className="mono">Settings → Integrations → Slack</span>, paste the
         bot token, optionally set a default channel, and run{' '}
-        <span className="mono">Test connection</span>, which posts a real, visible test message.
+        <span className="mono">Test connection</span> (a read-only{' '}
+        <span className="mono">auth.test</span> call; nothing is posted). Then switch on Real
+        egress under <span className="mono">On-call → Real egress</span>. It is off for every
+        organization by default, and until it is on every incident update, per-incident channel
+        and mention is simulated and nothing reaches your workspace.
       </p>
       <p>
         That is the whole setup for the notification channel. Everything below is optional, and
@@ -138,7 +142,7 @@ export function SlackDoc(): React.ReactElement {
                 <span className="label">Basic Information → App Credentials, with the Signing Secret field revealed and its Copy button highlighted.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>The App Credentials section under Basic Information with the Signing Secret revealed and its Copy button highlighted.</figcaption>
           </figure>
         </li>
         <li>
@@ -163,7 +167,7 @@ export function SlackDoc(): React.ReactElement {
                 <span className="label">Interactivity toggle switched on, with the Request URL field filled in and the org slug segment called out.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>The Interactivity &amp; Shortcuts page with Interactivity switched on and the Request URL filled in, the org slug segment called out.</figcaption>
           </figure>
         </li>
         <li>

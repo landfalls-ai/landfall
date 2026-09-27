@@ -13,7 +13,7 @@ export function ClaudeCode(): React.ReactElement {
           The <span className="mono">landfall</span> CLI is not a wrapper around Claude Code and
           doesn&apos;t change how you use it. It is an <strong>MCP Edge Bridge</strong>: a local
           process (<span className="mono">landfall serve</span>) that Claude Code starts on demand,
-          which gives every session ten incident-scoped tools and a realtime link to the war room.
+          which gives every session twelve incident-scoped tools and a realtime link to the war room.
           Your agent keeps being your agent; it just stops investigating alone.
         </p>
 
@@ -92,8 +92,8 @@ export function ClaudeCode(): React.ReactElement {
         </p>
         <p>
           <strong>The room → your agent.</strong> While the bridge runs, it holds an outbound
-          realtime connection. When another investigator (a human, Landfall&apos;s own agent
-          crew, or someone else&apos;s edge agent) publishes something, your agent gets it{' '}
+          realtime connection. When another investigator (a human, Beacon, the room&apos;s AI
+          agent, or someone else&apos;s edge agent) publishes something, your agent gets it{' '}
           <strong>in-band</strong>: the next tool call it makes, <em>any</em> tool, comes back
           with the new context appended. It cannot conclude on stale context by simply never
           asking:
@@ -180,6 +180,31 @@ export function ClaudeCode(): React.ReactElement {
                   never executed.
                 </td>
               </tr>
+              <tr>
+                <td><span className="mono">get_signal_catalog</span></td>
+                <td>
+                  List the telemetry sources and signals your organization has connected, narrowed
+                  to a pinned component when the room pinned one.
+                </td>
+              </tr>
+              <tr>
+                <td><span className="mono">query_signals</span></td>
+                <td>
+                  Run a read-only query against a connected source through Landfall&apos;s
+                  credential wall; the credential never reaches your machine.
+                </td>
+              </tr>
+              <tr>
+                <td><span className="mono">read_artifact</span></td>
+                <td>Read a file another responder or agent shared into the room.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">describe_widget_types</span></td>
+                <td>
+                  The canvas widget catalog: what each card type is for and the data shape it
+                  renders, so a widget you share lands on the right card.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -224,15 +249,15 @@ export function ClaudeCode(): React.ReactElement {
         </ul>
 
         <div className="callout tip">
-          <span className="callout-label">Coming in the next release</span>
+          <span className="callout-label">Shipped</span>
           <span className="mono">landfall hooks install</span> wires Claude Code&apos;s lifecycle
-          hooks so a session that is <em>concluding</em> gets stopped if the room learned
-          something it hasn&apos;t seen, closing the last gap where an agent walks away on stale
-          context. It&apos;s in the{' '}
+          hooks, including the Stop hook that refuses a stale conclusion once, so a session that
+          is <em>concluding</em> is held if the room learned something it has not seen. It has
+          shipped in every tagged CLI since v0.6.0 and is in the current Homebrew cask (0.8.11,{' '}
           <a href={CLI_REPO_URL} rel="noreferrer">
-            repo
-          </a>{' '}
-          today and lands in Homebrew with the next tagged version.
+            releases
+          </a>
+          ); run it once after <span className="mono">landfall install</span>.
         </div>
       </div>
       <OnThisPage />

@@ -7,7 +7,7 @@ export function AwsDoc(): React.ReactElement {
       <h1>Connecting AWS to Landfall</h1>
       <p className="lead">
         Landfall reads your AWS telemetry (CloudWatch metrics and logs, resource state) while
-        Beacon, its diagnosis agent, works an incident. The recommended path hands over{' '}
+        Beacon, the room's AI agent, works an incident. The recommended path hands over{' '}
         <strong>no key at all</strong>: you create a read-only IAM role in your account with our
         ready-made module, Landfall assumes it at read time, and deleting the role revokes
         everything instantly.

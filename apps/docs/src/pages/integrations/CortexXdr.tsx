@@ -69,7 +69,7 @@ export function CortexXdrDoc(): React.ReactElement {
                 <span className="label">Cortex XDR's New API Key dialog, Standard type selected, scoped to a low-privilege read role.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Cortex XDR's New API Key dialog with the Standard type selected and a low-privilege read role chosen.</figcaption>
           </figure>
         </li>
         <li>
@@ -91,7 +91,7 @@ export function CortexXdrDoc(): React.ReactElement {
                 <span className="label">Cortex XDR showing a newly generated API Key value alongside its numeric API Key ID.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Cortex XDR showing the newly generated API Key value next to its numeric API Key ID.</figcaption>
           </figure>
         </li>
       </ol>
@@ -126,7 +126,7 @@ export function CortexXdrDoc(): React.ReactElement {
                 <span className="label">Landfall's Cortex XDR integration panel showing a green connected status and the message Cortex XDR tenant verified.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Landfall's Cortex XDR integration panel with a green connected status and the message Cortex XDR tenant verified.</figcaption>
           </figure>
         </li>
         <li>
@@ -137,7 +137,7 @@ export function CortexXdrDoc(): React.ReactElement {
 
       <h2 id="triggering-heading">3. Triggering Landfall from Cortex XDR</h2>
       <p>
-        Connecting Cortex XDR (above) lets the diagnosis agent read your alerts and incidents
+        Connecting Cortex XDR (above) lets the room's AI agent read your alerts and incidents
         during an investigation. It's a separate step to have a Cortex XDR incident notification{' '}
         <em>open</em> that investigation in the first place; see{' '}
         <a href="/triggering/cortex-xdr">Triggering Integrations → Cortex XDR</a> for the signed

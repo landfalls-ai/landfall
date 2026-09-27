@@ -12,7 +12,7 @@ export function PrometheusTriggeringDoc(): React.ReactElement {
         <h1>Opening a war room from a Prometheus alerting rule</h1>
         <p className="lead">
           This page is about opening incidents automatically the moment a Prometheus alerting rule
-          fires. It is not about reading telemetry. If you want the diagnosis agent to query
+          fires. It is not about reading telemetry. If you want the room's AI agent to query
           Prometheus metrics once an incident already exists, see{' '}
           <a href="/integrations/prometheus">Prometheus</a> instead. The two are independent, and
           most teams eventually set up both.

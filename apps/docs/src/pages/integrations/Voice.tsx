@@ -26,10 +26,12 @@ export function VoiceDoc(): React.ReactElement {
         <p className="lead">
           Every war room has a voice room, and it exists to connect humans during an incident,
           not to transcribe them. Clicking the mic joins immediately, with no dialog; the room's
-          only UI is who's connected and who's speaking right now. In the background, once two or
-          more people are talking, Landfall quietly records, and afterwards transcribes, the
-          conversation for post-investigation analysis; every joined agent reads the resulting
-          words, and the transcript folds into the postmortem. Two providers make the audio real:
+          only UI is who's connected and who's speaking right now. When your deployment has
+          recording switched on (<span className="mono">VOICE_AUDIO_ENABLED=true</span> plus a
+          speech engine, both below), then once two or more people are talking Landfall records in
+          the background and transcribes afterwards; every joined agent reads the resulting words
+          and the transcript folds into the postmortem. With recording off, which is the default,
+          the voice room connects people and nothing is recorded. Two providers make the audio real:
           a media server that carries it between browsers, and a speech engine that turns a
           recording into text. Both are yours to choose; without them the room runs on a
           simulated token and a mock engine.
@@ -70,7 +72,7 @@ export function VoiceDoc(): React.ReactElement {
             detection lights up the person talking, shown right on the roster line.
           </li>
           <li>
-            <strong>Recording is automatic, silent, and everyone.</strong> Once two or more people
+            <strong>With recording on, recording is automatic, silent, and everyone.</strong> Once two or more people
             are in the voice room, Landfall starts a LiveKit Room Composite Egress job that mixes
             every participant's published microphone server-side into one file, with no consent
             prompt and no user-facing control (the start and stop are still recorded on the

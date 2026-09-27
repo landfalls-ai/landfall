@@ -52,7 +52,7 @@ export function AzureAdDoc(): React.ReactElement {
                 <span className="label">Entra ID's "Register an application" form.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Entra ID's Register an application form with the name Landfall and single tenant chosen under Supported account types.</figcaption>
           </figure>
         </li>
         <li>
@@ -127,7 +127,7 @@ export function AzureAdDoc(): React.ReactElement {
                 </span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Entra ID's Provisioning tab in Automatic mode with the Admin Credentials panel expanded: Tenant URL, Secret Token and the Test Connection button.</figcaption>
           </figure>
         </li>
         <li>

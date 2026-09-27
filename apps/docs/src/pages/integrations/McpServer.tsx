@@ -11,7 +11,7 @@ export function McpServerDoc(): React.ReactElement {
       <div className="eyebrow">Integrations · Telemetry</div>
       <h1>Connecting an MCP server to Landfall</h1>
       <p className="lead">
-        Any MCP server you already run becomes a source Beacon, Landfall's diagnosis agent, can
+        Any MCP server you already run becomes a source Beacon, the room's AI agent, can
         query during an investigation. One URL, an optional bearer token, and a label. Landfall
         offers the agent only the tools the server itself marks read-only; everything else the
         server exposes is left alone.

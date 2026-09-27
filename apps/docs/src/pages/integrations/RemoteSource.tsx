@@ -13,7 +13,7 @@ export function RemoteSourceDoc(): React.ReactElement {
         <h1>Remote source</h1>
         <p className="lead">
           Connect a telemetry service you host yourself, in any language, as a source Beacon, the
-          diagnosis agent, reads from during an incident. The service speaks the Landfall Source
+          room's AI agent, reads from during an incident. The service speaks the Landfall Source
           Protocol over HTTP or gRPC; Landfall connects to it by base URL, the same way it connects
           to Prometheus or Loki, and from then on treats it like every other source.
         </p>

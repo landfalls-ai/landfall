@@ -8,7 +8,7 @@ export function SentryDoc(): React.ReactElement {
       <p className="lead">
         Sentry is usually the first system to know an incident exists: most real incidents start
         life as an application exception, not an infrastructure alarm. This guide covers three
-        things: creating a scoped auth token and pasting it in, what the diagnosis agent can
+        things: creating a scoped auth token and pasting it in, what the room's AI agent can
         read once connected, and, under its own section below, wiring Sentry's issue-alert
         webhook so it opens a Landfall war room automatically.
       </p>
@@ -59,7 +59,7 @@ export function SentryDoc(): React.ReactElement {
                 <span className="label">Sentry's New Internal Integration form, named and with Issue &amp; Event / Organization permissions set to Read.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Sentry's New Internal Integration form, named landfall-integration, with Issue &amp; Event and Organization permissions set to Read.</figcaption>
           </figure>
         </li>
         <li>
@@ -89,7 +89,7 @@ export function SentryDoc(): React.ReactElement {
                 <span className="label">Sentry showing a newly created Internal Integration's token value, with a copy-to-clipboard control.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>The new Internal Integration's token value in Sentry, with its copy-to-clipboard control.</figcaption>
           </figure>
         </li>
       </ol>
@@ -122,7 +122,7 @@ export function SentryDoc(): React.ReactElement {
                 <span className="label">Landfall's Sentry integration panel showing a green connected status and the message Sentry organization verified.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Landfall's Sentry integration panel with a green connected status and the message Sentry organization verified.</figcaption>
           </figure>
         </li>
         <li>
@@ -133,7 +133,7 @@ export function SentryDoc(): React.ReactElement {
 
       <h2 id="triggering-heading">3. Triggering Landfall from Sentry</h2>
       <p>
-        Connecting Sentry (above) lets the diagnosis agent read your issues and events during
+        Connecting Sentry (above) lets the room's AI agent read your issues and events during
         an investigation. It's a separate step to have a Sentry issue-alert{' '}
         <em>open</em> that investigation in the first place; see{' '}
         <a href="/triggering/sentry">Triggering Integrations → Sentry</a> for the webhook setup,
