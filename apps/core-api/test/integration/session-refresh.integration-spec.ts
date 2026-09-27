@@ -77,10 +77,16 @@ describe('Web session silent refresh — full lifecycle (feature 114)', () => {
       .expect(200);
   });
 
+  // Moves a chain's last rotation into the past, past the retry grace window.
+  const rotatedLongAgo = (email: string) =>
+    stack.prisma.$executeRaw`UPDATE cli_refresh_chains SET last_used_at = now() - interval '5 minutes'
+      WHERE user_id = (SELECT id FROM users WHERE email = ${email})`;
+
   it('replaying an already-rotated-away-from token is refused AND revokes the whole chain (SC-003)', async () => {
+    const email = 'session-refresh-114-d@example.com';
     const register = await request(server)
       .post('/auth/register')
-      .send({ email: 'session-refresh-114-d@example.com', password: PASSWORD })
+      .send({ email, password: PASSWORD })
       .expect(201);
     const oldToken = register.body.refreshToken as string;
 
@@ -89,12 +95,42 @@ describe('Web session silent refresh — full lifecycle (feature 114)', () => {
       .send({ refreshToken: oldToken })
       .expect(200);
     const currentToken = rotated.body.refreshToken as string;
+    await rotatedLongAgo(email);
 
     await request(server).post('/auth/session-refresh').send({ refreshToken: oldToken }).expect(401);
     await request(server)
       .post('/auth/session-refresh')
       .send({ refreshToken: currentToken })
       .expect(401);
+  });
+
+  it('a page reloaded mid-refresh retries with the old token and keeps its session (2026-09-27)', async () => {
+    // Signs in the first test's user (register is capped at five per window).
+    const login = await request(server)
+      .post('/auth/login')
+      .send({ email: 'session-refresh-114-a@example.com', password: PASSWORD });
+    expect([200, 201]).toContain(login.status);
+    const oldToken = login.body.refreshToken as string;
+
+    // The server rotates, but the page that asked is gone before it stores the answer.
+    await request(server).post('/auth/session-refresh').send({ refreshToken: oldToken }).expect(200);
+
+    // The reloaded page presents the old token moments later: a retry, not theft.
+    const retried = await request(server)
+      .post('/auth/session-refresh')
+      .send({ refreshToken: oldToken })
+      .expect(200);
+    const me = await request(server)
+      .get('/me')
+      .set('Authorization', `Bearer ${retried.body.accessToken}`)
+      .expect(200);
+    expect(me.body.email).toBe('session-refresh-114-a@example.com');
+
+    // And the session keeps refreshing from the retry's own token.
+    await request(server)
+      .post('/auth/session-refresh')
+      .send({ refreshToken: retried.body.refreshToken })
+      .expect(200);
   });
 
   it('a missing or malformed refreshToken is refused with the uniform shape', async () => {
