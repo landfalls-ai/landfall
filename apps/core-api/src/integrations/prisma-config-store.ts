@@ -25,6 +25,7 @@ import {
   CREDENTIAL_CACHE_INVALIDATOR,
   type CredentialCacheInvalidator,
 } from './credential-cache-invalidator.token';
+import { errorMessage } from '../common/error-message';
 
 /** A value that must be treated as "no secret set" (spec Edge Cases). */
 function isBlank(v: unknown): boolean {
@@ -101,7 +102,7 @@ export class PrismaConfigStore implements ConfigStore {
     } catch (error) {
       this.logger.warn(
         `credential-cache invalidation failed for integration "${integrationId}": ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

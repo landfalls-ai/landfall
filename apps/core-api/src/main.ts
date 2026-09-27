@@ -198,6 +198,12 @@ async function bootstrap() {
     // response headers the SPA reads from a cross-origin fetch. Without this
     // the browser hides them and the download falls back to a generic name.
     exposedHeaders: ['Content-Disposition', 'X-Landfall-Export-Capped'],
+    // Let the browser reuse a preflight for two hours (Chromium's ceiling;
+    // Firefox allows more). Without it Chromium caches each preflight for 5s,
+    // so every authenticated call from the SPA paid a second round trip: about
+    // 310ms instead of 160ms per request from Israel to us-east-1 (measured
+    // 2026-09-27), and a 5s poll missed the cache every time.
+    maxAge: 7200,
   });
 
   // The OpenAPI document, when `OPENAPI_DOCS_ENABLED=true` (task #407). Mounted

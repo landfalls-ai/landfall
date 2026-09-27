@@ -53,6 +53,7 @@ import type { ContextDriver, ContextScope } from '@landfall/cxi';
 import { setActiveSpanAttribute, withSpan } from '@landfall/observability';
 import { lastMainContextChangeSeq, type VettingEvent } from '@landfall/vetting';
 import { CONTEXT_DRIVER } from './context-driver.token';
+import { errorMessage } from '../common/error-message';
 
 /** The span every pull-recording attempt runs under (T014b). */
 export const PULL_RECORD_SPAN = 'governance.pull.record';
@@ -147,7 +148,7 @@ export class ContextPullService {
       // `withSpan` has already recorded the exception on the span; here we
       // only make sure it stays out of the read's response.
       this.logger.warn(
-        `governance.pull.record failed incident=${input.incidentId} route=${input.route}: ${e instanceof Error ? e.message : String(e)}`,
+        `governance.pull.record failed incident=${input.incidentId} route=${input.route}: ${errorMessage(e)}`,
       );
       return { recorded: false, reason: 'append-failed' };
     }

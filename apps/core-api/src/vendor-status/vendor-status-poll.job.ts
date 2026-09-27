@@ -22,6 +22,7 @@ import { VendorStatusEntitlementService } from './vendor-status-entitlement.serv
 import { StatuspageIoAdapter, type FetchedVendorAdvisory } from './statuspage-io-adapter';
 import { matchAdvisory } from './vendor-status-matcher';
 import { buildNormalizedTrigger, toAdvisoryRow } from './vendor-status-trigger-builder';
+import { errorMessage } from '../common/error-message';
 
 export const VENDOR_STATUS_POLL_CRON = '*/5 * * * *'; // 5-minute cadence (SC-005)
 /** After this many consecutive failures (~15 min at a 5-minute cadence), the watch is
@@ -61,7 +62,7 @@ export class VendorStatusPollJob implements ScheduledJob {
       try {
         await this.pollProvider(provider);
       } catch (error) {
-        this.logger.warn(`vendor-status poll: ${provider} failed: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.warn(`vendor-status poll: ${provider} failed: ${errorMessage(error)}`);
       }
     }
     await this.processTenants();
@@ -78,7 +79,7 @@ export class VendorStatusPollJob implements ScheduledJob {
       }
       await this.recordHealthSuccess(provider, now);
     } catch (error) {
-      await this.recordHealthFailure(provider, now, error instanceof Error ? error.message : String(error));
+      await this.recordHealthFailure(provider, now, errorMessage(error));
       throw error;
     }
   }
@@ -158,14 +159,14 @@ export class VendorStatusPollJob implements ScheduledJob {
     } catch (error) {
       // M1: the integration-test harness applies schema via `prisma db push`, which never runs
       // migration SQL — mirrors ArchitectureIngestRecoverySweep's own tolerance exactly.
-      this.logger.debug(`vendor-status poll: tenant discovery unavailable (${error instanceof Error ? error.message : String(error)})`);
+      this.logger.debug(`vendor-status poll: tenant discovery unavailable (${errorMessage(error)})`);
       return;
     }
     for (const { tenant_id: tenantId } of tenantIds) {
       try {
         await this.processTenant(tenantId);
       } catch (error) {
-        this.logger.warn(`vendor-status poll: tenant ${tenantId} failed: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.warn(`vendor-status poll: tenant ${tenantId} failed: ${errorMessage(error)}`);
       }
     }
   }

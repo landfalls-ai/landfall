@@ -18,6 +18,7 @@ import { resolveModelProviderConfig } from '../diagnosis/resolve-model-provider'
 import { EdgeRedactionViolation, checkNoResidualSecrets, redactText } from '@landfall/edge-redaction';
 import { PostgresArchitectureMapStore } from './postgres-architecture-map-store';
 import { normalizeElementKey, type ArchitectureElementType } from '@landfall/architecture-map';
+import { errorMessage } from '../common/error-message';
 
 export const ARCHITECTURE_INGEST_REQUESTED = 'architecture.source.ingest-requested';
 const FILTER_SUBJECT = 'landfall.events.*.architecture-source.>';
@@ -73,7 +74,7 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
       // window is caught separately by ArchitectureIngestRecoverySweep
       // (S2/R21) — this consumer itself never blindly retries a poison-pill
       // document forever.
-      this.logger.warn(`architecture ingest job failed for source ${job.sourceId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`architecture ingest job failed for source ${job.sourceId}: ${errorMessage(e)}`);
     }
   }
 
@@ -108,7 +109,7 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
         imageFormat: isImage ? (source.contentType ?? '').split('/')[1] : undefined,
       });
     } catch (e) {
-      await this.store.markFailed(tenantId, source.id, `extraction failed: ${e instanceof Error ? e.message : String(e)}`);
+      await this.store.markFailed(tenantId, source.id, `extraction failed: ${errorMessage(e)}`);
       return;
     }
 

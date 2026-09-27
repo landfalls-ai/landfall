@@ -90,9 +90,9 @@ export class VoiceRecordingService {
     // provisions media.egressS3RoleArn) — never neither.
     const hasS3Auth = Boolean((aws.accessKeyId && aws.secretAccessKey) || media.egressS3RoleArn);
     this.egress =
-      media.provider === 'livekit' && media.url && media.apiKey && media.apiSecret && hasS3Auth
+      media.provider === 'livekit' && media.apiUrl && media.apiKey && media.apiSecret && hasS3Auth
         ? new LiveKitEgressAdapter({
-            url: media.url,
+            url: media.apiUrl,
             apiKey: media.apiKey,
             apiSecret: media.apiSecret,
             s3: {

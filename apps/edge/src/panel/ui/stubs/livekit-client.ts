@@ -13,6 +13,8 @@
 // transcript, the roster, the partials over `room.events` — keeps working.
 export const RoomEvent = {} as Record<string, string>;
 export const Track = { Kind: { Audio: 'audio' } } as const;
+// `mediaRoom.ts` quiets the SDK's logger before it constructs a Room.
+export function setLogLevel(): void {}
 
 export class Room {
   constructor() {

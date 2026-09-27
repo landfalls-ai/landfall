@@ -12,7 +12,8 @@ import { isNote } from '../lib/findings';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
 import { keepsOwnSize, loadDensity, saveDensity, type CanvasDensity } from './state/canvasDensity';
-import { useCanvasLayout } from './hooks/useCanvasLayout';
+import { useSharedLayout } from './hooks/useSharedLayout';
+import { warRoomHost } from '../host';
 import { askBeaconAbout } from '../widgets/WidgetMenu';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
@@ -294,6 +295,13 @@ interface CanvasPanelProps {
   onWidenToIncident?: () => void;
   /** Whether the canvas is already on the incident window, so widening is not offered. */
   wideningWidens?: boolean;
+  /**
+   * 20260921-190000: force the read-only branch (a test seam, the exact shape
+   * `RoomBar`/`RoomPanel` already use) — omitted, this falls back to
+   * `warRoomHost().canWrite === false`. Gates the new Share control, the
+   * panel's first write affordance to consult `canWrite` at all.
+   */
+  readOnly?: boolean;
 }
 
 /** Feature 20260921-092354: the `hidden (n)` control beside the toolbar. */
@@ -348,6 +356,7 @@ export function CanvasPanel({
   onApplyRange,
   onWidenToIncident,
   wideningWidens,
+  readOnly,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -375,7 +384,13 @@ export function CanvasPanel({
   // read a frozen copy (the hook seeds from localStorage at mount and reloads only on
   // a key change), so a card dragged taller in the wall would still be shrunk by
   // compact mode. Compact must see the size the grip just wrote.
-  const cardLayout = useCanvasLayout(slug, incident, scope);
+  // 20260921-190000: `useSharedLayout` wraps that same instance with the fold + the
+  // adoption state machine, exposing the identical `CanvasLayoutApi` shape (so
+  // `<CanvasWall layout={...}>` needs no change) plus the Share action and the offer.
+  const cardLayout = useSharedLayout(slug, incident, scope, events);
+  // FR-034's own pattern (`RoomBar.tsx`/`RoomPanel.tsx`): the Share control is the
+  // first write affordance CanvasPanel owns, and the first to consult this.
+  const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
   const titles = new Map(allWidgets.map((w) => [w.id, w.title]));
 
   const [menuOpenId, setMenuOpenId] = React.useState<string | null>(null);
@@ -526,11 +541,29 @@ export function CanvasPanel({
   };
   const visible = (list: WidgetVM[]): WidgetVM[] => list.filter((w) => !hiddenApi.hidden.has(w.id));
   const hiddenControl = <HiddenControl hidden={hiddenApi.hidden} titles={titles} onShow={hiddenApi.show} onShowAll={hiddenApi.showAll} />;
+  // 20260921-190000: the offer a NEWER share puts in front of a viewer who has
+  // their own arrangement (`state/layoutAdoption.ts`'s `own` state) — never shown
+  // to `unset`/`following` viewers, who adopt silently (`useSharedLayout.ts`).
+  const layoutOffer = cardLayout.pendingShare ? (
+    <div className="wr-layout-offer" role="status">
+      <span>{cardLayout.pendingShare.sharedBy ? `${cardLayout.pendingShare.sharedBy} shared a new arrangement.` : 'A new arrangement was shared.'}</span>
+      <button type="button" className="wr-layout-offer-btn" onClick={cardLayout.adopt}>
+        Use it
+      </button>
+      <button type="button" className="wr-layout-offer-btn" onClick={cardLayout.keepMine}>
+        Keep mine
+      </button>
+    </div>
+  ) : null;
   // One right-aligned row for the canvas's own controls. It has to be a row of its
   // own (`flex-basis: 100%`) because `.wr-wall` is the card flexbox: a bare button
   // dropped in here becomes a flex ITEM and stretches to the height of the tallest
   // card beside it, which is what the first screenshot pass caught.
-  const canvasControls = (
+  //
+  // `ids` is the wall's OWN sortable item set for whichever branch is calling this —
+  // the same list `CanvasWall`'s `move` already prunes by — so "Share" publishes
+  // exactly what this viewer's wall currently shows, artifacts included.
+  const renderCanvasControls = (ids: readonly string[]): React.ReactElement => (
     <div className="wr-canvas-controlbar">
       {/* 20260921-180000: the wall packed tighter, for the long incident that has
           accumulated twenty cards. A preference, remembered for this viewer only
@@ -544,6 +577,15 @@ export function CanvasPanel({
       >
         {density === 'compact' ? 'Comfortable' : 'Compact'}
       </button>
+      {/* 20260921-190000: the panel's first write control, and the first to
+          consult `canWrite` — the server's own 403 is the real boundary either
+          way, but a doomed button is worse than none (FR-034). */}
+      {!isReadOnly && (
+        <button type="button" className="wr-toolbar-btn wr-share-btn" disabled={cardLayout.sharing} onClick={() => void cardLayout.share(ids)}>
+          {cardLayout.sharing ? 'Sharing…' : 'Share arrangement'}
+        </button>
+      )}
+      {!isReadOnly && cardLayout.error && <span className="wr-layout-share-error">{cardLayout.error}</span>}
       {hiddenControl}
     </div>
   );
@@ -556,6 +598,7 @@ export function CanvasPanel({
     // on this same focused view — excludes the diagnosis agent by
     // construction (otherInvestigators only reads edge.* events).
     const others = otherInvestigators(events, sub.humanActorId);
+    const subWallItems = [...visible(sub.widgets).map((w) => widgetItem(w, pinFor(w))), ...sub.artifacts.map(artifactItem)];
     return (
       <main className="wr-canvas" ref={canvasRef}>
         {/* Design revision 2026-09-03: the sub-investigation's own line (who,
@@ -586,10 +629,11 @@ export function CanvasPanel({
             <CanvasWall
               density={density}
               layout={cardLayout}
-              items={[...visible(sub.widgets).map((w) => widgetItem(w, pinFor(w))), ...sub.artifacts.map(artifactItem)]}
+              items={subWallItems}
               before={
                 <>
-                  {canvasControls}
+                  {renderCanvasControls(subWallItems.map((i) => i.id))}
+                  {layoutOffer}
                   {sub.widgets.length === 0 ? (
                     <div className="wr-wall-empty">
                       <div>
@@ -619,6 +663,11 @@ export function CanvasPanel({
   const building = events.some((e) => e.type === 'agent.widget.requested' || e.type === 'agent.widget.executed');
   const hasContent = widgets.length > 0 || artifacts.length > 0 || pinnedWidgets.length > 0 || building;
   const total = widgets.length + pinnedWidgets.length;
+  const mainWallItems = [
+    ...visible(widgets).map((w) => widgetItem(w)),
+    ...visible(pinnedWidgets).map((w) => widgetItem(w, pinFor(w))),
+    ...artifacts.map(artifactItem),
+  ];
   return (
     <main className="wr-canvas" ref={canvasRef}>
       {/* Design revision 2026-09-03: the canvas note and the widget count ride
@@ -648,15 +697,12 @@ export function CanvasPanel({
       <CanvasWall
         density={density}
         layout={cardLayout}
-        items={[
-          ...visible(widgets).map((w) => widgetItem(w)),
-          ...visible(pinnedWidgets).map((w) => widgetItem(w, pinFor(w))),
-          ...artifacts.map(artifactItem),
-        ]}
+        items={mainWallItems}
         before={
           <>
             {toolbar}
-            {canvasControls}
+            {renderCanvasControls(mainWallItems.map((i) => i.id))}
+            {layoutOffer}
             {extra}
             {!hasContent && (
               <div className="wr-wall-empty">

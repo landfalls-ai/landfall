@@ -17,6 +17,7 @@ import { KV_STORE, type KeyValueStore } from '@landfall/kv';
 import { isHeartbeatSilent, buildHeartbeatSilenceTrigger, type HeartbeatLike } from '@landfall/heartbeat-sweep';
 import { TriggersService } from '../triggers/triggers.service';
 import type { TriggerOrg } from '../triggers/ingest-token.guard';
+import { errorMessage } from '../common/error-message';
 
 export const HEARTBEAT_SWEEP_CRON = '*/5 * * * *';
 export const HEARTBEAT_SWEEP_INTERVAL_MS = 5 * 60_000;
@@ -45,7 +46,7 @@ export class HeartbeatSweepJob implements ScheduledJob {
     } catch (error) {
       // research.md R5: tolerant of a `prisma db push` schema (integration-test harness) where
       // the SECURITY DEFINER function doesn't exist yet — mirrors VendorStatusPollJob exactly.
-      this.logger.debug(`heartbeat sweep: tenant discovery unavailable (${error instanceof Error ? error.message : String(error)})`);
+      this.logger.debug(`heartbeat sweep: tenant discovery unavailable (${errorMessage(error)})`);
       return;
     }
 
@@ -57,7 +58,7 @@ export class HeartbeatSweepJob implements ScheduledJob {
         // mean this pass does not count as a full success (FR-010): re-throw so run() as a whole
         // fails and the caller (ScheduledJobRegistry) records it, and the KV stamp below is
         // skipped.
-        this.logger.warn(`heartbeat sweep: tenant ${tenantId} failed: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.warn(`heartbeat sweep: tenant ${tenantId} failed: ${errorMessage(error)}`);
         throw error;
       }
     }
@@ -102,7 +103,7 @@ export class HeartbeatSweepJob implements ScheduledJob {
     try {
       await this.kv.set(HEARTBEAT_SWEEP_STAMP_KEY, new Date().toISOString(), 3 * HEARTBEAT_SWEEP_INTERVAL_MS);
     } catch (error) {
-      this.logger.warn(`heartbeat sweep: stamp not written: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`heartbeat sweep: stamp not written: ${errorMessage(error)}`);
     }
   }
 }

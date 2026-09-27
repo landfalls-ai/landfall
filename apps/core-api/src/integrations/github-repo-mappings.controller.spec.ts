@@ -13,7 +13,6 @@ import type { ConfigStore } from '@landfall/integrations';
 
 jest.mock('@landfall/persistence', () => ({
   PrismaService: class {},
-  resolveTenantIdBySlug: jest.fn(async () => TENANT_ID),
   withTenant: jest.fn(),
 }));
 
@@ -39,7 +38,7 @@ function makeDeps(opts: { mappings?: unknown[]; openIncidents?: Array<{ id: stri
     getTimelineByTenant: jest.fn(async () => []),
     appendEvent: jest.fn(async () => ({}) as never),
   } as unknown as IncidentsService;
-  const controller = new GithubRepoMappingsController({} as never, integrations, incidents, audit, store);
+  const controller = new GithubRepoMappingsController(integrations, incidents, audit, store);
   return { controller, store, integrations, audit, incidents };
 }
 
@@ -49,13 +48,13 @@ describe('GithubRepoMappingsController.confirm (T055, FR-030)', () => {
   it('404s when no mapping is on record for that service/owner/repo', async () => {
     const { controller } = makeDeps({ mappings: [mapping('checkout-api', 'acme', 'checkout')] });
 
-    await expect(controller.confirm('acme', { service: 'checkout-api', owner: 'acme', repo: 'other-repo' }, req)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.confirm('acme', TENANT_ID, { service: 'checkout-api', owner: 'acme', repo: 'other-repo' }, req)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('patches the matching mapping to status:confirmed with confirmedBy, matching owner/repo case-insensitively', async () => {
     const { controller, integrations } = makeDeps({ mappings: [mapping('checkout-api', 'acme', 'checkout')] });
 
-    await controller.confirm('acme', { service: 'checkout-api', owner: 'ACME', repo: 'Checkout' }, req);
+    await controller.confirm('acme', TENANT_ID, { service: 'checkout-api', owner: 'ACME', repo: 'Checkout' }, req);
 
     expect(integrations.patchConfig).toHaveBeenCalledWith('acme', 'github', 'default', {
       repoMappings: [{ service: 'checkout-api', owner: 'acme', repo: 'checkout', status: 'confirmed', provenance: 'automatic', confirmedBy: ACTOR }],
@@ -67,7 +66,7 @@ describe('GithubRepoMappingsController.confirm (T055, FR-030)', () => {
       mappings: [mapping('checkout-api', 'acme', 'checkout'), mapping('billing-api', 'acme', 'billing', 'confirmed')],
     });
 
-    await controller.confirm('acme', { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req);
+    await controller.confirm('acme', TENANT_ID, { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req);
 
     const patched = (integrations.patchConfig as jest.Mock).mock.calls[0][3] as { repoMappings: Array<Record<string, unknown>> };
     expect(patched.repoMappings[1]).toEqual(mapping('billing-api', 'acme', 'billing', 'confirmed'));
@@ -76,7 +75,7 @@ describe('GithubRepoMappingsController.confirm (T055, FR-030)', () => {
   it('records a github.repo-mapping.confirmed audit entry', async () => {
     const { controller, audit } = makeDeps({ mappings: [mapping('checkout-api', 'acme', 'checkout')] });
 
-    await controller.confirm('acme', { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req);
+    await controller.confirm('acme', TENANT_ID, { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req);
 
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -104,7 +103,7 @@ describe('GithubRepoMappingsController.confirm (T055, FR-030)', () => {
       return [{ seq: 0, type: 'incident.triggered', payload: { entity: { kind: 'service', id: 'checkout-api' } } }];
     });
 
-    await controller.confirm('acme', { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req);
+    await controller.confirm('acme', TENANT_ID, { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req);
 
     expect(incidents.appendEvent).toHaveBeenCalledTimes(1);
     expect(incidents.appendEvent).toHaveBeenCalledWith(
@@ -128,7 +127,7 @@ describe('GithubRepoMappingsController.confirm (T055, FR-030)', () => {
       throw new Error('stale seq');
     });
 
-    await expect(controller.confirm('acme', { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req)).resolves.toEqual({ confirmed: true });
+    await expect(controller.confirm('acme', TENANT_ID, { service: 'checkout-api', owner: 'acme', repo: 'checkout' }, req)).resolves.toEqual({ confirmed: true });
     expect(incidents.appendEvent).toHaveBeenCalledTimes(2);
   });
 });

@@ -40,6 +40,7 @@ import {
   type SelfMonGapDetectedPayload,
 } from '@landfall/self-monitoring';
 import { SELF_MONITORING_ALARMS } from './alarm-allowlist';
+import { errorMessage } from '../common/error-message';
 
 /** How far back each sweep looks. AWS retains 2 weeks of alarm history. */
 export const RECONCILE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -124,7 +125,7 @@ export class SelfMonReconcileService implements ScheduledJob {
       const body = JSON.stringify({ lastSweepAt: this.lastSweepAt?.toISOString() ?? null, lastGapDetectedAt: this.lastGapDetectedAt?.toISOString() ?? null });
       await this.kv.set(this.stampKey(), body, 3 * RECONCILE_INTERVAL_MS);
     } catch (error) {
-      this.logger.warn(`self-monitoring sweep stamp not written: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`self-monitoring sweep stamp not written: ${errorMessage(error)}`);
     }
   }
 
@@ -137,7 +138,7 @@ export class SelfMonReconcileService implements ScheduledJob {
       const toDate = (v: string | null | undefined): Date | null => (v ? new Date(v) : null);
       return { lastSweepAt: toDate(parsed.lastSweepAt) ?? local.lastSweepAt, lastGapDetectedAt: toDate(parsed.lastGapDetectedAt) ?? local.lastGapDetectedAt };
     } catch (error) {
-      this.logger.warn(`self-monitoring sweep stamp not read: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`self-monitoring sweep stamp not read: ${errorMessage(error)}`);
       return local;
     }
   }
@@ -201,7 +202,7 @@ export class SelfMonReconcileService implements ScheduledJob {
       // makes the failure visible through `GET .../coverage`.
       this.logger.warn(
         `self-monitoring reconciliation sweep failed: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

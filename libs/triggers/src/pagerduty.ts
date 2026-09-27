@@ -208,7 +208,15 @@ export function hexEquals(a: string, b: string): boolean {
   if (a.length !== b.length) {
     return false;
   }
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  // Equal string lengths are not enough: `Buffer.from(_, 'hex')` stops at the
+  // first non-hex character, so two same-length strings can decode to buffers
+  // of different lengths, and `timingSafeEqual` throws on that.
+  const left = Buffer.from(a, 'hex');
+  const right = Buffer.from(b, 'hex');
+  if (left.length !== right.length || left.length * 2 !== a.length) {
+    return false;
+  }
+  return timingSafeEqual(left, right);
 }
 
 /**

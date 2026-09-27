@@ -5,9 +5,9 @@
 // (which already owns a wildcard `:name` route that would otherwise swallow `coverage` depending
 // on module import order) — mirrors `GET /o/:slug/self-monitoring/coverage`'s own sibling-segment
 // precedent.
-import { Controller, Get, HttpCode, Inject, Param, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, Prisma, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import { Controller, Get, HttpCode, Inject, UseGuards } from '@nestjs/common';
+import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { PrismaService, Prisma, withTenant } from '@landfall/persistence';
 import { KV_STORE, type KeyValueStore } from '@landfall/kv';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { HEARTBEAT_SWEEP_INTERVAL_MS, HEARTBEAT_SWEEP_STAMP_KEY } from './heartbeat-sweep.job';
@@ -30,15 +30,13 @@ export class HeartbeatSweepController {
   @Get('coverage')
   @HttpCode(200)
   @RequirePermission('member', { objectType: 'organization', param: 'slug' })
-  async coverage(@Param('slug') slug: string): Promise<HeartbeatSweepCoverageView> {
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+  async coverage(@OrgTenantId() tenantId: string): Promise<HeartbeatSweepCoverageView> {
     const lastSweepAtRaw = await this.readLastSweepAt();
     const lastSweepAt = lastSweepAtRaw ? lastSweepAtRaw.toISOString() : null;
     const sweepStale = lastSweepAtRaw === null || Date.now() - lastSweepAtRaw.getTime() > 2 * HEARTBEAT_SWEEP_INTERVAL_MS;
 
-    // A missing/unresolvable org still answers honestly (FR-009's "default to stale/unknown") —
-    // this endpoint is session+policy guarded, so it is not an existence oracle either way.
-    const openSilenceIncidents = tenantId ? await this.countOpenSilenceIncidents(tenantId) : 0;
+    // PoliciesGuard resolved and checked this tenant, so an unknown slug never reaches here.
+    const openSilenceIncidents = await this.countOpenSilenceIncidents(tenantId);
 
     return {
       lastSweepAt,

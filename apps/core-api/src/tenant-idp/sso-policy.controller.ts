@@ -15,7 +15,6 @@ import {
   Controller,
   Get,
   HttpCode,
-  NotFoundException,
   Param,
   Patch,
   Post,
@@ -23,11 +22,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { SetSsoPolicySchema, type SetSsoPolicy } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MeService } from '../onboarding/me.service';
+import { resolveOrgActor } from '../common/org-actor';
 import { EntitlementsGuard, RequiresEntitlement } from '../billing/entitlements.guard';
 import { SsoPolicyService } from './sso-policy.service';
 
@@ -36,7 +35,6 @@ import { SsoPolicyService } from './sso-policy.service';
 @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
 export class SsoPolicyController {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly service: SsoPolicyService,
     private readonly me: MeService,
   ) {}
@@ -44,7 +42,7 @@ export class SsoPolicyController {
   @Get('sso-policy')
   @RequiresEntitlement('sso')
   async get(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId } = await this.resolve(slug, req);
+    const { tenantId } = await resolveOrgActor(this.me, req);
     return this.service.get(tenantId);
   }
 
@@ -55,7 +53,7 @@ export class SsoPolicyController {
     @Body(new ZodValidationPipe(SetSsoPolicySchema)) body: SetSsoPolicy,
     @Req() req: SessionRequest,
   ) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.update(tenantId, actorUserId, body);
   }
 
@@ -63,20 +61,7 @@ export class SsoPolicyController {
   @Post('sessions/revoke-all')
   @HttpCode(200)
   async revokeAll(@Param('slug') slug: string, @Req() req: SessionRequest) {
-    const { tenantId, actorUserId } = await this.resolve(slug, req);
+    const { tenantId, actorUserId } = await resolveOrgActor(this.me, req);
     return this.service.revokeAllSessions(tenantId, actorUserId);
-  }
-
-  private async resolve(
-    slug: string,
-    req: SessionRequest,
-  ): Promise<{ tenantId: string; actorUserId: string }> {
-    // #1166: SECURITY DEFINER resolver — a bare by-slug read matches zero
-    // rows under the landfall_app FORCE-RLS role.
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException({ error: 'not_found' });
-    const actorUserId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
-    if (!actorUserId) throw new NotFoundException({ error: 'not_found' });
-    return { tenantId, actorUserId };
   }
 }

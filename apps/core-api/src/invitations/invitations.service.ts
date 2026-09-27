@@ -37,6 +37,8 @@ import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { ADMIN_ROLE_KEYS, requireOrgAdmin } from '../organizations/org-admin';
+import { errorMessage } from '../common/error-message';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -47,8 +49,6 @@ const INVITE_TTL_DAYS = INVITE_TTL_MS / (24 * 60 * 60 * 1000);
 /** Native Landfall session JWTs are short-lived (matches the onboarding flow). */
 const SESSION_TTL = '1h';
 
-/** Role keys permitted to invite/revoke teammates. */
-const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
 
 /** Shape of the persisted Invitation row plus its resolved role key. */
 type InvitationWithRole = {
@@ -416,7 +416,7 @@ export class InvitationsService {
     } catch (error) {
       this.logger.warn(
         `Could not send invitation-accepted email: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -524,7 +524,7 @@ export class InvitationsService {
     } catch (error) {
       this.logger.warn(
         `Could not resolve org name for ${slug}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       return null;
@@ -540,32 +540,15 @@ export class InvitationsService {
     userId: string,
     action: string,
   ): Promise<void> {
-    const membership = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.membership.findUnique({
-        where: { tenantId_userId: { tenantId, userId } },
-        include: { role: { select: { key: true } } },
-      }),
+    await requireOrgAdmin(
+      this.prisma,
+      this.audit,
+      tenantId,
+      userId,
+      action,
+      'invitation',
+      'You must be an owner or admin to manage invitations',
     );
-
-    const roleKey = membership?.role?.key;
-    const authorized =
-      membership?.status === 'active' &&
-      roleKey !== undefined &&
-      ADMIN_ROLE_KEYS.has(roleKey);
-
-    if (!authorized) {
-      await this.audit.record({
-        tenantId,
-        actorType: 'human',
-        actorId: userId,
-        action,
-        targetType: 'invitation',
-        outcome: 'denied',
-      });
-      throw new ForbiddenException(
-        'You must be an owner or admin to manage invitations',
-      );
-    }
   }
 
   private async sendInviteEmail(

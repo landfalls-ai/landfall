@@ -99,6 +99,13 @@ LIVEKIT_API_KEY=...                            # the pair Landfall signs room to
 LIVEKIT_API_SECRET=...`}
         </CodeBlock>
         <p>
+          If browsers reach LiveKit through a path on a proxy you already run (for example{' '}
+          <code>wss://api.example.com/rtc</code>), have the proxy strip that prefix, and also set{' '}
+          <code>LIVEKIT_API_URL</code> to an address that reaches LiveKit without a path, such as{' '}
+          <code>http://livekit:7880</code> on the same network. Landfall uses it for its own
+          server-side calls (recording), which ignore any path on <code>LIVEKIT_URL</code>.
+        </p>
+        <p>
           For a laptop, <code>pnpm dev:up</code> starts a LiveKit container with its documented
           placeholder pair (<code>devkey</code>/<code>secret</code>) on{' '}
           <code>ws://localhost:7880</code>. On macOS, Docker Desktop's UDP proxy breaks WebRTC; run

@@ -87,6 +87,7 @@ import { toRosterInput, toVettingEvents } from '../vetting/governance.service';
 import { projectState } from '../incidents/incident-events';
 import { RealtimePublisher, type AddressedRouter } from '../realtime/realtime.publisher';
 import { JoinedHumansService, type JoinedHuman } from './joined-humans.service';
+import { errorMessage } from '../common/error-message';
 
 /** What happened to one (event, participant) pair. Returned so a caller — and,
  * more importantly, a test — can assert the whole fan-out rather than only what
@@ -234,7 +235,7 @@ export class EdgeRoutingService implements AddressedRouter {
       // and an attribution invented from the one event in hand.
       this.logger.warn(
         `routing: timeline read failed for ${incidentId}; no delivery decided: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       return [];
@@ -400,7 +401,7 @@ export class EdgeRoutingService implements AddressedRouter {
     } catch (error) {
       this.logger.warn(
         `routing: retraction delivery mode unreadable for tenant ${tenantId}; using the default: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       return resolveRetractionDeliveryMode(undefined);

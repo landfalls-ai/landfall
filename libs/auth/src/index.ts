@@ -23,6 +23,8 @@ export {
   RequirePermission,
   CurrentUser,
   CurrentTenant,
+  OrgTenantId,
+  orgTenantIdOf,
   ROLES_METADATA_KEY,
   PERMISSION_METADATA_KEY,
 } from './decorators';

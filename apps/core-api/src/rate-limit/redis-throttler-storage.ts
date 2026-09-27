@@ -39,6 +39,7 @@ import type { Redis } from 'ioredis';
 import type { ThrottlerStorage } from '@nestjs/throttler';
 import type { AppConfigService } from '@landfall/config';
 import { INCREMENT_SCRIPT } from '../kv/redis-kv';
+import { errorMessage } from '../common/error-message';
 
 /**
  * `@nestjs/throttler` defines this shape (`throttler-storage-record.interface.ts`)
@@ -152,7 +153,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       };
     } catch (e) {
       this.logger.warn(
-        `rate limit storage unavailable for ${key}, failing open: ${e instanceof Error ? e.message : String(e)}`,
+        `rate limit storage unavailable for ${key}, failing open: ${errorMessage(e)}`,
       );
       return { totalHits: 0, timeToExpire: ttl / 1000, isBlocked: false, timeToBlockExpire: 0 };
     }

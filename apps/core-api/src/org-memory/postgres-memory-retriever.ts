@@ -23,6 +23,8 @@ import {
 } from '@landfall/org-memory';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
 import { toMemoryEntry } from './memory-entry-row';
+import { withTimeout } from '../common/with-timeout';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Cosine-distance cutoff for `findRelevantByEmbedding` (data-model.md, FR-003 —
@@ -43,16 +45,6 @@ export const POSTGRES_EMBEDDING_DIMENSIONS = 1024;
 /** `ORG_MEMORY_EMBED_TIMEOUT_MS`'s schema default, used when no config is supplied. */
 const DEFAULT_EMBED_TIMEOUT_MS = 800;
 
-/** 20260823-grandbo-memory-architecture (research.md R8/review S6): `findRelevant`'s
- * own embed call needs a SHORT timeout independent of any caller's own budget —
- * `chat-reaction.service.ts`'s existing 1500ms wrapper around this whole method must
- * not be starved by a slow embed on top of its own lexical lookup. Duplicated locally
- * rather than imported from `chat-reaction.service.ts` (that file's own copy is
- * private) — the same small-pure-helper tested-duplication precedent this feature
- * already follows elsewhere (research.md R8). */
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
-}
 
 @Injectable()
 export class PostgresMemoryRetriever implements MemoryRetriever {
@@ -167,7 +159,7 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
         select: { relatedIncidentId: true, verdict: true },
       }),
     ).catch((e) => {
-      this.logger.warn(`related-incident judgment read failed, ranking unboosted: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`related-incident judgment read failed, ranking unboosted: ${errorMessage(e)}`);
       return [] as { relatedIncidentId: string; verdict: string }[];
     });
     if (judgments.length === 0) return [...ranked];
@@ -263,7 +255,7 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
     try {
       vec = await this.embeddingProvider.embed(`${entry.title}\n${entry.summary}`);
     } catch (e) {
-      this.logger.warn(`embed failed for entry ${entry.id}, embedding left NULL: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`embed failed for entry ${entry.id}, embedding left NULL: ${errorMessage(e)}`);
       return;
     }
     if (!vec) return; // provider degraded gracefully — leave embedding NULL

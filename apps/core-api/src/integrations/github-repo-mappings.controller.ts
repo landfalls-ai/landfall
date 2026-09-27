@@ -17,9 +17,8 @@
 // (FR-022's "any room member... no approval step").
 import { Body, Controller, HttpCode, Inject, NotFoundException, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import type { ConfigStore } from '@landfall/integrations';
 import { RepoMappingConfirmedPayloadSchema } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -57,7 +56,6 @@ const OPEN_INCIDENT_SCAN_LIMIT = 200;
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class GithubRepoMappingsController {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly integrations: IntegrationsService,
     private readonly incidents: IncidentsService,
     private readonly audit: AuditService,
@@ -68,12 +66,11 @@ export class GithubRepoMappingsController {
   @HttpCode(200)
   async confirm(
     @Param('slug') slug: string,
+    @OrgTenantId() tenantId: string,
     @Body(new ZodValidationPipe(ConfirmMappingBodySchema)) body: ConfirmMappingBody,
     @Req() req: SessionRequest,
   ): Promise<{ confirmed: true }> {
     const actor = req.user!.sub;
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
 
     const entry = await this.store.get(tenantId, 'github', 'default');
     const mappings = ((entry?.nonSecrets as { repoMappings?: RepoMappingEntry[] } | undefined)?.repoMappings ?? []) as RepoMappingEntry[];

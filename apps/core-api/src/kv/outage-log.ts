@@ -8,6 +8,7 @@
 // during the same outage are silent, and the first success afterwards logs
 // the recovery so an operator can bound the window from the log alone.
 import type { Logger } from '@nestjs/common';
+import { errorMessage } from '../common/error-message';
 
 export class OutageLog {
   private inOutage = false;
@@ -21,7 +22,7 @@ export class OutageLog {
     if (this.inOutage) return;
     this.inOutage = true;
     this.logger.warn(
-      `${this.what} unavailable during ${operation}, failing open: ${error instanceof Error ? error.message : String(error)}`,
+      `${this.what} unavailable during ${operation}, failing open: ${errorMessage(error)}`,
     );
   }
 

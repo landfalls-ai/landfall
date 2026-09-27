@@ -16,6 +16,7 @@ import { ModuleRef } from '@nestjs/core';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
+  CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
   isAgentOnlyEventType,
   isHumanOnlyEventType,
   ListIncidentsQuerySchema,
@@ -44,6 +45,7 @@ import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { ContextPullService, channelFromHeaders } from '../edge/context-pull.service';
 import { EdgeService } from '../edge/edge.service';
+import { errorMessage } from '../common/error-message';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -214,7 +216,7 @@ export class IncidentsController {
         gateEnabled: gate.gateEnabled,
       });
     } catch (e) {
-      this.logger.warn(`governance.pull (events) skipped incident=${incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`governance.pull (events) skipped incident=${incidentId}: ${errorMessage(e)}`);
     }
   }
 
@@ -300,6 +302,15 @@ function pageBackwards(
   return below.slice(below.length - limit);
 }
 
+// specs/20260921-190000-shared-canvas-wall: a SEPARATE map, merged here rather
+// than into `ROOM_EVENT_PAYLOAD_SCHEMAS` itself — that map's own registry is
+// closed to the twelve types the chat-context feature added; this lookup is
+// already a bare-string probe below, so joining a second map costs it nothing.
+const EVENT_PAYLOAD_SCHEMAS: Record<string, (typeof ROOM_EVENT_PAYLOAD_SCHEMAS)[string]> = {
+  ...ROOM_EVENT_PAYLOAD_SCHEMAS,
+  ...CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
+};
+
 /**
  * Validates an appended payload against the feature's published schema for
  * its `type`, if one exists (T012). Throws the same `{ message, issues }` 400
@@ -307,8 +318,8 @@ function pageBackwards(
  * envelope and the payload alike.
  */
 function validateRoomEventPayload(type: string, payload: unknown): void {
-  const schema = Object.prototype.hasOwnProperty.call(ROOM_EVENT_PAYLOAD_SCHEMAS, type)
-    ? ROOM_EVENT_PAYLOAD_SCHEMAS[type]
+  const schema = Object.prototype.hasOwnProperty.call(EVENT_PAYLOAD_SCHEMAS, type)
+    ? EVENT_PAYLOAD_SCHEMAS[type]
     : undefined;
   if (!schema) return;
   const result = schema.safeParse(payload);

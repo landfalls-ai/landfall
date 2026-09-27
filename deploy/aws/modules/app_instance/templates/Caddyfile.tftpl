@@ -47,8 +47,17 @@ ${api_domains} {
 	# on first paint — reproduced live as Keycloak's untranslated "somethingWentWrong" screen,
 	# with 10 of a 30-request burst 429'd. Static assets are not an abuse surface worth metering:
 	# the credential-guessing endpoints keep their own strict zone below.
+	#
+	# CORS preflights are exempt too (2026-09-27): the SPA is cross-origin, so every
+	# authenticated fetch it makes is preceded by an OPTIONS the browser sends on its own.
+	# Counting those halved the real budget: opening a war room is ~20 GETs plus ~20
+	# preflights in the same second, and a tab switch or two on top 429'd the origin.
+	# Caddy's 429 carries no CORS headers, so the console reported it as a CORS failure.
+	# A preflight carries no credentials and core-api answers it without touching a
+	# handler; the request it precedes is still metered.
 	@rate_limited {
 		not path /auth/resources/* /auth/js/*
+		not method OPTIONS
 	}
 	rate_limit @rate_limited {
 		zone dynamic_api {
@@ -272,13 +281,19 @@ ${api_domains} {
 		}
 	}
 
-	# 2026-09-14 real voice adapters — LiveKit's signaling websocket. `handle`, not
-	# `handle_path`: the path is preserved, and livekit-client's SDK already connects at
-	# exactly `/rtc` on whatever host it's given (LIVEKIT_URL=wss://<this domain>/rtc), so
-	# there is no prefix to strip. Only signaling crosses this proxy — the actual media
-	# (RTP over ICE) reaches the instance directly on the two ports
-	# network.aws_security_group.app_instance opens for it; Caddy never carries audio.
-	handle /rtc/* {
+	# 2026-09-14 real voice adapters — LiveKit's signaling websocket. Only signaling crosses
+	# this proxy — the actual media (RTP over ICE) reaches the instance directly on the two
+	# ports network.aws_security_group.app_instance opens for it; Caddy never carries audio.
+	#
+	# `handle_path`, which STRIPS the `/rtc` prefix (2026-09-27). This used to be `handle`
+	# on the belief that livekit-client connects at exactly the URL it is given. It does
+	# not: it APPENDS its own `/rtc` (and `/rtc/v1`, `/rtc/validate`) to that URL's path, so
+	# LIVEKIT_URL=wss://<this domain>/rtc reached LiveKit as `/rtc/rtc/...` and 404'd.
+	# Every war-room open then retried ten times and logged ~20 console lines, and no
+	# browser has ever joined the SFU through this route. Stripping `/rtc` hands LiveKit
+	# exactly the paths it serves. (The server SDK's Egress client is NOT served by this
+	# route: it resolves `/twirp/...` against LIVEKIT_URL's origin, dropping `/rtc`.)
+	handle_path /rtc/* {
 		reverse_proxy livekit:7880 {
 			lb_try_duration 45s
 			lb_try_interval 500ms

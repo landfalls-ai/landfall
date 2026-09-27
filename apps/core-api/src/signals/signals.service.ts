@@ -13,6 +13,7 @@ import {
 import { projectAttachments, type FrameEvent } from '@landfall/context-frame';
 import { IncidentsService } from '../incidents/incidents.service';
 import type { TenantPluginRegistry } from './tenant-plugin-registry';
+import { errorMessage } from '../common/error-message';
 
 /**
  * specs/20260921-101054-war-room-chat-context (T041, research R8, FR-024):
@@ -176,7 +177,7 @@ export class SignalsService {
         fetchedAt: new Date().toISOString(),
         raw: undefined,
         partial: true,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       };
     }
     await this.recordInvoke(ctx, result.source, result.operation, result.params, result, incidentId, attribution);
@@ -260,7 +261,7 @@ export class SignalsService {
         if (attempt === 4) {
           this.logger.warn(
             `Failed to append edge.signals.denied timeline event: ${
-              error instanceof Error ? error.message : String(error)
+              errorMessage(error)
             }`,
           );
         }
@@ -380,7 +381,7 @@ export class SignalsService {
       // Auditing is best-effort and must never fail the (read-only) invocation.
       this.logger.warn(
         `Failed to audit signal invocation: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
