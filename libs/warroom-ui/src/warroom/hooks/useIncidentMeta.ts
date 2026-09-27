@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { getIncidentState } from '../../api/incidents';
 import type { LifecycleStage } from '../../api/incidents';
+import { useWarroomStore } from '../state/warroomStore';
+import { roomRefetchInterval } from './roomPolling';
 
 export interface IncidentMeta {
   title: string | null;
@@ -38,12 +40,21 @@ export interface IncidentMeta {
   loading: boolean;
 }
 
-/** Projected incident state (title/status/severity + human id) for the header, 5s poll. */
+export const incidentStateKey = (slug: string, incident: string): [string, string, string] => [
+  'incident-state',
+  slug,
+  incident,
+];
+
+/** Projected incident state (title/status/severity + human id) for the header.
+ * Polled every 5s only while the socket is down; a pushed state-changing event
+ * refetches it otherwise (see roomPolling.ts). */
 export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
+  const realtimeConnected = useWarroomStore((s) => s.realtimeConnected);
   const { data, isLoading } = useQuery({
-    queryKey: ['incident-state', slug, incident],
+    queryKey: incidentStateKey(slug, incident),
     queryFn: () => getIncidentState(slug, incident),
-    refetchInterval: 5000,
+    refetchInterval: roomRefetchInterval(realtimeConnected),
   });
   const inner = data?.state ?? {};
   return {

@@ -475,6 +475,8 @@ export class AppConfigService {
     media: {
       provider: 'simulated' | 'livekit';
       url?: string;
+      /** Server-to-server LiveKit API base (LIVEKIT_API_URL, else `url`). */
+      apiUrl?: string;
       apiKey?: string;
       apiSecret?: string;
       /** The role Egress assumes via STS to write recordings to S3 — no
@@ -487,6 +489,7 @@ export class AppConfigService {
       media: {
         provider: this.get('VOICE_MEDIA_PROVIDER'),
         url: this.get('LIVEKIT_URL'),
+        apiUrl: this.get('LIVEKIT_API_URL') || this.get('LIVEKIT_URL'),
         apiKey: this.get('LIVEKIT_API_KEY'),
         apiSecret: this.get('LIVEKIT_API_SECRET'),
         egressS3RoleArn: this.get('LIVEKIT_EGRESS_S3_ROLE_ARN'),

@@ -14,12 +14,14 @@ export interface DemoStatus {
   connection: DemoConnectionStatus;
 }
 
-/** GET /o/:slug/demo — `null` when there is no first-run guided demo for this org. */
+/** GET /o/:slug/demo — `null` when there is no first-run guided demo for this
+ * org: an empty 200 since 2026-09-27, a 404 from a server older than that. */
 export async function getDemoStatus(slug: string): Promise<DemoStatus | null> {
   const res = await fetch(`${orgPath(slug)}/demo`, { headers: authHeaders() });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(await parseError(res));
-  return (await res.json()) as DemoStatus;
+  const body = await res.text();
+  return body ? (JSON.parse(body) as DemoStatus) : null;
 }
 
 /**

@@ -193,6 +193,14 @@ export const configSchema = z.object({
   //     LocalAI) with no key at all. VOICE_STT_MODEL defaults to whisper-1.
   VOICE_MEDIA_PROVIDER: z.enum(['simulated', 'livekit']).default('simulated'),
   LIVEKIT_URL: z.string().optional(),
+  // Where core-api itself reaches LiveKit's server API (Egress), when that is
+  // not LIVEKIT_URL (2026-09-27). The browser needs the public URL, which can
+  // carry a path (`wss://<domain>/rtc`, behind the reverse proxy); the server
+  // SDK resolves `/twirp/...` against the URL's ORIGIN and drops that path, so
+  // it cannot share it. A deployment that co-locates LiveKit sets the internal
+  // address (`http://livekit:7880`). Unset: LIVEKIT_URL, which is right
+  // whenever that URL has no path (local dev's `ws://localhost:7880`).
+  LIVEKIT_API_URL: z.string().optional(),
   LIVEKIT_API_KEY: z.string().optional(),
   LIVEKIT_API_SECRET: z.string().optional(),
   // All-participants recording (2026-09-20): the LiveKit Egress worker mixes

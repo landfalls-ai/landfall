@@ -76,6 +76,7 @@ import { useAttention } from '@landfall/warroom-ui';
 import { useComposer } from '@landfall/warroom-ui';
 import { useWarroomStore } from '@landfall/warroom-ui';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
+import { DocTrailingSlot } from './docTrailingSlot';
 
 export function WarRoomPage({
   slug,
@@ -83,6 +84,7 @@ export function WarRoomPage({
   initialSub = null,
   view = 'canvas',
   doc,
+  docPage,
 }: {
   slug: string;
   incident: string;
@@ -103,8 +105,13 @@ export function WarRoomPage({
     width?: number;
     children: React.ReactNode;
   };
+  /** A document tab's whole page (`PostmortemPage`, ...), rendered INSIDE this
+   * room rather than around it, so switching tabs keeps the room mounted (see
+   * docTrailingSlot.ts). Its note and actions portal into the tab strip. */
+  docPage?: React.ReactNode;
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
+  const [docTrailingSlot, setDocTrailingSlot] = React.useState<HTMLSpanElement | null>(null);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
   // owns: opening a room is a READ, and a read leaves no timeline event for the
   // server to observe. Deferred until the events have actually loaded, so
@@ -595,6 +602,7 @@ export function WarRoomPage({
                 slug={slug}
                 incident={incident}
                 active={view}
+                trailingRef={docPage ? setDocTrailingSlot : undefined}
                 trailing={
                   doc && (doc.note || doc.actions) ? (
                     <>
@@ -612,6 +620,8 @@ export function WarRoomPage({
                       incident={incident}
                       viewerHumanActorId={viewerHumanActorId}
                     />
+                  ) : docPage ? (
+                    <DocTrailingSlot.Provider value={docTrailingSlot}>{docPage}</DocTrailingSlot.Provider>
                   ) : (
                     doc?.children
                   )}

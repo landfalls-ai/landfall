@@ -99,3 +99,19 @@ describe('AppConfigService.authSessionSecret', () => {
     expect(makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: secret }).authSessionSecret).toBe(secret);
   });
 });
+
+describe('AppConfigService.voiceProviders.media.apiUrl — Egress bypasses the proxy path (2026-09-27)', () => {
+  it('uses LIVEKIT_API_URL when set, leaving the browser-facing LIVEKIT_URL alone', () => {
+    const media = makeConfig({
+      LIVEKIT_URL: 'wss://api-dev.landfalls.ai/rtc',
+      LIVEKIT_API_URL: 'http://livekit:7880',
+    }).voiceProviders.media;
+    expect(media.url).toBe('wss://api-dev.landfalls.ai/rtc');
+    expect(media.apiUrl).toBe('http://livekit:7880');
+  });
+
+  it('falls back to LIVEKIT_URL, which is right when that URL has no path', () => {
+    const media = makeConfig({ LIVEKIT_URL: 'ws://localhost:7880' }).voiceProviders.media;
+    expect(media.apiUrl).toBe('ws://localhost:7880');
+  });
+});
