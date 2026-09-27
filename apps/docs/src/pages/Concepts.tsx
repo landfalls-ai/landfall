@@ -41,8 +41,8 @@ export function ConceptsDoc(): React.ReactElement {
         <li>
           <strong>People.</strong> The responders who join, by invitation or by a share link. They
           talk to each other in the room: mentions, replies, reactions, pasted artifacts. A joined
-          human is the only thing that can admit a finding, approve an update or record an applied
-          fix.
+          human is the only thing that can approve an update or record an applied fix, and a
+          human override on any admission always wins.
         </li>
         <li>
           <strong>Each responder&apos;s favorite harness.</strong> The coding agent you already use,
@@ -70,11 +70,15 @@ export function ConceptsDoc(): React.ReactElement {
       <p>
         A finding a person or an agent shares is <strong>staged</strong>. It is not yet part of the
         room&apos;s main context, and other agents do not receive it. It is{' '}
-        <strong>admitted</strong> once it meets a corroboration bar: other people in the room agree
-        with it, and the bar scales with how much damage a wrong finding could do. Agents supply
-        evidence (their position, their confidence, the artifacts they examined). That evidence is
-        shown to the room and never counts toward the bar. A human must be among the corroborators,
-        and your own agreement on your own claim counts for nothing.
+        <strong>admitted</strong> once enough distinct voices corroborate it, and the bar scales
+        with how much damage a wrong finding could do. Agents vote too: an agent&apos;s
+        corroboration or contest counts as one voice, like a person&apos;s, and its stated
+        confidence is shown but never counted. Humans carry more weight. Anything above a plain
+        observation needs a human in the chain (the author or a corroborator), a claim that
+        contradicts admitted context needs an organization member, your own agreement on your own
+        claim counts for nothing, and a human override always wins. When a human has switched
+        autonomous mode on for a room, enough agents agreeing can admit a plain observation on
+        their own; root-cause claims and suggested actions always need a human.
       </p>
       <p>
         An organization admin can admit a staged item directly, with a reason, and the reason stays
