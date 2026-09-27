@@ -115,14 +115,43 @@ commit would never have helped. The fix is to merge the base in and resolve; CI 
 seconds of the PR going MERGEABLE again. Worth knowing because the absence of a run reads like a
 queue delay rather than a blocked state.
 
+## The CLI follow-up (done, 2026-09-26)
+
+`landfalls-ai/landfall-cli#33`, merged as `8f4ecf28`. `get_brief` decodes and renders the four
+fields the frame has carried since this feature merged and the CLI was throwing away: the scope a
+human pinned (led by the line that makes it worth sending, "read within it unless the person says
+otherwise"), the organization's instructions, the run's focus, and the explicit case where Beacon
+has stopped answering chat. Three decisions worth keeping:
+
+- `Listening` is a `*bool`, not a `bool`. A server older than this feature omits the field, and
+  Go's zero value would have reported every such room as one where Beacon had gone quiet.
+- The instructions body renders whole and is never truncated; a silently cut instruction is worse
+  than a long brief. Component sections arrive already filtered by the server to the components
+  pinned in this room, so the CLI renders what it is given rather than re-deriving that rule.
+- **No `set_context` tool** (closing research R20). `context.attached`, `context.detached`,
+  `steer.recorded` and `beacon.listening.changed` are all in the server's
+  `HUMAN_ONLY_EVENT_TYPES`, so an agent principal is refused at the append. A tool here would
+  have been a verb that always failed, and the underlying rule is right: the room's scope is a
+  decision the people in it make about their own room, not their agents'.
+
+A wire-decode test in `internal/client` pins the four json tags against a payload transcribed
+from the server's frame type. That is the failure mode the CLI could not otherwise see: a tag
+typo compiles, passes every render test written against a Go literal, and silently empties the
+block.
+
+Not verified live: the local CLI credentials have expired and `POST /auth/cli-refresh` rejects
+the stored refresh token, so a real `get_brief` against a room with something pinned needs
+`landfall login` from the operator first.
+
+The submodule pin moved with it (monorepo side): the pointer, `CLI_PINNED_COMMIT` and the
+fixture's `source.pin`. Tool counts unchanged at 17 / 19 / 12 / 20, re-verified at the new pin
+rather than assumed — the only `tools.go` edit is `get_brief`'s description string.
+
 ## Owed by the operator
 
 - Screenshots for the two new docs pages (`/architecture/war-room-chat`,
   `/architecture/investigation-context`), per the quickstart's capture recipe.
 - A deployed walkthrough on `app.landfalls.ai` after merge.
-- The CLI follow-up in `landfalls-ai/landfall-cli`: add `attachments`, `instructions`,
-  `listening` and `focus` to the brief `landfall serve` shows, and consider a `set_context` tool
-  so an agent can attach context itself (research R20).
 - A decision on the stale OpenAPI contract: retire it or restore it as a CI-checked artifact
   (research R21).
 - A decision on the OpenFGA readiness race in integration setup (research R22).

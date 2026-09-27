@@ -8,9 +8,15 @@
     "against a recorded enumeration, so here it is.",
     "",
     "READ FROM: external/landfall-cli/internal/tools/tools.go at pin",
-    "2f007e348cd65aa85a867c42622f0a11788df112. The submodule must be initialized for",
+    "8f4ecf28b6b63d283eb1a9cd34e65c055c2ab3d1. The submodule must be initialized for",
     "this fixture to mean anything (T008) — against an empty directory a diff finds",
     "no difference and passes vacuously.",
+    "",
+    "Re-derived 2026-09-26 for landfalls-ai/landfall-cli#33, the follow-up to monorepo",
+    "PR #2265: get_brief now renders the scope a human pinned to the room. The only",
+    "tools.go edit is get_brief's description string — no tool added, removed or",
+    "renamed, no InputSchema touched — so the counts and tool lists below are",
+    "BYTE-IDENTICAL to the previous recording; only the pin and this note changed.",
     "",
     "Re-derived 2026-09-20 (20260920-132909-agent-corroboration-toolerror-gate), the",
     "fourth time. Two CLI-side changes landed on `main` since the 2026-09-13 re-pin:",
@@ -46,10 +52,10 @@
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "2f007e348cd65aa85a867c42622f0a11788df112",
+    "pin": "8f4ecf28b6b63d283eb1a9cd34e65c055c2ab3d1",
     "submodulePath": "external/landfall-cli",
-    "recordedOn": "2026-09-21",
-    "recordedBy": "20260921-daemon-us3-us5"
+    "recordedOn": "2026-09-26",
+    "recordedBy": "20260921-101054-war-room-chat-context (cli follow-up)"
   },
   "modes": {
     "direct": {
