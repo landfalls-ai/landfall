@@ -1,6 +1,6 @@
 # Feature Specification: a wall two responders can both point at
 
-**Status**: **BLOCKED on one operator decision.** Specified, not scheduled.
+**Status**: Unblocked (operator decision recorded below, 2026-09-27). Ready for `/speckit.plan`.
 **Split from**: `specs/20260921-180000-canvas-polish/` after its senior design review.
 **Source**: `specs/20260921-widget-review/review.md` §8 item 1.
 
@@ -10,9 +10,7 @@ Layout lives in each responder's browser. Two people in the same incident never 
 so "look at the third card" means nothing, and an incident commander cannot arrange the room's
 attention. That is worth fixing.
 
-## Why this is not scheduled
-
-One question has to be answered by someone who owns the product, before code.
+## The question that blocked this, and its answer
 
 **Listing a `canvas.layout.saved` event as human-only does not make it human-only.**
 
@@ -27,20 +25,31 @@ joined on a link. But two machine principals do not carry it:
    key can already write every existing human-only event type**; a shared wall would widen that from
    "write an event" to "change what every responder sees".
 2. **An Edge-proxied append from a signed-in member**, which attaches the org session and carries no
-   `edge` claim, through an allow-listed route with an unvalidated body.
+   `edge` claim, through an allow-listed route with an unvalidated body. This is a genuinely human
+   session (the proxy carries the member's own credentials), so it is a body-validation question on
+   that allow-listed route, not an identity question — a different gap from item 1's, and not
+   resolved by the decision below. **Still open**; not this feature's blocker because refusing it
+   would refuse a real human, not a machine.
 
-### The decision
+### Decision (operator, 2026-09-27): **No — do not refuse an API-key principal.**
 
-**Should the human-only check also refuse an API-key principal?**
+An API key continues to authenticate as its owning member (`kind: 'member'`, re-checked as an active
+membership on every request) and continues to be able to append every event type that member's
+session could, `canvas.layout.saved` included. Nothing about this event type gets a stricter rule
+than the thirteen human-only types beside it.
 
-- **If yes**: it is a small change, and it would start refusing appends from any automation that
-  writes a human-only type today. That is a behaviour change with a blast radius outside this
-  feature, and it may break something a customer runs.
-- **If no**: the shared wall ships knowing a machine credential can rearrange every responder's
-  canvas, and the spec must say so plainly rather than claiming a closure it does not have.
+**Named and accepted, per the spec's own "if no" clause:** a script or cron job holding a member's
+API key can rearrange what every responder in the incident sees, indistinguishable in the timeline
+from that member doing it themselves at their keyboard — the append is stamped with `req.user.sub`
+only; `issuer`/`apiKeyId` do not reach the timeline event today (they do reach the audit log via
+`AuditInterceptor`, `libs/observability/src/audit/audit.interceptor.ts:143`). This is the same
+exposure every other human-only event type already carries via an API key; this feature does not
+widen the PRINCIPAL question, only the consequence of one event type within it (from "change a
+record" to "change what is displayed").
 
-There is no third option where the feature is safe and nothing else changes. That is why this is a
-product call and not an implementation detail.
+**Not addressed, and separable from this decision:** item 2 above (the Edge-proxied body-validation
+gap on the allow-listed route). If that is ever closed, it is closed for every human-only type at
+once, not specially for this one — no action item for this feature.
 
 ## The other thing that must be designed, not discovered
 
@@ -68,8 +77,13 @@ gets automated cover: Playwright does not run in CI, and the node test runner ha
   so the projection needs no new threading; and reusing the event append means no new allow-list row.
 - **The fold cannot live beside `pinnedWidgetSeqs`** unless the layout shape moves: that package is
   dependency-free and the dependency runs the other way.
-- **`human-only-events.spec.ts` asserts the list equals a hardcoded six-element array** and will
-  fail on any addition.
+- **`human-only-events.spec.ts` asserts the list equals a hardcoded array** (fourteen elements as
+  of 2026-09-27, not the six this line originally said — corrected in the senior design review)
+  and will fail on any addition. **A second, separate exhaustive test also breaks on addition**:
+  `apps/core-api/src/incidents/incidents-human-only-events.spec.ts`'s `validPayload()` switch has
+  no `default` case that satisfies a schema-validated type, so adding a payload schema for a new
+  human-only type without a matching `case` there fails that test too — found by the senior
+  design review, not by inspection of this file alone.
 - **Listing the type also buys the author's display name** free, stamped onto every human-only
   event, which is what lets the offer say who shared it.
 - **Sharing must be an explicit act**, not a drag side effect: a write per drag burns an incident

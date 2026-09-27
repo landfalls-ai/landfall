@@ -48,6 +48,7 @@ describe('appendWithRetry', () => {
       refetch: async () => [ev(0), ev(1), ev(2), ev(3)],
       append: async (type, expectedSeq, payload) => {
         calls.push([type, expectedSeq, payload]);
+        return { seq: expectedSeq, type, payload };
       },
       ...over,
     };
@@ -59,12 +60,34 @@ describe('appendWithRetry', () => {
     expect(d.calls).toEqual([['chat.reaction', 2, { targetSeq: 1, kind: 'on_it' }]]);
   });
 
+  // feature 20260921-190000: the sharer's own adoption transition reads the
+  // appended event's seq straight off this resolution — a regression here
+  // would silently break "don't offer me my own share back."
+  it('resolves with the appended event, not void', async () => {
+    const d = deps();
+    const result = await appendWithRetry(d, 'chat.reaction', { targetSeq: 1, kind: 'on_it' });
+    expect(result).toEqual({ seq: 2, type: 'chat.reaction', payload: { targetSeq: 1, kind: 'on_it' } });
+  });
+  it('resolves with the event from the RETRY attempt, not the failed first one', async () => {
+    let n = 0;
+    const d = deps({
+      append: async (type, expectedSeq, payload) => {
+        d.calls.push([type, expectedSeq, payload]);
+        if (n++ === 0) throw new Error('Request failed (409)');
+        return { seq: expectedSeq, type, payload };
+      },
+    });
+    const result = await appendWithRetry(d, 'chat.reaction', { targetSeq: 1, kind: 'pin' });
+    expect(result).toEqual({ seq: 4, type: 'chat.reaction', payload: { targetSeq: 1, kind: 'pin' } });
+  });
+
   it('refetches and retries once on a seq conflict', async () => {
     let n = 0;
     const d = deps({
       append: async (type, expectedSeq, payload) => {
         d.calls.push([type, expectedSeq, payload]);
         if (n++ === 0) throw new Error('Request failed (409)');
+        return { seq: expectedSeq, type, payload };
       },
     });
     await appendWithRetry(d, 'chat.reaction', { targetSeq: 1, kind: 'pin' });
