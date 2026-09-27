@@ -69,3 +69,30 @@ describe('<CanvasPanel> widget menus and hidden set', () => {
     expect(html).not.toContain('ds-sidepanel'); // closed at rest
   });
 });
+
+// feature 20260921-190000 (shared canvas wall, senior design review finding 5):
+// the Share control is CanvasPanel's first write affordance, and the first to
+// consult `canWrite` — FR-034's own property (`readOnlyRoom.test.tsx`: "not one
+// control that would change the room's state"), scoped to this suite rather
+// than folded into that shared cross-component file, which has no existing
+// widget/layout fixture scaffolding for a full CanvasPanel render.
+describe('<CanvasPanel> Share control and canWrite (FR-034)', () => {
+  function renderReadOnly(widgets: WidgetVM[], readOnly: boolean): string {
+    const qc = new QueryClient();
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <CanvasPanel slug={SLUG} incident={INCIDENT} widgets={widgets} events={[]} investigation="running" onStart={() => undefined} readOnly={readOnly} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('a writable viewer sees Share arrangement', () => {
+    expect(renderReadOnly([vm('a')], false)).toContain('Share arrangement');
+  });
+
+  it('a read-only viewer sees no Share control at all — not disabled, absent', () => {
+    const html = renderReadOnly([vm('a')], true);
+    expect(html).not.toContain('Share arrangement');
+    expect(html).not.toContain('wr-share-btn');
+  });
+});

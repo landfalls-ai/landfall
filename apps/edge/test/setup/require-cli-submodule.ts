@@ -110,6 +110,19 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * landfall-cli#12, the change that motivated this re-pin). Both are now
  * reflected in the tool-surface fixture.
  *
+ * Re-pinned 2026-09-26 (20260921-101054-war-room-chat-context follow-up):
+ * landfalls-ai/landfall-cli#33 makes `get_brief` render the scope a human
+ * pinned to the room — the attachments, instructions, focus and listening
+ * fields the frame has carried since monorepo PR #2265, which this CLI was
+ * fetching and discarding. It touches internal/client/types.go (four optional
+ * wire fields), internal/narrate/context_render.go (the rendering) and, in
+ * internal/tools/tools.go, ONLY get_brief's description string. No tool added,
+ * removed or renamed, and no InputSchema changed, so the counts stay 17 / 19 /
+ * 12 / 20 — re-verified at this pin by the CLI's own TestTheNineteenToolsAre-
+ * Exposed and by this fixture, not assumed. There is deliberately no write
+ * verb for any of it: the server holds context.attached, steer.recorded and
+ * beacon.listening.changed in HUMAN_ONLY_EVENT_TYPES.
+ *
  * Re-pinned 2026-09-21 to v0.8.11 (landfall-cli#32): the CLI's widget enum had
  * fallen two types behind the server's catalog (`events` and `graph`, monorepo
  * feature 20260921-140000). That change adds no tool and moves no verb between
@@ -117,7 +130,7 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * against this pin rather than assumed — which is the whole point of pinning the
  * fixture to a commit instead of to a branch.
  */
-export const CLI_PINNED_COMMIT = '2f007e348cd65aa85a867c42622f0a11788df112';
+export const CLI_PINNED_COMMIT = '8f4ecf28b6b63d283eb1a9cd34e65c055c2ab3d1';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

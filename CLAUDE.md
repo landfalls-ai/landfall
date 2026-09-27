@@ -4,27 +4,31 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
-**Most recently shipped (2026-09-21, PRs #2262, #2263, #2264, #2266, #2267, #2268):** the canvas
-widget review, six features against one review (`specs/20260921-widget-review/review.md`), each
-with its own spec directory and record. The card's resting face is a title, one status dot and a
-⋯ menu, with everything the platform knows about a widget behind an info panel (#2262). A chart or
-timeline can be brushed to re-read one widget for its own narrower window (#2263). A widget names
-the resource it is about as a typed `EntityRef` rather than a string, and an org-level Resources
-tab reads them through a partial expression index, migration 0068 (#2264). Two new widget types,
-`events` (audit trail) and `graph` (topology), bring the catalog to nine; `findings` was cut and
-stays cut until somebody captures a real GuardDuty and Security Hub payload (#2266). Landfall's
-own MCP tools render as MCP Apps: the connector declares
-`capabilities.extensions['io.modelcontextprotocol/ui']`, serves a self-contained
-`ui://landfall/canvas.html`, and answers with the incident's real cards, re-executed per viewer
-through the credential wall (#2267). And the canvas answers back: an outage stopped reading as
-silence, an empty card offers what would actually help, the wall packs tighter on request, and
-charts and maps describe themselves (#2268). Still owed by the operator: **a live MCP host check**
-(attach the connector in Claude or VS Code and confirm the frame renders real series — no test in
-the repo can see this, and the two most likely failures are invisible to CI), a real GuardDuty +
-Security Hub capture to unblock `findings`, a real CloudTrail capture to confirm the `events`
-mapping, and the Edge-panel checks each phase's record names. One follow-up feature is specified
-and **blocked on one operator decision**, `specs/20260921-190000-shared-canvas-wall/`: should the
-human-only event check also refuse an API-key principal?
+**Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
+#2273):** the canvas widget review, seven features against one review
+(`specs/20260921-widget-review/review.md`), each with its own spec directory and record. The
+card's resting face is a title, one status dot and a ⋯ menu, with everything the platform knows
+about a widget behind an info panel (#2262). A chart or timeline can be brushed to re-read one
+widget for its own narrower window (#2263). A widget names the resource it is about as a typed
+`EntityRef` rather than a string, and an org-level Resources tab reads them through a partial
+expression index, migration 0068 (#2264). Two new widget types, `events` (audit trail) and `graph`
+(topology), bring the catalog to nine; `findings` was cut and stays cut until somebody captures a
+real GuardDuty and Security Hub payload (#2266). Landfall's own MCP tools render as MCP Apps: the
+connector declares `capabilities.extensions['io.modelcontextprotocol/ui']`, serves a
+self-contained `ui://landfall/canvas.html`, and answers with the incident's real cards, re-executed
+per viewer through the credential wall (#2267). The canvas answers back: an outage stopped reading
+as silence, an empty card offers what would actually help, the wall packs tighter on request, and
+charts and maps describe themselves (#2268). And an incident commander can share the wall's
+arrangement so every non-diverged responder sees it — one new human-only timeline event folded
+client-side, no new route; a viewer's own arrangement always wins once they've made one, which a
+third explicit adoption state (`unset`/`own`/`following`) is what makes buildable at all (#2273,
+`specs/20260921-190000-shared-canvas-wall/`, unblocked 2026-09-27 once the operator answered its
+one held-open decision: an API-key principal stays allowed, inheriting the same exposure every
+other human-only type already has). Still owed by the operator: **a live MCP host check** (attach
+the connector in Claude or VS Code and confirm the frame renders real series — no test in the repo
+can see this, and the two most likely failures are invisible to CI), a real GuardDuty + Security
+Hub capture to unblock `findings`, a real CloudTrail capture to confirm the `events` mapping, and
+the Edge-panel checks each phase's record names.
 
 **Shipped the same day (PR #2265):** War-room chat and context upgrade,
 `specs/20260921-101054-war-room-chat-context/plan.md`: the room reads as one conversation (every
@@ -39,9 +43,14 @@ unanswered for a grace window (`CHAT_REACTION_ALWAYS_REPLY` now defaults OFF, a 
 reversal of the 2026-09-13 directive). Memory is proposed and written only after a human accepts.
 Chrome above the chat is one 34px room bar after an operator review found the first build left the
 conversation 49% of the panel; it is 78% now, and `FR-001a` makes that testable. Migration 0068.
-Still owed by the operator: the deployed walkthrough on `app.landfalls.ai`, the CLI follow-up
-(`attachments`/`instructions`/`listening`/`focus` in the brief, and a possible `set_context`
-tool), and a decision on the stale OpenAPI contract (`research.md` R21). Live record:
+The CLI follow-up shipped 2026-09-26 as `landfalls-ai/landfall-cli#33`: `get_brief` renders the
+attachments, instructions, focus and listening the frame already carried, and the submodule pin
+moved with it. No `set_context` tool: the server holds `context.attached`, `steer.recorded` and
+`beacon.listening.changed` in `HUMAN_ONLY_EVENT_TYPES`, so an agent principal cannot append them
+— the room's scope is the people's call. Still owed by the operator: the deployed walkthrough on
+`app.landfalls.ai`, a live `get_brief` against a room with something pinned (the local CLI
+credentials have expired and the refresh token is rejected, so re-authenticating needs `landfall
+login`), and a decision on the stale OpenAPI contract (`research.md` R21). Live record:
 `verification.md` there.
 
 **Shipped 2026-09-14 (PR #2241):** Landfall Edge desktop parity,
@@ -87,12 +96,15 @@ connector signal tools. Docs: `/integrations/remote-source`, `/triggering/remote
 Still owed by the operator: the deployed walkthrough with docs screenshots
 (`verification-deployed-TEMPLATE.md` in that feature's directory), and the CLI follow-up in
 `landfalls-ai/landfall-cli` (`landfalls-ai/landfall-cli#12`, `get_signal_catalog`/`query_signals`
-for `landfall serve`). Known gap, pre-existing and unrelated to this feature: three Edge unit
-suites (`cli-submodule-precondition`, `us5-coexistence`, `minimum-tier-baseline`) fail on `dev`'s
-own tip because the `external/landfall-cli` submodule was bumped past the commit the Minimum-tier
-fixtures were pinned to, in an unrelated PR — verified red on `dev` independently before this
-merge, not touched by it; needs either a fixture re-verification against the current CLI pin or a
-deliberate re-pin, by someone who owns that surface.
+for `landfall serve`). The CLI-submodule-pin gap recorded here (three Edge unit suites red
+because the submodule had drifted past the commit the Minimum-tier fixtures were read from) was
+closed the same day by PR #2196 and has stayed closed: `cli-submodule-precondition`,
+`us5-coexistence` and `minimum-tier-baseline` are green at the current pin. Moving the pin is a
+deliberate, four-part edit, not a bump — the submodule pointer, `CLI_PINNED_COMMIT` in
+`apps/edge/test/setup/require-cli-submodule.ts`, and the `source.pin`/`recordedOn` block in
+`apps/edge/test/fixtures/minimum-tier-tool-surface.json`, each with a note saying what moved in
+the CLI and why the tool counts did or did not change. Those three suites are the thing that
+catches a pin moved without that.
 The feature just before it, Pluggable core
 (`specs/20260906-202137-pluggable-core/plan.md`), keeps its own record. Merged as four stacked PRs
 (#2188 Phase 0, #2189 Phase 1, #2191 Phase 2, #2192 Phase 3, 2026-09-07); every selector defaults

@@ -36,6 +36,8 @@ function validPayload(type: string): Record<string, unknown> {
     case 'memory.proposal.decided': return { proposedSeq: 5, factKey: 'f1', decision: 'accepted' };
     case 'related.judged': return { suggestedSeq: 6, incidentId: 'i-2', verdict: 'related' };
     case 'repo.mapping.confirmed': return { service: 'core-api', owner: 'landfalls-ai', repo: 'landfall' };
+    // specs/20260921-190000-shared-canvas-wall
+    case 'canvas.layout.saved': return { scope: 'shared', layout: { v: 1, order: [], size: {} } };
     default: return { status: 'resolved' };
   }
 }

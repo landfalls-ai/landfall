@@ -2,9 +2,11 @@
 // arrangement of the widget wall: card order plus per-card size, per
 // incident and per scope (shared canvas / one sub-investigation), kept in
 // localStorage like `chatLayout.ts` and `theme.ts` already do. Never sent to
-// the server and never shared: a layout is how one person likes to look at
-// the room, not a fact about the incident. Pure functions here; the hook
+// the server on its own — feature 20260921-190000 lets a viewer explicitly
+// PUBLISH one (`hooks/useSharedLayout.ts`), which is a different act from
+// this module ever sending one itself. Pure functions here; the hook
 // (`hooks/useCanvasLayout.ts`) is the only place that touches React.
+import { CARD_MIN_HEIGHT, CARD_MAX_HEIGHT } from '@landfall/widget-catalog';
 
 export interface CardSize {
   /** Card height in px (content area scrolls inside). */
@@ -20,8 +22,11 @@ export interface CanvasLayout {
 }
 
 export const EMPTY_LAYOUT: CanvasLayout = { v: 1, order: [], size: {} };
-export const CARD_MIN_HEIGHT = 160;
-export const CARD_MAX_HEIGHT = 1200;
+// 20260921-190000: moved to `@landfall/widget-catalog` — the shared payload
+// schema (`libs/contracts`) needs the same two numbers, and contracts cannot
+// depend on this package (the dependency runs the other way). Re-exported
+// here so every existing import from THIS module keeps working unchanged.
+export { CARD_MIN_HEIGHT, CARD_MAX_HEIGHT };
 
 export function layoutKey(slug: string, incident: string, scope: string): string {
   return `landfall.warroom.canvasLayout.${slug}.${incident}.${scope}`;
@@ -64,23 +69,35 @@ export function pruneLayout(layout: CanvasLayout, ids: readonly string[]): Canva
   return { v: 1, order: layout.order.filter((id) => present.has(id)), size };
 }
 
+/**
+ * Turns an untrusted, already-parsed value into a `CanvasLayout` — never
+ * throws, defaults every unrecognized shape to empty. Factored out of
+ * `loadLayout` (feature 20260921-190000) so a value that arrives already
+ * parsed — a shared arrangement's event payload, `sharedLayout.ts` — gets the
+ * exact same sanitizing `loadLayout` applies to its own `JSON.parse`d
+ * localStorage value, with no second copy of this logic to drift from it.
+ */
+export function sanitizeLayout(value: unknown): CanvasLayout {
+  const parsed = (value ?? {}) as Partial<CanvasLayout>;
+  if (parsed.v !== 1) return { ...EMPTY_LAYOUT, order: [], size: {} };
+  const order = Array.isArray(parsed.order) ? parsed.order.filter((x): x is string => typeof x === 'string') : [];
+  const size: Record<string, CardSize> = {};
+  if (parsed.size && typeof parsed.size === 'object') {
+    for (const [id, s] of Object.entries(parsed.size as Record<string, CardSize>)) {
+      const out: CardSize = {};
+      if (typeof s?.h === 'number' && Number.isFinite(s.h)) out.h = s.h;
+      if (s?.span === 1 || s?.span === 2 || s?.span === 3) out.span = s.span;
+      size[id] = out;
+    }
+  }
+  return { v: 1, order, size };
+}
+
 export function loadLayout(key: string): CanvasLayout {
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return { ...EMPTY_LAYOUT, order: [], size: {} };
-    const parsed = JSON.parse(raw) as Partial<CanvasLayout>;
-    if (parsed.v !== 1) return { ...EMPTY_LAYOUT, order: [], size: {} };
-    const order = Array.isArray(parsed.order) ? parsed.order.filter((x): x is string => typeof x === 'string') : [];
-    const size: Record<string, CardSize> = {};
-    if (parsed.size && typeof parsed.size === 'object') {
-      for (const [id, s] of Object.entries(parsed.size as Record<string, CardSize>)) {
-        const out: CardSize = {};
-        if (typeof s?.h === 'number' && Number.isFinite(s.h)) out.h = s.h;
-        if (s?.span === 1 || s?.span === 2 || s?.span === 3) out.span = s.span;
-        size[id] = out;
-      }
-    }
-    return { v: 1, order, size };
+    return sanitizeLayout(JSON.parse(raw));
   } catch {
     return { ...EMPTY_LAYOUT, order: [], size: {} };
   }

@@ -55,6 +55,13 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   'memory.proposal.decided',
   'related.judged',
   'repo.mapping.confirmed',
+  // specs/20260921-190000-shared-canvas-wall: a shared arrangement of the widget
+  // wall is a human decision about the room, the same class as everything above
+  // it — an edge/guest-scoped principal does not get to rearrange what every
+  // responder sees. Payload schema: `./canvas-layout-event.ts`, kept in its own
+  // registry rather than `room-events.ts`'s (that one is closed to a different,
+  // already-shipped feature's own twelve types).
+  'canvas.layout.saved',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
