@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   InternalServerErrorException,
   NotFoundException,
+  ServiceUnavailableException,
   SetMetadata,
 } from '@nestjs/common';
 import { TenantContext } from './tenant-context';
@@ -104,6 +105,8 @@ export const CurrentUser = createParamDecorator(
  * already happened in the guard, and the handler then acts on exactly the
  * tenant the caller was authorized against.
  *
+ * - Throws `ServiceUnavailableException` when the guard's lookup errored
+ *   (reachable only on the edge short-circuit, which does not deny on it).
  * - Throws `NotFoundException` when the slug names no organization (only
  *   possible past the guard on a `notFoundOnUnresolved` route).
  * - Throws `InternalServerErrorException` when the guard resolved nothing,
@@ -122,6 +125,9 @@ export function orgTenantIdOf(request: Pick<AuthenticatedRequest, 'orgTenant'>):
     throw new InternalServerErrorException(
       '@OrgTenantId() needs an organization @RequirePermission and PoliciesGuard on the route',
     );
+  }
+  if (org.lookupFailed) {
+    throw new ServiceUnavailableException('The organization could not be resolved; retry');
   }
   if (!org.tenantId) {
     throw new NotFoundException(`Organization not found: ${org.slug}`);

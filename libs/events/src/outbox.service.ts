@@ -9,6 +9,9 @@ const DEFAULT_RELAY_BATCH = 100;
 /** Consecutive failed publishes of one row before the relay logs it as stuck. */
 const STUCK_AFTER_FAILURES = 10;
 
+/** Bound on tracked failing rows; a row published elsewhere never clears here. */
+const MAX_TRACKED_FAILURES = 1000;
+
 type PendingRow = { id: string; payload: unknown };
 
 /** Postgres `undefined_function` — the discovery resolver has not been migrated in. */
@@ -197,6 +200,7 @@ export class OutboxService {
   }
 
   private recordFailure(rowId: string, event: DomainEvent, error: unknown): void {
+    if (!this.failures.has(rowId) && this.failures.size >= MAX_TRACKED_FAILURES) this.failures.clear();
     const count = (this.failures.get(rowId) ?? 0) + 1;
     this.failures.set(rowId, count);
     const reason = error instanceof Error ? error.message : String(error);
@@ -219,7 +223,15 @@ export class OutboxService {
       select: { id: true, payload: true },
     });
 
-    const published = await this.publishInOrder(pending);
+    // Grouped by tenant so one tenant's failed publish stops only its own rows,
+    // as on the RLS path.
+    const byTenant = new Map<string, PendingRow[]>();
+    for (const row of pending) {
+      const tenantId = (row.payload as unknown as DomainEvent).tenantId;
+      byTenant.set(tenantId, [...(byTenant.get(tenantId) ?? []), row]);
+    }
+    const published: string[] = [];
+    for (const rows of byTenant.values()) published.push(...(await this.publishInOrder(rows)));
     if (published.length > 0) {
       await this.prisma.outboxEvent.updateMany({
         where: { id: { in: published } },

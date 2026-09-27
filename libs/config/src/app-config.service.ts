@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isUnsafeSessionSecret, type AppConfig } from './config.schema';
 
@@ -13,6 +13,9 @@ export type BackgroundRole = 'diagnosis' | 'relay' | 'sweeps' | 'reactors';
 
 @Injectable()
 export class AppConfigService {
+  /** Whether the unsafe-session-secret error has been logged in this process. */
+  private static unsafeSessionSecretLogged = false;
+
   constructor(private readonly config: ConfigService<AppConfig, true>) {}
 
   private get<K extends keyof AppConfig>(key: K): AppConfig[K] {
@@ -375,10 +378,18 @@ export class AppConfigService {
     // failed boot for this; this covers Fly/Helm, where only the processes
     // that actually use the key should be affected.
     if (this.get('NODE_ENV') === 'production' && isUnsafeSessionSecret(secret)) {
-      throw new Error(
+      const message =
         'AUTH_SESSION_SECRET is empty or still the development default; set a real secret ' +
-          'before this process signs or verifies sessions',
-      );
+        'before this process signs or verifies sessions';
+      // Logged at error level, once: callers such as SessionAuthGuard turn the
+      // throw into a plain 401, so without this the only symptom is that every
+      // sign-in fails (Keycloak tokens included, since the key is read before
+      // the verifier picks a branch). Failing closed is intended.
+      if (!AppConfigService.unsafeSessionSecretLogged) {
+        AppConfigService.unsafeSessionSecretLogged = true;
+        new Logger(AppConfigService.name).error(message);
+      }
+      throw new Error(message);
     }
     return secret;
   }

@@ -60,13 +60,19 @@ const STREAM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const STREAM_DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 
 /**
- * Delivery attempts before JetStream stops redelivering a message. Without a
- * cap, a message whose handler always throws was redelivered forever.
- * Durable job consumers get more room: the diagnosis consumer deliberately
- * leaves an in-flight run unacked so a crashed run can be recovered.
+ * Delivery attempts before JetStream stops redelivering a reactor message.
+ * Without a cap, a message whose handler always throws was redelivered forever.
  */
 export const REACTOR_MAX_DELIVER = 5;
-export const DURABLE_MAX_DELIVER = 10;
+
+/**
+ * Durable job consumers stay unlimited (`-1`) unless the caller passes
+ * `maxDeliver`. They leave a job unacked ON PURPOSE while its work is in
+ * flight or its infrastructure is down (the diagnosis consumer returns without
+ * acking, it does not throw), so a cap would silently drop a job after a long
+ * enough outage.
+ */
+export const DURABLE_MAX_DELIVER = -1;
 
 /** Delay between reconnect attempts. Reconnection itself never gives up. */
 const RECONNECT_WAIT_MS = 2000;
@@ -347,7 +353,7 @@ export class NatsEventBus implements EventBus, OnModuleInit, OnModuleDestroy {
     error: unknown,
   ): void {
     const attempt = msg.info?.redeliveryCount ?? 1;
-    if (attempt >= maxDeliver) {
+    if (maxDeliver > 0 && attempt >= maxDeliver) {
       this.logger.error(
         `Handler failed for ${subject} (seq ${msg.seq}) on attempt ${attempt}/${maxDeliver}; ` +
           'JetStream will not redeliver it again',
@@ -355,8 +361,9 @@ export class NatsEventBus implements EventBus, OnModuleInit, OnModuleDestroy {
       );
       return;
     }
+    const of = maxDeliver > 0 ? `/${maxDeliver}` : '';
     this.logger.error(
-      `Handler failed for ${subject} (seq ${msg.seq}) on attempt ${attempt}/${maxDeliver}; will be redelivered`,
+      `Handler failed for ${subject} (seq ${msg.seq}) on attempt ${attempt}${of}; will be redelivered`,
       error as Error,
     );
   }

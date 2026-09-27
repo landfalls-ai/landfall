@@ -15,6 +15,7 @@ import {
   LANDFALL_SESSION_ISSUER,
   EDGE_SESSION_AUDIENCE,
   type AuthMethod,
+  type AuthenticatedRequest,
   type EdgeScope,
   type Principal,
   type PrincipalKind,
@@ -90,7 +91,7 @@ export interface SessionRequest {
   params?: Record<string, string | undefined>;
   user?: SessionUser;
   /** The organization PoliciesGuard checked (read it with `@OrgTenantId()`). */
-  orgTenant?: { slug: string; tenantId: string | null };
+  orgTenant?: AuthenticatedRequest['orgTenant'];
 }
 
 /**

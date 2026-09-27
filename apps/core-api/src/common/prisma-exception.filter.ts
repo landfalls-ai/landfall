@@ -11,6 +11,7 @@ import {
   Catch,
   ConflictException,
   HttpException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
@@ -35,7 +36,16 @@ export function httpExceptionForPrisma(
 
 @Catch(Prisma.PrismaClientKnownRequestError)
 export class PrismaExceptionFilter extends BaseExceptionFilter {
+  private readonly logger = new Logger(PrismaExceptionFilter.name);
+
   override catch(error: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost): void {
-    super.catch(httpExceptionForPrisma(error) ?? error, host);
+    const mapped = httpExceptionForPrisma(error);
+    if (mapped) {
+      // Still logged: an unhandled P2025 is as often a missing `withTenant`
+      // (RLS matched nothing) as a genuinely absent row, and the client-side
+      // 404/409 alone would hide that.
+      this.logger.warn(`${error.code} answered ${mapped.getStatus()}: ${error.message}`, error.stack);
+    }
+    super.catch(mapped ?? error, host);
   }
 }

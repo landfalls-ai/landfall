@@ -31,6 +31,26 @@ const FLAG_GATED = new Set(['McpSweepService', 'SelfMonReconcileService']);
  * core-api runs with BACKGROUND_ROLES=none, so each one must be reachable
  * from the worker's graph or it runs nowhere.
  */
+/**
+ * The exported classes in `source` that are role-gated: each class decorated
+ * with `@ScheduledJobProvider()`, and each class whose body calls
+ * `runsBackgroundRole(`. A file can export several classes, so every class is
+ * checked, not only the first.
+ */
+function gatedClassesIn(source: string): string[] {
+  const classes = [...source.matchAll(/export class (\w+)/g)].map((m) => ({ name: m[1]!, at: m.index! }));
+  const gated = new Set<string>();
+  classes.forEach((cls, i) => {
+    const bodyEnd = classes[i + 1]?.at ?? source.length;
+    if (source.slice(cls.at, bodyEnd).includes('runsBackgroundRole(')) gated.add(cls.name);
+    const decoratorsStart = classes[i - 1]?.at ?? 0;
+    const before = source.slice(decoratorsStart, cls.at);
+    const lastClose = before.lastIndexOf('}');
+    if (before.slice(lastClose + 1).includes('@ScheduledJobProvider(')) gated.add(cls.name);
+  });
+  return [...gated];
+}
+
 function roleGatedServices(): Array<{ name: string; file: string }> {
   const found: Array<{ name: string; file: string }> = [];
   const walk = (dir: string): void => {
@@ -42,9 +62,7 @@ function roleGatedServices(): Array<{ name: string; file: string }> {
       }
       if (!entry.name.endsWith('.ts') || /\.(spec|module)\.ts$/.test(entry.name)) continue;
       const source = readFileSync(path, 'utf8');
-      if (!/runsBackgroundRole\(|@ScheduledJobProvider\(/.test(source)) continue;
-      const name = /export class (\w+)/.exec(source)?.[1];
-      if (name) found.push({ name, file: path });
+      for (const name of gatedClassesIn(source)) found.push({ name, file: path });
     }
   };
   walk(SRC_ROOT);

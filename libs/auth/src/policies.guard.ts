@@ -239,6 +239,7 @@ export class PoliciesGuard implements CanActivate {
         ? { kind: 'resolved', object: tenantId }
         : { kind: 'absent' };
     } catch (error) {
+      request.orgTenant = { slug, tenantId: null, lookupFailed: true };
       this.logger.warn(
         `Tenant lookup failed for slug "${slug}": ${
           error instanceof Error ? error.message : String(error)

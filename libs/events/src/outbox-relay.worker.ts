@@ -37,8 +37,11 @@ export class OutboxRelayWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Stops the timer and waits for a pass already under way, so shutdown does
-   * not disconnect Prisma or NATS underneath it.
+   * Stops the timer and waits for a pass already under way. Prisma is
+   * destroyed after this module, so the pass can still mark what it
+   * published. NATS drains concurrently (same module): a publish refused
+   * mid-drain stops that tenant's batch, and the unpublished rows go out on
+   * the next boot, once, since only published rows were marked.
    */
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);

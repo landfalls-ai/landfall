@@ -42,7 +42,8 @@ export interface AuthenticatedRequest {
    * whenever it resolves an `organization` requirement. `tenantId` is `null`
    * when the slug names no organization (only reachable past the guard on a
    * `notFoundOnUnresolved` route). Read it with `@OrgTenantId()` instead of
-   * resolving the slug again in the handler.
+   * resolving the slug again in the handler. `lookupFailed` marks a lookup
+   * that errored (only reachable past the guard on the edge short-circuit).
    */
-  orgTenant?: { slug: string; tenantId: string | null };
+  orgTenant?: { slug: string; tenantId: string | null; lookupFailed?: true };
 }

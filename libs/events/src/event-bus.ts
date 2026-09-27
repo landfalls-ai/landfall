@@ -31,8 +31,9 @@ export interface DurableSubscribeOptions {
   /** Bounds one delivery attempt; an unacked delivery is redelivered after this. */
   ackWaitMs: number;
   /**
-   * Delivery attempts before the bus stops redelivering a message the handler
-   * keeps failing. Implementations without redelivery ignore it.
+   * Delivery attempts before the bus stops redelivering a message that was
+   * never acked. Unlimited when omitted (a job consumer may leave a delivery
+   * unacked on purpose). Implementations without redelivery ignore it.
    */
   maxDeliver?: number;
   handler: DurableEventHandler;

@@ -206,3 +206,28 @@ describe('OutboxService.relayPendingEvents — publish outside the transaction',
     expect(rows.find((r) => r.id === 'a1')!.publishedAt).toBeNull();
   });
 });
+
+describe('OutboxService.relayPendingEvents — direct path keeps tenants independent', () => {
+  it('a failed publish for one tenant does not stop another tenant on the pre-0032 path', async () => {
+    const A = '11111111-1111-4111-8111-111111111111';
+    const B = '22222222-2222-4222-8222-222222222222';
+    const pending = [
+      { id: 'a1', payload: makeEvent(A, 1) },
+      { id: 'b1', payload: makeEvent(B, 1) },
+    ];
+    const updateMany = jest.fn(async () => ({ count: 1 }));
+    const prisma = {
+      $queryRaw: jest.fn(async () => {
+        throw undefinedFunctionError();
+      }),
+      outboxEvent: { findMany: jest.fn(async () => pending), updateMany },
+    };
+    const publish = jest.fn(async (_subject: string, event: DomainEvent) => {
+      if (event.tenantId === A) throw new Error('nats refused');
+    });
+    const svc = new OutboxService(prisma as never, { publish } as unknown as NatsEventBus);
+
+    expect(await svc.relayPendingEvents()).toBe(1);
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: ['b1'] } }, data: { publishedAt: expect.any(Date) } });
+  });
+});

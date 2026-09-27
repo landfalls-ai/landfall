@@ -17,7 +17,7 @@
 // `resolveTenantIdBySlug`, so the real absent-vs-errored contract of that
 // resolver (`undefined` for an unknown slug, throw for a genuine failure) is
 // part of what is under test.
-import { ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, InternalServerErrorException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { PrismaService } from '@landfall/persistence';
 import { PoliciesGuard } from '../src/policies.guard';
@@ -348,6 +348,16 @@ describe('PoliciesGuard — records the organization it checked (@OrgTenantId)',
     await expect(guard.canActivate(context(MEMBER_STRICT, req))).resolves.toBe(true);
     expect(openfga.checks).toEqual([]);
     expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('answers 503, not a wiring error, when the edge-path lookup errored', async () => {
+    const { guard } = guardFor(MEMBER_STRICT, { kind: 'fails' });
+    const req = {
+      user: { sub: 'guest:1', edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-1' },
+    } as unknown as AuthenticatedRequest;
+    await expect(guard.canActivate(context(MEMBER_STRICT, req))).resolves.toBe(true);
+    expect(() => orgTenantIdOf(req)).toThrow(ServiceUnavailableException);
   });
 
   it('fails loudly when the guard resolved no organization for the route', () => {
