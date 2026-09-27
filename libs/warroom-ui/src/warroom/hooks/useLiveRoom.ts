@@ -36,6 +36,8 @@ import { vettingCachesFor, type VettingCache } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
 import { socketIoRealtime } from './socketIoRealtime';
 import { roomSourcesKey } from './useRoomSources';
+import { incidentStateKey } from './useIncidentMeta';
+import { changesIncidentState } from './roomPolling';
 
 // ---- web viewer presence (feature 20260921-101054, research R1) -----------
 //
@@ -174,6 +176,13 @@ export function wireRoom(conn: RealtimeConnection, { slug, incident, queryClient
       // The roster's Sources group (feature 20260921-101054, R16) follows the
       // same invalidation: an agent joining can bring a repo mapping with it.
       void queryClient.invalidateQueries({ queryKey: roomSourcesKey(slug, incident) });
+    }
+
+    // The header (title/status/severity/stage/category) is a projection of
+    // these events; with the socket up it no longer polls every 5s, so the
+    // push is what keeps it current (roomPolling.ts).
+    if (changesIncidentState(evt.type)) {
+      void queryClient.invalidateQueries({ queryKey: incidentStateKey(slug, incident) });
     }
 
     // #1030: a finalized segment replaces whatever partial was standing in
