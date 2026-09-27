@@ -1,6 +1,6 @@
 // demo.controller.ts — feature 036: the wizard's REST surface. Same /o/:slug
 // guard pattern as every other tenant-scoped controller (contracts/demo-api.md).
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -29,9 +29,11 @@ export class DemoController {
   async get(@Param('slug') slug: string, @Req() req: SessionRequest) {
     const tenantId = await this.incidents.resolveTenantId(slug);
     const incidentId = await this.demoSeed.findDemoIncidentId(tenantId);
-    if (!incidentId) {
-      throw new NotFoundException('No first-run guided demo for this organization');
-    }
+    // No demo is the normal answer for most organizations, not an error: a 404
+    // here put a red "Failed to load resource" in the console of every page
+    // load that asks (the org dashboard and every war room, 2026-09-27). An
+    // empty 200 says the same thing quietly; the client reads both.
+    if (!incidentId) return null;
     const [{ state }, connection] = await Promise.all([
       this.incidents.getState(slug, incidentId),
       this.connection.checkAndMaybeStart(slug, incidentId, req.user!.sub),

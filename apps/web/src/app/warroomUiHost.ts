@@ -51,7 +51,7 @@ function leavePresenceOnUnload(slug: string, incident: string, tabId: string): v
 }
 import { handleLinkClick, navigate } from './navigate';
 import { track } from '../analytics/client';
-import { WarRoomPage } from '../pages/WarRoomPage';
+import { WarRoomDocFrame } from '../pages/WarRoomDocFrame';
 import { href } from './routes';
 
 /** Install this app as the war-room surface's host. Idempotent. */
@@ -114,7 +114,7 @@ const viewed = new Set<string>();
  * The organization surface's host (specs/20260914-090029-edge-desktop-parity,
  * research R4). Everything `@landfall/org-ui`'s pages used to reach for in
  * this app's shell — routes, `navigate`, the URL, the stored session, the
- * analytics client, `WarRoomPage` — supplied here, once, at startup.
+ * analytics client, the war room around a document tab — supplied here, once, at startup.
  */
 export function installOrgUiHost(): void {
   configureOrgUi({
@@ -159,8 +159,7 @@ export function installOrgUiHost(): void {
       const destination = window.location.pathname + window.location.search;
       window.location.href = href.signIn(destination);
     },
-    docFrame: ({ slug, incident, tab, doc }: DocFrameProps) =>
-      React.createElement(WarRoomPage, { slug, incident, view: tab, doc }),
+    docFrame: (props: DocFrameProps) => React.createElement(WarRoomDocFrame, props),
     track,
     onView: (page, props) => {
       const key = `${page}:${String(props?.incidentId ?? '')}`;

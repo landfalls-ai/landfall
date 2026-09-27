@@ -25,6 +25,11 @@
   color: var(--t3);
   min-width: 0;
 }
+/* An empty trailing slot (a document tab with nothing to portal into it yet)
+   takes no room. */
+.wr-subtab-trailing:empty {
+  display: none;
+}
 /* The note yields first: one line, ellipsis, never a wrapped column that
    pushes the tabs around (seen on the Postmortem tab at 1280px). */
 .wr-subtab-trailing > .wr-canvas-sub,
