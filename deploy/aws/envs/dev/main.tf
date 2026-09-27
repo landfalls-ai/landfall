@@ -420,10 +420,15 @@ module "secrets" {
     VOICE_MEDIA_PROVIDER = "livekit"
     # Caddyfile.tftpl's `/rtc/*` handle_path proxies this path to the livekit container's
     # signaling port with `/rtc` stripped, because livekit-client appends its own
-    # `/rtc`, `/rtc/v1` and `/rtc/validate` to this URL's path; the actual media (RTP over ICE) never crosses Caddy — it
-    # reaches the instance directly on the ports network.aws_security_group.app_instance
-    # opens for exactly that.
-    LIVEKIT_URL     = "wss://api-dev.landfalls.ai/rtc"
+    # `/rtc`, `/rtc/v1` and `/rtc/validate` to this URL's path; the actual media
+    # (RTP over ICE) never crosses Caddy — it reaches the instance directly on the
+    # ports network.aws_security_group.app_instance opens for exactly that.
+    LIVEKIT_URL = "wss://api-dev.landfalls.ai/rtc"
+    # core-api's own calls to LiveKit (Egress, the voice recording) go over the
+    # compose network, never through Caddy: the server SDK drops LIVEKIT_URL's
+    # `/rtc` path, so on the public URL it reached core-api's 404 instead of
+    # LiveKit and no recording ever started (2026-09-27).
+    LIVEKIT_API_URL = "http://livekit:7880"
     LIVEKIT_API_KEY = "landfall"
 
     # Feature 044 — Keycloak for LANDFALL STAFF ONLY. Empty strings when the

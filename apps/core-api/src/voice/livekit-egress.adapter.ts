@@ -29,7 +29,11 @@ export interface LiveKitEgressS3Options {
 }
 
 export interface LiveKitEgressOptions {
-  /** The SFU's own websocket URL — Egress talks to it over HTTP, so `ws(s)://` is rewritten to `http(s)://`. */
+  /** The SFU's server API base (LIVEKIT_API_URL, else LIVEKIT_URL). `ws(s)://`
+   * is rewritten to `http(s)://`. Only its ORIGIN is used: the SDK resolves
+   * `/twirp/...` as an absolute path, so a path here (the browser-facing
+   * `wss://<domain>/rtc`) is silently dropped and the call misses LiveKit,
+   * which is why production points this at the internal address instead. */
   url: string;
   apiKey: string;
   apiSecret: string;
