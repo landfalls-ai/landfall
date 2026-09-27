@@ -54,7 +54,7 @@ export function OktaDoc(): React.ReactElement {
                 </span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Okta's Create a new app integration dialog with OIDC and Web Application selected.</figcaption>
           </figure>
         </li>
         <li>
@@ -124,7 +124,7 @@ export function OktaDoc(): React.ReactElement {
                 </span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Okta's Provisioning tab with the Configure API Integration panel showing the SCIM connector base URL and API token fields.</figcaption>
           </figure>
         </li>
         <li>

@@ -88,7 +88,7 @@ export function BuzzDoc(): React.ReactElement {
                   <span className="label">Buzz Desktop's create-agent form with the name Landfall, the persona pasted as instructions, and the MCP command set to landfall serve.</span>
                 </div>
               </div>
-              <figcaption>Screenshot pending: captured in the deployed walkthrough.</figcaption>
+              <figcaption>Buzz Desktop's create-agent form with the name Landfall, the persona pasted as instructions, and the MCP command set to landfall serve.</figcaption>
             </figure>
           </li>
           <li>
@@ -119,7 +119,7 @@ export function BuzzDoc(): React.ReactElement {
                   <span className="label">A Buzz thread where a member posted a share link and the Landfall agent replied with the incident name and the first line of the brief.</span>
                 </div>
               </div>
-              <figcaption>Screenshot pending: captured in the deployed walkthrough.</figcaption>
+              <figcaption>A Buzz thread where a member posted a share link and the Landfall agent replied with the incident name and the first line of the brief.</figcaption>
             </figure>
           </li>
         </ol>
@@ -156,7 +156,7 @@ export function BuzzDoc(): React.ReactElement {
                   <span className="label">Edge's Attach page with the Buzz Desktop sheet open: one sentence, the import file's path, a Show file button.</span>
                 </div>
               </div>
-              <figcaption>Screenshot pending: captured in the deployed walkthrough.</figcaption>
+              <figcaption>The Attach page in Landfall Edge with the Buzz Desktop sheet open: one sentence, the import file's path and a Show file button.</figcaption>
             </figure>
           </li>
           <li>
@@ -200,7 +200,7 @@ export function BuzzDoc(): React.ReactElement {
                   <span className="label">Landfall's Buzz connection panel after Connect: the generated npub with a copy button, the add-member command, the attestation field, and the standing-approval checkbox.</span>
                 </div>
               </div>
-              <figcaption>Screenshot pending: captured in the deployed walkthrough.</figcaption>
+              <figcaption>Landfall's Buzz connection panel after Connect: the generated npub with a copy button, the add-member command, the attestation field and the standing-approval checkbox.</figcaption>
             </figure>
           </li>
           <li>

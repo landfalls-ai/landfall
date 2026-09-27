@@ -88,6 +88,35 @@ for (const page of PAGES) {
     `<meta name="description" content="${escapeHtml(page.description)}" />`,
     'the description meta tag',
   );
+  // The social-card tags get the same per-route treatment. Before this, only
+  // name="description" was replaced, so every docs link unfurled in Slack or
+  // iMessage with the homepage's static title and description regardless of
+  // which page was shared. head.ts mirrors these four upserts for the
+  // SPA-fallback path.
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:title"[\s\S]*?\/>/,
+    `<meta property="og:title" content="${escapeHtml(page.title)}" />`,
+    'the og:title meta tag',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/,
+    `<meta name="twitter:title" content="${escapeHtml(page.title)}" />`,
+    'the twitter:title meta tag',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:description"[\s\S]*?\/>/,
+    `<meta property="og:description" content="${escapeHtml(page.description)}" />`,
+    'the og:description meta tag',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/,
+    `<meta name="twitter:description" content="${escapeHtml(page.description)}" />`,
+    'the twitter:description meta tag',
+  );
   // Canonical + JSON-LD are inserted (the template deliberately carries
   // neither; see index.html's own comment on the old hardcoded canonical).
   // The JSON-LD script carries the same data-lf-jsonld marker head.ts keys

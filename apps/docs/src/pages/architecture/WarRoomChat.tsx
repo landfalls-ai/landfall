@@ -24,7 +24,7 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
           person's initials, present or away.
         </li>
         <li>
-          <strong>Beacon</strong>, the house investigator. It is always in the room and its state
+          <strong>Beacon</strong>, the room&apos;s AI agent. It is always in the room and its state
           is one of idle, investigating (with its current step) or replying.
         </li>
         <li>
@@ -35,10 +35,10 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
           to a second identity.
         </li>
         <li>
-          <strong>The organization's memory.</strong> It appears on the roster as "Org Memory",
-          alongside the connected telemetry sources and mapped repositories, in a Sources group.
-          (The architecture pages call the same store Grandbo.) These are data the room draws on,
-          never an author: a memory entry or a telemetry source cannot post to the chat.
+          <strong>Grandbo, the organization&apos;s context lake.</strong> It appears on the roster
+          as &quot;Org Memory&quot; today, alongside the connected telemetry sources and mapped
+          repositories, in a Sources group. These are data the room draws on, never an author: a
+          memory entry or a telemetry source cannot post to the chat.
         </li>
       </ul>
 
@@ -170,8 +170,10 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
 
       <h2 id="readonly">What a read-only viewer sees</h2>
       <p>
-        A read-only viewer, such as someone opening a shared link without a member session, sees
-        every row, every chip and every reaction exactly as a member does. What they do not see is
+        A read-only viewer, meaning a host that renders the room with its write access switched
+        off (today both the web app and the Edge panel render the room for a signed-in member with
+        write access, so no shipped host uses this mode yet), sees every row, every chip and every
+        reaction exactly as a member does. What they do not see is
         any control that would change the room: no reply box, no reaction buttons, no listening
         toggle, no attach or remove control. The room reads the same; only the ability to act on it
         is withheld.

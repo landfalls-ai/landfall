@@ -53,7 +53,7 @@ export function OpsgenieDoc(): React.ReactElement {
                 <span className="label">Opsgenie's Add API Integration page.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Opsgenie's Add API Integration page with the generated GenieKey shown.</figcaption>
           </figure>
         </li>
         <li>
@@ -182,7 +182,7 @@ export function OpsgenieDoc(): React.ReactElement {
       <p className="lead">
         See <a href="/architecture/integrations">Integrations architecture</a> for how every
         Landfall integration shares this same connector shape, and today's actual agent-access
-        status (Opsgenie's read connection isn't yet wired into the diagnosis agent's dynamic
+        status (Opsgenie's read connection isn't yet wired into the room's AI agent's dynamic
         query surface, unlike AWS/Datadog/Coralogix/GitHub).
       </p>
     </div>

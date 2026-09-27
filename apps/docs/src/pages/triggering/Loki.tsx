@@ -11,7 +11,7 @@ export function LokiTriggeringDoc(): React.ReactElement {
         <p className="lead">
           This page is about opening incidents automatically the moment a log pattern condition
           fires in Loki's own bundled ruler. It is not about reading telemetry. If you want the
-          diagnosis agent to query your logs once an incident already exists, see{' '}
+          room's AI agent to query your logs once an incident already exists, see{' '}
           <a href="/integrations/loki">Loki</a> instead. The two are independent, and most teams
           eventually set up both.
         </p>

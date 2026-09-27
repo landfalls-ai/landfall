@@ -65,7 +65,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
                 </span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>Google Cloud Console's Create OAuth client ID form with Web application chosen and Landfall's SSO callback added under Authorized redirect URIs.</figcaption>
           </figure>
         </li>
         <li>

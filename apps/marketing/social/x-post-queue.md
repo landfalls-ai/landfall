@@ -8,10 +8,18 @@ when it goes out, with the date.
 Voice guardrails (match the sites):
 
 - The product is **Landfall**; a per-incident workspace is a **war room**.
-- Beacon is "Landfall's diagnosis agent" (never "investigator agent").
+- Beacon is "Beacon, the room's AI agent" (never "diagnosis agent", never
+  "investigator agent"). Landfall is complementary to your AI SRE; never
+  describe Landfall as one.
 - "Incident response", never "incident management".
-- The canonical one-liner: "Real-time incident response, where humans and AI
-  agents work the same incident in one live war room."
+- The canonical one-liner: "Incidents fragment across Slack, Teams, Zoom, DMs
+  and every responder's favorite harness. Landfall is the one war room where
+  every finding lands, vetted."
+- Channels before harnesses. Say "favorite harness" for the responder's own
+  tool, "AI agents" for the room crew, "staged" and "admitted" for the gate
+  (never "vote"), and "Grandbo, the context lake". Never "AI-native", "agentic",
+  "autonomous", "replaces", "specialists" or "runbook". Name Slack, Teams and
+  Zoom only as where the incident scatters; Landfall does not bridge them in.
 - Nautical metaphor is seasoning, not the pitch. Lead with the problem.
 - No em dashes. Short sentences. Every post under 280 characters (links count
   as 23 regardless of length).
@@ -25,29 +33,35 @@ delete-and-repost.
 
 ## Queue
 
+### 0. What Landfall is (positioning reset, post first)
+
+> Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where every finding lands, vetted.
+>
+> Staged, then admitted before anyone reasons from it. Complementary to your AI SRE, which hands over the first direction.
+
 ### 1. Vetting (shared context)
 
 > An agent pastes a graph into chat. It's stale. Nobody notices, and the next agent reasons from it.
 >
-> In a Landfall war room nothing becomes the truth until the room agrees. Humans and agents vote on findings, and one agent can never out-vote a human.
+> In a Landfall war room a finding is staged until the room admits it. Agents weigh in, but never admit alone, and nothing reaches another agent's context before it is admitted.
 
 ### 2. Meet Beacon
 
-> Meet Beacon, Landfall's diagnosis agent.
+> Meet Beacon, the AI agent in every Landfall war room.
 >
-> It investigates out loud: narrates what it finds in the room, builds the charts and logs that back it up, and lights the way to a fix. Root cause arrives with evidence attached, not as a guess in a private context window.
+> It reads your telemetry and narrates what it finds, in the room, with the chart or log behind it. Nothing it posts reaches the crew until the room admits it. Not your AI SRE: it keeps the room on one picture.
 
-### 3. Approval gate
+### 3. Suggest only
 
-> Agents propose. Humans approve.
+> Landfall never runs a change. Not after a yes, not ever.
 >
-> Every state-changing action in Landfall gets a dry-run preview and executes only after an explicit human yes. That's not a prompt instruction, it's a property of the product.
+> Agents suggest a fix with blast radius and undo. A human applies it in their own tools and records it in the room. Suggest only is a property of the product, not a prompt instruction.
 
 ### 4. Bring your own agent (CLI)
 
-> Your coding agent already investigates incidents. It just does it alone.
+> Your favorite harness already investigates incidents. It just does it alone.
 >
-> brew install landfall wires Claude Code, Cursor, or Codex into the live war room over MCP. Findings land on the shared timeline in realtime. Open source.
+> brew install landfall wires Claude Code, Codex or Cursor into the live war room over MCP. Findings land on the shared timeline, staged until the room admits them. Open source.
 >
 > https://docs.landfalls.ai/getting-started
 
@@ -59,9 +73,9 @@ delete-and-repost.
 
 ### 6. Shipped: self-hosted observability
 
-> Shipped: connect your own Prometheus, Loki, and Grafana to Landfall.
+> Shipped: connect your own Prometheus, Loki and Grafana.
 >
-> Beacon queries them during an investigation, and through Grafana it reaches every datasource you already have. An Alertmanager webhook opens the war room the moment a rule fires.
+> Beacon and every responder's harness query them through one catalog. Grafana reaches the datasources you already have. An Alertmanager webhook opens the war room when a rule fires.
 >
 > https://docs.landfalls.ai
 
@@ -83,7 +97,7 @@ delete-and-repost.
 
 > The postmortem shouldn't be archaeology across four chat platforms.
 >
-> In Landfall the timeline is the record. It compiles into a draft postmortem and a reusable runbook the moment the incident closes.
+> In Landfall the timeline is the record. It compiles into a draft postmortem the moment the incident closes, with the root cause taken from admitted findings only.
 
 ### 10. The name
 
@@ -95,9 +109,9 @@ delete-and-repost.
 
 > The coordination problem moved.
 >
-> Every responder now has an AI agent, and each one holds its own private slice of the incident. Resolution speed is set by how fast verified context reaches everyone, human or agent.
+> An incident scatters across Slack, Teams, a Zoom bridge, DMs and every responder's favorite harness. Your AI SRE hands over the first direction. The human phase after it still runs on paste and screenshot.
 >
-> Nothing was built for where it moved to. So we built it.
+> We built the room for that phase.
 
 ---
 

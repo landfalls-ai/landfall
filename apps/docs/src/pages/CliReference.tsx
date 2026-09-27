@@ -110,10 +110,18 @@ export function CliReference(): React.ReactElement {
                 <span className="mono">landfall serve</span>
               </td>
               <td>
-                Run the MCP Edge Bridge on stdio: join the incident and expose the ten war-room
+                Run the MCP Edge Bridge on stdio: join the incident and expose the twelve war-room
                 tools to whatever agent started it. Harnesses invoke this themselves via the
                 registration; <span className="mono">--link &lt;shareURL&gt;</span> (or{' '}
-                <span className="mono">LANDFALL_LINK</span>) pre-joins from a share link.
+                <span className="mono">LANDFALL_LINK</span>) pre-joins from a share link. If the
+                bridge&apos;s local queue cannot be opened, serve logs once and falls back to a
+                direct surface of nineteen tools: the publish and vetting verbs (
+                <span className="mono">post_finding</span>, <span className="mono">note</span>,{' '}
+                <span className="mono">post_widget</span>, <span className="mono">stage_claim</span>
+                , <span className="mono">corroborate_claim</span>,{' '}
+                <span className="mono">contest_claim</span>, <span className="mono">flag_context</span>
+                ) and <span className="mono">record_activity</span> appear directly, and{' '}
+                <span className="mono">share_with_room</span> is absent.
               </td>
             </tr>
             <tr>
