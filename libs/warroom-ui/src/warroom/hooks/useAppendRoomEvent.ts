@@ -73,6 +73,21 @@ export function useAppendRoomEvent(
   incident: string,
 ): {
   append: (type: string, payload: Record<string, unknown>) => Promise<TimelineEvent | undefined>;
+  /**
+   * Automated review of #2273: `append` above swallows a failure to
+   * `undefined` and expects the caller to read the REACTIVE `error` field
+   * below instead — fine for a caller that reads it in its own render body
+   * (`RoomPanel.tsx`'s `reaction.error`), wrong for a caller that reads it
+   * inside an async function's closure AFTER an await. That closure captured
+   * whichever `useAppendRoomEvent()` return value existed at the render that
+   * CREATED the callback, not the one a later re-render produced once the
+   * mutation actually settled — so `roomAppend.error` read there is always
+   * one attempt stale, and a fresh caller's first failure always reads
+   * `null`. `appendOrThrow` sidesteps the whole class of bug: the real
+   * `Error` arrives on the promise chain itself, catchable directly at the
+   * call site with no stale state to read.
+   */
+  appendOrThrow: (type: string, payload: Record<string, unknown>) => Promise<TimelineEvent>;
   pending: boolean;
   error: string | null;
 } {
@@ -106,5 +121,13 @@ export function useAppendRoomEvent(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [slug, incident],
   );
-  return { append, pending: mutation.isPending, error: mutation.error ? mutation.error.message : null };
+  // `mutateAsync` itself already rejects with the real error — `append` above
+  // is the one that swallows it. Deliberately not memoized: unlike reading
+  // `.error` after the fact, catching THIS rejection is immune to staleness
+  // regardless of whether this closure is recreated next render, because the
+  // error value flows through the promise's own return channel, not through
+  // a separately-read piece of external state.
+  const appendOrThrow = (type: string, payload: Record<string, unknown>): Promise<TimelineEvent> =>
+    mutation.mutateAsync({ type, payload });
+  return { append, appendOrThrow, pending: mutation.isPending, error: mutation.error ? mutation.error.message : null };
 }

@@ -70,7 +70,13 @@ interface Stubbed {
   nextSeq: number;
 }
 
-async function stubApi(page: Page, initialEvents: unknown[]): Promise<Stubbed> {
+interface StubOpts {
+  /** Make every POST /events fail, so the failure-surfacing path is exercised
+   * against a REAL rejection rather than only the pure-function unit test. */
+  postFailure?: { status: number; message: string };
+}
+
+async function stubApi(page: Page, initialEvents: unknown[], opts: StubOpts = {}): Promise<Stubbed> {
   const stubbed: Stubbed = { posted: [], nextSeq: initialEvents.length };
   await page.route('**/localhost:3001/**', async (route) => {
     const url = new URL(route.request().url());
@@ -85,6 +91,7 @@ async function stubApi(page: Page, initialEvents: unknown[]): Promise<Stubbed> {
     if (p.endsWith('/events') && method === 'POST') {
       const body = route.request().postDataJSON() as { type: string; expectedSeq: number; payload: Record<string, unknown> };
       stubbed.posted.push(body);
+      if (opts.postFailure) return json({ message: opts.postFailure.message }, opts.postFailure.status);
       const seq = stubbed.nextSeq++;
       // The server stamps displayName on every human-only type — the
       // mechanism the sharer's own name rides on (never trusted from the
@@ -195,6 +202,25 @@ for (const theme of ['light', 'dark'] as const) {
     });
   });
 }
+
+// Automated review of #2273: `share()` used to read `roomAppend.error` after
+// an `await`, a stale-closure bug that meant a fresh caller's first failure
+// always surfaced the generic fallback rather than the real reason — and
+// nothing exercised the path (`useSharedLayout.ts` has no dedicated unit
+// test, matching this package's own precedent for hook-level glue; this is
+// the ONE place it can be proven against a REAL rejection).
+test('a real 403 surfaces its own message, not the generic fallback', async ({ page }) => {
+  await stubApi(page, EVENTS_BASE, { postFailure: { status: 403, message: 'human-only event type' } });
+  await signIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(ROOM);
+  await expect(card(page, 'edge-widget-1')).toBeVisible();
+  await page.getByRole('button', { name: 'Share arrangement' }).click();
+  const error = page.locator('.wr-layout-share-error');
+  await expect(error).toBeVisible();
+  await expect(error).toHaveText('human-only event type');
+  await expect(error).not.toHaveText('Could not share the arrangement.');
+});
 
 // Not tested here on purpose: `apps/web`'s own host hardcodes `canWrite: true`
 // unconditionally (`warroomUiHost.ts`: "this app only ever renders the room

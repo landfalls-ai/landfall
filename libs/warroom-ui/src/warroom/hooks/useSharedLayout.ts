@@ -115,20 +115,30 @@ export function useSharedLayout(
         return;
       }
       setShareError(null);
-      const event = await roomAppend.append('canvas.layout.saved', { scope, layout: snapshot });
-      if (!event || typeof event.seq !== 'number') {
-        // `roomAppend.error` already carries the reason (403/400/409-after-retry);
-        // read it here rather than re-deriving a message, so there is one source
-        // of truth for what went wrong.
-        setShareError(roomAppend.error ?? 'Could not share the arrangement.');
-        return;
+      // Automated review of #2273: this used to call the SWALLOWING `roomAppend.
+      // append` and then read `roomAppend.error` afterward — a stale closure read.
+      // `roomAppend` here is whichever object existed at the render that CREATED
+      // this callback; a re-render caused by the mutation settling produces a NEW
+      // `roomAppend` this already-running call can never see, so that read was
+      // always one attempt behind (a fresh caller's first failure always read
+      // `null`, contradicting exactly what this comment used to promise).
+      // `appendOrThrow` rejects with the real error on the promise chain itself,
+      // which a plain catch reads with no staleness possible.
+      try {
+        const event = await roomAppend.appendOrThrow('canvas.layout.saved', { scope, layout: snapshot });
+        if (typeof event.seq !== 'number') {
+          setShareError('Could not share the arrangement.');
+          return;
+        }
+        // The sharer's own transition — unconditional, from the seq the append
+        // itself returned. Never from re-reading the fold (this render's `events`
+        // has not seen this write yet) and never from an author comparison (none
+        // is available). Without this, `decideAdoption` would offer the sharer
+        // their own share back the next time it runs.
+        persist(justShared(event.seq));
+      } catch (err) {
+        setShareError(err instanceof Error ? err.message : 'Could not share the arrangement.');
       }
-      // The sharer's own transition — unconditional, from the seq the append
-      // itself returned. Never from re-reading the fold (this render's `events`
-      // has not seen this write yet) and never from an author comparison (none
-      // is available). Without this, `decideAdoption` would offer the sharer
-      // their own share back the next time it runs.
-      persist(justShared(event.seq));
     },
     [cardLayout, roomAppend, scope, persist],
   );
