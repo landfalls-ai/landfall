@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { RenderedEmail } from '@landfall/email-templates';
 import { MailTransport } from '../mail/mail-transport.port';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Shared outbound-mail facade. Extracted from MagicLinkService so the
@@ -31,7 +32,7 @@ export class MailerService {
     } catch (error) {
       this.logger.error(
         `Failed to send mail via ${this.transport.name}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

@@ -5,6 +5,7 @@
 import { createHmac } from 'node:crypto';
 import {
   MAX_SIGNATURES,
+  hexEquals,
   PAGERDUTY_EVENT_TYPES,
   normalizeTriggerLinks,
   pdTriggerLinks,
@@ -374,5 +375,25 @@ describe('normalizeTriggerLinks — the one filter every provider passes links t
     expect(out[0]).toEqual({ kind: 'runbook', url: 'https://a.example.com/rb', label: 'x'.repeat(120) });
     expect(out[1]).toEqual({ kind: 'alert', url: 'http://prom:9090/graph' });
     expect(out.every((l) => /^https?:/.test(l.url))).toBe(true);
+  });
+});
+
+describe('hexEquals', () => {
+  const digest = 'ab'.repeat(32);
+
+  it('matches equal digests, case-insensitively as hex', () => {
+    expect(hexEquals(digest, digest)).toBe(true);
+    expect(hexEquals(digest, digest.toUpperCase())).toBe(true);
+  });
+
+  it('returns false, never throws, for a same-length string that is not valid hex', () => {
+    const notHex = 'zz' + 'ab'.repeat(31);
+    expect(() => hexEquals(digest, notHex)).not.toThrow();
+    expect(hexEquals(digest, notHex)).toBe(false);
+    expect(hexEquals(notHex, notHex)).toBe(false);
+  });
+
+  it('returns false for different lengths', () => {
+    expect(hexEquals(digest, digest.slice(2))).toBe(false);
   });
 });

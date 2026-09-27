@@ -23,6 +23,7 @@ import {
 import { KeycloakPersonnelGate } from './keycloak-personnel.gate';
 import { API_KEY_PREFIX } from '../api-keys/api-key-crypto';
 import { verifyApiKey } from '../api-keys/api-key-verifier';
+import { errorMessage } from '../common/error-message';
 
 // Re-exported for the modules that historically imported these from the guard
 // (edge-share.service, realtime.gateway) — one source of truth now lives in
@@ -145,7 +146,7 @@ export class SessionAuthGuard implements CanActivate {
       } catch (error) {
         if (error instanceof UnauthorizedException) throw error;
         this.logger.debug(
-          `API key verification failed: ${error instanceof Error ? error.message : String(error)}`,
+          `API key verification failed: ${errorMessage(error)}`,
         );
         throw authenticationRefused();
       }
@@ -205,7 +206,7 @@ export class SessionAuthGuard implements CanActivate {
       return true;
     } catch (error) {
       this.logger.debug(
-        `Session token verification failed: ${error instanceof Error ? error.message : String(error)}`,
+        `Session token verification failed: ${errorMessage(error)}`,
       );
       throw authenticationRefused();
     }

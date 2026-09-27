@@ -12,6 +12,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { MemoryProposalService } from './memory-proposal.service';
 import { toIncidentDisplayIds } from './display-ids';
+import { errorMessage } from '../common/error-message';
 
 /** The org name `toIncidentDisplayIds` needs, for the tenant PoliciesGuard resolved. */
 async function orgNameOf(prisma: PrismaService, tenantId: string): Promise<string> {
@@ -50,7 +51,7 @@ export class OrgMemoryIncidentHistoryController {
     // member who opens the incident's memory tab always sees the decision.
     // Best-effort: a fold failure must not break the read itself.
     await this.memoryProposals.foldDecisions(tenantId, incidentId).catch((e: unknown) => {
-      this.logger.warn(`memory-proposal foldDecisions failed for incident ${incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`memory-proposal foldDecisions failed for incident ${incidentId}: ${errorMessage(e)}`);
     });
     const topic = [raw.state?.title, raw.state?.severity].filter(Boolean).join(' ') || incidentId;
     const entries = await this.read.findRelevant(tenantId, topic);

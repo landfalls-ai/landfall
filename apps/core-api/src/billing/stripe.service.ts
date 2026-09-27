@@ -8,6 +8,7 @@ import {
   type PlanInput,
   type SubscriptionInput,
 } from './billing-provider.port';
+import { errorMessage } from '../common/error-message';
 
 /** Minimal org shape needed to create/associate a Stripe customer. */
 export type StripeCustomerInput = CustomerInput;
@@ -156,7 +157,7 @@ export class StripeService extends BillingProvider {
   private warn(op: string, error: unknown): void {
     this.logger.warn(
       `Stripe ${op} failed (best-effort, ignored): ${
-        error instanceof Error ? error.message : String(error)
+        errorMessage(error)
       }`,
     );
   }

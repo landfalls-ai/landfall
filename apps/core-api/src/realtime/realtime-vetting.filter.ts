@@ -42,6 +42,7 @@ import {
   type ViewerRef,
 } from '../vetting/context-filter';
 import { RealtimePublisher, type EdgeVisibility } from './realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Event types that either filter could act on.
@@ -123,7 +124,7 @@ export class RealtimeVettingFilter implements EdgeVisibility {
       this.logger.warn(
         `withholding ${String(event.type)} seq ${String(event.seq)} from edge subscribers of ` +
           `incident ${incidentId}: could not evaluate the vetting filter ` +
-          `(${error instanceof Error ? error.message : String(error)})`,
+          `(${errorMessage(error)})`,
       );
       return false;
     }

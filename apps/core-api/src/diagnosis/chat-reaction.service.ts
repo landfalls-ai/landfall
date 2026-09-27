@@ -40,14 +40,10 @@ import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 import { WidgetBuildService } from '../dashboards/widget-build.service';
 import type { AgentWidgetSpec } from '../dashboards/widget-request';
 import { catalogForAgents } from '@landfall/widget-catalog';
+import { withTimeout } from '../common/with-timeout';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
-/** Feature 054, FR-008/FR-009: a failed/slow org-memory lookup degrades to
- * "nothing on record" here too — same contract as the diagnosis agent's port. */
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
-}
 
 /** A loose "has this happened before"-style question (FR-009) — deliberately
  * generous rather than a narrow keyword match, since a missed match just means

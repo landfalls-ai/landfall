@@ -54,14 +54,10 @@ import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 // unchanged, because "which model said this?" is a question the timeline (and
 // the postmortem compiled from it) has to answer honestly.
 import { MODEL_PROVIDER, type ModelProviderPort } from './model-provider.token';
+import { withTimeout } from '../common/with-timeout';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
-/** Feature 054, FR-008: a failed/slow org-memory lookup MUST look identical to
- * "nothing on record" — never an investigation-blocking error. */
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
-}
 
 /** The minimal shape isRunActive needs from a timeline row. */
 interface RunLifecycleRow {

@@ -95,6 +95,7 @@ import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId
 // 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
 // marketplace. A leaf module (no cycle back through this one); see its header.
 import { SourceInstallService } from '../marketplace/source-install.service';
+import { errorMessage } from '../common/error-message';
 
 /** A failing connection re-notifies at most once per 24h (feature 048
  * follow-up): flapping or frequent re-checks must not spam the admins. */
@@ -912,7 +913,7 @@ export class IntegrationsService {
     } catch (error) {
       this.logger.warn(
         `Could not send integration-stale email for ${integrationId}/${connectionId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

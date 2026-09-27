@@ -16,6 +16,7 @@ import { githubExternalRef } from '@landfall/triggers';
 import { normalizeGithubTrigger } from './normalize';
 import { TriggersService } from './triggers.service';
 import type { GithubTriggerEventType, GithubTriggerOrg } from './github-webhook.types';
+import { errorMessage } from '../common/error-message';
 
 /** What the controller turns into an HTTP response. */
 export type GithubTriggerOutcome =
@@ -165,7 +166,7 @@ export class GithubTriggerService {
       // An audit failure must never turn a processed delivery into a 500 that
       // makes GitHub retry a delivery we already acted on.
       this.logger.warn(
-        `failed to audit ${action}: ${error instanceof Error ? error.message : String(error)}`,
+        `failed to audit ${action}: ${errorMessage(error)}`,
       );
     }
   }

@@ -55,6 +55,7 @@ import {
   type RollupInput,
 } from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
@@ -577,7 +578,7 @@ export class IncidentsService {
     } catch (error) {
       this.logger.warn(
         `Could not send incident-resolved email for ${incidentId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

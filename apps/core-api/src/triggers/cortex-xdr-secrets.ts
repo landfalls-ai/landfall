@@ -19,6 +19,7 @@ import {
   CREDENTIAL_CACHE_INVALIDATOR,
   type CredentialCacheInvalidator,
 } from '../integrations/credential-cache-invalidator.token';
+import { errorMessage } from '../common/error-message';
 
 /** How long a resolved secret set stays usable without re-reading it. */
 export const SECRET_CACHE_TTL_MS = 60_000;
@@ -85,14 +86,14 @@ export class CortexXdrWebhookSecrets {
           this.logger.warn(
             `could not resolve the Cortex XDR webhook secret for tenant ${tenantId} connection ${
               connection.connectionId
-            }: ${error instanceof Error ? error.message : String(error)}`,
+            }: ${errorMessage(error)}`,
           );
         }
       }
     } catch (error) {
       this.logger.warn(
         `could not list Cortex XDR connections for tenant ${tenantId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       secrets.length = 0;

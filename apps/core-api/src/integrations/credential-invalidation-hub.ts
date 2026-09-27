@@ -34,6 +34,7 @@ import type {
   CredentialCacheInvalidator,
   CredentialInvalidationCallback,
 } from './credential-cache-invalidator.token';
+import { errorMessage } from '../common/error-message';
 
 @Injectable()
 export class CredentialInvalidationHub implements CredentialCacheInvalidator {
@@ -55,7 +56,7 @@ export class CredentialInvalidationHub implements CredentialCacheInvalidator {
         // whether every registrant's own invalidation logic runs cleanly).
         this.logger.warn(
           `a credential-cache registrant failed to invalidate for integration "${integrationId}": ${
-            error instanceof Error ? error.message : String(error)
+            errorMessage(error)
           }`,
         );
       }

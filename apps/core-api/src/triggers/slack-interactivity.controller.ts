@@ -58,6 +58,7 @@ import {
 } from './chat-bridge-binding.service';
 import { SlackIdentityService } from './slack-identity.service';
 import { SlackSignatureGuard, type SlackInteractivityRequest } from './slack-signature.guard';
+import { errorMessage } from '../common/error-message';
 
 /** The system actor on the record of an inbound attempt. A refused vote is not
  * somebody's action on the timeline; it is the bridge reporting what it saw. */
@@ -233,7 +234,7 @@ export class SlackInteractivityController {
     } catch (error) {
       this.logger.warn(
         `could not record a chat-bridge vote outcome on ${incidentId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

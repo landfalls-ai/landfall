@@ -29,9 +29,8 @@ import {
   type ScimUserResource,
 } from './scim.types';
 import { recordUserIdentity, scimIssuer } from '../tenant-idp/identity-dual-write';
+import { ADMIN_ROLE_KEYS } from '../organizations/org-admin';
 
-/** Role keys that map to the OpenFGA `admin` relation (vs. plain `member`). */
-const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
 
 /** Role granted to a SCIM member whose group(s) map to nothing known. */
 const DEFAULT_ROLE_KEY = 'responder';

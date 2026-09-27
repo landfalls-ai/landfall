@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Prisma, PrismaService, withTenant, type DbClient } from '@landfall/persistence';
+import { isUndefinedFunction, Prisma, PrismaService, withTenant, type DbClient } from '@landfall/persistence';
 import { subjectForEvent, type DomainEvent } from './domain-event';
 import { EVENT_BUS, type EventBus } from './event-bus';
 
@@ -14,15 +14,7 @@ const MAX_TRACKED_FAILURES = 1000;
 
 type PendingRow = { id: string; payload: unknown };
 
-/** Postgres `undefined_function` — the discovery resolver has not been migrated in. */
-const UNDEFINED_FUNCTION = '42883';
 
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 /**
  * Transactional outbox for domain events.

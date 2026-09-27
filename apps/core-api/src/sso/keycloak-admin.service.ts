@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { tracedFetch } from '@landfall/observability';
+import { errorMessage } from '../common/error-message';
 
 /** The OIDC settings brokered into Keycloak for an organization. */
 export interface OrgOidcConfig {
@@ -98,7 +99,7 @@ export class KeycloakAdminService {
     } catch (error) {
       this.logger.warn(
         `Keycloak admin unreachable; skipping IdP brokering for org ${org.id}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

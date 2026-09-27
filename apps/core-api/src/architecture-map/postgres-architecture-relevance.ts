@@ -16,12 +16,11 @@ import {
 import { CANDIDATE_POOL, matchRelevantEntries, rankEntries, type EmbeddingProvider, type MemoryEntry, type RelevantEntries } from '@landfall/org-memory';
 import { EMBEDDING_PROVIDER } from '../org-memory/embedding-provider.token';
 import { PostgresArchitectureMapStore } from './postgres-architecture-map-store';
+import { withTimeout } from '../common/with-timeout';
+import { errorMessage } from '../common/error-message';
 
 const DEFAULT_ARCHITECTURE_QUERY_TIMEOUT_MS = 800;
 
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
-}
 
 @Injectable()
 export class PostgresArchitectureRelevance implements ArchitectureRelevancePort {
@@ -57,7 +56,7 @@ export class PostgresArchitectureRelevance implements ArchitectureRelevancePort 
     try {
       queryEmbedding = await this.embeddingProvider.embed(topic);
     } catch (e) {
-      this.logger.warn(`architecture relevance embed failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`architecture relevance embed failed: ${errorMessage(e)}`);
     }
     const vectorIds = queryEmbedding ? await this.findRelevantByEmbedding(tenantId, queryEmbedding, candidatePool) : [];
 

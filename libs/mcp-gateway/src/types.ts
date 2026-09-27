@@ -16,7 +16,8 @@
 //     and there is a manager-facing brief that is the point of the feature.
 
 /** Participant kind — attribution only (mirrors @landfall/edge-consolidation). */
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { ParticipantKind } from '@landfall/edge-consolidation';
 
 /** Incident lifecycle as a manager reads it. `open` is reported as `ongoing`.
  * `archived` (feature 081) marks a synthetic/administratively-retired incident —

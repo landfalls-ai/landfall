@@ -11,6 +11,7 @@ export {
   type DbClient,
 } from './tenant/with-tenant';
 export { resolveTenantIdBySlug } from './tenant/resolve-tenant';
+export { isUndefinedFunction } from './postgres-errors';
 export { resolveInvitationByTokenHash } from './tenant/resolve-invitation';
 export {
   resolveOrgByIngestTokenHash,

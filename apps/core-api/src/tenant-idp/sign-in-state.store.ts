@@ -23,6 +23,7 @@ import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '@landfall/kv';
+import { errorMessage } from '../common/error-message';
 
 /** How long a sign-in may take to complete. */
 export const SIGN_IN_STATE_TTL_SECONDS = 600;
@@ -86,7 +87,7 @@ export class SignInStateStore {
       );
     } catch (error) {
       this.logger.error(
-        `could not write sign-in state: ${error instanceof Error ? error.message : String(error)}`,
+        `could not write sign-in state: ${errorMessage(error)}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }
@@ -108,7 +109,7 @@ export class SignInStateStore {
       raw = await this.redis().getdel(KEY_PREFIX + handle);
     } catch (error) {
       this.logger.error(
-        `could not redeem sign-in state: ${error instanceof Error ? error.message : String(error)}`,
+        `could not redeem sign-in state: ${errorMessage(error)}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }

@@ -28,6 +28,7 @@ import {
 } from '@landfall/tenant-idp';
 import type { SetTenantIdp, TenantIdpView } from '@landfall/contracts';
 import { SecretsBackend } from '../integrations/secrets-backend.port';
+import { errorMessage } from '../common/error-message';
 
 /** Where a tenant's OIDC client secret lives. The tenant id is IN the name, so
  *  a caller resolving org A's credentials cannot address org B's entry. */
@@ -358,7 +359,7 @@ export class TenantIdpService {
     await this.secrets.delete(row.clientSecretRef).catch((error: unknown) => {
       this.logger.error(
         `provider row deleted but the secret-store entry could not be removed: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     });

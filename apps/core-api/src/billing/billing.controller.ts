@@ -22,6 +22,7 @@ import {
 } from '../onboarding/session-auth.guard';
 import { BillingService, type SubscriptionView } from './billing.service';
 import { BillingProvider } from './billing-provider.port';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Minimal structural request shape for the webhook: Nest populates `rawBody`
@@ -133,7 +134,7 @@ export class BillingWebhookController {
     } catch (error) {
       throw new BadRequestException(
         `Invalid webhook signature: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

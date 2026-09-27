@@ -4,6 +4,7 @@ import type { VoicePartial } from '@landfall/voice';
 import type { FrameParticipant } from '@landfall/context-frame';
 import { voterKey, type ActorRef } from '@landfall/vetting';
 import type { Namespace, Server } from 'socket.io';
+import { errorMessage } from '../common/error-message';
 
 /** The room key for an incident: `tenant:<tenantId>:incident:<incidentId>`. */
 export function incidentRoom(tenantId: string, incidentId: string): string {
@@ -180,7 +181,7 @@ export class RealtimePublisher {
     } catch (error) {
       this.logger.warn(
         `Failed to publish incident.event for ${incidentId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -204,7 +205,7 @@ export class RealtimePublisher {
     void router.routeAppended(tenantId, incidentId, event).catch((error: unknown) => {
       this.logger.warn(
         `Failed to route addressed delivery for ${incidentId} seq ${event.seq ?? -1}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     });
@@ -239,7 +240,7 @@ export class RealtimePublisher {
       .catch((error: unknown) => {
         this.logger.warn(
           `Failed to publish filtered incident.event for ${incidentId}: ${
-            error instanceof Error ? error.message : String(error)
+            errorMessage(error)
           }`,
         );
       });
@@ -280,7 +281,7 @@ export class RealtimePublisher {
     } catch (error) {
       this.logger.warn(
         `Failed to publish incident.delivery for ${incidentId} seq ${delivery.seq}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -310,7 +311,7 @@ export class RealtimePublisher {
     } catch (error) {
       this.logger.warn(
         `Failed to publish voice.partial for incident ${incidentId} utterance ${partial.utteranceId} rev ${partial.revision}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -337,7 +338,7 @@ export class RealtimePublisher {
     } catch (error) {
       this.logger.warn(
         `Failed to publish presence.updated for incident ${incidentId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
