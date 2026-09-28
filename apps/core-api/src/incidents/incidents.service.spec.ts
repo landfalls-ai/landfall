@@ -50,7 +50,7 @@ function fakeTx() {
   };
 }
 
-function build() {
+function build(prisma: unknown = {}) {
   const ownTx = fakeTx();
   // `jest.mock` factories are module-level: clear the call history per build,
   // since `restoreAllMocks` only restores spies.
@@ -63,7 +63,7 @@ function build() {
   const realtime = { publishIncidentEvent: jest.fn() };
   const analytics = { capture: jest.fn() };
   const service = new IncidentsService(
-    {} as never, // PrismaService — every read goes through the mocked withTenant
+    prisma as never, // PrismaService — every tenant read goes through the mocked withTenant; `user` only for the declarer's name
     {} as never, // OutboxService — only reached via appendEventInTx, which is spied
     openfga as never,
     realtime as never,
@@ -128,6 +128,74 @@ describe('IncidentsService.create — the declaration event (FR-021)', () => {
     expect(appendEventInTx).toHaveBeenCalledWith(callerTx, TENANT, INCIDENT, expect.objectContaining({ type: 'incident.opened' }), 'human', ACTOR);
     expect(persistence.withTenant).toHaveBeenCalledTimes(1); // resolveOrg only — no second transaction for the create
     expect(realtime.publishIncidentEvent).not.toHaveBeenCalled();
+  });
+
+  // 2026-09-28 (room copy and declare): the Declare dialog's title, severity
+  // and description ride the declaration, with who declared it.
+  it('a declared title, severity and description ride incident.opened with the declarer name', async () => {
+    const findUnique = jest.fn(async () => ({ displayName: 'Dana Levi', email: 'dana@acme.test' }));
+    const { service, appendEventInTx } = build({ user: { findUnique } });
+    await service.create(SLUG, ACTOR, undefined, 'manual', {
+      title: 'Checkout errors',
+      severity: 'sev2',
+      description: '5xx on /pay since 14:02',
+    });
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: ACTOR } }));
+    expect(appendEventInTx).toHaveBeenCalledWith(
+      expect.anything(),
+      TENANT,
+      INCIDENT,
+      {
+        type: 'incident.opened',
+        expectedSeq: 0,
+        payload: {
+          title: 'Checkout errors',
+          severity: 'sev2',
+          description: '5xx on /pay since 14:02',
+          displayName: 'Dana Levi',
+        },
+      },
+      'human',
+      ACTOR,
+    );
+  });
+
+  it('falls back to the email when the declarer has no display name, and omits empty fields', async () => {
+    const findUnique = jest.fn(async () => ({ displayName: '  ', email: 'dana@acme.test' }));
+    const { service, appendEventInTx } = build({ user: { findUnique } });
+    await service.create(SLUG, ACTOR, undefined, 'manual', { title: 'Checkout errors' });
+    expect(appendEventInTx).toHaveBeenCalledWith(
+      expect.anything(),
+      TENANT,
+      INCIDENT,
+      { type: 'incident.opened', expectedSeq: 0, payload: { title: 'Checkout errors', displayName: 'dana@acme.test' } },
+      'human',
+      ACTOR,
+    );
+  });
+
+  it('a failed profile read never fails the declare; the name is simply omitted', async () => {
+    const findUnique = jest.fn(async () => {
+      throw new Error('db down');
+    });
+    const { service, appendEventInTx } = build({ user: { findUnique } });
+    await service.create(SLUG, ACTOR, undefined, 'manual', { title: 'Checkout errors', severity: 'sev1' });
+    expect(appendEventInTx).toHaveBeenCalledWith(
+      expect.anything(),
+      TENANT,
+      INCIDENT,
+      { type: 'incident.opened', expectedSeq: 0, payload: { title: 'Checkout errors', severity: 'sev1' } },
+      'human',
+      ACTOR,
+    );
+  });
+
+  it('the trigger path ignores a declaration body entirely', async () => {
+    const findUnique = jest.fn(async () => ({ displayName: 'Dana', email: null }));
+    const { service, appendEventInTx } = build({ user: { findUnique } });
+    await service.create(SLUG, ACTOR, undefined, 'trigger', { title: 'ignored' });
+    expect(appendEventInTx).not.toHaveBeenCalled();
+    expect(findUnique).not.toHaveBeenCalled();
   });
 
   it('a failed declaration fails the create — the row never commits without its declaration', async () => {

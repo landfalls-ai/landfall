@@ -52,6 +52,7 @@ import { StageControl } from '@landfall/warroom-ui';
 import { useAdvanceStage } from '@landfall/warroom-ui';
 import { CategoryOverrideControl } from '@landfall/warroom-ui';
 import { useCategoryOverride } from '@landfall/warroom-ui';
+import { SeverityControl, useSeverityChange } from '@landfall/warroom-ui';
 import { useHumanEvent } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
@@ -202,6 +203,8 @@ export function WarRoomPage({
   // 639-incident-classification (FR-006/FR-007): confirm/override the
   // incident's classification.
   const categoryCtl = useCategoryOverride(slug, incident, meta.category);
+  // 2026-09-28 (room copy and declare): set or accept the severity of record.
+  const severityCtl = useSeverityChange(slug, incident, meta.severity);
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void =>
     void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
@@ -514,6 +517,21 @@ export function WarRoomPage({
           live={!closedLike}
           archived={archived}
           severity={meta.severity}
+          proposedSeverity={meta.proposedSeverity}
+          proposedSeverityBasis={meta.proposedSeverityBasis}
+          title={meta.title}
+          description={meta.description}
+          severitySlot={
+            <SeverityControl
+              severity={meta.severity}
+              proposedSeverity={meta.proposedSeverity}
+              proposedBasis={meta.proposedSeverityBasis}
+              archived={archived}
+              pending={severityCtl.pending}
+              error={severityCtl.error}
+              onSetSeverity={severityCtl.setSeverity}
+            />
+          }
           status={meta.status}
           category={meta.category}
           categoryConfirmed={meta.categoryConfirmed}

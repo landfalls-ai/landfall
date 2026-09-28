@@ -48,7 +48,7 @@ export function IncidentSubTabs({
   incident: string;
   active: IncidentTab;
   /** Design revision 2026-09-03: the view's own one-line note (the canvas's
-   * "built by the agent · N widgets", a sub-investigation's back control)
+   * "Built by Beacon · N widgets", a sub-investigation's back control)
    * sits at the right end of the strip instead of on a row of its own. */
   trailing?: React.ReactNode;
   /** The trailing element itself, for a document tab that portals its note

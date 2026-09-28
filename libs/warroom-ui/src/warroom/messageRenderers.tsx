@@ -13,8 +13,9 @@
 // percentage), citation chips, and a fold past about twelve lines. Markdown
 // renders through `markdownNodes.tsx` (a restricted node tree, no innerHTML).
 import React from 'react';
-import { AgentMark, SourceBadge } from '../ds';
+import { AgentMark, SourceBadge, severityTone } from '../ds';
 import { AGENT_NAME, fmtTime, initials, participantName } from '../lib/format';
+import { severityLabel } from '../lib/severity';
 import type { IncidentEvent } from '../api/incidents';
 import { agentColor } from './agentColor';
 import { isCentralAgentClaim } from './authorKey';
@@ -77,6 +78,21 @@ export function codeRefLabel(ref: {
     label += ` #${ref.pullRequestNumber}`;
   }
   return label;
+}
+
+/**
+ * 2026-09-28 (room copy and declare): whether an `incident.opened` is worth a
+ * row. A declaration made through the Declare dialog carries a title and the
+ * declarer's name; a legacy bare one (`payload: {}` plus the stamped number)
+ * says nothing a reader needs, so it stays out of the feed, and out of the
+ * "is the room empty?" check.
+ */
+export function isDeclarationRow(e: { type: string; payload?: Record<string, unknown> | null }): boolean {
+  if (e.type !== 'incident.opened') return false;
+  const p = e.payload ?? {};
+  const title = typeof p['title'] === 'string' ? p['title'].trim() : '';
+  const name = typeof p['displayName'] === 'string' ? p['displayName'].trim() : '';
+  return title.length > 0 || name.length > 0;
 }
 
 /** The server stamps `displayName` from the user's profile, falling back to
@@ -855,6 +871,9 @@ export interface RenderContext {
   /** The `StagedPlaceholder`'s "review" control — opens the Context tab.
    * Undefined renders "review" as plain text (FR-034). */
   onReviewStaged?: () => void;
+  /** 2026-09-28 (room copy and declare): an `edge.widget` event's seq → its
+   * title, so a pin line names the widget instead of a timeline number. */
+  widgetTitles?: ReadonlyMap<number, string>;
 }
 
 /**
@@ -1366,18 +1385,60 @@ export function renderMessage(
     }
 
     // Feature 20260817-095429 (FR-014): pin / unpin as system lines.
+    // 2026-09-28 (room copy and declare): named by the widget's own title, not
+    // by a timeline number nobody in the room can read.
     case 'widget.pinned':
     case 'widget.unpinned': {
       const by =
         typeof p.displayName === 'string' && p.displayName
           ? friendlyName(p.displayName)
-          : 'a member';
+          : 'A member';
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
+      const title = src != null ? ctx.widgetTitles?.get(src) : undefined;
+      const pinned = e.type === 'widget.pinned';
       return (
         <SystemLine key={key} tone="accent">
-          ▦ {by} {e.type === 'widget.pinned' ? 'pinned' : 'unpinned'} widget
-          {src != null ? ` #${src}` : ''} {e.type === 'widget.pinned' ? 'to' : 'from'} the shared
-          canvas{time ? ` · ${time}` : ''}
+          ▦ {by} {pinned ? 'pinned' : 'unpinned'} {title ? <b>{title}</b> : 'a widget'}{' '}
+          {pinned ? 'to' : 'from'} the shared canvas{time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
+    // 2026-09-28 (room copy and declare): the declaration, as the room's first
+    // line: who declared it, what it is called, how bad, and what they said.
+    // A bare legacy declaration (no name, no title) is not a row at all.
+    case 'incident.opened': {
+      if (!isDeclarationRow(e)) return null;
+      const by = typeof p.displayName === 'string' && p.displayName.trim() ? friendlyName(p.displayName) : null;
+      const title = typeof p.title === 'string' ? p.title.trim() : '';
+      const sev = typeof p.severity === 'string' && p.severity ? severityLabel(p.severity) : null;
+      const description = typeof p.description === 'string' ? p.description.trim() : '';
+      return (
+        <SystemLine key={key} tone="accent">
+          ⚑ {by ? `${by} declared this incident` : 'Incident declared'}
+          {title ? (
+            <>
+              : <b>{title}</b>
+            </>
+          ) : null}
+          {sev ? ` · ${sev}` : ''}
+          {time ? ` · ${time}` : ''}
+          {description ? <span className="wr-sysline-detail">{description}</span> : null}
+        </SystemLine>
+      );
+    }
+
+    // 2026-09-28: a person setting (or accepting) the severity of record.
+    case 'severity.changed': {
+      const sev = typeof p.severity === 'string' ? p.severity.trim() : '';
+      if (!sev) return null;
+      const by = typeof p.displayName === 'string' && p.displayName.trim() ? friendlyName(p.displayName) : 'A member';
+      const prev = typeof p.previous === 'string' && p.previous && p.previous !== sev ? severityLabel(p.previous) : null;
+      return (
+        <SystemLine key={key} tone={severityTone(sev) === 'danger' ? 'danger' : 'accent'}>
+          {by} set the severity to <b>{severityLabel(sev)}</b>
+          {prev ? ` (was ${prev})` : ''}
+          {time ? ` · ${time}` : ''}
         </SystemLine>
       );
     }

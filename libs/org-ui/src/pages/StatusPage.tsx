@@ -13,10 +13,19 @@ import { AGENT_NAME, fmtDuration, fmtTime } from '@landfall/warroom-ui';
 import { attributionFromPayload, attributionLabel } from '@landfall/warroom-ui';
 import { countFindings, isNote } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { commsKindLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { joinDisplay } from './onCallJoinDisplay';
 import { ResolveControl } from '@landfall/warroom-ui';
 import { useResolveIncident } from '@landfall/warroom-ui';
+
+/**
+ * 2026-09-28 (room copy and declare): the tab strip's note. It used to say
+ * "Auto-created & maintained by the Comms Agent", as if an agent ran this page
+ * on its own; the page is built from the room's timeline, and an update shows
+ * here only after a person approved it.
+ */
+export const STATUS_NOTE = "Built from the room's timeline · updates show once a person approves them";
 
 export function StatusPage({
   slug,
@@ -97,7 +106,7 @@ export function StatusPage({
       tab="status"
       note={
         <>
-          <AgentMark /> Auto-created & maintained by the Comms Agent
+          <AgentMark /> {STATUS_NOTE}
         </>
       }
     >
@@ -220,7 +229,7 @@ export function StatusPage({
                     {f.text}
                   </span>
                   <span className="sp-update-attr" style={{ display: 'block' }}>
-                    {f.who.includes('Agent') ? '✦' : '›_'} {f.who} · {f.kind}
+                    {f.who === AGENT_NAME ? '✦' : '›_'} {f.who} · {f.kind}
                   </span>
                 </span>
               </div>
@@ -235,11 +244,11 @@ export function StatusPage({
           <div className="doc-rows">
             {[...sent].reverse().map((m) => (
               <div key={m.messageId} className="doc-row">
-                <span className="doc-row-time">{m.kind}</span>
+                <span className="doc-row-time">{commsKindLabel(m.kind)}</span>
                 <span style={{ flex: 1, minWidth: 220 }}>
                   <span className="doc-prose">{m.body}</span>
                   <span className="sp-update-attr" style={{ display: 'block' }}>
-                    ✦ Drafted by Comms Agent
+                    ✦ Drafted from the timeline
                     {m.approvedBy ? ` · approved by ${m.approvedBy}` : ''}
                     {m.simulated ? ' · simulated' : ''}
                   </span>

@@ -38,6 +38,8 @@ function validPayload(type: string): Record<string, unknown> {
     case 'repo.mapping.confirmed': return { service: 'core-api', owner: 'landfalls-ai', repo: 'landfall' };
     // specs/20260921-190000-shared-canvas-wall
     case 'canvas.layout.saved': return { scope: 'shared', layout: { v: 1, order: [], size: {} } };
+    // 2026-09-28 (room copy and declare)
+    case 'severity.changed': return { severity: 'sev2', previous: 'sev3' };
     default: return { status: 'resolved' };
   }
 }
@@ -88,6 +90,17 @@ describe('POST events: human-only event types', () => {
     const { controller, incidents } = build();
     await expect(
       controller.appendEvent(SLUG, INCIDENT, { type: 'chat.reaction', expectedSeq: 1, payload: { kind: 'nope' } }, reqAs(webSession)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+
+  // 2026-09-28 (room copy and declare): severity.changed is the header's
+  // severity control; a value outside sev1..sev4 is a 400, not a chip nobody
+  // can read.
+  it('a member setting a severity outside sev1..sev4 gets a 400', async () => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type: 'severity.changed', expectedSeq: 1, payload: { severity: 'critical' } }, reqAs(webSession)),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(incidents.appendEvent).not.toHaveBeenCalled();
   });

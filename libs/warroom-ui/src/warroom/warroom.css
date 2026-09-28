@@ -101,6 +101,90 @@
   font-size: 13px;
   color: var(--t2);
 }
+/* 2026-09-28 (room copy and declare): the incident's name beside its id. The
+   id stays the bold part; the name is quieter and is the part that truncates. */
+.wr-title {
+  max-width: min(520px, 50vw);
+}
+.wr-title-name {
+  font-weight: 500;
+  color: var(--t2);
+}
+
+/* 2026-09-28: the severity chip. A badge that is also the control: decided
+   severities keep the badge tones, a trigger's proposal is dashed and neutral
+   (it is not a decision), and "Set severity" reads as an empty slot. */
+.wr-severity {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+button.wr-severity-chip {
+  cursor: pointer;
+  font-family: var(--font-display);
+}
+button.wr-severity-chip:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+button.wr-severity-chip:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.wr-severity-chip--proposed {
+  border-style: dashed;
+  border-color: var(--hair);
+  background: transparent;
+}
+.wr-severity-chip--unset {
+  border-style: dashed;
+  border-color: var(--hair);
+  background: transparent;
+  color: var(--t3);
+  font-weight: 600;
+}
+.wr-severity-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.wr-severity-item {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-severity-item:hover:not(:disabled) {
+  background: var(--wl);
+}
+.wr-severity-item:disabled {
+  cursor: default;
+  color: var(--t3);
+}
+.wr-severity-item:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.wr-severity-error {
+  font-size: 11.5px;
+  color: var(--rd);
+}
 .wr-status-pill {
   display: inline-flex;
   align-items: center;
@@ -590,6 +674,17 @@
 }
 .wr-sysline--accent {
   color: var(--ac);
+}
+/* 2026-09-28 (room copy and declare): the declarer's description under the
+   "declared this incident" line — what they wrote, in the reading colour. */
+.wr-sysline-detail {
+  display: block;
+  max-width: 520px;
+  margin: 4px auto 0;
+  font-size: 12px;
+  color: var(--t2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 /* ---- rows (20260921-101054-war-room-chat-context, FR-004..FR-008) ----
    One anatomy for every author: a 26px avatar column and a main column, all

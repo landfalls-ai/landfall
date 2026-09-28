@@ -32,6 +32,7 @@ import { fmtClock } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
 import { CategoryBadge } from './CategoryBadge';
+import { severityChip, severityChipTitle, severityLabel } from '../lib/severity';
 import './context.css';
 
 // --- "what do you suspect?" (feature 20260921-101054, FR-027, research R14)
@@ -139,6 +140,27 @@ export interface WarRoomHeaderProps {
    * "Start investigation" as the obvious next step on a room that is done. */
   archived?: boolean;
   severity?: string | null;
+  /**
+   * 2026-09-28 (room copy and declare): a trigger's proposed severity. Shown
+   * as "SEV2 proposed" only while there is no severity of record — never as if
+   * someone had decided it.
+   */
+  proposedSeverity?: string | null;
+  /** Why the proposal said what it did (hover text). */
+  proposedSeverityBasis?: string | null;
+  /**
+   * 2026-09-28: the severity control (`SeverityControl`). When given it IS
+   * the severity chip; without it the header shows a static chip.
+   */
+  severitySlot?: React.ReactNode;
+  /**
+   * 2026-09-28: the incident's name, beside its id ("Acme 42 · Checkout
+   * errors"). A declared incident has the one its declarer typed; a
+   * triggered one has the alert's.
+   */
+  title?: string | null;
+  /** 2026-09-28: the declared description, as the title's hover text. */
+  description?: string | null;
   status?: string | null;
   /** occurredAt of the first timeline event (detection time); elapsed is
    * computed from it with the same `useElapsed` hook the side menu used to
@@ -328,6 +350,11 @@ export function WarRoomHeader({
   live = true,
   archived = false,
   severity,
+  proposedSeverity = null,
+  proposedSeverityBasis = null,
+  severitySlot,
+  title = null,
+  description = null,
   status,
   openedAt,
   endedAt = null,
@@ -348,6 +375,9 @@ export function WarRoomHeader({
   categorySlot,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt, endedAt);
+  const chip = severityChip(severity, proposedSeverity);
+  const name = title?.trim() || null;
+  const titleHover = displayId === null ? undefined : [displayId, name, description?.trim() || null].filter(Boolean).join(' · ');
 
   return (
     <header className="wr-header">
@@ -362,14 +392,33 @@ export function WarRoomHeader({
           <span className="wr-live-dot" /> LIVE
         </span>
       )}
-      <div className="wr-title" title={displayId ?? undefined} aria-busy={displayId === null}>
+      <div className="wr-title" title={titleHover} aria-busy={displayId === null}>
         {displayId === null ? (
           <span className="wr-title-skeleton" role="status" aria-label="Loading incident" />
         ) : (
-          displayId
+          <>
+            {displayId}
+            {/* `data-content`: a person (or the alert) wrote this, it is not chrome. */}
+            {name && (
+              <span className="wr-title-name" data-content="">
+                {' · '}
+                {name}
+              </span>
+            )}
+          </>
         )}
       </div>
-      {severity && <Badge tone={severityTone(severity)}>{severity.toUpperCase()}</Badge>}
+      {severitySlot ??
+        (chip && (
+          <span
+            className={`ds-badge wr-severity-chip${chip.proposed ? ' wr-severity-chip--proposed' : severityTone(chip.value) !== 'neutral' ? ` ds-badge--${severityTone(chip.value)}` : ''}`}
+            data-testid="severity-chip"
+            title={severityChipTitle(chip, proposedSeverityBasis)}
+          >
+            {severityLabel(chip.value)}
+            {chip.proposed ? ' proposed' : ''}
+          </span>
+        ))}
       {status && (
         <span className="wr-status-pill">
           <StatusDot tone={statusTone(status)} /> {status}

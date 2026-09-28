@@ -25,6 +25,8 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
         'repo.mapping.confirmed',
         // specs/20260921-190000-shared-canvas-wall
         'canvas.layout.saved',
+        // 2026-09-28 (room copy and declare): the severity of record
+        'severity.changed',
       ].sort(),
     );
   });
@@ -32,6 +34,10 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
     for (const t of ['agent.step', 'memory.proposed', 'related.suggested', 'changes.observed']) {
       expect(isHumanOnlyEventType(t)).toBe(false);
     }
+  });
+  it("keeps a trigger's severity PROPOSAL open to the system while the decision is human-only", () => {
+    expect(isHumanOnlyEventType('severity.changed')).toBe(true);
+    expect(isHumanOnlyEventType('severity.proposed')).toBe(false);
   });
   it('classifies types', () => {
     for (const t of HUMAN_ONLY_EVENT_TYPES) expect(isHumanOnlyEventType(t)).toBe(true);

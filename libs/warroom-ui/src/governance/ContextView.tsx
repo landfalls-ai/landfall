@@ -21,7 +21,7 @@ import { getMyOrganizations, isAdminRole, MY_ORGANIZATIONS_KEY } from '../api/me
 import { useWarroomStore } from '../warroom/state/warroomStore';
 import { useAdmission } from '../warroom/hooks/useAdmission';
 import { useIncidentEvents } from '../warroom/hooks/useIncidentEvents';
-import { AutonomousModeBanner } from './AutonomousModeBanner';
+import { AutonomousModeBanner, AutonomousModeSetting, GovernanceSettings } from './AutonomousModeBanner';
 import { ContextTimeline, TONES, TONE_LABEL, buildTimelineEntries, countByTone, sortTimelineEntries, toneOf, type TimelineTone } from './ContextTimeline';
 import { pinnedEntries } from './pinned';
 import { type ItemActions } from './ItemList';
@@ -197,6 +197,9 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
           {notice}
         </p>
       )}
+      {/* FR-011: while autonomous mode is on, everyone sees it here. While it
+          is off this renders nothing; the admin's switch lives in the
+          Governance settings disclosure at the bottom (2026-09-28). */}
       <AutonomousModeBanner
         isAutonomousModeOn={admission.isAutonomousModeOn}
         viewerIsAdmin={viewerIsAdmin}
@@ -270,6 +273,16 @@ export function ContextView({ slug, incident, canVote = true, viewerHumanActorId
           </p>
         </Card>
       </div>
+
+      <GovernanceSettings viewerIsAdmin={viewerIsAdmin}>
+        <AutonomousModeSetting
+          isAutonomousModeOn={admission.isAutonomousModeOn}
+          viewerIsAdmin={viewerIsAdmin}
+          canVote={canVote}
+          onEnable={admission.enableAutonomousMode}
+          onDisable={admission.disableAutonomousMode}
+        />
+      </GovernanceSettings>
     </div>
   );
 }

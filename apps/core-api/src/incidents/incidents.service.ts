@@ -19,6 +19,7 @@ import {
   isHumanOnlyEventType,
   type ActorType,
   type AppendEvent,
+  type CreateIncident,
   type IncidentState as IncidentStateDto,
   type TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
@@ -188,14 +189,26 @@ export class IncidentsService {
    * `is_demo: false`, which made both properties constants that could never
    * segment anything. Only the caller knows, so the caller says.
    */
+  /**
+   * `declared` (2026-09-28, room copy and declare): what the person entered in
+   * the web's Declare dialog — a title, optionally a severity and a short
+   * description. Read only for a `'manual'` create, where it rides the
+   * declaration event below; the trigger and demo paths carry their own title
+   * on their own seq-0 event and ignore it.
+   */
   async create(
     slug: string,
     actor: string,
     tx?: Prisma.TransactionClient,
     source: 'manual' | 'trigger' | 'demo' = 'manual',
+    declared?: CreateIncident,
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
+    // Resolved BEFORE the transaction opens: `users` is a global table (no RLS
+    // concern) and a slow profile read must not hold the org-counter row lock.
+    const declarationPayload =
+      source === 'manual' ? await this.declarationPayload(actor, declared) : {};
 
     const createIncident = async (tx: Prisma.TransactionClient) => {
       // Feature 031: allocate the next per-org number atomically. The row-locked
@@ -236,16 +249,20 @@ export class IncidentsService {
       // `selfmon.service.ts`) and the demo paths append `demo.marked` /
       // their scenario's own `incident.opened` at seq 0 (`DemoSeedService`,
       // `seedDemoIncidents` below) — declaring for them would collide on
-      // UNIQUE(incident_id, seq) and double-declare. The web has no title at
-      // declare time (`POST /o/:slug/incidents` carries no body), so the
-      // payload is bare; `appendEventInTx` stamps `number` into it.
+      // UNIQUE(incident_id, seq) and double-declare. 2026-09-28: the web's
+      // Declare dialog now sends a title (and optionally a severity and a
+      // description), and the declarer's display name is stamped the way the
+      // human-only events stamp theirs, so the room can say who declared it
+      // and what it is about. The projection already folds `title` and
+      // `severity` from this event. An empty body still yields a bare payload
+      // (plus the name); `appendEventInTx` stamps `number` into it.
       const declaration =
         source === 'manual'
           ? await this.appendEventInTx(
               tx,
               tenantId,
               created.id,
-              { type: 'incident.opened', expectedSeq: 0, payload: {} },
+              { type: 'incident.opened', expectedSeq: 0, payload: declarationPayload },
               'human',
               actor,
             )
@@ -308,6 +325,35 @@ export class IncidentsService {
       is_demo: source === 'demo',
     });
     return this.toIncidentView(incident, org.name);
+  }
+
+  /**
+   * The `incident.opened` payload for a hand-declared incident: the declared
+   * title / severity / description (each only when given), and the declarer's
+   * display name. The name is read from the global `users` table, falling back
+   * to the email like `appendEvent`'s chat stamp; a failed read only omits it
+   * (the event's own `actorId` still records who declared).
+   */
+  private async declarationPayload(
+    actor: string,
+    declared?: CreateIncident,
+  ): Promise<Record<string, unknown>> {
+    const payload: Record<string, unknown> = {};
+    if (declared?.title) payload['title'] = declared.title;
+    if (declared?.severity) payload['severity'] = declared.severity;
+    if (declared?.description) payload['description'] = declared.description;
+    let displayName: string | undefined;
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: actor },
+        select: { displayName: true, email: true },
+      });
+      displayName = user?.displayName?.trim() || user?.email || undefined;
+    } catch {
+      displayName = undefined;
+    }
+    if (displayName) payload['displayName'] = displayName;
+    return payload;
   }
 
   /**

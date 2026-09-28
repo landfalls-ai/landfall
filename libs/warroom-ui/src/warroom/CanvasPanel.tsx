@@ -31,6 +31,20 @@ import { useWidgetDetail } from './hooks/useWidgetDetail';
  */
 export const INFO_DOCK_MIN_WIDTH = 960;
 
+/**
+ * 2026-09-28 (room copy and declare): the shared canvas's one-line byline
+ * says WHO built what is on it. It used to read "✦ built by the agent" on
+ * every canvas, which hid that Beacon builds some cards and people pin others
+ * from their own agents' sub-investigations. `beacon` counts Beacon's own
+ * widgets, `pinned` the ones a person pinned from a teammate's agent.
+ */
+export function canvasByline(beacon: number, pinned: number): string {
+  if (beacon > 0 && pinned > 0) return `✦ Built by ${AGENT_NAME}, plus widgets people pinned from their agents`;
+  if (beacon > 0) return `✦ Built by ${AGENT_NAME} · ask in chat to reshape it`;
+  if (pinned > 0) return 'Widgets people pinned from their agents';
+  return `${AGENT_NAME}'s widgets and the ones people pin from their agents show up here`;
+}
+
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
 // The strip itself now lives in `features/shared/IncidentSubTabs` so the doc
@@ -638,7 +652,7 @@ export function CanvasPanel({
                     <div className="wr-wall-empty">
                       <div>
                         No dashboard yet.
-                        <small>Their agent adds widgets here with post_widget.</small>
+                        <small>Widgets their agent shares in this room show up here.</small>
                       </div>
                     </div>
                   ) : null}
@@ -681,7 +695,9 @@ export function CanvasPanel({
         active="canvas"
         trailing={
           <>
-            <span className="wr-canvas-sub">✦ built by the agent · reshape it by prompt</span>
+            <span className="wr-canvas-sub" data-testid="canvas-byline">
+              {canvasByline(widgets.length, pinnedWidgets.length)}
+            </span>
             {hasContent && (
               <span className="wr-canvas-count">
                 {total} widget{total === 1 ? '' : 's'}
@@ -722,11 +738,11 @@ export function CanvasPanel({
                     // and what to do next instead of offering a CTA on a closed room.
                     <small>
                       {events.some((e) => e.type === 'demo.marked')
-                        ? 'The guided demo was skipped or finished — replay it from Home to watch the agent investigate.'
+                        ? `The guided demo was skipped or finished. Replay it from Home to watch ${AGENT_NAME} investigate.`
                         : 'Declare a new incident to start an investigation.'}
                     </small>
                   ) : (
-                    <small>Start the investigation and the agent builds this as it works.</small>
+                    <small>Start the investigation and {AGENT_NAME} adds widgets here as it works.</small>
                   )}
                   {investigation === 'idle' && !archived && (
                     <div className="wr-wall-empty-cta">

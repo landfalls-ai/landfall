@@ -63,6 +63,7 @@ export * from './lib/format';
 export * from './lib/incidentEnd';
 export * from './lib/sourceMeta';
 export * from './lib/incidentCategoryLabel';
+export * from './lib/severity';
 export * from './lib/useElapsed';
 
 // ---- the API surface the war room reads ----------------------------------
@@ -105,6 +106,7 @@ export { StageControl } from './warroom/StageControl';
 export { ResolveControl } from './warroom/ResolveControl';
 export { CategoryBadge, categoryTone } from './warroom/CategoryBadge';
 export { CategoryOverrideControl } from './warroom/CategoryOverrideControl';
+export { SeverityControl, type SeverityControlProps } from './warroom/SeverityControl';
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
@@ -118,7 +120,12 @@ export { statusLine, gateNotice, sectionOf } from './governance/status';
 export { loadSeen, saveSeen, markerFor, unseenSince, unseenText, type SeenMarker } from './governance/seen';
 export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
 export { ItemHistory } from './governance/ItemHistory';
-export { AutonomousModeBanner, type AutonomousModeBannerProps } from './governance/AutonomousModeBanner';
+export {
+  AutonomousModeBanner,
+  AutonomousModeSetting,
+  GovernanceSettings,
+  type AutonomousModeBannerProps,
+} from './governance/AutonomousModeBanner';
 export { PullRoster } from './governance/PullRoster';
 export * from './warroom/investigators';
 export * from './warroom/speaking';
@@ -156,6 +163,7 @@ export * from './warroom/hooks/useOnCallSchedule';
 export * from './warroom/hooks/usePresence';
 export * from './warroom/hooks/useResolveIncident';
 export * from './warroom/hooks/useCategoryOverride';
+export * from './warroom/hooks/useSeverityChange';
 export * from './warroom/hooks/useVetting';
 export * from './warroom/hooks/useVoice';
 export * from './governance/useGovernance';

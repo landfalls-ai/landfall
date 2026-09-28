@@ -8,6 +8,51 @@ export const IncidentSchema = z.object({
 });
 export type Incident = z.infer<typeof IncidentSchema>;
 
+/**
+ * The four severities a person can declare an incident at or set it to, most
+ * severe first. The same vocabulary the manual trigger (`ManualTriggerSchema`)
+ * and every trigger's `severity.proposed` already speak.
+ */
+export const INCIDENT_SEVERITIES = ['sev1', 'sev2', 'sev3', 'sev4'] as const;
+export type IncidentSeverity = (typeof INCIDENT_SEVERITIES)[number];
+export function isIncidentSeverity(value: unknown): value is IncidentSeverity {
+  return typeof value === 'string' && (INCIDENT_SEVERITIES as readonly string[]).includes(value);
+}
+
+export const INCIDENT_TITLE_MAX = 200;
+export const INCIDENT_DESCRIPTION_MAX = 2000;
+
+/**
+ * 2026-09-28 (room copy and declare): the body of `POST /o/:slug/incidents`.
+ * Every field is optional so an empty body still creates an untitled incident
+ * exactly as before (the web used to send none, and other callers still may).
+ * What a person enters here rides the incident's own `incident.opened` event
+ * at seq 0, which the projection already folds `title`/`severity` from, so a
+ * declared incident is an ordinary hand-declared incident with a name, not a
+ * new kind of incident. Unknown keys are stripped, not rejected.
+ */
+export const CreateIncidentSchema = z.preprocess(
+  (value) => (value === undefined || value === null ? {} : value),
+  z.object({
+    title: z.string().trim().min(1).max(INCIDENT_TITLE_MAX).optional(),
+    severity: z.enum(INCIDENT_SEVERITIES).optional(),
+    description: z.string().trim().max(INCIDENT_DESCRIPTION_MAX).optional(),
+  }),
+);
+export type CreateIncident = z.infer<typeof CreateIncidentSchema>;
+
+/**
+ * `severity.changed` payload: a person setting the incident's severity of
+ * record (accepting a proposed severity is the same event). `previous` is the
+ * value immediately before, or `null` when there was none. The server stamps
+ * the acting member's `displayName` (it is a human-only type).
+ */
+export const SeverityChangedPayloadSchema = z.object({
+  severity: z.enum(INCIDENT_SEVERITIES),
+  previous: z.string().nullable().optional(),
+});
+export type SeverityChangedPayload = z.infer<typeof SeverityChangedPayloadSchema>;
+
 /** Append an event (optimistic concurrency via expectedSeq; append-only, FR-018). */
 export const AppendEventSchema = z.object({
   type: z.string(),
@@ -62,6 +107,12 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   // registry rather than `room-events.ts`'s (that one is closed to a different,
   // already-shipped feature's own twelve types).
   'canvas.layout.saved',
+  // 2026-09-28 (room copy and declare): the incident's severity of record is a
+  // human decision, the same class as its status and stage. A trigger only
+  // PROPOSES a severity (`severity.proposed`, never folded into `severity`);
+  // a person accepting or changing it is this event, which also carries the
+  // member's `displayName` so the room can say who set it.
+  'severity.changed',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {

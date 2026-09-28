@@ -16,6 +16,13 @@ import { useIncidentMeta } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../hooks/useOrgName';
 
+/**
+ * 2026-09-28 (room copy and declare): the tab strip's note. It used to say
+ * "Drafted by the Comms Agent · approval-gated"; the plain version says what
+ * the gate means to the reader.
+ */
+export const COMMS_NOTE = 'Drafts from the timeline · nothing is sent until a person approves it';
+
 export function CommsPage({
   slug,
   incident,
@@ -69,7 +76,7 @@ export function CommsPage({
       tab="comms"
       note={
         <>
-          <AgentMark /> Drafted by the Comms Agent · approval-gated
+          <AgentMark /> {COMMS_NOTE}
         </>
       }
     >

@@ -1,0 +1,131 @@
+// SeverityControl — 2026-09-28 (room copy and declare). The room header's
+// severity chip, and the one place a member sets the incident's severity.
+//
+// The chip is the control: it shows the severity of record ("SEV2"), or a
+// trigger's proposal marked as one ("SEV2 proposed"), or "Set severity" when
+// there is neither, and a click opens the four levels. Picking one appends a
+// `severity.changed` (human-only on the server, stamped with who did it, and
+// shown in the room as a line). Accepting a proposal is picking the proposed
+// level. Same compact popover shape as CategoryOverrideControl.
+import React from 'react';
+import { severityTone } from '../ds';
+import {
+  INCIDENT_SEVERITIES,
+  SEVERITY_HINT,
+  severityChip,
+  severityChipTitle,
+  severityLabel,
+} from '../lib/severity';
+
+export interface SeverityControlProps {
+  /** The severity of record, or null. */
+  severity: string | null;
+  /** A trigger's proposal (`severity.proposed`), or null. */
+  proposedSeverity?: string | null;
+  /** Why the proposal said what it did, for the hover text. */
+  proposedBasis?: string | null;
+  /** An archived room shows the chip, with no way to change it. */
+  archived?: boolean;
+  pending?: boolean;
+  /** Already a human sentence (409 → "changed by someone else, refreshed"). */
+  error?: string | null;
+  onSetSeverity: (severity: string) => void;
+}
+
+export function SeverityControl({
+  severity,
+  proposedSeverity = null,
+  proposedBasis = null,
+  archived = false,
+  pending = false,
+  error,
+  onSetSeverity,
+}: SeverityControlProps): React.ReactElement | null {
+  const [open, setOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLSpanElement>(null);
+  const chip = severityChip(severity, proposedSeverity);
+
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent): void => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [open]);
+
+  const tone = chip && !chip.proposed ? severityTone(chip.value) : 'neutral';
+  const classes = ['ds-badge', 'wr-severity-chip'];
+  if (tone !== 'neutral') classes.push(`ds-badge--${tone}`);
+  if (chip?.proposed) classes.push('wr-severity-chip--proposed');
+  if (!chip) classes.push('wr-severity-chip--unset');
+  const label = chip ? `${severityLabel(chip.value)}${chip.proposed ? ' proposed' : ''}` : 'Set severity';
+
+  if (archived) {
+    if (!chip) return null;
+    return (
+      <span className={classes.join(' ')} data-testid="severity-chip" title={severityChipTitle(chip, proposedBasis)}>
+        {label}
+      </span>
+    );
+  }
+
+  const title = chip
+    ? `${severityChipTitle(chip, proposedBasis)} Click to ${chip.proposed ? 'accept or pick' : 'change'} the severity.`
+    : 'No severity yet. Click to set one.';
+
+  return (
+    <span className="wr-severity" ref={rootRef}>
+      <button
+        type="button"
+        className={classes.join(' ')}
+        data-testid="severity-chip"
+        data-proposed={chip?.proposed ? 'true' : undefined}
+        disabled={pending}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={title}
+      >
+        {pending ? 'Saving…' : label}
+      </button>
+      {error && (
+        <span className="wr-severity-error" role="alert">
+          {error}
+        </span>
+      )}
+      {open && (
+        <div className="wr-severity-pop" role="menu" aria-label="Set the incident severity">
+          {INCIDENT_SEVERITIES.map((level) => {
+            const current = !!severity && level === severity;
+            const suggested = !severity && level === proposedSeverity;
+            return (
+              <button
+                key={level}
+                type="button"
+                role="menuitem"
+                className="wr-severity-item"
+                disabled={pending || current}
+                aria-current={current || undefined}
+                onClick={() => {
+                  setOpen(false);
+                  onSetSeverity(level);
+                }}
+              >
+                <b>{severityLabel(level)}</b> {SEVERITY_HINT[level]}
+                {current ? ' · current' : suggested ? ' · proposed by the alert' : ''}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </span>
+  );
+}

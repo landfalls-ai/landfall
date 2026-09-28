@@ -7,7 +7,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { configureWarRoomUi, warRoomHost } from '../host';
-import { CanvasPanel } from './CanvasPanel';
+import { CanvasPanel, canvasByline } from './CanvasPanel';
 import { START_FOCUS_PLACEHOLDER } from './WarRoomHeader';
 
 const base = {
@@ -62,5 +62,29 @@ describe('<CanvasPanel> empty state — the suspicion line (FR-027)', () => {
   it('a pre-feature () => void handler still fits the prop', () => {
     const noArgs = (): void => undefined;
     expect(renderToStaticMarkup(<CanvasPanel {...base} onStart={noArgs} investigation="idle" />)).toContain('Start investigation');
+  });
+});
+
+// 2026-09-28 (room copy and declare): the canvas says who built it.
+describe('the canvas byline', () => {
+  it('names Beacon for its own widgets, and people for the ones they pinned', () => {
+    expect(canvasByline(3, 0)).toBe('✦ Built by Beacon · ask in chat to reshape it');
+    expect(canvasByline(3, 2)).toBe('✦ Built by Beacon, plus widgets people pinned from their agents');
+    expect(canvasByline(0, 2)).toBe('Widgets people pinned from their agents');
+    expect(canvasByline(0, 0)).toBe("Beacon's widgets and the ones people pin from their agents show up here");
+  });
+
+  it("a teammate's empty sub-investigation names no tool", () => {
+    const sub = { humanActorId: 'u-omer', displayName: 'Omer', widgets: [], trail: [], artifacts: [] };
+    const html = renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" sub={sub} />);
+    expect(html).toContain('Widgets their agent shares in this room show up here.');
+    expect(html).not.toContain('post_widget');
+  });
+
+  it('never says "built by the agent" on the rendered canvas', () => {
+    const html = renderToStaticMarkup(<CanvasPanel {...base} investigation="idle" />);
+    expect(html).toContain('data-testid="canvas-byline"');
+    expect(html).not.toContain('built by the agent');
+    expect(html).toContain('Beacon adds widgets here as it works');
   });
 });

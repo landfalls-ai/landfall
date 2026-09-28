@@ -81,6 +81,11 @@ export interface IncidentState {
     title?: string | null;
     status?: string | null;
     severity?: string | null;
+    /** 2026-09-28: a trigger's `severity.proposed`, never the decided value. */
+    proposedSeverity?: string | null;
+    proposedSeverityBasis?: string | null;
+    /** 2026-09-28: the description given when the incident was declared. */
+    description?: string | null;
     /** Feature 031: per-org number + "{org name} {number}" human-readable id. */
     number?: number | null;
     displayId?: string | null;
@@ -125,8 +130,20 @@ export interface AppendEventInput {
   payload: Record<string, unknown>;
 }
 
-export async function createIncident(slug: string): Promise<Incident> {
-  return fetchJson(`${orgPath(slug)}/incidents`, { method: 'POST' });
+/**
+ * 2026-09-28 (room copy and declare): what the Declare dialog sends. The
+ * server records it on the incident's own `incident.opened` (seq 0) with who
+ * declared it; every field is optional on the wire, the dialog requires the
+ * title.
+ */
+export interface CreateIncidentInput {
+  title?: string;
+  severity?: string;
+  description?: string;
+}
+
+export async function createIncident(slug: string, input?: CreateIncidentInput): Promise<Incident> {
+  return fetchJson(`${orgPath(slug)}/incidents`, input ? { method: 'POST', body: input } : { method: 'POST' });
 }
 
 /** A bounded page of incidents plus an opaque cursor for the next one (feature 048). */
@@ -253,6 +270,25 @@ export function setIncidentCategory(
     type: 'category.changed',
     expectedSeq,
     payload: { category, previousCategory },
+  });
+}
+
+// 2026-09-28 (room copy and declare): setting the incident's severity of
+// record, from the header's severity chip. Accepting a trigger's proposal is
+// the same event with the proposed value. Human-only on the server (403 from
+// an edge/guest principal, `displayName` stamped), and the payload is
+// validated there (sev1..sev4).
+export function setIncidentSeverity(
+  slug: string,
+  id: string,
+  expectedSeq: number,
+  severity: string,
+  previous: string | null,
+): Promise<TimelineEvent> {
+  return appendIncidentEvent(slug, id, {
+    type: 'severity.changed',
+    expectedSeq,
+    payload: { severity, previous },
   });
 }
 

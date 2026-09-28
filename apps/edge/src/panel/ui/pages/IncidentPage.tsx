@@ -30,6 +30,7 @@ import {
   PagingActionsPanel,
   ResolveControl,
   RoomPanel,
+  SeverityControl,
   ShareIncidentDialog,
   StageControl,
   VettingPanel,
@@ -61,6 +62,7 @@ import {
   widensToIncident,
   usePresence,
   useResolveIncident,
+  useSeverityChange,
   useVetting,
   useVoice,
   useWarroomStore,
@@ -146,6 +148,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
   const resolveCtl = useResolveIncident(slug, incident);
   const stageCtl = useAdvanceStage(slug, incident);
   const categoryCtl = useCategoryOverride(slug, incident, meta.category);
+  // 2026-09-28 (room copy and declare): the header's severity chip, as on the web.
+  const severityCtl = useSeverityChange(slug, incident, meta.severity);
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => incidentsApi.pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => incidentsApi.unpinWidget(slug, incident, seq, sourceSeq));
@@ -278,6 +282,21 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         live={!closedLike}
         archived={archived}
         severity={meta.severity}
+        proposedSeverity={meta.proposedSeverity}
+        proposedSeverityBasis={meta.proposedSeverityBasis}
+        title={meta.title}
+        description={meta.description}
+        severitySlot={
+          <SeverityControl
+            severity={meta.severity}
+            proposedSeverity={meta.proposedSeverity}
+            proposedBasis={meta.proposedSeverityBasis}
+            archived={archived}
+            pending={severityCtl.pending}
+            error={severityCtl.error}
+            onSetSeverity={severityCtl.setSeverity}
+          />
+        }
         status={meta.status}
         category={meta.category}
         categoryConfirmed={meta.categoryConfirmed}

@@ -11,6 +11,7 @@ import { useIncidentMeta } from '@landfall/warroom-ui';
 import { participantName } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { groupParticipantsByHuman } from '../lib/groupParticipants';
+import { mainContextStateLabel, timelineKindLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
 
@@ -77,6 +78,13 @@ export function EstablishedFindingsSections({
   );
 }
 
+/**
+ * 2026-09-28 (room copy and declare): the tab strip's note. It used to credit
+ * a "Scribe Agent", as if an agent wrote the postmortem on its own; it is a
+ * draft built from the room's timeline that people edit and save.
+ */
+export const POSTMORTEM_NOTE = 'A draft built from the timeline · edit it before you share it';
+
 export function PostmortemPage({
   slug,
   incident,
@@ -123,7 +131,7 @@ export function PostmortemPage({
       tab="postmortem"
       note={
         <>
-          <AgentMark /> Drafted by the Scribe Agent from the timeline
+          <AgentMark /> {POSTMORTEM_NOTE}
         </>
       }
       actions={
@@ -531,7 +539,7 @@ export function PostmortemPage({
             {post.timeline.map((t, i) => (
               <div key={`${t.seq ?? i}-${t.kind}`} className="wr-voice-line">
                 <span className="ds-mono ds-muted">#{t.seq ?? i}</span>{' '}
-                <span className="ds-mono ds-muted">{t.kind}</span>{' '}
+                <span className="ds-muted">{timelineKindLabel(t.kind)}</span>{' '}
                 {t.actor && (
                   <b>
                     {t.actor}
@@ -659,7 +667,7 @@ export function PostmortemPage({
                     small
                     tone={e.finalState === 'in-context' ? 'success' : e.finalState === 'removed' || e.finalState === 'rejected' ? 'danger' : 'neutral'}
                   >
-                    {e.finalState}
+                    {mainContextStateLabel(e.finalState)}
                   </Badge>
                 </div>
                 <div className="ds-muted" style={{ fontSize: 12 }}>
