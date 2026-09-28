@@ -94,7 +94,7 @@ import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
-import { SignalsService } from '../signals/signals.service';
+import { SignalsService, catalogServes } from '../signals/signals.service';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -765,11 +765,13 @@ export class McpIncidentReader implements IncidentReader {
     };
     const catalog = await this.signals.listPlugins(scope.tenantId);
     // Not connected at all: say so before talking about the room's scope,
-    // which would otherwise suggest attaching a source nobody can attach.
-    if (!catalog.some((p) => p.source === args.source && (!args.connection || p.connectionId === args.connection))) {
+    // which would otherwise suggest attaching a source nobody can attach. The
+    // invoke route asks the same `catalogServes` and lets such a read reach
+    // the credential resolver's own "not connected" refusal instead.
+    if (!catalogServes(catalog, args.source, args.connection)) {
       return refuse('unknown-source');
     }
-    const scoped = await this.signals.checkIncidentRead(scope.tenantId, incident.incidentId, args.source, args.connection);
+    const scoped = await this.signals.checkIncidentRead(ctx, incident.incidentId, args.source, args.connection, catalog);
     if (!scoped.allowed) return refuse(scoped.code, scoped.reason);
     const connection = scoped.connectionId;
     const entries = catalog.filter((p) => p.source === args.source && (!connection || p.connectionId === connection));

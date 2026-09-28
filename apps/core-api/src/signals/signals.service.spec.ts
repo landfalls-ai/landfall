@@ -6,9 +6,11 @@
 // GUC set yet) it matches zero rows, which made `GET /o/:slug/plugins` and the
 // invoke route 404 on live `dev` for organizations that plainly exist.
 import { NotFoundException } from '@nestjs/common';
-import type { ConnectedPlugin } from '@landfall/signals';
+import type { ConnectedPlugin, TenantContext } from '@landfall/signals';
+import { describeResolution, resolveConnection } from '@landfall/integrations';
+import { McpIncidentReader } from '../mcp-gateway/incident-reader';
 import { SignalsController } from './signals.controller';
-import { SignalsService, applyCatalogScope, checkScopedRead } from './signals.service';
+import { SignalsService, applyCatalogScope, catalogServes, checkScopedRead } from './signals.service';
 import { SOURCE_TO_INTEGRATION } from './tenant-credential-resolver';
 
 describe('SignalsService pre-tenant slug resolution (079 R9)', () => {
@@ -108,22 +110,49 @@ const WEB_EDGE_AWS = [
 ];
 const ALL_AWS = [...WEB_EDGE_AWS, 'cloudwatch/staging', 'guardduty/staging', 'securityhub/staging', 'wafv2/staging'];
 
-/** The per-tenant registry's surface the scope reads: the listing, and the
- * source→integration map of the factories it resolves with (the real one). */
+/** What the credential resolver answers for a read against CATALOG: nothing
+ * when it resolves, or its refusal in its own words (the real connection rules
+ * and wording, `resolveConnection` + `describeResolution`). CATALOG has no
+ * Sentry connection, so `sentry` is a source the organization never connected
+ * and `foo` a source no factory serves. */
+function resolverRefusal(source: string, connectionId: string | undefined): string | undefined {
+  const integrationId = SOURCE_TO_INTEGRATION[source];
+  if (!integrationId) return `unknown-source: no telemetry source "${source}"`;
+  const candidates = CATALOG.filter((p) => p.source === source).map((p) => ({
+    integrationId,
+    connectionId: p.connectionId!,
+    configured: true,
+  }));
+  const resolution = resolveConnection(integrationId, [...new Map(candidates.map((c) => [c.connectionId, c])).values()], connectionId);
+  return resolution.status === 'ok' ? undefined : describeResolution(resolution);
+}
+
+/** The per-tenant registry's surface the scope reads: the listing, the
+ * source→integration map of the factories it resolves with (the real one),
+ * and the resolver-backed `pluginFor`/`invoke` (a refusal comes back in the
+ * `partial` + `error` envelope `TenantPluginRegistry.invoke` gives it). */
 function fakeRegistry(extra: Record<string, unknown> = {}) {
   return {
     listFor: jest.fn().mockResolvedValue(CATALOG),
     sourceToIntegration: jest.fn(() => ({ ...SOURCE_TO_INTEGRATION })),
-    invoke: jest.fn(async (source: string, operation: string, params: Record<string, unknown>) => ({
-      source,
-      operation,
-      params,
-      fetchedAt: '2026-09-28T10:00:00.000Z',
-      raw: { ok: true },
-    })),
+    pluginFor: jest.fn(async (ctx: TenantContext, source: string) => {
+      const refusal = resolverRefusal(source, ctx.connectionId);
+      return refusal ? { reason: refusal } : { plugin: { source } };
+    }),
+    invoke: jest.fn(async (source: string, operation: string, params: Record<string, unknown>, ctx: TenantContext) => {
+      const refusal = resolverRefusal(source, ctx.connectionId);
+      return {
+        source,
+        operation,
+        params,
+        fetchedAt: '2026-09-28T10:00:00.000Z',
+        ...(refusal ? { raw: undefined, partial: true, error: refusal } : { raw: { ok: true } }),
+      };
+    }),
     ...extra,
   };
 }
+const CTX: TenantContext = { tenantId: TENANT_ID, actorId: 'h1' };
 
 function buildService(timeline: Array<Record<string, unknown>>, registry: Record<string, unknown> = fakeRegistry()) {
   const incidents = { getTimelineByTenant: jest.fn().mockResolvedValue(timeline) };
@@ -291,28 +320,88 @@ describe('checkScopedRead: a read is in scope exactly when its catalog entry is 
 
   it('SignalsService.checkIncidentRead reads the room\'s own attachments through the registry\'s map', async () => {
     const { service, registry } = buildService([attachSource(1, { source: 'aws', connection: 'web-edge' }, 'AWS web-edge')]);
-    await expect(service.checkIncidentRead(TENANT_ID, 'inc-1', 'guardduty')).resolves.toEqual({ allowed: true, connectionId: 'web-edge' });
-    await expect(service.checkIncidentRead(TENANT_ID, 'inc-1', 'loki', 'default')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'guardduty')).resolves.toEqual({ allowed: true, connectionId: 'web-edge' });
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'loki', 'default')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
     expect(registry.sourceToIntegration).toHaveBeenCalled();
   });
 });
 
+describe('SignalsService.checkIncidentRead refuses on scope grounds only what is connected (20260921-101054 T041)', () => {
+  // The room attached "AWS web-edge". Nobody can attach a source the
+  // organization never connected (`RoomContextService` answers 400 `unknown
+  // source`), so a scope refusal, which tells the agent to ask for one, is
+  // only right for a source that is connected.
+  const WEB_EDGE_ROOM = [attachSource(1, { source: 'aws', connection: 'web-edge' }, 'AWS web-edge')];
+
+  it('catalogServes: whether the catalog lists the source, on the named connection when one is named', () => {
+    expect(catalogServes(CATALOG, 'guardduty', undefined)).toBe(true);
+    expect(catalogServes(CATALOG, 'cloudwatch', 'staging')).toBe(true);
+    expect(catalogServes(CATALOG, 'cloudwatch', 'prod')).toBe(false);
+    expect(catalogServes(CATALOG, 'sentry', undefined)).toBe(false);
+    expect(catalogServes(CATALOG, 'foo', undefined)).toBe(false);
+    expect(catalogServes([], 'loki', undefined)).toBe(false);
+  });
+
+  it('a source never connected, a made-up one, or a connection the organization does not have is let through on the caller\'s own connection', async () => {
+    const { service } = buildService(WEB_EDGE_ROOM);
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'sentry')).resolves.toEqual({ allowed: true });
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'foo')).resolves.toEqual({ allowed: true });
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'cloudwatch', 'prod')).resolves.toEqual({ allowed: true, connectionId: 'prod' });
+  });
+
+  it('a connected source or connection outside the scope is still refused', async () => {
+    const { service } = buildService(WEB_EDGE_ROOM);
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'datadog')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'cloudwatch', 'staging')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
+  });
+
+  it('a connection the resolver already serves but the cached listing does not show yet keeps the scope refusal', async () => {
+    // Connected on another instance within the listing's minute: letting the
+    // read through would read a source the room did not attach.
+    const registry = fakeRegistry({ pluginFor: jest.fn(async () => ({ plugin: { source: 'sentry' } })) });
+    const { service } = buildService(WEB_EDGE_ROOM, registry);
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'sentry')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
+    expect(registry.pluginFor).toHaveBeenCalledWith({ tenantId: TENANT_ID, actorId: 'h1' }, 'sentry');
+  });
+
+  it('when it cannot be told whether the source is connected, the scope refusal stands', async () => {
+    const registry = fakeRegistry({ listFor: jest.fn().mockRejectedValue(new Error('secrets backend unavailable')) });
+    const { service } = buildService(WEB_EDGE_ROOM, registry);
+    await expect(service.checkIncidentRead(CTX, 'inc-1', 'sentry')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
+    expect(registry.pluginFor).not.toHaveBeenCalled();
+  });
+
+  it('only a refusal lists the catalog, and a caller that already holds the catalog is not listed for again', async () => {
+    const scoped = buildService(WEB_EDGE_ROOM);
+    const unscoped = buildService([]);
+    await scoped.service.checkIncidentRead(CTX, 'inc-1', 'guardduty');
+    await unscoped.service.checkIncidentRead(CTX, 'inc-1', 'sentry');
+    await expect(scoped.service.checkIncidentRead(CTX, 'inc-1', 'loki', 'default', CATALOG)).resolves.toMatchObject({ code: 'outside-room-scope' });
+    await expect(scoped.service.checkIncidentRead(CTX, 'inc-1', 'sentry', undefined, CATALOG)).resolves.toEqual({ allowed: true });
+    expect(scoped.registry.listFor).not.toHaveBeenCalled();
+    expect(unscoped.registry.listFor).not.toHaveBeenCalled();
+  });
+});
+
+/** The controller over a real `SignalsService` (fake registry, fake timeline), open incident, member caller. */
+function buildController(timeline: Array<Record<string, unknown>>, registry: Record<string, unknown> = fakeRegistry()) {
+  const built = buildService(timeline, registry);
+  jest
+    .spyOn(built.service, 'resolveContext')
+    .mockResolvedValue({ ctx: { tenantId: TENANT_ID, actorId: 'h1' }, entity: { kind: 'unknown', id: 'inc-1' } });
+  jest.spyOn(built.service, 'resolveTenant').mockResolvedValue({ tenantId: TENANT_ID, actorId: 'h1' });
+  const appendDenied = jest.spyOn(built.service, 'appendDeniedTimelineEvent').mockResolvedValue(undefined);
+  const grants = { isLive: jest.fn(), revokeAllForIncident: jest.fn() };
+  // `isIncidentOpen` reads the projected status column through `withTenant`.
+  const tx = { $executeRaw: jest.fn().mockResolvedValue(1), incident: { findUnique: jest.fn().mockResolvedValue({ status: 'investigating' }) } };
+  const prisma = { $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)) };
+  const controller = new SignalsController(built.service, grants as never, prisma as never);
+  const req = { user: { sub: 'h1' } } as never;
+  return { ...built, controller, req, appendDenied };
+}
+
 describe('SignalsController catalog and invoke routes under a room scope (20260921-101054 T041)', () => {
-  function build(timeline: Array<Record<string, unknown>>) {
-    const built = buildService(timeline);
-    jest
-      .spyOn(built.service, 'resolveContext')
-      .mockResolvedValue({ ctx: { tenantId: TENANT_ID, actorId: 'h1' }, entity: { kind: 'unknown', id: 'inc-1' } });
-    jest.spyOn(built.service, 'resolveTenant').mockResolvedValue({ tenantId: TENANT_ID, actorId: 'h1' });
-    const appendDenied = jest.spyOn(built.service, 'appendDeniedTimelineEvent').mockResolvedValue(undefined);
-    const grants = { isLive: jest.fn(), revokeAllForIncident: jest.fn() };
-    // `isIncidentOpen` reads the projected status column through `withTenant`.
-    const tx = { $executeRaw: jest.fn().mockResolvedValue(1), incident: { findUnique: jest.fn().mockResolvedValue({ status: 'investigating' }) } };
-    const prisma = { $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)) };
-    const controller = new SignalsController(built.service, grants as never, prisma as never);
-    const req = { user: { sub: 'h1' } } as never;
-    return { ...built, controller, req, appendDenied };
-  }
+  const build = (timeline: Array<Record<string, unknown>>) => buildController(timeline);
   const WEB_EDGE_ROOM = [attachSource(1, { source: 'aws', connection: 'web-edge' }, 'AWS web-edge')];
 
   it('the incident-scoped catalog is the attached connection\'s entries, not an empty array', async () => {
@@ -368,6 +457,37 @@ describe('SignalsController catalog and invoke routes under a room scope (202609
     expect(registry.invoke).not.toHaveBeenCalled();
   });
 
+  it('a source the organization never connected is answered by the resolver, exactly as in a room with nothing attached', async () => {
+    // The room attached "AWS web-edge"; the organization has no Sentry
+    // connection, and no source is called foo. Nobody could attach either, so
+    // the answer must not say to.
+    const scoped = build(WEB_EDGE_ROOM);
+    const unscoped = build([]);
+    const cases: Array<[string, { operation: string; params?: Record<string, unknown>; connectionId?: string }, RegExp]> = [
+      ['sentry', { operation: 'listIssues', params: { query: 'is:unresolved' } }, /^not-configured: no "sentry" connection is configured for this organization$/],
+      ['foo', { operation: 'read' }, /^unknown-source: no telemetry source "foo"$/],
+      ['cloudwatch', { operation: 'getMetricData', connectionId: 'prod' }, /^unknown-connection: no "aws" connection "prod" exists for this organization$/],
+    ];
+    for (const [source, body, error] of cases) {
+      const result = await scoped.controller.invoke('acme', 'inc-1', source, body, scoped.req);
+      expect(result).toMatchObject({ source, operation: body.operation, partial: true, raw: undefined });
+      expect(result.error).toMatch(error);
+      expect(result.error).not.toMatch(/outside-room-scope|attach/);
+      expect(result).toEqual(await unscoped.controller.invoke('acme', 'inc-1', source, body, unscoped.req));
+    }
+    // The read reached the resolver on the caller's own connection, as it does unscoped.
+    expect(scoped.registry.invoke).toHaveBeenCalledWith('cloudwatch', 'getMetricData', {}, { tenantId: TENANT_ID, actorId: 'h1', connectionId: 'prod' });
+    expect((scoped.registry.invoke as jest.Mock).mock.calls).toEqual((unscoped.registry.invoke as jest.Mock).mock.calls);
+    // Audited as the ordinary degraded read it is in any room, never as a scope denial.
+    expect(scoped.audit.record).toHaveBeenCalledTimes(3);
+    for (const [entry] of scoped.audit.record.mock.calls as Array<[{ outcome: string; metadata: Record<string, unknown> }]>) {
+      expect(entry.outcome).toBe('allowed');
+      expect(entry.metadata).toMatchObject({ partial: true });
+      expect(entry.metadata['reason']).toBeUndefined();
+    }
+    expect(scoped.appendDenied).not.toHaveBeenCalled();
+  });
+
   it('an unscoped room reads as before, the caller\'s connection and member account passed through', async () => {
     const { controller, registry, req } = build([]);
     await controller.invoke('acme', 'inc-1', 'cloudwatch', { operation: 'getMetricData', connectionId: 'staging', accountId: '222233334444' }, req);
@@ -377,5 +497,31 @@ describe('SignalsController catalog and invoke routes under a room scope (202609
       connectionId: 'staging',
       accountId: '222233334444',
     });
+  });
+});
+
+describe('the Edge/CLI invoke route and the hosted connector answer the same read the same way (20260921-101054 T041)', () => {
+  it('both say "not connected" for a source the organization never connected, and refuse a connected one outside the scope in the same words', async () => {
+    const room = [attachSource(1, { source: 'aws', connection: 'web-edge' }, 'AWS web-edge')];
+    const { controller, req, service, registry } = buildController(room);
+    const reader = new McpIncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, service);
+    const scope = { sub: 'h1', displayName: 'Dana', kind: 'member', tenantId: TENANT_ID, slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g1', incidentScope: { incidentId: 'inc-1' } };
+    const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
+
+    // Never connected: neither points the agent at an attachment.
+    const edge = await controller.invoke('acme', 'inc-1', 'sentry', { operation: 'read' }, req);
+    const hosted = await reader.querySignals(scope as never, incident as never, { source: 'sentry', operation: 'read' });
+    expect(edge.error).toMatch(/^not-configured:/);
+    expect(hosted).toEqual({ refused: true, reason: 'unknown-source' });
+
+    // Connected, outside the scope: the same refusal, word for word.
+    const edgeLoki = await controller.invoke('acme', 'inc-1', 'loki', { operation: 'read', connectionId: 'default' }, req);
+    const hostedLoki = await reader.querySignals(scope as never, incident as never, { source: 'loki', operation: 'read', connection: 'default' });
+    expect(edgeLoki.error).toMatch(/^outside-room-scope: loki is not one of the sources attached to this room \(AWS web-edge\)\./);
+    expect(hostedLoki).toEqual({ refused: true, reason: 'outside-room-scope', detail: edgeLoki.error });
+
+    // Neither refused read reached a provider; only the Edge route's unconnected read reached the resolver.
+    expect(registry.invoke).toHaveBeenCalledTimes(1);
+    expect(registry.invoke).toHaveBeenCalledWith('sentry', 'read', {}, { tenantId: TENANT_ID, actorId: 'h1' });
   });
 });

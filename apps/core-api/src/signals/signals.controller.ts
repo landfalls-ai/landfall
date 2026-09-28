@@ -253,9 +253,12 @@ export class SignalsController {
     // daemon, the Go CLI) already hands the agent verbatim, so the reason
     // reaches it in words. It is audited as a denial; no timeline event,
     // because it is the agent's own wrong turn, not something the room has
-    // to act on.
+    // to act on. A source the organization never connected (or a connection
+    // it does not have) is never refused on scope grounds, since nobody could
+    // attach it: the read goes on and the credential resolver refuses it in
+    // its own words, exactly as in a room with nothing attached.
     const params = body.params ?? {};
-    const scoped = await this.signals.checkIncidentRead(ctx.tenantId, id, source, body.connectionId);
+    const scoped = await this.signals.checkIncidentRead(ctx, id, source, body.connectionId);
     if (!scoped.allowed) {
       await this.signals.recordDenied(ctx, source, body.operation, params, scoped.code, id, attribution);
       return {

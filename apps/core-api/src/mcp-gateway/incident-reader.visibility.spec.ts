@@ -75,7 +75,7 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
     const recordDenied = jest.fn(async () => undefined);
     // An unscoped room: the incident's catalog is the org's, and every read passes the scope check.
     const incidentCatalog = jest.fn(async () => listPlugins());
-    const checkIncidentRead = jest.fn(async (_t: string, _i: string, _s: string, connectionId?: string) => ({
+    const checkIncidentRead = jest.fn(async (_ctx: unknown, _i: string, _s: string, connectionId?: string) => ({
       allowed: true as const,
       ...(connectionId ? { connectionId } : {}),
     }));
@@ -134,7 +134,7 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
     const listPlugins = jest.fn(async () => orgCatalog);
     const incidentCatalog = jest.fn(async () => orgCatalog.filter((p) => p.connectionId === 'web-edge'));
     const outside = 'outside-room-scope: loki is not one of the sources attached to this room (AWS web-edge).';
-    const checkIncidentRead = jest.fn(async (_t: string, _i: string, source: string, connectionId?: string) => {
+    const checkIncidentRead = jest.fn(async (_ctx: unknown, _i: string, source: string, connectionId?: string) => {
       if (source === 'loki') return { allowed: false as const, code: 'outside-room-scope' as const, reason: outside };
       if (connectionId && connectionId !== 'web-edge') {
         return { allowed: false as const, code: 'outside-room-scope' as const, reason: 'outside-room-scope: the staging connection is not attached to this room.' };
@@ -171,6 +171,10 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
       { agentInstanceId: 'mcp-grant:g2' },
     );
 
+    // The scope check gets the caller's context and the catalog already read, so it never lists it again.
+    expect(checkIncidentRead).toHaveBeenCalledWith({ tenantId: 't', actorId: 'h-maya' }, 'inc-1', 'loki', undefined, orgCatalog);
+    expect(listPlugins).toHaveBeenCalledTimes(1);
+
     // Another connection of the attached integration: refused the same way.
     const staging = await reader.querySignals(scope as never, incident as never, { source: 'cloudwatch', operation: 'read', connection: 'staging' });
     expect(staging).toMatchObject({ refused: true, reason: 'outside-room-scope' });
@@ -186,6 +190,9 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
     // Not connected at all still says so first, rather than suggesting to attach it.
     const unknown = await reader.querySignals(scope as never, incident as never, { source: 'datadog', operation: 'read' });
     expect(unknown).toEqual({ refused: true, reason: 'unknown-source' });
+    const unknownConnection = await reader.querySignals(scope as never, incident as never, { source: 'cloudwatch', operation: 'read', connection: 'prod' });
+    expect(unknownConnection).toEqual({ refused: true, reason: 'unknown-source' });
+    expect(checkIncidentRead).not.toHaveBeenCalledWith(expect.anything(), 'inc-1', 'datadog', undefined, orgCatalog);
   });
 
   it('behavioural: openDecisions never quotes a gated finding in a participant\'s "doing" line', async () => {

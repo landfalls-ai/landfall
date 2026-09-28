@@ -83,6 +83,22 @@ export function applyCatalogScope(
   return plugins.filter((p) => attached.some((a) => covers(a, p.source, p.connectionId, integrationOf)));
 }
 
+/** Whether the organization's catalog has an entry a read of `source` (on the
+ * named connection, when one is named) would reach: the one "is this
+ * connected at all" test both agent surfaces share. The hosted connector's
+ * `query_signals` answers `unknown-source` for a read this rejects, and
+ * {@link SignalsService.checkIncidentRead} never refuses such a read on scope
+ * grounds, because a scope refusal tells the agent to ask for the source to be
+ * attached and nobody can attach a source the organization has not connected
+ * (`RoomContextService` answers `unknown source`). Pure. */
+export function catalogServes(
+  catalog: readonly ConnectedPlugin[],
+  source: string,
+  connectionId: string | undefined,
+): boolean {
+  return catalog.some((p) => p.source === source && (!connectionId || p.connectionId === connectionId));
+}
+
 /** Whether one read of `source` falls inside the room's scope. `connectionId`
  * on an allowed read is the connection to read: the caller's own, or the one
  * connection the room attached for that integration when the caller named
@@ -277,14 +293,56 @@ export class SignalsService {
    * incident-scoped invoke route and the hosted connector's `query_signals`
    * both ask this, so a source the catalog does not list cannot be read by
    * naming it anyway (see {@link checkScopedRead}).
+   *
+   * A scope refusal is only ever given for something the organization has
+   * connected. For a source (or named connection) it has not, the read is let
+   * through with the caller's own connection, so the credential resolver
+   * answers it exactly as it would in a room with nothing attached
+   * (`not-configured`, `unknown-source`, `unknown-connection`, ...). The hosted
+   * connector answers the same read `unknown-source` before it gets here; both
+   * say "not connected", and neither points the agent at an attachment nobody
+   * can make. `catalog` is the organization's listing when the caller already
+   * holds it.
    */
   async checkIncidentRead(
-    tenantId: string,
+    ctx: TenantContext,
     incidentId: string,
     source: string,
     connectionId?: string,
+    catalog?: readonly ConnectedPlugin[],
   ): Promise<ScopedRead> {
-    return checkScopedRead(await this.scopeFor(tenantId, incidentId), source, connectionId, this.integrationOf());
+    const scoped = checkScopedRead(await this.scopeFor(ctx.tenantId, incidentId), source, connectionId, this.integrationOf());
+    if (scoped.allowed || (await this.isConnected(ctx, source, connectionId, catalog))) return scoped;
+    return { allowed: true, ...(connectionId ? { connectionId } : {}) };
+  }
+
+  /**
+   * Whether the organization has connected what a read names, for
+   * {@link checkIncidentRead}. The catalog answers first ({@link catalogServes},
+   * the hosted connector's own test). When it says no, the credential resolver
+   * the read itself would reach is asked too: the listing is cached for up to
+   * a minute, so a connection just added on another instance can resolve
+   * before it lists, and letting that read through would read a source the
+   * room did not attach. Fails closed: when either answer cannot be had, the
+   * source counts as connected and the scope refusal stands.
+   */
+  private async isConnected(
+    ctx: TenantContext,
+    source: string,
+    connectionId: string | undefined,
+    catalog: readonly ConnectedPlugin[] | undefined,
+  ): Promise<boolean> {
+    try {
+      if (catalogServes(catalog ?? (await this.listPlugins(ctx.tenantId)), source, connectionId)) return true;
+      const resolved = await this.pluginFor(
+        { tenantId: ctx.tenantId, actorId: ctx.actorId, ...(connectionId ? { connectionId } : {}) },
+        source,
+      );
+      return 'plugin' in resolved;
+    } catch (error) {
+      this.logger.debug(`connected check for ${source} failed, keeping the room scope refusal: ${errorMessage(error)}`);
+      return true;
+    }
   }
 
   /**

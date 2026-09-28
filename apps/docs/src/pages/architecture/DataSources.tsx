@@ -99,10 +99,12 @@ export function DataSourcesArchitectureDoc(): React.ReactElement {
           then <strong>Source</strong>), a joining agent&apos;s catalog narrows to it. An
           attachment names a connection, such as <em>AWS web-edge</em>, so the catalog keeps every
           source that connection serves (CloudWatch, GuardDuty, Security Hub and WAF for AWS) and
-          drops the organization&apos;s other connections. A read of a source outside the room&apos;s
-          attachments is refused with a reason that says which sources are attached. Attaching a
-          connection that serves no signals, such as Slack, leaves the catalog whole. Beacon is told
-          which sources are attached in its brief.
+          drops the organization&apos;s other connections. A read of a connected source outside the
+          room&apos;s attachments is refused with a reason that says which sources are attached. A
+          source the organization never connected gets the same &ldquo;not connected&rdquo; answer
+          it gets in any room, since nobody could attach it. Attaching a connection that serves no
+          signals, such as Slack, leaves the catalog whole. Beacon is told which sources are
+          attached in its brief.
         </p>
         <div className="flow">
           <div className="flow-node">
