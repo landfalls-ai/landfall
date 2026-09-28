@@ -4,7 +4,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getIncidentEvents, listCommsMessages, getOnCallJoinStates } from '../api';
-import { AgentMark, Badge, SectionLabel, StatusDot, providerLabel, severityTone, statusTone } from '@landfall/warroom-ui';
+import { Badge, SectionLabel, StatusDot, providerLabel, severityTone, statusTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { useElapsed } from '@landfall/warroom-ui';
@@ -17,6 +17,11 @@ import { useOrgName } from '../hooks/useOrgName';
 import { joinDisplay } from './onCallJoinDisplay';
 import { ResolveControl } from '@landfall/warroom-ui';
 import { useResolveIncident } from '@landfall/warroom-ui';
+
+/** "1 update approved" / "3 updates approved". */
+export function updatesApprovedLabel(n: number): string {
+  return `${n} ${n === 1 ? 'update' : 'updates'} approved`;
+}
 
 export function StatusPage({
   slug,
@@ -55,7 +60,10 @@ export function StatusPage({
   const endedAt = incidentEndedAt(events ?? []);
   const elapsed = useElapsed(detectedAt, endedAt);
   const resolved = isEndedStatus(meta.status);
-  const sent = (messages ?? []).filter((m) => m.sent);
+  // 2026-09-28 (comms copy): an update counts once a person approved it and it
+  // went through the send step, delivered or (with no channel connected)
+  // recorded in the room. A failed send is not an update anyone received.
+  const sent = (messages ?? []).filter((m) => m.status === 'sent');
   // Feature 20260817-095429 (FR-007): the same Resolve / Reopen control the
   // war-room header has, from the same hook.
   const resolveCtl = useResolveIncident(slug, incident);
@@ -97,7 +105,7 @@ export function StatusPage({
       tab="status"
       note={
         <>
-          <AgentMark /> Auto-created & maintained by the Comms Agent
+          Built from the room&apos;s state and the updates people approved
         </>
       }
     >
@@ -123,7 +131,7 @@ export function StatusPage({
             <b style={{ color: 'var(--t1)' }}>
               <StatusDot tone={statusTone(meta.status)} /> {meta.status}
             </b>
-            {sent.length > 0 && <> · {sent.length} update(s) published</>}
+            {sent.length > 0 && <> · {updatesApprovedLabel(sent.length)}</>}
             {'  '}
             <ResolveControl
               status={meta.status}
@@ -168,7 +176,7 @@ export function StatusPage({
         <div className="sp-tile">
           <SectionLabel>Updates</SectionLabel>
           <div className="sp-tile-value">{sent.length}</div>
-          <div className="sp-tile-sub">approved &amp; published</div>
+          <div className="sp-tile-sub">approved by a person</div>
         </div>
         {findingCount > 0 && (
           <div className="sp-tile">
@@ -239,9 +247,8 @@ export function StatusPage({
                 <span style={{ flex: 1, minWidth: 220 }}>
                   <span className="doc-prose">{m.body}</span>
                   <span className="sp-update-attr" style={{ display: 'block' }}>
-                    ✦ Drafted by Comms Agent
-                    {m.approvedBy ? ` · approved by ${m.approvedBy}` : ''}
-                    {m.simulated ? ' · simulated' : ''}
+                    {m.approvedByName ? `Approved by ${m.approvedByName}` : 'Approved'}
+                    {m.simulated ? ' · recorded in the room, not delivered' : ''}
                   </span>
                 </span>
               </div>
@@ -249,15 +256,14 @@ export function StatusPage({
           </div>
         ) : (
           <p className="doc-prose">
-            No published updates yet — updates appear here once a human approves &amp; sends them
-            from the Comms page.
+            No updates yet. An update shows here once a person approves it on the Comms tab.
           </p>
         )}
       </div>
 
       <div className="doc-footer-note">
-        Published updates are human-approved; the live-investigation feed reflects findings as
-        every participant (human or agent) posts them to the incident timeline.
+        Every update here was approved by a person. The live investigation feed shows findings as
+        each participant, person or agent, posts them to the room.
       </div>
     </DocShell>
   );

@@ -36,9 +36,18 @@ export class CommsController {
     return { pagerDutyIncidentId, opsgenieAlertId };
   }
 
+  /** The Comms tab's draft, built from the incident's state, plus whether the
+   * tab's channel is connected (`delivery`). `channel` defaults server-side. */
   @Get('status-update')
-  statusUpdate(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Query('impact') impact?: string, @Query('nextUpdateMins') nextUpdateMins?: string) {
-    return this.comms.statusUpdate(slug, incidentId, { impact, nextUpdateMins: nextUpdateMins ? Number(nextUpdateMins) : undefined });
+  statusUpdate(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('impact') impact?: string,
+    @Query('nextUpdateMins') nextUpdateMins?: string,
+    @Query('channel') channel?: string,
+  ) {
+    const mins = nextUpdateMins ? Number(nextUpdateMins) : undefined;
+    return this.comms.statusUpdate(slug, incidentId, { impact, nextUpdateMins: mins !== undefined && Number.isFinite(mins) ? mins : undefined, channel });
   }
 
   @Post('messages')

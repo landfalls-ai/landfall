@@ -1,11 +1,28 @@
 // Stakeholder comms (feature 009): status-update drafts + the approval-gated
-// (simulated) channel mirror. Nothing leaves the system without approval.
+// channel mirror. Nothing leaves the system without a person's approval, and
+// with no channel connected an approved message is recorded in the room only.
 import { fetchJson, incidentPath } from '@landfall/warroom-ui';
 
+/** Whether an approved message to the tab's channel reaches anyone. */
+export interface CommsDelivery {
+  channel: string;
+  /** False when no channel is connected: the message is recorded in the room
+   * and not delivered anywhere. */
+  connected: boolean;
+}
+
+/** The server's draft, built from the incident's current state. */
 export interface StatusUpdateDraft {
   text: string;
-  severity: string;
+  title?: string;
+  /** `SEV-2` etc., or null when the incident has no severity yet. */
+  severity: string | null;
+  /** investigating | identified | monitoring | resolved */
   status: string;
+  cause?: string | null;
+  nextUpdate?: string;
+  /** Absent from an older server; the page then says nothing about delivery. */
+  delivery?: CommsDelivery;
 }
 
 export interface CommsDraftResponse {
@@ -27,14 +44,20 @@ export async function getStatusUpdateDraft(
   return fetchJson(`${incidentPath(slug, incident)}/comms/status-update`);
 }
 
+/**
+ * Record a draft. `body` is the text the person is looking at (and may have
+ * edited): the approval that follows is bound to exactly this text. Without
+ * it the server builds the body from the incident's state itself.
+ */
 export async function draftCommsMessage(
   slug: string,
   incident: string,
   channel: string,
+  body?: string,
 ): Promise<CommsDraftResponse> {
   return fetchJson(`${incidentPath(slug, incident)}/comms/messages`, {
     method: 'POST',
-    body: { channel },
+    body: body !== undefined ? { channel, body } : { channel },
   });
 }
 
@@ -72,6 +95,8 @@ export interface OutboundMessage {
   approvedByHuman: boolean;
   approvedVersion?: string;
   approvedBy?: string;
+  /** The approver's display name; absent on messages approved before it was recorded. */
+  approvedByName?: string;
   sent: boolean;
   sentBy?: string;
   simulated?: boolean;
