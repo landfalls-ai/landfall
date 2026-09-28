@@ -1,7 +1,7 @@
 // brief.spec.ts — feature 116, US1. assembleFrame() composes existing
 // judgments (projectVetting/projectClaims/classifyClaims/projectTracks)
 // correctly, including the gate-off trap classifyClaims itself documents.
-import { admittedEvent, stagedEvent, positionEvent, projectAttention, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
+import { admittedEvent, autonomousModeEnabledEvent, stagedEvent, positionEvent, projectAttention, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
 import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
 import { assembleFrame, renderAwaitingDecisionLine, AWAITING_DECISION_PREFIX, type AssembleFrameOptions } from '../src/brief';
 import type { FrameEvent, FrameIncidentSummary, FrameParticipant } from '../src/types';
@@ -365,6 +365,29 @@ describe('assembleFrame — an agent viewer receives only the claims it may see 
     const agentFacing = JSON.stringify({ brief: frame.brief, attention });
     expect(agentFacing).not.toContain('replica lag');
     expect(agentFacing).not.toContain('retry storm');
+  });
+
+  it('with autonomous mode on, shows every agent the observations waiting for a vote, and still nothing above them', () => {
+    // Feature 20260920-132909 (US2): agents alone may admit a plain
+    // observation while a person has switched the mode on, and they can only
+    // agree with what they are shown. The brief and the vote requests show it
+    // together; a root-cause claim stays held back from both.
+    const raviAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi', displayName: 'Ravi IC', edgeAgentLabel: 'Codex', kind: 'agent' };
+    const all = [
+      wrap(autonomousModeEnabledEvent({ actor: ravi, reason: 'stepping away' }, T(4))),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'ravi agent saw a retry storm', actor: raviAgent }, T(5))),
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the retry storm caused the outage', actor: ravi }, T(6))),
+    ];
+    const viewer = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' };
+    const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer });
+    const attention = projectAttention(all as never, { ...danaAgent, agentInstanceId: 'ag-dana' }, { admission: { gateEnabled: true } });
+
+    expect(frame.brief.awaitingDecision.map((it) => it.seq)).toEqual([1]);
+    expect(attention.votesAwaited.map((v) => v.claimSeq)).toEqual([1]);
+    expect(attention.waitingForPeople?.count).toBe(1);
+    const agentFacing = JSON.stringify({ brief: frame.brief, attention });
+    expect(agentFacing).toContain('retry storm');
+    expect(agentFacing).not.toContain('caused the outage');
   });
 
   it('once admitted, every agent receives it as established', () => {

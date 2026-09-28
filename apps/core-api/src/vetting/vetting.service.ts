@@ -267,8 +267,9 @@ export class VettingService {
    * An AGENT reader (a verified `agentInstanceId`) is held to the admission
    * gate here exactly as it is on get_brief, get_updates and search: its vote
    * requests carry only claims it may already read (admitted, or staged by its
-   * own human or by itself, and not quarantined) and may count a vote on (never
-   * its own person's, `onAuthorsSide`), and every other staged claim
+   * own human or by itself, or a staged plain observation while autonomous
+   * mode is on, and not quarantined) and may count a vote on (never its own
+   * person's, `onAuthorsSide`), and every other staged claim
    * awaiting a position arrives as a count in `waitingForPeople`, with no
    * statement, name or seq. The bridge prepends vote requests to the agent's
    * next tool result, so before this the channel handed every teammate's

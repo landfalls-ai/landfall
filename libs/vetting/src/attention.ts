@@ -44,7 +44,10 @@
 // get exactly what they got before. A claim the agent's own person staged is
 // readable but never asked about: the agent is on that person's side, and the
 // claim needs a vote from someone else. The same goes for a person and a claim
-// their own agent posted.
+// their own agent posted. While a person has switched autonomous mode on, a
+// staged plain observation is readable by every agent (`agentMayReadClaim`'s
+// one exception), so those are asked about in full: agreeing on them is the
+// whole point of the mode.
 //
 // SCOPE, STATED RATHER THAN ASSUMED. A 029 item flagged by someone else, which
 // this participant neither posted nor cited, is NOT reported — the ticket's
@@ -235,8 +238,9 @@ export function projectAttention(
   const agentReader = isAgentActor(participant);
   const admittedSeqs = new Set(claims.admittedSeqs);
   const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
+  const readOpts = { autonomousMode: claims.isAutonomousModeOn === true };
   const readable = (claim: Claim): boolean =>
-    !agentReader || (!quarantinedSeqs.has(claim.seq) && agentMayReadClaim(claim, participant, admittedSeqs));
+    !agentReader || (!quarantinedSeqs.has(claim.seq) && agentMayReadClaim(claim, participant, admittedSeqs, readOpts));
 
   // ---- (a) staged claims awaiting THIS participant's position.
   // With the gate disabled `projectClaims` admits everything (invariant 15), so

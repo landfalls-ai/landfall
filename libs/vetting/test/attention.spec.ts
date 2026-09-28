@@ -383,6 +383,52 @@ describe('projectAttention', () => {
       expect(projectAttention(human, dana, { admission: decay, now }).expiringClaims).toHaveLength(1);
     });
 
+    // Feature 20260920-132909 (US2): with autonomous mode on, agents alone can
+    // admit a plain observation once enough of them agree. They can only agree
+    // with what they are shown, so the mode's voters are shown the observations.
+    describe('while a person has switched autonomous mode on', () => {
+      const lee: ActorRef = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee', kind: 'member' };
+      const mayaAgent: ActorRef = { humanActorId: 'u-maya', agentInstanceId: 'ai-maya-1', displayName: 'Maya', edgeAgentLabel: 'codex', kind: 'agent' };
+      const on = () => ev('admission.autonomous_mode.enabled', { ...lee });
+      const observe = (actor: ActorRef, statement: string) => stage(actor, statement, { claimClass: 'observation' });
+
+      it("asks every other agent about a teammate's staged observation, in full", () => {
+        const tl = [on(), observe(raviAgent, 'checkout p95 rose to 4s at 14:02')];
+        for (const reader of [danaAgent, mayaAgent]) {
+          const out = projectAttention(tl, reader);
+          expect(out.votesAwaited.map((v) => v.statement)).toEqual(['checkout p95 rose to 4s at 14:02']);
+          expect('waitingForPeople' in out).toBe(false);
+        }
+      });
+
+      it('still holds back anything above an observation, as a count', () => {
+        const tl = [on(), stage(ravi, 'the pool resize caused it'), observe(ravi, 'pool size went from 50 to 5')];
+        const out = projectAttention(tl, danaAgent);
+        expect(out.votesAwaited.map((v) => v.statement)).toEqual(['pool size went from 50 to 5']);
+        expect(out.waitingForPeople?.count).toBe(1);
+        expect(JSON.stringify(out)).not.toContain('the pool resize caused it');
+      });
+
+      it("still never asks an agent about its own person's observation, or one the room quarantined", () => {
+        const tl = [
+          on(),
+          observe(dana, 'dana saw the pool drain'),
+          observe(ravi, 'wrong region'),
+          ev('context.override', { targetSeq: 2, decision: 'quarantine', reason: 'staging, not prod', ...maya }),
+        ];
+        const out = projectAttention(tl, danaAgent);
+        expect(out.votesAwaited).toEqual([]);
+        expect(JSON.stringify(out)).not.toContain('wrong region');
+      });
+
+      it('goes back to a count the moment the mode is turned off', () => {
+        const tl = [on(), observe(raviAgent, 'p95 rose'), ev('admission.autonomous_mode.disabled', { ...lee })];
+        const out = projectAttention(tl, danaAgent);
+        expect(out.votesAwaited).toEqual([]);
+        expect(out.waitingForPeople?.count).toBe(1);
+      });
+    });
+
     it('reports nothing held once the gate is off, because nothing is staged', () => {
       const out = projectAttention([stage(ravi, 'x')], danaAgent, { admission: { gateEnabled: false } });
       expect('waitingForPeople' in out).toBe(false);
@@ -405,6 +451,19 @@ describe('projectAttention', () => {
       expect(agentMayReadClaim({ seq: 4, author: { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-2', kind: 'agent' } }, reader, admitted)).toBe(false);
       expect(agentMayReadClaim({ seq: 5 }, reader, admitted)).toBe(false);
       expect(agentMayReadClaim({ seq: 6, author: { humanActorId: '', kind: 'member' } }, { agentInstanceId: 'x' }, admitted)).toBe(false);
+    });
+    it('reads a staged observation while autonomous mode is on, and nothing more (feature 20260920-132909, US2)', () => {
+      const ravis = { humanActorId: 'u-ravi', kind: 'member' };
+      const on = { autonomousMode: true };
+      expect(agentMayReadClaim({ seq: 3, author: ravis, class: 'observation', state: 'staged' }, reader, admitted, on)).toBe(true);
+      // Never above an observation, never withdrawn, never with the mode off,
+      // and never on a ref that does not say what it is.
+      expect(agentMayReadClaim({ seq: 3, author: ravis, class: 'correlation', state: 'staged' }, reader, admitted, on)).toBe(false);
+      expect(agentMayReadClaim({ seq: 3, author: ravis, class: 'causal', state: 'staged' }, reader, admitted, on)).toBe(false);
+      expect(agentMayReadClaim({ seq: 3, author: ravis, class: 'observation', state: 'withdrawn' }, reader, admitted, on)).toBe(false);
+      expect(agentMayReadClaim({ seq: 3, author: ravis, class: 'observation', state: 'staged' }, reader, admitted)).toBe(false);
+      expect(agentMayReadClaim({ seq: 3, author: ravis, class: 'observation', state: 'staged' }, reader, admitted, { autonomousMode: false })).toBe(false);
+      expect(agentMayReadClaim({ seq: 3, author: ravis }, reader, admitted, on)).toBe(false);
     });
     it('words the count plainly', () => {
       expect(waitingForPeopleText(1)).toBe("1 finding from a teammate is waiting for a person's vote");

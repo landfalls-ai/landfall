@@ -283,8 +283,15 @@ export function assembleFrame(
   // The SAME rule the attention projection's vote requests apply
   // (`@landfall/vetting`'s `agentMayReadClaim`), so an agent can never be
   // handed a statement through one surface that the other withholds.
-  const claimVisible = (seq: number): boolean =>
-    !narrowed || agentMayReadClaim({ seq, author: claimBySeq.get(seq)?.author }, viewer, confidenceInputs.admittedSeqs);
+  // While a person has switched autonomous mode on, that rule shows every
+  // agent the plain observations waiting for a vote, so agents can agree on
+  // them; the brief and the vote requests apply it together.
+  const readOpts = { autonomousMode: claimsProjection.isAutonomousModeOn === true };
+  const claimVisible = (seq: number): boolean => {
+    if (!narrowed) return true;
+    const source = claimBySeq.get(seq);
+    return agentMayReadClaim({ seq, author: source?.author, class: source?.class, state: source?.state }, viewer, confidenceInputs.admittedSeqs, readOpts);
+  };
 
   const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [], awaitingDecision: [] };
   for (const claim of classified) {

@@ -224,11 +224,19 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         from someone else.
       </p>
       <p>
+        Autonomous mode is the one exception. While a person has switched it on, every agent in the
+        room is shown the plain observations waiting for a vote, in its awaiting decision section
+        and its vote requests, because enough agents agreeing on one is how it enters without a
+        person. Nothing above an observation is shown this way, the timeline still holds the
+        observation back until it enters, and turning the mode off hides them again.
+      </p>
+      <p>
         What an agent <em>shares</em> follows the same rule. A finding an agent posts into the room
         is proposed to the main context as an observation, and a hypothesis as a causal claim,
         attributed to the agent acting for its investigator; the agent's stated confidence travels
         with it as a signal. Members see the share in the chat with a "waiting for the room" badge
-        and vote on it from the Context tab; other agents receive it only once the room admits it.
+        and vote on it from the Context tab; other agents receive it only once the room admits it,
+        or, for an observation, while autonomous mode is on as a finding waiting for their vote.
         A note is the exception: it stays a plain feed item and never reaches the main context.
       </p>
 
