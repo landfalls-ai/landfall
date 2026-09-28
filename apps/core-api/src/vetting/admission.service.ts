@@ -66,6 +66,31 @@ export const ADMIN_ADMIT_FORBIDDEN_MESSAGE = 'admitting an item directly is rese
 // loosen-vs-tighten asymmetry.
 export const AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE = 'turning on autonomous mode is reserved for an organization admin';
 
+/** The refusal a person sees voting on a claim their own agent posted.
+ * Posting a finding already counts as its author's vote (2026-09-28 rule,
+ * `libs/vetting/src/governance.ts`); a second vote from the same side is
+ * never counted by `decideAdmission`, so the server says so instead of
+ * recording it and answering 2xx. */
+export const OWN_AGENT_VOTE_MESSAGE = 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.';
+
+/** The same refusal, worded for the authoring agent voting on its own claim. */
+export const AUTHOR_AGENT_VOTE_MESSAGE = 'Posting this already counted as your vote. It needs a vote from someone other than you.';
+
+/**
+ * Whether `voter`'s position on a claim by `author` is one `decideAdmission`
+ * excludes as the author's own: a human (non-agent) voting on a claim made by
+ * the agent that acts for them, or the authoring agent instance voting on its
+ * own claim. Mirrors `libs/vetting/src/admission.ts`'s `isOwner` and author-key
+ * exclusion; it does not change what counts.
+ */
+export function isOwnAgentsClaim(voter: ActorRef, author: ActorRef | undefined): boolean {
+  if (!author || author.kind !== 'agent') return false;
+  if (voter.kind !== 'agent') {
+    return Boolean(author.humanActorId && voter.humanActorId === author.humanActorId);
+  }
+  return voterKey(voter) === voterKey(author);
+}
+
 // The gate resolution itself moved to AdmissionGateService — see that file's
 // header for why. Re-exported here so existing importers are unaffected.
 export type { EffectiveGate, StoredAdmissionPolicy };
@@ -169,9 +194,18 @@ export class AdmissionService {
   ): Promise<{ ok: true; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
-    this.assertClaim(tl, claimSeq);
+    const staged = this.assertClaim(tl, claimSeq);
     const position: Position = body.position === 'contest' ? 'contest' : 'corroborate';
     const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    // `decideAdmission` excludes a vote by the claim's author and by the human
+    // an agent-authored claim's agent acts for. Recording such a vote and
+    // answering 2xx told the voter it counted when it never could, so the
+    // same two cases are refused here, before anything is appended. The
+    // counting rule itself is unchanged; this only stops the silent no-op.
+    const author = this.claimAuthor(tl, staged);
+    if (isOwnAgentsClaim(actor, author)) {
+      throw new ConflictException(actor.kind === 'agent' ? AUTHOR_AGENT_VOTE_MESSAGE : OWN_AGENT_VOTE_MESSAGE);
+    }
     const ev = positionEvent({ claimSeq, position, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     const projection = await this.reconcile(slug, incidentId);
@@ -454,6 +488,20 @@ export class AdmissionService {
       if (!best || seq > best.seq) best = { seq, type: e.type };
     }
     return best?.type;
+  }
+
+  /** A claim's author, derived exactly as the projection (and so the
+   * admission decision) derives it, with the staged payload as a fallback. */
+  private claimAuthor(tl: VettingEvent[], staged: VettingEvent): ActorRef {
+    const projected = projectClaims(tl, { gateEnabled: true }).claims.find((c) => c.seq === staged.seq)?.author;
+    if (projected) return projected;
+    const p = staged.payload ?? {};
+    return {
+      humanActorId: String(p['humanActorId'] ?? ''),
+      agentInstanceId: String(p['agentInstanceId'] ?? ''),
+      displayName: String(p['displayName'] ?? ''),
+      kind: p['kind'] as ActorRef['kind'],
+    };
   }
 
   private assertClaim(tl: VettingEvent[], claimSeq: number): VettingEvent {

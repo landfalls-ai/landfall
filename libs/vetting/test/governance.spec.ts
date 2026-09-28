@@ -401,10 +401,23 @@ describe('an agent-authored claim: the owning human is not a corroborator (featu
     ];
     const own = projectGovernance(events, { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
     expect(own.state).toBe('waiting');
-    expect(own.positions).toEqual([]);
-    expect(own.tally.for).toBe(0);
+    // 2026-09-28: posting is the author's vote. It is the only "for" here; the
+    // owning human's separate vote adds nothing (it is the same voice).
+    expect(own.positions).toEqual([expect.objectContaining({ position: 'support', byPosting: true, reason: 'posted it' })]);
+    expect(own.tally.for).toBe(1);
+    expect(own.tally.required).toBe(2);
 
     const other = projectGovernance([...events, built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: lee }, at(3)), 3)], { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
-    expect(other.tally.for).toBe(1);
+    expect(other.tally.for).toBe(2);
+    expect(other.state).toBe('in-context');
+  });
+
+  it('the author’s implied vote never admits a claim on its own', () => {
+    const events: VettingEvent[] = [
+      built(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: danaAgent, provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'RDS CPU at 91%' }] }, at(1)), 1),
+    ];
+    const item = projectGovernance(events, { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(item.tally.for).toBe(1);
+    expect(item.state).toBe('waiting');
   });
 });
