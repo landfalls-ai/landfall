@@ -1135,6 +1135,52 @@ export class IntegrationsService {
     return (await this.getEgressStatus(slug)).realEgressEnabled;
   }
 
+  /**
+   * Would a comms send through the adapter `providerId` actually reach that
+   * provider for this tenant? (2026-09-28, the Comms tab's line under its
+   * button.) `isRealEgress` is not that question: it is true when ANY chat
+   * provider is connected, and every chat adapter is then registered, so an
+   * org with only Teams would otherwise be told a `#channel` update "goes to
+   * #incidents" and then watch Slack fail with "not configured".
+   *
+   * The answer is the non-secret half of what each adapter resolves at send
+   * time, read WITHOUT a secret because the tab polls it:
+   *   - `slack` | `teams` | `telegram`: real egress enabled AND exactly one
+   *     configured connection for that provider (the `resolveConnection` rule
+   *     `configWithSecrets` applies, so two workspaces, which the send path
+   *     refuses to guess between, read as not ready);
+   *   - `buzz`: the same, and the relay has admitted its bot, as
+   *     `getEgressStatus` requires;
+   *   - `pagerduty` | `opsgenie`: that provider's OWN write flag (independent
+   *     of chat egress, M5) AND exactly one connection, the non-secret half of
+   *     `pagerDutyWriteAccessFor`/`opsgenieWriteAccessFor`.
+   * Any other id (the dry-run and local-mock adapters, and email, which has no
+   * per-tenant connection and is decided by the caller that holds the mail
+   * transport) reads false here. The send path still resolves the credentials
+   * itself and records a failure when they are gone.
+   */
+  async commsProviderReady(slug: string, providerId: string): Promise<boolean> {
+    const tenantId = await this.tenantId(slug);
+    const list = await this.store.list(tenantId);
+    const marker = (id: string) => list.find((c) => c.integrationId === id)?.nonSecrets ?? {};
+    const resolution = resolveConnection(providerId, list);
+    if (resolution.status !== 'ok') return false;
+    const entry = list.find((c) => c.integrationId === providerId && c.connectionId === resolution.connectionId);
+    switch (providerId) {
+      case 'slack':
+      case 'teams':
+      case 'telegram':
+        return Boolean(marker(EGRESS_FLAG_ID)['realEgressEnabled']);
+      case 'buzz':
+        return Boolean(marker(EGRESS_FLAG_ID)['realEgressEnabled'] && entry?.nonSecrets?.['membershipVerifiedAt']);
+      case 'pagerduty':
+      case 'opsgenie':
+        return Boolean(marker(this.pagingFlagId(providerId))['writeEnabled']);
+      default:
+        return false;
+    }
+  }
+
   /** Admin-only, audited enable/disable of real egress for a tenant (FR-016). The
    * caller (controller) enforces the admin policy + records the audit event. */
   async setRealEgress(slug: string, enabled: boolean): Promise<EgressStatus> {
