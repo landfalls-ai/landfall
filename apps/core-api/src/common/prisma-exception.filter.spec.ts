@@ -17,6 +17,10 @@ describe('httpExceptionForPrisma', () => {
     expect(httpExceptionForPrisma(prismaError('P2025'))).toBeInstanceOf(NotFoundException);
   });
 
+  it('answers a malformed uuid (P2023) with 404, not 500', () => {
+    expect(httpExceptionForPrisma(prismaError('P2023'))).toBeInstanceOf(NotFoundException);
+  });
+
   it('leaves every other code alone (still a 500)', () => {
     expect(httpExceptionForPrisma(prismaError('P2034'))).toBeUndefined();
   });

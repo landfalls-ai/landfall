@@ -375,6 +375,17 @@ export class OnCallService {
   /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
    * (mirrors `appendResolvedEvent`). */
   private async appendScheduleResolvedEvent(slug: string, incidentId: string, resolution: Omit<ScheduleResolution, 'lookupSeq'>): Promise<number> {
+    // 2026-09-28: append only when the answer CHANGED. Every viewer's on-call
+    // panel mount (and the handoff sweep) re-resolves, so an unchanged schedule
+    // used to add one identical row every few minutes to an open room (room 160
+    // gathered seven in an afternoon), each one waking every agent's hooks.
+    // The latest resolution stands until the picture itself moves; `at` and
+    // `query` are when and how we asked, not what we learned.
+    const existing = await this.timeline(slug, incidentId);
+    if (existing.some((e) => e.type === ONCALL_EVENT_TYPES.scheduleResolved)) {
+      const latest = projectScheduleResolution(existing);
+      if (sameScheduleAnswer(latest, resolution)) return latest.lookupSeq;
+    }
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -1064,4 +1075,22 @@ export class OnCallService {
     }
     throw new ConflictException('could not append oncall event after retries');
   }
+}
+
+/** Whether two schedule resolutions say the same thing: outcome, schedule,
+ * detail and who is on call (current and next shift, responders and times).
+ * When and how the lookup ran (`at`, `query`, `lookupSeq`) is ignored. */
+export function sameScheduleAnswer(
+  a: Omit<ScheduleResolution, 'lookupSeq'>,
+  b: Omit<ScheduleResolution, 'lookupSeq'>,
+): boolean {
+  const shift = (s: ScheduleResolution['current']) =>
+    s ? { startsAt: s.startsAt, endsAt: s.endsAt, responders: s.responders.map((r) => r.responderId).sort() } : null;
+  return (
+    a.outcome === b.outcome &&
+    a.scheduleRef === b.scheduleRef &&
+    (a.detail ?? '') === (b.detail ?? '') &&
+    JSON.stringify(shift(a.current)) === JSON.stringify(shift(b.current)) &&
+    JSON.stringify(shift(a.next)) === JSON.stringify(shift(b.next))
+  );
 }

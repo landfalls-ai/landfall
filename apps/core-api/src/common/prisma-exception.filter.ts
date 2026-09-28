@@ -29,6 +29,11 @@ export function httpExceptionForPrisma(
     // A record required by the operation (update, delete, connect) was not found.
     case 'P2025':
       return new NotFoundException('Record not found');
+    // Inconsistent column data: in practice a malformed uuid in a route
+    // parameter (`/incidents/undefined/...`). The row cannot exist, so this is
+    // a 404 like any other missing record, and the id format is not echoed.
+    case 'P2023':
+      return new NotFoundException('Record not found');
     default:
       return undefined;
   }

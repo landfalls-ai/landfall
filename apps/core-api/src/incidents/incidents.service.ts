@@ -1093,6 +1093,12 @@ export class IncidentsService {
     tx: DbClient,
     incidentId: string,
   ): Promise<void> {
+    // 2026-09-28: a malformed id ("undefined" from a caller's missing argument)
+    // is simply not an incident. Without this, Postgres rejects the uuid cast,
+    // Prisma raises P2023 and the caller got a 500.
+    if (!UUID_RE.test(incidentId)) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
     const incident = await tx.incident.findUnique({
       where: { id: incidentId },
       select: { id: true },
