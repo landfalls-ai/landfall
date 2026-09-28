@@ -412,6 +412,21 @@ describe('an agent-authored claim: the owning human is not a corroborator (featu
     expect(other.state).toBe('in-context');
   });
 
+  it('keeps a person’s own agent out of the tally on the person’s hand-staged claim (2026-09-29)', () => {
+    const events: VettingEvent[] = [
+      built(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: dana }, at(1)), 1),
+      built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: danaAgent }, at(2)), 2),
+    ];
+    const own = projectGovernance(events, { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(own.state).toBe('waiting');
+    expect(own.tally.for).toBe(1);
+    expect(own.positions).toEqual([expect.objectContaining({ byPosting: true })]);
+
+    const other = projectGovernance([...events, built(positionEvent({ claimSeq: 1, position: 'corroborate', actor: leeAgent }, at(3)), 3)], { gate: { mode: 'on' }, roster }).items.find((i) => i.kind === 'finding')!;
+    expect(other.tally.for).toBe(2);
+    expect(other.state).toBe('in-context');
+  });
+
   it('the author’s implied vote never admits a claim on its own', () => {
     const events: VettingEvent[] = [
       built(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: danaAgent, provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'RDS CPU at 91%' }] }, at(1)), 1),

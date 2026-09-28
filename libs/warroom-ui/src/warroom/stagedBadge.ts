@@ -107,6 +107,10 @@ interface Voter {
   key: string;
   name: string;
   contest: boolean;
+  /** The person the voter is or acts for, and whether it is an agent: enough
+   * to leave out the author's side (`onAuthorsSide` in `@landfall/vetting`). */
+  human: string;
+  isAgent: boolean;
 }
 
 function voterOf(p: Record<string, unknown>): { key: string; kind: string; human: string; agent: string; name: string } {
@@ -151,7 +155,7 @@ export function claimsBySourceSeq(
       let byVoter = positions.get(claimSeq);
       if (!byVoter) positions.set(claimSeq, (byVoter = new Map()));
       byVoter.delete(v.key); // one live position per voter: re-insert keeps order by latest
-      byVoter.set(v.key, { key: v.key, name: v.name, contest: e.type === 'claim.contested' || p['position'] === 'contest' });
+      byVoter.set(v.key, { key: v.key, name: v.name, contest: e.type === 'claim.contested' || p['position'] === 'contest', human: v.human, isAgent: v.kind === 'agent' });
     }
   }
 
@@ -184,8 +188,9 @@ export function claimsBySourceSeq(
 }
 
 /** Who admitted it: the corroborations the decision recorded (its outcome
- * snapshot), else the live supporting positions minus the author's own and
- * the owning human's (the same exclusions the admission bar applies). */
+ * snapshot), else the live supporting positions minus the author's side: the
+ * author, the person an authoring agent acts for, and an agent acting for a
+ * person author (the same exclusions the admission bar applies). */
 function corroboratorNames(
   admitted: Record<string, unknown>,
   byVoter: Map<string, Voter> | undefined,
@@ -201,10 +206,10 @@ function corroboratorNames(
   }
   if (names.length > 0 || !byVoter) return names;
   const author = voterOf((stagedEvent?.payload ?? {}) as Record<string, unknown>);
-  const owningHuman = author.kind === 'agent' ? author.human : '';
+  const authorIsAgent = author.kind === 'agent';
   for (const v of byVoter.values()) {
     if (v.contest || v.key === author.key) continue;
-    if (owningHuman && v.key === `human:${owningHuman}`) continue;
+    if (author.human && v.human === author.human && v.isAgent !== authorIsAgent) continue;
     add(v.name);
   }
   return names;

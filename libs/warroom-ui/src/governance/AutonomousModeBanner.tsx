@@ -37,7 +37,11 @@ export interface AutonomousModeBannerProps {
 }
 
 export const AUTONOMOUS_ON_TEXT =
-  'Agents can accept a plain observation on their own once enough of them agree. A person turned this on, and anything accepted this way is marked in its history.';
+  'Agents are shown the plain observations waiting for a vote, and can accept one on their own once enough of them agree. A person turned this on, and anything accepted this way is marked in its history.';
+/** The admin's "Turn on" explanation. Says what agents are shown, because that
+ * is part of what switching it on does (2026-09-29). */
+export const AUTONOMOUS_ENABLE_TITLE =
+  'Let agents accept plain observations on their own while nobody is around. While it is on, every agent in the room is shown the plain observations waiting for a vote so they can agree on them. You can turn it off at any time, and everyone in the room sees that it is on.';
 export const AUTONOMOUS_OFF_TEXT =
   'Off: nothing enters the main context until people in the room corroborate it.';
 
@@ -95,7 +99,7 @@ export function AutonomousModeSetting({ isAutonomousModeOn, viewerIsAdmin, canVo
       <Button
         variant="ghost"
         small
-        title="Let agents accept plain observations on their own while nobody is around. You can turn it off at any time, and everyone in the room sees that it is on."
+        title={AUTONOMOUS_ENABLE_TITLE}
         onClick={() => onEnable(reason.trim() || undefined)}
       >
         Turn on autonomous mode

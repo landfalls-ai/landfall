@@ -35,6 +35,7 @@ import { hasMemberIn, meetsCorroborationQuorum, tallyPositions } from './quorum'
 import {
   claimClassRank,
   isAgentActor,
+  onAuthorsSide,
   voterKey,
   type ActorRef,
   type AdmissionOutcome,
@@ -139,11 +140,10 @@ export function decideAdmission(
   // otherwise count as an ordinary member on their own agent's claim. Their
   // positions are excluded exactly like the author's — stricter, never a bar
   // lowering — so "a corroborator other than you" means the same thing whether
-  // you proposed by hand or through your agent.
-  const owningHuman = claim?.author?.kind === 'agent' && claim.author.humanActorId ? claim.author.humanActorId : undefined;
-  const isOwner = (actor: ActorRef | undefined): boolean =>
-    Boolean(owningHuman && actor && actor.kind !== 'agent' && actor.humanActorId === owningHuman);
-  const mine = (evidence?.positions ?? []).filter((p) => p && p.claimSeq === claim?.seq && !isOwner(p.actor));
+  // you proposed by hand or through your agent. 2026-09-29: the same holds the
+  // other way round, an agent acting for the person who staged the claim by
+  // hand. Both live in `onAuthorsSide`.
+  const mine = (evidence?.positions ?? []).filter((p) => p && p.claimSeq === claim?.seq && !onAuthorsSide(p.actor, claim?.author));
   const authorKey = claim?.author ? voterKey(claim.author) : undefined;
   const tally = tallyPositions(
     mine.map((p) => ({ actor: p.actor, support: p.position !== 'contest' })),

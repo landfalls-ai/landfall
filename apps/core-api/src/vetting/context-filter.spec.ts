@@ -3,8 +3,8 @@
 // so the SC-001 safety property holds at the enforcement point. The filter never
 // mutates events (hide-not-delete) and items that pass are unchanged (still
 // untrusted data — FR-007/SC-004: the filter decides membership only).
-import { BOOKKEEPING_TYPES, admittedOnly, agentVisible, excludeBookkeeping, excludeQuarantined, quarantinedSeqSet, shadowExclusions, type SeqRow, type ViewerRef } from './context-filter';
-import { GOVERNANCE_EVENT_TYPES, flaggedEvent, positionEvent, stagedEvent, verifiedEvent, votedEvent, type ActorRef } from '@landfall/vetting';
+import { BOOKKEEPING_TYPES, aboutSeq, admittedOnly, agentVisible, excludeBookkeeping, excludeQuarantined, quarantinedSeqSet, shadowExclusions, type SeqRow, type ViewerRef } from './context-filter';
+import { GOVERNANCE_EVENT_TYPES, admittedEvent, demotedEvent, flaggedEvent, positionEvent, stagedEvent, verifiedEvent, votedEvent, withdrawnEvent, type ActorRef } from '@landfall/vetting';
 
 const dana: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' };
 const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
@@ -404,5 +404,136 @@ describe('feature 20260904-095747 (D1) — gated edge rows follow their claim', 
   it('leaves an ungated edge row (a note) exactly as before', () => {
     const timeline: SeqRow[] = [edgeFinding(dana, 'just a note', false)];
     expect(admittedOnly(timeline, ravisAgent, { now: NOW })).toBe(timeline);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-09-29 — a row ABOUT a withheld claim is withheld with it. Hiding the
+// claim's own row was not enough: a corroboration or contest carries a free
+// text reason, a verification the claim's descriptor and a data summary, a
+// demotion its shortfall, an admission an admin's note, a flag or vote its own
+// reason. Any of them can restate the claim.
+// ---------------------------------------------------------------------------
+
+describe('rows about a withheld claim are withheld with it (2026-09-29)', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  const lee: ActorRef = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee', kind: 'member' };
+  const REASON = 'the replica did not lose quorum, 14:02 was staging';
+
+  /** Dana stages a causal claim (seq 0) and Lee contests it with a reason (seq 1). */
+  function contested(): SeqRow[] {
+    return [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the payments replica lost quorum at 14:02', actor: dana }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'contest', reason: REASON, actor: lee }, T(6))),
+      chat('looking at the replica', ravi),
+    ];
+  }
+
+  it("withholds a contest's reason from another person's agent and from the shared investigator", () => {
+    const timeline = contested();
+    for (const viewer of [ravisAgent, sharedInvestigator, undefined]) {
+      const rows = agentVisible(timeline, viewer, { now: NOW });
+      expect(rows.map((r) => r.seq)).toEqual([2]);
+      expect(JSON.stringify(rows)).not.toContain(REASON);
+    }
+  });
+
+  it("keeps it for the claim author's own agent, unmarked, next to the staged claim", () => {
+    const rows = agentVisible(contested(), danasAgent, { now: NOW });
+    expect(rows.map((r) => r.seq)).toEqual([0, 1, 2]);
+    expect(rows.find((r) => r.seq === 0)?.staged).toBe(true);
+    expect(rows.find((r) => r.seq === 1)?.staged).toBeUndefined();
+  });
+
+  it('keeps rows about a claim the viewer’s person staged through one of their agents', () => {
+    const danasOtherAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-2', displayName: 'Codex', kind: 'agent' };
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: danasOtherAgent }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'contest', reason: REASON, actor: lee }, T(6))),
+    ];
+    expect(agentVisible(timeline, danasAgent, { now: NOW }).some((r) => r.seq === 1)).toBe(true);
+    expect(agentVisible(timeline, ravisAgent, { now: NOW }).some((r) => r.seq === 1)).toBe(false);
+  });
+
+  it('withholds a verification, a flag and a vote aimed at the withheld claim', () => {
+    const timeline: SeqRow[] = [
+      ...contested(),
+      wrap(verifiedEvent({ claimSeq: 0, outcome: 'failed', descriptorRef: 'cw:replica-lag', detail: 'lag peaked at 14:02' }, T(7))),
+      wrap(flaggedEvent({ targetSeq: 0, targetKind: 'finding', reason: 'that was the staging replica', actor: lee }, 't1')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', reason: 'staging, not prod', actor: ravi }, 't2')),
+    ];
+    const rows = agentVisible(timeline, ravisAgent, { now: NOW });
+    expect(rows.map((r) => r.seq)).toEqual([2]);
+    for (const text of ['cw:replica-lag', 'lag peaked', 'staging replica', 'staging, not prod']) expect(JSON.stringify(rows)).not.toContain(text);
+  });
+
+  it('withholds the admission note and the demotion once an admitted claim is demoted back to staged', () => {
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the payments replica lost quorum at 14:02', actor: dana }, T(5))),
+      wrap(admittedEvent({ claimSeq: 0, trigger: 'human-override', reason: 'Lee checked the quorum log', actor: lee }, T(6))),
+    ];
+    expect(agentVisible(timeline, ravisAgent, { now: NOW }).map((r) => r.seq)).toEqual([0, 1]);
+    timeline.push(wrap(demotedEvent({ claimSeq: 0, trigger: 'human-override', shortfall: { text: 'the quorum log was from staging', missing: { verification: true } }, actor: lee }, T(7))));
+    const rows = agentVisible(timeline, ravisAgent, { now: NOW });
+    expect(rows).toEqual([]);
+  });
+
+  it('withholds everything about a withdrawn claim, from its own author’s agent too', () => {
+    const timeline: SeqRow[] = [...contested(), wrap(withdrawnEvent({ claimSeq: 0, actor: dana }, T(8)))];
+    for (const viewer of [danasAgent, ravisAgent]) {
+      expect(agentVisible(timeline, viewer, { now: NOW }).map((r) => r.seq)).toEqual([2]);
+    }
+  });
+
+  it('delivers the contest to everyone once the claim is admitted', () => {
+    const timeline: SeqRow[] = [...contested(), wrap(admittedEvent({ claimSeq: 0, trigger: 'human-override', reason: 'checked', actor: ravi }, T(7)))];
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator]) {
+      expect(agentVisible(timeline, viewer, { now: NOW }).map((r) => r.seq)).toEqual([0, 1, 2, 3]);
+    }
+  });
+
+  it('withholds a flag on a withheld gated row', () => {
+    const finding: SeqRow = { seq: seq++, type: 'edge.finding', payload: { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', text: 'RDS CPU at 91%', gated: true } };
+    const timeline: SeqRow[] = [finding, wrap(flaggedEvent({ targetSeq: 0, targetKind: 'finding', reason: 'CPU was 19%, not 91%', actor: lee }, 't1'))];
+    expect(agentVisible(timeline, ravisAgent, { now: NOW })).toEqual([]);
+    expect(agentVisible(timeline, danasAgent, { now: NOW }).map((r) => r.seq)).toEqual([0, 1]);
+  });
+
+  it('leaves rows about ordinary items and rows about nothing alone', () => {
+    const claimRows = contested();
+    const note = chat('replica lag is 3s', dana);
+    const timeline: SeqRow[] = [...claimRows, note, wrap(flaggedEvent({ targetSeq: note.seq!, targetKind: 'chat.message', reason: 'old number', actor: lee }, 't1'))];
+    expect(agentVisible(timeline, ravisAgent, { now: NOW }).map((r) => r.seq)).toEqual([2, 3, 4]);
+  });
+
+  it('is still a pass-through with the gate off', () => {
+    const timeline = contested();
+    expect(admittedOnly(timeline, ravisAgent, { gateEnabled: false, now: NOW })).toBe(timeline);
+  });
+
+  it('a quarantined claim takes its claim rows with it; the votes that put it there stay', () => {
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'correlation', statement: 'the spike tracks the rollback', actor: dana }, T(5))), // 0
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', reason: 'the rollback finished at 14:01', actor: ravi }, T(6))), // 1
+      wrap(flaggedEvent({ targetSeq: 0, targetKind: 'finding', reason: 'wrong incident', actor: ravi }, 't1')), // 2
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: ravi }, 't2')), // 3
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: guest }, 't3')), // 4
+    ];
+    expect(quarantinedSeqSet(timeline).has(0)).toBe(true);
+    expect(excludeQuarantined(timeline).map((r) => r.seq)).toEqual([2, 3, 4]);
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator]) {
+      expect(JSON.stringify(agentVisible(timeline, viewer, { now: NOW }))).not.toContain('14:01');
+    }
+  });
+
+  it('`aboutSeq` reads claimSeq on claim rows and targetSeq on vetting rows, and nothing else', () => {
+    expect(aboutSeq({ type: 'claim.contested', payload: { claimSeq: 4 } })).toBe(4);
+    expect(aboutSeq({ type: 'context.flagged', payload: { targetSeq: 7 } })).toBe(7);
+    expect(aboutSeq({ type: 'claim.staged', payload: { contradicts: [1] } })).toBeUndefined();
+    expect(aboutSeq({ type: 'chat.message', payload: { targetSeq: 7 } })).toBeUndefined();
+    expect(aboutSeq({ type: 'claim.corroborated', payload: { claimSeq: null } })).toBeUndefined();
   });
 });

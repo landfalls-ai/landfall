@@ -14,11 +14,11 @@ import {
   isClaimEvent,
   isProposalEvent,
   isVettingEvent,
+  onAuthorsSide,
   projectClaims,
   projectGovernance,
   projectProposals,
   projectVetting,
-  voterKey,
   type AdmissionPolicy,
   type Claim,
   type ClaimsProjection,
@@ -345,12 +345,9 @@ function toEstablishedFinding(c: Claim, names: ReadonlyMap<string, string>): Est
   if (last?.decidedBy) {
     admittedBy = [nameOf(last.decidedBy)];
   } else {
-    const authorKey = voterKey(c.author);
-    const owningHuman = c.author.kind === 'agent' && c.author.humanActorId ? c.author.humanActorId : undefined;
     const vouchers = (c.positions ?? [])
       .filter((p) => p.position === 'corroborate')
-      .filter((p) => voterKey(p.actor) !== authorKey)
-      .filter((p) => !(owningHuman && p.actor.kind !== 'agent' && p.actor.humanActorId === owningHuman))
+      .filter((p) => !onAuthorsSide(p.actor, c.author))
       .map((p) => nameOf(p.actor));
     admittedBy = [...new Set(vouchers)];
   }
