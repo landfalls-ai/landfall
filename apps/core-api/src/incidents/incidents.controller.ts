@@ -17,12 +17,17 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
   CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
+  CreateIncidentSchema,
   isAgentOnlyEventType,
   isHumanOnlyEventType,
+  isServerOnlyEventType,
   ListIncidentsQuerySchema,
+  REMEDIATION_APPLIED_EVENT_PAYLOAD_SCHEMAS,
   ROOM_EVENT_PAYLOAD_SCHEMAS,
+  SeverityChangedPayloadSchema,
   TimelineQuerySchema,
   type AppendEvent,
+  type CreateIncident,
   type IncidentState,
   type ListIncidentsQuery,
   type TimelineEvent,
@@ -76,14 +81,20 @@ export class IncidentsController {
     private readonly moduleRef: ModuleRef,
   ) {}
 
-  /** Create an incident with an empty ordered timeline. */
+  /**
+   * Create (declare) an incident. The body is optional: the web's Declare
+   * dialog sends `{ title, severity?, description? }`, which rides the
+   * incident's own `incident.opened` at seq 0 together with who declared it;
+   * an empty body creates an untitled incident exactly as before.
+   */
   @Post()
   @HttpCode(201)
   async create(
     @Param('slug') slug: string,
     @Req() req: SessionRequest,
+    @Body(new ZodValidationPipe(CreateIncidentSchema)) body: CreateIncident = {},
   ): Promise<IncidentView> {
-    return this.incidents.create(slug, req.user!.sub);
+    return this.incidents.create(slug, req.user!.sub, undefined, 'manual', body);
   }
 
   /**
@@ -128,6 +139,15 @@ export class IncidentsController {
     // same shape as the human-only check above.
     if (!req.user?.edge && isAgentOnlyEventType(body.type)) {
       throw new ForbiddenException('agent-only event type');
+    }
+    // 2026-09-28 (room copy and declare), PR review: the alert that opened
+    // the room (`incident.triggered`) and the severity it proposed
+    // (`severity.proposed`) are written in-process by the trigger paths
+    // (`appendSystemEvent`), never through this route. Refused for every
+    // principal, so the header can truthfully word a proposal by the source
+    // of that alert and nobody can post an alert of their own into a room.
+    if (isServerOnlyEventType(body.type)) {
+      throw new ForbiddenException(`${body.type} is written by Landfall when an alert opens an incident`);
     }
     // PR review: `context.attached`/`context.detached` posted through this
     // generic route only get their payload SHAPE validated below — they skip
@@ -306,9 +326,18 @@ function pageBackwards(
 // than into `ROOM_EVENT_PAYLOAD_SCHEMAS` itself — that map's own registry is
 // closed to the twelve types the chat-context feature added; this lookup is
 // already a bare-string probe below, so joining a second map costs it nothing.
+// 2026-09-28 (suggestions applied externally): the record that a person applied
+// a suggestion outside Landfall joins the same way, from its own map.
+//
+// 2026-09-28 (room copy and declare): `severity.changed` joins the same way. It
+// became a human-only type with a control in the room header, so a value
+// outside sev1..sev4 is refused here instead of folding into a header chip
+// nobody can read.
 const EVENT_PAYLOAD_SCHEMAS: Record<string, (typeof ROOM_EVENT_PAYLOAD_SCHEMAS)[string]> = {
   ...ROOM_EVENT_PAYLOAD_SCHEMAS,
   ...CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
+  ...REMEDIATION_APPLIED_EVENT_PAYLOAD_SCHEMAS,
+  'severity.changed': SeverityChangedPayloadSchema,
 };
 
 /**

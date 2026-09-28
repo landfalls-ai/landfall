@@ -7,10 +7,15 @@
 //
 //   - the chat carries ONE widget-build line, never a per-widget row
 //   - each remediation suggestion is ONE line; no Approve / Not yet / Run now / dry-run
-//   - the Remediation widget's footer lists both lanes with the only control
-//   - marking one applied externally POSTs the human-only record, the chat
-//     gains the "recorded that suggestion #N was applied externally" line, the
-//     footer shows who did it and drops that lane's control
+//   - the canvas Suggestions section lists both lanes, each with "Record as applied"
+//     (2026-09-28: it replaced the Remediation widget's footer, the only place
+//     that control used to exist)
+//   - recording one through the inline form (what was done, an optional note)
+//     POSTs the human-only record, the chat gains the "Dana recorded “…” as
+//     applied outside Landfall" line, the section shows who recorded it and
+//     drops that lane's control
+//   - a room where only a responder's coding agent suggested something (no
+//     Beacon run, no Remediation widget) can record it from the chat row
 //
 // Run:  pnpm exec playwright test --config apps/web/playwright.config.ts suggest-only
 import path from 'node:path';
@@ -57,9 +62,23 @@ interface Stub {
   appended: Array<{ type: string; payload: Record<string, unknown> }>;
 }
 
-async function stubApi(page: Page): Promise<Stub> {
+/** No Beacon run at all: one responder's coding agent suggested a fix. */
+function agentOnlyTimeline(): Ev[] {
+  return [
+    { seq: 0, type: 'incident.opened', actorType: 'human', actorId: 'h-dana', occurredAt: at(0), payload: { title: 'CloudFront 5xx spike on checkout' } },
+    {
+      seq: 1,
+      type: 'edge.action.proposed',
+      actorType: 'human',
+      actorId: 'h-ravi',
+      occurredAt: at(1),
+      payload: { description: 'Drain the origin-b connection pool', humanActorId: 'h-ravi', agentInstanceId: 'claude-code-1', edgeAgentLabel: 'Claude Code', displayName: 'Ravi IC', kind: 'member' },
+    },
+  ];
+}
+
+async function stubApi(page: Page, events: Ev[] = timeline()): Promise<Stub> {
   const stub: Stub = { appended: [] };
-  const events = timeline();
   await page.route('**/localhost:3001/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -149,14 +168,15 @@ test.describe('Suggest-only remediation and the quiet widget indicator', () => {
     await expect(page.getByText(/dry-run/)).toHaveCount(0);
     await expect(page.getByText(/needs (human )?approval/)).toHaveCount(0);
 
-    // The Remediation widget's footer lists both lanes with the only control.
-    const card = page.locator('[data-widget-id="w-remediation"]');
-    await expect(card).toBeVisible();
-    const footer = card.getByTestId('remediation-footer');
-    await expect(footer).toContainText('fast fix');
-    await expect(footer).toContainText('durable fix');
-    await expect(footer).toContainText('Blast radius: All origin traffic');
-    await expect(footer.getByRole('button', { name: 'Mark applied externally' })).toHaveCount(2);
+    // The canvas Suggestions section lists both lanes, each recordable; Beacon's
+    // Remediation widget carries no control of its own any more.
+    await expect(page.locator('[data-widget-id="w-remediation"]')).toBeVisible();
+    await expect(page.locator('[data-widget-id="w-remediation"]').getByRole('button', { name: 'Record as applied' })).toHaveCount(0);
+    const section = page.getByTestId('suggestions-card');
+    await expect(section).toContainText('fast fix');
+    await expect(section).toContainText('durable fix');
+    await expect(section).toContainText('Blast radius: All origin traffic');
+    await expect(section.getByRole('button', { name: 'Record as applied' })).toHaveCount(2);
     await page.screenshot({ path: `${SHOTS}/12-suggest-only-room.png` });
   });
 
@@ -168,26 +188,84 @@ test.describe('Suggest-only remediation and the quiet widget indicator', () => {
     await expect(page.locator('[data-widget-id="w-remediation"].wg-card--flash')).toBeVisible();
   });
 
-  test('marking a suggestion applied externally records it, updates the chat and the footer', async ({ page }) => {
+  test('a chat row\'s "Suggestions" link glows the canvas section', async ({ page }) => {
+    await stubApi(page);
+    await signIn(page);
+    await page.goto(warroomUrl);
+    await page.locator('.wr-suggestion-line').first().getByRole('button', { name: 'Suggestions' }).click();
+    await expect(page.locator('[data-widget-id="suggestions"].wr-suggestions--flash')).toBeVisible();
+  });
+
+  test('recording a suggestion as applied uses the inline form, updates the chat and the section', async ({ page }) => {
     const stub = await stubApi(page);
     await signIn(page);
-    page.on('dialog', (d) => d.accept('rolled back from the deploy console'));
+    // No native dialog is ever raised any more; one would fail this test.
+    page.on('dialog', (d) => {
+      throw new Error(`unexpected native dialog: ${d.message()}`);
+    });
     await page.goto(warroomUrl);
-    const footer = page.locator('[data-widget-id="w-remediation"]').getByTestId('remediation-footer');
-    await footer.getByRole('button', { name: 'Mark applied externally' }).first().click();
+    const section = page.getByTestId('suggestions-card');
+    await section.getByRole('button', { name: 'Record as applied' }).first().click();
+    const form = section.getByTestId('apply-externally-form');
+    // "What was done" is required: an empty submit says why and sends nothing.
+    await form.getByRole('button', { name: 'Record' }).click();
+    expect(stub.appended).toHaveLength(0);
+    await expect(form.getByRole('alert')).toContainText('Say what was done');
+    await form.getByLabel('What was done').fill('rolled back from the deploy console');
+    await form.getByLabel(/Note/).fill('OPS-1234');
+    await form.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/13a-apply-form.png` });
+    await form.getByRole('button', { name: 'Record' }).click();
 
     await expect.poll(() => stub.appended.length).toBe(1);
     expect(stub.appended[0]).toMatchObject({
       type: 'remediation.applied-externally',
-      payload: { sourceSeq: 7, remediationId: 'rem-fast', note: 'rolled back from the deploy console' },
+      payload: { sourceSeq: 7, remediationId: 'rem-fast', action: 'rolled back from the deploy console', note: 'OPS-1234' },
     });
 
-    // The refetched timeline: the record is a chat line, the footer names who
-    // applied it and offers the control only for the remaining lane.
-    await expect(page.locator('.wr-stream').getByText(/recorded that suggestion #7 was applied externally/)).toBeVisible();
-    await expect(footer).toContainText('applied externally by Dana Ops');
-    await expect(footer.getByRole('button', { name: 'Mark applied externally' })).toHaveCount(1);
-    await expect(page.locator('.wr-suggestion-line').nth(0)).toContainText('applied externally by Dana Ops');
+    // The refetched timeline: the record is a chat line naming the suggestion,
+    // the section names who recorded it and keeps the control only for the
+    // remaining lane, and the form is gone.
+    await expect(page.locator('.wr-stream').getByText(/Dana Ops recorded “Roll the origin back” as applied/)).toBeVisible();
+    await expect(section).toContainText('Applied outside Landfall, recorded by Dana Ops: rolled back from the deploy console (OPS-1234)');
+    await expect(section.getByRole('button', { name: 'Record as applied' })).toHaveCount(1);
+    await expect(section.getByTestId('apply-externally-form')).toHaveCount(0);
+    await expect(page.locator('.wr-suggestion-line').nth(0)).toContainText('Applied outside Landfall, recorded by Dana Ops');
     await page.screenshot({ path: `${SHOTS}/13-suggest-applied.png` });
+  });
+
+  test("an agent's suggestion, in a room Beacon never ran in, is recorded from its chat row", async ({ page }) => {
+    const stub = await stubApi(page, agentOnlyTimeline());
+    await signIn(page);
+    await page.goto(warroomUrl);
+    await expect(page.locator('[data-widget-id="w-remediation"]')).toHaveCount(0);
+    await expect(page.getByTestId('suggestions-card')).toContainText('Drain the origin-b connection pool');
+    // The wall has no widgets, but the room is not empty.
+    await expect(page.getByText('No widgets yet.')).toBeVisible();
+    await expect(page.getByText('Nothing here yet.')).toHaveCount(0);
+
+    const row = page.locator('.wr-suggestion-line').first();
+    await expect(row).toContainText('suggests: Drain the origin-b connection pool');
+    const control = row.getByRole('button', { name: 'Record as applied' });
+    await control.click();
+    const form = page.locator('.wr-stream').getByTestId('apply-externally-form');
+    // Escape closes the form without recording and hands focus back.
+    await expect(form.getByLabel('What was done')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(form).toHaveCount(0);
+    await expect(control).toBeFocused();
+    expect(stub.appended).toHaveLength(0);
+    await control.click();
+    await form.getByLabel('What was done').fill('drained the pool by hand');
+    await form.getByRole('button', { name: 'Record' }).click();
+
+    await expect.poll(() => stub.appended.length).toBe(1);
+    expect(stub.appended[0]).toMatchObject({
+      type: 'remediation.applied-externally',
+      payload: { sourceSeq: 1, action: 'drained the pool by hand' },
+    });
+    expect(stub.appended[0].payload).not.toHaveProperty('remediationId');
+    await expect(page.getByTestId('suggestions-card')).toContainText('Applied outside Landfall, recorded by Dana Ops: drained the pool by hand');
+    await page.screenshot({ path: `${SHOTS}/14-agent-suggestion-applied.png` });
   });
 });

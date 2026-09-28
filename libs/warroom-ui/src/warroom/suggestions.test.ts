@@ -1,6 +1,7 @@
-// suggestions.test.ts — feature 20260903-223324 (US1): the Remediation widget
-// footer's list of suggestions, derived from the timeline. Pure, no React.
-import { deriveSuggestions } from './suggestions';
+// suggestions.test.ts — feature 20260903-223324 (US1): the list of suggestions
+// the canvas Suggestions section shows (2026-09-28; it used to be the
+// Remediation widget's footer), derived from the timeline. Pure, no React.
+import { agentSuggesterLine, deriveSuggestions, suggestionDescriptions, suggestionStates, TRACK_LABEL } from './suggestions';
 import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import type { IncidentEvent } from '../api/incidents';
 
@@ -42,13 +43,28 @@ describe('deriveSuggestions', () => {
     const s = derive([
       proposed(1, 'rem-w', undefined, { origin: 'workflow', agentInstanceId: undefined }),
       proposed(2, 'rem-h', undefined, { humanActorId: 'u-1', agentInstanceId: undefined }),
-      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' }),
+      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code' }),
     ]);
     expect(s.map((x) => [x.track, x.by])).toEqual([
       ['other', 'A workflow step'],
       ['other', 'A member'],
-      ['edge', "Ravi IC's agent"],
+      ['edge', 'Ravi IC (Claude Code)'],
     ]);
+  });
+
+  // 2026-09-28 (merge review): the room names an agent's suggestion the way
+  // the post-incident record does ("Ravi IC (Claude Code) suggested a fix"),
+  // never "Ravi IC's agent", and never by a raw id.
+  it("names an agent's suggester as the record does, never by an id", () => {
+    expect(agentSuggesterLine({ displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code' })).toBe('Ravi IC (Claude Code)');
+    expect(agentSuggesterLine({ displayName: 'Ravi IC' })).toBe('Ravi IC');
+    expect(agentSuggesterLine({ displayName: 'ravi@acme.com', edgeAgentLabel: 'Codex' })).toBe('ravi (Codex)');
+    expect(agentSuggesterLine({ humanActorId: 'u-2', edgeAgentLabel: 'Claude Code' })).toBe('a teammate (Claude Code)');
+    expect(agentSuggesterLine({ humanActorId: 'u-2' })).toBe('a teammate');
+    expect(agentSuggesterLine({ displayName: 'Claude Code', edgeAgentLabel: 'Claude Code' })).toBe('Claude Code');
+    const s = derive([ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2' })]);
+    expect(s[0].by).toBe('a teammate');
+    expect(s.map((x) => x.by).join(' ')).not.toContain("'s agent");
   });
 
   it('historical executed / failed lanes keep their historical state (old timelines)', () => {
@@ -71,7 +87,73 @@ describe('deriveSuggestions', () => {
     expect(s[0]).toMatchObject({ version: 'v3', state: 'open' });
   });
 
+  // 2026-09-28: Beacon keeps one remediationId per lane; a re-proposal only
+  // bumps the version. Only the current version is recordable.
+  it('a replaced version is not recordable: it drops out of the list, and the current one is open', () => {
+    const s = derive([
+      proposed(10, 'rem-fast', 'fast-stabilization', { description: 'Roll the origin back' }),
+      proposed(20, 'rem-fast', 'fast-stabilization', { description: 'Scale the affected service out' }),
+    ]);
+    expect(s.map((x) => [x.seq, x.state])).toEqual([[20, 'open']]);
+    const states = suggestionStates(s);
+    expect(states.get(20)).toBe('open');
+    expect(states.has(10)).toBe(false);
+  });
+
+  it('a replaced version someone recorded as applied stays listed as applied; the current one stays open', () => {
+    // Recorded while it was current, then Beacon re-proposed.
+    const before = derive([
+      proposed(10, 'rem-fast', 'fast-stabilization', { description: 'Roll the origin back' }),
+      ev(15, 'remediation.applied-externally', { sourceSeq: 10, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back from CI' }),
+      proposed(20, 'rem-fast', 'fast-stabilization', { description: 'Scale the affected service out' }),
+    ]);
+    expect(before.map((x) => [x.seq, x.description, x.state])).toEqual([
+      [10, 'Roll the origin back', 'applied-externally'],
+      [20, 'Scale the affected service out', 'open'],
+    ]);
+    // An older timeline's record naming the replaced version after the re-proposal:
+    // it never marks the current version applied.
+    const after = derive([
+      proposed(10, 'rem-fast', 'fast-stabilization', { description: 'Roll the origin back' }),
+      proposed(20, 'rem-fast', 'fast-stabilization', { description: 'Scale the affected service out' }),
+      ev(30, 'remediation.applied-externally', { sourceSeq: 10, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back from CI' }),
+    ]);
+    expect(after.map((x) => [x.seq, x.state])).toEqual([
+      [10, 'applied-externally'],
+      [20, 'open'],
+    ]);
+    expect(suggestionStates(after).get(20)).toBe('open');
+  });
+
   it('is empty when nothing was suggested', () => {
     expect(derive([ev(0, 'chat.message', { text: 'hi' })])).toEqual([]);
+  });
+
+  it("carries when each was suggested, and an agent's suggestion is recordable by its seq", () => {
+    const s = derive([
+      proposed(1, 'rem-fast', 'fast-stabilization'),
+      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' }),
+      ev(4, 'remediation.applied-externally', { sourceSeq: 3, displayName: 'Dana Ops', action: 'drained it' }),
+    ]);
+    expect(s.map((x) => x.at)).toEqual(['2026-09-03T12:00:01Z', '2026-09-03T12:00:03Z']);
+    expect(s[1]).toMatchObject({ track: 'edge', state: 'applied-externally', applied: { by: 'Dana Ops', action: 'drained it', seq: 4 } });
+    expect(s[1].remediationId).toBeUndefined();
+    expect(TRACK_LABEL.edge).toBe('agent suggestion');
+  });
+});
+
+describe('suggestionDescriptions', () => {
+  it('maps every suggestion seq to its words, superseded lane proposals included', () => {
+    const m = suggestionDescriptions([
+      proposed(1, 'rem-fast', 'fast-stabilization'),
+      proposed(5, 'rem-fast', 'fast-stabilization', { description: 'revised' }),
+      ev(6, 'edge.action.proposed', { description: 'drain the pool' }),
+      ev(7, 'agent.finding', { text: 'not a suggestion', description: 'nope' }),
+    ]);
+    expect([...m.entries()]).toEqual([
+      [1, 'do rem-fast'],
+      [5, 'revised'],
+      [6, 'drain the pool'],
+    ]);
   });
 });

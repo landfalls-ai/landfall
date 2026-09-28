@@ -17,30 +17,26 @@ export async function readTimeline(token: string, orgSlug: string, incidentId: s
 }
 
 /**
- * Create an incident directly through the API and open it with a title, the
- * way a web declaration does (`incident.opened` at seq 0). No LocalStack, no
- * trigger, no Beacon: the room exists in well under a second, which is what a
+ * Declare an incident directly through the API, the way the web's Declare
+ * dialog does: one `POST /o/:slug/incidents` with a title and a severity,
+ * which the server records on the incident's own `incident.opened` at seq 0
+ * together with who declared it (the owner). No LocalStack, no trigger, no
+ * Beacon: the room exists in well under a second, which is what a
  * collaboration run needs. `--scenario` is the alternative (see index.ts).
+ *
+ * 2026-09-28 (room copy and declare): this used to create an untitled
+ * incident and then append a second `incident.opened` carrying the title.
+ * The create route takes the title itself now, and the room shows only the
+ * seq-0 row as the declaration, so a harness room reads like a real one.
  */
 export async function createIncident(owner: Investigator, orgSlug: string, title: string): Promise<string> {
-  const created = await api(`/o/${orgSlug}/incidents`, { method: 'POST', token: owner.accessToken });
+  const created = await api(`/o/${orgSlug}/incidents`, {
+    method: 'POST',
+    token: owner.accessToken,
+    body: { title, severity: 'sev2' },
+  });
   if (!created.ok) throw new Error(`incident creation failed: ${created.status} ${await created.text()}`);
   const view = (await created.json()) as { id: string };
-
-  // Optimistic concurrency: `expectedSeq` is the next seq. A fresh timeline
-  // starts at 0; if something already landed (a reactor, say), re-read and retry once.
-  const open = async (expectedSeq: number) =>
-    api(`/o/${orgSlug}/incidents/${view.id}/events`, {
-      method: 'POST',
-      token: owner.accessToken,
-      body: { type: 'incident.opened', expectedSeq, payload: { title, severity: 'sev2', source: 'collab-harness' } },
-    });
-  let res = await open(0);
-  if (res.status === 409) {
-    const head = (await readTimeline(owner.accessToken, orgSlug, view.id)).reduce((m, e) => Math.max(m, e.seq ?? -1), -1);
-    res = await open(head + 1);
-  }
-  if (!res.ok) throw new Error(`could not append incident.opened: ${res.status} ${await res.text()}`);
   return view.id;
 }
 

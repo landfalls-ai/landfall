@@ -17,8 +17,9 @@ import { warRoomHost } from '../host';
 import { askBeaconAbout } from '../widgets/WidgetMenu';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
-import { RemediationFooter } from './RemediationFooter';
-import { REMEDIATION_WIDGET_ID } from './suggestions';
+import { SuggestionsCard } from './SuggestionsCard';
+import { SUGGESTIONS_SECTION_ID } from './suggestions';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { StartInvestigation, type StartInput } from './WarRoomHeader';
 import { useHiddenWidgets } from './hooks/useHiddenWidgets';
 import { useWidgetDetail } from './hooks/useWidgetDetail';
@@ -30,6 +31,20 @@ import { useWidgetDetail } from './hooks/useWidgetDetail';
  * panel shares the row and its width is the viewer's.
  */
 export const INFO_DOCK_MIN_WIDTH = 960;
+
+/**
+ * 2026-09-28 (room copy and declare): the shared canvas's one-line byline
+ * says WHO built what is on it. It used to read "✦ built by the agent" on
+ * every canvas, which hid that Beacon builds some cards and people pin others
+ * from their own agents' sub-investigations. `beacon` counts Beacon's own
+ * widgets, `pinned` the ones a person pinned from a teammate's agent.
+ */
+export function canvasByline(beacon: number, pinned: number): string {
+  if (beacon > 0 && pinned > 0) return `✦ Built by ${AGENT_NAME}, plus widgets people pinned from their agents`;
+  if (beacon > 0) return `✦ Built by ${AGENT_NAME} · ask in chat to reshape it`;
+  if (pinned > 0) return 'Widgets people pinned from their agents';
+  return `${AGENT_NAME}'s widgets and the ones people pin from their agents show up here`;
+}
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -264,10 +279,11 @@ interface CanvasPanelProps {
   pinnedWidgets?: WidgetVM[];
   onPin?: (sourceSeq: number) => void;
   onUnpin?: (sourceSeq: number) => void;
-  /** 20260903-223324 (US1): the Remediation widget's footer — whether the
-   * incident is open and how to record a suggestion as applied outside Landfall. */
+  /** 2026-09-28: the canvas Suggestions section (every suggestion, Beacon's
+   * and any agent's): whether the incident is open, and how to record a
+   * suggestion as applied outside Landfall (`useMarkApplied().record`). */
   incidentOpen?: boolean;
-  onMarkApplied?: (sourceSeq: number, remediationId?: string) => void;
+  onMarkApplied?: MarkAppliedHandler;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
   /** 20260904-130050: the window + live control row, rendered first in the wall. */
@@ -521,11 +537,6 @@ export function CanvasPanel({
             onOpenChange={(open) => setMenuOpenId(open ? w.id : (cur) => (cur === w.id ? null : cur))}
           />
         }
-        footer={
-          w.id === REMEDIATION_WIDGET_ID ? (
-            <RemediationFooter events={events} incidentOpen={incidentOpen} onMarkApplied={onMarkApplied} />
-          ) : undefined
-        }
       />
     ),
   });
@@ -638,7 +649,7 @@ export function CanvasPanel({
                     <div className="wr-wall-empty">
                       <div>
                         No dashboard yet.
-                        <small>Their agent adds widgets here with post_widget.</small>
+                        <small>Widgets their agent shares in this room show up here.</small>
                       </div>
                     </div>
                   ) : null}
@@ -681,7 +692,9 @@ export function CanvasPanel({
         active="canvas"
         trailing={
           <>
-            <span className="wr-canvas-sub">✦ built by the agent · reshape it by prompt</span>
+            <span className="wr-canvas-sub" data-testid="canvas-byline">
+              {canvasByline(widgets.length, pinnedWidgets.length)}
+            </span>
             {hasContent && (
               <span className="wr-canvas-count">
                 {total} widget{total === 1 ? '' : 's'}
@@ -715,18 +728,25 @@ export function CanvasPanel({
                     itself. */}
                 <div>
                   <div className="wr-wall-empty-title">
-                    {archived && investigation === 'idle' ? 'This incident is archived.' : 'Nothing here yet.'}
+                    {/* 2026-09-28: a room whose only content is a suggestion
+                        (the Suggestions section below) has no widgets yet,
+                        which is not the same as nothing at all. */}
+                    {archived && investigation === 'idle'
+                      ? 'This incident is archived.'
+                      : events.some((e) => e.type === 'remediation.proposed' || e.type === 'edge.action.proposed')
+                        ? 'No widgets yet.'
+                        : 'Nothing here yet.'}
                   </div>
                   {archived && investigation === 'idle' ? (
                     // #1132: a skipped guided demo lands here — say what happened
                     // and what to do next instead of offering a CTA on a closed room.
                     <small>
                       {events.some((e) => e.type === 'demo.marked')
-                        ? 'The guided demo was skipped or finished — replay it from Home to watch the agent investigate.'
+                        ? `The guided demo was skipped or finished. Replay it from Home to watch ${AGENT_NAME} investigate.`
                         : 'Declare a new incident to start an investigation.'}
                     </small>
                   ) : (
-                    <small>Start the investigation and the agent builds this as it works.</small>
+                    <small>Start the investigation and {AGENT_NAME} adds widgets here as it works.</small>
                   )}
                   {investigation === 'idle' && !archived && (
                     <div className="wr-wall-empty-cta">
@@ -763,6 +783,16 @@ export function CanvasPanel({
           </>
         }
       >
+        {/* 2026-09-28: every suggestion the room holds, with the one control
+            that records it as applied outside Landfall. Here whether or not
+            Beacon ever ran; it used to exist only as the footer of Beacon's
+            Remediation widget. A read-only viewer sees it without the control. */}
+        <SuggestionsCard
+          events={events}
+          incidentOpen={incidentOpen ?? true}
+          onMarkApplied={isReadOnly ? undefined : onMarkApplied}
+          flash={flashWidgetId === SUGGESTIONS_SECTION_ID}
+        />
         <HypothesisCard events={events} />
         <AgentActivityCard events={events} investigation={investigation} />
       </CanvasWall>

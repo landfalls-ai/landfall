@@ -2,19 +2,44 @@
 // so every message is draft → human approval (version-bound) → send-at-most-once
 // via an adapter; the default adapter is dry-run/simulation (no real external send).
 
+/**
+ * One finding the room has ADMITTED to its main context — the caller filters;
+ * the formatter never decides admission. `claimClass` is the claim's class
+ * (`observation` | `correlation` | `causal` | `directive`), which decides
+ * whether the draft calls it the cause or only what we know. Oldest first.
+ */
+export interface EstablishedFindingInput {
+  statement: string;
+  claimClass?: string;
+}
+
 export interface IncidentStateInput {
-  severity?: string;      // e.g. SEV-2
-  impact?: string;        // human-readable impact
-  status?: string;        // e.g. investigating | mitigating | resolved
+  title?: string;         // the incident's title, as the room set it
+  displayId?: string;     // the room's display id ("Acme 42"), the fallback headline
+  severity?: string;      // e.g. SEV-2; absent/placeholder ⇒ no tag at all
+  impact?: string;        // human-readable impact, when a person supplied one
+  status?: string;        // the projected status: open | investigating | mitigating | resolved | ...
+  stage?: string;         // the lifecycle stage: triggered | converging | mitigating | landfall
+  alertRecovered?: boolean; // the latest provider follow-up reported the alert recovered
   entity?: string;        // affected entity
+  findings?: EstablishedFindingInput[]; // admitted findings, oldest first
   nextUpdateMins?: number; // minutes until the next promised update
 }
 
+/** The four statuses a stakeholder update speaks in (the status-page vocabulary). */
+export type StatusWord = 'investigating' | 'identified' | 'monitoring' | 'resolved';
+
 export interface StatusUpdateDraft {
-  severity: string;
-  impact: string;
-  status: string;
+  /** The first line's subject: the incident title, or a fallback. */
+  title: string;
+  /** `SEV-2` etc., or `null` when no severity is set (the draft carries no tag). */
+  severity: string | null;
+  status: StatusWord;
+  impact: string | null;
+  /** The established findings as one line, or `null` when none are admitted. */
+  cause: string | null;
   nextUpdate: string;
+  /** The whole draft, one line per part, ready for a person to edit. */
   text: string;
 }
 
@@ -56,6 +81,8 @@ export interface OutboundMessage {
   approvedByHuman: boolean;
   approvedVersion?: string;
   approvedBy?: string;
+  /** The approver's display name, when the approval recorded one. */
+  approvedByName?: string;
   sent: boolean;
   sentBy?: string;
   simulated?: boolean;

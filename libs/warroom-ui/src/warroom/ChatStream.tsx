@@ -8,11 +8,13 @@ import { projectRuns, type Run } from '../lib/projections/runs';
 import { projectThreads } from '../lib/projections/threads';
 import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
 import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
-import { renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
+import { isDeclarationRow, renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
 import type { MemoryDecisionInfo, MemoryDecideInput } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
-import { deriveAppliedExternally } from './remediationStatus';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import { deriveSuggestions, suggestionDescriptions, suggestionStates as foldSuggestionStates } from './suggestions';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
 import { continuationFlags } from './authorKey';
@@ -147,7 +149,10 @@ function visibleBeforeFold(events: IncidentEvent[], subTab: string): IncidentEve
     // Feature 20260817-095429: pin/unpin system lines (FR-014).
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
     // FR-009: resolution / reopen show in the feed as system lines.
-    const isStatus = e.type === 'status.changed';
+    // 2026-09-28 (room copy and declare): so do a declaration that says
+    // something (who, what) and a person setting the severity.
+    const isStatus =
+      e.type === 'status.changed' || e.type === 'severity.changed' || isDeclarationRow(e);
     // Feature 20260818 (incident-lifecycle-workflows, senior review M4): a
     // stage advance and a workflow-configured query step's finding are
     // otherwise silently dropped from the feed — this allowlist is opt-in,
@@ -293,6 +298,22 @@ export function foldedRunSeqs(events: readonly IncidentEvent[], runs: readonly R
     if (e.type === 'agent.step' && typeof e.seq === 'number') hidden.add(e.seq);
   }
   return hidden;
+}
+
+/**
+ * 2026-09-28 (room copy and declare): every `edge.widget` event's seq → its
+ * title. A pin (`widget.pinned {sourceSeq}`) points at one of these seqs, and
+ * the room line names the widget by it rather than printing "#<seq>". A pin
+ * whose widget is older than the loaded page falls back to "a widget".
+ */
+export function widgetTitlesBySeq(events: readonly IncidentEvent[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const e of events) {
+    if (e.type !== 'edge.widget' || typeof e.seq !== 'number') continue;
+    const title = (e.payload as { title?: unknown } | undefined)?.title;
+    if (typeof title === 'string' && title.trim()) out.set(e.seq, title.trim());
+  }
+  return out;
 }
 
 function listeningLine(e: IncidentEvent): string {
@@ -667,6 +688,9 @@ interface ChatStreamProps {
    * opens the Context tab. Absent (or `readOnly`) renders "review" as plain
    * text, per FR-034. */
   onReviewStaged?: () => void;
+  /** 2026-09-28: record a suggestion as applied outside Landfall from its own
+   * row. Absent (or `readOnly`) drops the "Record as applied" control. */
+  onMarkApplied?: MarkAppliedHandler;
 }
 
 export function ChatStream({
@@ -693,6 +717,7 @@ export function ChatStream({
   onJudgeRelated,
   onConfirmMapping,
   onReviewStaged,
+  onMarkApplied,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -703,6 +728,14 @@ export function ChatStream({
   // Feature 20260817-095429: applied-externally records (FR-018) and
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
+  // 2026-09-28: the record line names the suggestion it is about, and only a
+  // suggestion that is still current (the canvas Suggestions list) offers
+  // "Record as applied".
+  const suggestionText = useMemo(() => suggestionDescriptions(events), [events]);
+  const suggestionStates = useMemo(
+    () => foldSuggestionStates(deriveSuggestions(events, appliedExternally, deriveRemediationStatus(events), AGENT_NAME)),
+    [events, appliedExternally],
+  );
   const answers = useMemo(() => answersFor(events), [events]);
   // 20260921-101054: threads, reactions and names are folds over the FULL
   // list too — a reply's root or a reaction's target may sit outside the
@@ -726,6 +759,8 @@ export function ChatStream({
   const relatedJudgments = useMemo(() => projectRelatedJudgments(events), [events]);
   const mappingConfirmations = useMemo(() => projectMappingConfirmations(events), [events]);
   const admittedBy = useMemo(() => admittedByFrom(events), [events]);
+  // 2026-09-28 (room copy and declare): a pin line names the widget by title.
+  const widgetTitles = useMemo(() => widgetTitlesBySeq(events), [events]);
   const bySeq = useMemo(() => {
     const m = new Map<number, IncidentEvent>();
     for (const e of events) if (typeof e.seq === 'number') m.set(e.seq, e);
@@ -876,6 +911,12 @@ export function ChatStream({
     admittedClaimSeqs,
     admittedBy,
     onReviewStaged: !readOnly && onReviewStaged ? onReviewStaged : undefined,
+    // 2026-09-28: a suggestion row's "Record as applied" (human-only; the
+    // server refuses it from an agent or guest session regardless).
+    onMarkApplied: !readOnly && onMarkApplied ? onMarkApplied : undefined,
+    suggestionText,
+    suggestionStates,
+    widgetTitles,
   };
 
   /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never
@@ -1111,17 +1152,6 @@ export function ChatStream({
           )}
         </div>
       ) : null}
-      {chatEvents.length === 0 && !hasWidgetLine && (
-        <div className="wr-empty-stream">
-          {archived && investigation === 'idle' ? (
-            <>This incident is archived — nothing further will happen here.</>
-          ) : (
-            <>
-              Press <b>Start investigation</b> — the agent will investigate here.
-            </>
-          )}
-        </div>
-      )}
       {(() => {
         // FR-010: consecutive identical auto-reply failures are one row.
         const rows = collapseAutoReplyFailures(groupChatRows(attachAutoReplies(chatEvents)));
@@ -1196,6 +1226,21 @@ export function ChatStream({
         }
         return out;
       })()}
+      {/* The room's own declaration line is not conversation: a room that
+          holds only "Dana declared this incident: …" still shows the hint,
+          under that line (2026-09-28, room copy and declare). */}
+      {chatEvents.every(isDeclarationRow) && !hasWidgetLine && (
+        <div className="wr-empty-stream">
+          {archived && investigation === 'idle' ? (
+            <>This incident is archived. Nothing further will happen here.</>
+          ) : (
+            <>
+              Press <b>Start investigation</b> to have {AGENT_NAME} look into it here, or tell the room what you
+              see.
+            </>
+          )}
+        </div>
+      )}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {/* 20260921-101054 (FR-009): the `.wr-typing` pulse is gone — the
           RunProgressRow above says what Beacon is doing, step by step. */}

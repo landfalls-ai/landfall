@@ -354,3 +354,117 @@ describe('ChatStream — one row per edge share (room-trust fixes, 2026-09-28)',
     expect(html).toContain('staged-placeholder');
   });
 });
+
+// 2026-09-28: every suggestion row, Beacon's and any agent's, can be recorded
+// as applied outside Landfall from the chat itself; the record line names the
+// suggestion by its words. A read-only viewer sees neither control.
+describe('ChatStream — suggestions recorded as applied outside Landfall', () => {
+  const agentSuggestion = ev(3, 'edge.action.proposed', {
+    description: 'Drain the connection pool',
+    humanActorId: 'u-2',
+    displayName: 'Ravi IC',
+  });
+  const beacon = ev(4, 'remediation.proposed', {
+    remediationId: 'rem-fast',
+    version: 'v1',
+    track: 'fast-stabilization',
+    kind: 'action',
+    description: 'Roll the origin back',
+    dryRunPreview: 'origin',
+    agentInstanceId: 'diagnosis-agent',
+  });
+
+  it("offers the control on an agent's row and Beacon's alike", () => {
+    const html = render([agentSuggestion, beacon], { incidentOpen: true, onMarkApplied: () => true });
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(2);
+  });
+
+  it('a read-only viewer gets no control, even with a handler', () => {
+    const html = render([agentSuggestion, beacon], { incidentOpen: true, onMarkApplied: () => true, readOnly: true });
+    expect(html).toContain('Drain the connection pool');
+    expect(html).not.toContain('Record as applied');
+  });
+
+  it('once recorded, the row says who recorded it and the record line names the suggestion', () => {
+    const html = render(
+      [
+        agentSuggestion,
+        ev(5, 'remediation.applied-externally', { sourceSeq: 3, displayName: 'Dana Ops', action: 'drained the pool by hand' }),
+      ],
+      { incidentOpen: true, onMarkApplied: () => true },
+    );
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: drained the pool by hand');
+    expect(html).toContain('Dana Ops recorded “Drain the connection pool” as applied outside Landfall: drained the pool by hand');
+    expect(html).not.toContain('Record as applied');
+  });
+
+  // Beacon keeps one remediationId per lane; a re-proposal only bumps the
+  // version. A record against the older version would be read as applying
+  // the current one, so only the current version offers the control.
+  it('only the current version of a Beacon lane offers the control; the older one says it is no longer current', () => {
+    const v2 = ev(20, 'remediation.proposed', {
+      remediationId: 'rem-fast',
+      version: 'v2',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Scale the affected service out',
+      dryRunPreview: 'service',
+      agentInstanceId: 'diagnosis-agent',
+    });
+    const html = render([beacon, v2], { incidentOpen: true, onMarkApplied: () => true });
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(1);
+    expect((html.match(/suggestion-replaced/g) ?? []).length).toBe(1);
+    // The control sits on the current version's row, after the older row's "replaced" note.
+    expect(html.indexOf('suggestion-replaced')).toBeLessThan(html.indexOf('Scale the affected service out'));
+    expect(html.indexOf('Record as applied')).toBeGreaterThan(html.indexOf('Scale the affected service out'));
+  });
+
+  it('an older version recorded as applied while it was current keeps its record; the new version is open', () => {
+    const v2 = ev(20, 'remediation.proposed', {
+      remediationId: 'rem-fast',
+      version: 'v2',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Scale the affected service out',
+      dryRunPreview: 'service',
+      agentInstanceId: 'diagnosis-agent',
+    });
+    const html = render(
+      [beacon, ev(10, 'remediation.applied-externally', { sourceSeq: 4, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back' }), v2],
+      { incidentOpen: true, onMarkApplied: () => true },
+    );
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: rolled back');
+    expect(html).not.toContain('suggestion-replaced');
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(1);
+  });
+});
+
+// 2026-09-28 (room copy and declare): a freshly declared room shows who
+// declared it and still offers the first step underneath.
+describe('ChatStream — a freshly declared room', () => {
+  const declared = ev(0, 'incident.opened', { title: 'Checkout errors', severity: 'sev2', displayName: 'Dana' });
+
+  it('shows the declaration line and, below it, the empty-room hint', () => {
+    const html = render([declared], { investigation: 'idle' });
+    expect(html).toContain('Dana declared this incident');
+    expect(html).toContain('Start investigation');
+    expect(html.indexOf('declared this incident')).toBeLessThan(html.indexOf('wr-empty-stream'));
+  });
+
+  it('drops the hint once the room has a real row', () => {
+    const html = render([declared, chat(1, 'seeing 5xx on /pay')], { investigation: 'idle' });
+    expect(html).not.toContain('wr-empty-stream');
+  });
+
+  it('a room with only a bare legacy declaration reads as empty', () => {
+    const html = render([ev(0, 'incident.opened', { number: 2 })], { investigation: 'idle' });
+    expect(html).toContain('wr-empty-stream');
+    expect(html).not.toContain('declared this incident');
+  });
+
+  it('the hint names Beacon and uses no dash-joined sentences', () => {
+    const html = render([], { investigation: 'idle' });
+    expect(html).toContain('to have Beacon look into it here');
+    expect(html).not.toContain('—');
+  });
+});

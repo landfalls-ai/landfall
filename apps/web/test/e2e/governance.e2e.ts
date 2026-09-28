@@ -340,7 +340,7 @@ test.describe('Main-Context Governance — the Context tab', () => {
     await expect(page.getByText('Acme 42').first()).toBeVisible();
     await expect(page.getByPlaceholder(/Ask Beacon/)).toBeVisible();
     await expect(page.getByTestId('postmortem-tab')).toBeVisible();
-    await expect(page.locator('.wr-subtabs').getByText(/Scribe Agent/)).toBeVisible();
+    await expect(page.locator('.wr-subtabs').getByText(/A draft built from the timeline/)).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/12-postmortem-in-shell.png` });
   });
 

@@ -25,7 +25,6 @@ import {
   getMe,
   getAccessToken,
   startDiagnosis,
-  markAppliedExternally,
   pinWidget,
   unpinWidget,
 } from '../api';
@@ -52,7 +51,9 @@ import { StageControl } from '@landfall/warroom-ui';
 import { useAdvanceStage } from '@landfall/warroom-ui';
 import { CategoryOverrideControl } from '@landfall/warroom-ui';
 import { useCategoryOverride } from '@landfall/warroom-ui';
+import { SeverityControl, useSeverityChange } from '@landfall/warroom-ui';
 import { useHumanEvent } from '@landfall/warroom-ui';
+import { useMarkApplied } from '@landfall/warroom-ui';
 import { RoomPanel } from '@landfall/warroom-ui';
 import { CanvasPanel, type SubInvestigation } from '@landfall/warroom-ui';
 import { ContextView } from '@landfall/warroom-ui';
@@ -202,27 +203,17 @@ export function WarRoomPage({
   // 639-incident-classification (FR-006/FR-007): confirm/override the
   // incident's classification.
   const categoryCtl = useCategoryOverride(slug, incident, meta.category);
+  // 2026-09-28 (room copy and declare): set or accept the severity of record.
+  const severityCtl = useSeverityChange(slug, incident, meta.severity);
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void =>
     void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void =>
     void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
-  // 20260903-223324 (US1): the one control for a suggestion, on the Remediation
-  // widget's footer. `remediationId` is set for a track suggestion so the
-  // reducer and the seq-keyed projection agree.
-  const onMarkApplied = (sourceSeq: number, remediationId?: string): void => {
-    const note = window.prompt('Applied outside Landfall — add a short note (optional):') ?? '';
-    void humanEvent.run((seq) =>
-      markAppliedExternally(
-        slug,
-        incident,
-        seq,
-        sourceSeq,
-        note.trim() || undefined,
-        remediationId,
-      ),
-    );
-  };
+  // 2026-09-28: recording a suggestion (Beacon's or any agent's) as applied
+  // outside Landfall, from its chat row or the canvas Suggestions section. The
+  // inline form collects what was done; this only appends the record.
+  const markApplied = useMarkApplied(slug, incident);
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
   const [connectAssistantOpen, setConnectAssistantOpen] = React.useState(false);
@@ -514,6 +505,23 @@ export function WarRoomPage({
           live={!closedLike}
           archived={archived}
           severity={meta.severity}
+          proposedSeverity={meta.proposedSeverity}
+          proposedSeverityBasis={meta.proposedSeverityBasis}
+          proposedSeveritySource={meta.alertSource}
+          title={meta.title}
+          description={meta.description}
+          severitySlot={
+            <SeverityControl
+              severity={meta.severity}
+              proposedSeverity={meta.proposedSeverity}
+              proposedBasis={meta.proposedSeverityBasis}
+              proposedSource={meta.alertSource}
+              archived={archived}
+              pending={severityCtl.pending}
+              error={severityCtl.error}
+              onSetSeverity={severityCtl.setSeverity}
+            />
+          }
           status={meta.status}
           category={meta.category}
           categoryConfirmed={meta.categoryConfirmed}
@@ -595,6 +603,7 @@ export function WarRoomPage({
             // navigates the same way the attention badge's votes-awaited
             // click already does.
             onReviewStaged={() => navigate(href.context(slug, incident))}
+            onMarkApplied={markApplied.record}
           />
           {view !== 'canvas' ? (
             <main className="wr-canvas" data-testid={`${view}-tab`}>
@@ -646,7 +655,7 @@ export function WarRoomPage({
               onPin={onPin}
               onUnpin={onUnpin}
               incidentOpen={!closedLike}
-              onMarkApplied={onMarkApplied}
+              onMarkApplied={markApplied.record}
               subNotice={subNotice ?? widgetNotice}
               toolbar={canvasToolbar}
               fetching={liveWidgets.isFetching}

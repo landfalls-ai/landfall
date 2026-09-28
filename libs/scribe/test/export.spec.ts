@@ -16,6 +16,7 @@
 //     not notice that the real value in production is a Postgres uuid.
 import {
   buildPostmortem,
+  ledgerLine,
   NO_ROOT_CAUSE_EXPORT_LINE,
   noRootCauseExportLine,
   noRootCauseWithFindingsText,
@@ -610,9 +611,14 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     );
     expect(content).toContain(`## Root cause\n\n_${line}_`);
     expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    // 2026-09-28 readable record: no seq, a plain class, the diagnosis agent
+    // by its name, and a readable UTC time instead of the raw ISO string.
     expect(content).toContain(
-      `## Established findings\n\n- **#10** "origin \\| p99 tripled" (observation), by Diagnosis Agent; admitted by Dana Ops at ${at(12)}`,
+      `## Established findings\n\n- "origin \\| p99 tripled" (Observation), by Beacon; admitted by Dana Ops at 2026-07-23 10:00 UTC`,
     );
+    const established = content.split('## Established findings')[1].split('## Considered hypotheses')[0];
+    expect(established).not.toContain('#10');
+    expect(established).not.toContain(at(12));
     // order: Root cause, then Established findings, then Considered hypotheses
     const rc = content.indexOf('## Root cause');
     const ef = content.indexOf('## Established findings');
@@ -637,7 +643,7 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       rootCauseEstablished: true,
       rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
       establishedFindings: [
-        { seq: 4, statement: 'gate-off finding', claimClass: 'correlation', by: 'Dana Ops', admittedBy: [], at: 't4' },
+        { seq: 4, statement: 'gate-off finding', claimClass: 'correlation', by: 'Dana Ops', admittedBy: [], at: '2026-07-23T10:04:00.000Z' },
       ],
       consideredHypotheses: [],
       timeline: [],
@@ -650,6 +656,77 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).toContain('## Root cause\n\nA (80% confidence)');
     expect(content).not.toContain('No root cause established yet');
     // nobody vouched for it (gate off): "admitted at", never "admitted by"
-    expect(content).toContain('- **#4** "gate-off finding" (correlation), by Dana Ops; admitted at t4');
+    expect(content).toContain('- "gate-off finding" (Correlation), by Dana Ops; admitted at 2026-07-23 10:04 UTC');
+  });
+});
+
+// 2026-09-28: every suggestion, Beacon's and any agent's, is a ledger line that
+// says who suggested it, who applied it outside Landfall, when, and what they did.
+describe('Remediation ledger lines', () => {
+  const at = (seq: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString();
+  const events: ScribeEvent[] = [
+    {
+      seq: 1,
+      type: 'remediation.proposed',
+      occurredAt: at(1),
+      payload: { remediationId: 'rem-f', description: 'roll back origin', agentInstanceId: 'diagnosis-agent' },
+    },
+    {
+      seq: 2,
+      type: 'edge.action.proposed',
+      occurredAt: at(2),
+      payload: { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code', description: 'drain the pool' },
+    },
+    {
+      seq: 3,
+      type: 'remediation.applied-externally',
+      actorId: 'u-dana',
+      occurredAt: at(3),
+      payload: { sourceSeq: 2, displayName: 'Dana Ops', action: 'drained it with kubectl', note: 'first line\nsecond line' },
+    },
+  ];
+
+  it("renders an agent's applied suggestion and Beacon's open one, in suggest-only words", () => {
+    const { content } = renderPostmortemMarkdown(buildPostmortem(INC, events, DISPLAY_ID));
+    const ledger = content.split('## Remediation ledger')[1].split('\n## ')[0];
+    // Times read as the rest of the file prints them (readable record).
+    expect(ledger).toContain('- roll back origin: **suggested**, suggested by Beacon at 2026-07-23 10:00 UTC');
+    expect(ledger).toContain(
+      '- drain the pool: **applied outside Landfall**, suggested by Ravi IC (Claude Code) at 2026-07-23 10:00 UTC; recorded by Dana Ops at 2026-07-23 10:00 UTC: drained it with kubectl (first line second line)',
+    );
+    expect(ledger).not.toMatch(/approved|executed|—/);
+    expect(ledger).not.toContain(at(1));
+    // and the timeline tells the same story in plain words
+    const timeline = content.split('## Timeline')[1].split('\n## ')[0];
+    expect(timeline).toContain('| 2026-07-23 10:00 UTC | Beacon | suggested a fix: roll back origin |');
+    // 2026-09-28 (merge review): the agent's suggestion is named the same way
+    // on its timeline row and its ledger line.
+    expect(timeline).toContain('| 2026-07-23 10:00 UTC | Ravi IC (Claude Code) | suggested a fix: drain the pool |');
+    expect(ledger).not.toContain("'s agent");
+    expect(timeline).toContain(
+      '| 2026-07-23 10:00 UTC | Dana Ops | recorded a suggestion as applied outside Landfall: drain the pool (drained it with kubectl; first line second line) |',
+    );
+  });
+
+  it('never prints an id for an unnamed recorder or a wordless suggestion', () => {
+    const line = ledgerLine({
+      remediationId: 'rem-0c3a2e74-3b9d-4e3f-9f2a-4dab5c6e7f80',
+      status: 'applied-externally',
+      appliedByActorId: 'u-nobody',
+    });
+    expect(line).toBe('- A suggestion with no description: **applied outside Landfall**, recorded by a teammate');
+  });
+
+  it('keeps the historical approve/execute names on an older record', () => {
+    expect(
+      ledgerLine({
+        remediationId: 'rem-1',
+        description: 'restart',
+        status: 'executed',
+        approvedBy: 'Dana Ops',
+        executor: 'Ravi IC',
+        simulated: true,
+      }),
+    ).toBe('- restart: **executed** (simulated), approved by Dana Ops; executed by Ravi IC');
   });
 });

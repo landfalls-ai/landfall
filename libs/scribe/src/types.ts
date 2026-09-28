@@ -104,13 +104,17 @@ export interface Hypothesis {
  * Display names only, never a raw id.
  */
 export interface EstablishedFinding {
-  /** The timeline seq of the claim's staging event (the claim's identity). */
+  /** The timeline seq of the claim's staging event (the claim's identity). A
+   * machine key: renderers keep it out of the visible text. */
   seq: number;
   /** The assertion, verbatim. UNTRUSTED display data. */
   statement: string;
-  /** The claim's blast-radius class (`observation | correlation | causal | directive`). */
+  /** The claim's blast-radius class (`observation | correlation | causal | directive`),
+   * a machine value: renderers print `claimClassLabel` of it. */
   claimClass: string;
-  /** The author's display name. */
+  /** The author as a reader knows them: a display name, "Beacon" for the
+   * diagnosis agent, or "Dana Ops (Claude Code)" when a responder's agent
+   * posted it. Never a raw id. */
   by: string;
   /**
    * Who admitted it: the admin's name on a direct (override) admission,
@@ -119,17 +123,51 @@ export interface EstablishedFinding {
    * vouching for it, e.g. with the gate off or by platform verification.
    */
   admittedBy: string[];
-  /** When it entered the main context: the last admission decision's time,
-   * falling back to the staging time when no admission was materialized. */
+  /** When it entered the main context (ISO): the last admission decision's
+   * time, falling back to the staging time when no admission was
+   * materialized. Renderers format it; they never print it raw. */
   at: string;
 }
 
 export interface TimelineEntry {
   seq?: number;
   at?: string;
+  /** A machine key for the entry's family (`finding`, `edge-finding`,
+   * `claim-admitted`, ...). NEVER shown to a reader; {@link TimelineEntry.description}
+   * is what a reader sees. */
   kind: string;
+  /** The event's own words, verbatim (a finding's text, a widget's title), or
+   * empty when the event carries none a reader may see. UNTRUSTED display
+   * data. Never the name of the actor and never the description again. */
   text: string;
+  /**
+   * What happened, in plain words, written to follow the actor's name:
+   * "shared a finding", "marked the incident resolved" (2026-09-28 readable
+   * record). Set by the fold on every entry; never the raw event type. An
+   * entry family the fold does not name reads {@link GENERIC_TIMELINE_DESCRIPTION}.
+   *
+   * Optional only so a record served by an older build still types; the
+   * renderers fall back to the generic wording, never to `kind`.
+   */
+  description?: string;
+  /**
+   * The actor as the fold first recorded it, kept for machine consumers.
+   *
+   * ⚠️ MAY BE A RAW ID (an edge participant's `humanActorId`, an executor id
+   * nobody named). Never render it: {@link TimelineEntry.actorName} is the
+   * reader-facing name.
+   */
   actor?: string;
+  /**
+   * Who acted, as a reader knows them: a person's display name, "Beacon", or
+   * the alert source ("Datadog"). NEVER a raw id (2026-09-28 readable record).
+   * Absent when nothing in the timeline named the actor; renderers then print
+   * {@link UNNAMED_ACTOR}.
+   */
+  actorName?: string;
+  /** The coding agent the person worked through ("Claude Code") when their
+   * agent, rather than they themselves, produced the entry. */
+  agentLabel?: string;
   /**
    * Landfall Edge T180 (FR-050): whether this entry's actor was a human or an
    * agent, AT ENTRY GRANULARITY.
@@ -155,7 +193,32 @@ export interface WidgetEntry {
   title: string;
   type: string;
   status: string;
+  /**
+   * Who built it, as a reader knows them: "Beacon" for the diagnosis agent's
+   * widgets, otherwise the responder whose agent shared it (2026-09-28
+   * readable record). NEVER a raw id; absent when nothing in the timeline
+   * named that person, and renderers then print {@link UNNAMED_ACTOR}.
+   *
+   * Before this the list held only Beacon's widgets (`agent.widget.*`), so a
+   * room where responders' agents shared their own widgets (`edge.widget`)
+   * read "0 widgets were built" in its summary.
+   */
+  builtBy?: string;
+  /** The responder's coding agent ("Claude Code"), when one shared the widget. */
+  agentLabel?: string;
 }
+
+/** What a reader sees where an actor's name is unknown: never a raw id. */
+export const UNNAMED_ACTOR = 'a teammate';
+
+/** The diagnosis agent's name wherever a reader sees it, matching the war room. */
+export const BEACON_NAME = 'Beacon';
+
+/** The description of a timeline entry whose family the fold does not name. */
+export const GENERIC_TIMELINE_DESCRIPTION = 'recorded an update';
+
+/** A ledger row whose suggestion carried no words: never its `rem-<uuid>` key. */
+export const UNDESCRIBED_SUGGESTION = 'A suggestion with no description';
 
 export interface ParticipantSection {
   humanActorId: string;
@@ -168,13 +231,54 @@ export interface ParticipantSection {
   items: string[];
 }
 
+/** Who suggested a ledger entry (2026-09-28). `beacon` is the room's own agent,
+ * `agent` a responder's own coding agent (`edge.action.proposed`), `member` a
+ * person through the suggestions route, `workflow` a configured lifecycle step. */
+export type SuggestionOrigin = 'beacon' | 'agent' | 'member' | 'workflow';
+
 export interface RemediationLedgerEntry {
+  /** Beacon's (or a member's, or a workflow's) `remediationId`. A responder's
+   * agent suggestion never had one, so its entry is keyed `agent-suggestion-<seq>`. */
   remediationId: string;
   description?: string;
   /** `proposed` (rendered "suggested") or `applied-externally` for new incidents;
    * `approved | executed | failed` only on timelines recorded before suggest-only
    * remediation (20260903-223324). */
   status: string;
+  /** Seq of the suggestion event itself: what a `remediation.applied-externally`
+   * record names (`payload.sourceSeq`). */
+  sourceSeq?: number;
+  /** Where the suggestion came from. Absent on an entry whose suggestion is not
+   * on the timeline (a historical record that starts at its approval). */
+  origin?: SuggestionOrigin;
+  /** WHO SUGGESTED IT, as a reader knows them: "Beacon", "A workflow step", or
+   * a person's name. For a responder's agent's suggestion it is the PERSON,
+   * with the agent in {@link RemediationLedgerEntry.suggestedByAgentLabel},
+   * exactly as the timeline row for the same suggestion carries `actorName`
+   * and `agentLabel`, so renderers print both the same way ("Ravi IC (Claude
+   * Code)", `actorLine`). Resolved against the names the timeline carries by
+   * the same rules as that row (a bare email reads as its local part), NEVER a
+   * raw id: a person nobody named reads as {@link UNNAMED_ACTOR}. The raw id
+   * stays in {@link RemediationLedgerEntry.suggestedByActorId}.
+   *
+   * 2026-09-28 (merge review): this used to read "<name>'s agent" for an
+   * agent's suggestion while the timeline said "<name> (Claude Code)
+   * suggested a fix", so one suggestion was named two ways on one page. */
+  suggestedBy?: string;
+  /** The coding agent the person suggested it through ("Claude Code"), when a
+   * responder's agent, rather than the person, suggested it. Same value as the
+   * timeline row's `agentLabel`. */
+  suggestedByAgentLabel?: string;
+  /** The raw actor id behind {@link suggestedBy} for a member or a responder's agent. */
+  suggestedByActorId?: string;
+  /** When it was suggested (the suggestion event's `occurredAt`). */
+  suggestedAt?: string;
+  /** When the person recorded it as applied outside Landfall. */
+  appliedAt?: string;
+  /** What was done, in the recording person's words (the record's `action`). */
+  appliedAction?: string;
+  /** Their optional note beside it. */
+  appliedNote?: string;
   /**
    * The APPROVER'S DISPLAY NAME (Landfall Edge T186).
    *
@@ -201,9 +305,14 @@ export interface RemediationLedgerEntry {
   /** The raw actor id behind {@link RemediationLedgerEntry.executor}. */
   executorActorId?: string;
   simulated?: boolean;
-  /** The display name of the member who recorded the suggestion as applied
-   * outside Landfall (stamped on the event by the server), with the raw actor
-   * id kept beside it for the same reason as {@link RemediationLedgerEntry.approvedBy}. */
+  /** The display name of the member who RECORDED the suggestion as applied
+   * outside Landfall (stamped on the event by the server; a bare email reads
+   * as its local part), with the raw actor id kept beside it in
+   * {@link RemediationLedgerEntry.appliedByActorId}. Never a raw id: unset
+   * when nothing named the recorder, and renderers print {@link UNNAMED_ACTOR}.
+   * Not necessarily who applied it: a person can record a fix someone else
+   * applied, and the server only knows who wrote the record. Render it as
+   * "recorded by", never "applied by". */
   appliedBy?: string;
   appliedByActorId?: string;
   /** feature 027: which remediation lane this entry belongs to, so the draft

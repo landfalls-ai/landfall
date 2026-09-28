@@ -42,10 +42,14 @@ import type {
   MainContextSectionEntry,
   OwnershipEntry,
   PostmortemDraft,
+  RemediationLedgerEntry,
   RuledOutEntry,
   TimelineEntry,
   ValidityWindow,
+  WidgetEntry,
 } from './types';
+import { GENERIC_TIMELINE_DESCRIPTION, UNDESCRIBED_SUGGESTION, UNNAMED_ACTOR } from './types';
+import { actorLine, builderLine, claimClassLabel, recordTime, widgetStatusNote } from './readable';
 
 /** What the file's "Root cause" section says when `rootCauseEstablished` is
  * false (feature 20260904-095747, FR-015). Exported so the spec pins it. */
@@ -139,20 +143,71 @@ function filenameStem(label: string): string {
   return stem || 'incident';
 }
 
+/**
+ * One Remediation ledger line (2026-09-28): what was suggested, who suggested
+ * it and when, and, once a person recorded it as applied outside Landfall, who
+ * recorded it, when, and what was done. "Recorded by", never "applied by": the
+ * server knows only who wrote the record, and a person can record a fix
+ * someone else applied. The approve/execute names only appear on a record
+ * written before suggest-only remediation, which is the only place they exist.
+ */
+export function ledgerLine(r: RemediationLedgerEntry): string {
+  const status =
+    r.status === 'proposed' ? 'suggested' : r.status === 'applied-externally' ? 'applied outside Landfall' : r.status;
+  // Readable record (same day): times as the timeline prints them, and a
+  // person's name or `UNNAMED_ACTOR`, never an id.
+  const at = (iso: string | undefined): string => {
+    const when = recordTime(iso);
+    return when ? ` at ${when}` : '';
+  };
+  const parts: string[] = [];
+  // Who suggested it, as the timeline row for the same suggestion names them.
+  if (r.suggestedBy) {
+    parts.push(`suggested by ${actorLine({ actorName: r.suggestedBy, agentLabel: r.suggestedByAgentLabel })}${at(r.suggestedAt)}`);
+  }
+  if (r.status === 'applied-externally') {
+    const how = r.appliedAction ? `: ${r.appliedAction}` : '';
+    const note = r.appliedNote ? ` (${r.appliedNote})` : '';
+    parts.push(`recorded by ${r.appliedBy || UNNAMED_ACTOR}${at(r.appliedAt)}${how}${note}`);
+  }
+  if (r.approvedBy) parts.push(`approved by ${r.approvedBy}`);
+  if (r.executor) parts.push(`executed by ${r.executor}`);
+  // `cell` keeps a pasted multi-line note on its one list line. A suggestion
+  // with no words reads as one, never as its `rem-<uuid>` key.
+  return `- ${cell(`${r.description || UNDESCRIBED_SUGGESTION}: **${status}**${r.simulated ? ' (simulated)' : ''}${parts.length ? `, ${parts.join('; ')}` : ''}`)}`;
+}
+
 function section(title: string, body: string[]): string[] {
   return body.length ? ['', `## ${title}`, '', ...body] : [];
+}
+
+/**
+ * One timeline row as a reader says it (2026-09-28 readable record): when, who,
+ * and what happened in plain words. It used to print the seq, the entry's raw
+ * kind (`edge-finding`), the raw actor (a user id for every responder's entry)
+ * and `member`/`agent`, which read as a database dump rather than a timeline.
+ * The seq and the kind stay on the draft for machines; the file shows neither.
+ */
+export function timelineWhat(t: Pick<TimelineEntry, 'description' | 'text'>): string {
+  const what = t.description?.trim() || GENERIC_TIMELINE_DESCRIPTION;
+  const text = t.text?.trim();
+  return text ? `${what}: ${text}` : what;
 }
 
 function timelineRows(entries: TimelineEntry[]): string[] {
   if (!entries.length) return [];
   return [
-    '| # | When | Kind | Actor | Who | What |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...entries.map(
-      (t) =>
-        `| ${t.seq ?? ''} | ${cell(t.at)} | ${cell(t.kind)} | ${cell(t.actor)} | ${cell(t.actorKind ?? 'unrecorded')} | ${cell(t.text)} |`,
-    ),
+    '| When | Who | What |',
+    '| --- | --- | --- |',
+    ...entries.map((t) => `| ${cell(recordTime(t.at))} | ${cell(actorLine(t))} | ${cell(timelineWhat(t))} |`),
   ];
+}
+
+/** A widget as one line: its title, who built it, and its state when it is
+ * not simply built. */
+function widgetLine(w: WidgetEntry): string {
+  const note = widgetStatusNote(w.status);
+  return `- ${cell(w.title)}, built by ${cell(builderLine(w))}${note ? ` (${note})` : ''}`;
 }
 
 /** FR-050's separation, rendered as two distinct blocks per decision rather than
@@ -336,15 +391,17 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
   // 2026-09-28 room-trust fixes: what the room admitted to the main context
   // that is not a hypothesis, right after the root cause, so a record with no
   // admitted hypothesis still leads with the work the room accepted.
+  // Readable record (same day): a plain class ("Observation"), a readable
+  // time, and no seq in the text.
   lines.push(
     ...section(
       'Established findings',
-      (draft.establishedFindings ?? []).map(
-        (f) =>
-          `- **#${f.seq}** "${cell(f.statement)}" (${cell(f.claimClass)}), by ${cell(f.by)}; admitted${
-            f.admittedBy.length ? ` by ${f.admittedBy.map(cell).join(', ')}` : ''
-          } at ${cell(f.at)}`,
-      ),
+      (draft.establishedFindings ?? []).map((f) => {
+        const when = recordTime(f.at);
+        return `- "${cell(f.statement)}" (${claimClassLabel(f.claimClass)}), by ${cell(f.by)}; admitted${
+          f.admittedBy.length ? ` by ${f.admittedBy.map(cell).join(', ')}` : ''
+        }${when ? ` at ${when}` : ''}`;
+      }),
     ),
   );
 
@@ -359,12 +416,14 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     ),
   );
 
+  // Never a raw id: a participant nobody named reads as their agent's label,
+  // or "a teammate" (2026-09-28 readable record).
   lines.push(
     ...section(
       'Participants',
       draft.participants.map(
         (p) =>
-          `- **${p.displayName || p.humanActorId}**${p.kind ? ` (${p.kind})` : ''}${p.edgeAgentLabel ? ` via ${p.edgeAgentLabel}` : ''} — ${p.contributions} contribution(s): ${p.items.join('; ')}`,
+          `- **${p.displayName || p.edgeAgentLabel || UNNAMED_ACTOR}**${p.kind ? ` (${p.kind})` : ''}${p.edgeAgentLabel ? ` via ${p.edgeAgentLabel}` : ''}, ${p.contributions} contribution(s): ${p.items.join('; ')}`,
       ),
     ),
   );
@@ -398,17 +457,11 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     );
   }
 
-  lines.push(
-    ...section(
-      'Remediation ledger',
-      draft.remediations.map(
-        (r) =>
-          `- ${r.description ?? r.remediationId} — **${r.status}**${r.simulated ? ' (simulated)' : ''}${r.approvedBy ? `, approved by ${r.approvedBy}` : ''}${r.executor ? `, executed by ${r.executor}` : ''}`,
-      ),
-    ),
-  );
+  lines.push(...section('Remediation ledger', draft.remediations.map(ledgerLine)));
 
-  lines.push(...section('Widgets built', draft.widgets.map((w) => `- ${w.title} (${w.type}) — ${w.status}`)));
+  // Every widget built in the room, Beacon's and each responder's agent's,
+  // with who built it (2026-09-28 readable record).
+  lines.push(...section('Widgets built', draft.widgets.map(widgetLine)));
 
   lines.push(
     ...section(
