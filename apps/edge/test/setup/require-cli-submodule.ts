@@ -129,8 +129,16 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * modes, so the Minimum-tier counts below are unchanged and were re-verified
  * against this pin rather than assumed — which is the whole point of pinning the
  * fixture to a commit instead of to a branch.
+ *
+ * Re-pinned 2026-09-28 to a355ef0 (landfall-cli#34, the CLI half of monorepo
+ * #2279): one agent session per harness on a machine, one cursor per harness,
+ * hooks that count only investigator news, the brief's `admission:` line, and
+ * join_war_room accepting `url`/`link` for its share link. No tool is added,
+ * removed or renamed and no verb moves between modes; join_war_room's only
+ * schema change is a description on `shareUrl`. The Minimum-tier counts below
+ * are unchanged and were re-verified against this pin, not assumed.
  */
-export const CLI_PINNED_COMMIT = '8f4ecf28b6b63d283eb1a9cd34e65c055c2ab3d1';
+export const CLI_PINNED_COMMIT = 'a355ef0d655d11e38f00a21101c2bc03c18d28dc';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
