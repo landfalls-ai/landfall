@@ -942,10 +942,11 @@ export function buildPostmortem(
           actor: recordedBy ?? recorderId,
         };
         timeline.push(applied);
+        const knownWords = (named ?? existing)?.description;
         appliedRows.set(applied, {
           ...(sourceSeq !== undefined ? { sourceSeq } : {}),
           ...(remediationId ? { remediationId } : {}),
-          ...((named ?? existing)?.description ? { description: (named ?? existing)!.description } : {}),
+          ...(knownWords ? { description: knownWords } : {}),
           ...(how ? { aside: how } : {}),
         });
         pendingActors.set(applied, {
