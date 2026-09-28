@@ -3,8 +3,8 @@
 // 2026-09-03): one line by default, everything else behind the chevron.
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ItemList, type ItemActions } from './ItemList';
-import { NOW, finding, inContextFinding, inContextProposal, proposal, rejectedProposal, removedFinding, waitingFinding, waitingProposal, withdrawnFinding } from './fixtures';
+import { ItemList, OWN_AGENT_CLAIM_TITLE, OWN_CLAIM_TITLE, WaitingVoteButtons, castVote, type ItemActions } from './ItemList';
+import { NOW, beacon, finding, inContextFinding, inContextProposal, proposal, rejectedProposal, removedFinding, waitingFinding, waitingProposal, withdrawnFinding } from './fixtures';
 
 const actions: ItemActions = {
   supportFinding: jest.fn(),
@@ -182,5 +182,90 @@ describe('<ItemList> not-admitted rows (T033, FR-012)', () => {
     expect(html).toContain('withdrawn by Dana Ops at 10:45Z');
     expect(html).not.toContain('data-testid="tally"');
     expect(buttons(html)).toHaveLength(0);
+  });
+});
+
+describe('<ItemList> a vote on your own agent\'s claim (room-trust fixes, 2026-09-28)', () => {
+  /** A waiting finding Dana's agent proposed, which Dana once voted for. */
+  const agentFinding = finding(40, { proposer: beacon, positions: [{ by: { displayName: 'Dana Ops', kind: 'member', humanActorId: 'h-dana' }, position: 'support', at: NOW, castVia: 'web' }] });
+
+  it('disables the vote pair for the owner, worded as the server words its refusal, and never shows it pressed', () => {
+    const html = render({ items: [agentFinding], viewerHumanActorId: 'h-dana' });
+    const votes = buttons(html).filter((x) => x.label === '✓ Relevant' || x.label === '✕ Not relevant');
+    expect(votes).toHaveLength(2);
+    for (const v of votes) {
+      expect(v.disabled).toBe(true);
+      expect(v.title).toBe(OWN_AGENT_CLAIM_TITLE);
+    }
+    expect(html).not.toContain('aria-pressed="true"');
+    // Same words as the server's 409 (`OWN_AGENT_VOTE_MESSAGE` in admission.service.ts).
+    expect(OWN_AGENT_CLAIM_TITLE).toBe('Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.');
+    expect(OWN_CLAIM_TITLE).toBe('Posting this already counted as your vote. It needs a vote from someone other than you.');
+  });
+
+  it('keeps the hand-staged wording for a claim you made yourself', () => {
+    const v = buttons(render({ items: [waitingFinding], viewerHumanActorId: 'h-dana' })).find((x) => x.label === '✓ Relevant');
+    expect(v?.title).toBe(OWN_CLAIM_TITLE);
+  });
+
+  it('applies the own-claim check to the expanded controls too: the vote reason field is disabled and says why', () => {
+    const html = render({ items: [agentFinding], viewerHumanActorId: 'h-dana', openHistory: open('finding:40') });
+    expect(html).toContain('placeholder="your vote already counted"');
+    expect(html).toMatch(/<input[^>]*placeholder="your vote already counted"[^>]*disabled=""/);
+    expect(html).not.toContain('placeholder="reason for your vote (optional)"');
+    const other = render({ items: [agentFinding], viewerHumanActorId: 'h-vic', openHistory: open('finding:40') });
+    expect(other).toContain('placeholder="reason for your vote (optional)"');
+  });
+
+  it('another member can still vote on it', () => {
+    const v = buttons(render({ items: [agentFinding], viewerHumanActorId: 'h-vic' })).find((x) => x.label === '✓ Relevant');
+    expect(v?.disabled).toBe(false);
+  });
+
+  it('shows a refusal inline beside the buttons', () => {
+    const html = renderToStaticMarkup(
+      <WaitingVoteButtons item={finding(41, { positions: [] })} actions={actions} canVote viewerHumanActorId="h-vic" refusal="Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you." />,
+    );
+    expect(html).toContain('data-testid="vote-error"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('It needs a vote from someone other than you.');
+    expect(html).not.toContain('aria-pressed="true"');
+  });
+
+  it('castVote surfaces the server message of a rejected vote, a thrown one, and nothing for a void action', async () => {
+    const seen: string[] = [];
+    castVote(() => Promise.reject(new Error('Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.')), (m) => seen.push(m));
+    castVote(() => {
+      throw new Error('');
+    }, (m) => seen.push(m));
+    castVote(() => undefined, (m) => seen.push(m));
+    castVote(() => Promise.resolve(), (m) => seen.push(m));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual(['Your vote was not recorded.', 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.']);
+  });
+});
+
+describe('<ItemList> the author\'s vote by posting (2026-09-28 rule)', () => {
+  const authorVote = { by: { displayName: 'Dana Ops', kind: 'member' as const, humanActorId: 'h-dana' }, position: 'support' as const, reason: 'posted it', at: NOW, byPosting: true as const };
+  const posted = finding(50, {
+    positions: [authorVote, { by: { displayName: 'Vic Guest', kind: 'guest', humanActorId: 'h-vic' }, position: 'support', at: NOW, castVia: 'web' }],
+    tally: { for: 2, against: 0, required: 3, humanFor: 2, humanAgainst: 0 },
+  });
+
+  it('lists the implied vote as posted it, counting as a vote for, without its reason, and counts it in the tally', () => {
+    const html = render({ items: [posted], openHistory: open('finding:50') });
+    expect(html).toContain('posted it (counts as a vote for)');
+    expect(html).not.toContain('“posted it”');
+    expect(html).toContain('2 for · 0 against');
+  });
+
+  it('a fresh finding reads "1 for": the author\'s vote by posting', () => {
+    const fresh = finding(52, { positions: [authorVote], tally: { for: 1, against: 0, required: 2, humanFor: 1, humanAgainst: 0 } });
+    expect(render({ items: [fresh] })).toContain('1 for · 0 against');
+  });
+
+  it('never renders the implied vote as a pressed button, for any viewer', () => {
+    const other = finding(51, { positions: [{ ...authorVote, by: { displayName: 'Vic Guest', kind: 'guest', humanActorId: 'h-vic' } }] });
+    expect(render({ items: [other], viewerHumanActorId: 'h-vic' })).not.toContain('aria-pressed="true"');
   });
 });

@@ -47,6 +47,8 @@ import type {
   AwaitingDecisionItem,
   ContextFrame,
   FrameBrief,
+  FrameBriefAdmission,
+  FrameBriefCorroborator,
   FrameBriefItem,
   FrameEvent,
   FrameFocus,
@@ -93,8 +95,52 @@ function authorDisplayName(actor: { displayName?: string; edgeAgentLabel?: strin
   return actor?.displayName || actor?.edgeAgentLabel || 'Participant';
 }
 
-function briefItemFor(claim: ClassifiedClaim, byName: string): FrameBriefItem {
-  return { seq: claim.seq, statement: claim.statement, by: byName, basis: claim.basis };
+function briefItemFor(claim: ClassifiedClaim, byName: string, source?: Claim): FrameBriefItem {
+  const admission = admissionOf(source);
+  return { seq: claim.seq, statement: claim.statement, by: byName, basis: claim.basis, ...(admission ? { admission } : {}) };
+}
+
+/** An actor as an agent should read it: "Jhonny · Codex" for an agent,
+ * the display name for a person. Never a raw id. */
+function actorName(actor: { displayName?: string; edgeAgentLabel?: string; kind?: string } | undefined): string {
+  const name = authorDisplayName(actor);
+  const label = actor?.edgeAgentLabel;
+  return actor?.kind === 'agent' && label && name !== label && name !== 'Beacon' ? `${name} · ${label}` : name;
+}
+
+const REASON_MAX = 200;
+
+/**
+ * 2026-09-28: how an admitted claim got in. The corroborators listed are the
+ * ones the gate COUNTS: the author itself and the human behind an agent
+ * author are excluded here exactly as `admission.ts` excludes them from the
+ * tally, so the brief never names a vote that did not count.
+ */
+export function admissionOf(claim: Claim | undefined): FrameBriefAdmission | undefined {
+  if (!claim || claim.state !== 'admitted') return undefined;
+  const decision = [...(claim.history ?? [])].reverse().find((h) => h.state === 'admitted');
+  const author = claim.author;
+  const owningHuman = author?.kind === 'agent' && author.humanActorId ? author.humanActorId : undefined;
+  const isAuthor = (a: Claim['author']) =>
+    Boolean(author) && a.humanActorId === author.humanActorId && (a.agentInstanceId ?? '') === (author.agentInstanceId ?? '');
+  const isOwner = (a: Claim['author']) => Boolean(owningHuman) && a.kind !== 'agent' && a.humanActorId === owningHuman;
+  const corroborators: FrameBriefCorroborator[] = (claim.positions ?? [])
+    .filter((p) => p.position === 'corroborate' && !isAuthor(p.actor) && !isOwner(p.actor))
+    .map((p) => {
+      const reason = typeof p.reason === 'string' ? p.reason.trim() : '';
+      return {
+        by: actorName(p.actor),
+        kind: p.actor.kind ?? 'member',
+        ...(reason ? { reason: reason.length > REASON_MAX ? `${reason.slice(0, REASON_MAX - 1)}…` : reason } : {}),
+      };
+    });
+  const trigger = String(decision?.trigger ?? 'bar-met');
+  return {
+    trigger,
+    ...(trigger === 'human-override' && decision?.decidedBy ? { decidedBy: actorName(decision.decidedBy) } : {}),
+    ...(trigger === 'human-override' && decision?.reason ? { reason: decision.reason } : {}),
+    corroborators,
+  };
 }
 
 /** The gate/policy input — the same shape `AdmissionGateService.effectiveGate`
@@ -160,7 +206,9 @@ function plural(n: number, word: string): string {
 
 function barText(item: ContextItem): string {
   if (item.bar.kind === 'corroboration') {
-    const parts = [`needs ${plural(item.bar.corroborators, 'corroboration')}`];
+    // 2026-09-28: the author's post is already one vote "for"; the bar counts
+    // the voices besides it, and says so, so "1 for · 2 needed" adds up.
+    const parts = [`needs ${plural(item.bar.corroborators, 'vote')} besides the author's`];
     if (item.bar.requireMember) parts.push('incl. a member');
     if (item.bar.contradictions > 0) parts.push(`${plural(item.bar.contradictions, 'contradiction')} recorded`);
     return parts.join(', ');
@@ -242,8 +290,9 @@ export function assembleFrame(
   for (const claim of classified) {
     if (!claimVisible(claim.seq)) continue;
     const byName = authorDisplayName(claimBySeq.get(claim.seq)?.author);
-    if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName));
-    else brief.workingTheory.push(briefItemFor(claim, byName));
+    const source = claimBySeq.get(claim.seq);
+    if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName, source));
+    else brief.workingTheory.push(briefItemFor(claim, byName, source));
   }
 
   // T083 — what the room has actively DISPROVEN. Folded from `line.ruled_out`

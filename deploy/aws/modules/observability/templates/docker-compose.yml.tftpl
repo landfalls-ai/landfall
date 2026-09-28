@@ -3,7 +3,8 @@
 # (the modules/keycloak dedicated-instance pattern). promtail deliberately STAYS on the app
 # instance — it reads that host's Docker socket for service discovery and pushes to Loki here
 # over the VPC. Same internal-only posture as before: no public routes, SG-gated ingress only
-# (4318 OTLP from the app, 3100 Loki push from the app). awslogs groups are the SAME
+# (4318 OTLP from the app, 3100 Loki push from the app, 9090 Prometheus and 3000 Grafana for
+# core-api's own integration reads, both bound to the private address). awslogs groups are the SAME
 # module.logging groups as before the move — only the writing instance changed.
 
 x-logopts: &logopts
@@ -51,6 +52,12 @@ services:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
+    # core-api's Prometheus integration queries this from the APP instance over
+    # the VPC (plain http, allowed only by that connection's private-address
+    # opt-in). Bound to this host's PRIVATE address only, never 0.0.0.0, and
+    # ingress is SG-scoped to the app instance's SG (network/main.tf).
+    ports:
+      - "${private_ip}:9090:9090"
     restart: unless-stopped
     depends_on:
       - otel-collector
@@ -122,6 +129,11 @@ services:
       - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
       - ./grafana-alerting.yaml:/etc/grafana/provisioning/alerting/alerting.yaml:ro
       - grafana-data:/var/lib/grafana
+    # Same as prometheus above: core-api's Grafana integration reads the API
+    # from the app instance. Private address only; SG-scoped to the app SG.
+    # Operator access stays an SSM port-forward.
+    ports:
+      - "${private_ip}:3000:3000"
     restart: unless-stopped
     depends_on:
       - prometheus

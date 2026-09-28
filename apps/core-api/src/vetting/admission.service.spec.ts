@@ -18,7 +18,16 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Authorizer } from '@landfall/auth';
 import type { PrismaService } from '@landfall/persistence';
 import { KIND_POLICIES, type ActorRef } from '@landfall/vetting';
-import { ADMIN_ADMIT_FORBIDDEN_MESSAGE, ADMIN_ADMIT_OFF_MESSAGE, AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE, AdmissionService } from './admission.service';
+import {
+  ADMIN_ADMIT_FORBIDDEN_MESSAGE,
+  ADMIN_ADMIT_OFF_MESSAGE,
+  AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE,
+  AdmissionService,
+  AUTHOR_AGENT_VOTE_MESSAGE,
+  AUTHOR_VOTE_MESSAGE,
+  OWN_AGENT_VOTE_MESSAGE,
+  isAuthorsOwnVote,
+} from './admission.service';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { AdmissionGateService } from './admission-gate.service';
 import type { ParticipantActorService } from './participant-actor.service';
@@ -409,5 +418,132 @@ describe('AdmissionService.enableAutonomousMode / disableAutonomousMode (feature
     const admitted = tl.ofType('claim.admitted');
     expect(admitted).toHaveLength(1);
     expect(admitted[0].payload).toMatchObject({ claimSeq, trigger: 'autonomous-mode' });
+  });
+});
+
+describe('AdmissionService.position — a vote on your own agent\'s claim is refused, not silently dropped', () => {
+  /** MEMBER's own edge agent, acting for MEMBER. */
+  const MEMBERS_AGENT: ActorRef = {
+    humanActorId: MEMBER.humanActorId,
+    agentInstanceId: 'edge-sam-1',
+    displayName: "Sam's Claude Code",
+    kind: 'agent',
+  };
+
+  function seedAgentClaim(author: ActorRef): { tl: FakeTimeline; claim: number } {
+    const tl = new FakeTimeline();
+    tl.push('incident.opened', { title: 'CloudFront 5xx' }, 'system');
+    const claim = tl.push('claim.staged', {
+      claimClass: 'observation',
+      statement: 'p95 on the origin rose at 14:02',
+      provenance: [],
+      contradicts: [],
+      ...author,
+      at: '2026-09-04T10:00:00.000Z',
+    }).seq;
+    return { tl, claim };
+  }
+
+  it('refuses the human whose own agent made the claim with a 409 naming why, and appends nothing', async () => {
+    const room = seedAgentClaim(MEMBERS_AGENT);
+    const { service } = makeService(room.tl, true, MEMBER);
+
+    await expect(service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate' })).rejects.toMatchObject({
+      status: 409,
+      message: OWN_AGENT_VOTE_MESSAGE,
+    });
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(0);
+    expect(room.tl.ofType('claim.admitted')).toHaveLength(0);
+  });
+
+  it('refuses a contest by that human too: neither direction ever counted', async () => {
+    const room = seedAgentClaim(MEMBERS_AGENT);
+    const { service } = makeService(room.tl, true, MEMBER);
+
+    await expect(service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'contest' })).rejects.toBeInstanceOf(ConflictException);
+    expect(room.tl.ofType('claim.contested')).toHaveLength(0);
+  });
+
+  it('refuses the authoring agent instance voting on its own claim', async () => {
+    const room = seedAgentClaim(MEMBERS_AGENT);
+    const { service } = makeService(room.tl, true, MEMBERS_AGENT);
+
+    await expect(
+      service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate', agentInstanceId: MEMBERS_AGENT.agentInstanceId }),
+    ).rejects.toMatchObject({ status: 409, message: AUTHOR_AGENT_VOTE_MESSAGE });
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(0);
+  });
+
+  it('words the two refusals as the operator asked (posting already counted as the vote)', () => {
+    expect(OWN_AGENT_VOTE_MESSAGE).toBe('Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.');
+    expect(AUTHOR_AGENT_VOTE_MESSAGE).toBe('Posting this already counted as your vote. It needs a vote from someone other than you.');
+  });
+
+  it('records a different member\'s vote on that same claim as before', async () => {
+    const room = seedAgentClaim(MEMBERS_AGENT);
+    const { service } = makeService(room.tl, true, ADMIN);
+
+    const r = await service.position(SLUG, INCIDENT, ADMIN.humanActorId, room.claim, { position: 'corroborate' });
+
+    expect(r.ok).toBe(true);
+    const votes = room.tl.ofType('claim.corroborated');
+    expect(votes).toHaveLength(1);
+    expect(votes[0].payload).toMatchObject({ claimSeq: room.claim, humanActorId: ADMIN.humanActorId });
+  });
+
+  it('records a different agent\'s vote on it (another instance, even one acting for another person)', async () => {
+    const room = seedAgentClaim(MEMBERS_AGENT);
+    const { service } = makeService(room.tl, true, AGENT);
+
+    await service.position(SLUG, INCIDENT, AGENT.humanActorId, room.claim, { position: 'corroborate', agentInstanceId: AGENT.agentInstanceId });
+
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
+  });
+
+  it('records a member\'s vote on a claim somebody else staged by hand', async () => {
+    const room = seedRoom(); // staged by u-other
+    const { service } = makeService(room.tl, true, MEMBER);
+
+    await service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate' });
+
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
+  });
+
+  it('refuses a person\'s second vote on a claim they staged by hand (FR-007): posting already counted', async () => {
+    const room = seedAgentClaim(MEMBER);
+    const { service } = makeService(room.tl, true, MEMBER);
+
+    await expect(service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate' })).rejects.toMatchObject({
+      status: 409,
+      message: AUTHOR_VOTE_MESSAGE,
+    });
+    await expect(service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'contest' })).rejects.toBeInstanceOf(ConflictException);
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(0);
+    expect(room.tl.ofType('claim.contested')).toHaveLength(0);
+    expect(AUTHOR_VOTE_MESSAGE).toBe('Posting this already counted as your vote. It needs a vote from someone other than you.');
+    expect(AUTHOR_AGENT_VOTE_MESSAGE).toBe(AUTHOR_VOTE_MESSAGE);
+  });
+
+  it('still records a vote by that person\'s own agent on their hand-staged claim (a sibling, not the author)', async () => {
+    const room = seedAgentClaim(MEMBER);
+    const { service } = makeService(room.tl, true, MEMBERS_AGENT);
+
+    await service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate', agentInstanceId: MEMBERS_AGENT.agentInstanceId });
+
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
+  });
+
+  it('isAuthorsOwnVote: the author itself, and a person on their own agent\'s claim; nothing else', () => {
+    expect(isAuthorsOwnVote(MEMBER, MEMBERS_AGENT)).toBe(true);
+    expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBERS_AGENT)).toBe(true);
+    expect(isAuthorsOwnVote(MEMBER, { ...MEMBER })).toBe(true);
+    expect(isAuthorsOwnVote(ADMIN, MEMBERS_AGENT)).toBe(false);
+    expect(isAuthorsOwnVote(ADMIN, MEMBER)).toBe(false);
+    expect(isAuthorsOwnVote(AGENT, MEMBERS_AGENT)).toBe(false);
+    // sibling agents of the same person stay allowed, either way round
+    expect(isAuthorsOwnVote({ ...MEMBERS_AGENT, agentInstanceId: 'edge-sam-2' }, MEMBERS_AGENT)).toBe(false);
+    expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBER)).toBe(false);
+    expect(isAuthorsOwnVote(MEMBER, { ...MEMBERS_AGENT, humanActorId: '' })).toBe(false);
+    expect(isAuthorsOwnVote(MEMBER, undefined)).toBe(false);
   });
 });

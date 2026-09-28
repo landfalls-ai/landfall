@@ -20,6 +20,11 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   'edge.finding',
   'agent.finding',
   'claim.staged',
+  // 2026-09-28: the moment a staged claim enters the main context is news for
+  // every agent, the author's included (it learns its finding now stands). It
+  // used to be routine, so an agent polling get_updates saw "+1 routine" and
+  // never learned who vouched for what (room 160).
+  'claim.admitted',
   'agent.hypothesis.raised',
   'artifact.shared',
   // ⚠️ LANDFALL EDGE T069 — A CORRECTNESS TRAP, NOT MERELY AN ADDITION.
@@ -212,6 +217,43 @@ export interface ClassifyDeltaOptions {
   /** The viewer's own display name(s) an `@mention` may use — display name and,
    * for an edge agent, its label too, so either form addresses it. */
   viewerNames: readonly string[];
+  /** Statements of staged claims by seq, so a `claim.admitted` item can say
+   * WHAT was admitted even when the claim itself is older than the cursor. */
+  claimStatements?: ReadonlyMap<number, string>;
+}
+
+/** Who admitted a claim, read from the `claim.admitted` payload: the admin on a
+ * direct admission, else the corroborators whose votes counted (from the
+ * outcome snapshot), else "the room". */
+function admittedByOf(e: FrameEvent): string {
+  const p = e.payload ?? {};
+  // `admittedEvent` flattens the deciding actor onto the payload (`base()` in
+  // @landfall/vetting's events.ts): a direct admission carries the admin's
+  // `displayName` at the top level.
+  const admin = p['displayName'];
+  if (p['trigger'] === 'human-override' && typeof admin === 'string' && admin) {
+    return admin;
+  }
+  const snapshot = p['outcomeSnapshot'] as { contributions?: unknown } | undefined;
+  const names = new Set<string>();
+  if (snapshot && Array.isArray(snapshot.contributions)) {
+    for (const c of snapshot.contributions as Array<Record<string, unknown>>) {
+      if (c?.['signal'] !== 'corroboration') continue;
+      const who = (c['actor'] as { displayName?: unknown } | undefined)?.displayName;
+      if (typeof who === 'string' && who) names.add(who);
+    }
+  }
+  return names.size ? [...names].join(', ') : 'the room';
+}
+
+function admittedSummaryOf(e: FrameEvent, statements: ReadonlyMap<number, string> | undefined): string {
+  const p = e.payload ?? {};
+  const claimSeq = Number(p['claimSeq']);
+  const how = p['trigger'] === 'human-override' ? 'admitted directly' : 'corroborated and admitted';
+  const statement = Number.isFinite(claimSeq) ? statements?.get(claimSeq) ?? '' : '';
+  const head = Number.isFinite(claimSeq) ? `#${claimSeq} ${how}` : how;
+  const text = statement ? `${head}: ${statement}` : head;
+  return text.length > 140 ? `${text.slice(0, 139)}…` : text;
 }
 
 /**
@@ -255,10 +297,27 @@ export function buildDelta(
 
   const items: DeltaItem[] = [];
   let routineCount = 0;
+  // A claim admitted in this window is reported once, by its `claim.admitted`
+  // item (which carries the statement and who vouched); the unlocked
+  // `claim.staged` row for the same claim would say the same thing twice.
+  const admittedHere = new Set<number>();
   for (const e of events) {
+    if (e.type !== 'claim.admitted') continue;
+    const claimSeq = Number(e.payload?.['claimSeq']);
+    if (Number.isFinite(claimSeq) && opts.claimStatements?.has(claimSeq)) admittedHere.add(claimSeq);
+  }
+  for (const e of events) {
+    if (e.type === 'claim.staged' && typeof e.seq === 'number' && admittedHere.has(e.seq)) {
+      routineCount += 1;
+      continue;
+    }
     const cls = classifyEvent(e, viewer, addressedSeqs, opts);
     if (cls === 'routine') {
       routineCount += 1;
+      continue;
+    }
+    if (e.type === 'claim.admitted') {
+      items.push({ seq: e.seq ?? -1, type: e.type, by: admittedByOf(e), class: cls, summary: admittedSummaryOf(e, opts.claimStatements) });
       continue;
     }
     items.push({ seq: e.seq ?? -1, type: e.type, by: byNameOf(e), class: cls, summary: summaryOf(e) });

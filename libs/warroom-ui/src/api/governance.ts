@@ -64,6 +64,8 @@ export interface GovernancePosition {
   reason?: string;
   at: string;
   castVia?: string;
+  /** The author's vote, implied by posting the finding (2026-09-28). */
+  byPosting?: true;
 }
 /** Agent evidence on an item. Shown, NEVER counted toward the bar. */
 export interface GovernanceSignal {

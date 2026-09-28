@@ -394,7 +394,9 @@ function plural(n: number, word: string): string {
  * `barText`, kept in step by being simple enough to eyeball). */
 function governanceBarText(item: GovernanceItemLike): string {
   if (item.bar.kind === 'corroboration') {
-    const parts = [`needs ${plural(item.bar.corroborators, 'corroboration')}`];
+    // 2026-09-28: the author's post is already one vote "for"; the bar counts
+    // the voices besides it, and says so, so "1 for · 2 needed" adds up.
+    const parts = [`needs ${plural(item.bar.corroborators, 'vote')} besides the author's`];
     if (item.bar.requireMember) parts.push('incl. a member');
     if (item.bar.contradictions > 0) parts.push(`${plural(item.bar.contradictions, 'contradiction')} recorded`);
     return parts.join(', ');
@@ -425,7 +427,8 @@ function awaitedFromGovernance(governance: GovernanceLike, attention: AttentionL
       statement: item.statement,
       authoredBy: item.proposer.displayName || known?.authoredBy || 'Participant',
       authorIsAgent: item.proposer.kind === 'agent',
-      positionsSoFar: item.tally.for + item.tally.against,
+      // The author's implied vote (posting counts as a vote for) is not a position someone took.
+      positionsSoFar: item.tally.for + item.tally.against - (item.positions.some((p) => (p as { byPosting?: true }).byPosting) ? 1 : 0),
       tally: { for: item.tally.for, against: item.tally.against, required: item.tally.required },
       bar: governanceBarText(item),
       stale: known?.stale === true,

@@ -17,6 +17,8 @@ export {
 } from './ip-policy';
 export type { AddressPolicy, IpVerdict, IpRefusalReason } from './ip-policy';
 
+export { addressInCidrs, isValidCidr, parseCidr } from './cidr';
+
 export { devExemptAddressPolicy, devExemptHostnamePolicy } from './dev-exemption';
 
 export { guardedFetch } from './guarded-fetch';
@@ -29,6 +31,8 @@ export {
   safeFetch,
   safeFetchJson,
   resolveAndValidate,
+  isPlainHttpPrivateAddress,
+  PLAIN_HTTP_PRIVATE_HINT,
   SafeFetchError,
   DEFAULTS,
   SIZE_CAPS,

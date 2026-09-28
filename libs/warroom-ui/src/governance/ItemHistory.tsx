@@ -91,10 +91,11 @@ export function ItemHistory({ item }: { item: ContextItem }): React.ReactElement
 
       {item.positions.map((p, i) => (
         <Line key={`pos-${i}`} tone={p.position === 'support' ? 'ok' : 'bad'}>
-          {p.position === 'support' ? '+' : '−'} {actorName(p.by)} <Badge small tone="neutral">{p.by.kind}</Badge> {p.position === 'support' ? 'supported' : 'opposed'} at{' '}
+          {p.position === 'support' ? '+' : '−'} {actorName(p.by)} <Badge small tone="neutral">{p.by.kind}</Badge>{' '}
+          {p.byPosting ? 'posted it, which counts as a vote for, at' : p.position === 'support' ? 'supported at' : 'opposed at'}{' '}
           {clockTime(p.at)}
           {p.castVia ? ` via ${p.castVia}` : ''}
-          {p.reason ? ` — “${p.reason}”` : ''}
+          {p.reason && !p.byPosting ? ` — “${p.reason}”` : ''}
         </Line>
       ))}
 

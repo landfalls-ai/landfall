@@ -319,7 +319,8 @@ resource "aws_security_group" "keycloak_db_access" {
 # Mirrors the keycloak pairing above, decision for decision — narrow, symmetric,
 # security-group-referenced, never a CIDR:
 #
-#   observability             ingress 4318 (OTLP push) + 3100 (promtail push)  <- app_instance SG
+#   observability             ingress 4318 (OTLP push) + 3100 (promtail push / Loki query)
+#                             + 9090 (Prometheus query) + 3000 (Grafana API)  <- app_instance SG
 #   observability_scrape      ingress 9464-9467 (direct Prometheus exporters)  <- observability SG
 #                             (attached to the APP instance)
 #
@@ -347,6 +348,25 @@ resource "aws_security_group" "observability" {
     description     = "Loki push from promtail on the app instance only"
     from_port       = 3100
     to_port         = 3100
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_instance.id]
+  }
+
+  # core-api's own Prometheus/Grafana integration connections (plain http to this
+  # private address, via the per-connection allowPlainHttpPrivate opt-in) read
+  # from the app instance over the VPC. Same shape as the 3100 rule above.
+  ingress {
+    description     = "Prometheus query API from the app instance only"
+    from_port       = 9090
+    to_port         = 9090
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_instance.id]
+  }
+
+  ingress {
+    description     = "Grafana API from the app instance only"
+    from_port       = 3000
+    to_port         = 3000
     protocol        = "tcp"
     security_groups = [aws_security_group.app_instance.id]
   }

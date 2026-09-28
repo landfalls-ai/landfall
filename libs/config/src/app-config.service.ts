@@ -637,6 +637,28 @@ export class AppConfigService {
   }
 
   /**
+   * Which organizations may use the per-connection "plain http to a private
+   * address" opt-in, and to which ranges. Both lists empty (the default) means
+   * the opt-in is refused for every organization. A multi-tenant deployment's
+   * RFC 1918 space is the PLATFORM's network (Loki with auth disabled, OpenFGA,
+   * …), so only a deliberately listed organization, reaching deliberately
+   * listed ranges, may use it. Consumed by `IntegrationsService` (save time,
+   * Test connection) and `TenantCredentialResolver` (every read); the CIDRs are
+   * enforced per resolved address, per hop, by `@landfall/net-policy`.
+   */
+  get integrationsPrivateHttp(): { orgIds: string[]; cidrs: string[] } {
+    const list = (value: string | undefined): string[] =>
+      (value ?? '')
+        .split(',')
+        .map((v) => v.trim())
+        .filter((v) => v.length > 0);
+    return {
+      orgIds: list(this.get('INTEGRATIONS_PRIVATE_HTTP_ORG_IDS')),
+      cidrs: list(this.get('INTEGRATIONS_PRIVATE_HTTP_CIDRS')),
+    };
+  }
+
+  /**
    * Feature 043 (FR-050, T004) — Keycloak is OPTIONAL. `dev` is deployed with
    * no Keycloak at all (feature 035, `deploy_keycloak = false`), and after this
    * feature Keycloak is only ever reachable by `isInternal` organizations. An

@@ -13,6 +13,7 @@
 // Prometheus-itself, read-only endpoint that exists purely to answer "is this actually a
 // Prometheus, and is it reachable" (contracts/prometheus-signal-plugin.md).
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import { ALLOW_PLAIN_HTTP_PRIVATE_FIELD } from './plain-http-private';
 
 export class PrometheusIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'prometheus';
@@ -49,6 +50,7 @@ export class PrometheusIntegrationAdapter implements IntegrationAdapter {
         required: false,
         help: 'Paired with the basic auth username above.',
       },
+      ALLOW_PLAIN_HTTP_PRIVATE_FIELD,
     ],
   };
 

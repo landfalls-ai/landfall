@@ -188,8 +188,12 @@ describe('your own claim (feature 20260904-095747, D3)', () => {
     const html = renderToStaticMarkup(
       <ContextTimeline entries={entries} actions={actions} now={NOW} open={new Set(['waiting:finding:7', 'waiting:proposal:p-1'])} onToggle={() => undefined} viewerHumanActorId="h-dana" />,
     );
-    expect(html).toMatch(/<button[^>]*disabled[^>]*title="Your vote does not count on your own claim[^"]*"[^>]*>✓ Relevant/);
-    expect(html).toContain('Your vote does not count on your own claim; it needs a corroborator other than you.');
+    // 2026-09-28 rule: posting it already counted as the author's vote. The
+    // tooltip and the note use the server's 409 words, by hand or via an agent.
+    expect(html).toMatch(/<button[^>]*disabled[^>]*title="Posting this already counted as your vote\. It needs a vote from someone other than you\."[^>]*>✓ Relevant/);
+    expect(html).toContain('<p class="gov-tl-vote-note" data-testid="vote-effect" role="status">Posting this already counted as your vote. It needs a vote from someone other than you.</p>');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*title="Your agent posted this, so it already counts as your vote\. It needs a vote from someone other than you\."[^>]*>✓ Support/);
+    expect(html).toContain('<p class="gov-tl-vote-note" data-testid="vote-effect" role="status">Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.</p>');
     // someone else's item keeps its buttons enabled
     const vic = renderToStaticMarkup(
       <ContextTimeline entries={entries} actions={actions} now={NOW} open={new Set(['waiting:finding:7'])} onToggle={() => undefined} viewerHumanActorId="h-vic" />,

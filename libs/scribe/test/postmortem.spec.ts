@@ -5,9 +5,11 @@
 import {
   buildPostmortem,
   draftedEvent,
+  establishedFindingsSentence,
   HEADLINE_REASONS,
   NO_ROOT_CAUSE_SENTENCE,
   PINNED_GATED_TEXT,
+  SUMMARY_FINDING_MAX_CHARS,
   type ScribeEvent,
 } from '../src';
 import {
@@ -955,6 +957,167 @@ describe('20260904-095747 D4: the headline requires admission (FR-013/FR-014/FR-
       buildPostmortem(INC, events, 'Acme 9', opts),
     );
     expect(buildPostmortem(INC, events, 'Acme 9', opts).rootCause?.statement).toBe('h');
+  });
+});
+
+/**
+ * 2026-09-28 room-trust fixes: a room that admitted findings but no hypothesis
+ * used to produce a record reading "no root cause" and nothing else, with the
+ * admitted finding only visible far down in Main context. The record now names
+ * the admitted non-hypothesis claims as `establishedFindings`, and the summary
+ * leads with them.
+ */
+describe('established findings: admitted non-hypothesis claims', () => {
+  const iso = (seq: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString();
+  const closed = (seq: number): ScribeEvent => ev('status.changed', { status: 'resolved' }, seq);
+  const ADMIN = { humanActorId: 'u-admin', agentInstanceId: '', displayName: 'Ari Admin', kind: 'member' as const };
+  const LEE = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee Oncall', kind: 'member' as const };
+  const stage = (
+    seq: number,
+    statement: string,
+    claimClass: 'observation' | 'correlation' | 'causal' | 'directive' = 'observation',
+    actor: typeof BOT | typeof DANA = BOT,
+  ): ScribeEvent => {
+    const b = stagedEvent({ claimClass, statement, provenance: [], actor }, iso(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const corroborate = (claimSeq: number, seq: number, actor: typeof DANA | typeof BOT): ScribeEvent => {
+    const b = positionEvent({ claimSeq, position: 'corroborate', actor }, iso(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const admit = (
+    claimSeq: number,
+    seq: number,
+    trigger: 'bar-met' | 'human-override' = 'bar-met',
+    actor: typeof DANA = DANA,
+  ): ScribeEvent => {
+    const b = admittedEvent(
+      { claimSeq, trigger, actor, ...(trigger === 'human-override' ? { reason: 'confirmed on the dashboard' } : {}) },
+      iso(seq),
+    );
+    return { seq, type: b.type, payload: b.payload };
+  };
+
+  it('findings only (closed): names the finding, and the summary leads with it', () => {
+    const d = buildPostmortem(INC, [
+      stage(10, 'origin p99 latency tripled at 09:58'),
+      corroborate(10, 11, DANA),
+      admit(10, 12),
+      closed(13),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    expect('rootCause' in d).toBe(false);
+    expect(d.establishedFindings).toEqual([
+      {
+        seq: 10,
+        statement: 'origin p99 latency tripled at 09:58',
+        claimClass: 'observation',
+        by: 'Diagnosis Agent',
+        admittedBy: ['Dana Ops'],
+        at: iso(12),
+      },
+    ]);
+    expect(d.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.closed)).toBe(true);
+    expect(d.summary).toContain(
+      `${NO_ROOT_CAUSE_SENTENCE.closed} One finding was established: "origin p99 latency tripled at 09:58".`,
+    );
+    expect(d.summary).not.toBe('No incident activity recorded yet.');
+    expect(d.summary).not.toContain('leading hypothesis');
+  });
+
+  it('an admin override names the admin as the one who admitted it', () => {
+    const d = buildPostmortem(INC, [stage(10, 'cache hit ratio fell to 12%'), admit(10, 11, 'human-override', ADMIN)]);
+    expect(d.establishedFindings).toHaveLength(1);
+    expect(d.establishedFindings[0].admittedBy).toEqual(['Ari Admin']);
+    expect(d.establishedFindings[0].at).toBe(iso(11));
+  });
+
+  it('never counts the author as their own corroborator, and lists distinct corroborators once', () => {
+    const d = buildPostmortem(INC, [
+      stage(10, 'deploy 4812 went out at 09:55', 'correlation', DANA),
+      corroborate(10, 11, DANA), // the author: recorded, never counted
+      corroborate(10, 12, LEE),
+      corroborate(10, 13, BOT),
+      admit(10, 14),
+    ]);
+    expect(d.establishedFindings[0]).toMatchObject({
+      by: 'Dana Ops',
+      claimClass: 'correlation',
+      admittedBy: ['Lee Oncall', 'Diagnosis Agent'],
+    });
+  });
+
+  it('excludes staged, withdrawn, quarantined and hypothesis claims', () => {
+    const flag = flaggedEvent({ targetSeq: 30, targetKind: 'finding', reason: 'wrong region', actor: DANA }, 't');
+    const quarantine = quarantinedEvent(
+      { targetSeq: 30, trigger: 'tally', rejectionReason: 'wrong region', actor: DANA },
+      't',
+    );
+    const withdrawn = withdrawnEvent({ claimSeq: 40, actor: BOT }, 't');
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'the rollback regressed the origin', confidence: 0.7 }, 1),
+      ...admitHypothesis(1, 5, 6), // admitted, but it is a hypothesis: the headline, not a finding
+      stage(20, 'still waiting for a corroborator'),
+      stage(30, 'admitted then removed'),
+      admit(30, 31),
+      { seq: 32, type: flag.type, payload: flag.payload },
+      { seq: 33, type: quarantine.type, payload: quarantine.payload },
+      stage(40, 'retracted by its author'),
+      { seq: 41, type: withdrawn.type, payload: withdrawn.payload },
+      stage(50, 'the one that stands'),
+      admit(50, 51),
+    ]);
+    expect(d.rootCause?.statement).toBe('the rollback regressed the origin');
+    expect(d.establishedFindings.map((f) => f.seq)).toEqual([50]);
+    // with a root cause, the summary keeps its headline and adds no findings sentence
+    expect(d.summary).toContain('Likely root cause: the rollback regressed the origin');
+    expect(d.summary).not.toContain('finding was established');
+  });
+
+  it('several findings: counted, the earliest named, a long statement shortened', () => {
+    const long = `${'x'.repeat(200)}.`;
+    const d = buildPostmortem(INC, [
+      stage(12, 'second, admitted later'),
+      stage(10, long),
+      admit(12, 13),
+      admit(10, 14),
+    ]);
+    expect(d.establishedFindings.map((f) => f.seq)).toEqual([10, 12]);
+    expect(d.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.open)).toBe(true);
+    expect(d.summary).toContain(`2 findings were established, starting with "${'x'.repeat(SUMMARY_FINDING_MAX_CHARS - 1)}…".`);
+    expect(d.summary).not.toContain('x'.repeat(SUMMARY_FINDING_MAX_CHARS));
+    expect(establishedFindingsSentence([])).toBe('');
+  });
+
+  it('with an unadmitted hypothesis too: the finding comes first, then the leading hypothesis', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'never accepted', confidence: 0.9 }, 1),
+      proposeHypothesis(1, 5),
+      stage(10, 'error rate crossed 4%'),
+      admit(10, 11),
+      closed(12),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    const findingAt = d.summary.indexOf('One finding was established: "error rate crossed 4%".');
+    const leadingAt = d.summary.indexOf('The leading hypothesis, "never accepted"');
+    expect(findingAt).toBeGreaterThan(0);
+    expect(leadingAt).toBeGreaterThan(findingAt);
+  });
+
+  it('neither a hypothesis nor a finding admitted: empty list, and the summary is unchanged', () => {
+    const d = buildPostmortem(INC, [stage(10, 'nobody vouched for this'), closed(11)]);
+    expect(d.establishedFindings).toEqual([]);
+    expect(d.summary).not.toContain('finding');
+    expect(buildPostmortem(INC, []).establishedFindings).toEqual([]);
+  });
+
+  it('gate off: every non-hypothesis claim passed through, with nobody named as admitting it', () => {
+    const d = buildPostmortem(INC, [stage(10, 'passes straight through')], undefined, {
+      admission: { gateEnabled: false },
+    });
+    expect(d.establishedFindings).toEqual([
+      expect.objectContaining({ seq: 10, admittedBy: [], at: iso(10) }),
+    ]);
   });
 });
 

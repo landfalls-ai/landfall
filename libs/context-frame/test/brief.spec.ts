@@ -186,8 +186,9 @@ describe('assembleFrame — `awaitingDecision`, the pending items with their tal
     expect(frame.brief.awaitingDecision).toHaveLength(1);
     const item = frame.brief.awaitingDecision[0]!;
     expect(item).toMatchObject({ kind: 'finding', seq: 0, statement: 'the rollback caused the 5xx spike', by: 'Dana Ops', confidence: 0.7, notEstablished: true });
-    expect(item.bar).toMatch(/^needs \d+ corroborations?/);
-    expect(item.tally).toMatch(/^0 for · 0 against · \d+ needed$/);
+    expect(item.bar).toMatch(/^needs \d+ votes? besides the author's/);
+    // 2026-09-28: posting is the author's vote, so a fresh finding reads "1 for".
+    expect(item.tally).toMatch(/^1 for · 0 against · \d+ needed$/);
     // The plain-text form an agent might be handed carries the prefix on the line itself.
     expect(renderAwaitingDecisionLine(item).startsWith(`${AWAITING_DECISION_PREFIX} (finding) #0 the rollback caused the 5xx spike — Dana Ops`)).toBe(true);
     expect(renderAwaitingDecisionLine(item)).toContain('stated confidence 70%');
@@ -200,9 +201,10 @@ describe('assembleFrame — `awaitingDecision`, the pending items with their tal
 
     const corroborated = [staged, wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6)))];
     const after = assembleFrame(corroborated, noParticipants, baseOpts(true));
-    if (needed > 1) {
+    // `needed` counts the author's own vote too, so one corroboration meets a one-voice bar.
+    if (needed > 2) {
       // Still waiting — and the tally says exactly how far along it is.
-      expect(after.brief.awaitingDecision[0]!.tally).toBe(`1 for · 0 against · ${needed} needed`);
+      expect(after.brief.awaitingDecision[0]!.tally).toBe(`2 for · 0 against · ${needed} needed`);
     } else {
       // The bar was one corroboration: it is established now, and no longer pending.
       expect(after.brief.awaitingDecision).toEqual([]);
@@ -347,5 +349,56 @@ describe('assembleFrame — an agent viewer receives only the claims it may see 
     const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi' } });
     expect(frame.brief.established.length + frame.brief.workingTheory.length).toBeGreaterThan(0);
     expect(JSON.stringify(frame.brief)).toContain('unindexed query');
+  });
+});
+
+describe('assembleFrame — an established item says who vouched for it (2026-09-28, room 160)', () => {
+  const danaAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana Ops', edgeAgentLabel: 'Claude Code', kind: 'agent' };
+  const danaCodex: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana-2', displayName: 'Dana Ops', edgeAgentLabel: 'Codex', kind: 'agent' };
+  const observation = (): FrameEvent =>
+    wrap(stagedEvent({ claimClass: 'observation', statement: 'host-wide stall 02:09 to 03:20 UTC', actor: danaAgent }, T(5)));
+
+  it('lists the counted corroborator and never the author’s own human', () => {
+    const events = [
+      observation(),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: dana, reason: 'my own agent' }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi, reason: 'checked CloudWatch myself' }, T(7))),
+    ];
+    const frame = assembleFrame(events, noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi' } });
+    const item = frame.brief.established.find((it) => it.seq === 0);
+    expect(item).toBeDefined();
+    expect(item!.admission).toEqual({
+      trigger: 'bar-met',
+      corroborators: [{ by: 'Ravi IC', kind: 'member', reason: 'checked CloudWatch myself' }],
+    });
+  });
+
+  it('names a sibling agent with its harness label', () => {
+    const events = [
+      observation(),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: danaCodex }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(7))),
+    ];
+    const frame = assembleFrame(events, noParticipants, baseOpts(true));
+    const names = frame.brief.established.find((it) => it.seq === 0)?.admission?.corroborators.map((c) => c.by);
+    expect(names).toEqual(expect.arrayContaining(['Dana Ops · Codex', 'Ravi IC']));
+  });
+
+  it('a direct admission names the admin and the reason', () => {
+    const events = [
+      observation(),
+      wrap(admittedEvent({ claimSeq: 0, trigger: 'human-override', actor: ravi, reason: 'reproduced on staging' }, T(7))),
+    ];
+    const frame = assembleFrame(events, noParticipants, baseOpts(true));
+    expect(frame.brief.established.find((it) => it.seq === 0)?.admission).toMatchObject({
+      trigger: 'human-override',
+      decidedBy: 'Ravi IC',
+      reason: 'reproduced on staging',
+    });
+  });
+
+  it('a claim that is not admitted carries no admission field', () => {
+    const frame = assembleFrame([observation()], noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' } });
+    expect(frame.brief.workingTheory[0]?.admission).toBeUndefined();
   });
 });
