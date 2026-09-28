@@ -116,6 +116,33 @@ export function recordTime(iso: string | undefined): string {
 }
 
 /**
+ * A person's name as the record prints it: trimmed, and a bare email address
+ * reads as its local part ("dana@acme.com" reads "dana"). Anything else is
+ * returned as it is, trimmed; a missing or non-string value is empty.
+ *
+ * Why: the server names one member two ways. It stamps `chat.message` and the
+ * human-only events (`status.changed`, `remediation.applied-externally`,
+ * `chat.reaction`) with `displayName || email`, the FULL address, while an
+ * edge join, contribution, claim or vote carries `displayName || the email's
+ * local part`. A member with no profile name therefore read as "dana" on one
+ * row and "dana@acme.com" on the next, in the page and in the exported file
+ * shared into the room. Every name `buildPostmortem` reads out of a payload
+ * itself (its name index, timeline rows, participants, the remediation ledger,
+ * pins, on-call, voice) passes through here, so one person reads as one name.
+ * The sections other libs build (main context, decisions, ownership, shared
+ * files) read claim, vote, line and artifact actors, which the server already
+ * stamps with the local part. Same rule as the war room's `friendlyName`
+ * (`libs/warroom-ui/src/warroom/messageRenderers.tsx`), which this package
+ * cannot import: a value with whitespace is a name, not an address.
+ */
+export function readerName(name: unknown): string {
+  if (typeof name !== 'string') return '';
+  const t = name.trim();
+  const at = t.indexOf('@');
+  return at > 0 && !/\s/.test(t) ? t.slice(0, at) : t;
+}
+
+/**
  * Who acted, as one phrase: "Dana Ops (Claude Code)", "Beacon", or
  * "a teammate" when nobody named them. Never an id: the inputs are the
  * reader-facing fields only.

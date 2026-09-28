@@ -68,6 +68,7 @@ import {
   actorLine,
   describeStatusChange,
   describeTimelineKind,
+  readerName,
 } from './readable';
 
 function s(v: unknown): string {
@@ -77,6 +78,13 @@ function s(v: unknown): string {
 /** A trimmed non-empty string, or undefined. */
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+}
+
+/** A person's name as the record prints it ({@link readerName}: a bare email
+ * reads as its local part), or undefined when there is none. Every display
+ * name the fold takes from a payload goes through this or `readerName`. */
+function personName(v: unknown): string | undefined {
+  return readerName(v) || undefined;
 }
 
 // ── 2026-09-28 readable record: who acted, as a reader knows them ──────────
@@ -108,7 +116,9 @@ function actorFieldsOf(p: Record<string, unknown> | undefined): ActorFields {
   const out: ActorFields = {};
   const h = str(q['humanActorId']);
   const a = str(q['agentInstanceId']);
-  const d = str(q['displayName']);
+  // One person, one name: the chat and status stamps carry a member's full
+  // email where their edge events carry its local part (see `readerName`).
+  const d = personName(q['displayName']);
   const l = str(q['edgeAgentLabel']);
   const k = str(q['kind']);
   if (h) out.humanActorId = h;
@@ -211,7 +221,8 @@ function pinnedTargetText(e: ScribeEvent): string {
  * label. Never a raw id (invariant 16). */
 function resolveTargetAuthor(e: ScribeEvent): string {
   const p = e.payload ?? {};
-  const explicitName = typeof p['displayName'] === 'string' ? (p['displayName'] as string).trim() : '';
+  // A chat message's stamp may be the sender's full email (see `readerName`).
+  const explicitName = readerName(p['displayName']);
   const edgeAgentLabel = typeof p['edgeAgentLabel'] === 'string' ? (p['edgeAgentLabel'] as string).trim() : '';
   const isAgentActor = e.actorType === 'system' || p['kind'] === 'agent' || e.type.startsWith('agent.');
   return (
@@ -259,10 +270,8 @@ function buildPinnedEntries(
       .sort((a, b) => (b.seq as number) - (a.seq as number))[0];
     if (!pin) continue;
     const pp = (pin.payload ?? {}) as Record<string, unknown>;
-    const pinnedBy =
-      typeof pp['displayName'] === 'string' && (pp['displayName'] as string).trim()
-        ? (pp['displayName'] as string).trim()
-        : 'Someone';
+    // `chat.reaction` is human-only: its stamp may be the full email.
+    const pinnedBy = readerName(pp['displayName']) || 'Someone';
     const gated = target.type === 'claim.staged' && !admittedClaimSeqs.has(targetSeq);
     out.push({
       targetSeq,
@@ -290,7 +299,7 @@ function toEstablishedFinding(c: Claim, names: ReadonlyMap<string, string>): Est
   // lib's role word rather than to an id when the timeline named nobody.
   const nameOf = (ref: Claim['author']): string => {
     const who = readerActor(actorFieldsOf(ref as unknown as Record<string, unknown>), names);
-    return who.actorName || who.agentLabel ? actorLine(who) : displayOf(ref).displayName;
+    return who.actorName || who.agentLabel ? actorLine(who) : readerName(displayOf(ref).displayName);
   };
   const admissions = c.history.filter((h) => h.state === 'admitted');
   const last = admissions.length ? admissions[admissions.length - 1] : undefined;
@@ -418,6 +427,12 @@ export function buildPostmortem(
   const edgeWidgetSeq = new Map<string, number>();
   const widgets = new Map<string, WidgetEntry>();
   const participants = new Map<string, ParticipantSection>();
+  // Each participant's display name AS THE PAYLOAD CARRIED IT, lowercased. A
+  // participant's section now prints `readerName` of it (a bare email reads as
+  // its local part), but the on-call section's "engaged" match compared the
+  // raw value against a responder's email, and a normalized name alone would
+  // stop matching there. Matching only; never printed.
+  const participantRawNames = new Set<string>();
   const remediations = new Map<string, RemediationLedgerEntry>();
   const voiceSegments: Array<{
     speaker: string;
@@ -450,7 +465,11 @@ export function buildPostmortem(
   const displayNames = new Map<string, string>();
   const noteName = (actorId: unknown, displayName: unknown): void => {
     const id = s(actorId);
-    const name = s(displayName);
+    // 2026-09-28 readable record: normalized on the way IN, so the first name
+    // filed for a person is the same whichever event filed it. `chat.message`
+    // and the human-only events carry a member's full email where their edge
+    // events carry its local part (see `readerName`).
+    const name = readerName(displayName);
     // First name wins. A rename mid-incident is not a thing this timeline can
     // express, and latest-wins would make the ledger's names depend on where in
     // the fold you looked.
@@ -626,13 +645,15 @@ export function buildPostmortem(
           humanActorId: human,
           agentInstanceId: s(p.agentInstanceId) || undefined,
           edgeAgentLabel: (p.edgeAgentLabel as string) || undefined,
-          displayName: (p.displayName as string) || undefined,
+          displayName: personName(p.displayName),
           kind: (p.kind as ParticipantSection['kind']) || undefined,
           contributions: 0,
           items: [],
         };
-        if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+        if (!sec.displayName) sec.displayName = personName(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        const rawName = str(p.displayName);
+        if (rawName) participantRawNames.add(rawName.toLowerCase());
         noteName(human, p.displayName);
         sec.contributions += 1;
         const label =
@@ -758,7 +779,8 @@ export function buildPostmortem(
         const cur = remediations.get(id) ?? { remediationId: id, status: 'applied-externally' };
         cur.status = 'applied-externally';
         cur.appliedByActorId = s((e as { actorId?: unknown }).actorId) || cur.appliedByActorId;
-        cur.appliedBy = s(p.displayName) || cur.appliedBy;
+        // Human-only: the server's stamp may be the full email.
+        cur.appliedBy = personName(p.displayName) || cur.appliedBy;
         remediations.set(id, cur);
         noteName(cur.appliedByActorId, p.displayName);
         const note = s(p.note).trim();
@@ -774,7 +796,7 @@ export function buildPostmortem(
         remediationRows.set(applied, { id, ...(note ? { aside: note } : {}) });
         pendingActors.set(applied, {
           ...(cur.appliedByActorId ? { humanActorId: cur.appliedByActorId } : {}),
-          ...(str(p.displayName) ? { displayName: str(p.displayName) } : {}),
+          ...(personName(p.displayName) ? { displayName: personName(p.displayName) } : {}),
         });
         break;
       }
@@ -842,13 +864,15 @@ export function buildPostmortem(
           humanActorId: human,
           agentInstanceId: s(p.agentInstanceId) || undefined,
           edgeAgentLabel: (p.edgeAgentLabel as string) || undefined,
-          displayName: (p.displayName as string) || undefined,
+          displayName: personName(p.displayName),
           kind: (p.kind as ParticipantSection['kind']) || undefined,
           contributions: 0,
           items: [],
         };
-        if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+        if (!sec.displayName) sec.displayName = personName(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        const rawName = str(p.displayName);
+        if (rawName) participantRawNames.add(rawName.toLowerCase());
         noteName(human, p.displayName);
         sec.contributions += 1;
         const label = `shared artifact: ${s(p.filename)}`;
@@ -869,7 +893,8 @@ export function buildPostmortem(
       }
       case 'voice.segment': {
         voiceSegments.push({
-          speaker: s(p.speaker) || 'unknown',
+          // The war room prints a speaker the same way (`friendlyName`).
+          speaker: readerName(p.speaker) || 'unknown',
           startMs: typeof p.startMs === 'number' ? p.startMs : 0,
           endMs: typeof p.endMs === 'number' ? p.endMs : 0,
           text: s(p.text),
@@ -929,7 +954,7 @@ export function buildPostmortem(
         else
           pendingActors.set(changed, {
             ...(actorId ? { humanActorId: actorId } : {}),
-            ...(str(p.displayName) ? { displayName: str(p.displayName) } : {}),
+            ...(personName(p.displayName) ? { displayName: personName(p.displayName) } : {}),
           });
         break;
       }
@@ -1228,6 +1253,7 @@ export function buildPostmortem(
     ? buildOnCallSection(
         onCallLatest,
         participantList,
+        participantRawNames,
         pagedResponderIds,
         channelMirroredCount,
         onCallChannelRef,
@@ -1344,11 +1370,12 @@ function buildOnCallSection(
     }>;
   },
   participants: ParticipantSection[],
+  participantRawNames: ReadonlySet<string>,
   pagedResponderIds: Set<string>,
   channelMirrored: number,
   channelRef: string | undefined,
 ): OnCallSection {
-  const participantKeys = new Set<string>();
+  const participantKeys = new Set<string>(participantRawNames);
   for (const pt of participants) {
     if (pt.humanActorId) participantKeys.add(pt.humanActorId.toLowerCase());
     if (pt.displayName) participantKeys.add(pt.displayName.toLowerCase());
@@ -1367,7 +1394,9 @@ function buildOnCallSection(
     outcome: resolution.outcome,
     responders: resolution.responders.map((r) => ({
       responderId: r.responderId,
-      displayName: r.displayName,
+      // Printed as every other name in the record is (`readerName`); the
+      // "engaged" match above keeps comparing the value the roster carried.
+      displayName: readerName(r.displayName) || r.responderId,
       role: r.role,
       engaged: engaged(r),
       paged: pagedResponderIds.has(r.responderId),

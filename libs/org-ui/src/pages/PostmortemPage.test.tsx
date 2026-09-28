@@ -4,12 +4,17 @@
 // right after it. The sentence mirrors @landfall/scribe's
 // `noRootCauseWithFindingsText`, which this package cannot import at runtime,
 // so this spec pins the same words scribe's export spec pins.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { Postmortem } from '../api';
 import {
   claimClassLabel,
   EstablishedFindingsSections,
   GENERIC_TIMELINE_DESCRIPTION,
   noRootCauseWithFindingsText,
+  PostmortemPage,
   TimelineSection,
   timelineWhat,
   UNNAMED_ACTOR,
@@ -209,5 +214,50 @@ describe('readable wording (mirrors @landfall/scribe)', () => {
     expect(friendlyTime('2026-07-23T10:00:12.000Z', { locale: 'en-US', timeZone: 'UTC' })).toBe('Jul 23, 10:00 AM');
     expect(friendlyTime('not a time')).toBe('');
     expect(friendlyTime(undefined)).toBe('');
+  });
+});
+
+// 2026-09-28 readable record, review fix: one person, one name. The server
+// stamps a member's chat messages and human-only events (resolving, recording
+// a suggestion as applied, pinning) with `displayName || email`, the full
+// address, and their edge events with the email's local part, so a member
+// with no profile name read as "dana" on one row and "dana@acme.com" on the
+// next. The fold now reads a bare email as its local part wherever a name
+// enters the record. This page cannot run the fold (`@landfall/scribe` is a
+// type-only dependency here), so it renders the draft the fold really
+// produces for that room, checked in by scribe's `one-name.spec.ts`, which
+// fails when the fold and this fixture drift apart.
+describe('<PostmortemPage> names one person one way', () => {
+  const FIXTURE = resolve(__dirname, '../../../scribe/test/fixtures/one-name-record.json');
+  const record = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Postmortem;
+
+  function renderPage(): string {
+    const qc = new QueryClient();
+    qc.setQueryData(['postmortem', 'acme', 'inc-1'], record);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <PostmortemPage slug="acme" incident="inc-1" />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('prints her name, never her email address, in every section', () => {
+    const html = renderPage();
+    const visible = visibleText(html);
+    expect(html).not.toContain('@acme.com');
+    // the timeline: her own rows and her agent's vote read the same name
+    expect(visible).toContain('dana (Claude Code) shared a finding: origin pool unhealthy');
+    expect(visible).toContain('dana (Claude Code) corroborated a finding: p99 at 4s');
+    expect(visible).toContain('dana recorded a suggestion as applied: roll back origin deploy (via the deploy CLI)');
+    expect(visible).toContain('dana marked the incident resolved: pool size restored');
+    // established findings: author and "admitted by"
+    expect(visible).toContain('by dana (Claude Code) · Observation · admitted by Lee SRE');
+    expect(visible).toContain('by Lee SRE · Observation · admitted by dana (Claude Code)');
+    // participants, the ledger, widgets, voice and pins
+    expect(visible).toMatch(/Participants .*dana · Claude Code/);
+    expect(visible).toContain('applied externally by dana');
+    expect(visible).toContain('origin pool size built by dana (Claude Code)');
+    expect(visible).toContain('dana — 1 utterance(s)');
+    expect(visible).toContain('dana · pinned by dana');
   });
 });
