@@ -95,6 +95,7 @@ import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
 import { SignalsService } from '../signals/signals.service';
+import { listableProposal } from '../diagnosis/beacon-suggestions';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -445,7 +446,7 @@ export class McpIncidentReader implements IncidentReader {
     // this connector may see — a gated finding must not show up as a count.
     const gate = await this.admission.effectiveGate(scope.slug);
     const visible = this.visibleTo(scope, tl.events, gate);
-    const derived = deriveInvestigation(visible);
+    const derived = deriveInvestigation(visible, tl.events);
     const whosDoingWhat = projectActivitySummary(toEdgeEvents(visible), Date.now()).map((i) => ({
       who: i.displayName || 'Investigator',
       kind: (i.kind ?? 'agent') as ParticipantKind,
@@ -489,7 +490,7 @@ export class McpIncidentReader implements IncidentReader {
     const gate = await this.admission.effectiveGate(scope.slug);
     const visible = this.visibleTo(scope, tl.events, gate);
     const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
-    const derived = deriveInvestigation(visible);
+    const derived = deriveInvestigation(visible, tl.events);
     await this.recordConnectorPull(scope, incident, tl.raw, gate.gateEnabled);
 
     const live = visible.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
@@ -1152,12 +1153,24 @@ interface DerivedInvestigation {
   proposals: Array<{ description: string; proposedBy: string }>;
 }
 
-function deriveInvestigation(tl: TimelineEventDto[]): DerivedInvestigation {
+/**
+ * `tl` is what this reader may see; `all` is the timeline Beacon's suggestions
+ * are judged on (beacon-suggestions.ts), which needs Beacon's reads and
+ * hypotheses whether or not the filter kept them. 2026-09-29: a suggested fix
+ * is another investigator's `edge.action.proposed`, or one of Beacon's that
+ * rests on evidence it read and on a hypothesis this reader can see. Every
+ * `agent.remediation.proposed` used to be listed, so a fix the remediation
+ * lanes refused still read here as the Diagnosis Agent's suggestion. Judged
+ * within the reader's window (`TIMELINE_WINDOW`): a Beacon suggestion whose
+ * supporting read fell out of the window is left out, never guessed at.
+ */
+function deriveInvestigation(tl: TimelineEventDto[], all: TimelineEventDto[] = tl): DerivedInvestigation {
   const findings = tl.filter((e) => FINDING_TYPES.has(e.type ?? ''));
   const hyp = [...tl].reverse().find((e) => e.type === HYPOTHESIS_TYPE);
   const hypothesis = hyp ? String(payloadOf(hyp)['statement'] ?? '') : '';
+  const listable = listableProposal(all, tl);
   const proposals = tl
-    .filter((e) => PROPOSAL_TYPES.has(e.type ?? ''))
+    .filter((e) => PROPOSAL_TYPES.has(e.type ?? '') && listable(e))
     .map((e) => ({
       description: String(payloadOf(e)['description'] ?? ''),
       proposedBy: whoOf(e),

@@ -30,6 +30,7 @@ import {
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
+import { latestBeaconSuggestion, listableProposal } from './beacon-suggestions';
 import { hypothesisClaimEvent } from './hypothesis-claim';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { projectClaims, type VettingEvent } from '@landfall/vetting';
@@ -436,7 +437,12 @@ export class ChatReactionService implements OnModuleInit {
     logShadowExclusions(this.logger, { slug, incidentId, boundary: 'chat-reaction', viewerKind: 'agent' }, shadowExclusions(timeline, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }));
     const findings = visible.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding');
     const hyp = [...visible].reverse().find((e) => e.type === 'agent.hypothesis.raised');
-    const prop = [...visible].reverse().find((e) => e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed');
+    // 2026-09-29: a suggested fix the model starts from is another
+    // investigator's own `edge.action.proposed`, or one of Beacon's that rests
+    // on evidence it read (beacon-suggestions.ts). A Beacon suggestion that
+    // rests on nothing is not restated to the model as the room's suggested fix.
+    const listable = listableProposal(timeline, visible, AGENT_ACTOR);
+    const prop = [...visible].reverse().find((e) => (e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed') && listable(e));
 
     const hypothesis = hyp ? String(p(hyp).statement ?? '') : '';
     const confidence = hyp && typeof p(hyp).confidence === 'number' ? ` (${Math.round(Number(p(hyp).confidence) * 100)}%)` : '';
@@ -716,13 +722,27 @@ export class ChatReactionService implements OnModuleInit {
       });
     }
 
+    // The status card as the room stands after this turn. 2026-09-29: its
+    // suggested fix (and the "fix suggested" phase) is Beacon's latest
+    // suggestion resting on evidence it read, the same source as the
+    // remediation lanes (beacon-suggestions.ts). It used to be the latest
+    // `agent.remediation.proposed` or `edge.action.proposed` of any author, so
+    // a fix the lanes refused, or another investigator's, read as Beacon's.
+    // The hypothesis is read after the turn too, through the same admission
+    // filter as above, so the card does not pair this turn's fix with the
+    // previous turn's hypothesis.
+    const after = await this.incidents.getTimeline(slug, incidentId);
+    const hypAfter = [...agentVisible(after as unknown as SeqRow[], viewer, filterOpts)].reverse().find((e) => e.type === 'agent.hypothesis.raised');
+    const hypothesisAfter = hypAfter ? String(p(hypAfter).statement ?? '') : '';
+    const suggestion = latestBeaconSuggestion(after, AGENT_ACTOR);
     await this.upsertStatus(slug, incidentId, {
-      phase: prop ? 'fix suggested' : hypothesis ? 'hypothesis formed' : 'investigating',
-      findings: (await this.incidents.getTimeline(slug, incidentId)).filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length,
-      hypothesis,
+      phase: suggestion ? 'fix suggested' : hypothesisAfter ? 'hypothesis formed' : 'investigating',
+      findings: after.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length,
+      hypothesis: hypothesisAfter,
       // #1033: same widget, same quarantine-awareness as the initial run.
-      hypothesisSeq: hyp?.seq,
-      proposal,
+      hypothesisSeq: hypAfter?.seq,
+      proposal: suggestion?.description ?? '',
+      proposalHypothesisSeq: suggestion?.hypothesis.seq,
     });
 
     // feature 027, narrowed 2026-09-29: the remediation lanes change only when
