@@ -213,6 +213,22 @@ describe('filterChatEvents — claim.staged always reaches the feed (feature 202
     const events = [staged(0, 'user-1'), staged(1, 'user-2')];
     expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
   });
+
+  it('2026-09-28: a claim.staged whose source edge row is in the stream folds onto it and is dropped (one row per share)', () => {
+    const src = edgeFinding(3, 'user-1');
+    const cited: IncidentEvent = {
+      seq: 4,
+      type: 'claim.staged',
+      payload: { statement: 'found something', humanActorId: 'user-1', provenance: [{ sourceType: 'finding', sourceSeq: 3, quote: 'x' }] },
+    };
+    const uncited: IncidentEvent = {
+      seq: 5,
+      type: 'claim.staged',
+      payload: { statement: 'elsewhere', humanActorId: 'user-1', provenance: [{ sourceType: 'finding', sourceSeq: 99, quote: 'x' }] },
+    };
+    expect(filterChatEvents([src, cited, uncited], 'all', new Set([4])).map((e) => e.seq)).toEqual([3, 5]);
+    expect(filterChatEvents([src, cited, uncited], 'user-1').map((e) => e.seq)).toEqual([3, 5]);
+  });
 });
 
 describe('collapseAutoReplyFailures (FR-010)', () => {

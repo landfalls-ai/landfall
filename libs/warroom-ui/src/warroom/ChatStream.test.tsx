@@ -239,3 +239,107 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
     expect(html).not.toContain('confirm mapping');
   });
 });
+
+describe('ChatStream — one row per edge share (room-trust fixes, 2026-09-28)', () => {
+  const OWNER = 'user-sam';
+  const finding = (seq: number, text = 'p95 on the origin rose at 14:02'): IncidentEvent =>
+    ev(seq, 'edge.finding', { text, humanActorId: OWNER, displayName: 'Sam', edgeAgentLabel: 'Claude Code', agentInstanceId: 'edge-1' });
+  const stagedFrom = (seq: number, sourceSeq: number, statement = 'p95 on the origin rose at 14:02'): IncidentEvent =>
+    ev(seq, 'claim.staged', {
+      claimClass: 'observation',
+      statement,
+      provenance: [{ sourceType: 'finding', sourceSeq, quote: statement }],
+      humanActorId: OWNER,
+      agentInstanceId: 'edge-1',
+      edgeAgentLabel: 'Claude Code',
+      displayName: 'Sam',
+      kind: 'agent',
+    });
+  const count = (html: string, needle: string): number => html.split(needle).length - 1;
+
+  it('an edge.finding and the admitted claim.staged citing it render exactly one row, showing admitted', () => {
+    const html = render(
+      [
+        finding(3),
+        stagedFrom(4, 3),
+        ev(5, 'claim.corroborated', { claimSeq: 4, position: 'corroborate', humanActorId: 'user-dana', displayName: 'Dana', kind: 'member' }),
+        ev(6, 'claim.admitted', {
+          claimSeq: 4,
+          trigger: 'bar-met',
+          outcomeSnapshot: { contributions: [{ signal: 'corroboration', weight: 1, actor: { displayName: 'Dana', kind: 'member' } }] },
+        }),
+      ],
+      { admittedClaimSeqs: new Set([4]), stagedSourceSeqs: new Set() },
+    );
+    expect(count(html, 'p95 on the origin rose at 14:02')).toBe(1);
+    expect(html).toContain('data-seq="3"');
+    expect(html).not.toContain('data-seq="4"');
+    expect(html).toContain('data-testid="admitted-chip"');
+    expect(html).toContain('>admitted<');
+    expect(html).toContain('by Dana');
+    expect(html).not.toContain('staged-placeholder');
+    expect(html).not.toContain('waiting for the room');
+  });
+
+  it('names the corroborators from the live positions when the decision carried no snapshot, never the owner', () => {
+    const html = render(
+      [
+        finding(3),
+        stagedFrom(4, 3),
+        ev(5, 'claim.corroborated', { claimSeq: 4, position: 'corroborate', humanActorId: OWNER, displayName: 'Sam', kind: 'member' }),
+        ev(6, 'claim.corroborated', { claimSeq: 4, position: 'corroborate', humanActorId: 'user-ravi', displayName: 'Ravi', kind: 'member' }),
+        ev(7, 'claim.admitted', { claimSeq: 4, trigger: 'bar-met' }),
+      ],
+      { admittedClaimSeqs: new Set([4]) },
+    );
+    expect(html).toContain('by Ravi');
+    expect(html).not.toContain('by Sam');
+  });
+
+  it('an admin override reads "admitted by override: <name>"', () => {
+    const html = render(
+      [finding(3), stagedFrom(4, 3), ev(5, 'claim.admitted', { claimSeq: 4, trigger: 'human-override', displayName: 'rae@acme.io', reason: 'saw it' })],
+      { admittedClaimSeqs: new Set([4]) },
+    );
+    expect(html).toContain('admitted by override: rae');
+  });
+
+  it('while staged: one row, the source carries "waiting for the room" and the Context-tab review link', () => {
+    const html = render([finding(3), stagedFrom(4, 3)], {
+      stagedSourceSeqs: new Set([3]),
+      onReviewStaged: () => undefined,
+      viewerId: 'user-dana',
+    });
+    expect(count(html, 'p95 on the origin rose at 14:02')).toBe(1);
+    expect(html).not.toContain('staged-placeholder');
+    expect(html).toContain('waiting for the room');
+    expect(html).toContain('data-testid="claim-review"');
+  });
+
+  it('on a row from the viewer\'s own agent the badge reads "your vote counted · waiting for someone else"', () => {
+    const html = render([finding(3), stagedFrom(4, 3)], { stagedSourceSeqs: new Set([3]), viewerId: OWNER });
+    expect(html).toContain('your vote counted · waiting for someone else');
+    expect(html).not.toContain('>waiting for the room<');
+  });
+
+  it('a demoted claim: one row, no badge, the confidence chip reads ruled out', () => {
+    const html = render(
+      [
+        finding(3),
+        stagedFrom(4, 3),
+        ev(5, 'claim.admitted', { claimSeq: 4, trigger: 'bar-met' }),
+        ev(6, 'claim.demoted', { claimSeq: 4, trigger: 'human-override', shortfall: { text: 'wrong region', missing: {} } }),
+      ],
+      { admittedClaimSeqs: new Set(), stagedSourceSeqs: new Set([3]) },
+    );
+    expect(count(html, 'p95 on the origin rose at 14:02')).toBe(1);
+    expect(html).toContain('wr-chip--conf-ruled-out');
+    expect(html).not.toContain('waiting for the room');
+    expect(html).not.toContain('admitted-chip');
+  });
+
+  it('a claim.staged with no source row in the stream (Beacon, by hand) keeps its own row', () => {
+    const html = render([ev(4, 'claim.staged', { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'held' })]);
+    expect(html).toContain('staged-placeholder');
+  });
+});
