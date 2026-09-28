@@ -84,8 +84,9 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         Two rules keep that honest. Posting a finding is your vote for it, whether you posted it by
         hand or your agent did: the tally starts at "1 for" and the card lists you as "posted it".
         That vote can never admit the finding on its own, so a second vote of yours is refused with
-        that explanation and its buttons are disabled; every bar still needs someone other than the
-        author to agree. And when an
+        that explanation and its buttons are disabled, and so is a vote from your own agent on a
+        finding you posted by hand; every bar still needs someone other than the author, or an agent
+        acting for someone other than the author, to agree. And when an
         organization's admins may <strong>admit</strong> an item directly (Settings → Governance,
         on by default and audited when changed), an admin can enter a waiting item with a reason;
         the item's history and the post-incident record then read "admitted by &lt;admin&gt;:

@@ -709,6 +709,32 @@ export function voterKey(actor: ActorRef): string {
   return `human:${human || agent || actor.displayName || 'unknown'}`;
 }
 
+/**
+ * Whether `actor` is on the AUTHOR'S SIDE of a claim `author` staged, so its
+ * position never counts toward that claim's bar: a finding enters on a vote
+ * from someone other than its author, and "someone other than you" means the
+ * same thing whether you proposed by hand or through your agent. On the
+ * author's side are:
+ *   - the author itself (the same `voterKey`);
+ *   - the person an authoring AGENT acts for (feature 20260904-095747, D1
+ *     review finding 14);
+ *   - an agent acting for the PERSON who staged the claim by hand
+ *     (2026-09-29: the same rule the other way round; without it a person
+ *     and their own agent admitted the person's own observation with nobody
+ *     else vouching).
+ * A sibling agent of an authoring agent (another instance acting for the same
+ * person) is not on this list, as before. Every place that counts or names
+ * the votes on a claim asks this one function, so the bar, the tally, the
+ * brief and the record cannot disagree about whose vote counted.
+ */
+export function onAuthorsSide(actor: ActorRef | undefined, author: ActorRef | undefined): boolean {
+  if (!actor || !author) return false;
+  if (voterKey(actor) === voterKey(author)) return true;
+  const human = author.humanActorId;
+  if (!human || actor.humanActorId !== human) return false;
+  return isAgentActor(author) ? !isAgentActor(actor) : isAgentActor(actor);
+}
+
 /** Is this actor an agent (vs. a human member/guest)? Drives the corroboration rule. */
 export function isAgentActor(actor: ActorRef): boolean {
   return actor.kind === 'agent';

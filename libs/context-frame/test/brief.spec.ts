@@ -397,6 +397,18 @@ describe('assembleFrame — an established item says who vouched for it (2026-09
     });
   });
 
+  it('never lists a person author’s own agent, whose vote does not count (2026-09-29)', () => {
+    const events = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'host-wide stall 02:09 to 03:20 UTC', actor: dana }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: danaAgent, reason: 'my own person' }, T(6))),
+    ];
+    // Dana and her own agent alone do not admit it.
+    expect(assembleFrame(events, noParticipants, baseOpts(true)).brief.established).toEqual([]);
+    events.push(wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi, reason: 'checked CloudWatch myself' }, T(7))));
+    const item = assembleFrame(events, noParticipants, baseOpts(true)).brief.established.find((it) => it.seq === 0);
+    expect(item?.admission?.corroborators).toEqual([{ by: 'Ravi IC', kind: 'member', reason: 'checked CloudWatch myself' }]);
+  });
+
   it('names a sibling agent with its harness label', () => {
     const events = [
       observation(),

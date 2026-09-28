@@ -32,6 +32,7 @@
 // and ALL of FR-023's exclusionary-first ordering — are live because of it.
 import {
   agentMayReadClaim,
+  onAuthorsSide,
   projectClaims,
   projectGovernance,
   projectVetting,
@@ -113,20 +114,19 @@ const REASON_MAX = 200;
 
 /**
  * 2026-09-28: how an admitted claim got in. The corroborators listed are the
- * ones the gate COUNTS: the author itself and the human behind an agent
- * author are excluded here exactly as `admission.ts` excludes them from the
- * tally, so the brief never names a vote that did not count.
+ * ones the gate COUNTS: the author itself, the human behind an agent author
+ * and an agent acting for a person author are excluded here exactly as
+ * `admission.ts` excludes them from the tally (`onAuthorsSide`), so the brief
+ * never names a vote that did not count.
  */
 export function admissionOf(claim: Claim | undefined): FrameBriefAdmission | undefined {
   if (!claim || claim.state !== 'admitted') return undefined;
   const decision = [...(claim.history ?? [])].reverse().find((h) => h.state === 'admitted');
   const author = claim.author;
-  const owningHuman = author?.kind === 'agent' && author.humanActorId ? author.humanActorId : undefined;
   const isAuthor = (a: Claim['author']) =>
     Boolean(author) && a.humanActorId === author.humanActorId && (a.agentInstanceId ?? '') === (author.agentInstanceId ?? '');
-  const isOwner = (a: Claim['author']) => Boolean(owningHuman) && a.kind !== 'agent' && a.humanActorId === owningHuman;
   const corroborators: FrameBriefCorroborator[] = (claim.positions ?? [])
-    .filter((p) => p.position === 'corroborate' && !isAuthor(p.actor) && !isOwner(p.actor))
+    .filter((p) => p.position === 'corroborate' && !isAuthor(p.actor) && !onAuthorsSide(p.actor, author))
     .map((p) => {
       const reason = typeof p.reason === 'string' ? p.reason.trim() : '';
       return {

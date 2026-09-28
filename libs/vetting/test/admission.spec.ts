@@ -5,6 +5,11 @@
 import {
   decideAdmission,
   KIND_POLICIES,
+  onAuthorsSide,
+  projectClaims,
+  positionEvent,
+  stagedEvent,
+  type VettingEvent,
   type ActorRef,
   type AdmissionPolicy,
   type Claim,
@@ -327,6 +332,72 @@ describe('feature 20260904-095747 (D1 review, finding 14) — the owning human o
     const c = claim({ class: 'observation', author: dana });
     expect(decideAdmission(c, { ...noEvidence, positions: [corr(dana)] }, POLICY, NOW).admit).toBe(false);
     expect(decideAdmission(c, { ...noEvidence, positions: [corr(ravi)] }, POLICY, NOW).admit).toBe(true);
+  });
+});
+
+// 2026-09-29 — the same rule the other way round. A person staged it by hand
+// and their own agent corroborated: nobody other than the author vouched, yet
+// it used to admit and enter every other agent's context.
+describe("an agent acting for a claim's person author is not its corroborator (2026-09-29)", () => {
+  const danasAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' };
+  const danasOtherAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-2', displayName: 'Codex', kind: 'agent' };
+  const ravisAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'edge-ravi-1', displayName: 'Claude Code', kind: 'agent' };
+
+  it("does not admit Dana's observation on her own agent's corroboration", () => {
+    const c = claim({ class: 'observation', author: dana });
+    const out = decideAdmission(c, { ...noEvidence, positions: [corr(danasAgent)] }, POLICY, NOW);
+    expect(out.admit).toBe(false);
+    expect(out.contributions.some((x) => x.signal === 'corroboration')).toBe(false);
+  });
+
+  it('not with every one of her agents either', () => {
+    const c = claim({ class: 'observation', author: dana });
+    expect(decideAdmission(c, { ...noEvidence, positions: [corr(danasAgent), corr(danasOtherAgent)] }, POLICY, NOW).admit).toBe(false);
+  });
+
+  it("counts another person's agent, and another person", () => {
+    const c = claim({ class: 'observation', author: dana });
+    expect(decideAdmission(c, { ...noEvidence, positions: [corr(ravisAgent)] }, POLICY, NOW).admit).toBe(true);
+    expect(decideAdmission(c, { ...noEvidence, positions: [corr(danasAgent), corr(ravi)] }, POLICY, NOW).admit).toBe(true);
+  });
+
+  it('the projection agrees: staged on her own agent alone, admitted once Ravi vouches', () => {
+    const events = [
+      { seq: 1, ...stagedEvent({ claimClass: 'observation', statement: 'RDS CPU at 91%', actor: dana }, NOW) },
+      { seq: 2, ...positionEvent({ claimSeq: 1, position: 'corroborate', actor: danasAgent }, NOW) },
+    ] as VettingEvent[];
+    expect(projectClaims(events, { now: NOW }).admittedSeqs).toEqual([]);
+    const withRavi = [...events, { seq: 3, ...positionEvent({ claimSeq: 1, position: 'corroborate', actor: ravi }, NOW) }] as VettingEvent[];
+    expect(projectClaims(withRavi, { now: NOW }).admittedSeqs).toEqual([1]);
+  });
+
+  it('leaves a sibling agent on an agent-authored claim as it was', () => {
+    // Not the author's side by this rule; the agent-only guard still keeps a
+    // pair of agents from admitting anything on their own.
+    expect(onAuthorsSide(danasOtherAgent, danasAgent)).toBe(false);
+  });
+});
+
+describe('onAuthorsSide', () => {
+  const danasAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' };
+  const ravisAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'edge-ravi-1', displayName: 'Claude Code', kind: 'agent' };
+
+  it('is the author, the person an authoring agent acts for, and an agent acting for a person author', () => {
+    expect(onAuthorsSide(dana, dana)).toBe(true);
+    expect(onAuthorsSide(danasAgent, danasAgent)).toBe(true);
+    expect(onAuthorsSide(dana, danasAgent)).toBe(true);
+    expect(onAuthorsSide(danasAgent, dana)).toBe(true);
+  });
+
+  it('is nobody else', () => {
+    expect(onAuthorsSide(ravi, dana)).toBe(false);
+    expect(onAuthorsSide(ravisAgent, dana)).toBe(false);
+    expect(onAuthorsSide(ravi, danasAgent)).toBe(false);
+    // The room's own agent acts for no person, so no person is on its side.
+    expect(onAuthorsSide(dana, bot)).toBe(false);
+    expect(onAuthorsSide(bot2, bot)).toBe(false);
+    expect(onAuthorsSide(undefined, dana)).toBe(false);
+    expect(onAuthorsSide(dana, undefined)).toBe(false);
   });
 });
 

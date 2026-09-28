@@ -335,6 +335,17 @@ describe('projectAttention', () => {
       expect(projectAttention(tl, dana).votesAwaited.map((v) => v.statement)).toEqual(['held back']);
     });
 
+    it("never asks a person about a claim their own agent posted: that vote would be refused", () => {
+      const tl = [stage(danaAgent, 'RDS CPU at 91%'), stage(ravi, 'replica lag')];
+      expect(projectAttention(tl, dana).votesAwaited.map((v) => v.statement)).toEqual(['replica lag']);
+    });
+
+    it("counts only positions from outside the author's side in positionsSoFar", () => {
+      const tl = [stage(dana, 'pool size'), position(danaAgent, 0, 'corroborate')];
+      expect(projectAttention(tl, raviAgent).votesAwaited).toEqual([]); // held from Ravi's agent
+      expect(projectAttention(tl, ravi).votesAwaited[0]?.positionsSoFar).toBe(0);
+    });
+
     it("does not show one agent a claim a DIFFERENT agent of the same human staged (the brief's rule)", () => {
       const tl = [stage(danaOtherAgent, 'from the sibling session')];
       const out = projectAttention(tl, danaAgent);

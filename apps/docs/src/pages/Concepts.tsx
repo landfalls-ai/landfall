@@ -76,7 +76,8 @@ export function ConceptsDoc(): React.ReactElement {
         confidence is shown but never counted. Humans carry more weight. Anything above a plain
         observation needs a human in the chain (the author or a corroborator), a claim that
         contradicts admitted context needs an organization member, your own agreement on your own
-        claim counts for nothing, and a human override always wins. When a human has switched
+        claim counts for nothing (and neither does your agent&apos;s), and a human override always
+        wins. When a human has switched
         autonomous mode on for a room, enough agents agreeing can admit a plain observation on
         their own; root-cause claims and suggested actions always need a human.
       </p>
