@@ -5,7 +5,18 @@
 // `noRootCauseWithFindingsText`, which this package cannot import at runtime,
 // so this spec pins the same words scribe's export spec pins.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { EstablishedFindingsSections, noRootCauseWithFindingsText } from './PostmortemPage';
+import {
+  claimClassLabel,
+  EstablishedFindingsSections,
+  GENERIC_TIMELINE_DESCRIPTION,
+  noRootCauseWithFindingsText,
+  TimelineSection,
+  timelineWhat,
+  UNNAMED_ACTOR,
+  whoLine,
+  WidgetsBuiltSection,
+} from './PostmortemPage';
+import { friendlyTime } from '../lib/friendlyTime';
 
 const FINDING = {
   seq: 10,
@@ -28,10 +39,24 @@ describe('<EstablishedFindingsSections>', () => {
     expect(html).toContain(noRootCauseWithFindingsText(1));
     expect(html).toContain('Established findings');
     expect(html).toContain('origin p99 latency tripled at 09:58');
-    expect(html).toContain('by Diagnosis Agent · observation · admitted by Dana Ops, Lee Oncall');
+    // 2026-09-28 readable record: a plain class and a readable time
+    expect(html).toContain('by Diagnosis Agent · Observation · admitted by Dana Ops, Lee Oncall · ');
+    expect(html).toContain(friendlyTime(FINDING.at));
     // the root-cause note comes before the list
     expect(html.indexOf('No root cause established yet')).toBeLessThan(html.indexOf('>Established findings'));
     expect(html).not.toContain('—');
+  });
+
+  it('keeps the seq and the raw time and class out of the visible text', () => {
+    const html = renderToStaticMarkup(
+      <EstablishedFindingsSections post={{ rootCauseEstablished: false, establishedFindings: [FINDING] }} />,
+    );
+    const visible = html.replace(/<[^>]+>/g, ' ');
+    expect(visible).not.toContain('#10');
+    expect(visible).not.toContain('2026-07-23T10:00:12.000Z');
+    expect(visible).not.toMatch(/· observation/);
+    // the seq is still findable, on the row's tooltip
+    expect(html).toContain('title="Timeline entry #10"');
   });
 
   it('pluralizes the count', () => {
@@ -57,5 +82,132 @@ describe('<EstablishedFindingsSections>', () => {
     expect(
       renderToStaticMarkup(<EstablishedFindingsSections post={{ rootCauseEstablished: false, establishedFindings: [] }} />),
     ).toBe('');
+  });
+});
+
+// 2026-09-28 readable record: the timeline printed `#seq`, raw entry kinds and
+// raw user ids; "Widgets built" listed Beacon's widgets only.
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const DANA_ID = '6a1e0c52-1f7b-4c1d-9d0e-2b8f3a4c5d6e';
+const visibleText = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+describe('<TimelineSection>', () => {
+  const ENTRIES = [
+    {
+      seq: 11,
+      at: '2026-07-23T10:01:00.000Z',
+      kind: 'edge-finding',
+      text: 'origin pool unhealthy',
+      description: 'shared a finding',
+      actor: DANA_ID,
+      actorName: 'Dana Ops',
+      agentLabel: 'Claude Code',
+      actorKind: 'member' as const,
+    },
+    {
+      seq: 12,
+      at: '2026-07-23T10:02:00.000Z',
+      kind: 'claim-admitted',
+      text: 'origin pool unhealthy',
+      description: 'admitted a finding',
+      actorName: 'Lee SRE',
+    },
+    // nobody named this actor: the fold left the id in `actor` only
+    {
+      seq: 13,
+      at: '2026-07-23T10:03:00.000Z',
+      kind: 'edge-query',
+      text: 'cloudwatch/getMetricData origin/p99',
+      description: 'ran a query',
+      actor: DANA_ID,
+    },
+    // a server older than this page: no description, a raw dotted kind
+    { seq: 14, at: '2026-07-23T10:04:00.000Z', kind: 'claim.admitted', text: '', actor: DANA_ID },
+  ];
+
+  it('reads each row as time, person and what happened, with no seq, kind or id', () => {
+    const html = renderToStaticMarkup(<TimelineSection entries={ENTRIES} />);
+    const visible = visibleText(html);
+    expect(visible).toContain(
+      `${friendlyTime(ENTRIES[0].at)} Dana Ops (Claude Code) shared a finding: origin pool unhealthy`,
+    );
+    expect(visible).toContain('Lee SRE admitted a finding: origin pool unhealthy');
+    expect(visible).toContain(`${UNNAMED_ACTOR} ran a query: cloudwatch/getMetricData origin/p99`);
+    expect(visible).toContain(`${UNNAMED_ACTOR} ${GENERIC_TIMELINE_DESCRIPTION}`);
+    expect(html).not.toMatch(UUID_RE);
+    expect(visible).not.toMatch(/#1[1-4]/);
+    expect(visible).not.toMatch(/edge-finding|claim-admitted|edge-query|claim\.admitted/);
+    expect(visible).not.toContain('T10:0');
+    expect(visible).not.toMatch(/\((member|agent|guest)\)/);
+    // the seq stays reachable on the tooltip
+    expect(html).toContain('title="Timeline entry #11"');
+  });
+
+  it('renders nothing for an empty timeline', () => {
+    expect(renderToStaticMarkup(<TimelineSection entries={[]} />)).toBe('');
+  });
+});
+
+describe('<WidgetsBuiltSection>', () => {
+  it("lists every widget in the room with who built it, Beacon's and responders' alike", () => {
+    const html = renderToStaticMarkup(
+      <WidgetsBuiltSection
+        widgets={[
+          { widgetId: 'w-5xx', title: '5xx rate', type: 'chart', status: 'rendered', builtBy: 'Beacon' },
+          {
+            widgetId: 'edge-widget-6',
+            title: 'Checkout desiredCount',
+            type: 'stat',
+            status: 'rendered',
+            builtBy: 'Dana Ops',
+            agentLabel: 'Claude Code',
+          },
+          { widgetId: 'edge-widget-9', title: 'queue depth', type: 'stat', status: 'no-data' },
+        ]}
+      />,
+    );
+    const visible = visibleText(html);
+    expect(visible).toContain('Widgets built');
+    expect(visible).toContain('1 by Beacon, 2 by responders');
+    expect(visible).toContain('5xx rate built by Beacon');
+    expect(visible).toContain('Checkout desiredCount built by Dana Ops (Claude Code)');
+    expect(visible).toContain(`queue depth built by ${UNNAMED_ACTOR} no data`);
+    expect(visible).not.toContain('—');
+  });
+
+  it('leaves a zero out of the split', () => {
+    const html = renderToStaticMarkup(
+      <WidgetsBuiltSection widgets={[{ widgetId: 'w-1', title: 'p99', type: 'chart', status: 'rendered', builtBy: 'Beacon' }]} />,
+    );
+    expect(visibleText(html)).toContain('· 1 by Beacon ');
+    expect(visibleText(html)).not.toContain('0 by responders');
+  });
+
+  it('renders nothing when no widget was built', () => {
+    expect(renderToStaticMarkup(<WidgetsBuiltSection widgets={[]} />)).toBe('');
+  });
+});
+
+describe('readable wording (mirrors @landfall/scribe)', () => {
+  it('names claim classes plainly', () => {
+    expect(claimClassLabel('observation')).toBe('Observation');
+    expect(claimClassLabel('correlation')).toBe('Correlation');
+    expect(claimClassLabel('causal')).toBe('Causal claim');
+    expect(claimClassLabel('directive')).toBe('Directive');
+  });
+
+  it('pins the strings scribe pins', () => {
+    expect(UNNAMED_ACTOR).toBe('a teammate');
+    expect(GENERIC_TIMELINE_DESCRIPTION).toBe('recorded an update');
+    expect(whoLine({ name: 'Dana Ops', agentLabel: 'Claude Code' })).toBe('Dana Ops (Claude Code)');
+    expect(whoLine({})).toBe('a teammate');
+    expect(timelineWhat({ description: 'shared a file', text: 'origin.log' })).toBe('shared a file: origin.log');
+    expect(timelineWhat({ text: '' })).toBe('recorded an update');
+  });
+
+  it('formats a time with its date, and never prints one it cannot read', () => {
+    expect(friendlyTime('2026-07-23T10:00:12.000Z', { locale: 'en-US', timeZone: 'UTC' })).toBe('Jul 23, 10:00 AM');
+    expect(friendlyTime('not a time')).toBe('');
+    expect(friendlyTime(undefined)).toBe('');
   });
 });

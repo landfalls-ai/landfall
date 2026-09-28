@@ -45,7 +45,10 @@ import type {
   RuledOutEntry,
   TimelineEntry,
   ValidityWindow,
+  WidgetEntry,
 } from './types';
+import { GENERIC_TIMELINE_DESCRIPTION, UNNAMED_ACTOR } from './types';
+import { actorLine, builderLine, claimClassLabel, recordTime, widgetStatusNote } from './readable';
 
 /** What the file's "Root cause" section says when `rootCauseEstablished` is
  * false (feature 20260904-095747, FR-015). Exported so the spec pins it. */
@@ -143,16 +146,33 @@ function section(title: string, body: string[]): string[] {
   return body.length ? ['', `## ${title}`, '', ...body] : [];
 }
 
+/**
+ * One timeline row as a reader says it (2026-09-28 readable record): when, who,
+ * and what happened in plain words. It used to print the seq, the entry's raw
+ * kind (`edge-finding`), the raw actor (a user id for every responder's entry)
+ * and `member`/`agent`, which read as a database dump rather than a timeline.
+ * The seq and the kind stay on the draft for machines; the file shows neither.
+ */
+export function timelineWhat(t: Pick<TimelineEntry, 'description' | 'text'>): string {
+  const what = t.description?.trim() || GENERIC_TIMELINE_DESCRIPTION;
+  const text = t.text?.trim();
+  return text ? `${what}: ${text}` : what;
+}
+
 function timelineRows(entries: TimelineEntry[]): string[] {
   if (!entries.length) return [];
   return [
-    '| # | When | Kind | Actor | Who | What |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...entries.map(
-      (t) =>
-        `| ${t.seq ?? ''} | ${cell(t.at)} | ${cell(t.kind)} | ${cell(t.actor)} | ${cell(t.actorKind ?? 'unrecorded')} | ${cell(t.text)} |`,
-    ),
+    '| When | Who | What |',
+    '| --- | --- | --- |',
+    ...entries.map((t) => `| ${cell(recordTime(t.at))} | ${cell(actorLine(t))} | ${cell(timelineWhat(t))} |`),
   ];
+}
+
+/** A widget as one line: its title, who built it, and its state when it is
+ * not simply built. */
+function widgetLine(w: WidgetEntry): string {
+  const note = widgetStatusNote(w.status);
+  return `- ${cell(w.title)}, built by ${cell(builderLine(w))}${note ? ` (${note})` : ''}`;
 }
 
 /** FR-050's separation, rendered as two distinct blocks per decision rather than
@@ -336,15 +356,17 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
   // 2026-09-28 room-trust fixes: what the room admitted to the main context
   // that is not a hypothesis, right after the root cause, so a record with no
   // admitted hypothesis still leads with the work the room accepted.
+  // Readable record (same day): a plain class ("Observation"), a readable
+  // time, and no seq in the text.
   lines.push(
     ...section(
       'Established findings',
-      (draft.establishedFindings ?? []).map(
-        (f) =>
-          `- **#${f.seq}** "${cell(f.statement)}" (${cell(f.claimClass)}), by ${cell(f.by)}; admitted${
-            f.admittedBy.length ? ` by ${f.admittedBy.map(cell).join(', ')}` : ''
-          } at ${cell(f.at)}`,
-      ),
+      (draft.establishedFindings ?? []).map((f) => {
+        const when = recordTime(f.at);
+        return `- "${cell(f.statement)}" (${claimClassLabel(f.claimClass)}), by ${cell(f.by)}; admitted${
+          f.admittedBy.length ? ` by ${f.admittedBy.map(cell).join(', ')}` : ''
+        }${when ? ` at ${when}` : ''}`;
+      }),
     ),
   );
 
@@ -359,12 +381,14 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     ),
   );
 
+  // Never a raw id: a participant nobody named reads as their agent's label,
+  // or "a teammate" (2026-09-28 readable record).
   lines.push(
     ...section(
       'Participants',
       draft.participants.map(
         (p) =>
-          `- **${p.displayName || p.humanActorId}**${p.kind ? ` (${p.kind})` : ''}${p.edgeAgentLabel ? ` via ${p.edgeAgentLabel}` : ''} — ${p.contributions} contribution(s): ${p.items.join('; ')}`,
+          `- **${p.displayName || p.edgeAgentLabel || UNNAMED_ACTOR}**${p.kind ? ` (${p.kind})` : ''}${p.edgeAgentLabel ? ` via ${p.edgeAgentLabel}` : ''}, ${p.contributions} contribution(s): ${p.items.join('; ')}`,
       ),
     ),
   );
@@ -408,7 +432,9 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     ),
   );
 
-  lines.push(...section('Widgets built', draft.widgets.map((w) => `- ${w.title} (${w.type}) — ${w.status}`)));
+  // Every widget built in the room, Beacon's and each responder's agent's,
+  // with who built it (2026-09-28 readable record).
+  lines.push(...section('Widgets built', draft.widgets.map(widgetLine)));
 
   lines.push(
     ...section(

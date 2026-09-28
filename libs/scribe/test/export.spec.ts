@@ -610,9 +610,14 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     );
     expect(content).toContain(`## Root cause\n\n_${line}_`);
     expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    // 2026-09-28 readable record: no seq, a plain class, the diagnosis agent
+    // by its name, and a readable UTC time instead of the raw ISO string.
     expect(content).toContain(
-      `## Established findings\n\n- **#10** "origin \\| p99 tripled" (observation), by Diagnosis Agent; admitted by Dana Ops at ${at(12)}`,
+      `## Established findings\n\n- "origin \\| p99 tripled" (Observation), by Beacon; admitted by Dana Ops at 2026-07-23 10:00 UTC`,
     );
+    const established = content.split('## Established findings')[1].split('## Considered hypotheses')[0];
+    expect(established).not.toContain('#10');
+    expect(established).not.toContain(at(12));
     // order: Root cause, then Established findings, then Considered hypotheses
     const rc = content.indexOf('## Root cause');
     const ef = content.indexOf('## Established findings');
@@ -637,7 +642,7 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       rootCauseEstablished: true,
       rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
       establishedFindings: [
-        { seq: 4, statement: 'gate-off finding', claimClass: 'correlation', by: 'Dana Ops', admittedBy: [], at: 't4' },
+        { seq: 4, statement: 'gate-off finding', claimClass: 'correlation', by: 'Dana Ops', admittedBy: [], at: '2026-07-23T10:04:00.000Z' },
       ],
       consideredHypotheses: [],
       timeline: [],
@@ -650,6 +655,6 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).toContain('## Root cause\n\nA (80% confidence)');
     expect(content).not.toContain('No root cause established yet');
     // nobody vouched for it (gate off): "admitted at", never "admitted by"
-    expect(content).toContain('- **#4** "gate-off finding" (correlation), by Dana Ops; admitted at t4');
+    expect(content).toContain('- "gate-off finding" (Correlation), by Dana Ops; admitted at 2026-07-23 10:04 UTC');
   });
 });

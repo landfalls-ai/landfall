@@ -1012,7 +1012,9 @@ describe('established findings: admitted non-hypothesis claims', () => {
         seq: 10,
         statement: 'origin p99 latency tripled at 09:58',
         claimClass: 'observation',
-        by: 'Diagnosis Agent',
+        // 2026-09-28 readable record: the diagnosis agent is named as the room
+        // knows it, not by the display name its claims were staged under.
+        by: 'Beacon',
         admittedBy: ['Dana Ops'],
         at: iso(12),
       },
@@ -1043,7 +1045,7 @@ describe('established findings: admitted non-hypothesis claims', () => {
     expect(d.establishedFindings[0]).toMatchObject({
       by: 'Dana Ops',
       claimClass: 'correlation',
-      admittedBy: ['Lee Oncall', 'Diagnosis Agent'],
+      admittedBy: ['Lee Oncall', 'Beacon'],
     });
   });
 
@@ -1581,9 +1583,18 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     const kinds = d.timeline.map((t) => t.kind);
     expect(kinds).toContain('alert-repeated');
     expect(kinds).toContain('alert-recovered');
+    // 2026-09-28 readable record: the provider by the name people know, the
+    // verb in the description, and the provider's own message as the text.
     expect(d.timeline.find((t) => t.kind === 'alert-recovered')).toMatchObject({
       actor: 'datadog',
-      text: 'datadog reported the alert recovered: p99 back under 2s',
+      actorName: 'Datadog',
+      description: 'reported the alert recovered',
+      text: 'p99 back under 2s',
+    });
+    expect(d.timeline.find((t) => t.kind === 'alert-repeated')).toMatchObject({
+      actorName: 'Datadog',
+      description: 'notified again',
+      text: 'p99 still above 2s',
     });
   });
 

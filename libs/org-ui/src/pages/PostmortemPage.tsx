@@ -11,8 +11,66 @@ import { useIncidentMeta } from '@landfall/warroom-ui';
 import { participantName } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { groupParticipantsByHuman } from '../lib/groupParticipants';
+import { friendlyTime } from '../lib/friendlyTime';
 import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
+
+// ── 2026-09-28 readable record ────────────────────────────────────────────
+//
+// The timeline printed `#seq`, a raw entry kind and, for every responder's
+// entry, their raw user id; established findings printed `#<seq>`, a raw
+// claim class and a raw ISO time; "Widgets built" listed only Beacon's. The
+// fold (`@landfall/scribe`) now stamps each timeline entry with a reader-facing
+// name and a plain description, and attributes every widget; this page prints
+// those and nothing machine-shaped. It holds scribe as a type-only dependency,
+// so the three strings below mirror scribe's `UNNAMED_ACTOR`,
+// `GENERIC_TIMELINE_DESCRIPTION` and `claimClassLabel` word for word, and both
+// specs pin them.
+
+/** Where an actor's name is unknown: never an id. */
+export const UNNAMED_ACTOR = 'a teammate';
+
+/** An entry a server older than this page sent without a description. */
+export const GENERIC_TIMELINE_DESCRIPTION = 'recorded an update';
+
+const CLAIM_CLASS_LABELS: Readonly<Record<string, string>> = {
+  observation: 'Observation',
+  correlation: 'Correlation',
+  causal: 'Causal claim',
+  directive: 'Directive',
+};
+
+/** A claim's class as a reader says it ("observation" reads "Observation"). */
+export function claimClassLabel(claimClass: string | undefined): string {
+  const key = (claimClass ?? '').trim().toLowerCase();
+  if (!key) return 'Finding';
+  return CLAIM_CLASS_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+type TimelineRow = Postmortem['timeline'][number];
+type WidgetRow = Postmortem['widgets'][number];
+
+/** Who acted, as one phrase: "Dana Ops (Claude Code)", "Beacon", or
+ * "a teammate". Reads only the reader-facing fields, never `actor`, which may
+ * be a raw id. */
+export function whoLine(who: { name?: string; agentLabel?: string }): string {
+  const name = who.name?.trim() || UNNAMED_ACTOR;
+  const label = who.agentLabel?.trim();
+  return label && label !== name ? `${name} (${label})` : name;
+}
+
+/** What happened, in plain words, with the entry's own text after it. Never
+ * the raw kind: an entry without a description reads generically. */
+export function timelineWhat(t: Pick<TimelineRow, 'description' | 'text'>): string {
+  const what = t.description?.trim() || GENERIC_TIMELINE_DESCRIPTION;
+  const text = t.text?.trim();
+  return text ? `${what}: ${text}` : what;
+}
+
+/** A widget's state, when it is not simply built. */
+function widgetStatusNote(status: string): string {
+  return status === 'no-data' ? 'no data' : status === 'failed' ? 'failed to build' : status === 'requested' ? 'not finished' : '';
+}
 
 /**
  * The root-cause wording when no hypothesis entered the main context but
@@ -55,25 +113,104 @@ export function EstablishedFindingsSections({
           </span>
         </div>
         <div className="doc-rows">
-          {findings.map((f) => (
-            <div key={f.seq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-              <span style={{ flex: 1, minWidth: 200 }}>
-                <b>#{f.seq}</b> “{f.statement}”
-                <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                  {' '}
-                  by {f.by} · {f.claimClass}
-                  {f.admittedBy.length > 0 ? ` · admitted by ${f.admittedBy.join(', ')}` : ''}
-                  {f.at ? ` · ${f.at}` : ''}
+          {/* 2026-09-28 readable record: the seq stays out of the text (it is
+              on the row's tooltip, for whoever needs to find it on the
+              timeline), the class reads as a word and the time as a time. */}
+          {findings.map((f) => {
+            const when = friendlyTime(f.at);
+            return (
+              <div key={f.seq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }} title={`Timeline entry #${f.seq}`}>
+                <span style={{ flex: 1, minWidth: 200 }}>
+                  “{f.statement}”
+                  <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                    {' '}
+                    by {f.by} · {claimClassLabel(f.claimClass)}
+                    {f.admittedBy.length > 0 ? ` · admitted by ${f.admittedBy.join(', ')}` : ''}
+                    {when ? ` · ${when}` : ''}
+                  </span>
                 </span>
-              </span>
-              <Badge small tone="success">
-                established
-              </Badge>
-            </div>
-          ))}
+                <Badge small tone="success">
+                  established
+                </Badge>
+              </div>
+            );
+          })}
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Every widget built in the room, Beacon's and each responder's agent's, with
+ * who built it (2026-09-28 readable record). The list used to hold Beacon's
+ * alone, so a room whose responders' agents shared widgets read as if none
+ * had been built.
+ */
+export function WidgetsBuiltSection({ widgets }: { widgets: readonly WidgetRow[] }): React.ReactElement | null {
+  if (widgets.length === 0) return null;
+  const byBeacon = widgets.filter((w) => w.builtBy === 'Beacon').length;
+  const byResponders = widgets.length - byBeacon;
+  const split = [
+    ...(byBeacon ? [`${byBeacon} by Beacon`] : []),
+    ...(byResponders ? [`${byResponders} by responders`] : []),
+  ].join(', ');
+  return (
+    <div>
+      <div className="doc-section-title">
+        Widgets built{' '}
+        <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+          · {split}
+        </span>
+      </div>
+      <div className="doc-rows">
+        {widgets.map((w) => {
+          const note = widgetStatusNote(w.status);
+          return (
+            <div key={w.widgetId} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ flex: 1, minWidth: 200 }}>{w.title}</span>
+              <span className="ds-muted">built by {whoLine({ name: w.builtBy, agentLabel: w.agentLabel })}</span>
+              {note && (
+                <Badge small tone={w.status === 'failed' ? 'danger' : 'neutral'}>
+                  {note}
+                </Badge>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The timeline as a reader reads it (2026-09-28 readable record): when, who,
+ * and what happened in plain words. It printed `#seq`, the raw entry kind and,
+ * for every responder, their raw user id. The seq stays on the row's tooltip.
+ */
+export function TimelineSection({ entries }: { entries: readonly TimelineRow[] }): React.ReactElement | null {
+  if (entries.length === 0) return null;
+  return (
+    <div>
+      <div className="doc-section-title">Timeline</div>
+      <Well style={{ marginTop: 8, maxHeight: 320, overflowY: 'auto' }}>
+        {entries.map((t, i) => {
+          const when = friendlyTime(t.at);
+          const name = t.actorName?.trim() || UNNAMED_ACTOR;
+          const label = t.agentLabel?.trim();
+          return (
+            <div
+              key={`${t.seq ?? 'x'}-${i}`}
+              className="wr-voice-line"
+              {...(t.seq != null ? { title: `Timeline entry #${t.seq}` } : {})}
+            >
+              {when && <span className="ds-mono ds-muted">{when}</span>} <b>{name}</b>
+              {label && label !== name ? <span className="ds-muted"> ({label})</span> : null} {timelineWhat(t)}
+            </div>
+          );
+        })}
+      </Well>
+    </div>
   );
 }
 
@@ -271,11 +408,7 @@ export function PostmortemPage({
         </div>
       )}
 
-      {post && post.widgets.length > 0 && (
-        <div className="doc-prose">
-          {post.widgets.length} widget(s) built: {post.widgets.map((w) => w.title).join(', ')}
-        </div>
-      )}
+      {post && <WidgetsBuiltSection widgets={post.widgets} />}
 
       {post?.voice && post.voice.segmentCount > 0 && (
         <div>
@@ -524,26 +657,7 @@ export function PostmortemPage({
 
       {/* US7 AS1's timeline. Projected since feature 008 and, like the two
           sections above, never rendered until the mirror was removed. */}
-      {post && post.timeline.length > 0 && (
-        <div>
-          <div className="doc-section-title">Timeline</div>
-          <Well style={{ marginTop: 8, maxHeight: 320, overflowY: 'auto' }}>
-            {post.timeline.map((t, i) => (
-              <div key={`${t.seq ?? i}-${t.kind}`} className="wr-voice-line">
-                <span className="ds-mono ds-muted">#{t.seq ?? i}</span>{' '}
-                <span className="ds-mono ds-muted">{t.kind}</span>{' '}
-                {t.actor && (
-                  <b>
-                    {t.actor}
-                    {t.actorKind ? ` (${t.actorKind})` : ''}
-                  </b>
-                )}{' '}
-                {t.text}
-              </div>
-            ))}
-          </Well>
-        </div>
-      )}
+      {post && <TimelineSection entries={post.timeline} />}
 
       {post?.wrongContext && (
         <div>
