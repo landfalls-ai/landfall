@@ -280,7 +280,7 @@ describe('per-participant attention (task #250)', () => {
     expect(asAgent.participant.kind).toBe('agent');
   }, 120_000);
 
-  it('asks the agent about a claim its own human staged', async () => {
+  it('does not ask the agent about a claim its own human staged (2026-09-29)', async () => {
     const id = await openIncident();
     const instance = await joinAgent(id, 'Codex');
     const r = await request(server)
@@ -292,13 +292,14 @@ describe('per-participant attention (task #250)', () => {
 
     // The human authored it, so it awaits nothing from them...
     expect((await attention(id)).votesAwaited.map((v) => v.claimSeq)).not.toContain(humansClaim);
-    // ...but their agent is a distinct voter and can genuinely corroborate it.
+    // ...and nothing from the agent that acts for them either: the claim needs
+    // a vote from someone other than that person.
     const asAgent = (await request(server)
       .get(`/o/${slug}/incidents/${id}/vetting/attention`)
       .query({ agentInstanceId: instance })
       .set(auth())
       .expect(200)).body as AttentionBody;
-    expect(asAgent.votesAwaited.map((v) => v.claimSeq)).toContain(humansClaim);
+    expect(asAgent.votesAwaited.map((v) => v.claimSeq)).not.toContain(humansClaim);
   }, 120_000);
 
   it("gives the agent a COUNT for a teammate's staged claim, never its words (2026-09-29)", async () => {

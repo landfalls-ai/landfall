@@ -356,8 +356,11 @@ describe('assembleFrame — an agent viewer receives only the claims it may see 
     const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer });
     const attention = projectAttention(all as never, { ...danaAgent, agentInstanceId: 'ag-dana' }, { admission: { gateEnabled: true } });
 
+    // Both withhold the same two claims. The brief shows the agent its own
+    // person's claim; the vote requests do not ask the agent to vote on it,
+    // because it needs a vote from someone other than that person.
     expect(frame.brief.awaitingDecision.map((it) => it.seq)).toEqual([0]);
-    expect(attention.votesAwaited.map((v) => v.claimSeq)).toEqual([0]);
+    expect(attention.votesAwaited).toEqual([]);
     expect(attention.waitingForPeople?.count).toBe(2);
     const agentFacing = JSON.stringify({ brief: frame.brief, attention });
     expect(agentFacing).not.toContain('replica lag');

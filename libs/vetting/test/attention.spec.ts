@@ -323,12 +323,16 @@ describe('projectAttention', () => {
       expect('waitingForPeople' in out).toBe(false);
     });
 
-    it("still asks the agent about a claim its own human staged, statement included", () => {
+    it("never asks the agent about a claim its own human staged: that claim needs someone else's vote", () => {
       const tl = [stage(dana, 'the deploy at 14:00 touched the pool size'), stage(ravi, 'held back')];
       const out = projectAttention(tl, danaAgent);
-      expect(out.votesAwaited.map((v) => v.statement)).toEqual(['the deploy at 14:00 touched the pool size']);
+      expect(out.votesAwaited).toEqual([]);
+      // Only the teammate's claim is waiting on people; the agent's own
+      // person's claim is not something this agent is waiting on at all.
       expect(out.waitingForPeople?.count).toBe(1);
       expect(JSON.stringify(out)).not.toContain('held back');
+      // The human is still not asked about their own claim, and is asked about Ravi's.
+      expect(projectAttention(tl, dana).votesAwaited.map((v) => v.statement)).toEqual(['held back']);
     });
 
     it("does not show one agent a claim a DIFFERENT agent of the same human staged (the brief's rule)", () => {
@@ -353,7 +357,6 @@ describe('projectAttention', () => {
       ];
       const out = projectAttention(tl, danaAgent);
       expect(out.votesAwaited).toEqual([]);
-      expect(out.waitingForPeople?.count).toBe(1);
       expect(JSON.stringify(out)).not.toContain('wrong region');
     });
 

@@ -310,8 +310,10 @@ describe('VettingService.getAttention: an agent is held to the admission gate', 
     const out = await service.getAttention(SLUG, INCIDENT, DANA.humanActorId, 'ai-dana-1');
 
     expect(resolved).toEqual(['ai-dana-1']);
-    // Its own human's claim is still a fair question: the agent may read it.
-    expect(out.votesAwaited.map((v) => v.claimSeq)).toEqual([own]);
+    // Its own human's claim is readable but not asked about: it needs a vote
+    // from someone other than that person.
+    expect(out.votesAwaited.map((v) => v.claimSeq)).not.toContain(own);
+    expect(out.votesAwaited).toEqual([]);
     expect(out.waitingForPeople).toEqual({ count: 2, text: "2 findings from teammates are waiting for a person's vote" });
     const wire = JSON.stringify(out);
     expect(wire).not.toContain(RAVI_SECRET);

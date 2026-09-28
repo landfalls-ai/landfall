@@ -41,7 +41,9 @@
 // by this agent) and it has not been quarantined. Every other claim still
 // awaiting a position is reported as a COUNT with one plain sentence
 // (`waitingForPeople`), never with its statement, author or seq. Human readers
-// get exactly what they got before.
+// get exactly what they got before. A claim the agent's own person staged is
+// readable but never asked about: the agent votes for that person, and the
+// claim needs a vote from someone else.
 //
 // SCOPE, STATED RATHER THAN ASSUMED. A 029 item flagged by someone else, which
 // this participant neither posted nor cited, is NOT reported — the ticket's
@@ -243,6 +245,12 @@ export function projectAttention(
     if (claim.state !== 'staged') continue; // admitted/withdrawn await nothing
     const authorKey = voterKey(claim.author);
     if (authorKey === me) continue; // never your own — self-corroboration is worth nothing
+    // …and never an agent about a claim its own person staged by hand
+    // (2026-09-29). The agent votes for the person who staged it, and "a
+    // corroborator other than you" must mean someone other than the person.
+    // Not counted in `waitingForPeople` either: nothing about it is waiting
+    // on this agent, and the person already knows it is waiting.
+    if (agentReader && stagedByOwnPerson(claim, participant)) continue;
     const positions = activePositions(claim, authorKey);
     if (positions.some((p) => voterKey(p.actor) === me)) continue; // already answered
     if (!readable(claim)) {
@@ -364,6 +372,13 @@ export function waitingForPeopleText(count: number): string {
 }
 
 // ---- internals -------------------------------------------------------------
+
+/** True when a person staged `claim` by hand and `agent` acts for that
+ * person. */
+function stagedByOwnPerson(claim: Claim, agent: ActorRef): boolean {
+  const human = agent?.humanActorId ?? '';
+  return Boolean(human && claim.author && !isAgentActor(claim.author) && claim.author.humanActorId === human);
+}
 
 /** The claim's active positions with the author's own excluded — the same set
  * `decideAdmission` counts (invariant 8). */

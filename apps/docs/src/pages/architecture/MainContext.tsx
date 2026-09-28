@@ -218,7 +218,9 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         removed item leaves agent context the moment the quarantine lands, and what was said in its
         favor leaves with it. That holds for vote requests too: an agent
         is asked to vote only on findings it can already read, and a teammate's finding that is
-        still waiting for a person's vote reaches it as a count at most, never as its words.
+        still waiting for a person's vote reaches it as a count at most, never as its words. An
+        agent is never asked to vote on a finding its own person posted: that finding needs a vote
+        from someone else.
       </p>
       <p>
         What an agent <em>shares</em> follows the same rule. A finding an agent posts into the room
