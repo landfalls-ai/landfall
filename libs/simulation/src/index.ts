@@ -25,3 +25,5 @@ export * from './scenarios';
 export * from './evals';
 export * from './demo-incidents';
 export * from './ctf';
+// Namespaced: the demo's generic names (MIN, LogEvent, MetricPoint...) stay out of the root.
+export * as webEdgeDemo from './web-edge-demo';

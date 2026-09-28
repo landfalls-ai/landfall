@@ -39,6 +39,26 @@
       "options": {
         "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/ctf/live-traffic.ts"
       }
+    },
+    "web-edge-demo": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/web-edge-demo/cli.ts status"
+      },
+      "configurations": {
+        "seed": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/web-edge-demo/cli.ts seed"
+        },
+        "live": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/web-edge-demo/cli.ts live"
+        },
+        "reset": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/web-edge-demo/cli.ts reset"
+        },
+        "status": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/web-edge-demo/cli.ts status"
+        }
+      }
     }
   }
 }
