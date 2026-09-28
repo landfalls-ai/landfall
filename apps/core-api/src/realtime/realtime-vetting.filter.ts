@@ -138,25 +138,47 @@ export class RealtimeVettingFilter implements EdgeVisibility {
    * an author's own staged claim survives for their own agent instance
    * (`admittedOnly`'s FR-015 ownership rule), and dropping it on replay would
    * hide someone's own work from their own agent.
+   *
+   * ⚠️ JUDGED OVER THE WHOLE TIMELINE, NOT THE SLICE (2026-09-29). `missed` is
+   * only the rows after the client's `sinceSeq` (T037 pushed that bound into
+   * SQL), and admission is a fold over the whole stream: a claim that
+   * contradicts one admitted BEFORE `sinceSeq` must clear a raised bar, and a
+   * fold over the slice alone never sees the earlier admission, so it read such
+   * a claim as admitted and replayed its statement to every edge socket. The
+   * decision is now made over the full timeline, exactly as
+   * `incidents.controller.ts`'s `visibleTo()` does "before any sinceSeq
+   * slice", and only rows of `missed` that pass it are returned. That costs an
+   * edge resync one full-timeline read, the same read the push path already
+   * makes per filterable append; members keep the SQL-bounded replay.
    */
   async filterReplayForViewer<T extends SeqRow>(
     slug: string,
-    events: T[],
+    incidentId: string,
+    missed: T[],
     viewer: ViewerRef,
   ): Promise<T[]> {
+    if (missed.length === 0) return missed;
     const gate = await this.gate
       .effectiveGate(slug)
       .catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
+    const timeline = (await this.incidents.getTimeline(slug, incidentId)) as unknown as SeqRow[];
     // The SAME chokepoint, in the SAME order, as every call site that honours
     // the rule: bookkeeping, quarantine, admission.
-    return agentVisible(events, viewer, {
+    const visible = agentVisible(timeline, viewer, {
       ...('policy' in gate ? { policy: gate.policy } : {}),
       gateEnabled: gate.gateEnabled,
       ...('gateEnabledAt' in gate && gate.gateEnabledAt
         ? { gateEnabledAt: gate.gateEnabledAt }
         : {}),
       now: new Date().toISOString(),
-    }) as unknown as T[];
+    });
+    // Keep the neutral `staged` marker the filter adds for the author's own
+    // agent (FR-015), and nothing else from the second read.
+    const stagedSeqs = new Set(visible.filter((row) => row.staged === true).map((row) => row.seq ?? -1));
+    const visibleSeqs = new Set(visible.map((row) => row.seq ?? -1));
+    return missed
+      .filter((row) => visibleSeqs.has(row.seq ?? -1))
+      .map((row) => (stagedSeqs.has(row.seq ?? -1) ? ({ ...row, staged: true as const } as T) : row));
   }
 
   /**

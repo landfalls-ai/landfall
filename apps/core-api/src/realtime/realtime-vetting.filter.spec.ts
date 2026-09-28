@@ -50,3 +50,58 @@ describe('RealtimeVettingFilter — gated edge rows', () => {
     await expect(filter.isVisibleToEdge('t1', 'i1', row as never)).resolves.toBe(true);
   });
 });
+
+// 2026-09-29: the resync replay is judged over the WHOLE timeline.
+//
+// The gateway reads only the rows after the client's `sinceSeq`. Admission is a
+// fold over the whole stream, and a claim contradicting one admitted BEFORE
+// that point must clear a raised bar. Judged over the slice alone, the earlier
+// admission is invisible, the claim reads as admitted, and its statement was
+// replayed to every edge socket that reconnected.
+describe('RealtimeVettingFilter: resync replay', () => {
+  const at = '2026-09-29T10:00:00.000Z';
+  const person = (who: string) => ({ humanActorId: `u-${who.toLowerCase()}`, agentInstanceId: '', displayName: who, kind: 'member' });
+  const timeline = [
+    { seq: 0, type: 'incident.opened', payload: { title: 'Checkout errors' } },
+    { seq: 1, type: 'claim.staged', payload: { claimClass: 'observation', statement: 'the primary is healthy', provenance: [], ...person('Ravi'), at } },
+    { seq: 2, type: 'claim.admitted', payload: { claimSeq: 1, trigger: 'human-override', reason: 'checked the console', ...person('Lee'), at } },
+    // Contradicts #1, which is admitted: the bar rises to two corroborators.
+    { seq: 3, type: 'claim.staged', payload: { claimClass: 'observation', statement: 'the primary lost quorum', provenance: [], contradicts: [1], ...person('Maya'), at } },
+    { seq: 4, type: 'claim.corroborated', payload: { claimSeq: 3, position: 'corroborate', ...person('Lee'), at } },
+    { seq: 5, type: 'chat.message', payload: { text: 'looking', ...person('Lee') } },
+  ];
+
+  function make() {
+    const incidents = { getTimeline: jest.fn(async () => timeline) };
+    const gate = { effectiveGate: jest.fn(async () => ({ gateEnabled: true })) };
+    const publisher = { bindEdgeVisibility: jest.fn() };
+    return { filter: new RealtimeVettingFilter(incidents as never, gate as never, publisher as never), incidents };
+  }
+
+  it("does not replay a still-staged claim to a teammate's agent when the slice alone would admit it", async () => {
+    const { filter, incidents } = make();
+    const missed = timeline.filter((e) => e.seq > 2);
+
+    const replay = await filter.filterReplayForViewer('acme', 'inc-1', missed, { humanActorId: 'u-dana', kind: 'agent' });
+
+    expect(incidents.getTimeline).toHaveBeenCalledWith('acme', 'inc-1');
+    expect(replay.map((e) => e.seq)).toEqual([4, 5]);
+    expect(JSON.stringify(replay)).not.toContain('the primary lost quorum');
+  });
+
+  it("replays the author's own staged claim to the author's agent, marked staged", async () => {
+    const { filter } = make();
+    const missed = timeline.filter((e) => e.seq > 2);
+
+    const replay = await filter.filterReplayForViewer('acme', 'inc-1', missed, { humanActorId: 'u-maya', kind: 'agent' });
+
+    expect(replay.map((e) => e.seq)).toEqual([3, 4, 5]);
+    expect(replay.find((e) => e.seq === 3)).toMatchObject({ staged: true });
+  });
+
+  it('reads nothing for an empty replay', async () => {
+    const { filter, incidents } = make();
+    await expect(filter.filterReplayForViewer('acme', 'inc-1', [], { humanActorId: 'u-dana', kind: 'agent' })).resolves.toEqual([]);
+    expect(incidents.getTimeline).not.toHaveBeenCalled();
+  });
+});
