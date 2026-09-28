@@ -86,6 +86,44 @@ export interface Hypothesis {
   reason?: string;
 }
 
+/**
+ * A non-hypothesis claim (an observation, a correlation, a causal statement or
+ * a directive that does NOT cite a hypothesis) that was ADMITTED to the main
+ * context and not quarantined at the time of the read (2026-09-28 room-trust
+ * fixes).
+ *
+ * WHY THIS EXISTS: the headline only ever considered hypotheses, so a room
+ * that admitted real findings but never admitted a hypothesis produced a
+ * record opening with "no root cause" and nothing else, and the admitted
+ * findings only surfaced far down in the Main context section. A reader saw an
+ * empty postmortem after real work. These are the facts the room accepted,
+ * named right after the root cause.
+ *
+ * Built from the SAME claims projection and the SAME admitted/quarantined sets
+ * the headline uses, so the two can never disagree about what entered.
+ * Display names only, never a raw id.
+ */
+export interface EstablishedFinding {
+  /** The timeline seq of the claim's staging event (the claim's identity). */
+  seq: number;
+  /** The assertion, verbatim. UNTRUSTED display data. */
+  statement: string;
+  /** The claim's blast-radius class (`observation | correlation | causal | directive`). */
+  claimClass: string;
+  /** The author's display name. */
+  by: string;
+  /**
+   * Who admitted it: the admin's name on a direct (override) admission,
+   * otherwise the distinct corroborators other than the author (and other than
+   * the human an agent author acts for). Empty when it entered without anyone
+   * vouching for it, e.g. with the gate off or by platform verification.
+   */
+  admittedBy: string[];
+  /** When it entered the main context: the last admission decision's time,
+   * falling back to the staging time when no admission was materialized. */
+  at: string;
+}
+
 export interface TimelineEntry {
   seq?: number;
   at?: string;
@@ -322,6 +360,14 @@ export interface PostmortemDraft {
   /** Present only when established: the highest-ranked hypothesis whose claim
    * is admitted and not quarantined. */
   rootCause?: Hypothesis;
+  /**
+   * Every non-hypothesis claim admitted to the main context and not
+   * quarantined, in seq order (see {@link EstablishedFinding}). ALWAYS present,
+   * empty when nothing was established, like `artifacts`. When
+   * `rootCauseEstablished` is false but this is non-empty, the summary and the
+   * root-cause section point the reader here instead of reading as empty.
+   */
+  establishedFindings: EstablishedFinding[];
   consideredHypotheses: Hypothesis[];
   timeline: TimelineEntry[];
   widgets: WidgetEntry[];

@@ -4,7 +4,7 @@
 // Every section renders only what the projection actually contains.
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { exportPostmortem, getPostmortem, savePostmortem } from '../api';
+import { exportPostmortem, getPostmortem, savePostmortem, type Postmortem } from '../api';
 import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
@@ -13,6 +13,69 @@ import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { groupParticipantsByHuman } from '../lib/groupParticipants';
 import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
+
+/**
+ * The root-cause wording when no hypothesis entered the main context but
+ * findings did (2026-09-28 room-trust fixes). Mirrors `@landfall/scribe`'s
+ * `noRootCauseWithFindingsText` word for word; this package holds scribe as a
+ * type-only dependency, so it cannot import the function, and both specs pin
+ * the same sentence instead.
+ */
+export function noRootCauseWithFindingsText(findingCount: number): string {
+  return `No root cause established yet: no hypothesis entered the main context. ${findingCount} finding${findingCount === 1 ? '' : 's'} did; see Established findings.`;
+}
+
+/**
+ * The part of the record that follows the root cause: when no hypothesis was
+ * admitted but findings were, a Root cause section pointing at them, then the
+ * Established findings themselves. Before this, a room that admitted real
+ * findings but no hypothesis read as an empty record, with the findings only
+ * visible far down in Main context.
+ */
+export function EstablishedFindingsSections({
+  post,
+}: {
+  post: Pick<Postmortem, 'rootCause' | 'rootCauseEstablished' | 'establishedFindings'>;
+}): React.ReactElement | null {
+  const findings = post.establishedFindings ?? [];
+  if (findings.length === 0) return null;
+  return (
+    <>
+      {!post.rootCause && post.rootCauseEstablished === false && (
+        <div>
+          <div className="doc-section-title">Root cause</div>
+          <p className="doc-prose">{noRootCauseWithFindingsText(findings.length)}</p>
+        </div>
+      )}
+      <div>
+        <div className="doc-section-title">
+          Established findings{' '}
+          <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+            · admitted to the main context
+          </span>
+        </div>
+        <div className="doc-rows">
+          {findings.map((f) => (
+            <div key={f.seq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ flex: 1, minWidth: 200 }}>
+                <b>#{f.seq}</b> “{f.statement}”
+                <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                  {' '}
+                  by {f.by} · {f.claimClass}
+                  {f.admittedBy.length > 0 ? ` · admitted by ${f.admittedBy.join(', ')}` : ''}
+                  {f.at ? ` · ${f.at}` : ''}
+                </span>
+              </span>
+              <Badge small tone="success">
+                established
+              </Badge>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
 
 export function PostmortemPage({
   slug,
@@ -163,6 +226,8 @@ export function PostmortemPage({
           </p>
         </div>
       )}
+
+      {post && <EstablishedFindingsSections post={post} />}
 
       {post && post.participants.length > 0 && (
         <div>

@@ -17,6 +17,8 @@
 import {
   buildPostmortem,
   NO_ROOT_CAUSE_EXPORT_LINE,
+  noRootCauseExportLine,
+  noRootCauseWithFindingsText,
   renderPostmortemMarkdown,
   type PostmortemDraft,
   type ScribeEvent,
@@ -508,9 +510,13 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       DISPLAY_ID,
     );
     expect(draft.rootCauseEstablished).toBe(false);
+    expect(draft.establishedFindings).toEqual([]);
     const { content } = renderPostmortemMarkdown(draft);
     expect(content).toContain('## Root cause');
+    // neither a hypothesis nor a finding entered: today's wording, unchanged
     expect(content).toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(noRootCauseExportLine(0)).toBe(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(content).not.toContain('## Established findings');
     expect(content).toContain('No root cause was established.');
     // the hypothesis is listed as considered, with the staged claim's shortfall
     const reason = draft.consideredHypotheses[0].reason!;
@@ -535,6 +541,7 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       summary: 'Likely root cause: A.',
       rootCauseEstablished: true,
       rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
+      establishedFindings: [],
       consideredHypotheses: [
         { statement: 'B admitted but outranked', confidence: 0.5, seq: 2 },
         {
@@ -557,5 +564,92 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).toContain(
       '- C never proposed (not established: never proposed to the main context)',
     );
+  });
+
+  // 2026-09-28 room-trust fixes: an admitted finding with no admitted
+  // hypothesis used to export as "None established" with the finding buried
+  // under Main context. The file now points at, and lists, what was admitted.
+  const DANA = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
+  const stageFinding = (seq: number, statement: string): ScribeEvent => {
+    const b = stagedEvent({ claimClass: 'observation', statement, provenance: [], actor: BOT }, at(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const corroborate = (claimSeq: number, seq: number): ScribeEvent => {
+    const b = positionEvent({ claimSeq, position: 'corroborate', actor: DANA }, at(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const admit = (claimSeq: number, seq: number): ScribeEvent => {
+    const b = admittedEvent({ claimSeq, trigger: 'bar-met', actor: DANA }, at(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+
+  it('findings only: the root-cause line points at them and they follow it, before the considered hypotheses', () => {
+    const draft = buildPostmortem(
+      INC,
+      [
+        {
+          seq: 1,
+          type: 'agent.hypothesis.raised',
+          occurredAt: at(1),
+          payload: { statement: 'never accepted', confidence: 0.9 },
+        },
+        propose(1, 5),
+        stageFinding(10, 'origin | p99 tripled'),
+        corroborate(10, 11),
+        admit(10, 12),
+        { seq: 13, type: 'status.changed', occurredAt: at(13), payload: { status: 'resolved' } },
+      ],
+      DISPLAY_ID,
+    );
+    expect(draft.rootCauseEstablished).toBe(false);
+    expect(draft.establishedFindings).toHaveLength(1);
+    const { content } = renderPostmortemMarkdown(draft);
+    const line = noRootCauseWithFindingsText(1);
+    expect(line).toBe(
+      'No root cause established yet: no hypothesis entered the main context. 1 finding did; see Established findings.',
+    );
+    expect(content).toContain(`## Root cause\n\n_${line}_`);
+    expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(content).toContain(
+      `## Established findings\n\n- **#10** "origin \\| p99 tripled" (observation), by Diagnosis Agent; admitted by Dana Ops at ${at(12)}`,
+    );
+    // order: Root cause, then Established findings, then Considered hypotheses
+    const rc = content.indexOf('## Root cause');
+    const ef = content.indexOf('## Established findings');
+    const ch = content.indexOf('## Considered hypotheses');
+    expect(rc).toBeGreaterThan(0);
+    expect(ef).toBeGreaterThan(rc);
+    expect(ch).toBeGreaterThan(ef);
+    // the summary names the finding too
+    expect(content).toContain('One finding was established: "origin | p99 tripled".');
+    // no em dash in the new copy
+    expect(line).not.toContain('\u2014');
+    expect(content.split('## Established findings')[1].split('## Considered hypotheses')[0]).not.toContain('\u2014');
+  });
+
+  it('pluralizes the pointer, and lists findings under an established root cause too', () => {
+    expect(noRootCauseWithFindingsText(3)).toContain('3 findings did;');
+    expect(noRootCauseExportLine(2)).toBe(`_${noRootCauseWithFindingsText(2)}_`);
+    const draft: PostmortemDraft = {
+      incidentId: INC,
+      displayId: DISPLAY_ID,
+      summary: 'Likely root cause: A.',
+      rootCauseEstablished: true,
+      rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
+      establishedFindings: [
+        { seq: 4, statement: 'gate-off finding', claimClass: 'correlation', by: 'Dana Ops', admittedBy: [], at: 't4' },
+      ],
+      consideredHypotheses: [],
+      timeline: [],
+      widgets: [],
+      participants: [],
+      remediations: [],
+      artifacts: [],
+    };
+    const { content } = renderPostmortemMarkdown(draft);
+    expect(content).toContain('## Root cause\n\nA (80% confidence)');
+    expect(content).not.toContain('No root cause established yet');
+    // nobody vouched for it (gate off): "admitted at", never "admitted by"
+    expect(content).toContain('- **#4** "gate-off finding" (correlation), by Dana Ops; admitted at t4');
   });
 });

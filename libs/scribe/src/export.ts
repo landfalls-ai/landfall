@@ -52,6 +52,24 @@ import type {
 export const NO_ROOT_CAUSE_EXPORT_LINE =
   '_None established: no hypothesis entered the main context. See "Considered hypotheses" for what was raised and why it never entered._';
 
+/**
+ * The root-cause wording when no hypothesis entered the main context but
+ * `findingCount` findings did (2026-09-28 room-trust fixes), unformatted. The
+ * web record page (`libs/org-ui/src/pages/PostmortemPage.tsx`) prints the same
+ * sentence; it cannot import this at runtime (`@landfall/scribe` is a
+ * type-only dependency of the browser packages), so both specs pin the text.
+ */
+export function noRootCauseWithFindingsText(findingCount: number): string {
+  return `No root cause established yet: no hypothesis entered the main context. ${findingCount} finding${findingCount === 1 ? '' : 's'} did; see Established findings.`;
+}
+
+/** What the file's "Root cause" section says when `rootCauseEstablished` is
+ * false: {@link NO_ROOT_CAUSE_EXPORT_LINE} when nothing was established either,
+ * otherwise a pointer to the Established findings section. */
+export function noRootCauseExportLine(findingCount: number): string {
+  return findingCount > 0 ? `_${noRootCauseWithFindingsText(findingCount)}_` : NO_ROOT_CAUSE_EXPORT_LINE;
+}
+
 /** The bytes-plus-metadata an export produces, ready for `upload_artifact`. */
 export interface RenderedRecord {
   filename: string;
@@ -312,8 +330,23 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     // executive summary above already carries the tensed sentence ("was" for
     // a closed incident, "has been ... yet" for an open draft); this line is
     // tense-neutral so the two never contradict each other.
-    lines.push('', '## Root cause', '', NO_ROOT_CAUSE_EXPORT_LINE);
+    lines.push('', '## Root cause', '', noRootCauseExportLine(draft.establishedFindings?.length ?? 0));
   }
+
+  // 2026-09-28 room-trust fixes: what the room admitted to the main context
+  // that is not a hypothesis, right after the root cause, so a record with no
+  // admitted hypothesis still leads with the work the room accepted.
+  lines.push(
+    ...section(
+      'Established findings',
+      (draft.establishedFindings ?? []).map(
+        (f) =>
+          `- **#${f.seq}** "${cell(f.statement)}" (${cell(f.claimClass)}), by ${cell(f.by)}; admitted${
+            f.admittedBy.length ? ` by ${f.admittedBy.map(cell).join(', ')}` : ''
+          } at ${cell(f.at)}`,
+      ),
+    ),
+  );
 
   lines.push(
     ...section(

@@ -10,6 +10,7 @@ import {
   buildMainContextSection,
   buildWrongContextSummary,
   deriveEngagementOpen,
+  displayOf,
   isClaimEvent,
   isProposalEvent,
   isVettingEvent,
@@ -17,6 +18,7 @@ import {
   projectGovernance,
   projectProposals,
   projectVetting,
+  voterKey,
   type AdmissionPolicy,
   type Claim,
   type ClaimsProjection,
@@ -45,6 +47,7 @@ import {
   type ParticipantSection,
   type PostmortemDraft,
   type RemediationLedgerEntry,
+  type EstablishedFinding,
   type ScribeEvent,
   type TimelineEntry,
   type VoiceSpeakerRollup,
@@ -178,6 +181,40 @@ function buildPinnedEntries(
     });
   }
   return out.sort((a, b) => a.targetSeq - b.targetSeq);
+}
+
+/**
+ * One admitted, non-hypothesis claim as the record names it (2026-09-28
+ * room-trust fixes). "Admitted by" follows the same rules the Main context
+ * section's entry trail uses (`@landfall/vetting`'s `findingItem`): an admin's
+ * direct admission names the admin; otherwise the corroborators, excluding the
+ * author and the human an agent author acts for, since neither counted toward
+ * the bar. Display names only, via the same `displayOf` fallback.
+ */
+function toEstablishedFinding(c: Claim): EstablishedFinding {
+  const admissions = c.history.filter((h) => h.state === 'admitted');
+  const last = admissions.length ? admissions[admissions.length - 1] : undefined;
+  let admittedBy: string[];
+  if (last?.decidedBy) {
+    admittedBy = [displayOf(last.decidedBy).displayName];
+  } else {
+    const authorKey = voterKey(c.author);
+    const owningHuman = c.author.kind === 'agent' && c.author.humanActorId ? c.author.humanActorId : undefined;
+    const names = (c.positions ?? [])
+      .filter((p) => p.position === 'corroborate')
+      .filter((p) => voterKey(p.actor) !== authorKey)
+      .filter((p) => !(owningHuman && p.actor.kind !== 'agent' && p.actor.humanActorId === owningHuman))
+      .map((p) => displayOf(p.actor).displayName);
+    admittedBy = [...new Set(names)];
+  }
+  return {
+    seq: c.seq,
+    statement: c.statement,
+    claimClass: c.class,
+    by: displayOf(c.author).displayName,
+    admittedBy,
+    at: last?.at || c.at,
+  };
 }
 
 /**
@@ -783,6 +820,16 @@ export function buildPostmortem(
   );
   const rootCause = ranked.find((h) => headlineEligible(h.seq));
   const rootCauseEstablished = rootCause !== undefined;
+  // 2026-09-28 room-trust fixes: the admitted NON-hypothesis claims, read off
+  // the same projection and the same `inContext` test the headline just used.
+  // A claim is a hypothesis's claim exactly when its provenance cites one
+  // (`claimsByHypothesisSeq` above), so the two sets never overlap.
+  const hypothesisClaimSeqs = new Set<number>();
+  for (const list of claimsByHypothesisSeq.values()) for (const c of list) hypothesisClaimSeqs.add(c.seq);
+  const establishedFindings: EstablishedFinding[] = (claimsProjection?.claims ?? [])
+    .filter((c) => inContext(c) && !hypothesisClaimSeqs.has(c.seq))
+    .sort((a, b) => a.seq - b.seq)
+    .map(toEstablishedFinding);
   const considered: Hypothesis[] = ranked
     .filter((h) => h !== rootCause)
     .map((h) => (headlineEligible(h.seq) ? h : { ...h, reason: reasonFor(h.seq) }));
@@ -836,6 +883,7 @@ export function buildPostmortem(
     remediationList,
     incidentClosed,
     leading,
+    establishedFindings,
   );
   const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
   const onCall = onCallLatest
@@ -921,6 +969,7 @@ export function buildPostmortem(
     // Absent, not `undefined`-valued, when nothing headlines: the serialized
     // record then has no `rootCause` key, matching the contract.
     ...(rootCause ? { rootCause } : {}),
+    establishedFindings,
     consideredHypotheses: considered,
     timeline,
     widgets: widgetList,
@@ -1048,6 +1097,33 @@ export function leadingHypothesisSentence(h: Hypothesis): string {
   return `The leading hypothesis, "${h.statement}"${confidence}, is not in the main context${reason}.`;
 }
 
+/** How long a finding's statement may run inside the executive summary before
+ * it is cut; the full text is in the Established findings section. */
+export const SUMMARY_FINDING_MAX_CHARS = 120;
+
+/** A statement shortened for the one-paragraph summary: whitespace collapsed,
+ * trailing stops dropped (the sentence adds its own), cut with an ellipsis. */
+function summaryStatement(statement: string): string {
+  const flat = statement.replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
+  return flat.length > SUMMARY_FINDING_MAX_CHARS
+    ? `${flat.slice(0, SUMMARY_FINDING_MAX_CHARS - 1).trimEnd()}…`
+    : flat;
+}
+
+/**
+ * The summary sentence that follows an unestablished root cause when the room
+ * DID admit findings (2026-09-28 room-trust fixes): without it the record read
+ * as empty after real work. Names the earliest finding, shortened; the full
+ * list is the Established findings section.
+ */
+export function establishedFindingsSentence(findings: readonly EstablishedFinding[]): string {
+  if (!findings.length) return '';
+  const first = `"${summaryStatement(findings[0].statement)}"`;
+  return findings.length === 1
+    ? `One finding was established: ${first}.`
+    : `${findings.length} findings were established, starting with ${first}.`;
+}
+
 function buildSummary(
   rootCause: Hypothesis | undefined,
   widgets: number,
@@ -1055,8 +1131,9 @@ function buildSummary(
   remediations: RemediationLedgerEntry[],
   incidentClosed: boolean,
   leading?: Hypothesis,
+  findings: readonly EstablishedFinding[] = [],
 ): string {
-  if (!rootCause && !widgets && !participants && remediations.length === 0) {
+  if (!rootCause && !widgets && !participants && remediations.length === 0 && findings.length === 0) {
     return 'No incident activity recorded yet.';
   }
   const executed = remediations.filter((r) => r.status === 'executed').length;
@@ -1071,6 +1148,9 @@ function buildSummary(
     !rootCause
       ? [
           incidentClosed ? NO_ROOT_CAUSE_SENTENCE.closed : NO_ROOT_CAUSE_SENTENCE.open,
+          // 2026-09-28: what the room DID establish comes before what it
+          // did not, so the first thing a reader meets is the accepted work.
+          ...(findings.length ? [establishedFindingsSentence(findings)] : []),
           ...(leading ? [leadingHypothesisSentence(leading)] : []),
         ].join(' ')
       : rootCause.unsupported === true
