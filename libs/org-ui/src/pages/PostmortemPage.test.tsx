@@ -5,7 +5,7 @@
 // `noRootCauseWithFindingsText`, which this package cannot import at runtime,
 // so this spec pins the same words scribe's export spec pins.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { EstablishedFindingsSections, noRootCauseWithFindingsText } from './PostmortemPage';
+import { EstablishedFindingsSections, noRootCauseWithFindingsText, RemediationLedgerSection } from './PostmortemPage';
 
 const FINDING = {
   seq: 10,
@@ -57,5 +57,49 @@ describe('<EstablishedFindingsSections>', () => {
     expect(
       renderToStaticMarkup(<EstablishedFindingsSections post={{ rootCauseEstablished: false, establishedFindings: [] }} />),
     ).toBe('');
+  });
+});
+
+// 2026-09-28: every suggestion, Beacon's and any responder's agent's, is a
+// ledger row that names who suggested it and who applied it outside Landfall.
+describe('<RemediationLedgerSection>', () => {
+  const beacon = {
+    remediationId: 'rem-f',
+    description: 'Roll the origin back',
+    status: 'proposed',
+    origin: 'beacon' as const,
+    suggestedBy: 'Beacon',
+    suggestedAt: '2026-07-23T10:00:01.000Z',
+  };
+  const agent = {
+    remediationId: 'agent-suggestion-4',
+    description: 'Drain the connection pool',
+    status: 'applied-externally',
+    origin: 'agent' as const,
+    sourceSeq: 4,
+    suggestedBy: "Ravi IC's agent",
+    suggestedAt: '2026-07-23T10:00:04.000Z',
+    appliedBy: 'Dana Ops',
+    appliedAt: '2026-07-23T10:05:00.000Z',
+    appliedAction: 'drained it with kubectl',
+    appliedNote: 'pool recovered in a minute',
+  };
+
+  it('names who suggested each fix, and who applied one outside Landfall and what they did', () => {
+    const html = renderToStaticMarkup(<RemediationLedgerSection remediations={[beacon, agent]} />);
+    expect(html).toContain('Roll the origin back');
+    expect(html).toContain('>suggested<');
+    expect(html).toContain('Suggested by Beacon');
+    expect(html).toContain('Drain the connection pool');
+    expect(html).toContain('applied outside Landfall');
+    expect(html).toContain('Suggested by Ravi IC&#x27;s agent');
+    expect(html).toMatch(/Applied by Dana Ops · [^<]+: drained it with kubectl \(pool recovered in a minute\)/);
+    // suggest-only words on a new record
+    expect(html).not.toMatch(/approved|executed|Approve|Run now/);
+    expect(html).not.toContain('—');
+  });
+
+  it('renders nothing for a record with no suggestion', () => {
+    expect(renderToStaticMarkup(<RemediationLedgerSection remediations={[]} />)).toBe('');
   });
 });

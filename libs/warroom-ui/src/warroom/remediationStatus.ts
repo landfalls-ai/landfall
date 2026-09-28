@@ -30,6 +30,9 @@ export interface RemediationStatus {
  */
 export interface AppliedExternally {
   by: string;
+  /** What the person did (2026-09-28). Absent on a record made before the
+   * inline form existed, which carried only a note. */
+  action?: string;
   note?: string;
   at?: string;
   /** seq of the `remediation.applied-externally` event itself. */
@@ -45,6 +48,7 @@ export function deriveAppliedExternally(events: IncidentEvent[]): Map<number, Ap
     if (typeof src !== 'number' || out.has(src) || e.seq == null) continue;
     out.set(src, {
       by: typeof p.displayName === 'string' && p.displayName ? p.displayName : 'a member',
+      action: typeof p.action === 'string' && p.action ? p.action : undefined,
       note: typeof p.note === 'string' && p.note ? p.note : undefined,
       at: e.occurredAt,
       seq: e.seq,

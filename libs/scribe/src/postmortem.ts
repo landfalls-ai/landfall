@@ -67,6 +67,24 @@ function s(v: unknown): string {
   return v == null ? '' : String(v);
 }
 
+/** The room's own agent, by the name people see in the war room. */
+export const BEACON_NAME = 'Beacon';
+
+/**
+ * The ledger key for a suggestion from a responder's own coding agent
+ * (`edge.action.proposed`, the CLI's `propose_action`). Those never had a
+ * `remediationId`; the record that one was applied names its seq instead.
+ */
+export function agentSuggestionKey(seq: number): string {
+  return `agent-suggestion-${seq}`;
+}
+
+/** A Beacon lane with nothing evidence-backed in it (the dual-track `none`
+ * proposal). Nothing was suggested, so it is not a ledger row. */
+function isNoActionSuggestion(p: Record<string, unknown>): boolean {
+  return p.insufficientEvidence === true || p.kind === 'none' || p.dryRunPreview === '(no action)';
+}
+
 /**
  * Research R15 / feature 20260921-101054-war-room-chat-context: fold
  * `chat.reaction {kind: 'pin', remove?}` into `targetSeq → who still holds a
@@ -295,6 +313,11 @@ export function buildPostmortem(
   const widgets = new Map<string, WidgetEntry>();
   const participants = new Map<string, ParticipantSection>();
   const remediations = new Map<string, RemediationLedgerEntry>();
+  // 2026-09-28: suggestion seq → its ledger key, so a record of a suggestion
+  // applied outside Landfall that names only the suggestion's seq (every agent
+  // suggestion, and any record whose client left `remediationId` out) still
+  // lands on its row instead of being dropped.
+  const ledgerKeyBySeq = new Map<number, string>();
   const voiceSegments: Array<{
     speaker: string;
     startMs: number;
@@ -424,7 +447,7 @@ export function buildPostmortem(
       case 'agent.remediation.proposed': {
         const sec = agentSection();
         sec.contributions += 1;
-        sec.items.push(`proposed: ${s(p.description)}`);
+        sec.items.push(`suggested: ${s(p.description)}`);
         break;
       }
       case 'agent.widget.requested': {
@@ -493,7 +516,7 @@ export function buildPostmortem(
                 ? `hypothesis: ${s(p.statement)}`
                 : e.type === 'edge.widget'
                   ? `widget: ${s(p.title)}`
-                  : `proposed: ${s(p.description)}`;
+                  : `suggested: ${s(p.description)}`;
         sec.items.push(label);
         participants.set(key, sec);
         timeline.push({
@@ -504,6 +527,22 @@ export function buildPostmortem(
           actor: human,
           ...(sec.kind ? { actorKind: sec.kind } : {}),
         });
+        // 2026-09-28: a responder's agent suggestion is a ledger row like
+        // Beacon's, so recording it as applied outside Landfall shows up in the
+        // record instead of vanishing.
+        if (e.type === 'edge.action.proposed' && typeof e.seq === 'number') {
+          const ledgerKey = agentSuggestionKey(e.seq);
+          remediations.set(ledgerKey, {
+            remediationId: ledgerKey,
+            ...(s(p.description) ? { description: s(p.description) } : {}),
+            status: 'proposed',
+            sourceSeq: e.seq,
+            origin: 'agent',
+            suggestedByActorId: human,
+            ...(at ? { suggestedAt: at } : {}),
+          });
+          ledgerKeyBySeq.set(e.seq, ledgerKey);
+        }
         // An edge agent's hypothesis competes for the headline root cause too —
         // not just the central Diagnosis Agent's — so the executive summary can
         // promote the best-supported explanation regardless of who found it.
@@ -519,13 +558,37 @@ export function buildPostmortem(
       case 'remediation.proposed': {
         const id = s(p.remediationId);
         if (!id) break;
+        // 2026-09-28: an empty lane ("nothing evidence-backed to suggest yet")
+        // suggested nothing, so it is not a row in the record, and it never
+        // overwrites a real suggestion already on that row.
+        if (isNoActionSuggestion(p)) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'proposed' };
         cur.description = s(p.description) || cur.description;
         cur.status = 'proposed';
         // feature 027: tag the ledger entry with its track (fast fix vs durable fix).
         if (p.track === 'fast-stabilization' || p.track === 'production-mitigation')
           cur.track = p.track;
+        // 2026-09-28: who suggested it, and when. Same three-way split the war
+        // room's own suggestion line draws (a workflow step, a member, Beacon).
+        const origin: RemediationLedgerEntry['origin'] =
+          p.origin === 'workflow' ? 'workflow' : s(p.humanActorId) ? 'member' : 'beacon';
+        cur.origin = origin;
+        if (origin === 'member') cur.suggestedByActorId = s(p.humanActorId);
+        else cur.suggestedBy = origin === 'workflow' ? 'A workflow step' : BEACON_NAME;
+        if (at) cur.suggestedAt = at;
+        if (typeof e.seq === 'number') {
+          cur.sourceSeq = e.seq;
+          ledgerKeyBySeq.set(e.seq, id);
+        }
         remediations.set(id, cur);
+        timeline.push({
+          seq: e.seq,
+          at,
+          kind: 'remediation-suggested',
+          text: `suggested: ${cur.description ?? id}`,
+          actor: origin === 'member' ? cur.suggestedByActorId : cur.suggestedBy,
+          ...(origin === 'beacon' ? { actorKind: 'agent' as const } : {}),
+        });
         break;
       }
       case 'remediation.approved': {
@@ -556,20 +619,30 @@ export function buildPostmortem(
       }
       case 'remediation.applied-externally': {
         // Suggest-only remediation (20260903-223324): the only live terminal
-        // state. Keyed by remediationId; a record that names only a sourceSeq
-        // (an edge suggestion) is on the timeline but is not a ledger row.
-        const id = s(p.remediationId);
+        // state. 2026-09-28: found by `remediationId` when the record names
+        // one, otherwise by the suggestion's own seq, which is the ONLY key a
+        // responder's agent suggestion has. The first record for a suggestion
+        // wins, the same way the war room folds it.
+        const sourceSeq = typeof p.sourceSeq === 'number' ? p.sourceSeq : undefined;
+        const id = s(p.remediationId) || (sourceSeq !== undefined ? ledgerKeyBySeq.get(sourceSeq) : undefined);
         if (!id) break;
-        const cur = remediations.get(id) ?? { remediationId: id, status: 'applied-externally' };
+        const existing = remediations.get(id);
+        if (existing?.status === 'applied-externally') break;
+        const cur = existing ?? { remediationId: id, status: 'applied-externally' };
         cur.status = 'applied-externally';
         cur.appliedByActorId = s((e as { actorId?: unknown }).actorId) || cur.appliedByActorId;
+        noteName(cur.appliedByActorId, p.displayName);
         cur.appliedBy = s(p.displayName) || cur.appliedBy;
+        if (at) cur.appliedAt = at;
+        if (s(p.action)) cur.appliedAction = s(p.action);
+        if (s(p.note)) cur.appliedNote = s(p.note);
         remediations.set(id, cur);
+        const how = [cur.appliedAction, cur.appliedNote].filter(Boolean).join('; ');
         timeline.push({
           seq: e.seq,
           at,
           kind: 'remediation-applied-externally',
-          text: `${cur.description ?? id}${s(p.note) ? ` — ${s(p.note)}` : ''}`,
+          text: `applied outside Landfall: ${cur.description ?? id}${how ? ` (${how})` : ''}`,
           actor: cur.appliedBy ?? cur.appliedByActorId,
         });
         break;
@@ -859,9 +932,18 @@ export function buildPostmortem(
     if (r.approvedByActorId) r.approvedBy = resolveName(r.approvedByActorId);
     if (r.executorActorId) r.executor = resolveName(r.executorActorId);
     if (!r.appliedBy && r.appliedByActorId) r.appliedBy = resolveName(r.appliedByActorId);
+    // 2026-09-28: a member's suggestion names the member; a responder's agent
+    // suggestion names whose agent it was.
+    if (r.suggestedByActorId && r.origin === 'member') r.suggestedBy = resolveName(r.suggestedByActorId);
+    if (r.suggestedByActorId && r.origin === 'agent') r.suggestedBy = `${resolveName(r.suggestedByActorId)}'s agent`;
   }
   for (const entry of timeline) {
-    if (entry.kind !== 'remediation-executed' && entry.kind !== 'remediation-failed') continue;
+    if (
+      entry.kind !== 'remediation-executed' &&
+      entry.kind !== 'remediation-failed' &&
+      !(entry.kind === 'remediation-suggested' && entry.actorKind !== 'agent')
+    )
+      continue;
     const actorId = entry.actor;
     if (!actorId) continue;
     entry.actor = resolveName(actorId);
@@ -1136,8 +1218,6 @@ function buildSummary(
   if (!rootCause && !widgets && !participants && remediations.length === 0 && findings.length === 0) {
     return 'No incident activity recorded yet.';
   }
-  const executed = remediations.filter((r) => r.status === 'executed').length;
-  const failed = remediations.filter((r) => r.status === 'failed').length;
   const parts: string[] = [];
   // #1301: an unsupported hypothesis is reported as exactly that — never as an
   // unqualified "likely root cause (N% confidence)". The denied resources are
@@ -1160,11 +1240,27 @@ function buildSummary(
   parts.push(
     `${participants} participant${participants === 1 ? '' : 's'} contributed; ${widgets} widget${widgets === 1 ? '' : 's'} were built.`,
   );
-  if (remediations.length)
-    parts.push(
-      `${remediations.length} remediation${remediations.length === 1 ? '' : 's'} (${executed} executed, ${failed} failed).`,
-    );
+  if (remediations.length) parts.push(remediationSentence(remediations));
   return parts.join(' ');
+}
+
+/**
+ * The executive summary's one sentence about fixes (2026-09-28). Landfall
+ * suggests and a person applies outside it, so the sentence counts what was
+ * suggested and what someone recorded as applied. A timeline recorded before
+ * suggest-only remediation can still hold executed/failed records; those are
+ * named as older records rather than silently dropped.
+ */
+export function remediationSentence(remediations: readonly RemediationLedgerEntry[]): string {
+  const n = remediations.length;
+  const applied = remediations.filter((r) => r.status === 'applied-externally').length;
+  const executed = remediations.filter((r) => r.status === 'executed').length;
+  const failed = remediations.filter((r) => r.status === 'failed').length;
+  const suggested = n === 1 ? 'One fix was suggested' : `${n} fixes were suggested`;
+  const older = executed || failed ? ` Older records: ${executed} executed, ${failed} failed.` : '';
+  if (applied === 0) return older ? `${suggested}.${older}` : `${suggested}; none was recorded as applied yet.`;
+  const who = applied === n ? (n === 1 ? 'it was' : 'all were') : `${applied} ${applied === 1 ? 'was' : 'were'}`;
+  return `${suggested}; ${who} recorded as applied outside Landfall.${older}`;
 }
 
 /** Build the saved-draft snapshot event. */

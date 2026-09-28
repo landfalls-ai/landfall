@@ -140,6 +140,7 @@ export * from './warroom/hooks/useHiddenWidgets';
 export * from './warroom/hooks/useWindowOverrides';
 export * from './warroom/hooks/useComposer';
 export * from './warroom/hooks/useHumanEvent';
+export * from './warroom/hooks/useMarkApplied';
 export * from './warroom/hooks/useIncidentEvents';
 export * from './warroom/hooks/useIncidentMeta';
 export * from './warroom/hooks/useLiveMetrics';

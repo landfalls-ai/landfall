@@ -551,6 +551,7 @@ export class McpIncidentReader implements IncidentReader {
 
     const tracks = projectTracks(tl.events as never, incident.lifecycle === 'ongoing');
     const proposals = [tracks.fast, tracks.mitigation].filter((p) => p.kind !== 'none');
+    const agentSuggestions = agentSuggestionCounts(tl.events);
 
     // What is waiting on THIS manager (story #203 / task #252). Folded over the
     // one timeline read this request already made, with the SAME gate and
@@ -602,9 +603,12 @@ export class McpIncidentReader implements IncidentReader {
         quarantinedSeqs,
         verifiedSeqs: verifiedSeqsOf(tl.events),
       },
+      // 2026-09-28: a responder's agent suggestion can be recorded as applied
+      // outside Landfall too, so it counts beside Beacon's two lanes.
       remediation: {
-        proposedCount: proposals.filter((p) => p.status === 'proposed').length,
-        appliedExternallyCount: proposals.filter((p) => p.status === 'applied-externally').length,
+        proposedCount: proposals.filter((p) => p.status === 'proposed').length + agentSuggestions.open,
+        appliedExternallyCount:
+          proposals.filter((p) => p.status === 'applied-externally').length + agentSuggestions.applied,
       },
       // The gated rows are dropped first (D1): `ownershipOf` renders each
       // participant's latest activity verbatim, so it reads the visible
@@ -1082,6 +1086,26 @@ function toEdgeEvents(events: TimelineEventDto[]): EdgeTimelineEvent[] {
     occurredAt: e.occurredAt ?? undefined,
     payload: payloadOf(e),
   }));
+}
+
+/**
+ * 2026-09-28: suggestions from responders' own coding agents
+ * (`edge.action.proposed`), split into still open and recorded as applied
+ * outside Landfall (a `remediation.applied-externally` naming the suggestion's
+ * seq). Beacon's lanes are counted from the dual-track projection instead.
+ */
+export function agentSuggestionCounts(events: readonly TimelineEventDto[]): { open: number; applied: number } {
+  const seqs = new Set<number>();
+  for (const e of events) {
+    if (e.type === 'edge.action.proposed' && typeof e.seq === 'number') seqs.add(e.seq);
+  }
+  const applied = new Set<number>();
+  for (const e of events) {
+    if (e.type !== 'remediation.applied-externally') continue;
+    const src = payloadOf(e)['sourceSeq'];
+    if (typeof src === 'number' && seqs.has(src)) applied.add(src);
+  }
+  return { open: seqs.size - applied.size, applied: applied.size };
 }
 
 /** Claims the PLATFORM re-resolved successfully (`claim.verified`, succeeded). */

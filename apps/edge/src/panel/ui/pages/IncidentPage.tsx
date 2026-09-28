@@ -57,6 +57,7 @@ import {
   useIncidentMeta,
   useLiveRoom,
   useLiveWidgets,
+  useMarkApplied,
   useWindowOverrides,
   widensToIncident,
   usePresence,
@@ -149,10 +150,9 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => incidentsApi.pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => incidentsApi.unpinWidget(slug, incident, seq, sourceSeq));
-  const onMarkApplied = (sourceSeq: number, remediationId?: string): void => {
-    const note = window.prompt('Applied outside Landfall — add a short note (optional):') ?? '';
-    void humanEvent.run((seq) => incidentsApi.markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined, remediationId));
-  };
+  // 2026-09-28: the same inline form as the web room collects what was done;
+  // a native prompt could not say what it was for or show a refusal.
+  const markApplied = useMarkApplied(slug, incident);
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
   const [connectAssistantOpen, setConnectAssistantOpen] = React.useState(false);
@@ -354,6 +354,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           // callback-navigation seam `onOpenAttention` already uses above —
           // the panel has no address bar of its own.
           onReviewStaged={() => onNavigateTab('context')}
+          onMarkApplied={markApplied.record}
         />
         {tab !== 'canvas' ? (
           <main className="wr-canvas" data-testid={`${tab}-tab`}>
@@ -413,7 +414,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             onPin={onPin}
             onUnpin={onUnpin}
             incidentOpen={!closedLike}
-            onMarkApplied={onMarkApplied}
+            onMarkApplied={markApplied.record}
             subNotice={subNotice}
             toolbar={canvasToolbar}
             fetching={liveWidgets.isFetching}

@@ -1,6 +1,7 @@
-// suggestions.test.ts — feature 20260903-223324 (US1): the Remediation widget
-// footer's list of suggestions, derived from the timeline. Pure, no React.
-import { deriveSuggestions } from './suggestions';
+// suggestions.test.ts — feature 20260903-223324 (US1): the list of suggestions
+// the canvas Suggestions section shows (2026-09-28; it used to be the
+// Remediation widget's footer), derived from the timeline. Pure, no React.
+import { deriveSuggestions, suggestionDescriptions, TRACK_LABEL } from './suggestions';
 import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import type { IncidentEvent } from '../api/incidents';
 
@@ -73,5 +74,33 @@ describe('deriveSuggestions', () => {
 
   it('is empty when nothing was suggested', () => {
     expect(derive([ev(0, 'chat.message', { text: 'hi' })])).toEqual([]);
+  });
+
+  it("carries when each was suggested, and an agent's suggestion is recordable by its seq", () => {
+    const s = derive([
+      proposed(1, 'rem-fast', 'fast-stabilization'),
+      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' }),
+      ev(4, 'remediation.applied-externally', { sourceSeq: 3, displayName: 'Dana Ops', action: 'drained it' }),
+    ]);
+    expect(s.map((x) => x.at)).toEqual(['2026-09-03T12:00:01Z', '2026-09-03T12:00:03Z']);
+    expect(s[1]).toMatchObject({ track: 'edge', state: 'applied-externally', applied: { by: 'Dana Ops', action: 'drained it', seq: 4 } });
+    expect(s[1].remediationId).toBeUndefined();
+    expect(TRACK_LABEL.edge).toBe('agent suggestion');
+  });
+});
+
+describe('suggestionDescriptions', () => {
+  it('maps every suggestion seq to its words, superseded lane proposals included', () => {
+    const m = suggestionDescriptions([
+      proposed(1, 'rem-fast', 'fast-stabilization'),
+      proposed(5, 'rem-fast', 'fast-stabilization', { description: 'revised' }),
+      ev(6, 'edge.action.proposed', { description: 'drain the pool' }),
+      ev(7, 'agent.finding', { text: 'not a suggestion', description: 'nope' }),
+    ]);
+    expect([...m.entries()]).toEqual([
+      [1, 'do rem-fast'],
+      [5, 'revised'],
+      [6, 'drain the pool'],
+    ]);
   });
 });

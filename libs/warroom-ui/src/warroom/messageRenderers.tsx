@@ -1,8 +1,8 @@
 // Event-type → chat-message renderers. The stream is a pure projection over
-// the incident timeline; each event type gets its design idiom. Approval-gate
-// honesty: only `remediation.proposed` events carry a real remediationId +
-// version and get the executing Approve button; `agent.remediation.proposed`
-// bubbles are informational (propose-only).
+// the incident timeline; each event type gets its design idiom. Suggest-only
+// remediation (constitution v2.0.0): a suggestion row (`remediation.proposed`,
+// or an agent's `edge.action.proposed`) never approves or runs anything; a
+// person applies it outside Landfall and records that from the row itself.
 //
 // 20260921-101054-war-room-chat-context (T017/T018, FR-004..FR-008): one
 // left-aligned row anatomy for every author — a 26px avatar column and a main
@@ -19,7 +19,10 @@ import type { IncidentEvent } from '../api/incidents';
 import { agentColor } from './agentColor';
 import { isCentralAgentClaim } from './authorKey';
 import type { AppliedExternally } from './remediationStatus';
-import { REMEDIATION_WIDGET_ID } from './suggestions';
+import { SUGGESTIONS_SECTION_ID } from './suggestions';
+import { ApplyExternallyForm, RecordAppliedButton, useApplyForm, type AppliedRecord } from './ApplyExternallyForm';
+import { AppliedLine } from './SuggestionsCard';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { attributionFromPayload, attributionLabel } from '../lib/attribution';
 import { isNote } from '../lib/findings';
 import type { AnswerRef } from './answers';
@@ -805,9 +808,15 @@ export function SystemLine({
 export interface RenderContext {
   onFlashWidget: (widgetId: string) => void;
   /** Feature 20260817-095429: sourceSeq → applied-externally record (FR-018).
-   * 20260903-223324: read here only to suffix a suggestion line; the control
-   * itself lives on the Remediation widget's footer (RemediationFooter). */
+   * Suffixes a suggestion line once someone recorded it as applied. */
   appliedExternally?: Map<number, AppliedExternally>;
+  /** 2026-09-28: record a suggestion as applied outside Landfall, from its own
+   * row (`useMarkApplied().record`). Undefined for a read-only viewer, which
+   * drops the control (FR-034); the canvas Suggestions section has the same one. */
+  onMarkApplied?: MarkAppliedHandler;
+  /** 2026-09-28: suggestion seq → its own words, so the "recorded as applied"
+   * line names the suggestion rather than a sequence number. */
+  suggestionText?: Map<number, string>;
   /** questionSeq → answers addressed to the asker by name (FR-022). */
   answers?: Map<number, AnswerRef[]>;
   onJumpTo?: (seq: number) => void;
@@ -859,8 +868,8 @@ export interface RenderContext {
 
 /**
  * 20260903-223324 (US1): a remediation is a SUGGESTION. One row per
- * suggestion, pointing at the Remediation widget; no approve, no run, no
- * dry-run — Landfall never executes (constitution v2.0.0, Principle V).
+ * suggestion; no approve, no run, no dry-run. Landfall never executes
+ * (constitution v2.0.0, Principle V).
  *
  * 20260921-101054 (T056, FR-032): restyled onto the shared agent-row anatomy
  * — the same one `MemoryProposalCard`/`RelatedIncidentsCard`/`ChangeCard` use
@@ -869,6 +878,12 @@ export interface RenderContext {
  * Beacon's row, same as every other card kind; an external agent's own
  * suggestion (`edge.action.proposed`, `external` set) renders under its real
  * owner identity via `ExternalAgentRow`, since that identity is known.
+ *
+ * 2026-09-28: every suggestion row, Beacon's and any agent's, carries
+ * "Record as applied", which opens the inline form under the row. It used to
+ * exist only on Beacon's Remediation widget, so an agent's suggestion could
+ * never be recorded. "Suggestions" points at the canvas section that lists
+ * them all.
  */
 export function SuggestionLine({
   mark,
@@ -879,6 +894,7 @@ export function SuggestionLine({
   time,
   ctx,
   external,
+  remediationId,
 }: {
   mark: string;
   who: string;
@@ -890,29 +906,58 @@ export function SuggestionLine({
   /** Set for `edge.action.proposed`: render under the real external-agent
    * identity instead of Beacon's row. */
   external?: { owner: string; hue: string; label?: string; via?: string; guest?: boolean };
+  /** Beacon's suggestions carry one; an agent's never does. */
+  remediationId?: string;
 }): React.ReactElement {
+  const form = useApplyForm();
   const applied = seq != null ? ctx.appliedExternally?.get(seq) : undefined;
+  const canMark = seq != null && !applied && ctx.incidentOpen !== false && Boolean(ctx.onMarkApplied);
+  const submit = (record: AppliedRecord): Promise<boolean> | boolean | void =>
+    seq != null ? ctx.onMarkApplied?.({ sourceSeq: seq, ...(remediationId ? { remediationId } : {}), ...record }) : false;
   const body = (
-    <span className="wr-suggestion-line">
-      {mark}{' '}
-      {external ? (
-        <>suggests{label ? ` (${label})` : ''}: {description}</>
-      ) : (
-        <>
-          <b>{who}</b> suggests{label ? ` (${label})` : ''}: {description}
-        </>
-      )}
-      {' · '}
-      <button
-        type="button"
-        className="wr-suggestion-link"
-        onClick={() => ctx.onFlashWidget(REMEDIATION_WIDGET_ID)}
-        title="Show the Remediation widget on the canvas"
-      >
-        Remediation widget
-      </button>
-      {applied ? <span className="ds-muted"> · applied externally by {applied.by}</span> : null}
-    </span>
+    <>
+      <span className="wr-suggestion-line">
+        {mark}{' '}
+        {external ? (
+          <>suggests{label ? ` (${label})` : ''}: {description}</>
+        ) : (
+          <>
+            <b>{who}</b> suggests{label ? ` (${label})` : ''}: {description}
+          </>
+        )}
+        {' · '}
+        <button
+          type="button"
+          className="wr-suggestion-link"
+          onClick={() => ctx.onFlashWidget(SUGGESTIONS_SECTION_ID)}
+          title="Show every suggestion in this room on the canvas"
+        >
+          Suggestions
+        </button>
+        {applied ? (
+          <>
+            {' · '}
+            <AppliedLine applied={applied} />
+          </>
+        ) : null}
+        {canMark ? (
+          <>
+            {' '}
+            <RecordAppliedButton ref={form.buttonRef} open={form.open} onToggle={form.toggle} />
+          </>
+        ) : null}
+      </span>
+      {canMark && form.open ? (
+        <div className="wr-suggestion-line-form">
+          <ApplyExternallyForm
+            suggestion={description}
+            idPrefix={`wr-apply-chat-${seq}`}
+            onSubmit={submit}
+            onDone={form.close}
+          />
+        </div>
+      ) : null}
+    </>
   );
   if (external) {
     return (
@@ -1323,22 +1368,28 @@ export function renderMessage(
           seq={e.seq}
           time={time}
           ctx={ctx}
+          remediationId={typeof p.remediationId === 'string' ? p.remediationId : undefined}
         />
       );
     }
 
     // Feature 20260817-095429 (FR-018): the record itself, as a system line.
+    // 2026-09-28: it names the suggestion by its own words (never a sequence
+    // number) and says what the person did.
     case 'remediation.applied-externally': {
       const by =
         typeof p.displayName === 'string' && p.displayName
           ? friendlyName(p.displayName)
           : 'a member';
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
+      const what = src != null ? ctx.suggestionText?.get(src) : undefined;
+      const action = typeof p.action === 'string' && p.action ? p.action : '';
+      const note = typeof p.note === 'string' && p.note ? p.note : '';
       return (
         <SystemLine key={key} tone="accent">
-          ✓ {by} recorded that {src != null ? `suggestion #${src}` : 'a suggestion'} was applied
-          externally
-          {p.note ? `: ${String(p.note)}` : ''}
+          ✓ {by} applied {what ? `“${what}”` : 'a suggestion'} outside Landfall
+          {action ? `: ${action}` : ''}
+          {note ? (action ? ` (${note})` : `: ${note}`) : ''}
           {time ? ` · ${time}` : ''}
         </SystemLine>
       );
@@ -1589,8 +1640,9 @@ export function renderMessage(
     }
     // 20260903-223324 (US2): `edge.widget` is folded into the widget-build indicator.
     if (e.type === 'edge.action.proposed') {
-      // 20260903-223324 (US1): an edge companion's suggestion is one line, like
-      // the agent's; the Remediation widget footer lists it with the control.
+      // 20260903-223324 (US1): an agent's suggestion is one line, like Beacon's.
+      // 2026-09-28: it carries the same "Record as applied" control, and the
+      // canvas Suggestions section lists it too.
       return (
         <SuggestionLine
           key={key}

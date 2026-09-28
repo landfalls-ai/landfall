@@ -34,6 +34,7 @@ import {
 import { warRoomHost } from '../host';
 import { projectAttachments } from '../lib/projections/attachments';
 import type { ConfirmMappingInput } from './cards/ChangeCard';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import type { MemoryDecideInput } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
@@ -212,6 +213,9 @@ interface RoomPanelProps {
    * this differently), so the host page supplies the handler that opens the
    * Context tab. Absent (or `readOnly`) renders "review" as plain text. */
   onReviewStaged?: () => void;
+  /** 2026-09-28: record a suggestion as applied outside Landfall from its
+   * chat row (`useMarkApplied().record`). Dropped for a read-only viewer. */
+  onMarkApplied?: MarkAppliedHandler;
 }
 
 export function RoomPanel({
@@ -240,6 +244,7 @@ export function RoomPanel({
   speakingIdentities,
   viewerId,
   onReviewStaged,
+  onMarkApplied,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -445,6 +450,7 @@ export function RoomPanel({
         onJudgeRelated={isReadOnly ? undefined : onJudgeRelated}
         onConfirmMapping={isReadOnly ? undefined : onConfirmMapping}
         onReviewStaged={isReadOnly ? undefined : onReviewStaged}
+        onMarkApplied={isReadOnly ? undefined : onMarkApplied}
       />
       {/* FR-034: a read-only viewer sees the feed and no composer. */}
       {!isReadOnly && (

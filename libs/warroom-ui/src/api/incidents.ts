@@ -264,19 +264,33 @@ export function unpinWidget(slug: string, id: string, expectedSeq: number, sourc
   return appendIncidentEvent(slug, id, { type: 'widget.unpinned', expectedSeq, payload: { sourceSeq } });
 }
 
+/**
+ * What a person records when they applied a suggestion outside Landfall
+ * (2026-09-28). Every suggestion can be recorded, Beacon's and any agent's.
+ */
+export interface MarkAppliedInput {
+  /** Seq of the suggestion event itself (`remediation.proposed` or
+   * `edge.action.proposed`); the server checks it names one. */
+  sourceSeq: number;
+  /** Set for one of Beacon's suggestions so the reducer and the seq-keyed
+   * projections agree; the server fills it in when it is left out. */
+  remediationId?: string;
+  /** What the person did, in their own words. */
+  action: string;
+  /** Optional note beside it. */
+  note?: string;
+}
+
 export function markAppliedExternally(
   slug: string,
   id: string,
   expectedSeq: number,
-  sourceSeq: number,
-  note?: string,
-  /** 20260903-223324: set for a track suggestion so the reducer and the
-   * seq-keyed projection agree on which remediation was applied. */
-  remediationId?: string,
+  input: MarkAppliedInput,
 ): Promise<TimelineEvent> {
-  const payload: Record<string, unknown> = { sourceSeq };
-  if (note && note.trim()) payload.note = note.trim();
-  if (remediationId) payload.remediationId = remediationId;
+  const payload: Record<string, unknown> = { sourceSeq: input.sourceSeq };
+  if (input.action.trim()) payload.action = input.action.trim();
+  if (input.note && input.note.trim()) payload.note = input.note.trim();
+  if (input.remediationId) payload.remediationId = input.remediationId;
   return appendIncidentEvent(slug, id, { type: 'remediation.applied-externally', expectedSeq, payload });
 }
 

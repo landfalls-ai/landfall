@@ -354,3 +354,47 @@ describe('ChatStream — one row per edge share (room-trust fixes, 2026-09-28)',
     expect(html).toContain('staged-placeholder');
   });
 });
+
+// 2026-09-28: every suggestion row, Beacon's and any agent's, can be recorded
+// as applied outside Landfall from the chat itself; the record line names the
+// suggestion by its words. A read-only viewer sees neither control.
+describe('ChatStream — suggestions recorded as applied outside Landfall', () => {
+  const agentSuggestion = ev(3, 'edge.action.proposed', {
+    description: 'Drain the connection pool',
+    humanActorId: 'u-2',
+    displayName: 'Ravi IC',
+  });
+  const beacon = ev(4, 'remediation.proposed', {
+    remediationId: 'rem-fast',
+    version: 'v1',
+    track: 'fast-stabilization',
+    kind: 'action',
+    description: 'Roll the origin back',
+    dryRunPreview: 'origin',
+    agentInstanceId: 'diagnosis-agent',
+  });
+
+  it("offers the control on an agent's row and Beacon's alike", () => {
+    const html = render([agentSuggestion, beacon], { incidentOpen: true, onMarkApplied: () => true });
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(2);
+  });
+
+  it('a read-only viewer gets no control, even with a handler', () => {
+    const html = render([agentSuggestion, beacon], { incidentOpen: true, onMarkApplied: () => true, readOnly: true });
+    expect(html).toContain('Drain the connection pool');
+    expect(html).not.toContain('Record as applied');
+  });
+
+  it('once recorded, the row says who applied it and the record line names the suggestion', () => {
+    const html = render(
+      [
+        agentSuggestion,
+        ev(5, 'remediation.applied-externally', { sourceSeq: 3, displayName: 'Dana Ops', action: 'drained the pool by hand' }),
+      ],
+      { incidentOpen: true, onMarkApplied: () => true },
+    );
+    expect(html).toContain('Applied outside Landfall by <b>Dana Ops</b>: drained the pool by hand');
+    expect(html).toContain('Dana Ops applied “Drain the connection pool” outside Landfall: drained the pool by hand');
+    expect(html).not.toContain('Record as applied');
+  });
+});

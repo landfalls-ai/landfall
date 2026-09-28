@@ -42,6 +42,7 @@ import type {
   MainContextSectionEntry,
   OwnershipEntry,
   PostmortemDraft,
+  RemediationLedgerEntry,
   RuledOutEntry,
   TimelineEntry,
   ValidityWindow,
@@ -137,6 +138,28 @@ function filenameStem(label: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return stem || 'incident';
+}
+
+/**
+ * One Remediation ledger line (2026-09-28): what was suggested, who suggested
+ * it and when, and, once a person recorded it, who applied it outside Landfall,
+ * when, and what they did. The approve/execute names only appear on a record
+ * written before suggest-only remediation, which is the only place they exist.
+ */
+export function ledgerLine(r: RemediationLedgerEntry): string {
+  const status =
+    r.status === 'proposed' ? 'suggested' : r.status === 'applied-externally' ? 'applied outside Landfall' : r.status;
+  const parts: string[] = [];
+  if (r.suggestedBy) parts.push(`suggested by ${r.suggestedBy}${r.suggestedAt ? ` at ${r.suggestedAt}` : ''}`);
+  if (r.status === 'applied-externally') {
+    const how = r.appliedAction ? `: ${r.appliedAction}` : '';
+    const note = r.appliedNote ? ` (${r.appliedNote})` : '';
+    parts.push(`applied by ${r.appliedBy ?? 'a member'}${r.appliedAt ? ` at ${r.appliedAt}` : ''}${how}${note}`);
+  }
+  if (r.approvedBy) parts.push(`approved by ${r.approvedBy}`);
+  if (r.executor) parts.push(`executed by ${r.executor}`);
+  // `cell` keeps a pasted multi-line note on its one list line.
+  return `- ${cell(`${r.description ?? r.remediationId}: **${status}**${r.simulated ? ' (simulated)' : ''}${parts.length ? `, ${parts.join('; ')}` : ''}`)}`;
 }
 
 function section(title: string, body: string[]): string[] {
@@ -398,15 +421,7 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     );
   }
 
-  lines.push(
-    ...section(
-      'Remediation ledger',
-      draft.remediations.map(
-        (r) =>
-          `- ${r.description ?? r.remediationId} — **${r.status}**${r.simulated ? ' (simulated)' : ''}${r.approvedBy ? `, approved by ${r.approvedBy}` : ''}${r.executor ? `, executed by ${r.executor}` : ''}`,
-      ),
-    ),
-  );
+  lines.push(...section('Remediation ledger', draft.remediations.map(ledgerLine)));
 
   lines.push(...section('Widgets built', draft.widgets.map((w) => `- ${w.title} (${w.type}) — ${w.status}`)));
 

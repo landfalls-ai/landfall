@@ -9,6 +9,7 @@ import {
   HEADLINE_REASONS,
   NO_ROOT_CAUSE_SENTENCE,
   PINNED_GATED_TEXT,
+  remediationSentence,
   SUMMARY_FINDING_MAX_CHARS,
   type ScribeEvent,
 } from '../src';
@@ -1541,6 +1542,143 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
     expect(entry?.text).toContain('via the deploy CLI');
     expect(entry?.actor).toBe('Dana Ops');
+  });
+
+  // ── 2026-09-28: every suggestion can be recorded as applied ─────────────
+  describe("suggestions applied outside Landfall, Beacon's and any agent's", () => {
+    const agentSuggestion = (seq: number, description = 'drain the connection pool') =>
+      ev(
+        'edge.action.proposed',
+        { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', kind: 'member', description },
+        seq,
+      );
+    const applied = (seq: number, payload: Record<string, unknown>, actorId = 'u-dana'): ScribeEvent => ({
+      ...ev('remediation.applied-externally', { displayName: 'Dana Ops', ...payload }, seq),
+      actorId,
+    });
+
+    it("an agent's suggestion is a ledger row, and a record naming only its seq applies it", () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(3),
+        applied(5, { sourceSeq: 3, action: 'drained it with kubectl', note: 'pool recovered in a minute' }),
+      ]);
+      expect(d.remediations).toHaveLength(1);
+      expect(d.remediations[0]).toMatchObject({
+        remediationId: 'agent-suggestion-3',
+        description: 'drain the connection pool',
+        status: 'applied-externally',
+        sourceSeq: 3,
+        origin: 'agent',
+        suggestedBy: "Ravi IC's agent",
+        suggestedByActorId: 'u-ravi',
+        suggestedAt: ev('x', {}, 3).occurredAt,
+        appliedBy: 'Dana Ops',
+        appliedByActorId: 'u-dana',
+        appliedAt: ev('x', {}, 5).occurredAt,
+        appliedAction: 'drained it with kubectl',
+        appliedNote: 'pool recovered in a minute',
+      });
+      const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
+      expect(entry).toMatchObject({ seq: 5, actor: 'Dana Ops' });
+      expect(entry?.text).toBe(
+        'applied outside Landfall: drain the connection pool (drained it with kubectl; pool recovered in a minute)',
+      );
+      // The suggestion itself stays on the timeline under the agent's owner, in suggest-only words.
+      const suggested = d.timeline.find((t) => t.kind === 'edge-action.proposed');
+      expect(suggested).toMatchObject({ actor: 'u-ravi', actorKind: 'member', text: 'suggested: drain the connection pool' });
+    });
+
+    it("a record of Beacon's suggestion that names only its seq still lands on its row", () => {
+      const d = buildPostmortem(INC, [
+        ev(
+          'remediation.proposed',
+          { remediationId: 'rem-f', description: 'roll back origin', track: 'fast-stabilization', agentInstanceId: 'diagnosis-agent' },
+          2,
+        ),
+        applied(4, { sourceSeq: 2, action: 'rolled back from the deploy console' }),
+      ]);
+      expect(d.remediations).toEqual([
+        expect.objectContaining({
+          remediationId: 'rem-f',
+          status: 'applied-externally',
+          origin: 'beacon',
+          suggestedBy: 'Beacon',
+          appliedBy: 'Dana Ops',
+          appliedAction: 'rolled back from the deploy console',
+        }),
+      ]);
+      expect(d.timeline.find((t) => t.kind === 'remediation-suggested')).toMatchObject({
+        seq: 2,
+        actor: 'Beacon',
+        actorKind: 'agent',
+        text: 'suggested: roll back origin',
+      });
+    });
+
+    it('names who suggested it: a member by name, a workflow step as one', () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(1, 'look at the pool'), // teaches the fold u-ravi's name
+        ev('remediation.proposed', { remediationId: 'rem-m', description: 'page the DBA', humanActorId: 'u-ravi' }, 2),
+        ev('remediation.proposed', { remediationId: 'rem-w', description: 'restart workers', origin: 'workflow' }, 3),
+      ]);
+      const byId = Object.fromEntries(d.remediations.map((r) => [r.remediationId, r]));
+      expect(byId['rem-m']).toMatchObject({ origin: 'member', suggestedBy: 'Ravi IC', suggestedByActorId: 'u-ravi' });
+      expect(byId['rem-w']).toMatchObject({ origin: 'workflow', suggestedBy: 'A workflow step' });
+      expect(d.timeline.find((t) => t.seq === 2)?.actor).toBe('Ravi IC');
+    });
+
+    it('the first record for a suggestion wins, the same way the war room folds it', () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(3),
+        applied(5, { sourceSeq: 3, action: 'drained it' }),
+        applied(6, { sourceSeq: 3, action: 'drained it again' }, 'u-other'),
+      ]);
+      expect(d.remediations[0]).toMatchObject({ appliedAction: 'drained it', appliedByActorId: 'u-dana' });
+      expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally')).toHaveLength(1);
+    });
+
+    it('a record naming no known suggestion adds no row', () => {
+      const d = buildPostmortem(INC, [agentSuggestion(3), applied(5, { sourceSeq: 99, action: 'x' })]);
+      expect(d.remediations.map((r) => r.status)).toEqual(['proposed']);
+    });
+
+    it('an empty Beacon lane suggested nothing, so it is not a row', () => {
+      const d = buildPostmortem(INC, [
+        ev(
+          'remediation.proposed',
+          {
+            remediationId: 'rem-n',
+            track: 'production-mitigation',
+            kind: 'none',
+            insufficientEvidence: true,
+            description: 'Root cause undetermined',
+            dryRunPreview: '(no action)',
+          },
+          1,
+        ),
+      ]);
+      expect(d.remediations).toHaveLength(0);
+    });
+
+    it('the summary counts suggestions and what was recorded as applied, never executions', () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(3),
+        ev('remediation.proposed', { remediationId: 'rem-f', description: 'roll back origin' }, 4),
+        applied(5, { sourceSeq: 3, action: 'drained it' }),
+      ]);
+      expect(d.summary).toContain('2 fixes were suggested; 1 was recorded as applied outside Landfall.');
+      expect(d.summary).not.toMatch(/executed|approved/);
+    });
+
+    it('remediationSentence covers none, all and older records', () => {
+      const r = (status: string) => ({ remediationId: status, status });
+      expect(remediationSentence([r('proposed')])).toBe('One fix was suggested; none was recorded as applied yet.');
+      expect(remediationSentence([r('applied-externally')])).toBe('One fix was suggested; it was recorded as applied outside Landfall.');
+      expect(remediationSentence([r('applied-externally'), r('applied-externally')])).toBe(
+        '2 fixes were suggested; all were recorded as applied outside Landfall.',
+      );
+      expect(remediationSentence([r('executed'), r('failed')])).toBe('2 fixes were suggested. Older records: 1 executed, 1 failed.');
+    });
   });
 
   it('a provider repeat and recovery are timeline entries with the provider as actor (20260904-090804)', () => {

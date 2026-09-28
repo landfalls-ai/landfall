@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -17,6 +18,7 @@ import { AUTHORIZER, incidentObject, orgObject, type Authorizer } from '@landfal
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import {
   isHumanOnlyEventType,
+  SUGGESTION_EVENT_TYPES,
   type ActorType,
   type AppendEvent,
   type IncidentState as IncidentStateDto,
@@ -56,6 +58,7 @@ import {
 } from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { errorMessage } from '../common/error-message';
+import { appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
@@ -345,6 +348,12 @@ export class IncidentsService {
         dto = { ...dto, payload: { ...(dto.payload ?? {}), displayName } };
       }
     }
+    // 2026-09-28: a record that a suggestion was applied outside Landfall must
+    // name a real suggestion in THIS incident (Beacon's or any agent's). One
+    // targeted read of the event at `sourceSeq`, for this event type only.
+    if (dto.type === 'remediation.applied-externally') {
+      dto = await this.checkAppliedExternally(slug, incidentId, dto);
+    }
     const appended = await this.appendInternal(slug, incidentId, dto, 'human', actor);
     // 20260903-223324 (suggest-only remediation): the human's record that a
     // suggestion was applied outside Landfall is the funnel step that replaced
@@ -355,6 +364,18 @@ export class IncidentsService {
       });
     }
     return appended;
+  }
+
+  /** See `applied-externally.ts`: reads the suggestion the record names and
+   * checks the record against it. */
+  private async checkAppliedExternally(slug: string, incidentId: string, dto: AppendEvent): Promise<AppendEvent> {
+    const sourceSeq = appliedSourceSeq(dto.payload as Record<string, unknown> | undefined);
+    if (sourceSeq === undefined) {
+      throw new BadRequestException('sourceSeq must name a suggestion in this incident');
+    }
+    const tenantId = await this.resolveTenantId(slug);
+    const [source] = await this.getTimelineByTenant(tenantId, incidentId, sourceSeq, SUGGESTION_EVENT_TYPES, sourceSeq - 1);
+    return checkAppliedExternallySource(dto, source);
   }
 
   /**
