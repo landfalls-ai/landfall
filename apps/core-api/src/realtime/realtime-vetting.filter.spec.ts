@@ -85,7 +85,8 @@ describe('RealtimeVettingFilter: resync replay', () => {
     const replay = await filter.filterReplayForViewer('acme', 'inc-1', missed, { humanActorId: 'u-dana', kind: 'agent' });
 
     expect(incidents.getTimeline).toHaveBeenCalledWith('acme', 'inc-1');
-    expect(replay.map((e) => e.seq)).toEqual([4, 5]);
+    // Row 4 is Lee's corroboration of the withheld claim 3: it goes with it.
+    expect(replay.map((e) => e.seq)).toEqual([5]);
     expect(JSON.stringify(replay)).not.toContain('the primary lost quorum');
   });
 
@@ -103,5 +104,52 @@ describe('RealtimeVettingFilter: resync replay', () => {
     const { filter, incidents } = make();
     await expect(filter.filterReplayForViewer('acme', 'inc-1', [], { humanActorId: 'u-dana', kind: 'agent' })).resolves.toEqual([]);
     expect(incidents.getTimeline).not.toHaveBeenCalled();
+  });
+});
+
+// 2026-09-29: a row ABOUT a withheld claim is withheld with it. A contest's
+// reason is free text and restates the claim it answers, so a teammate's agent
+// must not be handed it on a replay or a live push while the claim is gated.
+describe('RealtimeVettingFilter: rows about a withheld claim', () => {
+  const at = '2026-09-29T10:00:00.000Z';
+  const person = (who: string) => ({ humanActorId: `u-${who.toLowerCase()}`, agentInstanceId: '', displayName: who, kind: 'member' });
+  const reason = 'the replica did not lose quorum, 14:02 was staging';
+  const staged = { seq: 1, type: 'claim.staged', payload: { claimClass: 'causal', statement: 'the payments replica lost quorum at 14:02', provenance: [], ...person('Ravi'), at } };
+  const contest = { seq: 2, type: 'claim.contested', payload: { claimSeq: 1, position: 'contest', reason, ...person('Lee'), at } };
+  const chat = { seq: 3, type: 'chat.message', payload: { text: 'looking', ...person('Lee') } };
+  const timeline = [{ seq: 0, type: 'incident.opened', payload: { title: 'Checkout errors' } }, staged, contest, chat];
+
+  function make(rows: Array<{ seq: number; type: string; payload: Record<string, unknown> }> = timeline) {
+    const incidents = {
+      getTimeline: jest.fn(async () => rows),
+      getTimelineByTenant: jest.fn(async () => rows),
+      resolveSlugByTenantId: jest.fn(async () => 'acme'),
+    };
+    const gate = { effectiveGate: jest.fn(async () => ({ gateEnabled: true })) };
+    const publisher = { bindEdgeVisibility: jest.fn() };
+    return new RealtimeVettingFilter(incidents as never, gate as never, publisher as never);
+  }
+
+  it("does not replay a contest on a teammate's staged claim to another person's agent", async () => {
+    const replay = await make().filterReplayForViewer('acme', 'inc-1', timeline.filter((e) => e.seq > 0), { humanActorId: 'u-dana', agentInstanceId: 'a-dana', kind: 'agent' });
+    expect(replay.map((e) => e.seq)).toEqual([3]);
+    expect(JSON.stringify(replay)).not.toContain(reason);
+  });
+
+  it('does not push that contest live either', async () => {
+    await expect(make().isVisibleToEdge('t1', 'i1', contest as never)).resolves.toBe(false);
+  });
+
+  it("replays it to the claim author's own agent, next to the claim", async () => {
+    const replay = await make().filterReplayForViewer('acme', 'inc-1', timeline.filter((e) => e.seq > 0), { humanActorId: 'u-ravi', agentInstanceId: 'a-ravi', kind: 'agent' });
+    expect(replay.map((e) => e.seq)).toEqual([1, 2, 3]);
+  });
+
+  it('pushes and replays it once the claim is admitted', async () => {
+    const admitted = { seq: 4, type: 'claim.admitted', payload: { claimSeq: 1, trigger: 'human-override', reason: 'checked the console', ...person('Maya'), at } };
+    const rows = [...timeline, admitted];
+    await expect(make(rows).isVisibleToEdge('t1', 'i1', contest as never)).resolves.toBe(true);
+    const replay = await make(rows).filterReplayForViewer('acme', 'inc-1', rows.filter((e) => e.seq > 0), { humanActorId: 'u-dana', agentInstanceId: 'a-dana', kind: 'agent' });
+    expect(replay.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
   });
 });

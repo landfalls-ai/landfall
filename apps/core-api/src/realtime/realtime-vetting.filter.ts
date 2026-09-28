@@ -89,12 +89,14 @@ export class RealtimeVettingFilter implements EdgeVisibility {
    * FAST PATH, AND IT IS SOUND RATHER THAN CONVENIENT. An event that has just
    * been appended cannot already be quarantined — `projectVetting` quarantines
    * the seq a `context.flagged`/`context.quarantined` event POINTS AT, which is
-   * always an earlier one. And `admittedOnly` only ever withholds a row that IS
-   * a claim (`projection.claims` is its whole working set; every other row is
-   * pushed through untouched). So an event outside both of `libs/vetting`'s
-   * event vocabularies cannot be withheld by either filter at publish time, and
-   * loading the timeline to discover that would put a full-timeline read on
-   * every append.
+   * always an earlier one, and the claim rows it drops with a quarantined claim
+   * are claim events. `admittedOnly` withholds a claim, a gated source row,
+   * and a claim or vetting row ABOUT a withheld one (2026-09-29: a contest's
+   * reason on a teammate's staged claim is exactly as private as the claim),
+   * and every one of those types is in `FILTERABLE_TYPES`. So an event outside
+   * both of `libs/vetting`'s event vocabularies and the gated types cannot be
+   * withheld by either filter at publish time, and loading the timeline to
+   * discover that would put a full-timeline read on every append.
    *
    * Anything inside those vocabularies takes the real path: load, filter,
    * decide.
