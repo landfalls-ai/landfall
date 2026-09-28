@@ -1013,7 +1013,9 @@ describe('established findings: admitted non-hypothesis claims', () => {
         seq: 10,
         statement: 'origin p99 latency tripled at 09:58',
         claimClass: 'observation',
-        by: 'Diagnosis Agent',
+        // 2026-09-28 readable record: the diagnosis agent is named as the room
+        // knows it, not by the display name its claims were staged under.
+        by: 'Beacon',
         admittedBy: ['Dana Ops'],
         at: iso(12),
       },
@@ -1044,7 +1046,7 @@ describe('established findings: admitted non-hypothesis claims', () => {
     expect(d.establishedFindings[0]).toMatchObject({
       by: 'Dana Ops',
       claimClass: 'correlation',
-      admittedBy: ['Lee Oncall', 'Diagnosis Agent'],
+      admittedBy: ['Lee Oncall', 'Beacon'],
     });
   });
 
@@ -1578,14 +1580,24 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
         appliedAction: 'drained it with kubectl',
         appliedNote: 'pool recovered in a minute',
       });
+      // Readable record: who, what happened, and the suggestion's own words.
       const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
-      expect(entry).toMatchObject({ seq: 5, actor: 'Dana Ops' });
-      expect(entry?.text).toBe(
-        'recorded as applied outside Landfall: drain the connection pool (drained it with kubectl; pool recovered in a minute)',
-      );
+      expect(entry).toMatchObject({
+        seq: 5,
+        actor: 'Dana Ops',
+        actorName: 'Dana Ops',
+        description: 'recorded a suggestion as applied outside Landfall',
+        text: 'drain the connection pool (drained it with kubectl; pool recovered in a minute)',
+      });
       // The suggestion itself stays on the timeline under the agent's owner, in suggest-only words.
       const suggested = d.timeline.find((t) => t.kind === 'edge-action.proposed');
-      expect(suggested).toMatchObject({ actor: 'u-ravi', actorKind: 'member', text: 'suggested: drain the connection pool' });
+      expect(suggested).toMatchObject({
+        actor: 'u-ravi',
+        actorName: 'Ravi IC',
+        actorKind: 'member',
+        description: 'suggested a fix',
+        text: 'drain the connection pool',
+      });
     });
 
     it("a record of Beacon's suggestion that names only its seq still lands on its row", () => {
@@ -1610,8 +1622,10 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       expect(d.timeline.find((t) => t.kind === 'remediation-suggested')).toMatchObject({
         seq: 2,
         actor: 'Beacon',
+        actorName: 'Beacon',
         actorKind: 'agent',
-        text: 'suggested: roll back origin',
+        description: 'suggested a fix',
+        text: 'roll back origin',
       });
     });
 
@@ -1624,7 +1638,8 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       const byId = Object.fromEntries(d.remediations.map((r) => [r.remediationId, r]));
       expect(byId['rem-m']).toMatchObject({ origin: 'member', suggestedBy: 'Ravi IC', suggestedByActorId: 'u-ravi' });
       expect(byId['rem-w']).toMatchObject({ origin: 'workflow', suggestedBy: 'A workflow step' });
-      expect(d.timeline.find((t) => t.seq === 2)?.actor).toBe('Ravi IC');
+      expect(d.timeline.find((t) => t.seq === 2)).toMatchObject({ actor: 'Ravi IC', actorName: 'Ravi IC', text: 'page the DBA' });
+      expect(d.timeline.find((t) => t.seq === 3)).toMatchObject({ actorName: 'A workflow step', description: 'suggested a fix' });
     });
 
     it('the first record for a suggestion wins, the same way the war room folds it', () => {
@@ -1641,9 +1656,11 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     it('a record naming no known suggestion adds no row, but stays on the timeline', () => {
       const d = buildPostmortem(INC, [agentSuggestion(3), applied(5, { sourceSeq: 99, action: 'x' })]);
       expect(d.remediations.map((r) => r.status)).toEqual(['proposed']);
-      expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')?.text).toBe(
-        'recorded as applied outside Landfall: a suggestion (x)',
-      );
+      // No suggestion's words to name: what was done, alone.
+      expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')).toMatchObject({
+        description: 'recorded a suggestion as applied outside Landfall',
+        text: 'x',
+      });
     });
 
     // Beacon keeps ONE remediationId per lane for the whole incident; a
@@ -1664,7 +1681,7 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       ]);
       // The timeline names the suggestion the record is about, not the lane's current one.
       expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')?.text).toBe(
-        'recorded as applied outside Landfall: Roll the origin back (rolled back from CI)',
+        'Roll the origin back (rolled back from CI)',
       );
       // The current version is still only suggested; the applied one is its own row, just before it.
       expect(d.remediations.map((r) => [r.sourceSeq, r.description, r.status])).toEqual([
@@ -1687,8 +1704,8 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
         [20, 'applied-externally', 'scaled to 6'],
       ]);
       expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally').map((t) => t.text)).toEqual([
-        'recorded as applied outside Landfall: Roll the origin back (rolled back from CI)',
-        'recorded as applied outside Landfall: Scale the affected service out (scaled to 6)',
+        'Roll the origin back (rolled back from CI)',
+        'Scale the affected service out (scaled to 6)',
       ]);
       expect(d.summary).toContain('2 fixes were suggested; all were recorded as applied outside Landfall.');
     });
@@ -1744,6 +1761,61 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       );
       expect(remediationSentence([r('executed'), r('failed')])).toBe('2 fixes were suggested. Older records: 1 executed, 1 failed.');
     });
+
+    // Readable record, merged with the ledger: who suggested a fix and who
+    // recorded it are named by the same rules as the timeline's names.
+    it('never names a suggester or recorder by a raw id or a full email', () => {
+      const d = buildPostmortem(INC, [
+        // nothing on this timeline names u-ravi or u-lee
+        ev('edge.action.proposed', { humanActorId: 'u-ravi', agentInstanceId: 'r1', kind: 'member', description: 'drain the pool' }, 1),
+        ev('remediation.proposed', { remediationId: 'rem-m', description: 'page the DBA', humanActorId: 'u-lee' }, 2),
+        // the server stamps a human-only record with `displayName || email`
+        { ...ev('remediation.applied-externally', { sourceSeq: 1, displayName: 'dana@acme.com', action: 'drained it' }, 3), actorId: 'u-dana' },
+        // a record whose recorder nobody named
+        { ...ev('remediation.applied-externally', { sourceSeq: 2, action: 'paged them' }, 4), actorId: 'u-nobody' },
+      ]);
+      const byId = Object.fromEntries(d.remediations.map((r) => [r.remediationId, r]));
+      expect(byId['agent-suggestion-1']).toMatchObject({
+        suggestedBy: "a teammate's agent",
+        suggestedByActorId: 'u-ravi',
+        appliedBy: 'dana',
+        appliedByActorId: 'u-dana',
+      });
+      expect(byId['rem-m']).toMatchObject({ suggestedBy: 'a teammate', suggestedByActorId: 'u-lee', appliedByActorId: 'u-nobody' });
+      expect(byId['rem-m'].appliedBy).toBeUndefined();
+      const rows = d.timeline.filter((t) => t.kind === 'remediation-applied-externally');
+      expect(rows.map((t) => [t.actorName, t.text])).toEqual([
+        ['dana', 'drain the pool (drained it)'],
+        [undefined, 'page the DBA (paged them)'],
+      ]);
+      const printed = JSON.stringify([
+        d.remediations.map((r) => [r.suggestedBy, r.appliedBy]),
+        d.timeline.map((t) => [t.actorName, t.description, t.text]),
+      ]);
+      expect(printed).not.toMatch(/u-ravi|u-lee|u-dana|u-nobody|@acme\.com/);
+    });
+
+    it("an agent's suggestion is named after the person the timeline names, whenever that name arrives", () => {
+      const d = buildPostmortem(INC, [
+        ev('edge.action.proposed', { humanActorId: 'u-ravi', agentInstanceId: 'r1', kind: 'member', description: 'drain the pool' }, 1),
+        ev('edge.participant.joined', { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', kind: 'member' }, 2),
+      ]);
+      expect(d.remediations[0].suggestedBy).toBe("Ravi IC's agent");
+      expect(d.timeline.find((t) => t.kind === 'edge-action.proposed')?.actorName).toBe('Ravi IC');
+    });
+
+    it('names the suggestion a record is about even when the record arrives first', () => {
+      const events = [
+        ev('remediation.proposed', { remediationId: 'rem-f', description: 'roll back origin' }, 1),
+        { ...ev('remediation.applied-externally', { remediationId: 'rem-f', displayName: 'Dana Ops', note: 'via CI' }, 2), actorId: 'u-dana' },
+      ];
+      const forward = buildPostmortem(INC, events).timeline;
+      expect(buildPostmortem(INC, [...events].reverse()).timeline).toEqual(forward);
+      expect(forward.map((t) => [t.actorName, t.description, t.text])).toEqual([
+        ['Beacon', 'suggested a fix', 'roll back origin'],
+        ['Dana Ops', 'recorded a suggestion as applied outside Landfall', 'roll back origin (via CI)'],
+      ]);
+    });
   });
 
   it('a provider repeat and recovery are timeline entries with the provider as actor (20260904-090804)', () => {
@@ -1784,9 +1856,18 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     const kinds = d.timeline.map((t) => t.kind);
     expect(kinds).toContain('alert-repeated');
     expect(kinds).toContain('alert-recovered');
+    // 2026-09-28 readable record: the provider by the name people know, the
+    // verb in the description, and the provider's own message as the text.
     expect(d.timeline.find((t) => t.kind === 'alert-recovered')).toMatchObject({
       actor: 'datadog',
-      text: 'datadog reported the alert recovered: p99 back under 2s',
+      actorName: 'Datadog',
+      description: 'reported the alert recovered',
+      text: 'p99 back under 2s',
+    });
+    expect(d.timeline.find((t) => t.kind === 'alert-repeated')).toMatchObject({
+      actorName: 'Datadog',
+      description: 'notified again',
+      text: 'p99 still above 2s',
     });
   });
 

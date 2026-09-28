@@ -1,0 +1,265 @@
+{
+  "incidentId": "3f2a1c94-7b0e-4d55-9a61-8e2c4f0b7d13",
+  "displayId": "Acme 42",
+  "summary": "No root cause was established. 2 findings were established, starting with \"origin pool unhealthy\". 1 participant contributed; 1 widget was built. One fix was suggested; it was recorded as applied outside Landfall.",
+  "rootCauseEstablished": false,
+  "establishedFindings": [
+    {
+      "seq": 4,
+      "statement": "origin pool unhealthy",
+      "claimClass": "observation",
+      "by": "dana (Claude Code)",
+      "admittedBy": [
+        "Lee SRE"
+      ],
+      "at": "2026-07-23T10:08:00.000Z"
+    },
+    {
+      "seq": 5,
+      "statement": "p99 at 4s",
+      "claimClass": "observation",
+      "by": "Lee SRE",
+      "admittedBy": [
+        "dana (Claude Code)"
+      ],
+      "at": "2026-07-23T10:09:00.000Z"
+    }
+  ],
+  "consideredHypotheses": [],
+  "timeline": [
+    {
+      "seq": 3,
+      "at": "2026-07-23T10:03:00.000Z",
+      "kind": "edge-finding",
+      "text": "origin pool unhealthy",
+      "description": "shared a finding",
+      "actor": "6a1e0c52-1f7b-4c1d-9d0e-2b8f3a4c5d6e",
+      "actorKind": "member",
+      "actorName": "dana",
+      "agentLabel": "Claude Code"
+    },
+    {
+      "seq": 6,
+      "at": "2026-07-23T10:06:00.000Z",
+      "kind": "claim-corroborated",
+      "text": "origin pool unhealthy",
+      "description": "corroborated a finding",
+      "actorKind": "member",
+      "actorName": "Lee SRE"
+    },
+    {
+      "seq": 7,
+      "at": "2026-07-23T10:06:00.000Z",
+      "kind": "claim-corroborated",
+      "text": "p99 at 4s",
+      "description": "corroborated a finding",
+      "actorKind": "agent",
+      "actorName": "dana",
+      "agentLabel": "Claude Code"
+    },
+    {
+      "seq": 8,
+      "at": "2026-07-23T10:08:00.000Z",
+      "kind": "claim-admitted",
+      "text": "origin pool unhealthy",
+      "description": "admitted a finding",
+      "actorName": "Landfall"
+    },
+    {
+      "seq": 9,
+      "at": "2026-07-23T10:09:00.000Z",
+      "kind": "claim-admitted",
+      "text": "p99 at 4s",
+      "description": "admitted a finding",
+      "actorName": "Landfall"
+    },
+    {
+      "seq": 10,
+      "at": "2026-07-23T10:10:00.000Z",
+      "kind": "edge-widget",
+      "text": "origin pool size",
+      "description": "built a widget",
+      "actor": "6a1e0c52-1f7b-4c1d-9d0e-2b8f3a4c5d6e",
+      "actorKind": "member",
+      "actorName": "dana",
+      "agentLabel": "Claude Code"
+    },
+    {
+      "seq": 11,
+      "at": "2026-07-23T10:11:00.000Z",
+      "kind": "artifact-shared",
+      "text": "origin.log",
+      "description": "shared a file",
+      "actor": "6a1e0c52-1f7b-4c1d-9d0e-2b8f3a4c5d6e",
+      "actorKind": "member",
+      "actorName": "dana",
+      "agentLabel": "Claude Code"
+    },
+    {
+      "seq": 12,
+      "at": "2026-07-23T10:12:00.000Z",
+      "kind": "remediation-suggested",
+      "text": "roll back origin deploy",
+      "description": "suggested a fix",
+      "actor": "Beacon",
+      "actorName": "Beacon",
+      "actorKind": "agent"
+    },
+    {
+      "seq": 13,
+      "at": "2026-07-23T10:13:00.000Z",
+      "kind": "remediation-applied-externally",
+      "text": "roll back origin deploy (via the deploy CLI)",
+      "description": "recorded a suggestion as applied outside Landfall",
+      "actor": "dana",
+      "actorName": "dana"
+    },
+    {
+      "seq": 16,
+      "at": "2026-07-23T10:16:00.000Z",
+      "kind": "status-changed",
+      "text": "pool size restored",
+      "description": "marked the incident resolved",
+      "actorName": "dana"
+    }
+  ],
+  "widgets": [
+    {
+      "widgetId": "edge-widget-10",
+      "title": "origin pool size",
+      "type": "stat",
+      "status": "rendered",
+      "builtBy": "dana",
+      "agentLabel": "Claude Code"
+    }
+  ],
+  "participants": [
+    {
+      "humanActorId": "6a1e0c52-1f7b-4c1d-9d0e-2b8f3a4c5d6e",
+      "agentInstanceId": "a1",
+      "edgeAgentLabel": "Claude Code",
+      "displayName": "dana",
+      "kind": "member",
+      "contributions": 3,
+      "items": [
+        "finding: origin pool unhealthy",
+        "widget: origin pool size",
+        "shared artifact: origin.log"
+      ]
+    }
+  ],
+  "remediations": [
+    {
+      "remediationId": "rem-1",
+      "status": "applied-externally",
+      "description": "roll back origin deploy",
+      "origin": "beacon",
+      "suggestedBy": "Beacon",
+      "suggestedAt": "2026-07-23T10:12:00.000Z",
+      "sourceSeq": 12,
+      "appliedByActorId": "6a1e0c52-1f7b-4c1d-9d0e-2b8f3a4c5d6e",
+      "appliedBy": "dana",
+      "appliedAt": "2026-07-23T10:13:00.000Z",
+      "appliedNote": "via the deploy CLI"
+    }
+  ],
+  "artifacts": [
+    {
+      "artifactId": "art-1",
+      "filename": "origin.log",
+      "contentType": "text/plain",
+      "size": 0,
+      "safeRenderMode": "download",
+      "sharer": {
+        "displayName": "dana",
+        "initials": "??",
+        "kind": "member"
+      },
+      "sharedAt": "2026-07-23T10:11:00.000Z",
+      "openUrl": "/incidents//artifacts/art-1/open"
+    }
+  ],
+  "voice": {
+    "segmentCount": 1,
+    "totalTalkMs": 2000,
+    "languages": [
+      "en"
+    ],
+    "speakers": [
+      {
+        "speaker": "dana",
+        "utterances": 1,
+        "talkMs": 2000
+      }
+    ],
+    "digest": [
+      "[0:00] dana: the pool is empty"
+    ]
+  },
+  "consideredNotAdmitted": {
+    "entries": [],
+    "withdrawnCount": 0,
+    "note": "No claims were left unadmitted."
+  },
+  "mainContext": {
+    "entries": [
+      {
+        "kind": "finding",
+        "statement": "p99 at 4s",
+        "proposedBy": "Lee SRE",
+        "proposedByKind": "member",
+        "proposedAt": "2026-07-23T10:05:00.000Z",
+        "entry": {
+          "at": "2026-07-23T10:09:00.000Z",
+          "reason": "bar-met",
+          "votedBy": [
+            {
+              "by": "dana",
+              "kind": "agent",
+              "position": "support"
+            }
+          ],
+          "verifiedBy": []
+        },
+        "pulledBy": [],
+        "removals": [],
+        "finalState": "in-context"
+      },
+      {
+        "kind": "finding",
+        "statement": "origin pool unhealthy",
+        "proposedBy": "dana",
+        "proposedByKind": "agent",
+        "proposedAt": "2026-07-23T10:04:00.000Z",
+        "entry": {
+          "at": "2026-07-23T10:08:00.000Z",
+          "reason": "bar-met",
+          "votedBy": [
+            {
+              "by": "Lee SRE",
+              "kind": "member",
+              "position": "support"
+            }
+          ],
+          "verifiedBy": []
+        },
+        "pulledBy": [],
+        "removals": [],
+        "finalState": "in-context"
+      }
+    ],
+    "withdrawnCount": 0
+  },
+  "pinned": {
+    "entries": [
+      {
+        "targetSeq": 1,
+        "text": "looking at the origin pool",
+        "author": "dana",
+        "pinnedBy": "dana",
+        "pinnedAt": "2026-07-23T10:14:00.000Z",
+        "gated": false
+      }
+    ]
+  }
+}

@@ -60,15 +60,120 @@ import {
   type RuledOutSection,
   type MainContextSection,
   type PinnedEntry,
+  BEACON_NAME,
   PINNED_GATED_TEXT,
+  UNNAMED_ACTOR,
 } from './types';
+import {
+  alertSourceName,
+  actorLine,
+  describeStatusChange,
+  describeTimelineKind,
+  readerName,
+} from './readable';
 
 function s(v: unknown): string {
   return v == null ? '' : String(v);
 }
 
-/** The room's own agent, by the name people see in the war room. */
-export const BEACON_NAME = 'Beacon';
+/** A trimmed non-empty string, or undefined. */
+function str(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+}
+
+/** A person's name as the record prints it ({@link readerName}: a bare email
+ * reads as its local part), or undefined when there is none. Every display
+ * name the fold takes from a payload goes through this or `readerName`. */
+function personName(v: unknown): string | undefined {
+  return readerName(v) || undefined;
+}
+
+// ── 2026-09-28 readable record: who acted, as a reader knows them ──────────
+//
+// The timeline used to carry `actor: humanActorId` for every responder's entry
+// and the page printed it, so a reader saw a user id where a name belonged.
+// Every entry now also carries `actorName` (and `agentLabel` when a person's
+// agent acted), resolved from the names the timeline itself carries. The fold
+// stays pure: no roster lookup, the same index T186's ledger already reads.
+
+/** The actor fields an event payload may carry (edge-consolidation's `ActorRef`). */
+interface ActorFields {
+  humanActorId?: string;
+  agentInstanceId?: string;
+  displayName?: string;
+  edgeAgentLabel?: string;
+  kind?: string;
+}
+
+const DIAGNOSIS_AGENT_ID = 'diagnosis-agent';
+/** `@landfall/vetting`'s `VERIFICATION_ACTOR`: the platform re-checking data. */
+const VERIFICATION_AGENT_ID = 'verification-service';
+/** Where the platform, not a person, moved the record: an automatic admission,
+ * a status change a system process made. */
+const PLATFORM_NAME = 'Landfall';
+
+function actorFieldsOf(p: Record<string, unknown> | undefined): ActorFields {
+  const q = p ?? {};
+  const out: ActorFields = {};
+  const h = str(q['humanActorId']);
+  const a = str(q['agentInstanceId']);
+  // One person, one name: the chat and status stamps carry a member's full
+  // email where their edge events carry its local part (see `readerName`).
+  const d = personName(q['displayName']);
+  const l = str(q['edgeAgentLabel']);
+  const k = str(q['kind']);
+  if (h) out.humanActorId = h;
+  if (a) out.agentInstanceId = a;
+  if (d) out.displayName = d;
+  if (l) out.edgeAgentLabel = l;
+  if (k) out.kind = k;
+  return out;
+}
+
+function isParticipantKind(k: string | undefined): k is 'member' | 'guest' | 'agent' {
+  return k === 'member' || k === 'guest' || k === 'agent';
+}
+
+/**
+ * The reader-facing name for an actor, never a raw id: "Beacon" for the
+ * diagnosis agent; a person's display name; and, when a person's coding agent
+ * acted, that agent's label beside it.
+ *
+ * An agent actor (a vote or claim a responder's agent made, `kind: 'agent'`)
+ * carries the person's display name in production but the agent's own label in
+ * some callers, so the name the rest of the timeline gave the person wins, and
+ * a display name equal to the agent label is never taken for a person.
+ */
+function readerActor(
+  a: ActorFields | undefined,
+  names: ReadonlyMap<string, string>,
+): { actorName?: string; agentLabel?: string } {
+  if (!a) return {};
+  if (a.humanActorId === DIAGNOSIS_AGENT_ID || (!a.humanActorId && a.agentInstanceId === DIAGNOSIS_AGENT_ID)) {
+    return { actorName: BEACON_NAME };
+  }
+  if (!a.humanActorId && a.agentInstanceId === VERIFICATION_AGENT_ID) return { actorName: PLATFORM_NAME };
+  const indexed = a.humanActorId ? names.get(a.humanActorId) : undefined;
+  const label = a.edgeAgentLabel;
+  let name: string | undefined;
+  let agentLabel: string | undefined;
+  if (a.kind === 'agent') {
+    name = indexed || (a.displayName && a.displayName !== label ? a.displayName : undefined);
+    agentLabel = label || (a.displayName && a.displayName !== name ? a.displayName : undefined);
+  } else {
+    name = a.displayName || indexed;
+    // An edge contribution: the person's agent (their agentInstanceId) posted it.
+    agentLabel = a.agentInstanceId ? label : undefined;
+  }
+  return {
+    ...(name ? { actorName: name } : {}),
+    ...(agentLabel && agentLabel !== name ? { agentLabel } : {}),
+  };
+}
+
+/** Who suggested a fix a configured lifecycle step proposed, as the war
+ * room's suggestion card names it. */
+const WORKFLOW_SUGGESTER = 'A workflow step';
 
 /**
  * The ledger key for a suggestion from a responder's own coding agent
@@ -152,13 +257,14 @@ function pinnedTargetText(e: ScribeEvent): string {
  * label. Never a raw id (invariant 16). */
 function resolveTargetAuthor(e: ScribeEvent): string {
   const p = e.payload ?? {};
-  const explicitName = typeof p['displayName'] === 'string' ? (p['displayName'] as string).trim() : '';
+  // A chat message's stamp may be the sender's full email (see `readerName`).
+  const explicitName = readerName(p['displayName']);
   const edgeAgentLabel = typeof p['edgeAgentLabel'] === 'string' ? (p['edgeAgentLabel'] as string).trim() : '';
   const isAgentActor = e.actorType === 'system' || p['kind'] === 'agent' || e.type.startsWith('agent.');
   return (
     explicitName ||
     edgeAgentLabel ||
-    (e.actorId === 'diagnosis-agent' ? 'Diagnosis Agent' : '') ||
+    (e.actorId === 'diagnosis-agent' ? BEACON_NAME : '') ||
     (isAgentActor ? 'Agent' : 'Participant')
   );
 }
@@ -200,10 +306,8 @@ function buildPinnedEntries(
       .sort((a, b) => (b.seq as number) - (a.seq as number))[0];
     if (!pin) continue;
     const pp = (pin.payload ?? {}) as Record<string, unknown>;
-    const pinnedBy =
-      typeof pp['displayName'] === 'string' && (pp['displayName'] as string).trim()
-        ? (pp['displayName'] as string).trim()
-        : 'Someone';
+    // `chat.reaction` is human-only: its stamp may be the full email.
+    const pinnedBy = readerName(pp['displayName']) || 'Someone';
     const gated = target.type === 'claim.staged' && !admittedClaimSeqs.has(targetSeq);
     out.push({
       targetSeq,
@@ -225,27 +329,34 @@ function buildPinnedEntries(
  * author and the human an agent author acts for, since neither counted toward
  * the bar. Display names only, via the same `displayOf` fallback.
  */
-function toEstablishedFinding(c: Claim): EstablishedFinding {
+function toEstablishedFinding(c: Claim, names: ReadonlyMap<string, string>): EstablishedFinding {
+  // 2026-09-28 readable record: the same reader-facing names the timeline
+  // uses ("Beacon", "Dana Ops (Claude Code)"), falling back to the vetting
+  // lib's role word rather than to an id when the timeline named nobody.
+  const nameOf = (ref: Claim['author']): string => {
+    const who = readerActor(actorFieldsOf(ref as unknown as Record<string, unknown>), names);
+    return who.actorName || who.agentLabel ? actorLine(who) : readerName(displayOf(ref).displayName);
+  };
   const admissions = c.history.filter((h) => h.state === 'admitted');
   const last = admissions.length ? admissions[admissions.length - 1] : undefined;
   let admittedBy: string[];
   if (last?.decidedBy) {
-    admittedBy = [displayOf(last.decidedBy).displayName];
+    admittedBy = [nameOf(last.decidedBy)];
   } else {
     const authorKey = voterKey(c.author);
     const owningHuman = c.author.kind === 'agent' && c.author.humanActorId ? c.author.humanActorId : undefined;
-    const names = (c.positions ?? [])
+    const vouchers = (c.positions ?? [])
       .filter((p) => p.position === 'corroborate')
       .filter((p) => voterKey(p.actor) !== authorKey)
       .filter((p) => !(owningHuman && p.actor.kind !== 'agent' && p.actor.humanActorId === owningHuman))
-      .map((p) => displayOf(p.actor).displayName);
-    admittedBy = [...new Set(names)];
+      .map((p) => nameOf(p.actor));
+    admittedBy = [...new Set(vouchers)];
   }
   return {
     seq: c.seq,
     statement: c.statement,
     claimClass: c.class,
-    by: displayOf(c.author).displayName,
+    by: nameOf(c.author),
     admittedBy,
     at: last?.at || c.at,
   };
@@ -326,8 +437,45 @@ export function buildPostmortem(
 ): PostmortemDraft {
   const hypotheses: Hypothesis[] = [];
   const timeline: TimelineEntry[] = [];
+  // 2026-09-28 readable record: an entry's actor, resolved to a reader-facing
+  // name AFTER the fold (a name can arrive later on the timeline than the
+  // entry that needs it, the same reason T186 resolves the ledger at the end).
+  const pendingActors = new Map<TimelineEntry, ActorFields>();
+  // Corroborations, disputes and admissions: their words and noun come from
+  // the claims projection, which exists only after the fold.
+  const claimRows = new Map<
+    TimelineEntry,
+    { claimSeq: number; event: 'corroborated' | 'contested' | 'admitted'; trigger: string }
+  >();
+  // A remediation row's words name the suggestion, whose description may
+  // arrive on a later event than the row; filled in after the fold.
+  const remediationRows = new Map<
+    TimelineEntry,
+    { id: string; aside?: string; reason?: string }
+  >();
+  // A record of a suggestion applied outside Landfall: the suggestion it names
+  // (by seq, else by id), its words when the fold already knew them, and what
+  // was done. Its words are filled in after the fold when they were not.
+  const appliedRows = new Map<
+    TimelineEntry,
+    { sourceSeq?: number; remediationId?: string; description?: string; aside?: string }
+  >();
+  // Every widget built in the room, Beacon's (`agent.widget.*`, keyed by
+  // widgetId) and each responder's agent's (`edge.widget`, keyed by person and
+  // title), with who built it; the first finished render of each of the
+  // former, for its timeline row; and the seq each of the latter was last
+  // shared at, so the latest share wins whatever the arrival order.
+  const widgetBuilders = new Map<string, ActorFields>();
+  const widgetFirstBuilt = new Map<string, { seq?: number; at?: string }>();
+  const edgeWidgetSeq = new Map<string, number>();
   const widgets = new Map<string, WidgetEntry>();
   const participants = new Map<string, ParticipantSection>();
+  // Each participant's display name AS THE PAYLOAD CARRIED IT, lowercased. A
+  // participant's section now prints `readerName` of it (a bare email reads as
+  // its local part), but the on-call section's "engaged" match compared the
+  // raw value against a responder's email, and a normalized name alone would
+  // stop matching there. Matching only; never printed.
+  const participantRawNames = new Set<string>();
   const remediations = new Map<string, RemediationLedgerEntry>();
   // 2026-09-28: suggestion seq → its ledger key, so a record of a suggestion
   // applied outside Landfall that names only the suggestion's seq (every agent
@@ -346,6 +494,10 @@ export function buildPostmortem(
   const appliedEarlier = new Map<string, RemediationLedgerEntry[]>();
   // suggestion seqs already recorded as applied: the first record wins.
   const appliedSeqs = new Set<number>();
+  // suggestion seq → who suggested it, as the event carried them (a member's
+  // or a responder's agent's), named after the fold by the same rules the
+  // timeline uses (`readerActor`), so the ledger never prints a raw id.
+  const suggesterBySeq = new Map<number, ActorFields>();
   const keepAppliedEarlier = (key: string, row: RemediationLedgerEntry): void => {
     const list = appliedEarlier.get(key) ?? [];
     list.push(row);
@@ -382,7 +534,11 @@ export function buildPostmortem(
   const displayNames = new Map<string, string>();
   const noteName = (actorId: unknown, displayName: unknown): void => {
     const id = s(actorId);
-    const name = s(displayName);
+    // 2026-09-28 readable record: normalized on the way IN, so the first name
+    // filed for a person is the same whichever event filed it. `chat.message`
+    // and the human-only events carry a member's full email where their edge
+    // events carry its local part (see `readerName`).
+    const name = readerName(displayName);
     // First name wins. A rename mid-incident is not a thing this timeline can
     // express, and latest-wins would make the ledger's names depend on where in
     // the fold you looked.
@@ -418,8 +574,10 @@ export function buildPostmortem(
   const agentSection = (): ParticipantSection => {
     const cur = participants.get(AGENT_KEY) ?? {
       humanActorId: 'diagnosis-agent',
+      // Named as the war room names it (2026-09-28 readable record), with its
+      // role beside the name where a participant's agent label goes.
       edgeAgentLabel: 'Diagnosis Agent',
-      displayName: 'Diagnosis Agent',
+      displayName: BEACON_NAME,
       kind: 'agent' as const,
       contributions: 0,
       items: [],
@@ -428,9 +586,20 @@ export function buildPostmortem(
     return cur;
   };
 
+  /** Who built a widget from one of its `agent.widget.*` events: the human
+   * whose agent's finding produced it (a code-finding widget, appended under
+   * that person's id), otherwise Beacon. */
+  const agentWidgetBuilder = (e: ScribeEvent): ActorFields => {
+    const actorId = s(e.actorId).trim();
+    return actorId && actorId !== DIAGNOSIS_AGENT_ID && e.actorType !== 'system'
+      ? { humanActorId: actorId }
+      : { agentInstanceId: DIAGNOSIS_AGENT_ID };
+  };
+
   for (const e of events) {
     const p = e.payload ?? {};
-    const at = e.occurredAt;
+    // Vetting-built events carry their time in the payload only.
+    const at = e.occurredAt ?? str(p['at']);
     switch (e.type) {
       case 'agent.finding': {
         const sec = agentSection();
@@ -441,7 +610,9 @@ export function buildPostmortem(
           at,
           kind: 'finding',
           text: s(p.text),
+          description: describeTimelineKind('finding'),
           actor: 'diagnosis-agent',
+          actorName: BEACON_NAME,
           actorKind: 'agent',
         });
         break;
@@ -472,7 +643,9 @@ export function buildPostmortem(
           at,
           kind: 'hypothesis',
           text: h.statement,
+          description: describeTimelineKind('hypothesis'),
           actor: 'diagnosis-agent',
+          actorName: BEACON_NAME,
           actorKind: 'agent',
         });
         break;
@@ -495,6 +668,7 @@ export function buildPostmortem(
         cur.title = s(p.title) || cur.title;
         cur.type = s(p.widgetType) || cur.type;
         widgets.set(id, cur);
+        if (!widgetBuilders.has(id)) widgetBuilders.set(id, agentWidgetBuilder(e));
         break;
       }
       case 'agent.widget.executed': {
@@ -509,6 +683,14 @@ export function buildPostmortem(
         cur.status = p.status === 'no-data' ? 'no-data' : 'rendered';
         cur.type = s(p.type) || cur.type;
         widgets.set(id, cur);
+        if (!widgetBuilders.has(id)) widgetBuilders.set(id, agentWidgetBuilder(e));
+        // One "built a widget" row per widget, at its FIRST finished render
+        // (a re-render appends another `executed`); the lowest seq wins so
+        // the row does not depend on the order the events arrived in.
+        const prev = widgetFirstBuilt.get(id);
+        if (!prev || (typeof e.seq === 'number' && (prev.seq === undefined || e.seq < prev.seq))) {
+          widgetFirstBuilt.set(id, { seq: e.seq, at });
+        }
         break;
       }
       case 'agent.widget.failed': {
@@ -517,6 +699,7 @@ export function buildPostmortem(
         const cur = widgets.get(id) ?? { widgetId: id, title: id, type: 'chart', status: 'failed' };
         cur.status = 'failed';
         widgets.set(id, cur);
+        if (!widgetBuilders.has(id)) widgetBuilders.set(id, agentWidgetBuilder(e));
         break;
       }
       case 'edge.finding':
@@ -531,13 +714,15 @@ export function buildPostmortem(
           humanActorId: human,
           agentInstanceId: s(p.agentInstanceId) || undefined,
           edgeAgentLabel: (p.edgeAgentLabel as string) || undefined,
-          displayName: (p.displayName as string) || undefined,
+          displayName: personName(p.displayName),
           kind: (p.kind as ParticipantSection['kind']) || undefined,
           contributions: 0,
           items: [],
         };
-        if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+        if (!sec.displayName) sec.displayName = personName(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        const rawName = str(p.displayName);
+        if (rawName) participantRawNames.add(rawName.toLowerCase());
         noteName(human, p.displayName);
         sec.contributions += 1;
         const label =
@@ -552,14 +737,55 @@ export function buildPostmortem(
                   : `suggested: ${s(p.description)}`;
         sec.items.push(label);
         participants.set(key, sec);
-        timeline.push({
+        // 2026-09-28 readable record: the entry's text is the contribution's
+        // own words; what happened is its description ("shared a finding"),
+        // and who did it is resolved after the fold. `label` above stays the
+        // participant section's item, where the prefix is the only verb.
+        const entryKind = e.type.replace('edge.', 'edge-');
+        const entry: TimelineEntry = {
           seq: e.seq,
           at,
-          kind: e.type.replace('edge.', 'edge-'),
-          text: label,
+          kind: entryKind,
+          text:
+            e.type === 'edge.finding'
+              ? s(p.text)
+              : e.type === 'edge.query'
+                ? `${s(p.source)}/${s(p.operation)} ${s(p.resource)}`.trim()
+                : e.type === 'edge.hypothesis'
+                  ? s(p.statement)
+                  : e.type === 'edge.widget'
+                    ? s(p.title)
+                    : s(p.description),
+          description:
+            e.type === 'edge.finding' && p.contributionKind === 'note'
+              ? 'shared a note'
+              : describeTimelineKind(entryKind),
           actor: human,
           ...(sec.kind ? { actorKind: sec.kind } : {}),
-        });
+        };
+        timeline.push(entry);
+        pendingActors.set(entry, actorFieldsOf(p));
+        // (c) of the same fix: a responder's agent's widget is a widget built
+        // in this room, counted and attributed beside Beacon's. Same identity
+        // the canvas uses (`projectEdgeWidgets`): one person + one title is
+        // one widget, the latest share its current state.
+        if (e.type === 'edge.widget') {
+          const title = s(p.title) || 'Untitled widget';
+          const wkey = `edge::${human}::${title}`;
+          const seq = typeof e.seq === 'number' ? e.seq : -1;
+          const known = edgeWidgetSeq.get(wkey);
+          if (known === undefined || seq >= known) {
+            const data = p.data && typeof p.data === 'object' ? (p.data as Record<string, unknown>) : {};
+            widgets.set(wkey, {
+              widgetId: `edge-widget-${typeof e.seq === 'number' ? e.seq : ''}`,
+              title,
+              type: s(p.widgetType) || 'stat',
+              status: Object.keys(data).length ? 'rendered' : 'no-data',
+            });
+            edgeWidgetSeq.set(wkey, seq);
+            widgetBuilders.set(wkey, actorFieldsOf(p));
+          }
+        }
         // 2026-09-28: a responder's agent suggestion is a ledger row like
         // Beacon's, so recording it as applied outside Landfall shows up in the
         // record instead of vanishing.
@@ -577,6 +803,8 @@ export function buildPostmortem(
           remediations.set(ledgerKey, row);
           ledgerKeyBySeq.set(e.seq, ledgerKey);
           suggestionBySeq.set(e.seq, { ...row });
+          // Named after the fold by the same rules as the timeline row above.
+          suggesterBySeq.set(e.seq, actorFieldsOf(p));
         }
         // An edge agent's hypothesis competes for the headline root cause too —
         // not just the central Diagnosis Agent's — so the executive summary can
@@ -617,23 +845,36 @@ export function buildPostmortem(
         const origin: RemediationLedgerEntry['origin'] =
           p.origin === 'workflow' ? 'workflow' : s(p.humanActorId) ? 'member' : 'beacon';
         cur.origin = origin;
-        if (origin === 'member') cur.suggestedByActorId = s(p.humanActorId);
-        else cur.suggestedBy = origin === 'workflow' ? 'A workflow step' : BEACON_NAME;
+        if (origin === 'member') {
+          cur.suggestedByActorId = s(p.humanActorId);
+          // Named after the fold (a member's name can arrive later).
+          delete cur.suggestedBy;
+        } else {
+          cur.suggestedBy = origin === 'workflow' ? WORKFLOW_SUGGESTER : BEACON_NAME;
+          delete cur.suggestedByActorId;
+        }
         if (at) cur.suggestedAt = at;
         if (typeof e.seq === 'number') {
           cur.sourceSeq = e.seq;
           ledgerKeyBySeq.set(e.seq, id);
           suggestionBySeq.set(e.seq, suggestionSnapshot(cur));
+          if (origin === 'member') suggesterBySeq.set(e.seq, actorFieldsOf(p));
         }
         remediations.set(id, cur);
-        timeline.push({
+        // Readable record: "Beacon suggested a fix: roll back origin". The
+        // text is the suggestion's own words, never its id.
+        const suggested: TimelineEntry = {
           seq: e.seq,
           at,
           kind: 'remediation-suggested',
-          text: `suggested: ${cur.description ?? id}`,
+          text: cur.description ?? '',
+          description: describeTimelineKind('remediation-suggested'),
           actor: origin === 'member' ? cur.suggestedByActorId : cur.suggestedBy,
+          ...(origin === 'member' ? {} : { actorName: cur.suggestedBy }),
           ...(origin === 'beacon' ? { actorKind: 'agent' as const } : {}),
-        });
+        };
+        timeline.push(suggested);
+        if (origin === 'member') pendingActors.set(suggested, actorFieldsOf(p));
         break;
       }
       case 'remediation.approved': {
@@ -653,13 +894,16 @@ export function buildPostmortem(
         cur.executorActorId = s(p.executor) || cur.executorActorId;
         cur.simulated = Boolean(p.simulated);
         remediations.set(id, cur);
-        timeline.push({
+        const executed: TimelineEntry = {
           seq: e.seq,
           at,
           kind: 'remediation-executed',
-          text: `${cur.description ?? id}${cur.simulated ? ' (simulated)' : ''}`,
+          text: '',
+          description: describeTimelineKind('remediation-executed'),
           actor: cur.executorActorId,
-        });
+        };
+        timeline.push(executed);
+        remediationRows.set(executed, { id, ...(cur.simulated ? { aside: 'simulated' } : {}) });
         break;
       }
       case 'remediation.applied-externally': {
@@ -672,23 +916,41 @@ export function buildPostmortem(
         // war room folds it. The person who RECORDED it is who the server
         // knows; they may be writing down someone else's work.
         const sourceSeq = typeof p.sourceSeq === 'number' ? p.sourceSeq : undefined;
-        const id = (sourceSeq !== undefined ? ledgerKeyBySeq.get(sourceSeq) : undefined) ?? (s(p.remediationId) || undefined);
+        const remediationId = s(p.remediationId) || undefined;
+        const id = (sourceSeq !== undefined ? ledgerKeyBySeq.get(sourceSeq) : undefined) ?? remediationId;
         const existing = id ? remediations.get(id) : undefined;
         // The suggestion this record is about, in its own words.
         const named = sourceSeq !== undefined ? suggestionBySeq.get(sourceSeq) : undefined;
         const recorderId = s((e as { actorId?: unknown }).actorId) || undefined;
         noteName(recorderId, p.displayName);
-        const recordedBy = s(p.displayName) || undefined;
-        const action = s(p.action) || undefined;
-        const note = s(p.note) || undefined;
+        // Human-only: the server's stamp may be the full email (`readerName`).
+        const recordedBy = personName(p.displayName);
+        const action = s(p.action).trim() || undefined;
+        const note = s(p.note).trim() || undefined;
         const how = [action, note].filter(Boolean).join('; ');
-        // On the timeline whatever the ledger does with it below.
-        timeline.push({
+        // On the timeline whatever the ledger does with it below. Readable
+        // record: "Dana recorded a suggestion as applied outside Landfall:
+        // drain the pool (drained it with kubectl)". The suggestion's words
+        // are the version this record names when the fold already knows it,
+        // otherwise looked up after the fold (it may arrive later).
+        const applied: TimelineEntry = {
           seq: e.seq,
           at,
           kind: 'remediation-applied-externally',
-          text: `recorded as applied outside Landfall: ${named?.description ?? existing?.description ?? id ?? 'a suggestion'}${how ? ` (${how})` : ''}`,
+          text: '',
+          description: describeTimelineKind('remediation-applied-externally'),
           actor: recordedBy ?? recorderId,
+        };
+        timeline.push(applied);
+        appliedRows.set(applied, {
+          ...(sourceSeq !== undefined ? { sourceSeq } : {}),
+          ...(remediationId ? { remediationId } : {}),
+          ...((named ?? existing)?.description ? { description: (named ?? existing)!.description } : {}),
+          ...(how ? { aside: how } : {}),
+        });
+        pendingActors.set(applied, {
+          ...(recorderId ? { humanActorId: recorderId } : {}),
+          ...(recordedBy ? { displayName: recordedBy } : {}),
         });
         if (!id) break;
         if (sourceSeq !== undefined && appliedSeqs.has(sourceSeq)) break;
@@ -726,13 +988,16 @@ export function buildPostmortem(
         cur.status = 'failed';
         cur.executorActorId = s(p.executor) || cur.executorActorId;
         remediations.set(id, cur);
-        timeline.push({
+        const failed: TimelineEntry = {
           seq: e.seq,
           at,
           kind: 'remediation-failed',
-          text: `${cur.description ?? id}: ${s(p.reason)}`,
+          text: '',
+          description: describeTimelineKind('remediation-failed'),
           actor: cur.executorActorId,
-        });
+        };
+        timeline.push(failed);
+        remediationRows.set(failed, { id, ...(s(p.reason).trim() ? { reason: s(p.reason).trim() } : {}) });
         break;
       }
       case 'oncall.resolved': {
@@ -780,31 +1045,37 @@ export function buildPostmortem(
           humanActorId: human,
           agentInstanceId: s(p.agentInstanceId) || undefined,
           edgeAgentLabel: (p.edgeAgentLabel as string) || undefined,
-          displayName: (p.displayName as string) || undefined,
+          displayName: personName(p.displayName),
           kind: (p.kind as ParticipantSection['kind']) || undefined,
           contributions: 0,
           items: [],
         };
-        if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+        if (!sec.displayName) sec.displayName = personName(p.displayName);
         if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        const rawName = str(p.displayName);
+        if (rawName) participantRawNames.add(rawName.toLowerCase());
         noteName(human, p.displayName);
         sec.contributions += 1;
         const label = `shared artifact: ${s(p.filename)}`;
         sec.items.push(label);
         participants.set(key, sec);
-        timeline.push({
+        const shared: TimelineEntry = {
           seq: e.seq,
           at,
           kind: 'artifact-shared',
-          text: label,
+          text: s(p.filename),
+          description: describeTimelineKind('artifact-shared'),
           actor: human,
           ...(sec.kind ? { actorKind: sec.kind } : {}),
-        });
+        };
+        timeline.push(shared);
+        pendingActors.set(shared, actorFieldsOf(p));
         break;
       }
       case 'voice.segment': {
         voiceSegments.push({
-          speaker: s(p.speaker) || 'unknown',
+          // The war room prints a speaker the same way (`friendlyName`).
+          speaker: readerName(p.speaker) || 'unknown',
           startMs: typeof p.startMs === 'number' ? p.startMs : 0,
           endMs: typeof p.endMs === 'number' ? p.endMs : 0,
           text: s(p.text),
@@ -821,8 +1092,10 @@ export function buildPostmortem(
           seq: e.seq,
           at,
           kind: 'alert-repeated',
-          text: `${provider} ${p.kind === 'no-data' ? 'reported no data' : 'notified again'}${s(p.message) ? `: ${s(p.message)}` : ''}`,
+          text: s(p.message),
+          description: p.kind === 'no-data' ? 'reported no data' : describeTimelineKind('alert-repeated'),
           actor: provider,
+          actorName: str(p.source) ? alertSourceName(s(p.source)) : 'The alert source',
           actorKind: 'agent',
         });
         break;
@@ -833,10 +1106,37 @@ export function buildPostmortem(
           seq: e.seq,
           at,
           kind: 'alert-recovered',
-          text: `${provider} reported the alert recovered${s(p.message) ? `: ${s(p.message)}` : ''}`,
+          text: s(p.message),
+          description: describeTimelineKind('alert-recovered'),
           actor: provider,
+          actorName: str(p.source) ? alertSourceName(s(p.source)) : 'The alert source',
           actorKind: 'agent',
         });
+        break;
+      }
+      // 2026-09-28 readable record: resolving, reopening and any other status
+      // change is part of the story a postmortem tells. Human-only on the
+      // server, which stamps the member's display name on the payload; the
+      // resolve note, when one was written, is the entry's text.
+      case 'status.changed': {
+        const status = s(p.status).trim();
+        if (!status) break;
+        const actorId = s(e.actorId).trim();
+        noteName(actorId, p.displayName);
+        const changed: TimelineEntry = {
+          seq: e.seq,
+          at,
+          kind: 'status-changed',
+          text: s(p.note).trim(),
+          description: describeStatusChange(status),
+        };
+        timeline.push(changed);
+        if (e.actorType === 'system') changed.actorName = PLATFORM_NAME;
+        else
+          pendingActors.set(changed, {
+            ...(actorId ? { humanActorId: actorId } : {}),
+            ...(personName(p.displayName) ? { displayName: personName(p.displayName) } : {}),
+          });
         break;
       }
       default:
@@ -872,6 +1172,34 @@ export function buildPostmortem(
           noteName(p.humanActorId, p.displayName);
         }
         if (e.type === LINE_EVENT_TYPES.transferred) noteName(p.toHumanActorId, p.toDisplayName);
+        // 2026-09-28 readable record: more places the timeline names a
+        // person, so an entry that carries only an id still reads as a name.
+        // An agent actor's payload is skipped: its displayName may be the
+        // agent's label, and filing that under the person would misname them.
+        if (e.type === 'chat.message') noteName(e.actorId, p.displayName);
+        if (
+          (e.type === 'edge.participant.joined' || isClaimEvent(e) || isVettingEvent(e)) &&
+          p.kind !== 'agent'
+        )
+          noteName(p.humanActorId, p.displayName);
+        // Corroborations, disputes and admissions are timeline entries too.
+        // Their words are filled in after the fold, and only for a claim that
+        // is in the main context: a still-staged claim's text is exactly what
+        // the admission gate holds back (FR-036), here as everywhere.
+        if (
+          (e.type === 'claim.corroborated' || e.type === 'claim.contested' || e.type === 'claim.admitted') &&
+          typeof p.claimSeq === 'number'
+        ) {
+          const event =
+            e.type === 'claim.admitted' ? 'admitted' : e.type === 'claim.contested' ? 'contested' : 'corroborated';
+          const kind = `claim-${event}`;
+          const row: TimelineEntry = { seq: e.seq, at, kind, text: '', description: describeTimelineKind(kind) };
+          const fields = actorFieldsOf(p);
+          if (isParticipantKind(fields.kind)) row.actorKind = fields.kind;
+          timeline.push(row);
+          if (fields.humanActorId || fields.agentInstanceId || fields.displayName) pendingActors.set(row, fields);
+          claimRows.set(row, { claimSeq: p.claimSeq, event, trigger: s(p.trigger) });
+        }
         break;
     }
   }
@@ -974,7 +1302,7 @@ export function buildPostmortem(
   const establishedFindings: EstablishedFinding[] = (claimsProjection?.claims ?? [])
     .filter((c) => inContext(c) && !hypothesisClaimSeqs.has(c.seq))
     .sort((a, b) => a.seq - b.seq)
-    .map(toEstablishedFinding);
+    .map((c) => toEstablishedFinding(c, displayNames));
   const considered: Hypothesis[] = ranked
     .filter((h) => h !== rootCause)
     .map((h) => (headlineEligible(h.seq) ? h : { ...h, reason: reasonFor(h.seq) }));
@@ -1010,11 +1338,26 @@ export function buildPostmortem(
   for (const r of remediationList) {
     if (r.approvedByActorId) r.approvedBy = resolveName(r.approvedByActorId);
     if (r.executorActorId) r.executor = resolveName(r.executorActorId);
-    if (!r.appliedBy && r.appliedByActorId) r.appliedBy = resolveName(r.appliedByActorId);
-    // 2026-09-28: a member's suggestion names the member; a responder's agent
-    // suggestion names whose agent it was.
-    if (r.suggestedByActorId && r.origin === 'member') r.suggestedBy = resolveName(r.suggestedByActorId);
-    if (r.suggestedByActorId && r.origin === 'agent') r.suggestedBy = `${resolveName(r.suggestedByActorId)}'s agent`;
+    // 2026-09-28 (suggestions applied outside Landfall + readable record):
+    // who suggested a fix and who recorded it as applied are read by the same
+    // rules as the timeline's names. A name, never an id; a bare email reads
+    // as its local part; left unset when nobody named the recorder, and the
+    // renderers then print `UNNAMED_ACTOR`. (`approvedBy`/`executor` above
+    // exist only on records from before suggest-only remediation and keep
+    // their documented raw-id fallback.)
+    if (!r.appliedBy && r.appliedByActorId) {
+      const named = displayNames.get(r.appliedByActorId);
+      if (named) r.appliedBy = named;
+    }
+    if (r.origin === 'member' || r.origin === 'agent') {
+      const fields: ActorFields | undefined =
+        (r.sourceSeq !== undefined ? suggesterBySeq.get(r.sourceSeq) : undefined) ??
+        (r.suggestedByActorId ? { humanActorId: r.suggestedByActorId } : undefined);
+      const name = readerActor(fields, displayNames).actorName || UNNAMED_ACTOR;
+      // A member's suggestion names the member; a responder's agent's names
+      // whose agent it was, as the war room's suggestion card does.
+      r.suggestedBy = r.origin === 'agent' ? `${name}'s agent` : name;
+    }
   }
   for (const entry of timeline) {
     if (
@@ -1026,11 +1369,94 @@ export function buildPostmortem(
     const actorId = entry.actor;
     if (!actorId) continue;
     entry.actor = resolveName(actorId);
+    // The reader-facing name is the NAME only: where nobody named the id, the
+    // ledger keeps the id (see `approvedBy`), but a reader sees "a teammate".
+    const named = displayNames.get(actorId);
+    if (named) entry.actorName = named;
     const kind = kindByActorId.get(actorId);
     // Left UNSET when nobody in this incident's timeline ever established what
     // kind of actor that id belonged to. See `TimelineEntry.actorKind`.
     if (kind) entry.actorKind = kind;
   }
+
+  // ── 2026-09-28 readable record: names, claim words, widget builders ──────
+  //
+  // Resolved here, over the whole name index, for the same reason as T186
+  // above: the output is a function of the event set, not of the traversal.
+  for (const [entry, fields] of pendingActors) {
+    const who = readerActor(fields, displayNames);
+    if (!entry.actorName && who.actorName) entry.actorName = who.actorName;
+    if (!entry.agentLabel && who.agentLabel) entry.agentLabel = who.agentLabel;
+  }
+  const claimBySeq = new Map((claimsProjection?.claims ?? []).map((c) => [c.seq, c] as const));
+  const hypothesisBySeq = new Map<number, Hypothesis>();
+  for (const h of hypotheses) if (typeof h.seq === 'number') hypothesisBySeq.set(h.seq, h);
+  for (const [entry, row] of claimRows) {
+    const claim = claimBySeq.get(row.claimSeq);
+    const hypothesisSeq = claim?.provenance?.find(
+      (r) => r.sourceType === 'hypothesis' && typeof r.sourceSeq === 'number',
+    )?.sourceSeq;
+    const noun = hypothesisSeq !== undefined ? 'hypothesis' : 'finding';
+    entry.description =
+      row.event === 'admitted'
+        ? `admitted a ${noun}${row.trigger === 'human-override' ? ' directly' : ''}`
+        : row.event === 'contested'
+          ? `disputed a ${noun}`
+          : `corroborated a ${noun}`;
+    // Words only for a claim in the main context: a staged, withdrawn or
+    // removed claim's text is not the room's to forward (FR-036).
+    if (claim && inContext(claim)) {
+      entry.text =
+        (hypothesisSeq !== undefined ? hypothesisBySeq.get(hypothesisSeq)?.statement : undefined) ||
+        claim.statement;
+    }
+    // An admission nobody made by hand (verification, grandfathering, a
+    // derived admission that recorded no actor) is the platform's.
+    if (row.event === 'admitted' && !entry.actorName && !pendingActors.has(entry)) {
+      entry.actorName = PLATFORM_NAME;
+    }
+  }
+  // "roll back origin (via the deploy CLI)", "restart the cache: adapter
+  // timeout"; the aside or reason alone when the suggestion had no words.
+  const remediationText = (description: string, aside?: string, reason?: string): string => {
+    const main = description && aside ? `${description} (${aside})` : description || aside || '';
+    return main && reason ? `${main}: ${reason}` : main || reason || '';
+  };
+  for (const [entry, row] of remediationRows) {
+    entry.text = remediationText(remediations.get(row.id)?.description ?? '', row.aside, row.reason);
+  }
+  // A record of a suggestion applied outside Landfall names the suggestion in
+  // ITS words: the version it names by seq, else the row it names by id.
+  for (const [entry, row] of appliedRows) {
+    const description =
+      row.description ??
+      (row.sourceSeq !== undefined ? suggestionBySeq.get(row.sourceSeq)?.description : undefined) ??
+      (row.remediationId ? remediations.get(row.remediationId)?.description : undefined) ??
+      '';
+    entry.text = remediationText(description, row.aside);
+  }
+  for (const [key, w] of widgets) {
+    const who = readerActor(widgetBuilders.get(key), displayNames);
+    if (who.actorName) w.builtBy = who.actorName;
+    if (who.agentLabel) w.agentLabel = who.agentLabel;
+  }
+  for (const [id, first] of widgetFirstBuilt) {
+    const w = widgets.get(id);
+    if (!w) continue;
+    timeline.push({
+      seq: first.seq,
+      at: first.at,
+      kind: 'widget-built',
+      text: w.title,
+      description: describeTimelineKind('widget-built'),
+      ...(w.builtBy ? { actorName: w.builtBy } : {}),
+      ...(w.agentLabel ? { agentLabel: w.agentLabel } : {}),
+      ...(w.builtBy === BEACON_NAME ? { actorKind: 'agent' as const } : {}),
+    });
+  }
+  // In timeline order, whatever order the rows were gathered in.
+  const seqKey = (t: TimelineEntry): number => (typeof t.seq === 'number' ? t.seq : Number.MAX_SAFE_INTEGER);
+  timeline.sort((a, b) => seqKey(a) - seqKey(b));
 
   // 2026-09-13: with nothing admitted, the strongest hypothesis the room did
   // discuss is named beside the "no root cause" sentence, with the reason it
@@ -1051,6 +1477,7 @@ export function buildPostmortem(
     ? buildOnCallSection(
         onCallLatest,
         participantList,
+        participantRawNames,
         pagedResponderIds,
         channelMirroredCount,
         onCallChannelRef,
@@ -1167,11 +1594,12 @@ function buildOnCallSection(
     }>;
   },
   participants: ParticipantSection[],
+  participantRawNames: ReadonlySet<string>,
   pagedResponderIds: Set<string>,
   channelMirrored: number,
   channelRef: string | undefined,
 ): OnCallSection {
-  const participantKeys = new Set<string>();
+  const participantKeys = new Set<string>(participantRawNames);
   for (const pt of participants) {
     if (pt.humanActorId) participantKeys.add(pt.humanActorId.toLowerCase());
     if (pt.displayName) participantKeys.add(pt.displayName.toLowerCase());
@@ -1190,7 +1618,9 @@ function buildOnCallSection(
     outcome: resolution.outcome,
     responders: resolution.responders.map((r) => ({
       responderId: r.responderId,
-      displayName: r.displayName,
+      // Printed as every other name in the record is (`readerName`); the
+      // "engaged" match above keeps comparing the value the roster carried.
+      displayName: readerName(r.displayName) || r.responderId,
       role: r.role,
       engaged: engaged(r),
       paged: pagedResponderIds.has(r.responderId),
@@ -1316,8 +1746,10 @@ function buildSummary(
         ? `Root cause not established — the leading hypothesis ("${rootCause.statement}") is unsupported: its cited evidence was denied${rootCause.evidenceDenied?.length ? ` (${rootCause.evidenceDenied.join(', ')})` : ''}.`
         : `Likely root cause: ${rootCause.statement}${rootCause.confidence != null ? ` (${Math.round(rootCause.confidence * 100)}% confidence)` : ''}.`,
   );
+  // 2026-09-28 readable record: `widgets` counts every widget built in the
+  // room, Beacon's and each responder's agent's, not only Beacon's.
   parts.push(
-    `${participants} participant${participants === 1 ? '' : 's'} contributed; ${widgets} widget${widgets === 1 ? '' : 's'} were built.`,
+    `${participants} participant${participants === 1 ? '' : 's'} contributed; ${widgets} widget${widgets === 1 ? ' was' : 's were'} built.`,
   );
   if (remediations.length) parts.push(remediationSentence(remediations));
   return parts.join(' ');
