@@ -67,6 +67,8 @@ import {
 import {
   alertSourceName,
   actorLine,
+  declarationText,
+  describeSeverityChange,
   describeStatusChange,
   describeTimelineKind,
   readerName,
@@ -1135,6 +1137,42 @@ export function buildPostmortem(
         if (e.actorType === 'system') changed.actorName = PLATFORM_NAME;
         else
           pendingActors.set(changed, {
+            ...(actorId ? { humanActorId: actorId } : {}),
+            ...(personName(p.displayName) ? { displayName: personName(p.displayName) } : {}),
+          });
+        break;
+      }
+      // 2026-09-28 (merge review): who declared the incident, and every time a
+      // person set its severity of record, are part of the story the record
+      // tells; the room shows both as lines. Only the declaration (seq 0, the
+      // event the server writes when the incident is created) reads as
+      // "declared the incident", the same rule as the room's
+      // `isDeclarationRow`: a later `incident.opened` is somebody re-titling
+      // the room through the raw API, and a bare legacy declaration that
+      // named nothing stays out of the record as it stays out of the room.
+      // Both types are human-only, so the server stamps the acting member's
+      // `displayName`; it feeds the name index, so a later row that carries
+      // only their id still names them the same way.
+      case 'incident.opened':
+      case 'severity.changed': {
+        const actorId = s(e.actorId).trim();
+        const human = e.actorType !== 'system';
+        if (human) noteName(actorId, p.displayName);
+        let row: TimelineEntry;
+        if (e.type === 'incident.opened') {
+          if (e.seq !== 0) break;
+          const text = declarationText(p.title, p.severity);
+          if (!text && !str(p.displayName)) break;
+          row = { seq: e.seq, at, kind: 'incident-declared', text, description: describeTimelineKind('incident-declared') };
+        } else {
+          const severity = s(p.severity).trim();
+          if (!severity) break;
+          row = { seq: e.seq, at, kind: 'severity-changed', text: '', description: describeSeverityChange(severity, p.previous) };
+        }
+        timeline.push(row);
+        if (!human) row.actorName = PLATFORM_NAME;
+        else
+          pendingActors.set(row, {
             ...(actorId ? { humanActorId: actorId } : {}),
             ...(personName(p.displayName) ? { displayName: personName(p.displayName) } : {}),
           });

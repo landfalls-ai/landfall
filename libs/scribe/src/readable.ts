@@ -46,6 +46,11 @@ export const TIMELINE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'remediation-failed': 'recorded a fix as failed',
   'alert-repeated': 'notified again',
   'alert-recovered': 'reported the alert recovered',
+  // Declaring the incident and setting its severity of record are a person's
+  // acts (both human-only on the server); the severity row is worded where it
+  // is built, from the severity it names.
+  'incident-declared': 'declared the incident',
+  'severity-changed': 'changed the severity',
 };
 
 /** The default description for an entry kind; never the kind itself. */
@@ -68,6 +73,38 @@ export function describeStatusChange(status: string): string {
   if (s === 'open') return 'reopened the incident';
   if (s === 'archived') return 'archived the incident';
   return `set the status to ${s}`;
+}
+
+/**
+ * A severity as the war room and this record's header print it: `sev2` reads
+ * `SEV2` (`severityLabel` in `@landfall/warroom-ui`, which this package cannot
+ * import). Empty for nothing.
+ */
+export function severityLabel(severity: unknown): string {
+  return typeof severity === 'string' ? severity.trim().toUpperCase() : '';
+}
+
+/**
+ * A severity change in words, matching the war room's own system line:
+ * "set the severity to SEV1", with "(was SEV2)" when the event says what it
+ * replaced and that differs.
+ */
+export function describeSeverityChange(severity: string, previous?: unknown): string {
+  const now = severityLabel(severity);
+  if (!now) return TIMELINE_DESCRIPTIONS['severity-changed'];
+  const was = severityLabel(previous);
+  return was && was !== now ? `set the severity to ${now} (was ${was})` : `set the severity to ${now}`;
+}
+
+/**
+ * What a declaration names, as the row's text: "Checkout 5xx (SEV2)", the
+ * title alone, or the severity alone. Empty when it named neither.
+ */
+export function declarationText(title: unknown, severity: unknown): string {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const sev = severityLabel(severity);
+  if (t && sev) return `${t} (${sev})`;
+  return t || sev;
 }
 
 /** An alert source as people know it; the raw value for one not listed yet. */

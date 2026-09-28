@@ -11,6 +11,8 @@ import {
   BEACON_NAME,
   buildPostmortem,
   claimClassLabel,
+  declarationText,
+  describeSeverityChange,
   describeStatusChange,
   describeTimelineKind,
   GENERIC_TIMELINE_DESCRIPTION,
@@ -316,5 +318,79 @@ describe('readable record: the shared wording', () => {
       wrap(admittedEvent({ claimSeq: 1, trigger: 'bar-met', actor: lee }, iso(2)), 3),
     ]);
     expect(d.establishedFindings[0]).toMatchObject({ by: 'Dana Ops (Claude Code)', admittedBy: ['Lee SRE'] });
+  });
+});
+
+// 2026-09-28 (merge review): the record's timeline started at the first
+// finding, with nobody saying who declared the incident or who set its
+// severity, though the room shows both. These pin both rows, in the room's own
+// words, and that the declarer's and the setter's names reach the rest of the
+// record through the fold's name index.
+describe('readable record: declaring the incident and setting its severity', () => {
+  const JHONNY_ID = '1d4b3f85-4cae-4f40-a03b-5ebc6d7f8091';
+  const byJhonny: Partial<ScribeEvent> = { actorType: 'human', actorId: JHONNY_ID };
+  const byLee: Partial<ScribeEvent> = { actorType: 'human', actorId: LEE_ID };
+  const declared = (): ScribeEvent[] => [
+    ev('incident.opened', { title: 'Checkout 5xx', severity: 'sev2', description: 'errors since 10:00', displayName: 'Jhonny', number: 42 }, 0, byJhonny),
+    ev('severity.changed', { severity: 'sev1', previous: 'sev2', displayName: 'Lee SRE' }, 1, byLee),
+    // Neither row below carries a name of its own: only the index can name them.
+    ev('edge.query', { humanActorId: JHONNY_ID, agentInstanceId: 'a9', source: 'cloudwatch', operation: 'getMetricData', resource: 'checkout/5xx' }, 2),
+    ev('edge.finding', { humanActorId: LEE_ID, agentInstanceId: '', text: 'checkout pods OOMKilled' }, 3),
+    ev('severity.changed', { severity: 'sev2', previous: 'sev1', displayName: 'Jhonny' }, 4, byJhonny),
+  ];
+  const rows = () => buildPostmortem(INC, declared(), 'Acme 42').timeline;
+
+  it('says who declared the incident, with its title and severity', () => {
+    const row = rows().find((t) => t.kind === 'incident-declared')!;
+    expect(row).toMatchObject({ seq: 0, actorName: 'Jhonny', description: 'declared the incident', text: 'Checkout 5xx (SEV2)' });
+    expect(`${actorLine(row)} ${timelineWhat(row)}`).toBe('Jhonny declared the incident: Checkout 5xx (SEV2)');
+  });
+
+  it('says who set the severity each time, and what it was before', () => {
+    const changes = rows().filter((t) => t.kind === 'severity-changed');
+    expect(changes.map((t) => `${actorLine(t)} ${timelineWhat(t)}`)).toEqual([
+      'Lee SRE set the severity to SEV1 (was SEV2)',
+      'Jhonny set the severity to SEV2 (was SEV1)',
+    ]);
+  });
+
+  it("names the declarer and the setter on their later rows that carry only their id", () => {
+    const t = rows();
+    expect(t.find((r) => r.kind === 'edge-query')).toMatchObject({ actorName: 'Jhonny', text: 'cloudwatch/getMetricData checkout/5xx' });
+    expect(t.find((r) => r.kind === 'edge-finding')).toMatchObject({ actorName: 'Lee SRE', text: 'checkout pods OOMKilled' });
+    // whatever order the events arrived in
+    expect(buildPostmortem(INC, [...declared()].reverse(), 'Acme 42').timeline).toEqual(t);
+  });
+
+  it('declares only at seq 0, and only when the declaration names something', () => {
+    const t = buildPostmortem(INC, [
+      ev('incident.opened', { number: 7 }, 0, byJhonny),
+      ev('incident.opened', { title: 'Renamed later', displayName: 'Jhonny' }, 5, byJhonny),
+      ev('severity.changed', { displayName: 'Jhonny' }, 6, byJhonny),
+    ]).timeline;
+    expect(t.filter((r) => r.kind === 'incident-declared' || r.kind === 'severity-changed')).toEqual([]);
+    // a declaration with a name but no title still says who declared it
+    const named = buildPostmortem(INC, [ev('incident.opened', { displayName: 'Jhonny' }, 0, byJhonny)]).timeline;
+    expect(named.map((r) => `${actorLine(r)} ${timelineWhat(r)}`)).toEqual(['Jhonny declared the incident']);
+  });
+
+  it('words a severity and a declaration the way the room does', () => {
+    expect(describeSeverityChange('sev1')).toBe('set the severity to SEV1');
+    expect(describeSeverityChange('sev1', 'sev1')).toBe('set the severity to SEV1');
+    expect(describeSeverityChange('sev1', null)).toBe('set the severity to SEV1');
+    expect(describeSeverityChange('')).toBe('changed the severity');
+    expect(declarationText('Checkout 5xx', 'sev2')).toBe('Checkout 5xx (SEV2)');
+    expect(declarationText(' Checkout 5xx ', undefined)).toBe('Checkout 5xx');
+    expect(declarationText(undefined, 'sev3')).toBe('SEV3');
+    expect(declarationText(undefined, undefined)).toBe('');
+  });
+
+  it('puts both rows in the exported file, as when, who and what', () => {
+    const file = renderPostmortemMarkdown(buildPostmortem(INC, declared(), 'Acme 42')).content;
+    const section = file.split('## Timeline')[1].split('\n## ')[0];
+    expect(section).toContain('| 2026-07-23 10:00 UTC | Jhonny | declared the incident: Checkout 5xx (SEV2) |');
+    expect(section).toContain('| 2026-07-23 10:01 UTC | Lee SRE | set the severity to SEV1 (was SEV2) |');
+    expect(section).toContain('| 2026-07-23 10:02 UTC | Jhonny | ran a query: cloudwatch/getMetricData checkout/5xx |');
+    expect(section).not.toMatch(UUID_RE);
   });
 });
