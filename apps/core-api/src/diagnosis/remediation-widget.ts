@@ -8,13 +8,12 @@
 // Suggest-only: Landfall never approves or runs one (constitution v2.0.0).
 //
 // 2026-09-29: WHERE A SUGGESTION COMES FROM. A lane carries a fix only when
-// Beacon itself suggested one: an `agent.remediation.proposed` the diagnosis
-// engine's `propose_remediation` tool produced, resting on the hypothesis
-// Beacon raised before it, and only when that hypothesis cites evidence Beacon
-// actually got (not a failed query, not a denied one). The fast lane takes a
-// suggestion Beacon marked `temporary` (with its blast radius and undo, in its
-// own words); the durable lane takes one it did not, and names that
-// hypothesis as the root cause it addresses.
+// Beacon itself suggested one on evidence it actually read
+// (beacon-suggestions.ts has the rule, shared with every other surface that
+// shows a fix as Beacon's). The fast lane takes a suggestion Beacon marked
+// `temporary` (with its blast radius and undo, in its own words); the durable
+// lane takes one it did not, and names the hypothesis it rests on as the root
+// cause it addresses.
 //
 // It used to be a keyword match over ANY finding's text: a finding containing
 // "5xx", "error" or "deploy" produced "Roll the origin back to the last
@@ -36,8 +35,18 @@ import {
   type RemediationEvent,
   type TrackProposalInput,
 } from '@landfall/dual-track';
+import { BEACON_ACTOR, beaconSuggestions, type BeaconSuggestion, type GroundingHypothesis } from './beacon-suggestions';
 
 export { W_REMEDIATION_ID, W_REMEDIATION_TITLE, W_REMEDIATION_TYPE };
+export {
+  beaconReads,
+  beaconSuggestions,
+  evidenceBackedHypothesis,
+  latestBeaconSuggestion,
+  type BeaconReads,
+  type BeaconSuggestion,
+  type GroundingHypothesis,
+} from './beacon-suggestions';
 
 /** Deterministic, stable remediationId per incident + lane so a refresh SUPERSEDES
  * (same id) and the two lanes stay independently recordable (distinct ids, FR-007). */
@@ -60,7 +69,7 @@ export interface Appendable {
   payload: Record<string, unknown>;
 }
 
-const AGENT = 'diagnosis-agent';
+const AGENT = BEACON_ACTOR;
 
 /** How much of a hypothesis a provenance ref quotes (display only). */
 const QUOTE_MAX = 160;
@@ -73,94 +82,6 @@ function asRemediationEvents(events: TimelineLike[]): RemediationEvent[] {
     occurredAt: e.occurredAt,
     payload: (e.payload ?? {}) as Record<string, unknown>,
   }));
-}
-
-function text(v: unknown): string {
-  return typeof v === 'string' ? v.trim() : '';
-}
-
-/**
- * Beacon wrote it: the in-process diagnosis agent appends as the system actor
- * under its own id. `agent.*` event types are not reserved on the public append
- * route, so a person (or a person's agent) could post an
- * `agent.remediation.proposed`; that is not Beacon suggesting anything. A row
- * that carries no actor at all (a projection fixture) is taken as it stands.
- */
-function beaconAuthored(e: TimelineLike, agentInstanceId: string): boolean {
-  if (e.actorType != null && e.actorType !== 'system') return false;
-  if (e.actorId != null && e.actorId !== agentInstanceId) return false;
-  return true;
-}
-
-/** The hypothesis a Beacon suggestion rests on. */
-export interface GroundingHypothesis {
-  seq?: number;
-  statement: string;
-  confidence?: number;
-}
-
-/** One fix Beacon suggested, with the hypothesis behind it. */
-export interface BeaconSuggestion {
-  seq?: number;
-  description: string;
-  dryRunPreview: string;
-  temporary: boolean;
-  blastRadius: string;
-  undo: string;
-  hypothesis: GroundingHypothesis;
-}
-
-/**
- * A hypothesis that cites evidence Beacon actually got, or null. Evidence is
- * the hypothesis's own `evidence` resources: at least one must remain after
- * denied ones were stripped (`unsupported`, hypothesis-evidence.ts), and none
- * of it may be a query that failed in that run (`toolError`, #1103). A failed
- * or refused read is not evidence, however the model phrased its conclusion.
- */
-export function evidenceBackedHypothesis(e: TimelineLike): GroundingHypothesis | null {
-  const p = (e.payload ?? {}) as Record<string, unknown>;
-  const statement = text(p.statement) || text(p.text);
-  if (!statement) return null;
-  if (p.toolError === true || p.unsupported === true) return null;
-  const evidence = Array.isArray(p.evidence) ? p.evidence.filter((r) => text(r)) : [];
-  if (evidence.length === 0) return null;
-  return { seq: e.seq, statement, ...(typeof p.confidence === 'number' ? { confidence: p.confidence } : {}) };
-}
-
-/**
- * Every fix Beacon suggested that rests on evidence, in timeline order. A
- * suggestion rests on the LATEST hypothesis Beacon raised before it (what the
- * engine had just concluded when it made the suggestion); when that
- * hypothesis is not evidence-backed, or there is none yet, the suggestion is
- * left out entirely. An older, better-supported hypothesis never stands in
- * for the one Beacon was actually working from.
- */
-export function beaconSuggestions(events: readonly TimelineLike[], agentInstanceId = AGENT): BeaconSuggestion[] {
-  const out: BeaconSuggestion[] = [];
-  let lastHypothesis: TimelineLike | null = null;
-  for (const e of events) {
-    if (!beaconAuthored(e, agentInstanceId)) continue;
-    if (e.type === 'agent.hypothesis.raised') {
-      lastHypothesis = e;
-      continue;
-    }
-    if (e.type !== 'agent.remediation.proposed') continue;
-    const p = (e.payload ?? {}) as Record<string, unknown>;
-    const description = text(p.description);
-    if (!description) continue;
-    const hypothesis = lastHypothesis ? evidenceBackedHypothesis(lastHypothesis) : null;
-    if (!hypothesis) continue;
-    out.push({
-      seq: e.seq,
-      description,
-      dryRunPreview: text(p.dryRunPreview),
-      temporary: p.temporary === true,
-      blastRadius: text(p.blastRadius),
-      undo: text(p.undo),
-      hypothesis,
-    });
-  }
-  return out;
 }
 
 function hypothesisRef(h: GroundingHypothesis) {

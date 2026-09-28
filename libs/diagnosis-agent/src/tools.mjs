@@ -358,7 +358,9 @@ export function buildTools(ctx, ports) {
     inputSchema: z.object({
       statement: z.string(),
       confidence: z.number().min(0).max(1),
-      evidence: z.array(z.string()),
+      evidence: z
+        .array(z.string())
+        .describe('the resources you read with query_metric that support it, named exactly as you passed them there'),
     }),
     // 20260822-beacon-core-loop-hardening (Story 3, research.md R3's corrected
     // design): SELF-SATISFIES the org-memory guard on first call rather than
@@ -593,9 +595,11 @@ export function buildTools(ctx, ports) {
   });
 
   // 2026-09-29: this is the ONLY source of the fixes the war room is shown as
-  // Beacon's suggestions. core-api puts a suggestion into its remediation lane
-  // only when it rests on the hypothesis raised before it and that hypothesis
-  // cites evidence the run actually got (apps/core-api remediation-widget.ts);
+  // Beacon's suggestions. core-api shows a suggestion (remediation lanes,
+  // status card, channel status, MCP reads) only when it rests on the
+  // hypothesis raised before it and that hypothesis cites at least one
+  // resource this agent read successfully with query_metric before raising
+  // it, and none whose last read failed (apps/core-api beacon-suggestions.ts);
   // the lanes used to be filled from keywords in finding text instead. A quick,
   // temporary action is marked `temporary` and must say its blast radius and
   // how to undo it (feature 027 FR-003), or it is not recorded at all: a fast

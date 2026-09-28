@@ -479,6 +479,7 @@ describe('ChatReactionService: remediation suggestions come only from Beacon\'s 
   const suggestionsIn = (events: FakeEvent[]) => events.filter((e) => e.type === 'remediation.proposed');
   const remediationWidgetIn = (events: FakeEvent[]) =>
     events.filter((e) => e.type.startsWith('agent.widget.') && e.payload.widgetId === 'w-remediation');
+  const READ_P99 = { kind: 'query', source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'origin/p99' } as const;
 
   beforeEach(() => {
     mockAnswerDirectedMessage.mockReset();
@@ -545,6 +546,7 @@ describe('ChatReactionService: remediation suggestions come only from Beacon\'s 
 
   it('a temporary action Beacon suggests with its blast radius and undo becomes the fast fix, in its own words', async () => {
     mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate(READ_P99);
       ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
       ports.proposal({
         description: 'Go back to web-edge v2.3.0.',
@@ -607,6 +609,7 @@ describe('ChatReactionService: remediation suggestions come only from Beacon\'s 
   it('a suggestion someone posted under Beacon\'s event type is not Beacon\'s: the next Beacon turn does not promote it', async () => {
     mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
       // Beacon does suggest something this turn, so the refresh runs...
+      ports.narrate(READ_P99);
       ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
       ports.proposal({ description: DURABLE, dryRunPreview: 'Touches the web-edge config.', status: 'proposed' });
       return { text: 'ok', result: {}, wallMs: 1 };

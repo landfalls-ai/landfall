@@ -587,13 +587,19 @@ export class ChatReactionService implements OnModuleInit {
         if (e.kind === 'query' && e.resource) erroredResources.delete(e.resource);
         if (e.kind === 'query-failed' && e.resource) erroredResources.add(e.resource);
         if (e.kind === 'denied' && e.resource) deniedResources.add(e.resource);
-        this.appendOcc(slug, incidentId, 'agent.query', {
-          source: e.source,
-          operation: e.operation,
-          resource: e.resource,
-          ...(e.kind === 'denied' ? { denied: true } : {}),
-          ...(e.kind === 'query-failed' ? { failed: true, error: e.error } : {}),
-        }).catch((err: Error) => this.logger.warn(`agent.query append failed: ${err.message}`));
+        // In order with the hypothesis and suggestion writes below: whether a
+        // hypothesis cites evidence Beacon read is judged from the reads that
+        // landed before it (beacon-suggestions.ts), so a read must not land
+        // after the hypothesis that cites it.
+        inOrder(() =>
+          this.appendOcc(slug, incidentId, 'agent.query', {
+            source: e.source,
+            operation: e.operation,
+            resource: e.resource,
+            ...(e.kind === 'denied' ? { denied: true } : {}),
+            ...(e.kind === 'query-failed' ? { failed: true, error: e.error } : {}),
+          }),
+        ).catch((err: Error) => this.logger.warn(`agent.query append failed: ${err.message}`));
       },
       finding: (f: Record<string, unknown>) => {
         const resource = typeof f.resource === 'string' ? f.resource : undefined;
