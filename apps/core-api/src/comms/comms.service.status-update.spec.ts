@@ -21,6 +21,10 @@ function harness(opts: {
   state?: Record<string, unknown>;
   events?: Ev[];
   realEgress?: boolean;
+  /** Which providers `commsProviderReady` says this tenant can send through. */
+  ready?: Record<string, boolean>;
+  mailTransport?: 'smtp' | 'memory';
+  commsWebhookUrl?: string;
   gate?: { gateEnabled: boolean; mode: string } | 'throws' | 'absent';
   user?: { displayName: string | null; email: string } | null;
 }) {
@@ -41,6 +45,7 @@ function harness(opts: {
     buzzConfigResolver: jest.fn(() => jest.fn()),
     pagerDutyWriteAccessFor: jest.fn().mockResolvedValue({ ok: false, reason: 'not-configured' }),
     opsgenieWriteAccessFor: jest.fn().mockResolvedValue({ ok: false, reason: 'not-configured' }),
+    commsProviderReady: jest.fn(async (_slug: string, providerId: string) => opts.ready?.[providerId] ?? false),
   };
   const prisma = {
     user: { findUnique: jest.fn(async () => (opts.user === undefined ? null : opts.user)) },
@@ -58,13 +63,13 @@ function harness(opts: {
   const service = new CommsService(
     incidents as any,
     prisma as any,
-    { commsWebhookUrl: undefined } as any,
+    { commsWebhookUrl: opts.commsWebhookUrl } as any,
     integrations as any,
-    {} as any,
+    { name: opts.mailTransport ?? 'smtp', send: jest.fn() } as any,
     gate as any,
   );
   /* eslint-enable @typescript-eslint/no-explicit-any */
-  return { service, timeline, appendEvent, prisma };
+  return { service, timeline, appendEvent, prisma, integrations };
 }
 
 describe('CommsService.statusUpdate: the draft is the incident', () => {
@@ -141,13 +146,98 @@ describe('CommsService.statusUpdate: the draft is the incident', () => {
     expect(r.text).toContain('This is our last update on this incident.');
   });
 
-  it('reports the channel connected once a real provider would serve it', async () => {
-    const { service } = harness({ realEgress: true, state: { title: 'x' } });
+  it('quotes a platform-verified observation as what we know, the same rule the connector brief uses', async () => {
+    const { service } = harness({
+      state: { title: 'x', status: 'open' },
+      events: [
+        staged(1, 'Origin 5xx rate is 38%', 'observation'),
+        { seq: 2, type: 'claim.verified', actorType: 'system', payload: { claimSeq: 1, outcome: 'succeeded', at: AT } },
+      ],
+    });
+    const d = await service.statusUpdate(SLUG, INCIDENT);
+    expect(d.text).toContain('What we know: Origin 5xx rate is 38%.');
+    expect(d.status).toBe('investigating');
+  });
+});
+
+describe('CommsService.statusUpdate: a gate that is off or in shadow establishes nothing', () => {
+  // With the gate off or in shadow, `projectClaims` puts EVERY claim in
+  // `admittedSeqs` as a pass-through. Read naively, an agent's unreviewed guess
+  // becomes the "Cause:" line and the status jumps to "Identified". The
+  // connector brief's classifier treats nothing claim-shaped as established
+  // while the gate is off, and the draft must not be more confident than it.
+  for (const gate of [
+    { gateEnabled: false, mode: 'off' },
+    { gateEnabled: false, mode: 'shadow' },
+  ]) {
+    it(`gate ${gate.mode}: an agent's staged causal guess is not quoted and the status stays investigating`, async () => {
+      const { service } = harness({ gate, state: { title: 'CloudFront 5xx', status: 'open' }, events: [staged(1, 'Agent guess: a bad deploy', 'causal')] });
+      const d = await service.statusUpdate(SLUG, INCIDENT);
+      expect(d.cause).toBeNull();
+      expect(d.status).toBe('investigating');
+      expect(d.text).not.toContain('Agent guess');
+      expect(d.text).not.toContain('Identified');
+    });
+
+    it(`gate ${gate.mode}: even a claim with an admission event is not established`, async () => {
+      const { service } = harness({ gate, state: { title: 'x', status: 'open' }, events: [staged(1, 'a cause', 'causal'), admitted(2, 1)] });
+      const d = await service.statusUpdate(SLUG, INCIDENT);
+      expect(d.cause).toBeNull();
+      expect(d.status).toBe('investigating');
+    });
+  }
+});
+
+describe('CommsService.statusUpdate: delivery says connected only when the send would reach someone', () => {
+  it('no real egress: the dry-run adapter serves every channel, never connected', async () => {
+    const { service } = harness({ realEgress: false, ready: { slack: true, teams: true }, state: { title: 'x' } });
+    expect((await service.statusUpdate(SLUG, INCIDENT)).delivery).toEqual({ channel: DEFAULT_STATUS_CHANNEL, connected: false });
+    expect((await service.statusUpdate(SLUG, INCIDENT, { channel: 'teams:ops' })).delivery).toEqual({ channel: 'teams:ops', connected: false });
+  });
+
+  it('an org with only Teams connected: a #channel is picked by Slack, which is not connected, so not connected', async () => {
+    const { service, integrations } = harness({ realEgress: true, ready: { teams: true }, state: { title: 'x' } });
+    expect((await service.statusUpdate(SLUG, INCIDENT)).delivery).toEqual({ channel: '#incidents', connected: false });
+    expect(integrations.commsProviderReady).toHaveBeenCalledWith(SLUG, 'slack');
+    // the Teams channel itself does reach Teams
+    expect((await service.statusUpdate(SLUG, INCIDENT, { channel: 'teams:ops' })).delivery).toEqual({ channel: 'teams:ops', connected: true });
+  });
+
+  it('a Teams channel with no Teams connection reads not connected, even under real egress', async () => {
+    const { service, integrations } = harness({ realEgress: true, ready: { slack: true }, state: { title: 'x' } });
+    expect((await service.statusUpdate(SLUG, INCIDENT, { channel: 'teams:ops' })).delivery).toEqual({ channel: 'teams:ops', connected: false });
+    expect(integrations.commsProviderReady).toHaveBeenCalledWith(SLUG, 'teams');
+  });
+
+  it('Slack connected and ready: the default channel reads connected', async () => {
+    const { service } = harness({ realEgress: true, ready: { slack: true }, state: { title: 'x' } });
     expect((await service.statusUpdate(SLUG, INCIDENT)).delivery).toEqual({ channel: '#incidents', connected: true });
-    // under real egress a Teams target is served by the Teams adapter; without it, by nobody real
-    expect((await service.statusUpdate(SLUG, INCIDENT, { channel: 'teams:ops' })).delivery.connected).toBe(true);
+  });
+
+  it('PagerDuty and Opsgenie adapters are always registered, but read connected only when their write access is on', async () => {
     const off = harness({ realEgress: false, state: { title: 'x' } });
-    expect((await off.service.statusUpdate(SLUG, INCIDENT, { channel: 'teams:ops' })).delivery).toEqual({ channel: 'teams:ops', connected: false });
+    expect((await off.service.statusUpdate(SLUG, INCIDENT, { channel: 'pagerduty:note:P1' })).delivery.connected).toBe(false);
+    expect((await off.service.statusUpdate(SLUG, INCIDENT, { channel: 'opsgenie:note:A1' })).delivery.connected).toBe(false);
+    const on = harness({ realEgress: false, ready: { pagerduty: true }, state: { title: 'x' } });
+    expect((await on.service.statusUpdate(SLUG, INCIDENT, { channel: 'pagerduty:note:P1' })).delivery.connected).toBe(true);
+  });
+
+  it('the local test webhook (COMMS_WEBHOOK_URL) reaches no stakeholder, so it never reads connected', async () => {
+    const { service } = harness({ commsWebhookUrl: 'http://127.0.0.1:9/hook', state: { title: 'x' } });
+    expect((await service.statusUpdate(SLUG, INCIDENT)).delivery).toEqual({ channel: '#incidents', connected: false });
+  });
+
+  it('email reads connected only when mail goes out over SMTP', async () => {
+    const smtp = harness({ realEgress: true, mailTransport: 'smtp', state: { title: 'x' } });
+    expect((await smtp.service.statusUpdate(SLUG, INCIDENT, { channel: 'email:ops@acme.test' })).delivery.connected).toBe(true);
+    const memory = harness({ realEgress: true, mailTransport: 'memory', state: { title: 'x' } });
+    expect((await memory.service.statusUpdate(SLUG, INCIDENT, { channel: 'email:ops@acme.test' })).delivery.connected).toBe(false);
+  });
+
+  it('a failed readiness lookup reads not connected', async () => {
+    const { service, integrations } = harness({ realEgress: true, state: { title: 'x' } });
+    integrations.commsProviderReady.mockRejectedValueOnce(new Error('db down'));
+    expect((await service.statusUpdate(SLUG, INCIDENT)).delivery).toEqual({ channel: '#incidents', connected: false });
   });
 });
 

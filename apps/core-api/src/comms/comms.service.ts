@@ -37,9 +37,11 @@ import {
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
+import { classifyClaims } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vetting';
 import type { TimelineEvent } from '@landfall/contracts';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
+import { toClaimLikes, verifiedSeqsOf } from '../org-memory/claim-mapping';
 import { MailTransport } from '../mail/mail-transport.port';
 import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -54,8 +56,9 @@ export const DEFAULT_STATUS_CHANNEL = '#incidents';
 /** Whether an approved message to `channel` would actually be delivered. */
 export interface CommsDelivery {
   channel: string;
-  /** False when only the dry-run adapter serves the channel: the message is
-   * recorded in the room and goes nowhere else. */
+  /** True only when the adapter `send()` would pick can actually reach its
+   * provider for this tenant (see `deliveryFor`). False otherwise: the message
+   * is recorded in the room and goes nowhere a stakeholder would see it. */
   connected: boolean;
 }
 
@@ -193,10 +196,10 @@ export class CommsService {
    * The status-update draft, built from the incident's real state (2026-09-28):
    * its title and room id, its severity (absent, not "SEV-?", when unset), its
    * status and lifecycle stage, whether its alert has since recovered, and the
-   * findings the room has admitted to its main context. Admission is decided
-   * exactly as the postmortem headline and the connector brief decide it: the
-   * claims projection under the tenant's effective gate, minus anything the
-   * room has since voted out (quarantined).
+   * findings the room has established. "Established" is decided exactly as the
+   * connector brief decides it (`classifyClaims` over the claims projection
+   * under the tenant's effective gate, quarantined claims dropped), which
+   * establishes nothing claim-shaped while the gate is off or in shadow.
    */
   private async buildStatusUpdateDraft(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number }) {
     const [state, timeline] = await Promise.all([this.incidents.getState(slug, incidentId), this.incidents.getTimeline(slug, incidentId)]);
@@ -224,7 +227,21 @@ export class CommsService {
     return buildStatusUpdate(input);
   }
 
-  /** The room's admitted, not-quarantined findings, oldest first. */
+  /**
+   * The room's ESTABLISHED findings, oldest first: exactly what `classifyClaims`
+   * (the connector brief's and org memory's confidence rule) calls
+   * `established`, so the stakeholder draft can never be more confident than
+   * the brief a responder's agent reads.
+   *
+   * That rule is why the gate mode matters here. With the gate `off` or in
+   * `shadow`, `projectClaims` puts EVERY claim in `admittedSeqs` as a
+   * pass-through (libs/vetting `ClaimsProjection`), so reading that set
+   * directly would quote an agent's unreviewed guess as the cause. The
+   * classifier's gate-off branch makes nothing claim-shaped established, and
+   * so the draft says "investigating" with no cause until the room turns the
+   * gate on and admits something. Disabling the check makes the draft more
+   * cautious, never less.
+   */
   private async establishedFindings(slug: string, timeline: readonly TimelineEvent[]): Promise<EstablishedFindingInput[]> {
     const events: VettingEvent[] = timeline.map((e) => ({
       seq: e.seq,
@@ -235,31 +252,49 @@ export class CommsService {
       payload: (e.payload ?? {}) as Record<string, unknown>,
     }));
     const gate = this.admissionGate ? await this.admissionGate.effectiveGate(slug).catch(() => null) : null;
+    // No gate read (no service, or the read failed) ⇒ ENFORCING: quote only
+    // what was explicitly admitted. A gate that WAS read and is off or shadow
+    // is taken at its word, and the classifier then establishes nothing.
+    const gateEnabled = gate ? gate.gateEnabled : true;
     const claims = projectClaims(events, {
       ...(gate?.policy ? { policy: gate.policy } : {}),
-      // No gate read ⇒ ENFORCING: quote only what was explicitly admitted.
-      gateEnabled: gate ? gate.gateEnabled : true,
+      gateEnabled,
       ...(gate?.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
       now: new Date().toISOString(),
     });
-    const admitted = new Set(claims.admittedSeqs);
-    const quarantined = new Set(projectVetting(events).quarantinedSeqs);
-    return claims.claims
-      .filter((c) => admitted.has(c.seq) && !quarantined.has(c.seq))
-      .sort((a, b) => a.seq - b.seq)
-      .map((c) => ({ statement: c.statement, claimClass: c.class }));
+    const established = classifyClaims(toClaimLikes(claims.claims), {
+      gateEnabled,
+      admittedSeqs: new Set(claims.admittedSeqs),
+      quarantinedSeqs: new Set(projectVetting(events).quarantinedSeqs),
+      verifiedSeqs: verifiedSeqsOf(events),
+    }).filter((c) => c.confidence === 'established');
+    return established.map((c) => ({ statement: c.statement, claimClass: c.claimClass }));
   }
 
   /**
-   * Would an approved message to `channel` reach anyone? Only when an adapter
-   * other than the dry-run simulation one would serve it, which is the same
-   * selection `send()` makes. A lookup failure reads as not connected: the
-   * page must never promise a delivery it cannot vouch for.
+   * Would an approved message to `channel` reach anyone? First the same
+   * adapter selection `send()` makes, then whether THAT adapter's provider is
+   * usable for this tenant. Selection alone is not enough: every chat adapter
+   * is registered once ANY chat provider is connected, and the paging
+   * adapters always are, so an org with only Teams would see a `#channel`
+   * picked by the Slack adapter that then fails "slack not configured".
+   *
+   * Connected only when:
+   *   - a provider adapter is picked and `commsProviderReady` says the tenant
+   *     can send through it (egress or write flag, exactly one connection);
+   *   - email is picked and mail goes out over SMTP (the in-memory transport
+   *     delivers nothing);
+   * and never for the dry-run simulation adapter or the local test webhook
+   * (`COMMS_WEBHOOK_URL`, dev and CI only), which reach no stakeholder. A
+   * lookup failure reads as not connected: the page must never promise a
+   * delivery it cannot vouch for.
    */
   async deliveryFor(slug: string, channel: string): Promise<CommsDelivery> {
     try {
       const adapter = selectAdapter(await this.adaptersFor(slug), channel);
-      return { channel, connected: adapter !== undefined && adapter.id !== 'simulation' };
+      if (!adapter || adapter.id === 'simulation' || adapter.id === 'mock-http') return { channel, connected: false };
+      if (adapter.id === 'email') return { channel, connected: this.mailTransport.name === 'smtp' };
+      return { channel, connected: await this.integrations.commsProviderReady(slug, adapter.id) };
     } catch {
       return { channel, connected: false };
     }
