@@ -209,3 +209,34 @@ describe('newlyVisibleSince — an item admitted after the cursor passed it is d
     expect(delta.items.map((i) => [i.seq, i.class, i.by])).toEqual([[10, 'substantive', 'dana']]);
   });
 });
+
+describe('buildDelta — an admission is news that says what and who (2026-09-28, room 160)', () => {
+  const author: ActorRef = { humanActorId: 'u-jhonny', agentInstanceId: 'agent-1', displayName: 'jhonny', edgeAgentLabel: 'edge-agent', kind: 'agent' };
+  const admittedByVote: FrameEvent = {
+    seq: 26,
+    type: 'claim.admitted',
+    actorType: 'system',
+    payload: {
+      claimSeq: 11,
+      trigger: 'bar-met',
+      outcomeSnapshot: { contributions: [{ signal: 'corroboration', weight: 1, actor: { displayName: 'pickjonathan', kind: 'member' } }, { signal: 'provenance-class', weight: 0 }] },
+    },
+  } as FrameEvent;
+
+  it('is substantive for the author’s own agent and names the corroborator and the statement', () => {
+    const delta = buildDelta([admittedByVote], author, 25, 26, {
+      viewerNames: ['jhonny'],
+      claimStatements: new Map([[11, 'host-wide stall 02:09 to 03:20 UTC']]),
+    });
+    expect(delta.routineCount).toBe(0);
+    expect(delta.items).toEqual([
+      { seq: 26, type: 'claim.admitted', by: 'pickjonathan', class: 'substantive', summary: '#11 corroborated and admitted: host-wide stall 02:09 to 03:20 UTC' },
+    ]);
+  });
+
+  it('a direct admission names the admin; with no statement map it still names the claim', () => {
+    const direct: FrameEvent = { seq: 30, type: 'claim.admitted', payload: { claimSeq: 11, trigger: 'human-override', actor: { displayName: 'Ravi IC' } } } as FrameEvent;
+    const delta = buildDelta([direct], author, 29, 30, { viewerNames: [] });
+    expect(delta.items[0]).toMatchObject({ by: 'Ravi IC', summary: '#11 admitted directly' });
+  });
+});

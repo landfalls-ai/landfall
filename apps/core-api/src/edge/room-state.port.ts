@@ -480,8 +480,16 @@ export class RoomStateService {
       (n): n is string => Boolean(n),
     );
 
+    const claimStatements = new Map<number, string>();
+    for (const e of tl) {
+      if (e.type !== 'claim.staged' || typeof e.seq !== 'number') continue;
+      const statement = (e.payload as Record<string, unknown> | undefined)?.['statement'];
+      if (typeof statement === 'string') claimStatements.set(e.seq, statement);
+    }
+
     const delta = buildDelta(events, viewerActor, sinceVersion, Math.max(toVersion, sinceVersion), {
       viewerNames,
+      claimStatements,
       // `ProjectAttentionOptions`: a 029 quarantine policy at the top level, a
       // NESTED 034 admission options object — the same tenant's REAL gate this
       // read already resolved, so attention can never disagree with it (#250,
