@@ -20,6 +20,7 @@ import {
   CreateIncidentSchema,
   isAgentOnlyEventType,
   isHumanOnlyEventType,
+  isServerOnlyEventType,
   ListIncidentsQuerySchema,
   ROOM_EVENT_PAYLOAD_SCHEMAS,
   SeverityChangedPayloadSchema,
@@ -137,6 +138,15 @@ export class IncidentsController {
     // same shape as the human-only check above.
     if (!req.user?.edge && isAgentOnlyEventType(body.type)) {
       throw new ForbiddenException('agent-only event type');
+    }
+    // 2026-09-28 (room copy and declare), PR review: the alert that opened
+    // the room (`incident.triggered`) and the severity it proposed
+    // (`severity.proposed`) are written in-process by the trigger paths
+    // (`appendSystemEvent`), never through this route. Refused for every
+    // principal, so the header can truthfully word a proposal by the source
+    // of that alert and nobody can post an alert of their own into a room.
+    if (isServerOnlyEventType(body.type)) {
+      throw new ForbiddenException(`${body.type} is written by Landfall when an alert opens an incident`);
     }
     // PR review: `context.attached`/`context.detached` posted through this
     // generic route only get their payload SHAPE validated below — they skip

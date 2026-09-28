@@ -15,6 +15,12 @@ export interface IncidentMeta {
    */
   proposedSeverity: string | null;
   proposedSeverityBasis: string | null;
+  /**
+   * What opened the room (`incident.triggered.source`: `datadog`,
+   * `edge-investigation`, ...), or null for a hand-declared one. The severity
+   * chip's hover words a proposal by it.
+   */
+  alertSource: string | null;
   /** 2026-09-28: the short description given when the incident was declared. */
   description: string | null;
   /** Feature 20260818 (incident-lifecycle-workflows): a separate axis from
@@ -72,6 +78,7 @@ export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
     severity: (inner.severity as string | null | undefined) ?? null,
     proposedSeverity: (inner.proposedSeverity as string | null | undefined) ?? null,
     proposedSeverityBasis: (inner.proposedSeverityBasis as string | null | undefined) ?? null,
+    alertSource: (inner.alertSource as string | null | undefined) ?? null,
     description: (inner.description as string | null | undefined) ?? null,
     stage: (inner.stage as LifecycleStage | null | undefined) ?? null,
     number: (inner.number as number | null | undefined) ?? null,

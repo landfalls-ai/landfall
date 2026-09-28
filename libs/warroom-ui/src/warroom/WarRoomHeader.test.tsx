@@ -122,6 +122,26 @@ describe('WarRoomHeader — title and severity chip', () => {
     expect(html).toContain('datadog priority=P2');
   });
 
+  // PR review: the hover names what opened the room, and claims no alert when
+  // the room came from somewhere else.
+  it("words a proposal's hover by the source that opened the room", () => {
+    const datadog = renderToStaticMarkup(
+      <WarRoomHeader
+        {...baseProps}
+        severity={null}
+        proposedSeverity="sev2"
+        proposedSeverityBasis="datadog priority=P2"
+        proposedSeveritySource="datadog"
+      />,
+    );
+    expect(datadog).toContain('Proposed SEV2 by the Datadog alert that opened this room (datadog priority=P2)');
+    const local = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} severity={null} proposedSeverity="sev4" proposedSeveritySource="edge-investigation" />,
+    );
+    expect(local).toContain('when a teammate&#x27;s local investigation opened this room');
+    expect(local).not.toContain('alert');
+  });
+
   it('the severity of record wins over a proposal', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} severity="sev1" proposedSeverity="sev3" />);
     expect(html).toContain('SEV1');

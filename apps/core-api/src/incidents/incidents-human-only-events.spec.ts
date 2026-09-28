@@ -7,7 +7,7 @@
 // through unchanged. Same principal-keyed construction as
 // incidents-edge-timeline.spec.ts.
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { AGENT_ONLY_EVENT_TYPES, HUMAN_ONLY_EVENT_TYPES } from '@landfall/contracts';
+import { AGENT_ONLY_EVENT_TYPES, HUMAN_ONLY_EVENT_TYPES, SERVER_ONLY_EVENT_TYPES } from '@landfall/contracts';
 import { IncidentsController } from './incidents.controller';
 import type { IncidentsService } from './incidents.service';
 import type { AdmissionGateService } from '../vetting/admission-gate.service';
@@ -40,6 +40,7 @@ function validPayload(type: string): Record<string, unknown> {
     case 'canvas.layout.saved': return { scope: 'shared', layout: { v: 1, order: [], size: {} } };
     // 2026-09-28 (room copy and declare)
     case 'severity.changed': return { severity: 'sev2', previous: 'sev3' };
+    case 'incident.opened': return { title: 'Checkout errors', severity: 'sev2' };
     default: return { status: 'resolved' };
   }
 }
@@ -170,6 +171,48 @@ describe('POST events: context.attached / context.detached are refused on the ge
     const { controller, incidents } = build();
     await expect(
       controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(edgeSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+});
+
+// 2026-09-28 (room copy and declare), PR review: an agent could append an
+// `incident.opened` through this route and set the severity of record under a
+// declarer name it typed itself. It is human-only now (the it.each above
+// covers the 403); this pins the exact shape the review described.
+describe('POST events: an agent cannot declare, or re-declare, an incident', () => {
+  it('an edge principal posting incident.opened with a severity and a name is refused before anything is appended', async () => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(
+        SLUG,
+        INCIDENT,
+        { type: 'incident.opened', expectedSeq: 1, payload: { severity: 'sev1', displayName: 'Dana', title: 'Declared by an agent' } },
+        reqAs(edgeSession),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+});
+
+// 2026-09-28 (room copy and declare), PR review: the alert that opened a room
+// and the severity it proposed are Landfall's own record. The trigger paths
+// append them in-process; this route refuses them for every principal, so
+// nobody can post an alert or a proposal the header would then attribute to
+// "the Datadog alert that opened this room".
+describe('POST events: server-only event types are refused for every principal', () => {
+  it.each(SERVER_ONLY_EVENT_TYPES)('%s from a member session is a 403', async (type) => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: { severity: 'sev1', source: 'datadog' } }, reqAs(webSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+
+  it.each(SERVER_ONLY_EVENT_TYPES)('%s from an edge/guest principal is a 403', async (type) => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: { severity: 'sev1', basis: 'agent says so' } }, reqAs(edgeSession)),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(incidents.appendEvent).not.toHaveBeenCalled();
   });

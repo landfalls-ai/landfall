@@ -1013,10 +1013,25 @@ describe('renderMessage — declare, severity and pin lines', () => {
     expect(render({ seq: 0, type: 'incident.opened', payload: { number: 3 } })).toBe('');
   });
 
-  it('a declaration with only a title (a script, no name) still reads', () => {
-    const html = render({ seq: 1, type: 'incident.opened', payload: { title: 'Collab run' } });
+  it('a declaration with only a title (no name on the profile) still reads', () => {
+    const html = render({ seq: 0, type: 'incident.opened', payload: { title: 'Collab run' } });
     expect(html).toContain('Incident declared');
     expect(html).toContain('Collab run');
+  });
+
+  // PR review: only the seq-0 row, which the server writes when it creates
+  // the incident, is the declaration. A later `incident.opened` (the raw API,
+  // an old script) never reads as "declared this incident", whatever name or
+  // severity it carries.
+  it('an incident.opened after seq 0 is not a declaration line, even with a name in it', () => {
+    expect(
+      render({ seq: 7, type: 'incident.opened', payload: { title: 'Checkout errors', severity: 'sev1', displayName: 'Dana' } }),
+    ).toBe('');
+    expect(render({ seq: 1, type: 'incident.opened', payload: { title: 'Collab run' } })).toBe('');
+  });
+
+  it('a row with no seq (not yet confirmed) is not a declaration either', () => {
+    expect(render({ type: 'incident.opened', payload: { title: 'Checkout errors', displayName: 'Dana' } })).toBe('');
   });
 
   it('a severity change says who set it, to what, and what it was', () => {

@@ -382,14 +382,21 @@ export class IncidentsService {
     // Feature 20260817-095429: the same stamp on the human-only decision events
     // (resolve/reopen, pin/unpin, applied-externally) so their system lines can
     // name who acted without a second lookup.
+    // 2026-09-28 (room copy and declare), PR review: the client's own
+    // `displayName` is dropped FIRST, whether or not the lookup finds one. It
+    // used to survive a failed or empty lookup, so "overwritten" held only
+    // when the profile read succeeded. `incident.opened` is human-only now,
+    // so the room's "<name> declared this incident" is always the server's
+    // word for who appended it.
     if (dto.type === 'chat.message' || isHumanOnlyEventType(dto.type)) {
       const user = await this.prisma.user
         .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
         .catch(() => null);
       const displayName = user?.displayName?.trim() || user?.email || undefined;
-      if (displayName) {
-        dto = { ...dto, payload: { ...(dto.payload ?? {}), displayName } };
-      }
+      const payload: Record<string, unknown> = { ...(dto.payload ?? {}) };
+      delete payload['displayName'];
+      if (displayName) payload['displayName'] = displayName;
+      dto = { ...dto, payload };
     }
     const appended = await this.appendInternal(slug, incidentId, dto, 'human', actor);
     // 20260903-223324 (suggest-only remediation): the human's record that a

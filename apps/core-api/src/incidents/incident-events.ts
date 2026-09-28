@@ -317,6 +317,16 @@ export function applyEvent(
   event: ProjectableEvent,
 ): IncidentState {
   switch (event.type) {
+    // 2026-09-28 (room copy and declare), PR review: folded from EVERY
+    // `incident.opened`, deliberately, not only the seq-0 one. Every one in
+    // the stream is written either by the server when it creates the
+    // incident or by a signed-in person: the type is human-only, so an
+    // edge/guest (agent) principal gets a 403, and the acting member's name
+    // is stamped server-side. A later one is therefore a person re-titling
+    // the room, which is theirs to do; the room just never shows it as the
+    // declaration (`isDeclarationRow` requires seq 0). Folding only the first
+    // would also silently blank the title of every incident titled the older
+    // way (create, then a titled `incident.opened` at seq 1) on its next refold.
     case 'incident.opened':
       return {
         ...state,
@@ -327,7 +337,10 @@ export function applyEvent(
         description: readString(event.payload, 'description') ?? state.description,
       };
     // 2026-09-28 (room copy and declare): the trigger's proposal, folded into
-    // its OWN field and never into `severity` (see the comment below).
+    // its OWN field and never into `severity` (see the comment below). Only
+    // Landfall writes it (`SERVER_ONLY_EVENT_TYPES`, refused on the public
+    // append route), right after the `incident.triggered` whose `source` the
+    // room header uses to say where the proposal came from.
     case 'severity.proposed':
       return {
         ...state,

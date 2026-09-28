@@ -45,9 +45,68 @@ export function severityChip(
   return null;
 }
 
-/** The chip's hover text: what it means and, for a proposal, where it came from. */
-export function severityChipTitle(chip: SeverityChip, basis?: string | null): string {
+/**
+ * The integrations an alert can open a room from, by the name people know
+ * them by. The ids are `incident.triggered.source` (`TRIGGER_PROVIDER_IDS` in
+ * `@landfall/contracts`); a source missing here reads as its raw id rather
+ * than blank.
+ */
+const ALERT_SOURCE_NAMES: Record<string, string> = {
+  cloudwatch: 'CloudWatch',
+  datadog: 'Datadog',
+  coralogix: 'Coralogix',
+  sentry: 'Sentry',
+  pagerduty: 'PagerDuty',
+  opsgenie: 'Opsgenie',
+  github: 'GitHub',
+  alertmanager: 'Alertmanager',
+  buzz: 'Buzz',
+  grafana: 'Grafana',
+  'cortex-xdr': 'Cortex XDR',
+};
+
+/**
+ * Where a severity proposal came from, as the words after "Proposed SEV2".
+ *
+ * PR review (2026-09-28): this used to say "from the alert" whatever the
+ * source. A proposal is only ever written by Landfall when something opens a
+ * room (`severity.proposed` is refused on the public append route), so its
+ * source is the room's own `incident.triggered.source`, and not every source
+ * is an alert: a room can open from a teammate's local investigation, a
+ * heartbeat going quiet, or a vendor's status page. `null` when the room has
+ * no trigger source at all, in which case the hover names none.
+ */
+export function proposalOrigin(source: string | null | undefined): string | null {
+  const s = typeof source === 'string' ? source.trim() : '';
+  if (!s) return null;
+  switch (s) {
+    case 'manual':
+      return 'when this room was opened by hand';
+    case 'edge-investigation':
+      return "when a teammate's local investigation opened this room";
+    case 'heartbeat':
+      return 'when a heartbeat check went quiet';
+    case 'vendor-status':
+      return "from a vendor's status page";
+    case 'remote':
+      return 'by an alert from a connected data source';
+    default:
+      return `by the ${ALERT_SOURCE_NAMES[s] ?? s} alert that opened this room`;
+  }
+}
+
+/**
+ * The chip's hover text: what it means and, for a proposal, where it came
+ * from (`source` is the room's `incident.triggered.source`, see
+ * {@link proposalOrigin}).
+ */
+export function severityChipTitle(
+  chip: SeverityChip,
+  basis?: string | null,
+  source?: string | null,
+): string {
   if (!chip.proposed) return `Severity ${severityLabel(chip.value)}, set by a person in this room`;
-  const from = basis && basis.trim() ? ` (${basis.trim()})` : '';
-  return `Proposed ${severityLabel(chip.value)} from the alert${from}. Nobody has set a severity yet.`;
+  const origin = proposalOrigin(source);
+  const why = basis && basis.trim() ? ` (${basis.trim()})` : '';
+  return `Proposed ${severityLabel(chip.value)}${origin ? ` ${origin}` : ''}${why}. Nobody has set a severity yet.`;
 }

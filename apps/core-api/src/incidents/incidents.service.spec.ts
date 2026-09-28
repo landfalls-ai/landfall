@@ -206,3 +206,69 @@ describe('IncidentsService.create — the declaration event (FR-021)', () => {
     expect(realtime.publishIncidentEvent).not.toHaveBeenCalled();
   });
 });
+
+// 2026-09-28 (room copy and declare), PR review: `incident.opened` is a
+// human-only type now, so the public append stamps the acting member's own
+// name on it, and a name the client typed never survives, not even when the
+// profile read fails. The room renders the seq-0 row as "<name> declared this
+// incident", so this is what keeps that line from being forged.
+describe('IncidentsService.appendEvent — the declarer name is the server\'s word', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  function buildAppend(findUnique: jest.Mock) {
+    const { service } = build({ user: { findUnique } });
+    const appendInternal = jest
+      .spyOn(service as unknown as { appendInternal: (...args: unknown[]) => Promise<unknown> }, 'appendInternal')
+      .mockResolvedValue({ seq: 3 });
+    return { service, appendInternal };
+  }
+
+  it('overwrites a displayName the client put on an incident.opened with the member\'s own', async () => {
+    const findUnique = jest.fn(async () => ({ displayName: 'Dana Levi', email: 'dana@acme.test' }));
+    const { service, appendInternal } = buildAppend(findUnique);
+    await service.appendEvent(
+      SLUG,
+      INCIDENT,
+      { type: 'incident.opened', expectedSeq: 3, payload: { title: 'x', severity: 'sev1', displayName: 'Someone Else' } },
+      ACTOR,
+    );
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: ACTOR } }));
+    expect(appendInternal).toHaveBeenCalledWith(
+      SLUG,
+      INCIDENT,
+      { type: 'incident.opened', expectedSeq: 3, payload: { title: 'x', severity: 'sev1', displayName: 'Dana Levi' } },
+      'human',
+      ACTOR,
+    );
+  });
+
+  it.each(['incident.opened', 'chat.message', 'severity.changed'])(
+    'drops a client-supplied displayName on %s when the profile read fails',
+    async (type) => {
+      const findUnique = jest.fn(async () => {
+        throw new Error('db down');
+      });
+      const { service, appendInternal } = buildAppend(findUnique);
+      await service.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 3, payload: { text: 'hi', displayName: 'Dana' } }, ACTOR);
+      const sent = appendInternal.mock.calls[0]?.[2] as { payload: Record<string, unknown> };
+      expect(sent.payload).toEqual({ text: 'hi' });
+    },
+  );
+
+  it('drops it when the profile has neither a name nor an email', async () => {
+    const findUnique = jest.fn(async () => null);
+    const { service, appendInternal } = buildAppend(findUnique);
+    await service.appendEvent(SLUG, INCIDENT, { type: 'incident.opened', expectedSeq: 3, payload: { title: 'x', displayName: 'Dana' } }, ACTOR);
+    const sent = appendInternal.mock.calls[0]?.[2] as { payload: Record<string, unknown> };
+    expect(sent.payload).toEqual({ title: 'x' });
+  });
+
+  it('reads no profile for a type that is neither chat nor human-only', async () => {
+    const findUnique = jest.fn(async () => ({ displayName: 'Dana Levi', email: null }));
+    const { service, appendInternal } = buildAppend(findUnique);
+    const dto = { type: 'edge.note', expectedSeq: 3, payload: { text: 'n' } };
+    await service.appendEvent(SLUG, INCIDENT, dto, ACTOR);
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(appendInternal).toHaveBeenCalledWith(SLUG, INCIDENT, dto, 'human', ACTOR);
+  });
+});

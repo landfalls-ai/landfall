@@ -2,7 +2,12 @@
 // event types that only a human member session may append. Both consumers
 // (the controller's 403 and the service's displayName stamping) read this
 // helper, so the list cannot drift between them.
-import { HUMAN_ONLY_EVENT_TYPES, isHumanOnlyEventType } from '../src';
+import {
+  HUMAN_ONLY_EVENT_TYPES,
+  isHumanOnlyEventType,
+  isServerOnlyEventType,
+  SERVER_ONLY_EVENT_TYPES,
+} from '../src';
 
 describe('HUMAN_ONLY_EVENT_TYPES', () => {
   it('names resolution, pin/unpin, applied-externally, stage advance, and the room-context decisions', () => {
@@ -25,8 +30,11 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
         'repo.mapping.confirmed',
         // specs/20260921-190000-shared-canvas-wall
         'canvas.layout.saved',
-        // 2026-09-28 (room copy and declare): the severity of record
+        // 2026-09-28 (room copy and declare): the severity of record, and
+        // the declaration itself (PR review: an agent must not declare or
+        // re-declare, and the declarer's name is the server's to stamp)
         'severity.changed',
+        'incident.opened',
       ].sort(),
     );
   });
@@ -42,5 +50,22 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
   it('classifies types', () => {
     for (const t of HUMAN_ONLY_EVENT_TYPES) expect(isHumanOnlyEventType(t)).toBe(true);
     for (const t of ['chat.message', 'edge.finding', 'agent.query', 'status', '']) expect(isHumanOnlyEventType(t)).toBe(false);
+  });
+});
+
+// 2026-09-28 (room copy and declare), PR review: the alert that opened a room
+// and the severity it proposed are Landfall's own record, never a client's.
+describe('SERVER_ONLY_EVENT_TYPES', () => {
+  it("names the trigger's alert and its severity proposal, and nothing else", () => {
+    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual(['incident.triggered', 'severity.proposed']);
+  });
+  it('never overlaps the human-only list: a type is either a person\'s or the server\'s', () => {
+    for (const t of SERVER_ONLY_EVENT_TYPES) expect(isHumanOnlyEventType(t)).toBe(false);
+    for (const t of HUMAN_ONLY_EVENT_TYPES) expect(isServerOnlyEventType(t)).toBe(false);
+  });
+  it('leaves the declaration and the decision to people', () => {
+    expect(isServerOnlyEventType('incident.opened')).toBe(false);
+    expect(isServerOnlyEventType('severity.changed')).toBe(false);
+    expect(isServerOnlyEventType('chat.message')).toBe(false);
   });
 });

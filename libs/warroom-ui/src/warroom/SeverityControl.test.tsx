@@ -25,6 +25,28 @@ describe('<SeverityControl>', () => {
     expect(html).not.toContain('ds-badge--warning');
   });
 
+  // PR review: the hover says where a proposal came from, by the source that
+  // opened the room, never "from the alert" for a room no alert opened.
+  it("names the proposal's source in the hover, and no alert when there is none", () => {
+    const html = renderToStaticMarkup(
+      <SeverityControl
+        severity={null}
+        proposedSeverity="sev2"
+        proposedBasis="pagerduty urgency=high"
+        proposedSource="pagerduty"
+        onSetSeverity={noop}
+      />,
+    );
+    expect(html).toContain('Proposed SEV2 by the PagerDuty alert that opened this room (pagerduty urgency=high)');
+    const heartbeat = renderToStaticMarkup(
+      <SeverityControl severity={null} proposedSeverity="sev3" proposedSource="heartbeat" onSetSeverity={noop} />,
+    );
+    expect(heartbeat).toContain('Proposed SEV3 when a heartbeat check went quiet');
+    const unknown = renderToStaticMarkup(<SeverityControl severity={null} proposedSeverity="sev3" onSetSeverity={noop} />);
+    expect(unknown).toContain('Proposed SEV3. Nobody has set a severity yet.');
+    expect(unknown).not.toContain('alert');
+  });
+
   it('with neither, it offers to set one', () => {
     const html = renderToStaticMarkup(<SeverityControl severity={null} onSetSeverity={noop} />);
     expect(html).toContain('Set severity');

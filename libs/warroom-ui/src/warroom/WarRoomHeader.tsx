@@ -149,6 +149,11 @@ export interface WarRoomHeaderProps {
   /** Why the proposal said what it did (hover text). */
   proposedSeverityBasis?: string | null;
   /**
+   * What opened the room (`incident.triggered.source`), so the hover says
+   * where the proposal came from rather than assuming an alert.
+   */
+  proposedSeveritySource?: string | null;
+  /**
    * 2026-09-28: the severity control (`SeverityControl`). When given it IS
    * the severity chip; without it the header shows a static chip.
    */
@@ -352,6 +357,7 @@ export function WarRoomHeader({
   severity,
   proposedSeverity = null,
   proposedSeverityBasis = null,
+  proposedSeveritySource = null,
   severitySlot,
   title = null,
   description = null,
@@ -413,7 +419,7 @@ export function WarRoomHeader({
           <span
             className={`ds-badge wr-severity-chip${chip.proposed ? ' wr-severity-chip--proposed' : severityTone(chip.value) !== 'neutral' ? ` ds-badge--${severityTone(chip.value)}` : ''}`}
             data-testid="severity-chip"
-            title={severityChipTitle(chip, proposedSeverityBasis)}
+            title={severityChipTitle(chip, proposedSeverityBasis, proposedSeveritySource)}
           >
             {severityLabel(chip.value)}
             {chip.proposed ? ' proposed' : ''}

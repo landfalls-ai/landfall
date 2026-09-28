@@ -86,9 +86,19 @@ export function codeRefLabel(ref: {
  * declarer's name; a legacy bare one (`payload: {}` plus the stamped number)
  * says nothing a reader needs, so it stays out of the feed, and out of the
  * "is the room empty?" check.
+ *
+ * Only the seq-0 row is the declaration (PR review). The server writes it in
+ * the same transaction that creates the incident, with the declarer's name
+ * read from their profile. A later `incident.opened` is somebody re-titling
+ * the room through the raw API, not the moment it was declared, so it is
+ * never shown as "declared this incident".
  */
-export function isDeclarationRow(e: { type: string; payload?: Record<string, unknown> | null }): boolean {
-  if (e.type !== 'incident.opened') return false;
+export function isDeclarationRow(e: {
+  type: string;
+  seq?: number;
+  payload?: Record<string, unknown> | null;
+}): boolean {
+  if (e.type !== 'incident.opened' || e.seq !== 0) return false;
   const p = e.payload ?? {};
   const title = typeof p['title'] === 'string' ? p['title'].trim() : '';
   const name = typeof p['displayName'] === 'string' ? p['displayName'].trim() : '';
@@ -1406,7 +1416,9 @@ export function renderMessage(
 
     // 2026-09-28 (room copy and declare): the declaration, as the room's first
     // line: who declared it, what it is called, how bad, and what they said.
-    // A bare legacy declaration (no name, no title) is not a row at all.
+    // A bare legacy declaration (no name, no title) is not a row at all, and
+    // neither is any `incident.opened` after seq 0 (see isDeclarationRow). The
+    // name is the server's stamp, never what a client sent.
     case 'incident.opened': {
       if (!isDeclarationRow(e)) return null;
       const by = typeof p.displayName === 'string' && p.displayName.trim() ? friendlyName(p.displayName) : null;

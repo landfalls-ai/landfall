@@ -113,10 +113,41 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   // a person accepting or changing it is this event, which also carries the
   // member's `displayName` so the room can say who set it.
   'severity.changed',
+  // 2026-09-28 (room copy and declare), PR review: declaring an incident is a
+  // person's act. `incident.opened` carries the title and the severity of
+  // record the projection folds, and the room renders its seq-0 row as
+  // "<name> declared this incident". Left open, an agent could append one
+  // through the generic route and set the severity of record (which the
+  // header then calls "set by a person") under whatever `displayName` it
+  // typed. Human-only closes both: an edge/guest principal gets the 403, and
+  // the server stamps the acting member's own `displayName`, overwriting any
+  // the client sent. The server's own declaration at create time is written
+  // in-process (`IncidentsService.create`), not through this route.
+  'incident.opened',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
   return (HUMAN_ONLY_EVENT_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * 2026-09-28 (room copy and declare), PR review: timeline event types only
+ * Landfall itself writes, in-process, when an alert opens an incident. The
+ * trigger gateway, self-monitoring and the local-investigation resolver
+ * append `incident.triggered` (the alert: its source, title and entity) and
+ * `severity.proposed` (the severity that alert proposes) through
+ * `appendSystemEvent`, never through `POST /o/:slug/incidents/:id/events`.
+ *
+ * Refused on that public route for EVERY principal. The room header words a
+ * proposal by the source of the alert that opened the room ("Proposed SEV2 by
+ * the Datadog alert that opened this room"), which is only true if no client
+ * can post a proposal, or an alert, of its own. An agent that thinks the
+ * severity is wrong says so in the room; a person sets it (`severity.changed`).
+ */
+export const SERVER_ONLY_EVENT_TYPES = ['incident.triggered', 'severity.proposed'] as const;
+export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
+export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {
+  return (SERVER_ONLY_EVENT_TYPES as readonly string[]).includes(type);
 }
 
 /**

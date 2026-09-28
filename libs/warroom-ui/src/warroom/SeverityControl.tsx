@@ -24,6 +24,12 @@ export interface SeverityControlProps {
   proposedSeverity?: string | null;
   /** Why the proposal said what it did, for the hover text. */
   proposedBasis?: string | null;
+  /**
+   * What opened the room (`incident.triggered.source`, e.g. `datadog`,
+   * `edge-investigation`), so the hover says where a proposal came from
+   * instead of assuming an alert. See `proposalOrigin` in lib/severity.ts.
+   */
+  proposedSource?: string | null;
   /** An archived room shows the chip, with no way to change it. */
   archived?: boolean;
   pending?: boolean;
@@ -36,6 +42,7 @@ export function SeverityControl({
   severity,
   proposedSeverity = null,
   proposedBasis = null,
+  proposedSource = null,
   archived = false,
   pending = false,
   error,
@@ -71,14 +78,14 @@ export function SeverityControl({
   if (archived) {
     if (!chip) return null;
     return (
-      <span className={classes.join(' ')} data-testid="severity-chip" title={severityChipTitle(chip, proposedBasis)}>
+      <span className={classes.join(' ')} data-testid="severity-chip" title={severityChipTitle(chip, proposedBasis, proposedSource)}>
         {label}
       </span>
     );
   }
 
   const title = chip
-    ? `${severityChipTitle(chip, proposedBasis)} Click to ${chip.proposed ? 'accept or pick' : 'change'} the severity.`
+    ? `${severityChipTitle(chip, proposedBasis, proposedSource)} Click to ${chip.proposed ? 'accept or pick' : 'change'} the severity.`
     : 'No severity yet. Click to set one.';
 
   return (
@@ -120,7 +127,7 @@ export function SeverityControl({
                 }}
               >
                 <b>{severityLabel(level)}</b> {SEVERITY_HINT[level]}
-                {current ? ' · current' : suggested ? ' · proposed by the alert' : ''}
+                {current ? ' · current' : suggested ? ' · proposed' : ''}
               </button>
             );
           })}

@@ -386,6 +386,11 @@ describe('filterChatEvents — declaration and severity lines', () => {
     expect(filterChatEvents([bare], 'all')).toEqual([]);
   });
 
+  it('leaves out an incident.opened after seq 0: only the one the server wrote at create time is the declaration', () => {
+    const later: IncidentEvent = { ...declared, seq: 4, payload: { title: 'Renamed', severity: 'sev1', displayName: 'Dana' } };
+    expect(filterChatEvents([declared, later], 'all').map((e) => e.seq)).toEqual([0]);
+  });
+
   it('keeps both out of a sub-investigation tab: they belong to the whole room', () => {
     expect(filterChatEvents([declared, severity], 'u-dana')).toEqual([]);
   });

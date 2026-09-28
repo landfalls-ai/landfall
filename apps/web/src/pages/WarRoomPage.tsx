@@ -519,6 +519,7 @@ export function WarRoomPage({
           severity={meta.severity}
           proposedSeverity={meta.proposedSeverity}
           proposedSeverityBasis={meta.proposedSeverityBasis}
+          proposedSeveritySource={meta.alertSource}
           title={meta.title}
           description={meta.description}
           severitySlot={
@@ -526,6 +527,7 @@ export function WarRoomPage({
               severity={meta.severity}
               proposedSeverity={meta.proposedSeverity}
               proposedBasis={meta.proposedSeverityBasis}
+              proposedSource={meta.alertSource}
               archived={archived}
               pending={severityCtl.pending}
               error={severityCtl.error}

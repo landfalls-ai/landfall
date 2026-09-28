@@ -284,6 +284,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         severity={meta.severity}
         proposedSeverity={meta.proposedSeverity}
         proposedSeverityBasis={meta.proposedSeverityBasis}
+        proposedSeveritySource={meta.alertSource}
         title={meta.title}
         description={meta.description}
         severitySlot={
@@ -291,6 +292,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             severity={meta.severity}
             proposedSeverity={meta.proposedSeverity}
             proposedBasis={meta.proposedSeverityBasis}
+            proposedSource={meta.alertSource}
             archived={archived}
             pending={severityCtl.pending}
             error={severityCtl.error}
