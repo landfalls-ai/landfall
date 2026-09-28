@@ -3,7 +3,7 @@
 // sent comms status updates. Tiles the data can't back are omitted.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getIncidentEvents, listCommsMessages, getOnCallJoinStates } from '../api';
+import { getIncidentEvents, listCommsMessages, getOnCallJoinStates, type OutboundMessage } from '../api';
 import { Badge, SectionLabel, StatusDot, providerLabel, severityTone, statusTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
@@ -21,6 +21,46 @@ import { useResolveIncident } from '@landfall/warroom-ui';
 /** "1 update approved" / "3 updates approved". */
 export function updatesApprovedLabel(n: number): string {
   return `${n} ${n === 1 ? 'update' : 'updates'} approved`;
+}
+
+/**
+ * The Updates list: every approved update, newest first. An update is several
+ * lines (headline, status, cause, next update), so its body keeps its line
+ * breaks, as it does in the Comms tab's ledger; a collapsed span read every
+ * update as one run-on line.
+ */
+export function StatusUpdates({
+  sent,
+}: {
+  sent: ReadonlyArray<Pick<OutboundMessage, 'messageId' | 'kind' | 'body' | 'approvedByName' | 'simulated'>>;
+}): React.ReactElement {
+  return (
+    <div>
+      <div className="doc-section-title">Updates</div>
+      {sent.length > 0 ? (
+        <div className="doc-rows">
+          {[...sent].reverse().map((m) => (
+            <div key={m.messageId} className="doc-row">
+              <span className="doc-row-time">{m.kind}</span>
+              <span style={{ flex: 1, minWidth: 220 }}>
+                <span className="doc-prose" data-testid="status-update-body" style={{ display: 'block', whiteSpace: 'pre-line' }}>
+                  {m.body}
+                </span>
+                <span className="sp-update-attr" style={{ display: 'block' }}>
+                  {m.approvedByName ? `Approved by ${m.approvedByName}` : 'Approved'}
+                  {m.simulated ? ' · recorded in the room, not delivered' : ''}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="doc-prose">
+          No updates yet. An update shows here once a person approves it on the Comms tab.
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function StatusPage({
@@ -237,29 +277,7 @@ export function StatusPage({
         </div>
       )}
 
-      <div>
-        <div className="doc-section-title">Updates</div>
-        {sent.length > 0 ? (
-          <div className="doc-rows">
-            {[...sent].reverse().map((m) => (
-              <div key={m.messageId} className="doc-row">
-                <span className="doc-row-time">{m.kind}</span>
-                <span style={{ flex: 1, minWidth: 220 }}>
-                  <span className="doc-prose">{m.body}</span>
-                  <span className="sp-update-attr" style={{ display: 'block' }}>
-                    {m.approvedByName ? `Approved by ${m.approvedByName}` : 'Approved'}
-                    {m.simulated ? ' · recorded in the room, not delivered' : ''}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="doc-prose">
-            No updates yet. An update shows here once a person approves it on the Comms tab.
-          </p>
-        )}
-      </div>
+      <StatusUpdates sent={sent} />
 
       <div className="doc-footer-note">
         Every update here was approved by a person. The live investigation feed shows findings as
