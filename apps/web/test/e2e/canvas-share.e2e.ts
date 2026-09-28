@@ -10,10 +10,12 @@
 // composes on a real page, in both themes.
 //
 // Deliberately NOT re-tested here, because it already has thorough, cheaper
-// cover: the full adoption transition table (`layoutAdoption.test.ts`), the
-// fold picking the latest seq (`sharedLayout.test.ts`), the client-side size
-// refusal (`canvas-layout-event.spec.ts`), and the read-only gating
-// (`CanvasPanel.test.tsx`'s own render test).
+// cover: the full adoption transition table (`layoutAdoption.test.ts`), each
+// edit reaching it through the hook (`useSharedLayout.test.tsx`) and through
+// the panel's hide, show, pin and unpin handlers (`CanvasPanel.wallEdits.
+// test.tsx`), the fold picking the latest seq (`sharedLayout.test.ts`), the
+// client-side size refusal (`canvas-layout-event.spec.ts`), and the read-only
+// gating (`CanvasPanel.test.tsx`'s own render test).
 //
 // Stubbed at the network boundary, the `canvas-polish.e2e.ts` pattern: no
 // docker, no core-api, no account.
@@ -28,7 +30,7 @@ const SHOTS = path.join(__dirname, '__screenshots__');
 const T0 = '2026-09-21T06:00:00.000Z';
 const NOW = '2026-09-27T09:00:00.000Z';
 
-const ME = { displayName: 'Jonathan Pick', email: 'jonathan@acme.com', kind: 'member', sessionOrganization: { slug: SLUG, name: 'Acme' } };
+const ME = { displayName: 'Lee', email: 'lee@acme.com', kind: 'member', sessionOrganization: { slug: SLUG, name: 'Acme' } };
 const BAR = { corroborators: 1, requireHumanInChain: true, requireMemberCorroborator: false, verificationSubstitutesOneCorroborator: true };
 const BARS = { observation: BAR, correlation: BAR, causal: BAR, directive: BAR };
 const POLICY = { kind: 'incident', bars: BARS, freshnessMs: 1_800_000, demoteOnStale: false, autoAdmitVerifiedObservations: true };
@@ -212,9 +214,9 @@ for (const theme of ['light', 'dark'] as const) {
 // Automated review of #2273: `share()` used to read `roomAppend.error` after
 // an `await`, a stale-closure bug that meant a fresh caller's first failure
 // always surfaced the generic fallback rather than the real reason — and
-// nothing exercised the path (`useSharedLayout.ts` has no dedicated unit
-// test, matching this package's own precedent for hook-level glue; this is
-// the ONE place it can be proven against a REAL rejection).
+// nothing exercised the path. `useSharedLayout.test.tsx` drives the hook's
+// edits in the node runner, but a real rejection from the network is only
+// available here.
 test('a real 403 surfaces its own message, not the generic fallback', async ({ page }) => {
   await stubApi(page, EVENTS_BASE, { postFailure: { status: 403, message: 'human-only event type' } });
   await signIn(page);
@@ -279,7 +281,7 @@ test.describe('an arrangement made before any share', () => {
     const before = await wallOrder(page);
     expect(before).toHaveLength(2);
 
-    // Dana drags the first card onto the second, by its handle.
+    // Lee, the viewer, drags the first card onto the second, by its handle.
     const handle = await card(page, before[0]).locator('.wg-drag').boundingBox();
     const target = await card(page, before[1]).boundingBox();
     if (!handle || !target) throw new Error('cards not laid out');
@@ -292,14 +294,14 @@ test.describe('an arrangement made before any share', () => {
     // Persisted like any other own arrangement.
     await expect.poll(() => storedAdoption(page)).toEqual({ v: 1, state: 'own', seq: -1 });
 
-    // Maya shares the ORIGINAL order while Dana's room is open.
+    // Maya shares the ORIGINAL order while Lee's room is open.
     stubbed.later.push(shareEvent(5, before, 'Maya'));
     const offer = page.locator('.wr-layout-offer');
     await expect(offer).toBeVisible({ timeout: 10_000 });
     await expect(offer).toContainText('Maya shared a new arrangement');
     expect(await wallOrder(page)).toEqual(mine);
 
-    // "Use it" still takes the room's arrangement when Dana wants it.
+    // "Use it" still takes the room's arrangement when Lee wants it.
     await offer.getByRole('button', { name: 'Use it' }).click();
     await expect.poll(() => wallOrder(page)).toEqual(before);
     await expect(page.locator('.wr-layout-offer')).toHaveCount(0);
@@ -330,12 +332,38 @@ test.describe('an arrangement made before any share', () => {
     expect(await wallOrder(page)).toEqual(['edge-widget-1', 'edge-widget-2']);
   });
 
+  test("a viewer who hid a card through its ⋯ menu first is offered the next share", async ({ page }) => {
+    const stubbed = await stubApi(page, EVENTS_BASE);
+    await signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(ROOM);
+    await expect(card(page, 'edge-widget-1')).toBeVisible();
+    await expect(card(page, 'edge-widget-2')).toBeVisible();
+
+    // Lee hides one card and does nothing else to the wall.
+    await page.locator('[data-widget-menu="edge-widget-1"]').click();
+    await page.getByRole('menuitem', { name: 'Hide' }).click();
+    await expect(card(page, 'edge-widget-1')).toHaveCount(0);
+    await expect.poll(() => storedAdoption(page)).toEqual({ v: 1, state: 'own', seq: -1 });
+
+    // Maya shares while Lee's room is open.
+    stubbed.later.push(shareEvent(5, ['edge-widget-2', 'edge-widget-1'], 'Maya'));
+    const offer = page.locator('.wr-layout-offer');
+    await expect(offer).toBeVisible({ timeout: 10_000 });
+    await expect(offer).toContainText('Maya shared a new arrangement');
+    // Offered, not applied: the record still says what Lee chose, and the card
+    // Lee hid stays hidden.
+    expect(await storedAdoption(page)).toEqual({ v: 1, state: 'own', seq: -1 });
+    await expect(card(page, 'edge-widget-1')).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/canvas-share-05-offer-after-hide-light.png` });
+  });
+
   test("a trip into a teammate's sub-investigation and back does not apply the shared wall over the viewer's own", async ({ page }) => {
     await stubApi(page, [...EVENTS_BASE, shareEvent(5, ['edge-widget-2', 'edge-widget-1'], 'Maya')]);
     await signIn(page);
     await page.addInitScript(
       ({ a, l }) => {
-        // Dana already looked at Maya's share and kept her own order.
+        // Lee already looked at Maya's share and kept their own order.
         window.localStorage.setItem(a, JSON.stringify({ v: 1, state: 'own', seq: 5 }));
         window.localStorage.setItem(l, JSON.stringify({ v: 1, order: ['edge-widget-1', 'edge-widget-2'], size: {} }));
       },

@@ -368,8 +368,14 @@ one of them started with no record at all.
   The record now carries the key it was read for and is re-read during render when the key changes.
 
 Cover: `layoutAdoption.test.ts` (the transition table, both paths through the same storage the
-hook uses), `CanvasPanel.test.tsx` (first render offers rather than applies over a stored
-arrangement), and four `canvas-share.e2e.ts` walkthroughs (drag then a share arrives while the room
-is open; an untouched wall follows silently; a layout from an older build; a sub-investigation
-round trip). Run against the code before these fixes, the three overwrite cases fail and the
-untouched-wall case passes, as it should on both.
+hook uses), `useSharedLayout.test.tsx` (the hook's own `move`, `resize`, `reset` and `noteCurated`
+writing the record, for an `unset`, a `following` and an `own` viewer, and the next share then
+offered), `CanvasPanel.wallEdits.test.tsx` (the panel's hide, show, show all, pin and unpin
+handlers, each selected from the real menu), `CanvasPanel.test.tsx` (first render offers rather
+than applies over a stored arrangement, the load-time inference), and five `canvas-share.e2e.ts`
+walkthroughs (drag then a share arrives while the room is open; hide through the card's menu then a
+share arrives; an untouched wall follows silently; a layout from an older build; a
+sub-investigation round trip). Removing any one `claim` from the hook or any one `noteCurated` call
+from the panel fails at least one node test; the Playwright file is a record, not a CI gate. Run
+against the code before these fixes, the overwrite walkthroughs fail and the untouched-wall case
+passes, as it should on both.
