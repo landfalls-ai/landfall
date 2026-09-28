@@ -10,16 +10,19 @@ import type { IncidentEvent } from '../../api/incidents';
 import { useCanvasLayout, type CanvasLayoutApi } from './useCanvasLayout';
 import { useAppendRoomEvent } from './useAppendRoomEvent';
 import { latestSharedLayout } from '../state/sharedLayout';
+import { layoutKey, loadLayout } from '../state/canvasLayout';
 import {
   adoptShared,
   adoptionKey,
+  afterWallEdit,
   decideAdoption,
   justShared,
   keepMine as keepMineTransition,
   loadAdoption,
-  markDiverged,
+  resolveAdoption,
   saveAdoption,
   type LayoutAdoption,
+  type WallEdit,
 } from '../state/layoutAdoption';
 
 export interface PendingShare {
@@ -47,6 +50,12 @@ export interface SharedLayoutApi extends CanvasLayoutApi {
   adopt: () => void;
   /** The offer's "Keep mine" — dismisses without touching the rendered wall. */
   keepMine: () => void;
+  /** The viewer deliberately changed which cards their wall holds (hid or
+   * showed one, pinned or unpinned one). A viewer who had never touched the
+   * wall now owns it, so a later share is offered instead of applied.
+   * `move`/`resize`/`reset` above record their own edit; nothing else needs
+   * to call this for them. */
+  noteCurated: () => void;
 }
 
 export function useSharedLayout(
@@ -59,13 +68,22 @@ export function useSharedLayout(
   const roomAppend = useAppendRoomEvent(slug, incident);
 
   const key = adoptionKey(slug, incident, scope);
-  const [adoption, setAdoption] = React.useState<LayoutAdoption>(() => loadAdoption(key));
+  const storedLayoutKey = layoutKey(slug, incident, scope);
+  // A wall arranged while this record still said `unset` (before sharing
+  // existed, or on a build that did not record the edit) is the viewer's own:
+  // `resolveAdoption` reads the stored layout as the proof.
+  const [adoption, setAdoption] = React.useState<LayoutAdoption>(() => resolveAdoption(loadAdoption(key), loadLayout(storedLayoutKey)));
   // Mirrors `useCanvasLayout`'s own key-change reload: switching scope (the
   // shared wall <-> a sub-investigation) must not carry the WRONG scope's
-  // adoption record across — found by the senior design review.
+  // adoption record across — found by the senior design review. Runs on mount
+  // too, which is where an inferred `own` gets written down, so storage says
+  // what the wall already behaves as.
   React.useEffect(() => {
-    setAdoption(loadAdoption(key));
-  }, [key]);
+    const stored = loadAdoption(key);
+    const resolved = resolveAdoption(stored, loadLayout(storedLayoutKey));
+    if (resolved !== stored) saveAdoption(key, resolved);
+    setAdoption(resolved);
+  }, [key, storedLayoutKey]);
   const persist = React.useCallback(
     (next: LayoutAdoption) => {
       setAdoption(next);
@@ -98,14 +116,30 @@ export function useSharedLayout(
   const pendingShare: PendingShare | null =
     adoption.state === 'own' && shared && shared.seq > adoption.seq ? { seq: shared.seq, sharedBy: shared.sharedBy } : null;
 
+  // Every deliberate edit to the wall goes through here first. This used to
+  // fire only for a `following` viewer, so a viewer who arranged their wall
+  // before ever following a share stayed `unset` and the next share
+  // overwrote their arrangement silently. `afterWallEdit` returns the same
+  // object when nothing changes, so an `own` viewer's drag writes nothing.
+  const claim = (edit: WallEdit): void => {
+    const next = afterWallEdit(adoption, edit);
+    if (next !== adoption) persist(next);
+  };
   const move: CanvasLayoutApi['move'] = (ids, fromId, toId) => {
-    if (adoption.state === 'following') persist(markDiverged(adoption));
+    claim('arrange');
     cardLayout.move(ids, fromId, toId);
   };
   const resize: CanvasLayoutApi['resize'] = (id, size) => {
-    if (adoption.state === 'following') persist(markDiverged(adoption));
+    claim('arrange');
     cardLayout.resize(id, size);
   };
+  // No caller today (`research.md` R14), which also said a Reset control must
+  // count as the viewer's own arrangement the moment one exists.
+  const reset: CanvasLayoutApi['reset'] = () => {
+    claim('arrange');
+    cardLayout.reset();
+  };
+  const noteCurated = (): void => claim('curate');
 
   const share = React.useCallback(
     async (ids: readonly string[]) => {
@@ -159,7 +193,7 @@ export function useSharedLayout(
     sizeOf: cardLayout.sizeOf,
     move,
     resize,
-    reset: cardLayout.reset,
+    reset,
     snapshot: cardLayout.snapshot,
     replaceAll: cardLayout.replaceAll,
     share,
@@ -168,5 +202,6 @@ export function useSharedLayout(
     pendingShare,
     adopt,
     keepMine,
+    noteCurated,
   };
 }
