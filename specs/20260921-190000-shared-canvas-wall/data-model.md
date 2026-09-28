@@ -46,7 +46,7 @@ Kept beside — not inside — the existing per-viewer `CanvasLayout` record, un
 | Field | Type | Meaning |
 |---|---|---|
 | `v` | `1` | Schema version, same idiom as every other `warroom` state module. |
-| `state` | `'unset' \| 'own' \| 'following'` | See `research.md` R5 for the full transition table. `unset`: never arranged, never decided about a share. `own`: has a deliberate arrangement (made one, or explicitly kept it over an offered share). `following`: mirrors the shared arrangement and keeps mirroring it until diverged. |
+| `state` | `'unset' \| 'own' \| 'following'` | See `research.md` R5 for the full transition table. `unset`: never arranged, never decided about a share (any deliberate edit to the wall ends it, and a stored layout under an `unset` record reads as `own`, `research.md` R15). `own`: has a deliberate arrangement (made one, or explicitly kept it over an offered share). `following`: mirrors the shared arrangement and keeps mirroring it until diverged. |
 | `seq` | `number` | For `following`: the shared seq currently being mirrored. For `own`: the highest shared seq already seen/dismissed, so only a STRICTLY newer share is offered again. For `unset`: unused (`-1`). |
 
 This is the client-side answer to the spec's "three persisted states, not two" requirement — it is

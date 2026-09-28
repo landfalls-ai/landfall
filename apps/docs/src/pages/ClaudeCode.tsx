@@ -186,7 +186,7 @@ export function ClaudeCode(): React.ReactElement {
                 <td><span className="mono">get_signal_catalog</span></td>
                 <td>
                   List the telemetry sources and signals your organization has connected, narrowed
-                  to a pinned component when the room pinned one.
+                  to the sources people attached to the room when they attached any.
                 </td>
               </tr>
               <tr>

@@ -34,7 +34,7 @@ import type {
   QuarantineTrigger,
   VettingEvent,
 } from './types';
-import { isHumanKind, voterKey } from './types';
+import { isHumanKind, onAuthorsSide, voterKey } from './types';
 import { projectVetting } from './vetting';
 
 export { GOVERNANCE_EVENT_TYPES };
@@ -549,11 +549,10 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
   // Feature 20260904-095747 (D1/D3, FR-004): the human an AGENT author acts
   // for is excluded from the tally exactly as `admission.ts` excludes them
   // from the bar, so the card's "0 for" and the bar's "needs a corroborator
-  // other than you" can never disagree.
-  const owningHuman = claim.author.kind === 'agent' && claim.author.humanActorId ? claim.author.humanActorId : undefined;
+  // other than you" can never disagree. 2026-09-29: so is an agent acting for
+  // the person who staged it by hand (`onAuthorsSide`, the one rule).
   const positions: GovernancePosition[] = (claim.positions ?? [])
-    .filter((c) => voterKey(c.actor) !== authorKey)
-    .filter((c) => !(owningHuman && c.actor.kind !== 'agent' && c.actor.humanActorId === owningHuman))
+    .filter((c) => !onAuthorsSide(c.actor, claim.author))
     .map((c) => ({ by: displayOf(c.actor), position: c.position === 'corroborate' ? 'support' : 'oppose', ...(c.reason ? { reason: c.reason } : {}), at: c.at }));
   const verifications = ctx.verificationsBySeq.get(claim.seq) ?? [];
   const bar: FindingBar = {

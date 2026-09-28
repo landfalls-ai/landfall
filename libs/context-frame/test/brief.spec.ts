@@ -1,7 +1,7 @@
 // brief.spec.ts — feature 116, US1. assembleFrame() composes existing
 // judgments (projectVetting/projectClaims/classifyClaims/projectTracks)
 // correctly, including the gate-off trap classifyClaims itself documents.
-import { admittedEvent, stagedEvent, positionEvent, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
+import { admittedEvent, autonomousModeEnabledEvent, stagedEvent, positionEvent, projectAttention, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
 import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
 import { assembleFrame, renderAwaitingDecisionLine, AWAITING_DECISION_PREFIX, type AssembleFrameOptions } from '../src/brief';
 import type { FrameEvent, FrameIncidentSummary, FrameParticipant } from '../src/types';
@@ -343,6 +343,53 @@ describe('assembleFrame — an agent viewer receives only the claims it may see 
     expect(assembleFrame(events(), noParticipants, baseOpts(true)).brief.awaitingDecision).toHaveLength(1);
   });
 
+  it('agrees with the vote requests the same agent is sent (2026-09-29)', () => {
+    // The brief and the attention projection answer "may this agent read this
+    // claim?" with one shared function; this pins that they cannot drift.
+    const raviAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi', displayName: 'Ravi IC', edgeAgentLabel: 'Codex', kind: 'agent' };
+    const all = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'dana saw the pool drain', actor: dana }, T(5))),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'ravi saw the replica lag', actor: ravi }, T(6))),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'ravi agent saw a retry storm', actor: raviAgent }, T(7))),
+    ];
+    const viewer = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' };
+    const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer });
+    const attention = projectAttention(all as never, { ...danaAgent, agentInstanceId: 'ag-dana' }, { admission: { gateEnabled: true } });
+
+    // Both withhold the same two claims. The brief shows the agent its own
+    // person's claim; the vote requests do not ask the agent to vote on it,
+    // because it needs a vote from someone other than that person.
+    expect(frame.brief.awaitingDecision.map((it) => it.seq)).toEqual([0]);
+    expect(attention.votesAwaited).toEqual([]);
+    expect(attention.waitingForPeople?.count).toBe(2);
+    const agentFacing = JSON.stringify({ brief: frame.brief, attention });
+    expect(agentFacing).not.toContain('replica lag');
+    expect(agentFacing).not.toContain('retry storm');
+  });
+
+  it('with autonomous mode on, shows every agent the observations waiting for a vote, and still nothing above them', () => {
+    // Feature 20260920-132909 (US2): agents alone may admit a plain
+    // observation while a person has switched the mode on, and they can only
+    // agree with what they are shown. The brief and the vote requests show it
+    // together; a root-cause claim stays held back from both.
+    const raviAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi', displayName: 'Ravi IC', edgeAgentLabel: 'Codex', kind: 'agent' };
+    const all = [
+      wrap(autonomousModeEnabledEvent({ actor: ravi, reason: 'stepping away' }, T(4))),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'ravi agent saw a retry storm', actor: raviAgent }, T(5))),
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the retry storm caused the outage', actor: ravi }, T(6))),
+    ];
+    const viewer = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' };
+    const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer });
+    const attention = projectAttention(all as never, { ...danaAgent, agentInstanceId: 'ag-dana' }, { admission: { gateEnabled: true } });
+
+    expect(frame.brief.awaitingDecision.map((it) => it.seq)).toEqual([1]);
+    expect(attention.votesAwaited.map((v) => v.claimSeq)).toEqual([1]);
+    expect(attention.waitingForPeople?.count).toBe(1);
+    const agentFacing = JSON.stringify({ brief: frame.brief, attention });
+    expect(agentFacing).toContain('retry storm');
+    expect(agentFacing).not.toContain('caused the outage');
+  });
+
   it('once admitted, every agent receives it as established', () => {
     // dana's own vote never counts on her agent's claim; ravi's corroboration plus an admin admit enters it
     const all = [...events(), wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))), wrap(admittedEvent({ claimSeq: 0, trigger: 'human-override', actor: ravi, reason: 'reproduced on staging' }, T(7)))];
@@ -371,6 +418,18 @@ describe('assembleFrame — an established item says who vouched for it (2026-09
       trigger: 'bar-met',
       corroborators: [{ by: 'Ravi IC', kind: 'member', reason: 'checked CloudWatch myself' }],
     });
+  });
+
+  it('never lists a person author’s own agent, whose vote does not count (2026-09-29)', () => {
+    const events = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'host-wide stall 02:09 to 03:20 UTC', actor: dana }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: danaAgent, reason: 'my own person' }, T(6))),
+    ];
+    // Dana and her own agent alone do not admit it.
+    expect(assembleFrame(events, noParticipants, baseOpts(true)).brief.established).toEqual([]);
+    events.push(wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi, reason: 'checked CloudWatch myself' }, T(7))));
+    const item = assembleFrame(events, noParticipants, baseOpts(true)).brief.established.find((it) => it.seq === 0);
+    expect(item?.admission?.corroborators).toEqual([{ by: 'Ravi IC', kind: 'member', reason: 'checked CloudWatch myself' }]);
   });
 
   it('names a sibling agent with its harness label', () => {

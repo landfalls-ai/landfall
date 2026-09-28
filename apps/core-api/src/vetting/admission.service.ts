@@ -26,6 +26,7 @@ import {
   CLAIM_EVENT_TYPES,
   demotedEvent,
   KIND_POLICIES,
+  onAuthorsSide,
   policyTightenedEvent,
   positionEvent,
   projectClaims,
@@ -79,26 +80,34 @@ export const AUTHOR_VOTE_MESSAGE = 'Posting this already counted as your vote. I
 /** @deprecated kept for existing importers; the same text as `AUTHOR_VOTE_MESSAGE`. */
 export const AUTHOR_AGENT_VOTE_MESSAGE = AUTHOR_VOTE_MESSAGE;
 
+/** The refusal an agent sees voting on a claim the person it acts for staged
+ * by hand (2026-09-29). The agent votes for that person, whose post already
+ * counted, so the claim still needs someone else. */
+export const OWN_PERSON_VOTE_MESSAGE = 'The person you act for posted this, so it already counts as their vote. It needs a vote from someone other than them.';
+
 /**
  * Whether `voter`'s position on a claim by `author` is a second vote from the
  * author's side, which `decideAdmission` never counts (FR-007: any second vote
- * by the author is refused):
- *   - the author itself: the same voter key (`voterKey`), whether the author
- *     is the authoring agent instance or a person who staged it by hand;
- *   - a person (non-agent) voting on a claim the agent acting for them posted.
- * A sibling agent of the same person (another instance) is NOT the author and
- * stays allowed, as does anyone else. Mirrors `libs/vetting/src/admission.ts`'s
- * author-key and `isOwner` exclusions; it does not change what counts.
+ * by the author is refused). The side is `onAuthorsSide`, the one rule the
+ * bar, the tally, the brief and the record all count by:
+ *   - the author itself: the same voter key, whether the author is the
+ *     authoring agent instance or a person who staged it by hand;
+ *   - a person (non-agent) voting on a claim the agent acting for them posted;
+ *   - an agent voting on a claim the person it acts for staged by hand
+ *     (2026-09-29).
+ * A sibling agent of the same person (another instance) is NOT the author of
+ * an agent's claim and stays allowed, as does anyone else.
  */
 export function isAuthorsOwnVote(voter: ActorRef, author: ActorRef | undefined): boolean {
-  if (!author) return false;
-  if (voterKey(voter) === voterKey(author)) return true;
-  return Boolean(author.kind === 'agent' && voter.kind !== 'agent' && author.humanActorId && voter.humanActorId === author.humanActorId);
+  return onAuthorsSide(voter, author);
 }
 
 /** The refusal text for a vote `isAuthorsOwnVote` refuses. */
 export function authorsOwnVoteMessage(voter: ActorRef, author: ActorRef): string {
-  return author.kind === 'agent' && voter.kind !== 'agent' ? OWN_AGENT_VOTE_MESSAGE : AUTHOR_VOTE_MESSAGE;
+  if (voterKey(voter) === voterKey(author)) return AUTHOR_VOTE_MESSAGE;
+  if (author.kind === 'agent' && voter.kind !== 'agent') return OWN_AGENT_VOTE_MESSAGE;
+  if (author.kind !== 'agent' && voter.kind === 'agent') return OWN_PERSON_VOTE_MESSAGE;
+  return AUTHOR_VOTE_MESSAGE;
 }
 
 // The gate resolution itself moved to AdmissionGateService — see that file's

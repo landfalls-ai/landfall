@@ -4,6 +4,7 @@
 // disclosure. String-rendered (react-dom/server, no jsdom).
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  AUTONOMOUS_ENABLE_TITLE,
   AUTONOMOUS_OFF_TEXT,
   AUTONOMOUS_ON_TEXT,
   AutonomousModeBanner,
@@ -65,5 +66,11 @@ describe('copy', () => {
     expect(AUTONOMOUS_ON_TEXT).not.toContain('—');
     expect(AUTONOMOUS_OFF_TEXT).not.toContain('—');
     expect(AUTONOMOUS_OFF_TEXT).toContain('people in the room corroborate it');
+    expect(AUTONOMOUS_ENABLE_TITLE).not.toContain('—');
+  });
+
+  it('says what agents are shown while it is on (2026-09-29)', () => {
+    expect(AUTONOMOUS_ON_TEXT).toContain('Agents are shown the plain observations waiting for a vote');
+    expect(AUTONOMOUS_ENABLE_TITLE).toContain('every agent in the room is shown the plain observations waiting for a vote');
   });
 });

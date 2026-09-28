@@ -10,16 +10,19 @@ import type { IncidentEvent } from '../../api/incidents';
 import { useCanvasLayout, type CanvasLayoutApi } from './useCanvasLayout';
 import { useAppendRoomEvent } from './useAppendRoomEvent';
 import { latestSharedLayout } from '../state/sharedLayout';
+import { layoutKey, loadLayout } from '../state/canvasLayout';
 import {
   adoptShared,
   adoptionKey,
+  afterWallEdit,
   decideAdoption,
   justShared,
   keepMine as keepMineTransition,
   loadAdoption,
-  markDiverged,
+  resolveAdoption,
   saveAdoption,
   type LayoutAdoption,
+  type WallEdit,
 } from '../state/layoutAdoption';
 
 export interface PendingShare {
@@ -47,6 +50,12 @@ export interface SharedLayoutApi extends CanvasLayoutApi {
   adopt: () => void;
   /** The offer's "Keep mine" — dismisses without touching the rendered wall. */
   keepMine: () => void;
+  /** The viewer deliberately changed which cards their wall holds (hid or
+   * showed one, pinned or unpinned one). A viewer who had never touched the
+   * wall now owns it, so a later share is offered instead of applied.
+   * `move`/`resize`/`reset` above record their own edit; nothing else needs
+   * to call this for them. */
+  noteCurated: () => void;
 }
 
 export function useSharedLayout(
@@ -59,16 +68,36 @@ export function useSharedLayout(
   const roomAppend = useAppendRoomEvent(slug, incident);
 
   const key = adoptionKey(slug, incident, scope);
-  const [adoption, setAdoption] = React.useState<LayoutAdoption>(() => loadAdoption(key));
-  // Mirrors `useCanvasLayout`'s own key-change reload: switching scope (the
-  // shared wall <-> a sub-investigation) must not carry the WRONG scope's
-  // adoption record across — found by the senior design review.
+  const storedLayoutKey = layoutKey(slug, incident, scope);
+  // A wall arranged while this record still said `unset` (before sharing
+  // existed, or on a build that did not record the edit) is the viewer's own:
+  // `resolveAdoption` reads the stored layout as the proof.
+  const read = (): LayoutAdoption => resolveAdoption(loadAdoption(key), loadLayout(storedLayoutKey));
+  // The record carries the key it was read for. Switching scope (the shared
+  // wall <-> a sub-investigation) must never let one scope's record decide
+  // for another, and this used to be a reload in an effect: the render right
+  // after the switch still held the OLD scope's record, and the decision
+  // effect below ran on it against the NEW scope's share. Back from a
+  // sub-investigation nobody had shared into (`unset`, seq -1), that read the
+  // shared wall's share as news and applied it over the viewer's own
+  // arrangement. Re-reading while rendering (React's "adjust state when a prop
+  // changes" pattern) means no effect ever sees a mismatched pair.
+  const [record, setRecord] = React.useState<{ key: string; adoption: LayoutAdoption }>(() => ({ key, adoption: read() }));
+  let adoption = record.adoption;
+  if (record.key !== key) {
+    adoption = read();
+    setRecord({ key, adoption });
+  }
+  // Write an inferred `own` down, so storage says what the wall already
+  // behaves as. Only ever from `unset` to `own`; never overwrites an answer.
   React.useEffect(() => {
-    setAdoption(loadAdoption(key));
-  }, [key]);
+    const stored = loadAdoption(key);
+    const resolved = resolveAdoption(stored, loadLayout(storedLayoutKey));
+    if (resolved !== stored) saveAdoption(key, resolved);
+  }, [key, storedLayoutKey]);
   const persist = React.useCallback(
     (next: LayoutAdoption) => {
-      setAdoption(next);
+      setRecord({ key, adoption: next });
       saveAdoption(key, next);
     },
     [key],
@@ -90,7 +119,8 @@ export function useSharedLayout(
     // off a change this effect itself caused, in a loop bounded only by
     // `decideAdoption`'s own no-op convergence (which the pure-function tests
     // prove, not this effect). `persist` only changes when `key` (the scope) does,
-    // already the OTHER effect's job below. This effect reacts to exactly two
+    // and a scope switch already hands this effect the new scope's record in the
+    // same render (see `record` above). This effect reacts to exactly two
     // things: a fold result changing, or an adoption record changing — nothing else.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adoption, shared]);
@@ -98,14 +128,30 @@ export function useSharedLayout(
   const pendingShare: PendingShare | null =
     adoption.state === 'own' && shared && shared.seq > adoption.seq ? { seq: shared.seq, sharedBy: shared.sharedBy } : null;
 
+  // Every deliberate edit to the wall goes through here first. This used to
+  // fire only for a `following` viewer, so a viewer who arranged their wall
+  // before ever following a share stayed `unset` and the next share
+  // overwrote their arrangement silently. `afterWallEdit` returns the same
+  // object when nothing changes, so an `own` viewer's drag writes nothing.
+  const claim = (edit: WallEdit): void => {
+    const next = afterWallEdit(adoption, edit);
+    if (next !== adoption) persist(next);
+  };
   const move: CanvasLayoutApi['move'] = (ids, fromId, toId) => {
-    if (adoption.state === 'following') persist(markDiverged(adoption));
+    claim('arrange');
     cardLayout.move(ids, fromId, toId);
   };
   const resize: CanvasLayoutApi['resize'] = (id, size) => {
-    if (adoption.state === 'following') persist(markDiverged(adoption));
+    claim('arrange');
     cardLayout.resize(id, size);
   };
+  // No caller today (`research.md` R14), which also said a Reset control must
+  // count as the viewer's own arrangement the moment one exists.
+  const reset: CanvasLayoutApi['reset'] = () => {
+    claim('arrange');
+    cardLayout.reset();
+  };
+  const noteCurated = (): void => claim('curate');
 
   const share = React.useCallback(
     async (ids: readonly string[]) => {
@@ -159,7 +205,7 @@ export function useSharedLayout(
     sizeOf: cardLayout.sizeOf,
     move,
     resize,
-    reset: cardLayout.reset,
+    reset,
     snapshot: cardLayout.snapshot,
     replaceAll: cardLayout.replaceAll,
     share,
@@ -168,5 +214,6 @@ export function useSharedLayout(
     pendingShare,
     adopt,
     keepMine,
+    noteCurated,
   };
 }

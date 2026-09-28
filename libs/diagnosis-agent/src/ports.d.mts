@@ -187,11 +187,21 @@ export type AgentHypothesis = {
   evidence: string[];
 };
 
-/** `propose_remediation`'s payload. SUGGESTION ONLY — a human applies it outside Landfall. */
+/**
+ * `propose_remediation`'s payload. SUGGESTION ONLY: a human applies it outside
+ * Landfall. The host shows it as a fix only when it rests on an evidence-backed
+ * hypothesis; `temporary` puts it in the fast-fix lane instead of the durable one.
+ */
 export type AgentProposal = {
   description: string;
   dryRunPreview: string;
   status: 'proposed';
+  /** A quick, temporary action that stops the impact while the durable fix is made. Absent for the durable fix. */
+  temporary?: boolean;
+  /** Present with `temporary`: what the action affects while it is in place. */
+  blastRadius?: string;
+  /** Present with `temporary`: how to reverse it. */
+  undo?: string;
 };
 
 /** A widget's own default window (`@landfall/widget-catalog`'s `TimeWindow`). */

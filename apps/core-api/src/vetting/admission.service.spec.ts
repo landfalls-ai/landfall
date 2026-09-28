@@ -26,6 +26,7 @@ import {
   AUTHOR_AGENT_VOTE_MESSAGE,
   AUTHOR_VOTE_MESSAGE,
   OWN_AGENT_VOTE_MESSAGE,
+  OWN_PERSON_VOTE_MESSAGE,
   isAuthorsOwnVote,
 } from './admission.service';
 import type { IncidentsService } from '../incidents/incidents.service';
@@ -524,25 +525,32 @@ describe('AdmissionService.position — a vote on your own agent\'s claim is ref
     expect(AUTHOR_AGENT_VOTE_MESSAGE).toBe(AUTHOR_VOTE_MESSAGE);
   });
 
-  it('still records a vote by that person\'s own agent on their hand-staged claim (a sibling, not the author)', async () => {
+  // 2026-09-29: this used to be recorded and counted, so a person and their
+  // own agent admitted the person's observation with nobody else vouching.
+  it('refuses a vote by that person\'s own agent on their hand-staged claim: it needs someone else', async () => {
     const room = seedAgentClaim(MEMBER);
     const { service } = makeService(room.tl, true, MEMBERS_AGENT);
 
-    await service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate', agentInstanceId: MEMBERS_AGENT.agentInstanceId });
-
-    expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
+    await expect(
+      service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate', agentInstanceId: MEMBERS_AGENT.agentInstanceId }),
+    ).rejects.toMatchObject({ status: 409, message: OWN_PERSON_VOTE_MESSAGE });
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(0);
+    expect(room.tl.ofType('claim.admitted')).toHaveLength(0);
+    expect(OWN_PERSON_VOTE_MESSAGE).toBe('The person you act for posted this, so it already counts as their vote. It needs a vote from someone other than them.');
   });
 
-  it('isAuthorsOwnVote: the author itself, and a person on their own agent\'s claim; nothing else', () => {
+  it('isAuthorsOwnVote: the author, a person on their own agent\'s claim, an agent on its own person\'s claim; nothing else', () => {
     expect(isAuthorsOwnVote(MEMBER, MEMBERS_AGENT)).toBe(true);
     expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBERS_AGENT)).toBe(true);
     expect(isAuthorsOwnVote(MEMBER, { ...MEMBER })).toBe(true);
+    expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBER)).toBe(true);
+    expect(isAuthorsOwnVote({ ...MEMBERS_AGENT, agentInstanceId: 'edge-sam-2' }, MEMBER)).toBe(true);
     expect(isAuthorsOwnVote(ADMIN, MEMBERS_AGENT)).toBe(false);
     expect(isAuthorsOwnVote(ADMIN, MEMBER)).toBe(false);
     expect(isAuthorsOwnVote(AGENT, MEMBERS_AGENT)).toBe(false);
-    // sibling agents of the same person stay allowed, either way round
+    expect(isAuthorsOwnVote(AGENT, MEMBER)).toBe(false);
+    // a sibling agent on an agent's claim stays allowed
     expect(isAuthorsOwnVote({ ...MEMBERS_AGENT, agentInstanceId: 'edge-sam-2' }, MEMBERS_AGENT)).toBe(false);
-    expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBER)).toBe(false);
     expect(isAuthorsOwnVote(MEMBER, { ...MEMBERS_AGENT, humanActorId: '' })).toBe(false);
     expect(isAuthorsOwnVote(MEMBER, undefined)).toBe(false);
   });

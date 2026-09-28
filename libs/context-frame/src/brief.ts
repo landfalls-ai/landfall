@@ -30,7 +30,12 @@
 // stands unchanged: a WITHDRAWN claim still does not appear here. Two things that
 // were inert for want of this — FR-019's `own-line-ruled-out` interrupt trigger
 // and ALL of FR-023's exclusionary-first ordering — are live because of it.
+// 2026-09-29: the room's ❌ reaction (`chat.reaction` kind `ruled_out`) is the
+// same fact from a row in the conversation, and folds into `disproved` too
+// (`room-decisions.ts`).
 import {
+  agentMayReadClaim,
+  onAuthorsSide,
   projectClaims,
   projectGovernance,
   projectVetting,
@@ -57,6 +62,13 @@ import type {
   FrameParticipant,
 } from './types';
 import { lastRunStartedSeq, latestSteer, projectAttachments, projectListening } from './attachments';
+import {
+  leadTextOf,
+  projectReactionRuledOut,
+  resolutionOf,
+  RULE_OUT_TARGET_TYPES,
+  type ReactionRuledOut,
+} from './room-decisions';
 
 /** Narrow feature 034's `Claim` to `classifyClaims`'s input shape — the exact
  * conversion `incident-reader.ts`'s private `toClaimLikes` already performs,
@@ -112,20 +124,19 @@ const REASON_MAX = 200;
 
 /**
  * 2026-09-28: how an admitted claim got in. The corroborators listed are the
- * ones the gate COUNTS: the author itself and the human behind an agent
- * author are excluded here exactly as `admission.ts` excludes them from the
- * tally, so the brief never names a vote that did not count.
+ * ones the gate COUNTS: the author itself, the human behind an agent author
+ * and an agent acting for a person author are excluded here exactly as
+ * `admission.ts` excludes them from the tally (`onAuthorsSide`), so the brief
+ * never names a vote that did not count.
  */
 export function admissionOf(claim: Claim | undefined): FrameBriefAdmission | undefined {
   if (!claim || claim.state !== 'admitted') return undefined;
   const decision = [...(claim.history ?? [])].reverse().find((h) => h.state === 'admitted');
   const author = claim.author;
-  const owningHuman = author?.kind === 'agent' && author.humanActorId ? author.humanActorId : undefined;
   const isAuthor = (a: Claim['author']) =>
     Boolean(author) && a.humanActorId === author.humanActorId && (a.agentInstanceId ?? '') === (author.agentInstanceId ?? '');
-  const isOwner = (a: Claim['author']) => Boolean(owningHuman) && a.kind !== 'agent' && a.humanActorId === owningHuman;
   const corroborators: FrameBriefCorroborator[] = (claim.positions ?? [])
-    .filter((p) => p.position === 'corroborate' && !isAuthor(p.actor) && !isOwner(p.actor))
+    .filter((p) => p.position === 'corroborate' && !isAuthor(p.actor) && !onAuthorsSide(p.actor, author))
     .map((p) => {
       const reason = typeof p.reason === 'string' ? p.reason.trim() : '';
       return {
@@ -279,12 +290,46 @@ export function assembleFrame(
 
   const viewer = opts.viewer;
   const narrowed = Boolean(viewer?.agentInstanceId?.trim());
-  const ownClaim = (seq: number): boolean => {
-    const author = claimBySeq.get(seq)?.author;
-    if (!author || !viewer?.humanActorId || author.humanActorId !== viewer.humanActorId) return false;
-    return author.kind !== 'agent' || (author.agentInstanceId ?? '') === (viewer.agentInstanceId ?? '');
+  // The SAME rule the attention projection's vote requests apply
+  // (`@landfall/vetting`'s `agentMayReadClaim`), so an agent can never be
+  // handed a statement through one surface that the other withholds.
+  // While a person has switched autonomous mode on, that rule shows every
+  // agent the plain observations waiting for a vote, so agents can agree on
+  // them; the brief and the vote requests apply it together.
+  const readOpts = { autonomousMode: claimsProjection.isAutonomousModeOn === true };
+  const claimVisible = (seq: number): boolean => {
+    if (!narrowed) return true;
+    const source = claimBySeq.get(seq);
+    return agentMayReadClaim({ seq, author: source?.author, class: source?.class, state: source?.state }, viewer, confidenceInputs.admittedSeqs, readOpts);
   };
-  const claimVisible = (seq: number): boolean => !narrowed || confidenceInputs.admittedSeqs.has(seq) || ownClaim(seq);
+
+  // 2026-09-29: the rows people hold as ruled out with the ❌ reaction, keyed
+  // by the row. Only a lead (a chat row, a finding, a hypothesis, a claim) and
+  // never a quarantined one, whose words are hidden from everybody.
+  const rowBySeq = new Map<number, FrameEvent>();
+  for (const e of events) if (typeof e.seq === 'number') rowBySeq.set(e.seq, e);
+  const ruledOutRows = new Map<number, ReactionRuledOut>();
+  for (const r of projectReactionRuledOut(events)) {
+    const row = rowBySeq.get(r.targetSeq);
+    if (!row || !RULE_OUT_TARGET_TYPES.has(row.type) || quarantinedSeqs.has(r.targetSeq)) continue;
+    ruledOutRows.set(r.targetSeq, r);
+  }
+  // A claim IS the ruled-out lead when its own row was ruled out, or the
+  // finding/hypothesis row it was staged from was (the row the room reads it
+  // on: warroom-ui folds a claim onto its source row, and that row's chip
+  // then says "ruled out").
+  const ruledOutClaim = (seq: number, source: Claim | undefined): ReactionRuledOut | undefined => {
+    const own = ruledOutRows.get(seq);
+    if (own) return own;
+    for (const ref of source?.provenance ?? []) {
+      if ((ref.sourceType !== 'finding' && ref.sourceType !== 'hypothesis') || typeof ref.sourceSeq !== 'number') continue;
+      const cited = ruledOutRows.get(ref.sourceSeq);
+      if (cited) return cited;
+    }
+    return undefined;
+  };
+  const listedRows = new Set<number>();
+  const reactionDisproved: FrameBriefItem[] = [];
 
   const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [], awaitingDecision: [] };
   for (const claim of classified) {
@@ -294,17 +339,28 @@ export function assembleFrame(
     // already hidden (hide-not-delete), so listing it only showed agents an
     // "Open" line with blank text (observed live in room 160).
     if (source?.state === 'withdrawn') continue;
+    // 2026-09-29: a lead a person ruled out is not a working theory any more,
+    // and not established either while their ❌ stands: the room reads it as
+    // ruled out, and one lead sits in one place. It moves to `disproved`,
+    // under the claim's own statement (never the source row's, which this
+    // viewer may not be allowed to read), naming who ruled it out.
+    const ruled = ruledOutClaim(claim.seq, source);
+    if (ruled) {
+      listedRows.add(ruled.targetSeq);
+      reactionDisproved.push({ seq: claim.seq, statement: claim.statement, by: ruled.by.join(', '), basis: 'ruled-out-reaction' });
+      continue;
+    }
     const byName = authorDisplayName(source?.author);
     if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName, source));
     else brief.workingTheory.push(briefItemFor(claim, byName, source));
   }
 
   // T083 — what the room has actively DISPROVEN. Folded from `line.ruled_out`
-  // and from nothing else: a claim that failed to reach admission is merely
-  // uncorroborated (it is already a `workingTheory` above), and a WITHDRAWN
-  // claim is its author changing their mind. Neither is the room saying "we
-  // checked, it is not this", which is the only thing a reader may safely stop
-  // re-deriving.
+  // and (since 2026-09-29) a person's ❌ below, and from nothing else: a claim
+  // that failed to reach admission is merely uncorroborated (it is already a
+  // `workingTheory` above), and a WITHDRAWN claim is its author changing their
+  // mind. Neither is the room saying "we checked, it is not this", which is the
+  // only thing a reader may safely stop re-deriving.
   for (const ruledOut of projectRuledOutLines(events as unknown as EdgeTimelineEvent[])) {
     brief.disproved.push({
       seq: ruledOut.seq,
@@ -313,6 +369,46 @@ export function assembleFrame(
       basis: `ruled-out-${ruledOut.basis}`,
     });
   }
+
+  // 2026-09-29 — and what a person ruled out with ❌ (`chat.reaction` kind
+  // `ruled_out`), the same fact reached from a row in the conversation. Humans
+  // only (`ruledOutReactionOf`); a ❌ taken back reopens the lead. Claims were
+  // placed above; what remains is a ruled-out row no visible claim stands on,
+  // listed under its own words when this viewer may read them:
+  //   • a claim's own row that was not listed above is hidden, withdrawn or
+  //     quarantined for this viewer, so it is not listed here either;
+  //   • for an agent read with the gate on, a `gated` edge row (or a row that
+  //     follows one through `gatedSourceSeq`) is readable by its own author's
+  //     agents and otherwise only through a claim that entered, i.e. only via
+  //     the loop above: `admittedOnly`'s rule, failing closed when there is no
+  //     such claim;
+  //   • every other row is readable, including the source row of a withdrawn
+  //     claim. Withdrawing hides the CLAIM (hide-not-delete); the row it cited
+  //     stays in the room and in get_updates, and only a gated row's
+  //     visibility follows its claim, which the rule above already covers.
+  //     (Until 2026-09-29 a withdrawn claim hid every row it cited here, so an
+  //     unrelated withdrawal erased a person's ❌ on a Beacon hypothesis from
+  //     the brief while get_updates still said it.)
+  const gateHidesGated = narrowed && opts.gate.gateEnabled;
+  const gatedOwner = (row: FrameEvent): string | undefined => {
+    const p = row.payload ?? {};
+    const via = p['gatedSourceSeq'];
+    const source = typeof via === 'number' ? rowBySeq.get(via)?.payload : undefined;
+    const owner = (source?.['gated'] === true ? source : p)['humanActorId'];
+    return typeof owner === 'string' && owner ? owner : undefined;
+  };
+  for (const [targetSeq, ruled] of ruledOutRows) {
+    if (listedRows.has(targetSeq)) continue;
+    const row = rowBySeq.get(targetSeq)!;
+    if (row.type === 'claim.staged') continue;
+    const p = row.payload ?? {};
+    const gated = p['gated'] === true || typeof p['gatedSourceSeq'] === 'number';
+    if (gateHidesGated && gated && (!viewer?.humanActorId || gatedOwner(row) !== viewer.humanActorId)) continue;
+    const statement = leadTextOf(row);
+    if (!statement) continue;
+    reactionDisproved.push({ seq: targetSeq, statement, by: ruled.by.join(', '), basis: 'ruled-out-reaction' });
+  }
+  brief.disproved.push(...reactionDisproved.sort((a, b) => a.seq - b.seq));
 
   const tracks = projectTracks(events as unknown as RemediationEvent[], opts.incidentOpen);
   for (const proposal of [tracks.fast, tracks.mitigation]) {
@@ -346,11 +442,24 @@ export function assembleFrame(
   // Beacon is listening; the focus is the caller's, else derived (R14).
   const focus = opts.focus ?? deriveFocus(events);
 
+  // 2026-09-29: how the incident ended, in the words of the person who
+  // resolved it. `projectState` (the caller's summary) carries the status but
+  // not the note, so it is folded here from the same timeline; absent unless
+  // the latest status change is a resolution.
+  const resolution = resolutionOf(events);
+  const incident: FrameIncidentSummary = resolution
+    ? {
+        ...opts.incident,
+        ...(resolution.note ? { resolutionNote: resolution.note } : {}),
+        ...(resolution.by ? { resolvedBy: resolution.by } : {}),
+      }
+    : opts.incident;
+
   return {
     version: opts.version,
     asOfSeq: opts.asOfSeq,
     freshnessMs: opts.freshnessMs,
-    incident: opts.incident,
+    incident,
     brief,
     participants: presence,
     attachments: projectAttachments(events),

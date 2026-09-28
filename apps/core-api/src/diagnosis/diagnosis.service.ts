@@ -33,7 +33,9 @@ import type { AgentContext, AgentPorts } from './agent-ports';
 import { loadDiagnosisEngine, type RunScope } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
+import { latestBeaconSuggestion } from './beacon-suggestions';
+import { hypothesisClaimEvent } from './hypothesis-claim';
+import { projectClaims, type VettingEvent } from '@landfall/vetting';
 import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
@@ -549,7 +551,22 @@ export class DiagnosisService {
         enqueue('agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
       }
       // shared definition (feature 026 T003): same widget id/type/lines as the chat reactor.
-      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) }, sourceSeqs: statusWidgetSourceSeqs(status) });
+      // Rendered when its turn in the queue comes, not when it is queued, so
+      // each card shows the status as it stands when it lands. The suggestion
+      // check in the `proposal` port settles status.proposal from inside the
+      // queue; a card rendered at queue time could land after it showing an
+      // older phase or no suggestion.
+      queue = queue.then(() =>
+        this.append(slug, incidentId, 'agent.widget.executed', {
+          widgetId: STATUS_WIDGET_ID,
+          type: STATUS_WIDGET_TYPE,
+          status: 'rendered',
+          data: { lines: statusWidgetLines(status) },
+          sourceSeqs: statusWidgetSourceSeqs(status),
+        })
+          .then(() => undefined)
+          .catch((e) => this.logger.warn(`append agent.widget.executed: ${(e as Error).message}`)),
+      );
     };
 
     // `agent.run.started` already landed above (atomically, under the
@@ -558,8 +575,9 @@ export class DiagnosisService {
     // this environment; it then falls through to `agent.run.gaveup`).
     // feature 027: maintain BOTH remediation tracks (fast-stabilization +
     // production-mitigation) in a single always-live w-remediation widget. Emitted
-    // from the current timeline (findings/hypotheses); a track is only re-proposed
-    // when its content changed (idempotent supersession, preserves history).
+    // from the current timeline (the fixes the engine suggested, each resting on
+    // an evidence-backed hypothesis); a track is only re-proposed when its content
+    // changed (idempotent supersession, preserves history).
     const emitRemediation = () => enqueueTask(() => this.refreshRemediation(slug, incidentId));
 
     emitStatus();
@@ -878,9 +896,20 @@ export class DiagnosisService {
             emitStatus();
           },
           proposal: (p: Record<string, unknown>) => {
-            status.proposal = String(p.description ?? '');
             enqueue('agent.remediation.proposed', p);
-            emitStatus();
+            // 2026-09-29: the status card names a fix only when the lanes
+            // would carry it: Beacon's latest suggestion that rests on a
+            // hypothesis citing evidence Beacon read (beacon-suggestions.ts).
+            // It used to show every description the engine passed here, so a
+            // fix resting on a failed read, a refused one or none at all read
+            // as Beacon's suggested fix. Judged once the suggestion, and every
+            // read and hypothesis queued before it, have landed.
+            void enqueueTask(async () => {
+              const latest = latestBeaconSuggestion(await this.incidents.getTimeline(slug, incidentId), AGENT_ACTOR);
+              status.proposal = latest?.description ?? '';
+              status.proposalHypothesisSeq = latest?.hypothesis.seq;
+              emitStatus();
+            });
           },
         };
         // #1035: bounded — an engine that keeps repeating the same queries
@@ -920,7 +949,7 @@ export class DiagnosisService {
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
-        emitRemediation(); // re-derive both tracks from the findings/hypotheses just produced
+        emitRemediation(); // re-derive both tracks from the suggestions and hypotheses just produced
       } catch (e) {
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
         status.phase = 'gave up';
@@ -930,7 +959,13 @@ export class DiagnosisService {
         // error is swallowed, or the span reports success on a failed run.
         markActiveSpanError(e);
       }
-      await queue;
+      // Drain the queue, including what queued tasks add to it while it
+      // drains (the suggestion check re-renders the status card), so nothing
+      // this run writes lands after the run has returned.
+      for (let tail = queue; ; tail = queue) {
+        await tail;
+        if (tail === queue) break;
+      }
       },
       { 'incident.id': incidentId },
     );
@@ -955,8 +990,10 @@ export class DiagnosisService {
   /**
    * feature 027: (re)emit both remediation tracks + refresh the w-remediation
    * widget from the current timeline. Proposals are event-sourced `remediation.proposed`
-   * events carrying a `track` tag, so approval/execute are reused unchanged; only a
-   * changed track is re-proposed (idempotent supersession). Propose-only — nothing
+   * events carrying a `track` tag; only a changed track is re-proposed
+   * (idempotent supersession). A lane carries a fix only when Beacon's engine
+   * suggested one resting on an evidence-backed hypothesis (remediation-widget.ts);
+   * otherwise it says there is nothing to suggest yet. Suggest-only: nothing
    * executes here.
    */
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
@@ -985,13 +1022,13 @@ export class DiagnosisService {
 
     for (const ev of plan.proposals) await this.append(slug, incidentId, ev.type, ev.payload);
     if (plan.widgetRequested) await this.append(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
-    await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
+    if (plan.widgetExecuted) await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
   /**
    * Stage a `claim.staged` citing this hypothesis, idempotently (a re-proposal
    * on an unchanged hypothesis reuses the already-staged claim rather than
-   * duplicating it). Appended directly via `stagedEvent()` — the same pure
+   * duplicating it). Built by `hypothesisClaimEvent()` over `stagedEvent()` — the same pure
    * builder `AdmissionService.stage()` uses — rather than through that
    * service's HTTP-shaped `stage()` call, because `ParticipantActorService`
    * deliberately requires an `agentInstanceId` to be verified against a real
@@ -1015,15 +1052,9 @@ export class DiagnosisService {
     );
     if (existing) return existing.seq;
 
-    const ev = stagedEvent(
-      {
-        claimClass: 'causal',
-        statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`.trim(),
-        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }],
-        actor: { humanActorId: '', agentInstanceId: AGENT_ACTOR, displayName: 'Diagnosis Agent', kind: 'agent' },
-      },
-      new Date().toISOString(),
-    );
+    // The hypothesis in its own words; the link to it is the provenance ref
+    // (hypothesis-claim.ts has why the old `Hypothesis (seq N):` prefix went).
+    const ev = hypothesisClaimEvent(tl, hypothesisSeq, quote, new Date().toISOString());
     return this.append(slug, incidentId, ev.type, ev.payload);
   }
 

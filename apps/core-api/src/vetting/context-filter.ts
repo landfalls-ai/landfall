@@ -36,7 +36,9 @@
 // pieces stay exported for unit tests and for this file's own use.
 // ---------------------------------------------------------------------------
 import {
+  CLAIM_EVENT_TYPES,
   GOVERNANCE_EVENT_TYPES,
+  VETTING_EVENT_TYPES,
   projectClaims,
   projectVetting,
   voterKey,
@@ -59,17 +61,60 @@ export interface SeqRow {
   occurredAt?: string;
 }
 
+// ---- rows ABOUT another row (2026-09-29) ----------------------------------
+
+const CLAIM_TYPES: ReadonlySet<string> = new Set<string>(Object.values(CLAIM_EVENT_TYPES));
+const VETTING_TYPES: ReadonlySet<string> = new Set<string>(Object.values(VETTING_EVENT_TYPES));
+
+/** A seq-valued payload field, or `undefined` when absent or not a seq. */
+function seqField(payload: unknown, field: 'claimSeq' | 'targetSeq'): number | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const raw = (payload as Record<string, unknown>)[field];
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+  return Number.isInteger(n) ? n : undefined;
+}
+
+/**
+ * The seq a claim or vetting row is ABOUT: a position, verification,
+ * admission, demotion or withdrawal names its claim as `claimSeq`; a flag,
+ * vote, quarantine, restore or override names its item as `targetSeq`.
+ * `undefined` for every other row, and for the claim and vetting rows that
+ * point at nothing (`claim.staged` is the claim itself; a policy change or an
+ * autonomous-mode toggle is about the room).
+ */
+export function aboutSeq(row: SeqRow): number | undefined {
+  const type = String(row.type);
+  if (CLAIM_TYPES.has(type)) return seqField(row.payload, 'claimSeq');
+  if (VETTING_TYPES.has(type)) return seqField(row.payload, 'targetSeq');
+  return undefined;
+}
+
 /** Compute the currently-quarantined seq set from a timeline (pure projection). */
 export function quarantinedSeqSet(timeline: SeqRow[], policy?: QuarantinePolicy): Set<number> {
   const events = timeline as unknown as VettingEvent[];
   return new Set(projectVetting(events, policy ? { policy } : undefined).quarantinedSeqs);
 }
 
-/** Return the timeline with every quarantined event removed (hide-not-delete). */
+/**
+ * Return the timeline with every quarantined event removed (hide-not-delete).
+ *
+ * A quarantined CLAIM takes its claim rows with it (2026-09-29): the
+ * corroborations, contests, verifications, admissions and demotions that
+ * point at it by `claimSeq`. Each of those can carry free text (a reason, a
+ * verification summary, an admin's note) that restates the claim, and the
+ * claim itself is gone. The 029 vetting rows about it (the flags and votes
+ * that put it there) stay, exactly as before: they are the record of why it
+ * was voted wrong.
+ */
 export function excludeQuarantined<T extends SeqRow>(timeline: T[], policy?: QuarantinePolicy): T[] {
   const quarantined = quarantinedSeqSet(timeline, policy);
   if (quarantined.size === 0) return timeline;
-  return timeline.filter((e) => !quarantined.has(e.seq ?? -1));
+  return timeline.filter((e) => {
+    if (quarantined.has(e.seq ?? -1)) return false;
+    if (!CLAIM_TYPES.has(String(e.type))) return true;
+    const target = seqField(e.payload, 'claimSeq');
+    return target === undefined || !quarantined.has(target);
+  });
 }
 
 // ---- feature 20260903-101046: the BOOKKEEPING drop (FR-018) ----------------
@@ -129,7 +174,11 @@ export interface AdmittedOnlyOptions {
  *     instance owned by that claim's author, in which case it is retained and
  *     tagged `staged: true`;
  *   • INCLUDE every claim admitted at that moment;
- *   • an OWNERLESS viewer (the shared investigator) gets admitted context only.
+ *   • an OWNERLESS viewer (the shared investigator) gets admitted context only;
+ *   • a claim or vetting row ABOUT a withheld claim (a corroboration, contest,
+ *     verification, admission, demotion or withdrawal naming it by `claimSeq`,
+ *     a flag or vote naming it by `targetSeq`) is withheld with it, unless
+ *     the claim is still staged by `V`'s own person (2026-09-29).
  *
  * Evaluated per turn ⇒ NEXT-TURN semantics in both directions: no turn assembled
  * after staging can see a staged claim, and a turn already in flight may not yet
@@ -223,6 +272,9 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
   };
 
   const out: Array<T & { staged?: true }> = [];
+  // Every claim row and gated row this viewer does not get. A row ABOUT one of
+  // them is withheld too (below).
+  const withheld = new Set<number>();
   for (const row of timeline) {
     const seq = row.seq ?? -1;
     if (!claimSeqs.has(seq) && isGated(row)) {
@@ -231,10 +283,12 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
         out.push(row);
       } else if (ownedSources.has(key) || ownsRow(row)) {
         out.push({ ...row, staged: true as const });
+      } else {
+        withheld.add(seq);
       }
       continue;
     }
-    // Rows that are not claims are none of this filter's business.
+    // Rows that are not claims are decided below, by what they are about.
     if (!claimSeqs.has(seq)) {
       out.push(row);
       continue;
@@ -250,8 +304,36 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
       continue;
     }
     // staged (for anyone else) or withdrawn → excluded.
+    withheld.add(seq);
   }
-  return out;
+  if (withheld.size === 0) return out;
+
+  // 2026-09-29: a row ABOUT a withheld claim is withheld with it. Hiding the
+  // claim's own row was not enough: a corroboration or contest carries a free
+  // text `reason`, a verification carries the claim's descriptor and a summary
+  // of the data behind it, a demotion its shortfall, an admission an admin's
+  // note, and a flag or vote on the claim its own reason. Every one of those
+  // can restate the claim ("the replica did not lose quorum, 14:02 was
+  // staging"), and every agent read and the live edge push handed them over
+  // while the claim they answer was still gated. The same holds for a flag or
+  // vote on a withheld gated row.
+  //
+  // The one exception is the viewer's own side: a claim still staged by the
+  // viewer's own person, whether by hand or through one of their agents. What
+  // other people said about it is theirs to read (the author's agent already
+  // holds the finding itself, as the staged gated row above), and nothing in
+  // it is anyone else's content. A withdrawn claim has no such exception: it
+  // was taken back, and so is everything about it.
+  const viewerHuman = viewer?.humanActorId ?? '';
+  const claimBySeq = new Map(projection.claims.map((c) => [c.seq, c] as const));
+  const onViewersSide = (target: number): boolean => {
+    const claim = claimBySeq.get(target);
+    return Boolean(viewerHuman && claim && claim.state === 'staged' && claim.author?.humanActorId === viewerHuman);
+  };
+  return out.filter((row) => {
+    const target = aboutSeq(row);
+    return target === undefined || !withheld.has(target) || onViewersSide(target);
+  });
 }
 
 // ---- THE chokepoint: what an agent may see ---------------------------------

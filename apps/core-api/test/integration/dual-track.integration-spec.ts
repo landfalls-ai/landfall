@@ -3,15 +3,17 @@
 // drives the dual-track loop end to end, asserting the critical guardrails:
 //   • the diagnosis run emits BOTH tracks (fast-stabilization + production-mitigation)
 //     and upserts the single w-remediation widget (US1/US2/US3, FR-001/002/009)
-//   • a human finding + question refreshes the affected track: a superseding
-//     proposal is appended (history preserved) and the widget re-upserted (FR-010)
-//   • approving the fast fix does NOT approve the mitigation (independent, FR-007)
+//   • a finding + question with no suggestion from Beacon leaves the tracks
+//     alone (2026-09-29: a lane changes only for a fix Beacon itself suggested
+//     on evidence; a keyword in a finding used to post a canned rollback)
+//   • recording the fast fix as applied does NOT touch the mitigation (independent, FR-007)
 //   • closing the incident freezes the tracks — no further proposals (FR-011)
 //   • every execution stays propose-only behind the reused 007 approval gate.
 import request from 'supertest';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import type { TimelineEvent } from '@landfall/contracts';
+import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -110,32 +112,53 @@ describe('dual-track remediation (feature 027)', () => {
     expect(proj.fast.remediationId).not.toBe(proj.mitigation.remediationId); // distinct ids (FR-007)
   }, 90_000);
 
-  it('FR-010: a human finding + question supersedes the affected track and re-upserts the widget', async () => {
+  const runEnded = (t: TimelineEvent[]): boolean => t.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
+
+  it('a finding + question with no suggestion from Beacon posts no fix and leaves both tracks as they were', async () => {
     const id = await openIncident();
     await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
-    await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').length >= 1);
-    const fastBefore = (await tracks(id)).fast;
+    await waitFor(id, (t) => trackProposals(t).length >= 2 && runEnded(t));
+    const before = await tracks(id);
+    const countBefore = trackProposals(await timeline(id)).length;
 
-    // a finding that changes the situation, then a question that pokes the reactor.
+    // The exact shape that used to post "Roll the origin back to the last
+    // known-good release": a finding with "5xx" and "deploy" in it, then a
+    // question that pokes the reactor.
     await post(id, 'agent.finding', { text: '5xx spiked after deploy d-991', resource: 'cloudfront/5xxErrorRate' });
     await post(id, 'chat.message', { text: '@agent what is the fast fix now?' });
+    const tl = await waitFor(id, (t) => t.some((e) => e.type === 'agent.message'));
 
-    const tl = await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').length >= 2);
-    expect(trackProposals(tl, 'fast-stabilization').length).toBeGreaterThanOrEqual(2); // superseded + new (history preserved)
-
-    const proj = await tracks(id);
-    expect(proj.fast.kind).toBe('action');
-    expect(proj.fast.actionType).toBe('rollback-origin');
-    expect(proj.fast.followUpMitigationId).toBe(proj.mitigation.remediationId); // required follow-up pointer (FR-004)
-    expect(proj.fast.version).not.toBe(fastBefore.version); // superseded by a new version
-    expect(proj.history.some((h: any) => h.track === 'fast-stabilization')).toBe(true);
+    expect(tl.some((e) => e.type === 'agent.message')).toBe(true); // the turn did run
+    expect(trackProposals(tl).length).toBe(countBefore);
+    const after = await tracks(id);
+    expect(after.fast.kind).toBe(before.fast.kind);
+    expect(after.fast.version).toBe(before.fast.version);
+    expect(after.fast.actionType).not.toBe('rollback-origin');
+    expect(JSON.stringify(trackProposals(tl))).not.toContain('Roll the origin back');
   }, 90_000);
 
   it('FR-007: recording the fast fix as applied externally does NOT touch the mitigation (suggest-only)', async () => {
     const id = await openIncident();
     await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
-    await post(id, 'agent.finding', { text: '5xx spiked after deploy d-991', resource: 'cloudfront/5xxErrorRate' });
-    await post(id, 'chat.message', { text: '@agent fast fix?' });
+    await waitFor(id, (t) => trackProposals(t).length >= 2 && runEnded(t));
+    // A fast-lane suggestion, the shape Beacon's own evidence-backed temporary
+    // suggestion takes. Posted directly: this suite runs no model, so the
+    // engine never suggests anything itself (the lane derivation is covered by
+    // remediation-widget.spec.ts and chat-reaction.service.spec.ts).
+    const mitigationId = (await tracks(id)).mitigation.remediationId as string;
+    const fast = buildFastStabilization({
+      remediationId: `rem-fast-${id}`,
+      actionType: 'fast-stabilization',
+      description: 'Go back to web-edge v2.3.0.',
+      blastRadius: 'Checkout traffic for about a minute.',
+      undo: 'Deploy v2.3.1 again.',
+      mitigationExists: true,
+      followUpMitigationId: mitigationId,
+      provenance: [{ sourceType: 'hypothesis', quote: 'the origin pool was exhausted' }],
+      agentInstanceId: 'diagnosis-agent',
+    });
+    const built = trackProposedEvent(fast.remediationId, fast, new Date().toISOString());
+    await post(id, built.type, built.payload);
     await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').some((e) => (e.payload as any).kind === 'action'));
 
     const before = await tracks(id);

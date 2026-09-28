@@ -1051,6 +1051,17 @@ describe('established findings: admitted non-hypothesis claims', () => {
     });
   });
 
+  it("never names a person author's own agent as a corroborator (2026-09-29)", () => {
+    const danasAgent = { humanActorId: DANA.humanActorId, agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' as const };
+    const d = buildPostmortem(INC, [
+      stage(10, 'deploy 4812 went out at 09:55', 'correlation', DANA),
+      corroborate(10, 11, danasAgent), // her own agent: on her side, never counted
+      corroborate(10, 12, LEE),
+      admit(10, 13),
+    ]);
+    expect(d.establishedFindings[0]).toMatchObject({ by: 'Dana Ops', admittedBy: ['Lee Oncall'] });
+  });
+
   it('excludes staged, withdrawn, quarantined and hypothesis claims', () => {
     const flag = flaggedEvent({ targetSeq: 30, targetKind: 'finding', reason: 'wrong region', actor: DANA }, 't');
     const quarantine = quarantinedEvent(

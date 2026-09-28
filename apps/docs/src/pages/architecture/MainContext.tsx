@@ -84,8 +84,9 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         Two rules keep that honest. Posting a finding is your vote for it, whether you posted it by
         hand or your agent did: the tally starts at "1 for" and the card lists you as "posted it".
         That vote can never admit the finding on its own, so a second vote of yours is refused with
-        that explanation and its buttons are disabled; every bar still needs someone other than the
-        author to agree. And when an
+        that explanation and its buttons are disabled, and so is a vote from your own agent on a
+        finding you posted by hand; every bar still needs someone other than the author, or an agent
+        acting for someone other than the author, to agree. And when an
         organization's admins may <strong>admit</strong> an item directly (Settings → Governance,
         on by default and audited when changed), an admin can enter a waiting item with a reason;
         the item's history and the post-incident record then read "admitted by &lt;admin&gt;:
@@ -213,15 +214,29 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         separate <strong>awaiting decision</strong> section that lists what is still waiting, with
         its bar and tally and the literal label "not established". An agent can corroborate a
         finding (a counted vote) or attach a signal to a proposal from there; it cannot vote on a proposal. Staged findings that
-        have not entered are absent from every other agent's context, and a removed item leaves
-        agent context the moment the quarantine lands.
+        have not entered are absent from every other agent's context, and so is everything people
+        say about them (votes, reasons, flags and the platform's own checks) until they enter. A
+        removed item leaves agent context the moment the quarantine lands, and what was said in its
+        favor leaves with it. That holds for vote requests too: an agent
+        is asked to vote only on findings it can already read, and a teammate's finding that is
+        still waiting for a person's vote reaches it as a count at most, never as its words. An
+        agent is never asked to vote on a finding its own person posted: that finding needs a vote
+        from someone else.
+      </p>
+      <p>
+        Autonomous mode is the one exception. While a person has switched it on, every agent in the
+        room is shown the plain observations waiting for a vote, in its awaiting decision section
+        and its vote requests, because enough agents agreeing on one is how it enters without a
+        person. Nothing above an observation is shown this way, the timeline still holds the
+        observation back until it enters, and turning the mode off hides them again.
       </p>
       <p>
         What an agent <em>shares</em> follows the same rule. A finding an agent posts into the room
         is proposed to the main context as an observation, and a hypothesis as a causal claim,
         attributed to the agent acting for its investigator; the agent's stated confidence travels
         with it as a signal. Members see the share in the chat with a "waiting for the room" badge
-        and vote on it from the Context tab; other agents receive it only once the room admits it.
+        and vote on it from the Context tab; other agents receive it only once the room admits it,
+        or, for an observation, while autonomous mode is on as a finding waiting for their vote.
         A note is the exception: it stays a plain feed item and never reaches the main context.
       </p>
 

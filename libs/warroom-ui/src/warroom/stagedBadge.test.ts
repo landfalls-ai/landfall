@@ -53,4 +53,31 @@ describe('claimsBySourceSeq (room-trust fixes, 2026-09-28)', () => {
     ];
     expect(claimsBySourceSeq(events).get(1)).toMatchObject({ claimSeq: 2, state: 'admitted' });
   });
+  it("names who admitted it without the author's side: the author's person, or a person author's own agent", () => {
+    const vote = (seq: number, claimSeq: number, who: Record<string, unknown>) => ({ seq, type: 'claim.corroborated', payload: { claimSeq, position: 'corroborate', ...who } });
+    const dana = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana', kind: 'member' };
+    const danasAgent = { humanActorId: 'u-dana', agentInstanceId: 'a-dana', displayName: 'Claude Code', kind: 'agent' };
+    const lee = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee', kind: 'member' };
+    const admitted = (seq: number, claimSeq: number) => ({ seq, type: 'claim.admitted', payload: { claimSeq, trigger: 'bar-met' } });
+
+    // Dana's agent shared the finding: Dana's own vote is not a voucher.
+    const byAgent = [
+      { seq: 1, type: 'edge.finding', payload: {} },
+      { seq: 2, type: 'claim.staged', payload: { provenance: [{ sourceType: 'finding', sourceSeq: 1 }], ...danasAgent } },
+      vote(3, 2, dana),
+      vote(4, 2, lee),
+      admitted(5, 2),
+    ];
+    expect(claimsBySourceSeq(byAgent).get(1)?.admittedBy).toEqual(['Lee']);
+
+    // 2026-09-29: Dana staged it by hand citing the row: her own agent is not one either.
+    const byPerson = [
+      { seq: 1, type: 'edge.finding', payload: {} },
+      { seq: 2, type: 'claim.staged', payload: { provenance: [{ sourceType: 'finding', sourceSeq: 1 }], ...dana } },
+      vote(3, 2, danasAgent),
+      vote(4, 2, lee),
+      admitted(5, 2),
+    ];
+    expect(claimsBySourceSeq(byPerson).get(1)?.admittedBy).toEqual(['Lee']);
+  });
 });
