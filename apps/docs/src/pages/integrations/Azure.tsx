@@ -52,7 +52,7 @@ export function AzureDoc(): React.ReactElement {
                 <span className="label">Entra ID's App registrations page.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>The App registrations page in Entra ID with a new landfall-integration registration.</figcaption>
           </figure>
         </li>
         <li>
@@ -70,13 +70,13 @@ export function AzureDoc(): React.ReactElement {
           <p>
             Under the subscription or resource group Landfall should see, add a role assignment for
             the app registration; <span className="mono">Reader</span> is enough for the
-            diagnosis agent's read-only queries.
+            room's AI agent's read-only queries.
           </p>
         </li>
         <li>
           <h3>Grant Azure Monitor telemetry access (epic #275)</h3>
           <p>
-            Landfall's diagnosis agent reads live Azure Monitor metrics and Log Analytics logs
+            Beacon, the room's AI agent reads live Azure Monitor metrics and Log Analytics logs
             through this same app registration, not just the connection health check above. Add
             these two roles alongside (or instead of, if narrower is preferred) the general{' '}
             <span className="mono">Reader</span> role:
@@ -130,7 +130,7 @@ export function AzureDoc(): React.ReactElement {
         <a href="/architecture/integrations">Integrations architecture</a> for how every Landfall
         integration shares this same connector shape, and today's actual agent-access and
         incident-triggering status per integration (Azure is a genuine telemetry source today —
-        the diagnosis agent reads Azure Monitor metrics and Log Analytics logs during an
+        the room's AI agent reads Azure Monitor metrics and Log Analytics logs during an
         investigation; incident-triggering from Azure Monitor's own alerts is tracked as a
         follow-up, not yet built).
       </p>

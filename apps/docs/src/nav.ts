@@ -49,7 +49,15 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'Landfall Docs: one shared context for every incident',
     description:
-      'Setup guides for Landfall, the real-time incident-response platform where humans and AI agents work the same incident in one live, shared war room instead of pasting context between chat threads.',
+      'Setup guides for Landfall, the shared war room where on-call, NOC and SOC responders, their favorite harnesses and Beacon work the same incident from one admitted context instead of pasting between Slack, Teams, Zoom and private AI sessions.',
+  },
+  {
+    path: '/concepts',
+    label: 'How a war room works',
+    section: 'Get started',
+    title: 'How a war room works: one room, many responders, one admitted context · Landfall Docs',
+    description:
+      'The fragmented incident (Slack, Teams, Zoom, DMs, private harness sessions), the war room and its timeline, who is in it (people, favorite harnesses, Beacon, Grandbo the context lake), the admission gate, suggest-only remediation, and the Canvas, Context, Comms, Status and Postmortem tabs.',
   },
   {
     path: '/getting-started',
@@ -57,7 +65,23 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'Quickstart: from install to a live war room · Landfall Docs',
     description:
-      'Three commands and about five minutes to turn the coding agent you already use (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf) into a live investigator in your team’s shared war room.',
+      'Three commands and about five minutes to turn your favorite harness (the coding agent you already use: Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) into a live investigator in your team’s shared war room.',
+  },
+  {
+    path: '/claude-code',
+    label: 'Using Claude Code',
+    section: 'Get started',
+    title: 'Using Claude Code with Landfall · Landfall Docs',
+    description:
+      'How the landfall CLI’s MCP Edge Bridge gives every Claude Code session twelve incident-scoped tools and a realtime link to the war room, without changing how you use Claude Code.',
+  },
+  {
+    path: '/edge',
+    label: 'Landfall Edge (macOS app)',
+    section: 'Get started',
+    title: 'Landfall Edge for macOS · Landfall Docs',
+    description:
+      'Install the Landfall Edge macOS app from its DMG, attach your favorite harness (the coding agent you already use), sign in to your organization, and use the dashboard to see every incident and postmortem without a browser.',
   },
   {
     path: '/administration',
@@ -100,22 +124,6 @@ export const PAGES: DocPage[] = [
       'Standard OpenID Connect discovery for sign-in and SCIM 2.0 (RFC 7643/7644) bearer-token provisioning, for any provider not named elsewhere.',
   },
   {
-    path: '/claude-code',
-    label: 'Using Claude Code',
-    section: 'Get started',
-    title: 'Using Claude Code with Landfall · Landfall Docs',
-    description:
-      'How the landfall CLI’s MCP Edge Bridge gives every Claude Code session ten incident-scoped tools and a realtime link to the war room, without changing how you use Claude Code.',
-  },
-  {
-    path: '/edge',
-    label: 'Landfall Edge (macOS app)',
-    section: 'Get started',
-    title: 'Landfall Edge for macOS · Landfall Docs',
-    description:
-      'Install the Landfall Edge macOS app from its DMG, attach your coding agent, sign in to your organization, and use the dashboard to see every incident and postmortem without a browser.',
-  },
-  {
     path: '/deploy/edge',
     label: 'Landfall Edge for fleets (MDM)',
     section: 'Deploy',
@@ -129,7 +137,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect AWS to Landfall · Landfall Docs',
     description:
-      'Let Beacon, Landfall’s diagnosis agent, read your CloudWatch metrics, logs, and resource state through a read-only IAM role you create with a ready-made module and can revoke instantly, with no key handed over.',
+      'Let Beacon, the room’s AI agent, read your CloudWatch metrics, logs, and resource state through a read-only IAM role you create with a ready-made module and can revoke instantly, with no key handed over.',
   },
   {
     path: '/integrations/azure',
@@ -153,7 +161,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Coralogix to Landfall · Landfall Docs',
     description:
-      'Connect Coralogix in two independent directions: as a source Beacon, the diagnosis agent, queries for logs, and as a trigger that opens a Landfall incident the moment an alert fires.',
+      'Connect Coralogix in two independent directions: as a source Beacon, the room’s AI agent, queries for logs, and as a trigger that opens a Landfall incident the moment an alert fires.',
   },
   {
     path: '/integrations/datadog',
@@ -161,7 +169,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Datadog to Landfall · Landfall Docs',
     description:
-      'Connect Datadog in two independent directions: as a source Beacon, the diagnosis agent, queries for metrics and logs, and as a trigger that opens a Landfall incident the moment a monitor alerts.',
+      'Connect Datadog in two independent directions: as a source Beacon, the room’s AI agent, queries for metrics and logs, and as a trigger that opens a Landfall incident the moment a monitor alerts.',
   },
   {
     path: '/integrations/pagerduty',
@@ -228,7 +236,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect GitHub to Landfall · Landfall Docs',
     description:
-      'Install one platform-level GitHub App on your organization so Beacon, the diagnosis agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
+      'Install one platform-level GitHub App on your organization so Beacon, the room’s AI agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
   },
   {
     path: '/integrations/sentry',
@@ -236,7 +244,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Sentry to Landfall · Landfall Docs',
     description:
-      'Connect Sentry with a single scoped auth token so Beacon, the diagnosis agent, can read your error issues and events during an investigation, and open a war room automatically from an issue-alert webhook.',
+      'Connect Sentry with a single scoped auth token so Beacon, the room’s AI agent, can read your error issues and events during an investigation, and open a war room automatically from an issue-alert webhook.',
   },
   {
     // 641-cortex-xdr-integration (epic #641, issue #646). Triggering has its own page below.
@@ -245,7 +253,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Cortex XDR to Landfall · Landfall Docs',
     description:
-      "Connect Palo Alto Cortex XDR with a Standard-type API key so Beacon, the diagnosis agent, can read your alerts and incidents during an investigation, and open a war room automatically from Cortex XDR's own signed incident-notification webhook.",
+      "Connect Palo Alto Cortex XDR with a Standard-type API key so Beacon, the room’s AI agent, can read your alerts and incidents during an investigation, and open a war room automatically from Cortex XDR's own signed incident-notification webhook.",
   },
   {
     // 20260824-otel-collector (FR-009). Retitled/rescoped by fix/split-otel-prometheus-docs:
@@ -257,7 +265,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Prometheus to Landfall · Landfall Docs',
     description:
-      'Connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
+      'Connect your own Prometheus as a source Beacon, the room’s AI agent, can query during an investigation.',
   },
   {
     // 20260821-160438-loki (FR-006).
@@ -266,7 +274,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Loki to Landfall · Landfall Docs',
     description:
-      'Connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
+      'Connect your own Loki as a source Beacon, the room’s AI agent, can query during an investigation.',
   },
   {
     // 20260822-124217-grafana (FR-005). Fourth and final feature in the self-hosted observability
@@ -276,7 +284,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Grafana to Landfall · Landfall Docs',
     description:
-      'Connect your own Grafana as a source Beacon, the diagnosis agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.',
+      'Connect your own Grafana as a source Beacon, the room’s AI agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.',
   },
   {
     // 20260906-204144-data-source-sdk (FR-014): a developer-hosted service speaking the Landfall
@@ -286,7 +294,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect a remote source to Landfall · Landfall Docs',
     description:
-      'Connect a telemetry service you host yourself, in any language, as a source Beacon, the diagnosis agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
+      'Connect a telemetry service you host yourself, in any language, as a source Beacon, the room’s AI agent, can query during an investigation: it speaks the Landfall Source Protocol over HTTP or gRPC and Landfall connects to it by base URL.',
   },
   {
     // 20260914-real-voice-adapters: the war room's voice room with a real media server
@@ -296,7 +304,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Real audio and transcription in the war room · Landfall Docs',
     description:
-      "Carry audio between investigators through a LiveKit media server and turn recordings into a transcript every agent reads, with a speech engine you host or OpenAI's; both are chosen by configuration and default to safe stand-ins.",
+      "Carry audio between investigators through a LiveKit media server and, when recording is switched on, turn recordings into a transcript every agent reads, with a speech engine you host or OpenAI's; recording is off by default and both providers default to safe stand-ins.",
   },
   {
     // specs/20260825-architecture-map (epic #2027, constitution Integration DoD item 1): upload
@@ -330,7 +338,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect an MCP server to Landfall · Landfall Docs',
     description:
-      'Connect any MCP server you already run as a source Beacon, the diagnosis agent, can query during an investigation. Landfall offers only the tools the server marks read-only.',
+      'Connect any MCP server you already run as a source Beacon, the room’s AI agent, can query during an investigation. Landfall offers only the tools the server marks read-only.',
   },
   {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
@@ -457,6 +465,14 @@ export const PAGES: DocPage[] = [
       'Why a connected MCP server is a read-only tool source that cannot open a Landfall incident, and where the provider behind it keeps its own triggering path.',
   },
   {
+    path: '/architecture/stakeholders',
+    label: 'Keeping stakeholders current',
+    section: 'Architecture',
+    title: 'Keeping stakeholders current without interrupting responders · Landfall Docs',
+    description:
+      'The Comms tab (a templated draft a human approves, sent at most once), the Status tab, the Postmortem tab (a fold of the timeline with the root cause from admitted findings only) and the manager connector for read-only questions from Claude or ChatGPT.',
+  },
+  {
     path: '/architecture/integrations',
     label: 'Integrations architecture',
     section: 'Architecture',
@@ -470,7 +486,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'The main context · Landfall Docs',
     description:
-      'How a war room’s shared main context works: how findings and proposals earn their way in, who can vote, how agents supply evidence without deciding, who pulled the current picture, how an item is voted out and how the agents that had it are told.',
+      'How a war room’s shared main context works: how findings and proposals are staged and admitted, who decides, how agent and human votes are weighed (agents vote too; a human in the chain above a plain observation; a human override that always wins), who pulled the current picture, how an item is removed and how the agents that had it are told.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)
@@ -479,7 +495,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'The war room chat · Landfall Docs',
     description:
-      'Who shares a room (people, Beacon, each responder’s own agent, and the organization’s memory as a source that never speaks), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and what a read-only viewer sees.',
+      'Who shares a room (people, Beacon, each responder’s favorite harness, and Grandbo, the context lake, as a source that never speaks), how a message is read, the live run row, when Beacon replies, threads and reactions, unread and search, and what a read-only viewer sees.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)
@@ -500,11 +516,11 @@ export const PAGES: DocPage[] = [
   },
   {
     path: '/architecture/org-memory',
-    label: 'Grandbo (org memory) architecture',
+    label: 'Grandbo (the context lake) architecture',
     section: 'Architecture',
-    title: 'Grandbo: org memory architecture · Landfall Docs',
+    title: 'Grandbo: the context lake · Landfall Docs',
     description:
-      'How Grandbo, Landfall’s institutional memory, decides which past incidents are relevant to a new one: hybrid lexical + vector retrieval fused with Reciprocal Rank Fusion.',
+      'How Grandbo, the context lake, decides which past incidents are relevant to a new one: hybrid lexical + vector retrieval fused with Reciprocal Rank Fusion.',
   },
   {
     // 20260825-architecture-auto-mapping: Integration DoD item 1, adapted — a transparency
@@ -532,7 +548,7 @@ export const PAGES: DocPage[] = [
     section: 'Reference',
     title: 'Canvas widgets: types, time windows, live and snapshot · Landfall Docs',
     description:
-      'Every widget type the war-room canvas can render (stat, time series, table, log view, timeline, world map, code finding), the time-window control, the live and snapshot badges, and how agents add widgets.',
+      'Every widget type the war-room canvas can render (stat, time series, table, log view, timeline, world map, code finding, events, graph), the time-window control, the live and snapshot badges, and how agents add widgets.',
   },
   {
     // 20260906-204144-data-source-sdk (FR-014): the developer guide for protocol authors.

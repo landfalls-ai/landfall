@@ -125,6 +125,15 @@ export const configSchema = z.object({
   // a separate name because the two systems may need independent tuning
   // later, not because the numbers should differ today.
   CLI_REFRESH_TOKEN_TTL: z.coerce.number().int().default(2_592_000),
+  // How long after a rotation the refresh token it replaced is still accepted
+  // as a retry rather than treated as theft (2026-09-27). A client can lose the
+  // response that carried its new token: a page reloaded or navigated while
+  // the refresh was in flight, a dropped connection. Without a window, its
+  // next attempt presents the old token and reuse detection revokes the whole
+  // session, which signed a real user out. Within the window only the
+  // IMMEDIATELY previous token counts; after it, a replay still revokes the
+  // chain. 0 turns the window off.
+  CLI_REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().min(0).max(300).default(30),
 
   // AWS — the PLATFORM's own identity (the secret manager, the artifact
   // bucket). Never a telemetry credential for any organization; those are

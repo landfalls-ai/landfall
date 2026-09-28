@@ -8,8 +8,9 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
         <div className="eyebrow">Architecture</div>
         <h1>Your terminal, the CLI, and how the room reaches you</h1>
         <p className="lead">
-          Landfall&apos;s promise to an investigator is that you keep using your own coding
-          agent, in your own terminal, on your own work, and still stay current on the incident
+          Landfall&apos;s promise to an investigator is that you keep using your favorite harness
+          (the coding agent you already use), in your own terminal, on your own work, and still
+          stay current on the incident
           without being interrupted. This page explains the pieces that run on your machine to
           make that true: the <span className="mono">landfall</span> CLI, how a war room&apos;s
           context reaches your agent and you, the lifecycle hooks, the status line, and the room

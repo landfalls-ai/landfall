@@ -2,7 +2,7 @@
 
 <img src="./docs/assets/voyage-storm-to-shore.gif" alt="A ship sailing through a storm to shore" width="100%" />
 
-**Landfall** (situation room) — real-time incident response, where humans and AI agents work the same incident in one live war room. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
+**Landfall** (situation room): Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where every finding lands, vetted. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
 
 > Naming: the platform is **Landfall**; a single per-incident workspace inside it is a **war room**.
 >

@@ -11,7 +11,7 @@ export function CoralogixDoc(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>As a source</strong>: Beacon, Landfall's diagnosis agent, queries your Coralogix
+          <strong>As a source</strong>: Beacon, the room's AI agent, queries your Coralogix
           logs while it works an incident. One API key.
         </li>
         <li>
@@ -54,7 +54,7 @@ export function CoralogixDoc(): React.ReactElement {
         queries your logs when an incident is being investigated. Give it a key scoped to match: a{' '}
         <strong>Team</strong> key with the <strong>Actions</strong> and <strong>DataQuerying</strong>{' '}
         role presets, not a broader admin key. <span className="mono">Actions</span> alone is
-        enough for the connection test below to pass, but the diagnosis agent needs{' '}
+        enough for the connection test below to pass, but the room's AI agent needs{' '}
         <span className="mono">DataQuerying</span> too. Without it, log queries fail with a
         permissions error even though the integration shows as connected.
       </p>

@@ -85,7 +85,7 @@ export function BuzzTriggeringDoc(): React.ReactElement {
               <span className="label">The Buzz panel's trigger section showing the webhook URL and a freshly issued secret with a copy button.</span>
             </div>
           </div>
-          <figcaption>Screenshot pending: captured in the deployed walkthrough.</figcaption>
+          <figcaption>The trigger section of the Buzz panel, showing the webhook URL and a freshly issued secret with a copy button.</figcaption>
         </figure>
 
         <h2 id="workflow">2. Create the workflow in Buzz</h2>

@@ -31,7 +31,7 @@ export function ArchitectureMapDoc(): React.ReactElement {
           <span className="callout-label">Secrets are redacted before anything is stored</span>
           Every document is scanned for credentials, tokens, and connection strings before its text
           is kept for matching or display. The redacted text is what regular members and Beacon,
-          the diagnosis agent, ever see; the original bytes are retained for an admin to download
+          the room&apos;s AI agent, ever see; the original bytes are retained for an admin to download
           for audit purposes, never shown inline.
         </div>
 
@@ -68,7 +68,7 @@ export function ArchitectureMapDoc(): React.ReactElement {
                   </span>
                 </div>
               </div>
-              <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+              <figcaption>The upload dialog with its file picker, the domain selector and the optional picker for the earlier document this one supersedes.</figcaption>
             </figure>
           </li>
           <li>
@@ -116,7 +116,7 @@ export function ArchitectureMapDoc(): React.ReactElement {
               </span>
             </div>
           </div>
-          <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+          <figcaption>The map view: elements with confidence and staleness badges, a dependency list and an open conflict waiting for resolution.</figcaption>
         </figure>
 
         <h2 id="correcting">Correcting the map</h2>
@@ -131,7 +131,7 @@ export function ArchitectureMapDoc(): React.ReactElement {
 
         <h2 id="what-beacon-sees">What Beacon sees</h2>
         <p>
-          Architecture content reaches Beacon, the diagnosis agent, through the exact same{' '}
+          Architecture content reaches Beacon, the room&apos;s AI agent, through the exact same{' '}
           <span className="mono">query_org_memory</span> tool it already uses for institutional
           memory — no separate architecture-specific tool, and connecting nothing here still leaves
           the tool working exactly as it did before. An investigation naming a mapped service

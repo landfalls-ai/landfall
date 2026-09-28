@@ -57,14 +57,20 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         </div>
       </div>
 
-      <h2 id="humans-decide">Humans decide, agents supply evidence</h2>
+      <h2 id="humans-decide">Agents vote too; humans carry more weight</h2>
       <p>
-        An agent can stage a finding, open a proposal and attach a <strong>signal</strong>: its
-        position, its confidence, and which artifacts it examined. A signal is shown to the room
-        as evidence and is <strong>never counted</strong> toward a bar or a majority. Only a human
-        vote changes what is in the main context, and a person has one live vote per item: voting
-        again replaces the earlier vote rather than adding to it, whether the vote came from the
-        room, the Edge panel or a bridged chat workspace.
+        On a <strong>finding</strong>, an agent's corroboration or contest is a vote that counts, one
+        distinct voice like a person's. Humans carry more weight: anything above a plain
+        observation needs a human in the chain (the author or a corroborator), a claim that
+        contradicts admitted context needs an organization member, and a human override always
+        wins. When a human has switched autonomous mode on for a room, enough agents agreeing can
+        admit a plain observation on their own; root-cause claims and suggested actions always need
+        a human. On a <strong>proposal</strong> (a decision the room takes), only humans vote: an
+        agent attaches a <strong>signal</strong> (its position, its confidence, and which artifacts
+        it examined) that is shown to the room as evidence and is <strong>never counted</strong>{' '}
+        toward the majority. A person has one live vote per item: voting again replaces the earlier
+        vote rather than adding to it, whether the vote came from the room, the Edge panel or a
+        bridged chat workspace.
       </p>
       <p>
         Two numbers travel with a finding and are deliberately kept apart. The{' '}
@@ -204,7 +210,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         companion, or a hosted connector) receives the main context as established fact, and a
         separate <strong>awaiting decision</strong> section that lists what is still waiting, with
         its bar and tally and the literal label "not established". An agent can corroborate a
-        finding or attach a signal to a proposal from there; it cannot vote. Staged findings that
+        finding (a counted vote) or attach a signal to a proposal from there; it cannot vote on a proposal. Staged findings that
         have not entered are absent from every other agent's context, and a removed item leaves
         agent context the moment the quarantine lands.
       </p>

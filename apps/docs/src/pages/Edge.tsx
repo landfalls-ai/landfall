@@ -18,9 +18,10 @@ export function EdgeDoc(): React.ReactElement {
       <div className="eyebrow">Get started</div>
       <h1>Landfall Edge</h1>
       <p className="lead">
-        Landfall Edge is a small macOS companion app. It keeps whichever coding agent you already
-        use fed with live incident context, and gives you a home base — sign in once, and see
-        every incident and postmortem in your organization without opening a browser.
+        Landfall Edge is a small macOS companion app. It keeps your favorite harness (the coding
+        agent you already use) fed with live incident context, and gives you a home base: sign in
+        once, and see every incident and postmortem in your organization without opening a
+        browser.
       </p>
       <p>
         Rolling it out to a whole team&apos;s laptops instead? See{' '}
@@ -100,7 +101,7 @@ export function EdgeDoc(): React.ReactElement {
       <p>
         An incident opens as its own page: the canvas, the war room, Context, Postmortem, Comms
         and Status tabs, exactly as on the web. Leaving the page does not leave the incident; Edge
-        keeps following the room, and a vote or an urgent update waiting on you shows as a badge
+        keeps following the room, and a decision or an urgent update waiting on you shows as a badge
         on the Dock icon and a notification.
       </p>
       <figure>
@@ -121,9 +122,9 @@ export function EdgeDoc(): React.ReactElement {
 
       <h2 id="attach">Attach a coding agent</h2>
       <p>
-        <strong>Attach</strong> is a grid: one tile per coding harness Landfall Edge knows (Claude
-        Code, Cursor, VS Code, Codex CLI, Claude Desktop, Windsurf, Gemini CLI, GitHub Copilot CLI)
-        and one for Buzz Desktop. A tile says whether the harness is on this machine and at which
+        <strong>Attach</strong> is a grid: one tile per harness Landfall Edge knows (the six the
+        CLI installs: Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf; plus Gemini
+        CLI and GitHub Copilot CLI, which Edge attaches) and one for Buzz Desktop. A tile says whether the harness is on this machine and at which
         level it is attached; a harness that is not here says where to get it. It is reachable
         signed out, because attaching is about this machine, not your account.
       </p>

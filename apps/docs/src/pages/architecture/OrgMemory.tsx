@@ -4,37 +4,38 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
   return (
     <div className="content-narrow">
       <div className="eyebrow">Architecture</div>
-      <h1>Grandbo: memory architecture</h1>
+      <h1>Grandbo: the context lake</h1>
       <p className="lead">
-        <strong>Grandbo</strong> is Landfall's institutional memory: a per-organization lake of
-        what's been learned across past incidents, extracted only from corroborated findings
-        (never raw chatter), plus whatever an admin adds by hand. Beacon, the diagnosis agent,
+        <strong>Grandbo</strong> is the organization's context lake: what's been learned across
+        past incidents, proposed only from admitted findings (never raw chatter) and written only
+        once a member accepts, plus whatever an admin adds by hand. Beacon, the room's AI agent,
         delegates to it before raising a hypothesis, the same way it delegates metric and log
         queries to a telemetry connector rather than reasoning about storage itself. This page
-        describes that memory lake's shape and the hybrid retrieval mechanism behind how it
+        describes the context lake's shape and the hybrid retrieval mechanism behind how it
         decides what's relevant: lexical plus vector search, fused into one ranking.
       </p>
 
       <h2 id="overview">System overview</h2>
       <p>
-        Two independent pipelines meet at the same store. Incidents write memory entries as they
-        close, and investigations read them back by relevance. Neither pipeline talks to storage
-        directly; both delegate through one repository, the only component that knows the store's
-        actual schema.
+        Two independent pipelines meet at the same store. When an incident resolves, Landfall
+        proposes up to three memory facts to the room and an entry is written only once a member
+        accepts or edits one; investigations read entries back by relevance. Neither pipeline
+        talks to storage directly; both delegate through one repository, the only component that
+        knows the store's actual schema.
       </p>
       <div className="flow">
         <div className="flow-node">
           <div className="fl">Write path</div>
-          <div className="fn">Incident closes</div>
+          <div className="fn">Incident resolves: facts proposed</div>
         </div>
         <div className="flow-arrow">→</div>
         <div className="flow-node">
-          <div className="fl">Extraction</div>
-          <div className="fn">Corroborated findings only</div>
+          <div className="fl">Human decision</div>
+          <div className="fn">A member accepts, edits or rejects each fact</div>
         </div>
         <div className="flow-arrow">→</div>
         <div className="flow-node accent">
-          <div className="fl">Memory lake</div>
+          <div className="fl">Context lake</div>
           <div className="fn">Entries + vectors</div>
         </div>
         <div className="flow-arrow">←</div>
@@ -46,15 +47,18 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
 
       <h2 id="what-enters">What enters, and under which subject</h2>
       <p>
-        When an incident closes, only the claims that were in its main context at that moment are
-        extracted, at the confidence the room established for them. A finding that was raised but
-        never admitted, however confident its author was, is not stored, not as a lead and not as
-        an unconfirmed note. Each entry is filed under what its finding was about, read from the
-        finding's own structured origin rather than from the words of the statement: the service a
-        finding cited, the alert that opened the incident, the vendor a query ran against, or, when
-        none of those can be identified, the incident it came from. If an incident is reopened and
-        closed again, extraction runs again for that close and revises the existing entry rather
-        than creating a second one. Entries written before this rule existed are checked against
+        When an incident resolves, only the claims that were in its main context at that moment
+        become candidate facts, at the confidence the room established for them, and each
+        candidate is written only after a member accepts or edits it on the proposal card (see{' '}
+        <a href="/architecture/investigation-context#memory">What the investigation knows</a>, The
+        memory loop). A finding that was raised but never admitted, however confident its author
+        was, is never even proposed, not as a lead and not as an unconfirmed note. Each entry is
+        filed under what its finding was about, read from the finding's own structured origin
+        rather than from the words of the statement: the service a finding cited, the alert that
+        opened the incident, the vendor a query ran against, or, when none of those can be
+        identified, the incident it came from. If an incident is reopened and resolved again, the
+        proposal runs again for that close and a member decides each fact again. Entries written
+        before this rule existed are checked against
         the same gate on startup: any entry whose finding never entered the main context is marked
         downgraded with the reason "never entered the main context". It stays visible on the
         Grandbo page, and it is never offered to a new incident as established.
@@ -171,8 +175,8 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         Every place an entry's <span className="mono">title</span> and <span className="mono">
           summary
         </span>{' '}
-        are written or revised (the automatic write-behind after an incident closes, an admin's
-        manual entry, and a correction) embeds that text and stores the resulting vector on the
+        are written or revised (an accepted or edited proposal at resolution, an admin's manual
+        entry, and a correction) embeds that text and stores the resulting vector on the
         entry, alongside the existing tag/lexical fields (never instead of them).
       </p>
       <p>
@@ -218,14 +222,14 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         as "nothing ever matches" later.
       </p>
 
-      <h2 id="data-model">The memory lake: data model and isolation</h2>
+      <h2 id="data-model">The context lake: data model and isolation</h2>
       <p>
         The vector lives on the existing entry, not a separate table: a{' '}
         <span className="mono">vector(1024)</span> column on{' '}
         <span className="mono">org_memory_entries</span>, using Postgres's{' '}
         <span className="mono">vector</span> extension (pgvector). No approximate-nearest-neighbor
         index is built for it: a plain sequential scan is fast enough at the actual scale Grandbo's
-        memory lake operates at (a few thousand entries per organization, queried a handful of
+        context lake operates at (a few thousand entries per organization, queried a handful of
         times per investigation), and adding index-maintenance complexity ahead of a real need
         would be exactly the kind of premature infrastructure this platform avoids building.
       </p>

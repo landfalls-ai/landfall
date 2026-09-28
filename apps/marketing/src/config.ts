@@ -20,18 +20,34 @@ export const X_URL = 'https://x.com/landfallsai';
 
 /** The single canonical one-line description of the product.
  *
- * There were six of these in production simultaneously (the title tag, the
- * marketing hero, the docs index, apps/landing, README, PRODUCT_PLAN), which
- * meant a reader who touched two surfaces met two different products. This is
- * the one the docs index used, because it is the only version that names both
- * the war room and the human-plus-agent pairing. Note "incident response", not
- * "incident management": every other surface says response. */
+ * There were once six variants of this sentence live at the same time, so a
+ * reader who touched two surfaces met two different products. This constant
+ * is the source; it is rendered in the footer below. The same sentence is
+ * hand-copied, verbatim, into places that cannot import it. When it changes,
+ * move every copy in the same commit:
+ *
+ *   - apps/marketing/index.html, the three JSON-LD descriptions (Organization,
+ *     SoftwareApplication, WebSite)
+ *   - README.md line 5
+ *   - apps/docs/src/nav.ts, the index page description
+ *   - apps/docs/src/pages/DocsIndex.tsx, the lead paragraph
+ *   - apps/marketing/social/x-post-queue.md, the voice guardrail
+ *   - apps/web/index.html, the meta description
+ *
+ * Channels first, then the responder's favorite harness, then the room; "vetted"
+ * carries the admission gate. Say "incident response", never "incident
+ * management": every other surface says response. */
 export const ONE_LINER =
-  'Real-time incident response, where humans and AI agents work the same incident in one live war room.';
+  "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where every finding lands, vetted.";
 
 /** Direct contact — the operator's own address (also the domain's Google Workspace mailbox,
  * see deploy/aws/envs/shared's MX/SPF records). */
 export const CONTACT_EMAIL = 'jhonny@landfalls.ai';
+
+/** The design-partner path: a "Book a walkthrough" mailto with a fixed subject,
+ * so a reply lands in one thread. Sits next to "Create your organization" in
+ * the hero, the pricing section and the final CTA. */
+export const WALKTHROUGH_MAILTO = 'mailto:' + CONTACT_EMAIL + '?subject=' + encodeURIComponent('Landfall walkthrough');
 
 /** Feature 099 (FR-006): the privacy notice must be reachable from every
  * public surface. It lives on the docs site because that site already has

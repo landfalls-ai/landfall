@@ -9,6 +9,7 @@ import {
   PRIVACY_URL,
   X_URL,
   ONE_LINER,
+  WALKTHROUGH_MAILTO,
 } from './config';
 import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
 import type { CtaId, LandingSection } from './analytics/events';
@@ -22,13 +23,16 @@ import mapTogether from './assets/figures-catalogue/map-together.svg';
 import mapReefRoute from './assets/figures-catalogue/map-reef-route.svg';
 import grandbo from './assets/figures-catalogue/grandbo.svg';
 
-/** The five sections the golden-path `landing.section_viewed` funnel step
- * tracks (data-model.md §5) — each must carry a matching `id` in the JSX below.
+/** The sections the golden-path `landing.section_viewed` funnel step tracks
+ * (data-model.md §5), in DOM order. Each must carry a matching `id` in the JSX
+ * below.
  *
- * `problem` is new. The section existed before but carried no `id`, so the one
- * section the page's own meta description promises was the one section the
- * funnel could not see. */
-const SECTION_IDS: LandingSection[] = ['hero', 'problem', 'voyage', 'features', 'cta'];
+ * `problem` was added when the page was reordered to lead with the problem. The
+ * section existed before but carried no `id`, so the one section the page's own
+ * meta description promises was the one section the funnel could not see.
+ * `vetting` (the admission gate) and `pricing` were added 2026-09-27 for the
+ * same reason. */
+const SECTION_IDS: LandingSection[] = ['hero', 'problem', 'voyage', 'vetting', 'features', 'pricing', 'cta'];
 
 /**
  * `APP_URL?start=create` — carries the visitor's intent across the CTA so
@@ -61,25 +65,25 @@ const STAGES = [
     n: '01',
     icon: iconStorm,
     title: 'Triggered',
-    body: 'Alert fires. Severity is set. Beacon lights up, and the room assembles with the right people and context in seconds.',
+    body: 'Alert fires. Severity is set. One room opens, on-call gets the join link, and the right people and context are there in seconds. Updates go out to Slack or Teams when you connect them.',
   },
   {
     n: '02',
     icon: iconShip,
     title: 'Converge',
-    body: 'Agents and crew meet on one live context. Beacon investigates out loud, narrating findings and building the charts and logs that back them up.',
+    body: "Responders arrive from Slack, Teams and the call into one room, and each one's favorite harness joins over MCP. Every finding, human or agent, lands in one live context and is admitted before the rest of the crew reasons from it. Beacon narrates what the telemetry shows and builds the charts behind it.",
   },
   {
     n: '03',
     icon: beaconMascot,
     title: 'Mitigate',
-    body: 'Root cause found, with the evidence the room corroborated behind it. The crew steers to shore in their own tools, and Landfall keeps every person and every agent on the same picture while they do.',
+    body: 'The crew steers to shore in their own tools, as they always did. Landfall suggests, with blast radius and undo, and never runs a change. It keeps every person and every agent on the same picture, and a manager reads status from the room instead of interrupting anyone.',
   },
   {
     n: '04',
     icon: iconSun,
     title: 'Landfall',
-    body: 'All-clear. The timeline compiles itself into the postmortem, and the postmortem into the next runbook.',
+    body: 'All-clear. The timeline was captured as it happened, so the postmortem is a draft to edit, not a dig. What the room admitted is proposed to Grandbo, the context lake, and kept once a human accepts it.',
   },
 ];
 
@@ -92,7 +96,7 @@ const VETTING_STEPS = [
   {
     n: '02',
     title: 'Confirm',
-    body: "Humans and agents vote on it. One agent can't out-vote a human alone, and a human override always wins.",
+    body: 'Staged until admitted. The finding waits on the Context tab until enough of the room corroborates it. Agents vote too, but humans carry more weight: anything above a plain observation needs a human in the chain, and a human override always wins.',
   },
   {
     n: '03',
@@ -116,7 +120,7 @@ const MEMORY_STEPS = [
   {
     n: '02',
     title: 'Remember',
-    body: 'Next time something similar breaks, Beacon checks Grandbo first: a citation to the prior incident, never a guess.',
+    body: 'Next time something similar breaks, the room checks Grandbo first: related incidents surface as the run starts, and every harness that joins gets them in its brief, with a citation to the prior incident.',
   },
   {
     n: '03',
@@ -133,15 +137,15 @@ const MEMORY_STEPS = [
 const FEATURES = [
   {
     title: 'Live war room',
-    body: 'Shared chat with humans and AI agents as first-class crew, narrated in one thread instead of a dozen tabs.',
+    body: "One thread for the whole incident: humans, Beacon and every responder's favorite harness, with mentions, replies, reactions and search. Updates go out to Slack or Teams when you connect them, and the work stays in one place.",
   },
   {
     title: 'Generative canvas',
-    body: 'The canvas is a live dashboard Beacon builds as it investigates. Anyone in the room can reshape it with a prompt.',
+    body: "The canvas is the room's shared dashboard: one picture every responder and every manager looks at, built from findings as they land. Anyone can reshape it with a prompt, and the incident commander can share their arrangement with the whole room.",
   },
   {
-    title: 'Multi-agent crew',
-    body: 'Beacon, the diagnosis agent, surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
+    title: 'Humans and agents, one crew',
+    body: "Beacon, the room's AI agent, posts what it finds with the evidence attached. Every responder's favorite harness joins the same room over MCP. One agent or ten, everything they learn lands in one place and is admitted before anyone reasons from it.",
   },
   {
     title: 'Read-only by design',
@@ -157,11 +161,11 @@ const FEATURES = [
   },
   {
     title: 'Your telemetry, your accounts',
-    body: 'Connect your own AWS accounts (one, many, or a whole organization) through a read-only role your own AWS CLI creates. Zero ARNs to copy, zero keys handed over. Landfall never sees or stores a credential, and deleting the role revokes everything instantly.',
+    body: 'Connect what you already run: AWS through a read-only role your own CLI creates (zero keys handed over), plus Datadog, Coralogix, Grafana, Prometheus, Loki, Azure, GCP, Sentry, GitHub, PagerDuty and Opsgenie. Landfall never holds a production credential and never writes to your systems.',
   },
   {
     title: 'Auto postmortem',
-    body: 'The full timeline compiles into a draft postmortem and a reusable runbook the moment the incident closes.',
+    body: 'The timeline compiles into a draft postmortem the moment the incident closes: root cause from admitted findings only, who did what, what was decided, what got corrected. Edit it, export it, done.',
   },
 ];
 
@@ -239,6 +243,7 @@ export function App(): React.ReactElement {
           <nav className="lf-nav-links">
             <a href="#voyage">How it works</a>
             <a href="#features">Features</a>
+            <a href="#pricing">Pricing</a>
             <a href={DOCS_URL}>Docs</a>
             <a href={DISCORD_URL} target="_blank" rel="noreferrer">
               Discord
@@ -280,6 +285,9 @@ export function App(): React.ReactElement {
               <a href="#features" onClick={() => setMenuOpen(false)}>
                 Features
               </a>
+              <a href="#pricing" onClick={() => setMenuOpen(false)}>
+                Pricing
+              </a>
               <a href="#byoa" onClick={() => setMenuOpen(false)}>
                 Bring your own agent
               </a>
@@ -315,25 +323,29 @@ export function App(): React.ReactElement {
       <main>
         {/* ---- Hero ----
             Leads with the problem, not the brand metaphor. The title tag, the
-            meta description, the X bio and both X posts all open on context
-            fragmentation in the agent era; the page used to open on "Every
-            incident is a voyage", so a visitor who clicked BECAUSE of the
-            description landed on a different pitch. The voyage metaphor still
-            earns its keep further down, in the sections where it explains
-            something rather than replacing the explanation. */}
+            meta description, the OG/Twitter pair and the queued X posts all
+            open on an incident fragmenting across channels (Slack, Teams, Zoom,
+            DMs) and then across every responder's favorite harness; the
+            2026-08-13 X post that says 'AI-native' is a recorded blemish, not
+            the pitch; the page used to open on "Every incident is a voyage", so
+            a visitor who clicked BECAUSE of the description landed on a
+            different pitch. The voyage metaphor still earns its keep further
+            down, in the sections where it explains something rather than
+            replacing the explanation. */}
         <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
               <div className="lf-badge-row">
                 <Badge>One shared context</Badge>
-                <Badge>Humans and agents</Badge>
+                <Badge>Every channel, every harness</Badge>
                 <Badge>Open-source CLI</Badge>
               </div>
-              <h1 className="lf-h1">Five agents. Zero shared context.</h1>
+              <h1 className="lf-h1">Five channels. Five harnesses. Zero shared context.</h1>
               <p className="lf-lead lf-lead--onDark">
-                Every responder now brings their own AI agent, and each one investigates alone.
-                Landfall is the one live war room they all work from, from the first alert to the
-                all-clear.
+                An alert fires and the incident scatters: a Slack channel, a Teams thread, a Zoom
+                bridge, a dozen DMs, and every responder&apos;s favorite harness investigating
+                alone. Landfall is the one live war room the crew works from, where every finding
+                lands once, vetted, from the first alert to the all-clear.
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
@@ -343,6 +355,14 @@ export function App(): React.ReactElement {
                   onClick={() => onCtaClick('hero_primary')}
                 >
                   Create your organization →
+                </LinkButton>
+                <LinkButton
+                  href={WALKTHROUGH_MAILTO}
+                  variant="outline"
+                  onDark
+                  onClick={() => onCtaClick('hero_walkthrough')}
+                >
+                  Book a walkthrough
                 </LinkButton>
                 <LinkButton
                   href="#voyage"
@@ -380,8 +400,8 @@ export function App(): React.ReactElement {
               Incident response used to fragment across people. Now it fragments across people{' '}
               <em>and their agents</em>. An alert fires and within minutes there&apos;s a Slack
               channel, a Teams thread, a Zoom bridge, and five responders each reaching for their
-              favorite harness, the AI coding assistant they already work with: Claude Code,
-              Cursor, Copilot. Each one investigates in its own private context window, and
+              favorite harness, the coding agent they already use: Claude Code, Codex, Cursor.
+              Each one investigates in its own private context window, and
               everything it learns gets shared the only way it can be: pasted into chat as a
               Markdown dump, screenshotted, forwarded in a DM.
             </p>
@@ -398,7 +418,7 @@ export function App(): React.ReactElement {
                 />
                 <figcaption>
                   <span className="lf-fig-label lf-fig-label--now">Today</span>
-                  Five responders, five investigations, five sets of findings. Nobody can see the
+                  Five responders, five threads, five private harness sessions. Nobody can see the
                   other four.
                 </figcaption>
               </figure>
@@ -418,7 +438,7 @@ export function App(): React.ReactElement {
               </figure>
             </div>
 
-            <div className="lf-grid lf-grid-3">
+            <div className="lf-grid lf-grid-4">
               <Card raised>
                 <h3 className="lf-card-title">The state lives nowhere</h3>
                 <p className="lf-card-body">
@@ -431,6 +451,13 @@ export function App(): React.ReactElement {
                 <p className="lf-card-body">
                   A handoff loses everything that wasn&apos;t written down. What didn&apos;t make it
                   into the thread doesn&apos;t exist to the next shift.
+                </p>
+              </Card>
+              <Card raised>
+                <h3 className="lf-card-title">Status is an interrupt</h3>
+                <p className="lf-card-body">
+                  A manager who needs to know where things stand has to break an investigator&apos;s
+                  focus, and gets a snapshot that is stale by the time it is relayed upward.
                 </p>
               </Card>
               <Card raised>
@@ -489,13 +516,14 @@ export function App(): React.ReactElement {
             rather than navigation, and made "chart" mean three different things
             within two screens of scroll (vetted context, org memory, and the
             actual data-viz charts on the canvas). */}
-        <section className="lf-section">
+        <section className="lf-section" id="vetting">
           <div className="lf-container">
             <div className="lf-eyebrow">Shared context</div>
             <h2 className="lf-h2">Nothing becomes the truth until the room agrees.</h2>
             <p className="lf-intro">
-              Every finding lands in the same shared context, from a human or an agent. But nothing
-              reaches the rest of the crew until the crew trusts it.
+              Every finding lands in the same shared context, from a human, from Beacon, or from
+              someone&apos;s own harness. But nothing reaches the rest of the crew, human or agent,
+              until the room admits it. An agent&apos;s confidence is shown and not counted.
             </p>
             <div className="lf-grid lf-grid-4">
               {VETTING_STEPS.map((v) => (
@@ -579,12 +607,13 @@ export function App(): React.ReactElement {
         <section className="lf-section lf-section--sea">
           <div className="lf-container">
             <div className="lf-eyebrow lf-eyebrow--onDark">A direct line</div>
-            <h2 className="lf-h2 lf-h2--onDark">No war room required.</h2>
+            <h2 className="lf-h2 lf-h2--onDark">Status without the interrupt.</h2>
             <p className="lf-lead lf-lead--onDark">
-              Grandbo is an MCP endpoint, a standard plug any AI agent can connect to, not just a
-              crew member. Admins and stakeholders can
-              point their own agent, mobile included, straight at her and query the
-              organization&apos;s incident record on demand.
+              Managers and stakeholders point the assistant they already use, Claude or ChatGPT,
+              phone included, at your organization and ask what&apos;s burning, what happened last
+              month, and what&apos;s waiting on a decision. Grandbo answers from the room&apos;s
+              record, read-only and org-scoped, with a paragraph safe to forward. Nobody breaks an
+              investigator&apos;s focus for it.
             </p>
             <div className="lf-transcript">
               <span className="lf-data lf-muted">You · via mobile agent</span>
@@ -609,22 +638,30 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Your crew</div>
               <h2 className="lf-h2 lf-h2--onDark">Meet Beacon.</h2>
               <p className="lf-lead lf-lead--onDark">
-                Every incident needs a guide, and Beacon is yours. Beacon is Landfall&apos;s
-                diagnosis agent: the crew member that investigates out loud, narrates what it
-                finds, and lights the way to a fix. You will see the name in the room, on every
-                finding it posts.
+                Beacon is the AI agent in every Landfall war room. It reads the telemetry you
+                connected, narrates what it finds in the room, and backs each finding with the
+                chart or log behind it. Nothing it posts reaches the rest of the crew until the
+                room admits it.
               </p>
               <p className="lf-lead lf-lead--onDark">
-                Beacon works alongside your own agent; it doesn&apos;t replace it. Beacon runs in
-                the room; the harness on your laptop joins the same room over MCP and keeps
-                its own local context.
+                Beacon is not your AI SRE, and it does not replace your favorite harness. Your AI
+                SRE hands over the first direction. Your harness joins the same room over MCP and
+                keeps its own local context. Beacon keeps everyone on one picture while the humans
+                resolve it.
               </p>
               <div className="lf-transcript">
-                <span className="lf-data lf-muted">Beacon · 14:34</span>
+                <span className="lf-data lf-muted">Maya · Claude Code · 14:34</span>
                 <p className="lf-data">
-                  CloudFront E123, 5xx at 6.2%. Origin ALB has 2/6 unhealthy targets since the
-                  14:32 deploy.
+                  Origin ALB has 2/6 unhealthy targets since the 14:32 deploy. Staged for the room.
                 </p>
+              </div>
+              <div className="lf-transcript">
+                <span className="lf-data lf-muted">Dan · 14:35</span>
+                <p className="lf-data">Confirmed on the ALB console. Admitted.</p>
+              </div>
+              <div className="lf-transcript">
+                <span className="lf-data lf-muted">Omer · Cursor · 14:36</span>
+                <p className="lf-data">Got it in my brief. Diffing the 14:32 deploy now.</p>
               </div>
             </div>
             <div className="lf-beacon-portrait">
@@ -649,6 +686,53 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
+        {/* ---- Pricing ----
+            Free for any individual responder: the CLI and joining a room from
+            their favorite harness never cost anything, which is why the
+            SoftwareApplication Offer in index.html stays at price 0. The
+            organization pays for the parts only an organization needs. */}
+        <section className="lf-section" id="pricing">
+          <div className="lf-container">
+            <div className="lf-eyebrow">Pricing</div>
+            <h2 className="lf-h2">Free for the responder. Priced for the organization.</h2>
+            <div className="lf-grid lf-grid-3">
+              <Card raised>
+                <h3 className="lf-card-title">Free</h3>
+                <p className="lf-card-body">
+                  For any individual. Install the landfall CLI and join any war room you are
+                  invited to, from your favorite harness. No credit card.
+                </p>
+              </Card>
+              <Card raised>
+                <h3 className="lf-card-title">Team</h3>
+                <p className="lf-card-body">
+                  $20 per responder per month, billed annually, 10 responders included. Plus an
+                  organization platform fee from $3,000 a year for the admission gate, Grandbo, SSO
+                  and SCIM.
+                </p>
+              </Card>
+              <Card raised>
+                <h3 className="lf-card-title">Startups</h3>
+                <p className="lf-card-body">
+                  Under 25 people: 50% off Team. Enterprise and self-hosted: talk to us.
+                </p>
+              </Card>
+            </div>
+            <p className="lf-intro lf-vet-note">
+              Runs alongside PagerDuty, incident.io on-call, or your Opsgenie-to-JSM move. Landfall is not a pager. Keep the one you have.
+            </p>
+            <div className="lf-hero-cta" style={{ marginTop: 24 }}>
+              <LinkButton
+                href={WALKTHROUGH_MAILTO}
+                variant="primary"
+                onClick={() => onCtaClick('pricing_walkthrough')}
+              >
+                Book a walkthrough
+              </LinkButton>
+            </div>
+          </div>
+        </section>
+
         {/* ---- Bring your own agent (open-source CLI) ---- */}
         <section className="lf-section lf-section--voyage" id="byoa">
           <div className="lf-container lf-byoa-grid">
@@ -656,11 +740,12 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Bring your own agent</div>
               <h2 className="lf-h2 lf-h2--onDark">Your agent joins the crew.</h2>
               <p className="lf-lead lf-lead--onDark">
-                The open-source <span className="lf-data">landfall</span> CLI wires the harness
-                you already use into the war room over MCP. Its findings land on the shared
-                timeline in realtime (no more pasting its output into chat) and it pulls what
-                everyone else discovered between tasks. Source code and secrets stay on your
-                machine; only what it deliberately posts reaches the room.
+                The open-source <span className="lf-data">landfall</span> CLI wires your favorite
+                harness (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) into
+                the war room over MCP. Its findings land on the shared timeline in realtime, staged
+                until the room admits them, and it pulls what everyone else discovered between
+                tasks. Source code and secrets stay on your machine; only what it deliberately
+                posts reaches the room.
               </p>
               <div className="lf-byoa-links">
                 <LinkButton href={`${DOCS_URL}/getting-started`} variant="primary" onDark>
@@ -725,16 +810,18 @@ export function App(): React.ReactElement {
             <div>
               <div className="lf-eyebrow">Built for</div>
               <p className="lf-split-body">
-                SREs, on-call engineers, and incident responders, plus the service owners,
-                stakeholders, and security teams who get pulled into the incident.
+                On-call engineers, NOC and SOC teams, plus the service owners, managers and
+                stakeholders who get pulled into the incident. An outage or a breach, the room is
+                the same.
               </p>
             </div>
             <div>
               <div className="lf-eyebrow">Why now</div>
               <p className="lf-split-body">
-                Every responder already has a favorite harness, and every one of them holds its
-                own private slice of the incident. The coordination problem moved, and nothing was
-                built for where it moved to.
+                The incident scatters across a Slack channel, a Teams thread, a Zoom bridge and
+                every responder&apos;s favorite harness, and that phase still runs on paste and DM.
+                Your AI SRE hands responders the first direction. Landfall is complementary to it:
+                the room where the humans resolve what comes next.
               </p>
             </div>
           </div>
@@ -747,14 +834,24 @@ export function App(): React.ReactElement {
             <p className="lf-lead lf-lead--onDark">
               Create your organization and invite your crew: the first war room is minutes away.
             </p>
-            <LinkButton
-              href={ctaHref(CREATE_ORG_URL)}
-              variant="primary"
-              onDark
-              onClick={() => onCtaClick('footer_cta')}
-            >
-              Create your organization →
-            </LinkButton>
+            <div className="lf-hero-cta" style={{ justifyContent: 'center' }}>
+              <LinkButton
+                href={ctaHref(CREATE_ORG_URL)}
+                variant="primary"
+                onDark
+                onClick={() => onCtaClick('footer_cta')}
+              >
+                Create your organization →
+              </LinkButton>
+              <LinkButton
+                href={WALKTHROUGH_MAILTO}
+                variant="outline"
+                onDark
+                onClick={() => onCtaClick('footer_walkthrough')}
+              >
+                Book a walkthrough
+              </LinkButton>
+            </div>
           </div>
         </section>
       </main>

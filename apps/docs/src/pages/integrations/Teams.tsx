@@ -47,7 +47,7 @@ export function TeamsDoc(): React.ReactElement {
                 <span className="label">Teams channel's Incoming Webhook connector setup.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
+            <figcaption>A Teams channel's Incoming Webhook connector setup, named Landfall, with the webhook URL shown after creation.</figcaption>
           </figure>
         </li>
         <li>
@@ -60,7 +60,11 @@ export function TeamsDoc(): React.ReactElement {
       <p className="lead">
         In Landfall, open <span className="mono">Settings → Integrations → Microsoft Teams</span>,
         paste the webhook URL, and run <span className="mono">Test connection</span>. Teams has no
-        read/ping API for a webhook, so the test posts a real, visible message to the channel.
+        read/ping API for a webhook, so the test posts a real, visible message to the channel. The
+        test posts regardless, but incident updates do not: real egress is off for every
+        organization by default, so also switch on{' '}
+        <span className="mono">On-call → Real egress</span>, or every update will be simulated and
+        the channel will stay silent.
       </p>
 
       <h2>Reference</h2>

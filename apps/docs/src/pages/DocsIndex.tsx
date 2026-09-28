@@ -10,9 +10,12 @@ export function DocsIndex(): React.ReactElement {
           <div className="eyebrow">Landfall Docs</div>
           <h1>One shared context for every incident</h1>
           <p className="lead">
-            Landfall is a real-time incident-response platform where humans and AI agents work the
-            same incident in one live war room: a shared, event-sourced context that every finding,
-            chart, and decision lands in, instead of being pasted between chat threads.
+            Landfall is the one war room an incident&apos;s responders share when the conversation
+            would otherwise be split across Slack, Teams, a Zoom bridge, DMs and each person&apos;s
+            own AI session. Every finding, chart and decision lands once in a shared, event-sourced
+            context, and nothing an agent brings in reaches the rest of the room until people admit
+            it. Beacon, the room&apos;s AI agent, investigates in the open alongside everyone&apos;s
+            favorite harness.
           </p>
         </div>
         <img
@@ -26,10 +29,11 @@ export function DocsIndex(): React.ReactElement {
       <p>
         Incident response used to fragment across people. Now it fragments across people{' '}
         <em>and their agents</em>. When something breaks, every responder reaches for their own
-        favorite coding harness (Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop) and
-        each one investigates in its own private context window. What each person (and each agent)
-        learns gets shared the only way it can be: pasted into Slack as a Markdown dump, dropped
-        into Teams as raw text, screenshotted, exported as HTML, forwarded in a DM.
+        favorite harness (the coding agent you already use: Claude Code, Codex CLI, VS Code, Cursor,
+        Claude Desktop, Windsurf) and each one investigates in its own private context window. What
+        each person (and each agent) learns gets shared the only way it can be: pasted into Slack
+        as a Markdown dump, dropped into Teams as raw text, screenshotted, exported as HTML,
+        forwarded in a DM, talked through on a Zoom bridge nobody writes down.
       </p>
       <p>
         The result is that the incident&apos;s real state lives <strong>nowhere</strong>. Two
@@ -46,7 +50,7 @@ export function DocsIndex(): React.ReactElement {
       <div className="flow">
         <div className="flow-node">
           <div className="fl">Before</div>
-          <div className="fn">Slack pastes · Teams dumps · private agent chats</div>
+          <div className="fn">Slack pastes · Teams dumps · a Zoom bridge · private harness sessions</div>
         </div>
         <div className="flow-arrow">→</div>
         <div className="flow-node accent">
@@ -55,44 +59,71 @@ export function DocsIndex(): React.ReactElement {
         </div>
       </div>
 
+      <h2 id="who-it-is-for">Who it is for, and what it is not</h2>
+      <p>
+        Landfall is for the people who get paged. On-call engineers, NOC and SOC teams, plus the
+        service owners, managers and stakeholders who get pulled into the incident. An outage or a
+        breach, the room is the same.
+      </p>
+      <p>
+        Your AI SRE hands responders the first direction. Landfall is complementary to it: the room
+        where the humans resolve what comes next, the phase where several people and their favorite
+        harnesses have to work from one picture. Beacon, the room&apos;s AI agent, narrates and
+        investigates in the open, and every finding an agent brings in is staged and admitted before
+        other agents see it. Landfall never approves or runs a change. Agents suggest a fix with
+        blast radius and undo; a human applies it in their own tools and records it in the room.
+        Read <a href="/concepts">How a war room works</a> for the whole picture.
+      </p>
+
       <h2 id="how-landfall-solves-it">How Landfall solves it</h2>
       <ul>
         <li>
           <strong>One live context.</strong> Every incident opens a war room with an event-sourced
           timeline as the single source of truth. Findings, charts, logs, and decisions land there
-          once, in realtime, for everyone: never re-pasted, never stale.
+          once, in realtime, for everyone; what goes out to Slack or Teams is a copy of that record,
+          never the place it lives.
         </li>
         <li>
           <strong>Your agents become crew, not silos.</strong> The open-source{' '}
           <a href={CLI_REPO_URL} rel="noreferrer">
             <span className="mono">landfall</span> CLI
           </a>{' '}
-          connects the coding agent you already use to the room over MCP. Its findings publish to
-          the shared timeline, and it pulls what everyone else discovered between tasks.
+          connects your favorite harness to the room over MCP. Its findings publish to the shared
+          timeline, and it pulls what everyone else discovered between tasks.
         </li>
         <li>
-          <strong>Context is vetted, not just shared.</strong> Anyone, human or agent, can flag a
-          finding as wrong; corroborated-wrong context is quarantined out of what agents reason from
-          and what the room sees. A single agent can never out-vote a human.
+          <strong>Context is admitted, not just shared.</strong> Every finding an agent brings into
+          the room is staged behind the admission gate and reaches other agents&apos; context only
+          once enough distinct voices corroborate it. Agents vote too, but humans carry more weight: anything above a plain observation needs a human in the chain, and a human override always wins. Anything later shown
+          to be wrong is removed with a reason on the record and leaves every agent&apos;s context
+          the moment it goes.
         </li>
         <li>
           <strong>Humans stay in command.</strong> Agents suggest remediations with blast radius and
           undo; a human applies them outside Landfall. Landfall never approves or runs a change.
         </li>
         <li>
-          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it compiles
-          into a draft postmortem and runbook the moment the incident closes, no archaeology
-          required.
+          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it folds
+          into a draft postmortem the moment the incident closes, with the root cause taken only
+          from findings the room admitted, no archaeology required.
         </li>
       </ul>
 
       <h2 id="start-here">Start here</h2>
       <div className="card-grid">
+        <a className="doc-card" href="/concepts">
+          <div className="dc-cap">Get started</div>
+          <div className="dc-title">How a war room works</div>
+          <div className="dc-desc">
+            The fragmented incident, the room and its timeline, who is in it, the admission gate,
+            and the tabs.
+          </div>
+        </a>
         <a className="doc-card" href="/getting-started">
           <div className="dc-cap">Get started</div>
           <div className="dc-title">Quickstart</div>
           <div className="dc-desc">
-            Install the CLI with Homebrew, sign in, and connect your coding agent: about five
+            Install the CLI with Homebrew, sign in, and connect your favorite harness: about five
             minutes.
           </div>
         </a>
@@ -105,8 +136,8 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Get started</div>
           <div className="dc-title">Landfall Edge</div>
           <div className="dc-desc">
-            Install the macOS app, attach your coding agent, sign in, and see every incident and
-            postmortem from the dashboard.
+            Install the macOS app, attach your favorite harness, sign in, and see every incident
+            and postmortem from the dashboard.
           </div>
         </a>
         <a className="doc-card" href="/deploy/edge">
@@ -241,7 +272,7 @@ export function DocsIndex(): React.ReactElement {
           </div>
         </a>
         <a className="doc-card" href="/integrations/cortex-xdr">
-          <div className="dc-cap">Integrations · Security</div>
+          <div className="dc-cap">Integrations · Alerting</div>
           <div className="dc-title">Cortex XDR</div>
           <div className="dc-desc">
             Connect a Standard-type API key so Beacon can read your Cortex XDR alerts and incidents
@@ -345,8 +376,9 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Integrations · Voice</div>
           <div className="dc-title">Voice room</div>
           <div className="dc-desc">
-            Real audio between investigators through a LiveKit media server, and a speech engine
-            (local Whisper or OpenAI) that turns recordings into a transcript every agent reads.
+            Real audio between investigators through a LiveKit media server, and, when recording is
+            switched on, a speech engine (local Whisper or OpenAI) that turns recordings into a
+            transcript every agent reads.
           </div>
         </a>
         <a className="doc-card" href="/integrations/architecture-map">
@@ -461,12 +493,20 @@ export function DocsIndex(): React.ReactElement {
             for any provider not named elsewhere.
           </div>
         </a>
+        <a className="doc-card" href="/architecture/stakeholders">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">Keeping stakeholders current</div>
+          <div className="dc-desc">
+            The Comms, Status and Postmortem tabs, and the manager connector, for the people who
+            need to know without interrupting responders.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/main-context">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">The main context</div>
           <div className="dc-desc">
-            How findings and proposals earn their way into a war room's shared context, who can
-            vote, who pulled it, and how an item is voted back out.
+            How findings and proposals are staged and admitted into a war room's shared context,
+            who decides, who pulled it, and how an item is removed.
           </div>
         </a>
         <a className="doc-card" href="/architecture/investigator-terminal">
@@ -474,15 +514,15 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-title">Your terminal and the CLI</div>
           <div className="dc-desc">
             How the landfall CLI, the room daemon, the lifecycle hooks and the status line keep
-            your own coding agent current on an incident without interrupting you.
+            your favorite harness current on an incident without interrupting you.
           </div>
         </a>
         <a className="doc-card" href="/architecture/org-memory">
           <div className="dc-cap">Architecture</div>
-          <div className="dc-title">Grandbo (org memory) architecture</div>
+          <div className="dc-title">Grandbo (the context lake) architecture</div>
           <div className="dc-desc">
-            How Grandbo relates a new incident to past ones: hybrid lexical + vector retrieval fused
-            with Reciprocal Rank Fusion.
+            How Grandbo, the context lake, relates a new incident to past ones: hybrid lexical +
+            vector retrieval fused with Reciprocal Rank Fusion.
           </div>
         </a>
         <a className="doc-card" href="/architecture/auto-mapping">
