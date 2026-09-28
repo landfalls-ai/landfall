@@ -79,6 +79,22 @@ export function agentSuggestionKey(seq: number): string {
   return `agent-suggestion-${seq}`;
 }
 
+/** A ledger row's suggestion fields only (who suggested what, when), for a
+ * record that names this exact version later. */
+function suggestionSnapshot(row: RemediationLedgerEntry): RemediationLedgerEntry {
+  return {
+    remediationId: row.remediationId,
+    ...(row.description ? { description: row.description } : {}),
+    status: 'proposed',
+    ...(row.sourceSeq !== undefined ? { sourceSeq: row.sourceSeq } : {}),
+    ...(row.origin ? { origin: row.origin } : {}),
+    ...(row.suggestedBy ? { suggestedBy: row.suggestedBy } : {}),
+    ...(row.suggestedByActorId ? { suggestedByActorId: row.suggestedByActorId } : {}),
+    ...(row.suggestedAt ? { suggestedAt: row.suggestedAt } : {}),
+    ...(row.track ? { track: row.track } : {}),
+  };
+}
+
 /** A Beacon lane with nothing evidence-backed in it (the dual-track `none`
  * proposal). Nothing was suggested, so it is not a ledger row. */
 function isNoActionSuggestion(p: Record<string, unknown>): boolean {
@@ -318,6 +334,23 @@ export function buildPostmortem(
   // suggestion, and any record whose client left `remediationId` out) still
   // lands on its row instead of being dropped.
   const ledgerKeyBySeq = new Map<number, string>();
+  // suggestion seq → the ledger row as that suggestion first read, so a record
+  // naming a version of a Beacon lane that a re-proposal has since replaced is
+  // described by ITS words, never by the lane's current ones.
+  const suggestionBySeq = new Map<number, RemediationLedgerEntry>();
+  // ledger key → earlier versions of that lane someone recorded as applied.
+  // Beacon keeps one remediationId per lane and a re-proposal only bumps the
+  // version, so without these a re-proposal would overwrite the row and the
+  // record would lose the fix a person actually applied. Rendered just before
+  // the lane's current row.
+  const appliedEarlier = new Map<string, RemediationLedgerEntry[]>();
+  // suggestion seqs already recorded as applied: the first record wins.
+  const appliedSeqs = new Set<number>();
+  const keepAppliedEarlier = (key: string, row: RemediationLedgerEntry): void => {
+    const list = appliedEarlier.get(key) ?? [];
+    list.push(row);
+    appliedEarlier.set(key, list);
+  };
   const voiceSegments: Array<{
     speaker: string;
     startMs: number;
@@ -532,7 +565,7 @@ export function buildPostmortem(
         // record instead of vanishing.
         if (e.type === 'edge.action.proposed' && typeof e.seq === 'number') {
           const ledgerKey = agentSuggestionKey(e.seq);
-          remediations.set(ledgerKey, {
+          const row: RemediationLedgerEntry = {
             remediationId: ledgerKey,
             ...(s(p.description) ? { description: s(p.description) } : {}),
             status: 'proposed',
@@ -540,8 +573,10 @@ export function buildPostmortem(
             origin: 'agent',
             suggestedByActorId: human,
             ...(at ? { suggestedAt: at } : {}),
-          });
+          };
+          remediations.set(ledgerKey, row);
           ledgerKeyBySeq.set(e.seq, ledgerKey);
+          suggestionBySeq.set(e.seq, { ...row });
         }
         // An edge agent's hypothesis competes for the headline root cause too —
         // not just the central Diagnosis Agent's — so the executive summary can
@@ -562,7 +597,16 @@ export function buildPostmortem(
         // suggested nothing, so it is not a row in the record, and it never
         // overwrites a real suggestion already on that row.
         if (isNoActionSuggestion(p)) break;
-        const cur = remediations.get(id) ?? { remediationId: id, status: 'proposed' };
+        const existing = remediations.get(id);
+        // 2026-09-28: a new version of a lane someone already recorded as
+        // applied keeps that applied version as its own row, and starts a
+        // fresh one: the record says both what was applied and what Beacon
+        // suggested next.
+        const replacesApplied =
+          existing?.status === 'applied-externally' && typeof e.seq === 'number' && existing.sourceSeq !== e.seq;
+        if (replacesApplied && existing) keepAppliedEarlier(id, existing);
+        const cur: RemediationLedgerEntry =
+          existing && !replacesApplied ? existing : { remediationId: id, status: 'proposed' };
         cur.description = s(p.description) || cur.description;
         cur.status = 'proposed';
         // feature 027: tag the ledger entry with its track (fast fix vs durable fix).
@@ -579,6 +623,7 @@ export function buildPostmortem(
         if (typeof e.seq === 'number') {
           cur.sourceSeq = e.seq;
           ledgerKeyBySeq.set(e.seq, id);
+          suggestionBySeq.set(e.seq, suggestionSnapshot(cur));
         }
         remediations.set(id, cur);
         timeline.push({
@@ -619,32 +664,59 @@ export function buildPostmortem(
       }
       case 'remediation.applied-externally': {
         // Suggest-only remediation (20260903-223324): the only live terminal
-        // state. 2026-09-28: found by `remediationId` when the record names
-        // one, otherwise by the suggestion's own seq, which is the ONLY key a
-        // responder's agent suggestion has. The first record for a suggestion
-        // wins, the same way the war room folds it.
+        // state. 2026-09-28: found by the suggestion's own seq first, which is
+        // the ONLY key a responder's agent suggestion has and the only one
+        // that tells two versions of a Beacon lane apart (they share a
+        // `remediationId`); by `remediationId` when the record has no seq the
+        // fold knows. The first record for a suggestion wins, the same way the
+        // war room folds it. The person who RECORDED it is who the server
+        // knows; they may be writing down someone else's work.
         const sourceSeq = typeof p.sourceSeq === 'number' ? p.sourceSeq : undefined;
-        const id = s(p.remediationId) || (sourceSeq !== undefined ? ledgerKeyBySeq.get(sourceSeq) : undefined);
-        if (!id) break;
-        const existing = remediations.get(id);
-        if (existing?.status === 'applied-externally') break;
-        const cur = existing ?? { remediationId: id, status: 'applied-externally' };
-        cur.status = 'applied-externally';
-        cur.appliedByActorId = s((e as { actorId?: unknown }).actorId) || cur.appliedByActorId;
-        noteName(cur.appliedByActorId, p.displayName);
-        cur.appliedBy = s(p.displayName) || cur.appliedBy;
-        if (at) cur.appliedAt = at;
-        if (s(p.action)) cur.appliedAction = s(p.action);
-        if (s(p.note)) cur.appliedNote = s(p.note);
-        remediations.set(id, cur);
-        const how = [cur.appliedAction, cur.appliedNote].filter(Boolean).join('; ');
+        const id = (sourceSeq !== undefined ? ledgerKeyBySeq.get(sourceSeq) : undefined) ?? (s(p.remediationId) || undefined);
+        const existing = id ? remediations.get(id) : undefined;
+        // The suggestion this record is about, in its own words.
+        const named = sourceSeq !== undefined ? suggestionBySeq.get(sourceSeq) : undefined;
+        const recorderId = s((e as { actorId?: unknown }).actorId) || undefined;
+        noteName(recorderId, p.displayName);
+        const recordedBy = s(p.displayName) || undefined;
+        const action = s(p.action) || undefined;
+        const note = s(p.note) || undefined;
+        const how = [action, note].filter(Boolean).join('; ');
+        // On the timeline whatever the ledger does with it below.
         timeline.push({
           seq: e.seq,
           at,
           kind: 'remediation-applied-externally',
-          text: `applied outside Landfall: ${cur.description ?? id}${how ? ` (${how})` : ''}`,
-          actor: cur.appliedBy ?? cur.appliedByActorId,
+          text: `recorded as applied outside Landfall: ${named?.description ?? existing?.description ?? id ?? 'a suggestion'}${how ? ` (${how})` : ''}`,
+          actor: recordedBy ?? recorderId,
         });
+        if (!id) break;
+        if (sourceSeq !== undefined && appliedSeqs.has(sourceSeq)) break;
+        const record = (row: RemediationLedgerEntry): RemediationLedgerEntry => {
+          row.status = 'applied-externally';
+          row.appliedByActorId = recorderId ?? row.appliedByActorId;
+          row.appliedBy = recordedBy ?? row.appliedBy;
+          if (at) row.appliedAt = at;
+          if (action) row.appliedAction = action;
+          if (note) row.appliedNote = note;
+          if (sourceSeq !== undefined) appliedSeqs.add(sourceSeq);
+          return row;
+        };
+        // A record naming a version of a lane that a re-proposal has since
+        // replaced (the append route refuses these now; an older timeline can
+        // still hold one) is about THAT version: its own row, never the lane's
+        // current suggestion.
+        const namesEarlierVersion =
+          existing !== undefined &&
+          sourceSeq !== undefined &&
+          existing.sourceSeq !== undefined &&
+          existing.sourceSeq !== sourceSeq;
+        if (namesEarlierVersion) {
+          if (named) keepAppliedEarlier(id, record({ ...named }));
+          break;
+        }
+        if (existing?.status === 'applied-externally') break;
+        remediations.set(id, record(existing ?? { remediationId: id, status: 'applied-externally' }));
         break;
       }
       case 'remediation.failed': {
@@ -912,7 +984,14 @@ export function buildPostmortem(
 
   const widgetList = [...widgets.values()];
   const participantList = [...participants.values()];
-  const remediationList = [...remediations.values()];
+  // 2026-09-28: an earlier version of a lane that was recorded as applied sits
+  // just before the lane's current row, oldest first.
+  const remediationList: RemediationLedgerEntry[] = [];
+  for (const [key, row] of remediations) {
+    const earlier = appliedEarlier.get(key);
+    if (earlier) remediationList.push(...[...earlier].sort((a, b) => (a.sourceSeq ?? 0) - (b.sourceSeq ?? 0)));
+    remediationList.push(row);
+  }
 
   // ── T186: raw actor ids → display names, AFTER the fold, never during it ──
   //

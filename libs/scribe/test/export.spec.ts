@@ -686,7 +686,7 @@ describe('Remediation ledger lines', () => {
     const ledger = content.split('## Remediation ledger')[1].split('\n## ')[0];
     expect(ledger).toContain(`- roll back origin: **suggested**, suggested by Beacon at ${at(1)}`);
     expect(ledger).toContain(
-      `- drain the pool: **applied outside Landfall**, suggested by Ravi IC's agent at ${at(2)}; applied by Dana Ops at ${at(3)}: drained it with kubectl (first line second line)`,
+      `- drain the pool: **applied outside Landfall**, suggested by Ravi IC's agent at ${at(2)}; recorded by Dana Ops at ${at(3)}: drained it with kubectl (first line second line)`,
     );
     expect(ledger).not.toMatch(/approved|executed|—/);
   });

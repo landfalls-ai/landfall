@@ -11,9 +11,9 @@
 //     (2026-09-28: it replaced the Remediation widget's footer, the only place
 //     that control used to exist)
 //   - recording one through the inline form (what was done, an optional note)
-//     POSTs the human-only record, the chat gains the "Dana applied “…”
-//     outside Landfall" line, the section shows who did it and drops that
-//     lane's control
+//     POSTs the human-only record, the chat gains the "Dana recorded “…” as
+//     applied outside Landfall" line, the section shows who recorded it and
+//     drops that lane's control
 //   - a room where only a responder's coding agent suggested something (no
 //     Beacon run, no Remediation widget) can record it from the chat row
 //
@@ -224,13 +224,13 @@ test.describe('Suggest-only remediation and the quiet widget indicator', () => {
     });
 
     // The refetched timeline: the record is a chat line naming the suggestion,
-    // the section names who applied it and keeps the control only for the
+    // the section names who recorded it and keeps the control only for the
     // remaining lane, and the form is gone.
-    await expect(page.locator('.wr-stream').getByText(/Dana Ops applied “Roll the origin back/)).toBeVisible();
-    await expect(section).toContainText('Applied outside Landfall by Dana Ops: rolled back from the deploy console (OPS-1234)');
+    await expect(page.locator('.wr-stream').getByText(/Dana Ops recorded “Roll the origin back” as applied/)).toBeVisible();
+    await expect(section).toContainText('Applied outside Landfall, recorded by Dana Ops: rolled back from the deploy console (OPS-1234)');
     await expect(section.getByRole('button', { name: 'Record as applied' })).toHaveCount(1);
     await expect(section.getByTestId('apply-externally-form')).toHaveCount(0);
-    await expect(page.locator('.wr-suggestion-line').nth(0)).toContainText('Applied outside Landfall by Dana Ops');
+    await expect(page.locator('.wr-suggestion-line').nth(0)).toContainText('Applied outside Landfall, recorded by Dana Ops');
     await page.screenshot({ path: `${SHOTS}/13-suggest-applied.png` });
   });
 
@@ -265,7 +265,7 @@ test.describe('Suggest-only remediation and the quiet widget indicator', () => {
       payload: { sourceSeq: 1, action: 'drained the pool by hand' },
     });
     expect(stub.appended[0].payload).not.toHaveProperty('remediationId');
-    await expect(page.getByTestId('suggestions-card')).toContainText('Applied outside Landfall by Dana Ops: drained the pool by hand');
+    await expect(page.getByTestId('suggestions-card')).toContainText('Applied outside Landfall, recorded by Dana Ops: drained the pool by hand');
     await page.screenshot({ path: `${SHOTS}/14-agent-suggestion-applied.png` });
   });
 });

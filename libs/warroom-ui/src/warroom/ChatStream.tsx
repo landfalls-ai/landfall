@@ -12,8 +12,8 @@ import { renderMessage, renderQueryGroup, type RenderContext } from './messageRe
 import type { MemoryDecisionInfo, MemoryDecideInput } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
-import { deriveAppliedExternally } from './remediationStatus';
-import { suggestionDescriptions } from './suggestions';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import { deriveSuggestions, suggestionDescriptions, suggestionStates as foldSuggestionStates } from './suggestions';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
@@ -709,8 +709,14 @@ export function ChatStream({
   // Feature 20260817-095429: applied-externally records (FR-018) and
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
-  // 2026-09-28: the record line names the suggestion it is about.
+  // 2026-09-28: the record line names the suggestion it is about, and only a
+  // suggestion that is still current (the canvas Suggestions list) offers
+  // "Record as applied".
   const suggestionText = useMemo(() => suggestionDescriptions(events), [events]);
+  const suggestionStates = useMemo(
+    () => foldSuggestionStates(deriveSuggestions(events, appliedExternally, deriveRemediationStatus(events), AGENT_NAME)),
+    [events, appliedExternally],
+  );
   const answers = useMemo(() => answersFor(events), [events]);
   // 20260921-101054: threads, reactions and names are folds over the FULL
   // list too — a reply's root or a reaction's target may sit outside the
@@ -888,6 +894,7 @@ export function ChatStream({
     // server refuses it from an agent or guest session regardless).
     onMarkApplied: !readOnly && onMarkApplied ? onMarkApplied : undefined,
     suggestionText,
+    suggestionStates,
   };
 
   /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never

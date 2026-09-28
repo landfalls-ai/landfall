@@ -29,6 +29,8 @@ export interface RemediationStatus {
  * Repeat records for one source collapse to the first.
  */
 export interface AppliedExternally {
+  /** Who RECORDED it (the server-stamped name). Not necessarily who applied
+   * it, so it renders as "recorded by". */
   by: string;
   /** What the person did (2026-09-28). Absent on a record made before the
    * inline form existed, which carried only a note. */

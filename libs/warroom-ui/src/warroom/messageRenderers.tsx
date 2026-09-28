@@ -19,7 +19,7 @@ import type { IncidentEvent } from '../api/incidents';
 import { agentColor } from './agentColor';
 import { isCentralAgentClaim } from './authorKey';
 import type { AppliedExternally } from './remediationStatus';
-import { SUGGESTIONS_SECTION_ID } from './suggestions';
+import { SUGGESTIONS_SECTION_ID, type SuggestionState } from './suggestions';
 import { ApplyExternallyForm, RecordAppliedButton, useApplyForm, type AppliedRecord } from './ApplyExternallyForm';
 import { AppliedLine } from './SuggestionsCard';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
@@ -817,6 +817,13 @@ export interface RenderContext {
   /** 2026-09-28: suggestion seq → its own words, so the "recorded as applied"
    * line names the suggestion rather than a sequence number. */
   suggestionText?: Map<number, string>;
+  /** 2026-09-28: seq → where each suggestion the room holds stands
+   * (`suggestionStates(deriveSuggestions(...))`). "Record as applied" goes
+   * only on an `open` one: Beacon keeps one remediationId per lane, so a
+   * record against a version a re-proposal replaced would read as applying
+   * the current one. A lane proposal absent from it was replaced. Undefined
+   * offers the control on no row. */
+  suggestionStates?: Map<number, SuggestionState>;
   /** questionSeq → answers addressed to the asker by name (FR-022). */
   answers?: Map<number, AnswerRef[]>;
   onJumpTo?: (seq: number) => void;
@@ -879,11 +886,13 @@ export interface RenderContext {
  * suggestion (`edge.action.proposed`, `external` set) renders under its real
  * owner identity via `ExternalAgentRow`, since that identity is known.
  *
- * 2026-09-28: every suggestion row, Beacon's and any agent's, carries
+ * 2026-09-28: every current suggestion row, Beacon's and any agent's, carries
  * "Record as applied", which opens the inline form under the row. It used to
  * exist only on Beacon's Remediation widget, so an agent's suggestion could
- * never be recorded. "Suggestions" points at the canvas section that lists
- * them all.
+ * never be recorded. A version of a Beacon lane that a re-proposal replaced
+ * says so instead, and offers nothing: the lane keeps one remediationId, so a
+ * record against it would read as applying the current version. "Suggestions"
+ * points at the canvas section that lists them all.
  */
 export function SuggestionLine({
   mark,
@@ -911,7 +920,11 @@ export function SuggestionLine({
 }): React.ReactElement {
   const form = useApplyForm();
   const applied = seq != null ? ctx.appliedExternally?.get(seq) : undefined;
-  const canMark = seq != null && !applied && ctx.incidentOpen !== false && Boolean(ctx.onMarkApplied);
+  const standing = seq != null ? ctx.suggestionStates?.get(seq) : undefined;
+  const canMark = seq != null && !applied && standing === 'open' && ctx.incidentOpen !== false && Boolean(ctx.onMarkApplied);
+  // Only a Beacon lane (it has a remediationId) is ever replaced; an agent's
+  // suggestion stands on its own.
+  const replaced = Boolean(remediationId) && seq != null && !applied && ctx.suggestionStates !== undefined && standing === undefined;
   const submit = (record: AppliedRecord): Promise<boolean> | boolean | void =>
     seq != null ? ctx.onMarkApplied?.({ sourceSeq: seq, ...(remediationId ? { remediationId } : {}), ...record }) : false;
   const body = (
@@ -938,6 +951,18 @@ export function SuggestionLine({
           <>
             {' · '}
             <AppliedLine applied={applied} />
+          </>
+        ) : null}
+        {replaced ? (
+          <>
+            {' · '}
+            <span
+              className="ds-muted"
+              data-testid="suggestion-replaced"
+              title="A newer suggestion replaced this one. Record what was done on the current one."
+            >
+              no longer current
+            </span>
           </>
         ) : null}
         {canMark ? (
@@ -1375,7 +1400,8 @@ export function renderMessage(
 
     // Feature 20260817-095429 (FR-018): the record itself, as a system line.
     // 2026-09-28: it names the suggestion by its own words (never a sequence
-    // number) and says what the person did.
+    // number) and what was done. It says who RECORDED it, which is all the
+    // server knows: the person may be writing down someone else's work.
     case 'remediation.applied-externally': {
       const by =
         typeof p.displayName === 'string' && p.displayName
@@ -1387,7 +1413,7 @@ export function renderMessage(
       const note = typeof p.note === 'string' && p.note ? p.note : '';
       return (
         <SystemLine key={key} tone="accent">
-          ✓ {by} applied {what ? `“${what}”` : 'a suggestion'} outside Landfall
+          ✓ {by} recorded {what ? `“${what}”` : 'a suggestion'} as applied outside Landfall
           {action ? `: ${action}` : ''}
           {note ? (action ? ` (${note})` : `: ${note}`) : ''}
           {time ? ` · ${time}` : ''}

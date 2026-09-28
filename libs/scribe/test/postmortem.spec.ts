@@ -1581,7 +1581,7 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
       expect(entry).toMatchObject({ seq: 5, actor: 'Dana Ops' });
       expect(entry?.text).toBe(
-        'applied outside Landfall: drain the connection pool (drained it with kubectl; pool recovered in a minute)',
+        'recorded as applied outside Landfall: drain the connection pool (drained it with kubectl; pool recovered in a minute)',
       );
       // The suggestion itself stays on the timeline under the agent's owner, in suggest-only words.
       const suggested = d.timeline.find((t) => t.kind === 'edge-action.proposed');
@@ -1634,12 +1634,77 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
         applied(6, { sourceSeq: 3, action: 'drained it again' }, 'u-other'),
       ]);
       expect(d.remediations[0]).toMatchObject({ appliedAction: 'drained it', appliedByActorId: 'u-dana' });
-      expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally')).toHaveLength(1);
+      // Both records are real events, so both stay on the timeline, as in the chat.
+      expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally').map((t) => t.seq)).toEqual([5, 6]);
     });
 
-    it('a record naming no known suggestion adds no row', () => {
+    it('a record naming no known suggestion adds no row, but stays on the timeline', () => {
       const d = buildPostmortem(INC, [agentSuggestion(3), applied(5, { sourceSeq: 99, action: 'x' })]);
       expect(d.remediations.map((r) => r.status)).toEqual(['proposed']);
+      expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')?.text).toBe(
+        'recorded as applied outside Landfall: a suggestion (x)',
+      );
+    });
+
+    // Beacon keeps ONE remediationId per lane for the whole incident; a
+    // re-proposal only bumps the version. The record must stay with the
+    // version it names.
+    const lane = (seq: number, description: string, version: string): ScribeEvent =>
+      ev(
+        'remediation.proposed',
+        { remediationId: 'rem-fast', version, track: 'fast-stabilization', kind: 'action', description, agentInstanceId: 'diagnosis-agent' },
+        seq,
+      );
+
+    it('a record naming a version Beacon has since replaced stays with that version (an older timeline)', () => {
+      const d = buildPostmortem(INC, [
+        lane(10, 'Roll the origin back', 'v1'),
+        lane(20, 'Scale the affected service out', 'v2'),
+        applied(30, { sourceSeq: 10, remediationId: 'rem-fast', action: 'rolled back from CI' }),
+      ]);
+      // The timeline names the suggestion the record is about, not the lane's current one.
+      expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')?.text).toBe(
+        'recorded as applied outside Landfall: Roll the origin back (rolled back from CI)',
+      );
+      // The current version is still only suggested; the applied one is its own row, just before it.
+      expect(d.remediations.map((r) => [r.sourceSeq, r.description, r.status])).toEqual([
+        [10, 'Roll the origin back', 'applied-externally'],
+        [20, 'Scale the affected service out', 'proposed'],
+      ]);
+      expect(d.remediations[0]).toMatchObject({ suggestedBy: 'Beacon', appliedBy: 'Dana Ops', appliedAction: 'rolled back from CI' });
+      expect(d.remediations[1].appliedAction).toBeUndefined();
+    });
+
+    it('then recording the current version records it too, on the ledger and the timeline', () => {
+      const d = buildPostmortem(INC, [
+        lane(10, 'Roll the origin back', 'v1'),
+        lane(20, 'Scale the affected service out', 'v2'),
+        applied(30, { sourceSeq: 10, remediationId: 'rem-fast', action: 'rolled back from CI' }),
+        applied(40, { sourceSeq: 20, remediationId: 'rem-fast', action: 'scaled to 6' }, 'u-ravi'),
+      ]);
+      expect(d.remediations.map((r) => [r.sourceSeq, r.status, r.appliedAction])).toEqual([
+        [10, 'applied-externally', 'rolled back from CI'],
+        [20, 'applied-externally', 'scaled to 6'],
+      ]);
+      expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally').map((t) => t.text)).toEqual([
+        'recorded as applied outside Landfall: Roll the origin back (rolled back from CI)',
+        'recorded as applied outside Landfall: Scale the affected service out (scaled to 6)',
+      ]);
+      expect(d.summary).toContain('2 fixes were suggested; all were recorded as applied outside Landfall.');
+    });
+
+    it('a re-proposal after a version was recorded as applied keeps the applied one in the record', () => {
+      const d = buildPostmortem(INC, [
+        lane(10, 'Roll the origin back', 'v1'),
+        applied(15, { sourceSeq: 10, action: 'rolled back from CI' }),
+        lane(20, 'Scale the affected service out', 'v2'),
+      ]);
+      expect(d.remediations.map((r) => [r.sourceSeq, r.description, r.status])).toEqual([
+        [10, 'Roll the origin back', 'applied-externally'],
+        [20, 'Scale the affected service out', 'proposed'],
+      ]);
+      expect(d.remediations[1]).not.toHaveProperty('appliedBy');
+      expect(d.summary).toContain('2 fixes were suggested; 1 was recorded as applied outside Landfall.');
     });
 
     it('an empty Beacon lane suggested nothing, so it is not a row', () => {

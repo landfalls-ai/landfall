@@ -61,7 +61,8 @@ describe('<EstablishedFindingsSections>', () => {
 });
 
 // 2026-09-28: every suggestion, Beacon's and any responder's agent's, is a
-// ledger row that names who suggested it and who applied it outside Landfall.
+// ledger row that names who suggested it and who recorded it as applied
+// outside Landfall (the record may be of someone else's work).
 describe('<RemediationLedgerSection>', () => {
   const beacon = {
     remediationId: 'rem-f',
@@ -85,7 +86,7 @@ describe('<RemediationLedgerSection>', () => {
     appliedNote: 'pool recovered in a minute',
   };
 
-  it('names who suggested each fix, and who applied one outside Landfall and what they did', () => {
+  it('names who suggested each fix, and who recorded one as applied outside Landfall and what was done', () => {
     const html = renderToStaticMarkup(<RemediationLedgerSection remediations={[beacon, agent]} />);
     expect(html).toContain('Roll the origin back');
     expect(html).toContain('>suggested<');
@@ -93,10 +94,20 @@ describe('<RemediationLedgerSection>', () => {
     expect(html).toContain('Drain the connection pool');
     expect(html).toContain('applied outside Landfall');
     expect(html).toContain('Suggested by Ravi IC&#x27;s agent');
-    expect(html).toMatch(/Applied by Dana Ops · [^<]+: drained it with kubectl \(pool recovered in a minute\)/);
+    expect(html).toMatch(/Recorded by Dana Ops · [^<]+: drained it with kubectl \(pool recovered in a minute\)/);
+    expect(html).not.toContain('Applied by');
     // suggest-only words on a new record
     expect(html).not.toMatch(/approved|executed|Approve|Run now/);
     expect(html).not.toContain('—');
+  });
+
+  it('an earlier applied version of a lane is its own row beside the current one', () => {
+    const earlier = { ...beacon, sourceSeq: 10, status: 'applied-externally', appliedBy: 'Dana Ops', appliedAction: 'rolled back from CI' };
+    const current = { ...beacon, sourceSeq: 20, description: 'Scale the affected service out' };
+    const html = renderToStaticMarkup(<RemediationLedgerSection remediations={[earlier, current]} />);
+    expect(html.indexOf('Roll the origin back')).toBeLessThan(html.indexOf('Scale the affected service out'));
+    expect((html.match(/data-ledger-status=/g) ?? []).length).toBe(2);
+    expect(html).toContain('Recorded by Dana Ops: rolled back from CI');
   });
 
   it('renders nothing for a record with no suggestion', () => {

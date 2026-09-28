@@ -385,7 +385,7 @@ describe('ChatStream — suggestions recorded as applied outside Landfall', () =
     expect(html).not.toContain('Record as applied');
   });
 
-  it('once recorded, the row says who applied it and the record line names the suggestion', () => {
+  it('once recorded, the row says who recorded it and the record line names the suggestion', () => {
     const html = render(
       [
         agentSuggestion,
@@ -393,8 +393,48 @@ describe('ChatStream — suggestions recorded as applied outside Landfall', () =
       ],
       { incidentOpen: true, onMarkApplied: () => true },
     );
-    expect(html).toContain('Applied outside Landfall by <b>Dana Ops</b>: drained the pool by hand');
-    expect(html).toContain('Dana Ops applied “Drain the connection pool” outside Landfall: drained the pool by hand');
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: drained the pool by hand');
+    expect(html).toContain('Dana Ops recorded “Drain the connection pool” as applied outside Landfall: drained the pool by hand');
     expect(html).not.toContain('Record as applied');
+  });
+
+  // Beacon keeps one remediationId per lane; a re-proposal only bumps the
+  // version. A record against the older version would be read as applying
+  // the current one, so only the current version offers the control.
+  it('only the current version of a Beacon lane offers the control; the older one says it is no longer current', () => {
+    const v2 = ev(20, 'remediation.proposed', {
+      remediationId: 'rem-fast',
+      version: 'v2',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Scale the affected service out',
+      dryRunPreview: 'service',
+      agentInstanceId: 'diagnosis-agent',
+    });
+    const html = render([beacon, v2], { incidentOpen: true, onMarkApplied: () => true });
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(1);
+    expect((html.match(/suggestion-replaced/g) ?? []).length).toBe(1);
+    // The control sits on the current version's row, after the older row's "replaced" note.
+    expect(html.indexOf('suggestion-replaced')).toBeLessThan(html.indexOf('Scale the affected service out'));
+    expect(html.indexOf('Record as applied')).toBeGreaterThan(html.indexOf('Scale the affected service out'));
+  });
+
+  it('an older version recorded as applied while it was current keeps its record; the new version is open', () => {
+    const v2 = ev(20, 'remediation.proposed', {
+      remediationId: 'rem-fast',
+      version: 'v2',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Scale the affected service out',
+      dryRunPreview: 'service',
+      agentInstanceId: 'diagnosis-agent',
+    });
+    const html = render(
+      [beacon, ev(10, 'remediation.applied-externally', { sourceSeq: 4, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back' }), v2],
+      { incidentOpen: true, onMarkApplied: () => true },
+    );
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: rolled back');
+    expect(html).not.toContain('suggestion-replaced');
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(1);
   });
 });

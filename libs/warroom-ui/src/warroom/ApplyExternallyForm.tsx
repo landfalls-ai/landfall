@@ -57,7 +57,7 @@ export const RecordAppliedButton = React.forwardRef<HTMLButtonElement, { open: b
         className="wr-record-applied"
         aria-expanded={open}
         onClick={onToggle}
-        title="Someone applied this outside Landfall (by hand, or with another tool). Record what they did."
+        title="Applied outside Landfall, by you or someone else, by hand or with another tool? Record what was done."
       >
         Record as applied
       </button>

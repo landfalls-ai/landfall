@@ -71,6 +71,13 @@ function isNoAction(p: Record<string, unknown>): boolean {
  * The latest `remediation.proposed` per track (a lane is superseded by its next
  * proposal, exactly as the dual-track projection does), untracked proposals each
  * on their own, plus every `edge.action.proposed`, in seq order.
+ *
+ * 2026-09-28: only these are recordable. Beacon keeps one `remediationId` per
+ * lane and a re-proposal only bumps its version, so a record against a
+ * replaced version would read as applying the current one everywhere that
+ * looks records up by id (the server refuses it). A replaced version that WAS
+ * recorded as applied stays in the list, so the room keeps seeing that a
+ * person applied it.
  */
 export function deriveSuggestions(
   events: readonly IncidentEvent[],
@@ -81,6 +88,7 @@ export function deriveSuggestions(
   const ordered = [...events].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
   const byLane = new Map<string, Suggestion>();
   const edge: Suggestion[] = [];
+  const appliedEarlier: Suggestion[] = [];
 
   for (const e of ordered) {
     if (e.seq == null) continue;
@@ -114,6 +122,8 @@ export function deriveSuggestions(
     else if (stage && stage.version === version && stage.stage === 'executed') state = 'executed';
     else if (stage && stage.version === version && stage.stage === 'failed') state = 'failed';
     const lane = track === 'other' ? `other:${remediationId}` : track;
+    const replaced = byLane.get(lane);
+    if (replaced?.state === 'applied-externally') appliedEarlier.push(replaced);
     byLane.set(lane, {
       seq: e.seq,
       track,
@@ -130,7 +140,16 @@ export function deriveSuggestions(
     });
   }
 
-  return [...byLane.values(), ...edge].sort((a, b) => a.seq - b.seq);
+  return [...byLane.values(), ...appliedEarlier, ...edge].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * seq → where each suggestion the room holds stands, for the chat's rows: the
+ * "Record as applied" control goes only on an `open` one, and a lane proposal
+ * that is absent here was replaced by a newer version of that lane.
+ */
+export function suggestionStates(suggestions: readonly Suggestion[]): Map<number, SuggestionState> {
+  return new Map(suggestions.map((s) => [s.seq, s.state]));
 }
 
 /**

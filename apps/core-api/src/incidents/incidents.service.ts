@@ -349,8 +349,9 @@ export class IncidentsService {
       }
     }
     // 2026-09-28: a record that a suggestion was applied outside Landfall must
-    // name a real suggestion in THIS incident (Beacon's or any agent's). One
-    // targeted read of the event at `sourceSeq`, for this event type only.
+    // name a real, still-current suggestion in THIS incident (Beacon's or any
+    // agent's). One targeted read of the suggestion events from `sourceSeq`
+    // on, for this event type only.
     if (dto.type === 'remediation.applied-externally') {
       dto = await this.checkAppliedExternally(slug, incidentId, dto);
     }
@@ -366,16 +367,21 @@ export class IncidentsService {
     return appended;
   }
 
-  /** See `applied-externally.ts`: reads the suggestion the record names and
-   * checks the record against it. */
+  /** See `applied-externally.ts`: reads the suggestion the record names, and
+   * every suggestion after it (a later version of the same Beacon lane
+   * replaces it), and checks the record against them. The append that follows
+   * is OCC-checked on `expectedSeq`, so a re-proposal landing between this read
+   * and that append is a seq conflict the client retries into this check. */
   private async checkAppliedExternally(slug: string, incidentId: string, dto: AppendEvent): Promise<AppendEvent> {
     const sourceSeq = appliedSourceSeq(dto.payload as Record<string, unknown> | undefined);
     if (sourceSeq === undefined) {
       throw new BadRequestException('sourceSeq must name a suggestion in this incident');
     }
     const tenantId = await this.resolveTenantId(slug);
-    const [source] = await this.getTimelineByTenant(tenantId, incidentId, sourceSeq, SUGGESTION_EVENT_TYPES, sourceSeq - 1);
-    return checkAppliedExternallySource(dto, source);
+    const rows = await this.getTimelineByTenant(tenantId, incidentId, undefined, SUGGESTION_EVENT_TYPES, sourceSeq - 1);
+    const source = rows.find((e) => e.seq === sourceSeq);
+    const later = rows.filter((e) => (e.seq ?? -1) > sourceSeq);
+    return checkAppliedExternallySource(dto, source, later);
   }
 
   /**

@@ -61,25 +61,53 @@ describe('SuggestionsCard', () => {
     expect(html).toContain('Blast radius: all origin traffic');
     expect(html).toContain('Undo: redeploy');
     expect(controls(html)).toBe(3);
-    expect(html).toContain('Landfall does not apply fixes. Apply one outside Landfall, then record what you did here.');
+    expect(html).toContain('Landfall does not apply fixes. When one is applied outside Landfall, record what was done here.');
     expect(html).not.toMatch(/Approve|Run now|Execute|dry-run|Mark applied externally/);
     expect(html).not.toContain('—');
   });
 
-  it('shows who applied a suggestion and what they did, and drops its control', () => {
+  it('shows who recorded a suggestion as applied and what was done, and drops its control', () => {
     const html = render([
       fast,
       agent,
       ev(5, 'remediation.applied-externally', { sourceSeq: 4, displayName: 'Dana Ops', action: 'drained it with kubectl', note: 'recovered in a minute' }),
     ]);
-    expect(html).toContain('Applied outside Landfall by <b>Dana Ops</b>: drained it with kubectl (recovered in a minute)');
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: drained it with kubectl (recovered in a minute)');
+    expect(html).not.toContain('Applied outside Landfall by');
     expect(html).toContain('data-suggestion-state="applied-externally"');
     expect(controls(html)).toBe(1);
   });
 
   it('an older record that carried only a note still reads plainly', () => {
     const html = render([fast, ev(3, 'remediation.applied-externally', { sourceSeq: 1, remediationId: 'rem-fast', displayName: 'Dana Ops', note: 'via the deploy CLI' })]);
-    expect(html).toContain('Applied outside Landfall by <b>Dana Ops</b>: via the deploy CLI');
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: via the deploy CLI');
+  });
+
+  // 2026-09-28: one remediationId per Beacon lane; a re-proposal bumps the version.
+  it('offers the control on the current version of a lane only, and keeps an applied older one as applied', () => {
+    const v2 = ev(6, 'remediation.proposed', {
+      remediationId: 'rem-fast',
+      version: 'v2',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Scale the affected service out',
+      dryRunPreview: 'service',
+      agentInstanceId: 'diagnosis-agent',
+    });
+    const replacedOnly = render([fast, v2]);
+    expect(replacedOnly).not.toContain('Roll the origin back');
+    expect(controls(replacedOnly)).toBe(1);
+    expect(replacedOnly).toContain('data-suggestion-seq="6"');
+
+    const appliedThenReplaced = render([
+      fast,
+      ev(3, 'remediation.applied-externally', { sourceSeq: 1, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back' }),
+      v2,
+    ]);
+    expect(appliedThenReplaced).toContain('Roll the origin back');
+    expect(appliedThenReplaced).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: rolled back');
+    expect(controls(appliedThenReplaced)).toBe(1);
+    expect(appliedThenReplaced).toContain('Suggestions · 1 not applied yet');
   });
 
   it('offers no control on a closed incident or without a handler (a read-only viewer)', () => {

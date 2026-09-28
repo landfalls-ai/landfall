@@ -36,11 +36,15 @@ function friendly(name: string): string {
   return at > 0 && !/\s/.test(t) ? t.slice(0, at) : t;
 }
 
-/** "✓ Applied outside Landfall by Dana: rolled back the deploy (note) · 12:03". */
+/**
+ * "✓ Applied outside Landfall, recorded by Dana: rolled back the deploy (note) · 12:03".
+ * "Recorded by", never "applied by": the server knows only who wrote the
+ * record, and the control invites recording someone else's work too.
+ */
 export function AppliedLine({ applied }: { applied: AppliedExternally }): React.ReactElement {
   return (
     <span className="wr-suggestion-applied">
-      ✓ Applied outside Landfall by <b>{friendly(applied.by)}</b>
+      ✓ Applied outside Landfall, recorded by <b>{friendly(applied.by)}</b>
       {applied.action ? `: ${applied.action}` : ''}
       {applied.note ? (applied.action ? ` (${applied.note})` : `: ${applied.note}`) : ''}
       {applied.at && fmtTime(applied.at) ? ` · ${fmtTime(applied.at)}` : ''}
@@ -161,7 +165,7 @@ export function SuggestionsCard({ events, incidentOpen = true, onMarkApplied, fl
           Suggestions{open > 0 ? ` · ${open} not applied yet` : ''}
         </SectionLabel>
         <div className="wr-suggestions-hint ds-muted">
-          Landfall does not apply fixes. Apply one outside Landfall, then record what you did here.
+          Landfall does not apply fixes. When one is applied outside Landfall, record what was done here.
         </div>
         <SuggestionRows suggestions={suggestions} incidentOpen={incidentOpen} onMarkApplied={onMarkApplied} />
       </Card>

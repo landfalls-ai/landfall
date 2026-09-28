@@ -199,7 +199,7 @@ export interface RemediationLedgerEntry {
   suggestedAt?: string;
   /** When the person recorded it as applied outside Landfall. */
   appliedAt?: string;
-  /** What the person did, in their own words (the record's `action`). */
+  /** What was done, in the recording person's words (the record's `action`). */
   appliedAction?: string;
   /** Their optional note beside it. */
   appliedNote?: string;
@@ -229,9 +229,12 @@ export interface RemediationLedgerEntry {
   /** The raw actor id behind {@link RemediationLedgerEntry.executor}. */
   executorActorId?: string;
   simulated?: boolean;
-  /** The display name of the member who recorded the suggestion as applied
+  /** The display name of the member who RECORDED the suggestion as applied
    * outside Landfall (stamped on the event by the server), with the raw actor
-   * id kept beside it for the same reason as {@link RemediationLedgerEntry.approvedBy}. */
+   * id kept beside it for the same reason as {@link RemediationLedgerEntry.approvedBy}.
+   * Not necessarily who applied it: a person can record a fix someone else
+   * applied, and the server only knows who wrote the record. Render it as
+   * "recorded by", never "applied by". */
   appliedBy?: string;
   appliedByActorId?: string;
   /** feature 027: which remediation lane this entry belongs to, so the draft

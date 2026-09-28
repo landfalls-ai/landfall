@@ -1,7 +1,7 @@
 // suggestions.test.ts — feature 20260903-223324 (US1): the list of suggestions
 // the canvas Suggestions section shows (2026-09-28; it used to be the
 // Remediation widget's footer), derived from the timeline. Pure, no React.
-import { deriveSuggestions, suggestionDescriptions, TRACK_LABEL } from './suggestions';
+import { deriveSuggestions, suggestionDescriptions, suggestionStates, TRACK_LABEL } from './suggestions';
 import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import type { IncidentEvent } from '../api/incidents';
 
@@ -70,6 +70,44 @@ describe('deriveSuggestions', () => {
       proposed(3, 'rem-fast', 'fast-stabilization', { description: 'again' }),
     ]);
     expect(s[0]).toMatchObject({ version: 'v3', state: 'open' });
+  });
+
+  // 2026-09-28: Beacon keeps one remediationId per lane; a re-proposal only
+  // bumps the version. Only the current version is recordable.
+  it('a replaced version is not recordable: it drops out of the list, and the current one is open', () => {
+    const s = derive([
+      proposed(10, 'rem-fast', 'fast-stabilization', { description: 'Roll the origin back' }),
+      proposed(20, 'rem-fast', 'fast-stabilization', { description: 'Scale the affected service out' }),
+    ]);
+    expect(s.map((x) => [x.seq, x.state])).toEqual([[20, 'open']]);
+    const states = suggestionStates(s);
+    expect(states.get(20)).toBe('open');
+    expect(states.has(10)).toBe(false);
+  });
+
+  it('a replaced version someone recorded as applied stays listed as applied; the current one stays open', () => {
+    // Recorded while it was current, then Beacon re-proposed.
+    const before = derive([
+      proposed(10, 'rem-fast', 'fast-stabilization', { description: 'Roll the origin back' }),
+      ev(15, 'remediation.applied-externally', { sourceSeq: 10, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back from CI' }),
+      proposed(20, 'rem-fast', 'fast-stabilization', { description: 'Scale the affected service out' }),
+    ]);
+    expect(before.map((x) => [x.seq, x.description, x.state])).toEqual([
+      [10, 'Roll the origin back', 'applied-externally'],
+      [20, 'Scale the affected service out', 'open'],
+    ]);
+    // An older timeline's record naming the replaced version after the re-proposal:
+    // it never marks the current version applied.
+    const after = derive([
+      proposed(10, 'rem-fast', 'fast-stabilization', { description: 'Roll the origin back' }),
+      proposed(20, 'rem-fast', 'fast-stabilization', { description: 'Scale the affected service out' }),
+      ev(30, 'remediation.applied-externally', { sourceSeq: 10, remediationId: 'rem-fast', displayName: 'Dana Ops', action: 'rolled back from CI' }),
+    ]);
+    expect(after.map((x) => [x.seq, x.state])).toEqual([
+      [10, 'applied-externally'],
+      [20, 'open'],
+    ]);
+    expect(suggestionStates(after).get(20)).toBe('open');
   });
 
   it('is empty when nothing was suggested', () => {

@@ -96,8 +96,11 @@ function ledgerStatus(r: LedgerEntry): string {
 /**
  * The Remediation ledger (2026-09-28): every suggestion the room held, Beacon's
  * and any responder's agent's, with who suggested it and when, and, once a
- * person recorded it, who applied it outside Landfall, when, and what they did.
+ * person recorded it as applied outside Landfall, who recorded it, when, and
+ * what was done ("recorded by": the record may be of someone else's work).
  * Landfall never runs a fix, so there is no "executed by" on a new record.
+ * An earlier version of a Beacon lane that was recorded as applied is its own
+ * row beside the lane's current one, so rows are keyed by suggestion seq too.
  */
 export function RemediationLedgerSection({ remediations }: { remediations: readonly LedgerEntry[] }): React.ReactElement | null {
   if (remediations.length === 0) return null;
@@ -111,7 +114,7 @@ export function RemediationLedgerSection({ remediations }: { remediations: reado
       </div>
       <div className="doc-rows">
         {remediations.map((r) => (
-          <div key={r.remediationId} className="doc-row" data-ledger-status={r.status}>
+          <div key={`${r.remediationId}:${r.sourceSeq ?? ''}`} className="doc-row" data-ledger-status={r.status}>
             <span style={{ flex: 1, minWidth: 200 }}>{r.description ?? r.remediationId}</span>
             <Badge
               small
@@ -128,7 +131,7 @@ export function RemediationLedgerSection({ remediations }: { remediations: reado
             )}
             {r.status === 'applied-externally' && (
               <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                Applied by {r.appliedBy ?? 'a member'}
+                Recorded by {r.appliedBy ?? 'a member'}
                 {r.appliedAt && when(r.appliedAt) ? ` · ${when(r.appliedAt)}` : ''}
                 {r.appliedAction ? `: ${r.appliedAction}` : ''}
                 {r.appliedNote ? ` (${r.appliedNote})` : ''}

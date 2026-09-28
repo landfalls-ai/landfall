@@ -142,8 +142,10 @@ function filenameStem(label: string): string {
 
 /**
  * One Remediation ledger line (2026-09-28): what was suggested, who suggested
- * it and when, and, once a person recorded it, who applied it outside Landfall,
- * when, and what they did. The approve/execute names only appear on a record
+ * it and when, and, once a person recorded it as applied outside Landfall, who
+ * recorded it, when, and what was done. "Recorded by", never "applied by": the
+ * server knows only who wrote the record, and a person can record a fix
+ * someone else applied. The approve/execute names only appear on a record
  * written before suggest-only remediation, which is the only place they exist.
  */
 export function ledgerLine(r: RemediationLedgerEntry): string {
@@ -154,7 +156,7 @@ export function ledgerLine(r: RemediationLedgerEntry): string {
   if (r.status === 'applied-externally') {
     const how = r.appliedAction ? `: ${r.appliedAction}` : '';
     const note = r.appliedNote ? ` (${r.appliedNote})` : '';
-    parts.push(`applied by ${r.appliedBy ?? 'a member'}${r.appliedAt ? ` at ${r.appliedAt}` : ''}${how}${note}`);
+    parts.push(`recorded by ${r.appliedBy ?? 'a member'}${r.appliedAt ? ` at ${r.appliedAt}` : ''}${how}${note}`);
   }
   if (r.approvedBy) parts.push(`approved by ${r.approvedBy}`);
   if (r.executor) parts.push(`executed by ${r.executor}`);
