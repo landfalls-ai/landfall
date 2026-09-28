@@ -4,7 +4,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import type { AppendEvent, TimelineEvent } from '@landfall/contracts';
-import { appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
+import { ALREADY_RECORDED_MESSAGE, appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
 import { IncidentsService } from './incidents.service';
 
 jest.mock('@landfall/persistence', () => ({
@@ -92,6 +92,76 @@ describe('checkAppliedExternallySource', () => {
   });
 });
 
+// 2026-09-28 (merge review): a suggestion is recorded as applied once. A
+// second record (two people pressing the control on one suggestion, or one
+// person twice) used to be appended, and the room then said the fix was
+// applied twice by two people.
+describe('checkAppliedExternallySource: one record per suggestion', () => {
+  const prior = (seq: number, payload: Record<string, unknown>): TimelineEvent => ({
+    seq,
+    type: 'remediation.applied-externally',
+    payload: { displayName: 'Dana Ops', action: 'done', ...payload },
+  });
+  const conflict = (fn: () => unknown) => {
+    expect(fn).toThrow(ConflictException);
+    expect(fn).toThrow(ALREADY_RECORDED_MESSAGE);
+  };
+
+  it("refuses a second record of an agent's suggestion, in plain words", () => {
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 6, action: 'drained it again' }), agent, [prior(7, { sourceSeq: 6 })]));
+    expect(ALREADY_RECORDED_MESSAGE).toBe('This suggestion is already recorded as applied.');
+  });
+
+  it("refuses a second record of one of Beacon's suggestions, with or without its remediationId", () => {
+    const later = [prior(7, { sourceSeq: 4, remediationId: 'rem-fast' })];
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 4, action: 'rolled back' }), beacon, later));
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 4, remediationId: 'rem-fast', action: 'rolled back' }), beacon, later));
+  });
+
+  it('a record of another suggestion does not stop this one', () => {
+    const later: TimelineEvent[] = [
+      { seq: 8, type: 'remediation.proposed', payload: { remediationId: 'rem-mit', version: 'v1', description: 'Add the index' } },
+      prior(9, { sourceSeq: 8, remediationId: 'rem-mit' }),
+      prior(10, { sourceSeq: 2 }),
+    ];
+    expect(() => checkAppliedExternallySource(record({ sourceSeq: 4, action: 'rolled back' }), beacon, later)).not.toThrow();
+    expect(() => checkAppliedExternallySource(record({ sourceSeq: 6, action: 'drained' }), agent, later)).not.toThrow();
+  });
+
+  it("says a version already recorded is recorded, even after the lane moved on, and leaves the new version recordable", () => {
+    const v2: TimelineEvent = {
+      seq: 20,
+      type: 'remediation.proposed',
+      payload: { remediationId: 'rem-fast', version: 'v2', track: 'fast-stabilization', kind: 'action', description: 'Scale out' },
+    };
+    // v1 was recorded before v2 arrived: a second record of v1 is a duplicate
+    // (the room keeps showing v1 as applied), not a stale one.
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 4, action: 'x' }), beacon, [prior(10, { sourceSeq: 4 }), v2]));
+    // ...and v1's record does not count for v2.
+    expect(checkAppliedExternallySource(record({ sourceSeq: 20, action: 'scaled to 6' }), v2, []).payload).toMatchObject({ remediationId: 'rem-fast' });
+  });
+
+  it('reads an older record that names the lane without a seq as applying the version current when it was written', () => {
+    const v2: TimelineEvent = {
+      seq: 20,
+      type: 'remediation.proposed',
+      payload: { remediationId: 'rem-fast', version: 'v2', track: 'fast-stabilization', kind: 'action', description: 'Scale out' },
+    };
+    // by id and version
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 4 }), beacon, [prior(7, { remediationId: 'rem-fast', version: 'v1' })]));
+    expect(() => checkAppliedExternallySource(record({ sourceSeq: 4, action: 'x' }), beacon, [prior(7, { remediationId: 'rem-fast', version: 'v0' })])).not.toThrow();
+    // by id alone, before the lane's next version: it was about v1
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 4 }), beacon, [prior(7, { remediationId: 'rem-fast' }), v2]));
+    // by id alone, after v2: it was about v2, so v1 is refused only as replaced
+    expect(() => checkAppliedExternallySource(record({ sourceSeq: 4 }), beacon, [v2, prior(25, { remediationId: 'rem-fast' })])).toThrow(
+      /replaced by a newer one/,
+    );
+    conflict(() => checkAppliedExternallySource(record({ sourceSeq: 20 }), v2, [prior(25, { remediationId: 'rem-fast' })]));
+    // an agent's suggestion never had an id, so no id-only record is about it
+    expect(() => checkAppliedExternallySource(record({ sourceSeq: 6, action: 'x' }), agent, [prior(7, { remediationId: 'rem-fast' })])).not.toThrow();
+  });
+});
+
 describe('appliedSourceSeq', () => {
   it('reads a whole, non-negative seq and nothing else', () => {
     expect(appliedSourceSeq({ sourceSeq: 0 })).toBe(0);
@@ -132,11 +202,17 @@ describe('IncidentsService.appendEvent — remediation.applied-externally', () =
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('reads only suggestion events from the named one on, then appends with the server-stamped name', async () => {
+  it('reads only suggestions and applied records from the named one on, then appends with the server-stamped name', async () => {
     const { service, read, append, analytics } = build(agent);
     await service.appendEvent('acme', INCIDENT, record({ sourceSeq: 6, action: 'drained it' }), 'u-dana');
     expect(read).toHaveBeenCalledTimes(1);
-    expect(read).toHaveBeenCalledWith(TENANT, INCIDENT, undefined, ['remediation.proposed', 'edge.action.proposed'], 5);
+    expect(read).toHaveBeenCalledWith(
+      TENANT,
+      INCIDENT,
+      undefined,
+      ['remediation.proposed', 'edge.action.proposed', 'remediation.applied-externally'],
+      5,
+    );
     expect(append).toHaveBeenCalledWith(
       'acme',
       INCIDENT,
@@ -180,6 +256,17 @@ describe('IncidentsService.appendEvent — remediation.applied-externally', () =
     ]);
     await service.appendEvent('acme', INCIDENT, record({ sourceSeq: 4, action: 'rolled back' }), 'u-dana');
     expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a second record of one suggestion with a 409 in plain words, and appends nothing', async () => {
+    const { service, append, analytics } = build(agent, [
+      { seq: 7, type: 'remediation.applied-externally', payload: { sourceSeq: 6, displayName: 'Ravi IC', action: 'drained it' } },
+    ]);
+    const attempt = service.appendEvent('acme', INCIDENT, record({ sourceSeq: 6, action: 'drained it too' }), 'u-dana');
+    await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+    await expect(attempt).rejects.toThrow('This suggestion is already recorded as applied.');
+    expect(append).not.toHaveBeenCalled();
+    expect(analytics.capture).not.toHaveBeenCalled();
   });
 
   it('refuses a record naming no suggestion, and appends nothing', async () => {

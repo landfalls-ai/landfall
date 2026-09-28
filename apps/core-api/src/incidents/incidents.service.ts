@@ -18,7 +18,6 @@ import { AUTHORIZER, incidentObject, orgObject, type Authorizer } from '@landfal
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import {
   isHumanOnlyEventType,
-  SUGGESTION_EVENT_TYPES,
   type ActorType,
   type AppendEvent,
   type CreateIncident,
@@ -59,7 +58,7 @@ import {
 } from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { errorMessage } from '../common/error-message';
-import { appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
+import { APPLIED_CHECK_EVENT_TYPES, appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
@@ -422,16 +421,18 @@ export class IncidentsService {
 
   /** See `applied-externally.ts`: reads the suggestion the record names, and
    * every suggestion after it (a later version of the same Beacon lane
-   * replaces it), and checks the record against them. The append that follows
-   * is OCC-checked on `expectedSeq`, so a re-proposal landing between this read
-   * and that append is a seq conflict the client retries into this check. */
+   * replaces it) and every record after it (2026-09-28 merge review: a
+   * suggestion is recorded as applied once), and checks the record against
+   * them. The append that follows is OCC-checked on `expectedSeq`, so a
+   * re-proposal or another person's record landing between this read and that
+   * append is a seq conflict the client retries into this check. */
   private async checkAppliedExternally(slug: string, incidentId: string, dto: AppendEvent): Promise<AppendEvent> {
     const sourceSeq = appliedSourceSeq(dto.payload as Record<string, unknown> | undefined);
     if (sourceSeq === undefined) {
       throw new BadRequestException('sourceSeq must name a suggestion in this incident');
     }
     const tenantId = await this.resolveTenantId(slug);
-    const rows = await this.getTimelineByTenant(tenantId, incidentId, undefined, SUGGESTION_EVENT_TYPES, sourceSeq - 1);
+    const rows = await this.getTimelineByTenant(tenantId, incidentId, undefined, APPLIED_CHECK_EVENT_TYPES, sourceSeq - 1);
     const source = rows.find((e) => e.seq === sourceSeq);
     const later = rows.filter((e) => (e.seq ?? -1) > sourceSeq);
     return checkAppliedExternallySource(dto, source, later);
