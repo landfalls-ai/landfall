@@ -26,6 +26,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { promises as dnsPromises } from 'node:dns';
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
+import { addressInCidrs } from './cidr';
 import { classifyAddress, classifyHostname, type AddressPolicy, type IpRefusalReason } from './ip-policy';
 
 /** Why a fetch was refused. Audited; never returned to an unauthenticated caller. */
@@ -75,8 +76,20 @@ export interface SafeFetchOptions {
    * decides which addresses are reachable at all.
    *
    * Every redirect hop is judged by the same rule, from scratch.
+   *
+   * Has NO effect without {@link allowedPrivateCidrs}: on a multi-tenant
+   * deployment an RFC 1918 address is the platform's own network, so the
+   * deployment must name the exact ranges this traffic may reach.
    */
   allowPlainHttpToPrivate?: boolean;
+  /**
+   * The CIDR ranges plain http under {@link allowPlainHttpToPrivate} may reach
+   * (the deployment's `INTEGRATIONS_PRIVATE_HTTP_CIDRS`). Every resolved address,
+   * on every hop, must be inside one of them AND be private/unique-local, so
+   * listing a loopback, link-local or public range permits nothing. Empty or
+   * absent => plain http is refused.
+   */
+  allowedPrivateCidrs?: readonly string[];
   /**
    * specs/106-url-ssrf-boundary (epic #331 review finding E1, operator-
    * resolved): which {@link AddressPolicy} tier governs this call.
@@ -183,6 +196,7 @@ export async function resolveAndValidate(
     SafeFetchOptions,
     | 'allowInsecureHttp'
     | 'allowPlainHttpToPrivate'
+    | 'allowedPrivateCidrs'
     | 'addressPolicy'
     | 'classifyAddressOverride'
     | 'classifyHostnameOverride'
@@ -218,11 +232,15 @@ export async function resolveAndValidate(
     }
   }
 
+  const allowedCidrs = opts.allowedPrivateCidrs ?? [];
   const requirePlainHttpPrivate = (address: string): void => {
-    if (plainHttpPrivateOnly && !isPlainHttpPrivateAddress(address)) {
+    if (!plainHttpPrivateOnly) return;
+    // Both, always: the address class (never loopback/link-local/CGNAT/public,
+    // whatever the deployment lists) AND the deployment's named ranges.
+    if (!isPlainHttpPrivateAddress(address) || !addressInCidrs(address, allowedCidrs)) {
       throw new SafeFetchError(
         'scheme_not_https',
-        `only https is permitted for provider URLs; plain http is allowed on this connection only to a private address (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7), and ${url.hostname} is not one`,
+        `only https is permitted for provider URLs; plain http is allowed on this connection only to a private address inside this deployment's allowed ranges, and ${url.hostname} is not one`,
       );
     }
   };

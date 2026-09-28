@@ -11,6 +11,7 @@ import {
   readRemoteSourceConnection,
   RemoteSourceIntegrationAdapter,
   DatadogIntegrationAdapter,
+  privateHttpEnabledFor,
 } from '../src';
 
 describe('allowsPlainHttpToPrivate', () => {
@@ -57,5 +58,19 @@ describe('the allowPlainHttpPrivate field', () => {
     expect(grpc.ok && grpc.value.allowPlainHttpPrivate).toBeUndefined();
     const off = readRemoteSourceConnection({ baseUrl: 'http://10.0.1.60:8080', transport: 'http' });
     expect(off.ok && off.value.allowPlainHttpPrivate).toBeUndefined();
+  });
+});
+
+describe('privateHttpEnabledFor (the deployment gate)', () => {
+  const T = '11111111-1111-4111-8111-111111111111';
+  it('is off with no policy, an empty policy, no tenant, an unlisted tenant, or no CIDRs', () => {
+    expect(privateHttpEnabledFor(undefined, T)).toBe(false);
+    expect(privateHttpEnabledFor({ orgIds: [], cidrs: [] }, T)).toBe(false);
+    expect(privateHttpEnabledFor({ orgIds: [T], cidrs: ['10.0.0.0/8'] }, undefined)).toBe(false);
+    expect(privateHttpEnabledFor({ orgIds: ['other'], cidrs: ['10.0.0.0/8'] }, T)).toBe(false);
+    expect(privateHttpEnabledFor({ orgIds: [T], cidrs: [] }, T)).toBe(false);
+  });
+  it('is on only for a listed tenant with at least one CIDR', () => {
+    expect(privateHttpEnabledFor({ orgIds: [T], cidrs: ['10.0.1.60/32'] }, T)).toBe(true);
   });
 });

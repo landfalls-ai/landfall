@@ -6,6 +6,11 @@
 //
 // Every resolver here runs as `nodeEnv: 'production'`, so the dev/CI loopback
 // carve-out (`allowInsecureHttp`) is off, exactly as on the live box.
+//
+// The connection's setting alone is never enough: Landfall is multi-tenant, and
+// from its cloud a private address is the PLATFORM's network. The deployment
+// must list the tenant (INTEGRATIONS_PRIVATE_HTTP_ORG_IDS) and the ranges
+// (INTEGRATIONS_PRIVATE_HTTP_CIDRS); both default to empty.
 import { AwsIntegrationAdapter, InMemoryConfigStore, type StoredIntegrationWithSecrets } from '@landfall/integrations';
 import { startReferenceServer, type ReferenceServer } from '@landfall/signals';
 import type { GuardedFetchOptions } from '@landfall/net-policy';
@@ -37,19 +42,34 @@ function row(integrationId: string, nonSecrets: Record<string, unknown>, secrets
   };
 }
 
-const production = (store: InMemoryConfigStore) =>
-  new TenantCredentialResolver(store, new AwsIntegrationAdapter(), Date.now, undefined, 'production');
+type Policy = { orgIds: string[]; cidrs: string[] };
+const LISTED: Policy = { orgIds: [TENANT], cidrs: ['10.0.1.60/32', '127.0.0.0/8', '169.254.0.0/16', '0.0.0.0/0'] };
+
+const production = (store: InMemoryConfigStore, policy?: Policy) =>
+  new TenantCredentialResolver(
+    store,
+    new AwsIntegrationAdapter(),
+    Date.now,
+    undefined,
+    'production',
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    policy,
+  );
 
 async function fetchImplFor(
   source: string,
   integrationId: string,
   nonSecrets: Record<string, unknown>,
   secrets: Record<string, string> = {},
+  policy: Policy | null = LISTED, // null = no deployment policy at all
 ): Promise<{ options: GuardedFetchOptions; fetchImpl: typeof fetch }> {
   const store = new InMemoryConfigStore();
   await store.save(TENANT, row(integrationId, nonSecrets, secrets));
   recorded.length = 0;
-  const resolution = await production(store).resolve(TENANT, source);
+  const resolution = await production(store, policy ?? undefined).resolve(TENANT, source);
   expect(resolution.status).toBe('ok');
   expect(recorded).toHaveLength(1);
   const { guardedFetch } = jest.requireActual('@landfall/net-policy');
@@ -73,6 +93,37 @@ describe('TenantCredentialResolver — allowPlainHttpPrivate reaches the read-ti
 
     const formString = await fetchImplFor(source, integrationId, { ...nonSecrets, allowPlainHttpPrivate: 'true' }, secrets);
     expect(formString.options.allowPlainHttpToPrivate).toBe(true);
+  });
+
+  it.each([
+    ['no deployment policy (the default)', null],
+    ['an empty policy', { orgIds: [], cidrs: [] }],
+    ['a policy listing another tenant', { orgIds: ['someone-else'], cidrs: ['10.0.0.0/8'] }],
+    ['a policy listing this tenant but no CIDRs', { orgIds: [TENANT], cidrs: [] }],
+  ])('treats the connection opt-in as off with %s', async (_label, policy) => {
+    const { options, fetchImpl } = await fetchImplFor(
+      'prometheus',
+      'prometheus',
+      { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true },
+      {},
+      policy as Policy | null,
+    );
+    expect(options.allowPlainHttpToPrivate).toBe(false);
+    await expect(fetchImpl('http://10.0.1.60:9090/api/v1/query?query=up')).rejects.toThrow(/only https is permitted/);
+  });
+
+  it('passes the deployment CIDRs to the guard, which refuses a private address outside them', async () => {
+    const { options, fetchImpl } = await fetchImplFor(
+      'loki',
+      'loki',
+      { baseUrl: 'http://10.0.1.60:3100', allowPlainHttpPrivate: true },
+      {},
+      { orgIds: [TENANT], cidrs: ['10.0.1.60/32'] },
+    );
+    expect(options.allowPlainHttpToPrivate).toBe(true);
+    expect(options.allowedPrivateCidrs).toEqual(['10.0.1.60/32']);
+    // 10.0.0.2 is private but outside the listed range: refused before connecting.
+    await expect(fetchImpl('http://10.0.0.2:3100/loki/api/v1/labels')).rejects.toThrow(/allowed ranges/);
   });
 
   it('without the opt-in, a plain-http private read is refused with a message naming the setting', async () => {
@@ -129,14 +180,21 @@ describe('TenantCredentialResolver — allowPlainHttpPrivate and the remote sour
     };
   }
 
-  async function resolveRemote(transport: 'http' | 'grpc', extra: Record<string, unknown> = {}) {
+  async function resolveRemote(transport: 'http' | 'grpc', extra: Record<string, unknown> = {}, policy: Policy | null = LISTED) {
     const store = new InMemoryConfigStore();
     await store.save(TENANT, remoteRow(transport, extra));
-    return production(store).resolve(TENANT, 'remote');
+    return production(store, policy ?? undefined).resolve(TENANT, 'remote');
   }
 
   it('in production, an http remote endpoint is refused without the opt-in', async () => {
     await expect(resolveRemote('http')).rejects.toThrow(/must be https/);
+  });
+
+  it('the opt-in does nothing for a tenant the deployment does not list', async () => {
+    await expect(resolveRemote('http', { allowPlainHttpPrivate: true }, null)).rejects.toThrow(/must be https/);
+    await expect(
+      resolveRemote('http', { allowPlainHttpPrivate: true }, { orgIds: ['someone-else'], cidrs: ['10.0.0.0/8'] }),
+    ).rejects.toThrow(/must be https/);
   });
 
   it('in production, the opt-in lifts the http client gate (the guard then holds reads to private addresses)', async () => {

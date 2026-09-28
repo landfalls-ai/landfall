@@ -27,6 +27,7 @@ export type GuardedFetchOptions = Pick<
   SafeFetchOptions,
   | 'allowInsecureHttp'
   | 'allowPlainHttpToPrivate'
+  | 'allowedPrivateCidrs'
   | 'addressPolicy'
   | 'maxBytes'
   | 'timeoutMs'

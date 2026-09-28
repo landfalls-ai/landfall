@@ -11,6 +11,7 @@
 // `adapter.verify()`, so none of these tests touch the network — every
 // address used is an IP literal (no DNS resolution needed) or is refused at
 // the pre-resolution hostname/scheme stage.
+import * as dns from 'node:dns';
 import { BadRequestException } from '@nestjs/common';
 import { AwsIntegrationAdapter } from '@landfall/integrations';
 import { IntegrationsService } from './integrations.service';
@@ -28,7 +29,7 @@ afterAll(() => {
   else process.env.LANDFALL_MOCK_PROVIDER = previousMockFlag;
 });
 
-function build(opts: { allowInsecureUrls?: boolean } = {}) {
+function build(opts: { allowInsecureUrls?: boolean; privateHttp?: { orgIds: string[]; cidrs: string[] } } = {}) {
   const saved: unknown[] = [];
   const stored = new Map<string, Record<string, unknown>>();
   const key = (tenantId: string, id: string, connectionId: string) => `${tenantId}:${id}:${connectionId}`;
@@ -44,7 +45,10 @@ function build(opts: { allowInsecureUrls?: boolean } = {}) {
   };
   const prisma = { $queryRaw: async () => [{ id: 'tenant-1' }] };
   const mailer = {};
-  const config = { integrations: { allowInsecureUrls: Boolean(opts.allowInsecureUrls) } };
+  const config = {
+    integrations: { allowInsecureUrls: Boolean(opts.allowInsecureUrls) },
+    ...(opts.privateHttp ? { integrationsPrivateHttp: opts.privateHttp } : {}),
+  };
   // The REAL AWS adapter (its `configSchema` is what `checkUrlFields('aws', ...)`
   // must see, including the real `endpoint` url field) — safe here because
   // `checkUrlFields` never calls `adapter.verify()`, so no real STS call happens.
@@ -325,15 +329,40 @@ describe('IntegrationsService — validateReferences wiring (senior design revie
 
 // The per-connection `allowPlainHttpPrivate` opt-in: production's only path to a
 // plain-http self-hosted Prometheus/Loki/Grafana/remote source. `allowInsecureUrls`
-// stays OFF in every case below, which is what production looks like.
-describe('IntegrationsService.checkUrlFields — allowPlainHttpPrivate (per-connection opt-in)', () => {
+// stays OFF in every case below, which is what production looks like. The prisma
+// stand-in resolves every slug to tenant 'tenant-1'.
+const TENANT = 'tenant-1';
+const LISTED = { orgIds: [TENANT], cidrs: ['10.0.0.0/8', '192.168.0.0/16', '172.16.0.0/12', 'fd00::/8'] };
+
+describe('IntegrationsService.checkUrlFields — allowPlainHttpPrivate is gated by the deployment', () => {
   it('refuses plain http to a private address by default, as today', async () => {
-    const { service } = build({ allowInsecureUrls: false });
-    expect(await service.checkUrlFields('prometheus', { baseUrl: 'http://10.0.1.60:9090' })).toEqual({
+    const { service } = build();
+    expect(await service.checkUrlFields('prometheus', { baseUrl: 'http://10.0.1.60:9090' }, TENANT)).toEqual({
       error: 'url_refused',
       field: 'baseUrl',
       reason: 'scheme_not_https',
     });
+  });
+
+  it('treats the opt-in as off when the deployment lists no organization (the default)', async () => {
+    const { service } = build();
+    expect(
+      await service.checkUrlFields('prometheus', { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true }, TENANT),
+    ).toMatchObject({ reason: 'scheme_not_https' });
+  });
+
+  it('treats the opt-in as off for an organization the deployment does not list', async () => {
+    const { service } = build({ privateHttp: { orgIds: ['some-other-tenant'], cidrs: LISTED.cidrs } });
+    expect(
+      await service.checkUrlFields('prometheus', { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true }, TENANT),
+    ).toMatchObject({ reason: 'scheme_not_https' });
+  });
+
+  it('treats the opt-in as off when no tenant is supplied (the Buzz call shape)', async () => {
+    const { service } = build({ privateHttp: LISTED });
+    expect(
+      await service.checkUrlFields('prometheus', { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true }),
+    ).toMatchObject({ reason: 'scheme_not_https' });
   });
 
   it.each([
@@ -341,13 +370,23 @@ describe('IntegrationsService.checkUrlFields — allowPlainHttpPrivate (per-conn
     ['loki', { baseUrl: 'http://192.168.10.4:3100' }],
     ['grafana', { baseUrl: 'http://172.20.0.3:3000', serviceAccountToken: 'x' }],
     ['remote-source', { baseUrl: 'http://[fd00::60]:8080', transport: 'http' }],
-  ])('allows plain http to a private address for %s with the opt-in (boolean or form string)', async (id, config) => {
-    const { service } = build({ allowInsecureUrls: false });
-    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: true })).toBeUndefined();
-    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: 'true' })).toBeUndefined();
-    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: 'false' })).toMatchObject({
+  ])('allows %s for a listed organization, inside a listed CIDR (boolean or form string)', async (id, config) => {
+    const { service } = build({ privateHttp: LISTED });
+    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: true }, TENANT)).toBeUndefined();
+    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: 'true' }, TENANT)).toBeUndefined();
+    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: 'false' }, TENANT)).toMatchObject({
       reason: 'scheme_not_https',
     });
+  });
+
+  it('refuses a listed organization reaching a private address outside the listed CIDRs', async () => {
+    const { service } = build({ privateHttp: { orgIds: [TENANT], cidrs: ['10.0.1.60/32'] } });
+    expect(
+      await service.checkUrlFields('loki', { baseUrl: 'http://10.0.1.60:3100', allowPlainHttpPrivate: true }, TENANT),
+    ).toBeUndefined();
+    expect(
+      await service.checkUrlFields('loki', { baseUrl: 'http://10.0.9.9:3100', allowPlainHttpPrivate: true }, TENANT),
+    ).toMatchObject({ reason: 'scheme_not_https' });
   });
 
   it.each([
@@ -355,9 +394,11 @@ describe('IntegrationsService.checkUrlFields — allowPlainHttpPrivate (per-conn
     ['http://100.64.0.1:9090', 'scheme_not_https'],
     ['http://127.0.0.1:9090', 'loopback'],
     ['http://169.254.169.254/', 'link-local'],
-  ])('still refuses %s over plain http with the opt-in (reason %s)', async (baseUrl, reason) => {
-    const { service } = build({ allowInsecureUrls: false });
-    expect(await service.checkUrlFields('prometheus', { baseUrl, allowPlainHttpPrivate: true })).toEqual({
+  ])('still refuses %s even when the deployment lists a covering CIDR (reason %s)', async (baseUrl, reason) => {
+    const { service } = build({
+      privateHttp: { orgIds: [TENANT], cidrs: ['0.0.0.0/0', '127.0.0.0/8', '169.254.0.0/16', '100.64.0.0/10'] },
+    });
+    expect(await service.checkUrlFields('prometheus', { baseUrl, allowPlainHttpPrivate: true }, TENANT)).toEqual({
       error: 'url_refused',
       field: 'baseUrl',
       reason,
@@ -365,32 +406,128 @@ describe('IntegrationsService.checkUrlFields — allowPlainHttpPrivate (per-conn
   });
 
   it('has no effect on a strict-tier provider (AWS endpoint): no private address is reachable there at all', async () => {
-    const { service } = build({ allowInsecureUrls: false });
+    const { service } = build({ privateHttp: LISTED });
     expect(
-      await service.checkUrlFields('aws', { endpoint: 'http://10.0.0.5/', allowPlainHttpPrivate: true }),
+      await service.checkUrlFields('aws', { endpoint: 'http://10.0.0.5/', allowPlainHttpPrivate: true }, TENANT),
     ).toMatchObject({ error: 'url_refused', field: 'endpoint' });
   });
+});
 
-  it('patchConfig judges the stored opt-in and the patched URL together', async () => {
-    const { service, stored } = build({ allowInsecureUrls: false });
-    const row = {
-      tenantId: 'tenant-1',
+describe('IntegrationsService — a request for the opt-in on an unlisted organization is refused clearly', () => {
+  const NOT_ENABLED = 'plain http to a private address is not enabled for this organization on this deployment';
+
+  it('configure refuses it and saves nothing', async () => {
+    const { service, saved } = build();
+    await expect(
+      service.configure('landfall', 'prometheus', { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true }),
+    ).rejects.toThrow(NOT_ENABLED);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('a wizard Test connection refuses it', async () => {
+    const { service } = build({ privateHttp: { orgIds: ['someone-else'], cidrs: ['10.0.0.0/8'] } });
+    await expect(
+      service.healthCheck('landfall', 'loki', { baseUrl: 'http://10.0.1.60:3100', allowPlainHttpPrivate: 'true' }),
+    ).rejects.toThrow(NOT_ENABLED);
+  });
+
+  it('patchConfig refuses turning it on, but still lets an admin turn it off', async () => {
+    const { service, stored } = build();
+    stored.set('tenant-1:prometheus:default', {
+      tenantId: TENANT,
       integrationId: 'prometheus',
       connectionId: 'default',
       configured: true,
-      nonSecrets: { baseUrl: 'https://prometheus.example.com', allowPlainHttpPrivate: true },
+      nonSecrets: { baseUrl: 'https://10.0.0.5:9090', allowPlainHttpPrivate: true },
       secretKeys: [],
       secrets: {},
       configuredAt: new Date().toISOString(),
-    };
-    stored.set('tenant-1:prometheus:default', row);
-    // The stored opt-in covers a patch that only moves the URL to a private http address.
+    });
+    await expect(
+      service.patchConfig('landfall', 'prometheus', 'default', { allowPlainHttpPrivate: true }),
+    ).rejects.toThrow(NOT_ENABLED);
+    const view = await service.patchConfig('landfall', 'prometheus', 'default', { allowPlainHttpPrivate: false });
+    expect(view.nonSecrets).toMatchObject({ allowPlainHttpPrivate: false });
+  });
+
+  it('patchConfig judges the stored opt-in and the patched URL together for a listed organization', async () => {
+    const { service, stored } = build({ privateHttp: LISTED });
+    stored.set('tenant-1:prometheus:default', {
+      tenantId: TENANT,
+      integrationId: 'prometheus',
+      connectionId: 'default',
+      configured: true,
+      nonSecrets: { baseUrl: 'https://10.0.0.5:9090', allowPlainHttpPrivate: true },
+      secretKeys: [],
+      secrets: {},
+      configuredAt: new Date().toISOString(),
+    });
     const view = await service.patchConfig('landfall', 'prometheus', 'default', { baseUrl: 'http://10.0.1.60:9090' });
     expect(view.nonSecrets).toMatchObject({ baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true });
-    // Turning the opt-in off while the URL is plain http is refused, never persisted.
     const refused = await refusal(() =>
       service.patchConfig('landfall', 'prometheus', 'default', { allowPlainHttpPrivate: false }),
     );
     expect(refused).toEqual({ error: 'url_refused', field: 'baseUrl', reason: 'scheme_not_https' });
+  });
+});
+
+describe('IntegrationsService.listProviders — the checkbox is offered only where the deployment enables it', () => {
+  const fieldKeys = async (service: IntegrationsService, id: string) =>
+    (await service.listProviders('landfall')).providers.find((p) => p.id === id)!.configSchema.fields.map((f) => f.key);
+
+  it('hides allowPlainHttpPrivate from an organization the deployment does not list', async () => {
+    const { service } = build();
+    for (const id of ['prometheus', 'loki', 'grafana', 'remote-source']) {
+      expect(await fieldKeys(service, id)).not.toContain('allowPlainHttpPrivate');
+    }
+  });
+
+  it('shows it to a listed organization', async () => {
+    const { service } = build({ privateHttp: LISTED });
+    for (const id of ['prometheus', 'loki', 'grafana', 'remote-source']) {
+      expect(await fieldKeys(service, id)).toContain('allowPlainHttpPrivate');
+    }
+  });
+});
+
+describe('IntegrationsService — Test connection and save-time verify use the guarded fetch', () => {
+  // DNS rebinding between checkUrlFields and the verify call: the first answer is a
+  // permitted private address, the second is the cloud metadata service. An
+  // unguarded verify (the global fetch) would follow it; the guarded one refuses
+  // before connecting.
+  const originalLookup = dns.promises.lookup;
+  const originalFetch = globalThis.fetch;
+  let globalFetch: jest.Mock;
+
+  beforeEach(() => {
+    let lookups = 0;
+    (dns.promises as { lookup: unknown }).lookup = async () => {
+      lookups += 1;
+      return lookups === 1 ? [{ address: '10.0.1.60', family: 4 }] : [{ address: '169.254.169.254', family: 4 }];
+    };
+    globalFetch = jest.fn(async () => new Response('{}', { status: 200 }));
+    globalThis.fetch = globalFetch as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    (dns.promises as { lookup: unknown }).lookup = originalLookup;
+    globalThis.fetch = originalFetch;
+  });
+
+  it('a Test connection for prometheus is refused by the guard, never the global fetch', async () => {
+    const { service } = build();
+    const result = await service.healthCheck('landfall', 'prometheus', { baseUrl: 'https://prom.example.com:9090' });
+    expect(result.status).toBe('failed');
+    expect(result.detail).toMatch(/forbidden address/);
+    expect(globalFetch).not.toHaveBeenCalled();
+  });
+
+  it('configure (verify before save) for grafana is refused by the guard and saves nothing', async () => {
+    const { service, saved } = build();
+    await expect(
+      service.configure('landfall', 'grafana', { baseUrl: 'https://grafana.example.com', serviceAccountToken: 'glsa_x' }),
+    ).rejects.toThrow(/forbidden address/);
+    expect(globalFetch).not.toHaveBeenCalled();
+    expect(saved).toHaveLength(0);
   });
 });

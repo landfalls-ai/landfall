@@ -517,6 +517,19 @@ export const configSchema = z.object({
    *  NODE_ENV === 'production' — see `AppConfigService.integrations`, the exact
    *  same clamp-in-the-config-service shape `tenantIdp.allowInsecureHttp` uses. */
   INTEGRATIONS_ALLOW_INSECURE_URL: z.string().default('false'),
+  /** The per-connection "plain http to a private address" opt-in on Prometheus/Loki/
+   *  Grafana/remote-source is honoured ONLY for the organizations (tenant ids,
+   *  comma-separated) listed here, and ONLY to addresses inside
+   *  INTEGRATIONS_PRIVATE_HTTP_CIDRS. On a multi-tenant deployment an RFC 1918
+   *  address is the platform's own network, so both default to empty, which
+   *  refuses the opt-in everywhere. Not clamped in production: this is the
+   *  production path for the platform's own self-monitoring organization. */
+  INTEGRATIONS_PRIVATE_HTTP_ORG_IDS: z.string().default(''),
+  /** Comma-separated CIDRs plain http under the opt-in may reach (for example
+   *  `10.0.1.60/32`). Every resolved address, on every hop, must be inside one
+   *  AND be private/unique-local; loopback, link-local/metadata, CGNAT and
+   *  public addresses are never allowed whatever is listed. */
+  INTEGRATIONS_PRIVATE_HTTP_CIDRS: z.string().default(''),
 
   // Feature 118 (CXI-2): runtime selection of the ContextDriver implementation
   // (research.md R10). Default 'postgres' is byte-identical to CXI-1's own
