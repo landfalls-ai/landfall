@@ -73,22 +73,32 @@ export const AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE = 'turning on autonomous m
  * recording it and answering 2xx. */
 export const OWN_AGENT_VOTE_MESSAGE = 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.';
 
-/** The same refusal, worded for the authoring agent voting on its own claim. */
-export const AUTHOR_AGENT_VOTE_MESSAGE = 'Posting this already counted as your vote. It needs a vote from someone other than you.';
+/** The same refusal, worded for the author voting on its own claim: the
+ * authoring agent instance, or a person on a claim they staged by hand. */
+export const AUTHOR_VOTE_MESSAGE = 'Posting this already counted as your vote. It needs a vote from someone other than you.';
+/** @deprecated kept for existing importers; the same text as `AUTHOR_VOTE_MESSAGE`. */
+export const AUTHOR_AGENT_VOTE_MESSAGE = AUTHOR_VOTE_MESSAGE;
 
 /**
- * Whether `voter`'s position on a claim by `author` is one `decideAdmission`
- * excludes as the author's own: a human (non-agent) voting on a claim made by
- * the agent that acts for them, or the authoring agent instance voting on its
- * own claim. Mirrors `libs/vetting/src/admission.ts`'s `isOwner` and author-key
- * exclusion; it does not change what counts.
+ * Whether `voter`'s position on a claim by `author` is a second vote from the
+ * author's side, which `decideAdmission` never counts (FR-007: any second vote
+ * by the author is refused):
+ *   - the author itself: the same voter key (`voterKey`), whether the author
+ *     is the authoring agent instance or a person who staged it by hand;
+ *   - a person (non-agent) voting on a claim the agent acting for them posted.
+ * A sibling agent of the same person (another instance) is NOT the author and
+ * stays allowed, as does anyone else. Mirrors `libs/vetting/src/admission.ts`'s
+ * author-key and `isOwner` exclusions; it does not change what counts.
  */
-export function isOwnAgentsClaim(voter: ActorRef, author: ActorRef | undefined): boolean {
-  if (!author || author.kind !== 'agent') return false;
-  if (voter.kind !== 'agent') {
-    return Boolean(author.humanActorId && voter.humanActorId === author.humanActorId);
-  }
-  return voterKey(voter) === voterKey(author);
+export function isAuthorsOwnVote(voter: ActorRef, author: ActorRef | undefined): boolean {
+  if (!author) return false;
+  if (voterKey(voter) === voterKey(author)) return true;
+  return Boolean(author.kind === 'agent' && voter.kind !== 'agent' && author.humanActorId && voter.humanActorId === author.humanActorId);
+}
+
+/** The refusal text for a vote `isAuthorsOwnVote` refuses. */
+export function authorsOwnVoteMessage(voter: ActorRef, author: ActorRef): string {
+  return author.kind === 'agent' && voter.kind !== 'agent' ? OWN_AGENT_VOTE_MESSAGE : AUTHOR_VOTE_MESSAGE;
 }
 
 // The gate resolution itself moved to AdmissionGateService — see that file's
@@ -203,9 +213,7 @@ export class AdmissionService {
     // same two cases are refused here, before anything is appended. The
     // counting rule itself is unchanged; this only stops the silent no-op.
     const author = this.claimAuthor(tl, staged);
-    if (isOwnAgentsClaim(actor, author)) {
-      throw new ConflictException(actor.kind === 'agent' ? AUTHOR_AGENT_VOTE_MESSAGE : OWN_AGENT_VOTE_MESSAGE);
-    }
+    if (isAuthorsOwnVote(actor, author)) throw new ConflictException(authorsOwnVoteMessage(actor, author));
     const ev = positionEvent({ claimSeq, position, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     const projection = await this.reconcile(slug, incidentId);

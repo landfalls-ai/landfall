@@ -93,6 +93,9 @@ export function filterChatEvents(
   events: IncidentEvent[],
   subTab: string,
   admittedClaimSeqs?: Set<number>,
+  /** Feature 029: rows hidden from the main feed (voted wrong). Applied
+   * BEFORE the fold below, so a claim never folds onto a row nobody sees. */
+  quarantinedSeqs?: ReadonlySet<number>,
 ): IncidentEvent[] {
   // `admittedClaimSeqs` is no longer used to decide VISIBILITY here — a
   // `claim.staged` row now always reaches the feed (20260921-101054, FR-031):
@@ -107,10 +110,20 @@ export function filterChatEvents(
   // source row carries the claim's state, see `claimsBySourceSeq`) and the
   // claim's own row is dropped. A claim with no source row here (Beacon's,
   // one staged by hand) keeps its row exactly as before.
-  const folded = sourcedClaims(events);
+  //
+  // The fold runs over the rows that SURVIVE every other filter (sub-tab and
+  // quarantine), never the raw list: a claim whose source row is quarantined
+  // or out of this viewer's sub-tab keeps its own row, otherwise both would
+  // vanish and an admitted claim would show nowhere (review finding 6).
+  const shown = visibleBeforeFold(events, subTab).filter((e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false));
+  const folded = sourcedClaims(shown);
+  return shown.filter((e) => !(e.type === 'claim.staged' && typeof e.seq === 'number' && folded.has(e.seq)));
+}
+
+/** `filterChatEvents` minus the claim fold: the sub-tab and type rules. */
+function visibleBeforeFold(events: IncidentEvent[], subTab: string): IncidentEvent[] {
   return events.filter((e) => {
     if (e.type === 'claim.staged') {
-      if (typeof e.seq === 'number' && folded.has(e.seq)) return false;
       return (
         subTab === 'all' ||
         String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab
@@ -752,9 +765,7 @@ export function ChatStream({
   //         VettingPanel's "under review" area;
   //   034 — claims that have not earned admission never enter the feed at all;
   //         they live in the governance widget until they do.
-  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs).filter(
-    (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
-  );
+  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs, quarantinedSeqs);
   // 20260921-101054 (FR-009, R5): one RunProgressRow per run, at the position
   // of its `agent.run.started`; the steps and the terminal row fold into it.
   // Projected over the VISIBLE events so a sub-tab never shows a run it

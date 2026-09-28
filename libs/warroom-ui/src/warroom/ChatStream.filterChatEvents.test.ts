@@ -229,6 +229,22 @@ describe('filterChatEvents — claim.staged always reaches the feed (feature 202
     expect(filterChatEvents([src, cited, uncited], 'all', new Set([4])).map((e) => e.seq)).toEqual([3, 5]);
     expect(filterChatEvents([src, cited, uncited], 'user-1').map((e) => e.seq)).toEqual([3, 5]);
   });
+
+  it('review finding 6: a claim never folds onto a source row that is filtered out; it keeps its own row', () => {
+    const src = edgeFinding(3, 'user-1');
+    const cited: IncidentEvent = {
+      seq: 4,
+      type: 'claim.staged',
+      payload: { statement: 'found something', humanActorId: 'user-1', provenance: [{ sourceType: 'finding', sourceSeq: 3, quote: 'x' }] },
+    };
+    // the source is quarantined: the claim row stays
+    expect(filterChatEvents([src, cited], 'all', new Set([4]), new Set([3])).map((e) => e.seq)).toEqual([4]);
+    // both quarantined: nothing
+    expect(filterChatEvents([src, cited], 'all', new Set([4]), new Set([3, 4])).map((e) => e.seq)).toEqual([]);
+    // a source out of this sub-tab (claim attributed differently): the claim row stays
+    const otherSrc = edgeFinding(3, 'user-2');
+    expect(filterChatEvents([otherSrc, cited], 'user-1').map((e) => e.seq)).toEqual([4]);
+  });
 });
 
 describe('collapseAutoReplyFailures (FR-010)', () => {

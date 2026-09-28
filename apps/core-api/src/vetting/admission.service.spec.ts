@@ -24,8 +24,9 @@ import {
   AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE,
   AdmissionService,
   AUTHOR_AGENT_VOTE_MESSAGE,
+  AUTHOR_VOTE_MESSAGE,
   OWN_AGENT_VOTE_MESSAGE,
-  isOwnAgentsClaim,
+  isAuthorsOwnVote,
 } from './admission.service';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { AdmissionGateService } from './admission-gate.service';
@@ -499,8 +500,8 @@ describe('AdmissionService.position — a vote on your own agent\'s claim is ref
     expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
   });
 
-  it('leaves a member-authored claim alone: the rule is about a claim your AGENT made', async () => {
-    const room = seedRoom();
+  it('records a member\'s vote on a claim somebody else staged by hand', async () => {
+    const room = seedRoom(); // staged by u-other
     const { service } = makeService(room.tl, true, MEMBER);
 
     await service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate' });
@@ -508,14 +509,41 @@ describe('AdmissionService.position — a vote on your own agent\'s claim is ref
     expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
   });
 
-  it('isOwnAgentsClaim: the two refused cases and nothing else', () => {
-    expect(isOwnAgentsClaim(MEMBER, MEMBERS_AGENT)).toBe(true);
-    expect(isOwnAgentsClaim(MEMBERS_AGENT, MEMBERS_AGENT)).toBe(true);
-    expect(isOwnAgentsClaim(ADMIN, MEMBERS_AGENT)).toBe(false);
-    expect(isOwnAgentsClaim(AGENT, MEMBERS_AGENT)).toBe(false);
-    expect(isOwnAgentsClaim({ ...MEMBERS_AGENT, agentInstanceId: 'edge-sam-2' }, MEMBERS_AGENT)).toBe(false);
-    expect(isOwnAgentsClaim(MEMBER, { ...MEMBER })).toBe(false);
-    expect(isOwnAgentsClaim(MEMBER, { ...MEMBERS_AGENT, humanActorId: '' })).toBe(false);
-    expect(isOwnAgentsClaim(MEMBER, undefined)).toBe(false);
+  it('refuses a person\'s second vote on a claim they staged by hand (FR-007): posting already counted', async () => {
+    const room = seedAgentClaim(MEMBER);
+    const { service } = makeService(room.tl, true, MEMBER);
+
+    await expect(service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate' })).rejects.toMatchObject({
+      status: 409,
+      message: AUTHOR_VOTE_MESSAGE,
+    });
+    await expect(service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'contest' })).rejects.toBeInstanceOf(ConflictException);
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(0);
+    expect(room.tl.ofType('claim.contested')).toHaveLength(0);
+    expect(AUTHOR_VOTE_MESSAGE).toBe('Posting this already counted as your vote. It needs a vote from someone other than you.');
+    expect(AUTHOR_AGENT_VOTE_MESSAGE).toBe(AUTHOR_VOTE_MESSAGE);
+  });
+
+  it('still records a vote by that person\'s own agent on their hand-staged claim (a sibling, not the author)', async () => {
+    const room = seedAgentClaim(MEMBER);
+    const { service } = makeService(room.tl, true, MEMBERS_AGENT);
+
+    await service.position(SLUG, INCIDENT, MEMBER.humanActorId, room.claim, { position: 'corroborate', agentInstanceId: MEMBERS_AGENT.agentInstanceId });
+
+    expect(room.tl.ofType('claim.corroborated')).toHaveLength(1);
+  });
+
+  it('isAuthorsOwnVote: the author itself, and a person on their own agent\'s claim; nothing else', () => {
+    expect(isAuthorsOwnVote(MEMBER, MEMBERS_AGENT)).toBe(true);
+    expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBERS_AGENT)).toBe(true);
+    expect(isAuthorsOwnVote(MEMBER, { ...MEMBER })).toBe(true);
+    expect(isAuthorsOwnVote(ADMIN, MEMBERS_AGENT)).toBe(false);
+    expect(isAuthorsOwnVote(ADMIN, MEMBER)).toBe(false);
+    expect(isAuthorsOwnVote(AGENT, MEMBERS_AGENT)).toBe(false);
+    // sibling agents of the same person stay allowed, either way round
+    expect(isAuthorsOwnVote({ ...MEMBERS_AGENT, agentInstanceId: 'edge-sam-2' }, MEMBERS_AGENT)).toBe(false);
+    expect(isAuthorsOwnVote(MEMBERS_AGENT, MEMBER)).toBe(false);
+    expect(isAuthorsOwnVote(MEMBER, { ...MEMBERS_AGENT, humanActorId: '' })).toBe(false);
+    expect(isAuthorsOwnVote(MEMBER, undefined)).toBe(false);
   });
 });

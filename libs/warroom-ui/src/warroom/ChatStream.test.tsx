@@ -338,6 +338,17 @@ describe('ChatStream — one row per edge share (room-trust fixes, 2026-09-28)',
     expect(html).not.toContain('admitted-chip');
   });
 
+  it('review finding 6: a quarantined source finding + an admitted claim citing it => the claim row still renders', () => {
+    const html = render(
+      [finding(3), stagedFrom(4, 3), ev(5, 'claim.admitted', { claimSeq: 4, trigger: 'bar-met' })],
+      { admittedClaimSeqs: new Set([4]), quarantinedSeqs: new Set([3]) },
+    );
+    expect(html).not.toContain('data-seq="3"');
+    expect(html).toContain('data-seq="4"');
+    expect(count(html, 'p95 on the origin rose at 14:02')).toBe(1);
+    expect(html).not.toContain('staged-placeholder');
+  });
+
   it('a claim.staged with no source row in the stream (Beacon, by hand) keeps its own row', () => {
     const html = render([ev(4, 'claim.staged', { displayName: 'Diagnosis Agent', claimClass: 'causal', statement: 'held' })]);
     expect(html).toContain('staged-placeholder');
