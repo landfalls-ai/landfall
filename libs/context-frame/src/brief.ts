@@ -289,8 +289,12 @@ export function assembleFrame(
   const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [], awaitingDecision: [] };
   for (const claim of classified) {
     if (!claimVisible(claim.seq)) continue;
-    const byName = authorDisplayName(claimBySeq.get(claim.seq)?.author);
     const source = claimBySeq.get(claim.seq);
+    // 2026-09-28: a withdrawn claim is retracted, not open. Its content is
+    // already hidden (hide-not-delete), so listing it only showed agents an
+    // "Open" line with blank text (observed live in room 160).
+    if (source?.state === 'withdrawn') continue;
+    const byName = authorDisplayName(source?.author);
     if (claim.confidence === 'established') brief.established.push(briefItemFor(claim, byName, source));
     else brief.workingTheory.push(briefItemFor(claim, byName, source));
   }

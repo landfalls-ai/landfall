@@ -69,17 +69,12 @@ export function parseRoute(): Route {
   const p = new URLSearchParams(window.location.search);
   const slug = p.get('slug') ?? '';
   const incident = p.get('incident') ?? '';
-  if (p.get('warroom')) return { kind: 'warroom', slug, incident, sub: p.get('sub') };
-  if (p.get('me')) return { kind: 'me', slug, tab: p.get('tab') };
-  if (p.get('integrations')) return { kind: 'integrations', slug };
-  if (p.get('security')) return { kind: 'security', slug };
-  if (p.get('org')) return { kind: 'org', slug };
-  if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
-  if (p.get('comms')) return { kind: 'comms', slug, incident };
-  if (p.get('status')) return { kind: 'status', slug, incident };
-  if (p.get('context')) return { kind: 'context', slug, incident };
-  if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
-  if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
+  // External callbacks are matched by PATH first (2026-09-28). They carry
+  // their own query parameters, and `landfall login --org acme` sends
+  // `/cli-auth?nonce=…&org=acme` (and a tenant sign-in lands on
+  // `/auth/sso/complete?…&org=acme`): checked after the query routes, that `org`
+  // matched the org dashboard, the handoff page never rendered, and the CLI
+  // waited until it timed out.
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/cli-auth') return { kind: 'cli-auth' };
   if (path === '/auth/sso/complete') {
@@ -91,6 +86,17 @@ export function parseRoute(): Route {
       returnTo: p.get('returnTo'),
     };
   }
+  if (p.get('warroom')) return { kind: 'warroom', slug, incident, sub: p.get('sub') };
+  if (p.get('me')) return { kind: 'me', slug, tab: p.get('tab') };
+  if (p.get('integrations')) return { kind: 'integrations', slug };
+  if (p.get('security')) return { kind: 'security', slug };
+  if (p.get('org')) return { kind: 'org', slug };
+  if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
+  if (p.get('comms')) return { kind: 'comms', slug, incident };
+  if (p.get('status')) return { kind: 'status', slug, incident };
+  if (p.get('context')) return { kind: 'context', slug, incident };
+  if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
+  if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
   if (path === '/invitations/accept' || p.has('invite')) return { kind: 'accept-invite' };
   // `/o/:slug/incidents/:id/share/redeem` — the exact shape
   // `IncidentShareService.mint` has always emitted into emails and the Share

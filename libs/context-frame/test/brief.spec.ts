@@ -1,7 +1,7 @@
 // brief.spec.ts — feature 116, US1. assembleFrame() composes existing
 // judgments (projectVetting/projectClaims/classifyClaims/projectTracks)
 // correctly, including the gate-off trap classifyClaims itself documents.
-import { admittedEvent, stagedEvent, positionEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
+import { admittedEvent, stagedEvent, positionEvent, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
 import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
 import { assembleFrame, renderAwaitingDecisionLine, AWAITING_DECISION_PREFIX, type AssembleFrameOptions } from '../src/brief';
 import type { FrameEvent, FrameIncidentSummary, FrameParticipant } from '../src/types';
@@ -400,5 +400,18 @@ describe('assembleFrame — an established item says who vouched for it (2026-09
   it('a claim that is not admitted carries no admission field', () => {
     const frame = assembleFrame([observation()], noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' } });
     expect(frame.brief.workingTheory[0]?.admission).toBeUndefined();
+  });
+});
+
+describe('assembleFrame — a withdrawn claim is not listed (2026-09-28, room 160)', () => {
+  it('drops a withdrawn claim from established and working theory', () => {
+    const agent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ag-1', displayName: 'Dana Ops', edgeAgentLabel: 'Claude Code', kind: 'agent' };
+    const events: FrameEvent[] = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'probe', actor: agent }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))),
+      wrap(withdrawnEvent({ claimSeq: 0, actor: agent }, T(7))),
+    ];
+    const frame = assembleFrame(events, noParticipants, baseOpts(true));
+    expect([...frame.brief.established, ...frame.brief.workingTheory].map((i) => i.seq)).not.toContain(0);
   });
 });
