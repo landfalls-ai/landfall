@@ -339,3 +339,37 @@ here; stated as a fact, not treated as something to unify in this feature.
   has only ever resized a card (never reordered) has a `size` entry with an empty `order`. Harmless
   against the schema as written (nothing requires `size`'s keys to be a subset of `order`), but the
   stated invariant was wrong and is removed rather than left to mislead a future reader.
+
+## R15: Two ways a viewer's own wall was still overwritten after shipping (fixed 2026-09-28)
+
+R5 says `unset` means "never arranged", but nothing moved a viewer out of `unset` when they
+arranged. Only a `following` viewer's drag or resize changed the record, so a viewer who arranged
+their wall before ever following a share stayed `unset`, and the next share replaced their
+arrangement with no offer. Walls arranged before #2273 shipped had the same problem, since every
+one of them started with no record at all.
+
+- **Every deliberate edit now goes through `afterWallEdit(adoption, edit)`.** An `unset` viewer
+  becomes `own` (at seq `-1`, so the next share is offered) on any edit: drag, resize, reset, hide,
+  show, pin, unpin. A `following` viewer still becomes `own` only on a drag or resize (the edits a
+  share would overwrite); hiding or pinning leaves them following, since a share never touches the
+  hidden set or the pins. That asymmetry is deliberate: `unset` is the only state whose silent
+  adoption rests on "they have nothing of their own", and any edit ends that.
+- **`resolveAdoption(stored, layout)` runs on every load.** A stored layout with an order or a size
+  under an `unset` record is a wall the viewer arranged, and is read as `own`. Nothing else writes
+  the layout while `unset` (adopting a share moves the record to `following` in the same step), so
+  the layout is the proof. The inferred `own` is written down once. A wall where the viewer only
+  hid cards, on a build before this fix, is not inferred: a share leaves the hidden set alone, so
+  nothing of theirs is lost.
+- **A scope switch let one scope's record decide for another.** `useSharedLayout` reloaded the
+  record in an effect after `scope` changed, so the render right after the switch held the old
+  scope's record while the fold already read the new scope's share, and the decision effect ran on
+  that pair. Coming back from a sub-investigation nobody had shared into (`unset`, `-1`) to the
+  shared wall, the shared wall's share read as news and was applied over an `own` viewer's wall.
+  The record now carries the key it was read for and is re-read during render when the key changes.
+
+Cover: `layoutAdoption.test.ts` (the transition table, both paths through the same storage the
+hook uses), `CanvasPanel.test.tsx` (first render offers rather than applies over a stored
+arrangement), and four `canvas-share.e2e.ts` walkthroughs (drag then a share arrives while the room
+is open; an untouched wall follows silently; a layout from an older build; a sub-investigation
+round trip). Run against the code before these fixes, the three overwrite cases fail and the
+untouched-wall case passes, as it should on both.

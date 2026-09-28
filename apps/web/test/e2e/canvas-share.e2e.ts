@@ -68,6 +68,9 @@ interface Stubbed {
   /** The seq the next successful POST should be assigned — the test controls
    * this the way the real server would (one past the highest existing seq). */
   nextSeq: number;
+  /** Rows that land AFTER the page loaded: served to the `sinceSeq` poll, the
+   * way somebody else's share reaches an open room. Push onto it mid-test. */
+  later: Array<{ seq: number }>;
 }
 
 interface StubOpts {
@@ -77,7 +80,7 @@ interface StubOpts {
 }
 
 async function stubApi(page: Page, initialEvents: unknown[], opts: StubOpts = {}): Promise<Stubbed> {
-  const stubbed: Stubbed = { posted: [], nextSeq: initialEvents.length };
+  const stubbed: Stubbed = { posted: [], nextSeq: initialEvents.length, later: [] };
   await page.route('**/localhost:3001/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -98,7 +101,10 @@ async function stubApi(page: Page, initialEvents: unknown[], opts: StubOpts = {}
       // client), unrelated to this feature and already shipped.
       return json({ seq, type: body.type, occurredAt: NOW, payload: { ...body.payload, displayName: ME.displayName } });
     }
-    if (p.endsWith('/events')) return json(url.searchParams.get('sinceSeq') ? [] : initialEvents);
+    if (p.endsWith('/events')) {
+      const since = url.searchParams.get('sinceSeq');
+      return json(since ? stubbed.later.filter((e) => e.seq > Number(since)) : initialEvents);
+    }
     if (p.endsWith('/widgets/data') && method === 'POST') return json({ window: { from: T0, to: NOW, label: 'incident window' }, fetchedAt: NOW, widgets: {} });
     if (/\/widgets\/[^/]+\/detail$/.test(p)) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"not found"}' });
     if (p.endsWith('/incidents')) return json({ items: [], nextCursor: null });
@@ -250,4 +256,103 @@ test('narrow viewport: the offer and its two actions fit at 400px', async ({ pag
   const doc = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   expect(doc.w).toBeLessThanOrEqual(doc.c + 1);
   await page.screenshot({ path: `${SHOTS}/canvas-share-04-narrow-light.png` });
+});
+
+// 2026-09-28: a viewer's own arrangement wins even when they made it before
+// any share existed. These drive the real wiring the pure tests cannot: a
+// share that arrives while the room is open (the `sinceSeq` poll), a real
+// drag on the wall, and a scope switch inside one mounted canvas.
+const ADOPTION_KEY = `landfall.warroom.canvasLayoutAdoption.${SLUG}.${INCIDENT}.shared`;
+const LAYOUT_KEY = `landfall.warroom.canvasLayout.${SLUG}.${INCIDENT}.shared`;
+const wallOrder = (page: Page): Promise<string[]> =>
+  page.evaluate(() => Array.from(document.querySelectorAll('[data-widget-id^="edge-widget-"]')).map((el) => el.getAttribute('data-widget-id') ?? ''));
+const storedAdoption = (page: Page): Promise<unknown> => page.evaluate((k) => JSON.parse(window.localStorage.getItem(k) ?? 'null'), ADOPTION_KEY);
+
+test.describe('an arrangement made before any share', () => {
+  test('a viewer who dragged their wall first is offered the next share, and keeps their order', async ({ page }) => {
+    const stubbed = await stubApi(page, EVENTS_BASE);
+    await signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(ROOM);
+    await expect(card(page, 'edge-widget-1')).toBeVisible();
+    await expect(card(page, 'edge-widget-2')).toBeVisible();
+    const before = await wallOrder(page);
+    expect(before).toHaveLength(2);
+
+    // Dana drags the first card onto the second, by its handle.
+    const handle = await card(page, before[0]).locator('.wg-drag').boundingBox();
+    const target = await card(page, before[1]).boundingBox();
+    if (!handle || !target) throw new Error('cards not laid out');
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(() => wallOrder(page)).toEqual([before[1], before[0]]);
+    const mine = await wallOrder(page);
+    // Persisted like any other own arrangement.
+    await expect.poll(() => storedAdoption(page)).toEqual({ v: 1, state: 'own', seq: -1 });
+
+    // Maya shares the ORIGINAL order while Dana's room is open.
+    stubbed.later.push(shareEvent(5, before, 'Maya'));
+    const offer = page.locator('.wr-layout-offer');
+    await expect(offer).toBeVisible({ timeout: 10_000 });
+    await expect(offer).toContainText('Maya shared a new arrangement');
+    expect(await wallOrder(page)).toEqual(mine);
+
+    // "Use it" still takes the room's arrangement when Dana wants it.
+    await offer.getByRole('button', { name: 'Use it' }).click();
+    await expect.poll(() => wallOrder(page)).toEqual(before);
+    await expect(page.locator('.wr-layout-offer')).toHaveCount(0);
+  });
+
+  test('a viewer who never touched their wall follows a share silently, no offer', async ({ page }) => {
+    const stubbed = await stubApi(page, EVENTS_BASE);
+    await signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(ROOM);
+    await expect(card(page, 'edge-widget-1')).toBeVisible();
+    const before = await wallOrder(page);
+    const reversed = [...before].reverse();
+
+    stubbed.later.push(shareEvent(5, reversed, 'Maya'));
+    await expect.poll(() => wallOrder(page), { timeout: 10_000 }).toEqual(reversed);
+    await expect(page.locator('.wr-layout-offer')).toHaveCount(0);
+    expect(await storedAdoption(page)).toEqual({ v: 1, state: 'following', seq: 5 });
+  });
+
+  test('a viewer whose wall was arranged on an older build (layout stored, no record) is offered, not overwritten', async ({ page }) => {
+    await stubApi(page, [...EVENTS_BASE, shareEvent(5, ['edge-widget-2', 'edge-widget-1'], 'Maya')]);
+    await signIn(page);
+    await page.addInitScript((k) => window.localStorage.setItem(k, JSON.stringify({ v: 1, order: ['edge-widget-1', 'edge-widget-2'], size: {} })), LAYOUT_KEY);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(ROOM);
+    await expect(page.locator('.wr-layout-offer')).toContainText('Maya shared a new arrangement');
+    expect(await wallOrder(page)).toEqual(['edge-widget-1', 'edge-widget-2']);
+  });
+
+  test("a trip into a teammate's sub-investigation and back does not apply the shared wall over the viewer's own", async ({ page }) => {
+    await stubApi(page, [...EVENTS_BASE, shareEvent(5, ['edge-widget-2', 'edge-widget-1'], 'Maya')]);
+    await signIn(page);
+    await page.addInitScript(
+      ({ a, l }) => {
+        // Dana already looked at Maya's share and kept her own order.
+        window.localStorage.setItem(a, JSON.stringify({ v: 1, state: 'own', seq: 5 }));
+        window.localStorage.setItem(l, JSON.stringify({ v: 1, order: ['edge-widget-1', 'edge-widget-2'], size: {} }));
+      },
+      { a: ADOPTION_KEY, l: LAYOUT_KEY },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Opens on Dana's sub-investigation, the same mounted canvas the crew chips switch.
+    await page.goto(`${ROOM}&sub=h-dana`);
+    const back = page.getByRole('button', { name: 'Back to the shared canvas' });
+    await expect(back).toBeVisible();
+    await back.click();
+    await expect(card(page, 'edge-widget-1')).toBeVisible();
+    await expect(back).toHaveCount(0);
+    // Give the decision effect every chance to misfire before asserting it did not.
+    await page.waitForTimeout(1500);
+    expect(await wallOrder(page)).toEqual(['edge-widget-1', 'edge-widget-2']);
+    expect(await storedAdoption(page)).toEqual({ v: 1, state: 'own', seq: 5 });
+    await expect(page.locator('.wr-layout-offer')).toHaveCount(0);
+  });
 });
