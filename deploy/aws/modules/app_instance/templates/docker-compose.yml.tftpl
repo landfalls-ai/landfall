@@ -434,9 +434,14 @@ services:
   # guided demo seeds (plantCtfFlags()) and points core-api's AWS_ENDPOINT_URL at.
   # Official image, no custom build — unlike core-api/caddy above.
   localstack:
-    image: localstack/localstack:3
+    # 2026-09-28: 4.9 (the version local dev and the scenario engine are tested
+    # on) with CloudWatch, so a simulated incident has real time series for its
+    # charts. Capped at 400m: this box has little headroom (the 26 Sep host stall
+    # was memory), so the sandbox runs out of memory itself, never core-api.
+    image: localstack/localstack:4.9
+    mem_limit: 400m
     environment:
-      SERVICES: "s3,ecs,logs,sts"
+      SERVICES: "s3,ecs,logs,sts,cloudwatch"
       DEFAULT_REGION: us-east-1
       # The wizard's own browser-side reachability check (ConnectLocalStackStep.tsx) is a
       # cross-origin fetch from the web app's own domain — LocalStack's default CORS

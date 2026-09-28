@@ -17,6 +17,13 @@ services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.115.1
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    # 2026-09-28: without a container limit, memory_limiter's
+    # limit_percentage (80) was computed from the whole host, so it never
+    # throttled; the kernel OOM-killed the collector on 2026-09-26 at 03:20
+    # (770 MB RSS) and Docker kept reporting the container as running, so
+    # restart: unless-stopped never fired and OTLP was refused for 63 hours.
+    # With a cgroup limit the limiter throttles at about 410 MB instead.
+    mem_limit: 512m
     volumes:
       - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
     # 20260825-service-extraction-roadmap hotfix: on the single-host compose
