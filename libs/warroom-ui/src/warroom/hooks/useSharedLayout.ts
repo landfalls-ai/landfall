@@ -72,21 +72,32 @@ export function useSharedLayout(
   // A wall arranged while this record still said `unset` (before sharing
   // existed, or on a build that did not record the edit) is the viewer's own:
   // `resolveAdoption` reads the stored layout as the proof.
-  const [adoption, setAdoption] = React.useState<LayoutAdoption>(() => resolveAdoption(loadAdoption(key), loadLayout(storedLayoutKey)));
-  // Mirrors `useCanvasLayout`'s own key-change reload: switching scope (the
-  // shared wall <-> a sub-investigation) must not carry the WRONG scope's
-  // adoption record across — found by the senior design review. Runs on mount
-  // too, which is where an inferred `own` gets written down, so storage says
-  // what the wall already behaves as.
+  const read = (): LayoutAdoption => resolveAdoption(loadAdoption(key), loadLayout(storedLayoutKey));
+  // The record carries the key it was read for. Switching scope (the shared
+  // wall <-> a sub-investigation) must never let one scope's record decide
+  // for another, and this used to be a reload in an effect: the render right
+  // after the switch still held the OLD scope's record, and the decision
+  // effect below ran on it against the NEW scope's share. Back from a
+  // sub-investigation nobody had shared into (`unset`, seq -1), that read the
+  // shared wall's share as news and applied it over the viewer's own
+  // arrangement. Re-reading while rendering (React's "adjust state when a prop
+  // changes" pattern) means no effect ever sees a mismatched pair.
+  const [record, setRecord] = React.useState<{ key: string; adoption: LayoutAdoption }>(() => ({ key, adoption: read() }));
+  let adoption = record.adoption;
+  if (record.key !== key) {
+    adoption = read();
+    setRecord({ key, adoption });
+  }
+  // Write an inferred `own` down, so storage says what the wall already
+  // behaves as. Only ever from `unset` to `own`; never overwrites an answer.
   React.useEffect(() => {
     const stored = loadAdoption(key);
     const resolved = resolveAdoption(stored, loadLayout(storedLayoutKey));
     if (resolved !== stored) saveAdoption(key, resolved);
-    setAdoption(resolved);
   }, [key, storedLayoutKey]);
   const persist = React.useCallback(
     (next: LayoutAdoption) => {
-      setAdoption(next);
+      setRecord({ key, adoption: next });
       saveAdoption(key, next);
     },
     [key],
@@ -108,7 +119,8 @@ export function useSharedLayout(
     // off a change this effect itself caused, in a loop bounded only by
     // `decideAdoption`'s own no-op convergence (which the pure-function tests
     // prove, not this effect). `persist` only changes when `key` (the scope) does,
-    // already the OTHER effect's job below. This effect reacts to exactly two
+    // and a scope switch already hands this effect the new scope's record in the
+    // same render (see `record` above). This effect reacts to exactly two
     // things: a fold result changing, or an adoption record changing — nothing else.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adoption, shared]);
