@@ -3,6 +3,7 @@
 // and NEVER re-echo the viewer's own prior activity (FR-009).
 import type { ActorRef } from '@landfall/vetting';
 import { buildDelta, classifyEvent } from '../src/delta';
+import { admittedEvent } from '@landfall/vetting';
 import type { FrameEvent } from '../src/types';
 
 const viewer: ActorRef = { humanActorId: 'u-jhonny', agentInstanceId: 'agent-1', displayName: 'jhonny', edgeAgentLabel: 'edge-agent', kind: 'agent' };
@@ -234,9 +235,22 @@ describe('buildDelta — an admission is news that says what and who (2026-09-28
     ]);
   });
 
-  it('a direct admission names the admin; with no statement map it still names the claim', () => {
-    const direct: FrameEvent = { seq: 30, type: 'claim.admitted', payload: { claimSeq: 11, trigger: 'human-override', actor: { displayName: 'Ravi IC' } } } as FrameEvent;
+  it('a direct admission names the admin (built by the real admittedEvent); with no statement map it still names the claim', () => {
+    const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
+    const built = admittedEvent({ claimSeq: 11, trigger: 'human-override', actor: ravi, reason: 'reproduced' }, '2026-09-28T10:00:00.000Z');
+    const direct: FrameEvent = { seq: 30, type: built.type, payload: built.payload };
     const delta = buildDelta([direct], author, 29, 30, { viewerNames: [] });
     expect(delta.items[0]).toMatchObject({ by: 'Ravi IC', summary: '#11 admitted directly' });
+  });
+
+  it('reports a claim admitted in the window once: the unlocked claim.staged row folds into the admission item', () => {
+    const other: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'agent-9', displayName: 'Ravi', kind: 'agent' };
+    const staged: FrameEvent = { seq: 11, type: 'claim.staged', payload: { statement: 'host-wide stall', humanActorId: 'u-dana', agentInstanceId: 'agent-2' } };
+    const delta = buildDelta([staged, admittedByVote], other, 25, 26, {
+      viewerNames: ['Ravi'],
+      claimStatements: new Map([[11, 'host-wide stall']]),
+    });
+    expect(delta.items.map((i) => i.type)).toEqual(['claim.admitted']);
+    expect(delta.items[0]!.summary).toBe('#11 corroborated and admitted: host-wide stall');
   });
 });

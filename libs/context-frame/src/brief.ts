@@ -206,7 +206,9 @@ function plural(n: number, word: string): string {
 
 function barText(item: ContextItem): string {
   if (item.bar.kind === 'corroboration') {
-    const parts = [`needs ${plural(item.bar.corroborators, 'corroboration')}`];
+    // 2026-09-28: the author's post is already one vote "for"; the bar counts
+    // the voices besides it, and says so, so "1 for · 2 needed" adds up.
+    const parts = [`needs ${plural(item.bar.corroborators, 'vote')} besides the author's`];
     if (item.bar.requireMember) parts.push('incl. a member');
     if (item.bar.contradictions > 0) parts.push(`${plural(item.bar.contradictions, 'contradiction')} recorded`);
     return parts.join(', ');

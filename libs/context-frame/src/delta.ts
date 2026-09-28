@@ -227,9 +227,12 @@ export interface ClassifyDeltaOptions {
  * outcome snapshot), else "the room". */
 function admittedByOf(e: FrameEvent): string {
   const p = e.payload ?? {};
-  const actor = p['actor'] as { displayName?: unknown } | undefined;
-  if (p['trigger'] === 'human-override' && actor && typeof actor.displayName === 'string' && actor.displayName) {
-    return actor.displayName;
+  // `admittedEvent` flattens the deciding actor onto the payload (`base()` in
+  // @landfall/vetting's events.ts): a direct admission carries the admin's
+  // `displayName` at the top level.
+  const admin = p['displayName'];
+  if (p['trigger'] === 'human-override' && typeof admin === 'string' && admin) {
+    return admin;
   }
   const snapshot = p['outcomeSnapshot'] as { contributions?: unknown } | undefined;
   const names = new Set<string>();
@@ -294,7 +297,20 @@ export function buildDelta(
 
   const items: DeltaItem[] = [];
   let routineCount = 0;
+  // A claim admitted in this window is reported once, by its `claim.admitted`
+  // item (which carries the statement and who vouched); the unlocked
+  // `claim.staged` row for the same claim would say the same thing twice.
+  const admittedHere = new Set<number>();
   for (const e of events) {
+    if (e.type !== 'claim.admitted') continue;
+    const claimSeq = Number(e.payload?.['claimSeq']);
+    if (Number.isFinite(claimSeq) && opts.claimStatements?.has(claimSeq)) admittedHere.add(claimSeq);
+  }
+  for (const e of events) {
+    if (e.type === 'claim.staged' && typeof e.seq === 'number' && admittedHere.has(e.seq)) {
+      routineCount += 1;
+      continue;
+    }
     const cls = classifyEvent(e, viewer, addressedSeqs, opts);
     if (cls === 'routine') {
       routineCount += 1;

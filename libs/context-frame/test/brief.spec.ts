@@ -186,7 +186,7 @@ describe('assembleFrame — `awaitingDecision`, the pending items with their tal
     expect(frame.brief.awaitingDecision).toHaveLength(1);
     const item = frame.brief.awaitingDecision[0]!;
     expect(item).toMatchObject({ kind: 'finding', seq: 0, statement: 'the rollback caused the 5xx spike', by: 'Dana Ops', confidence: 0.7, notEstablished: true });
-    expect(item.bar).toMatch(/^needs \d+ corroborations?/);
+    expect(item.bar).toMatch(/^needs \d+ votes? besides the author's/);
     // 2026-09-28: posting is the author's vote, so a fresh finding reads "1 for".
     expect(item.tally).toMatch(/^1 for · 0 against · \d+ needed$/);
     // The plain-text form an agent might be handed carries the prefix on the line itself.

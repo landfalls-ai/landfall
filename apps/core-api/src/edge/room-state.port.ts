@@ -480,9 +480,18 @@ export class RoomStateService {
       (n): n is string => Boolean(n),
     );
 
-    const claimStatements = new Map<number, string>();
+    // Statements come from what this viewer may SEE, never the raw timeline:
+    // a withdrawn or voted-out claim's text stays hidden (hide-not-delete),
+    // even in the one-line summary of its earlier admission.
+    const hidden = new Set<number>();
     for (const e of tl) {
-      if (e.type !== 'claim.staged' || typeof e.seq !== 'number') continue;
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      if (e.type === 'claim.withdrawn') hidden.add(Number(p['claimSeq']));
+      if (e.type === 'context.quarantined') hidden.add(Number(p['targetSeq']));
+    }
+    const claimStatements = new Map<number, string>();
+    for (const e of visible) {
+      if (e.type !== 'claim.staged' || typeof e.seq !== 'number' || hidden.has(e.seq)) continue;
       const statement = (e.payload as Record<string, unknown> | undefined)?.['statement'];
       if (typeof statement === 'string') claimStatements.set(e.seq, statement);
     }
