@@ -3,6 +3,7 @@
 // leakage; failed remediations shown as failed.
 
 import {
+  actorLine,
   buildPostmortem,
   draftedEvent,
   establishedFindingsSentence,
@@ -1551,7 +1552,7 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     const agentSuggestion = (seq: number, description = 'drain the connection pool') =>
       ev(
         'edge.action.proposed',
-        { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', kind: 'member', description },
+        { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code', kind: 'member', description },
         seq,
       );
     const applied = (seq: number, payload: Record<string, unknown>, actorId = 'u-dana'): ScribeEvent => ({
@@ -1571,7 +1572,8 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
         status: 'applied-externally',
         sourceSeq: 3,
         origin: 'agent',
-        suggestedBy: "Ravi IC's agent",
+        suggestedBy: 'Ravi IC',
+        suggestedByAgentLabel: 'Claude Code',
         suggestedByActorId: 'u-ravi',
         suggestedAt: ev('x', {}, 3).occurredAt,
         appliedBy: 'Dana Ops',
@@ -1594,10 +1596,17 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       expect(suggested).toMatchObject({
         actor: 'u-ravi',
         actorName: 'Ravi IC',
+        agentLabel: 'Claude Code',
         actorKind: 'member',
         description: 'suggested a fix',
         text: 'drain the connection pool',
       });
+      // 2026-09-28 (merge review): the ledger names the suggestion the way
+      // its timeline row does, never "Ravi IC's agent" beside
+      // "Ravi IC (Claude Code) suggested a fix".
+      const ledgerWho = actorLine({ actorName: d.remediations[0].suggestedBy, agentLabel: d.remediations[0].suggestedByAgentLabel });
+      expect(ledgerWho).toBe('Ravi IC (Claude Code)');
+      expect(ledgerWho).toBe(actorLine(suggested));
     });
 
     it("a record of Beacon's suggestion that names only its seq still lands on its row", () => {
@@ -1776,7 +1785,7 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
       ]);
       const byId = Object.fromEntries(d.remediations.map((r) => [r.remediationId, r]));
       expect(byId['agent-suggestion-1']).toMatchObject({
-        suggestedBy: "a teammate's agent",
+        suggestedBy: 'a teammate',
         suggestedByActorId: 'u-ravi',
         appliedBy: 'dana',
         appliedByActorId: 'u-dana',
@@ -1800,7 +1809,8 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
         ev('edge.action.proposed', { humanActorId: 'u-ravi', agentInstanceId: 'r1', kind: 'member', description: 'drain the pool' }, 1),
         ev('edge.participant.joined', { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', kind: 'member' }, 2),
       ]);
-      expect(d.remediations[0].suggestedBy).toBe("Ravi IC's agent");
+      expect(d.remediations[0].suggestedBy).toBe('Ravi IC');
+      expect(d.remediations[0].suggestedByAgentLabel).toBeUndefined();
       expect(d.timeline.find((t) => t.kind === 'edge-action.proposed')?.actorName).toBe('Ravi IC');
     });
 

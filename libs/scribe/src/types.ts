@@ -251,13 +251,24 @@ export interface RemediationLedgerEntry {
   /** Where the suggestion came from. Absent on an entry whose suggestion is not
    * on the timeline (a historical record that starts at its approval). */
   origin?: SuggestionOrigin;
-  /** WHO SUGGESTED IT, as a reader knows them: "Beacon", "A workflow step", a
-   * member's name, or "<name>'s agent" (the war room's own wording). Resolved
-   * against the names the timeline carries by the same rules as a timeline
-   * row's `actorName` (a bare email reads as its local part), NEVER a raw id:
-   * a person nobody named reads as {@link UNNAMED_ACTOR}. The raw id stays in
-   * {@link RemediationLedgerEntry.suggestedByActorId}. */
+  /** WHO SUGGESTED IT, as a reader knows them: "Beacon", "A workflow step", or
+   * a person's name. For a responder's agent's suggestion it is the PERSON,
+   * with the agent in {@link RemediationLedgerEntry.suggestedByAgentLabel},
+   * exactly as the timeline row for the same suggestion carries `actorName`
+   * and `agentLabel`, so renderers print both the same way ("Ravi IC (Claude
+   * Code)", `actorLine`). Resolved against the names the timeline carries by
+   * the same rules as that row (a bare email reads as its local part), NEVER a
+   * raw id: a person nobody named reads as {@link UNNAMED_ACTOR}. The raw id
+   * stays in {@link RemediationLedgerEntry.suggestedByActorId}.
+   *
+   * 2026-09-28 (merge review): this used to read "<name>'s agent" for an
+   * agent's suggestion while the timeline said "<name> (Claude Code)
+   * suggested a fix", so one suggestion was named two ways on one page. */
   suggestedBy?: string;
+  /** The coding agent the person suggested it through ("Claude Code"), when a
+   * responder's agent, rather than the person, suggested it. Same value as the
+   * timeline row's `agentLabel`. */
+  suggestedByAgentLabel?: string;
   /** The raw actor id behind {@link suggestedBy} for a member or a responder's agent. */
   suggestedByActorId?: string;
   /** When it was suggested (the suggestion event's `occurredAt`). */

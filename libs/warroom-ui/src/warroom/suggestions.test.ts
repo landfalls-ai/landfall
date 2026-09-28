@@ -1,7 +1,7 @@
 // suggestions.test.ts — feature 20260903-223324 (US1): the list of suggestions
 // the canvas Suggestions section shows (2026-09-28; it used to be the
 // Remediation widget's footer), derived from the timeline. Pure, no React.
-import { deriveSuggestions, suggestionDescriptions, suggestionStates, TRACK_LABEL } from './suggestions';
+import { agentSuggesterLine, deriveSuggestions, suggestionDescriptions, suggestionStates, TRACK_LABEL } from './suggestions';
 import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import type { IncidentEvent } from '../api/incidents';
 
@@ -43,13 +43,28 @@ describe('deriveSuggestions', () => {
     const s = derive([
       proposed(1, 'rem-w', undefined, { origin: 'workflow', agentInstanceId: undefined }),
       proposed(2, 'rem-h', undefined, { humanActorId: 'u-1', agentInstanceId: undefined }),
-      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' }),
+      ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code' }),
     ]);
     expect(s.map((x) => [x.track, x.by])).toEqual([
       ['other', 'A workflow step'],
       ['other', 'A member'],
-      ['edge', "Ravi IC's agent"],
+      ['edge', 'Ravi IC (Claude Code)'],
     ]);
+  });
+
+  // 2026-09-28 (merge review): the room names an agent's suggestion the way
+  // the post-incident record does ("Ravi IC (Claude Code) suggested a fix"),
+  // never "Ravi IC's agent", and never by a raw id.
+  it("names an agent's suggester as the record does, never by an id", () => {
+    expect(agentSuggesterLine({ displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code' })).toBe('Ravi IC (Claude Code)');
+    expect(agentSuggesterLine({ displayName: 'Ravi IC' })).toBe('Ravi IC');
+    expect(agentSuggesterLine({ displayName: 'ravi@acme.com', edgeAgentLabel: 'Codex' })).toBe('ravi (Codex)');
+    expect(agentSuggesterLine({ humanActorId: 'u-2', edgeAgentLabel: 'Claude Code' })).toBe('a teammate (Claude Code)');
+    expect(agentSuggesterLine({ humanActorId: 'u-2' })).toBe('a teammate');
+    expect(agentSuggesterLine({ displayName: 'Claude Code', edgeAgentLabel: 'Claude Code' })).toBe('Claude Code');
+    const s = derive([ev(3, 'edge.action.proposed', { description: 'drain the pool', humanActorId: 'u-2' })]);
+    expect(s[0].by).toBe('a teammate');
+    expect(s.map((x) => x.by).join(' ')).not.toContain("'s agent");
   });
 
   it('historical executed / failed lanes keep their historical state (old timelines)', () => {

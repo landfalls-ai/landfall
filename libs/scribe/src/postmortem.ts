@@ -1392,10 +1392,13 @@ export function buildPostmortem(
       const fields: ActorFields | undefined =
         (r.sourceSeq !== undefined ? suggesterBySeq.get(r.sourceSeq) : undefined) ??
         (r.suggestedByActorId ? { humanActorId: r.suggestedByActorId } : undefined);
-      const name = readerActor(fields, displayNames).actorName || UNNAMED_ACTOR;
-      // A member's suggestion names the member; a responder's agent's names
-      // whose agent it was, as the war room's suggestion card does.
-      r.suggestedBy = r.origin === 'agent' ? `${name}'s agent` : name;
+      // The same reader-facing name AND agent label the timeline row for this
+      // suggestion carries (`readerActor` over the same fields), so the page
+      // and the file print "Ravi IC (Claude Code)" in both places.
+      const who = readerActor(fields, displayNames);
+      r.suggestedBy = who.actorName || UNNAMED_ACTOR;
+      if (who.agentLabel) r.suggestedByAgentLabel = who.agentLabel;
+      else delete r.suggestedByAgentLabel;
     }
   }
   for (const entry of timeline) {

@@ -675,7 +675,7 @@ describe('Remediation ledger lines', () => {
       seq: 2,
       type: 'edge.action.proposed',
       occurredAt: at(2),
-      payload: { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', description: 'drain the pool' },
+      payload: { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code', description: 'drain the pool' },
     },
     {
       seq: 3,
@@ -692,13 +692,17 @@ describe('Remediation ledger lines', () => {
     // Times read as the rest of the file prints them (readable record).
     expect(ledger).toContain('- roll back origin: **suggested**, suggested by Beacon at 2026-07-23 10:00 UTC');
     expect(ledger).toContain(
-      "- drain the pool: **applied outside Landfall**, suggested by Ravi IC's agent at 2026-07-23 10:00 UTC; recorded by Dana Ops at 2026-07-23 10:00 UTC: drained it with kubectl (first line second line)",
+      '- drain the pool: **applied outside Landfall**, suggested by Ravi IC (Claude Code) at 2026-07-23 10:00 UTC; recorded by Dana Ops at 2026-07-23 10:00 UTC: drained it with kubectl (first line second line)',
     );
     expect(ledger).not.toMatch(/approved|executed|—/);
     expect(ledger).not.toContain(at(1));
     // and the timeline tells the same story in plain words
     const timeline = content.split('## Timeline')[1].split('\n## ')[0];
     expect(timeline).toContain('| 2026-07-23 10:00 UTC | Beacon | suggested a fix: roll back origin |');
+    // 2026-09-28 (merge review): the agent's suggestion is named the same way
+    // on its timeline row and its ledger line.
+    expect(timeline).toContain('| 2026-07-23 10:00 UTC | Ravi IC (Claude Code) | suggested a fix: drain the pool |');
+    expect(ledger).not.toContain("'s agent");
     expect(timeline).toContain(
       '| 2026-07-23 10:00 UTC | Dana Ops | recorded a suggestion as applied outside Landfall: drain the pool (drained it with kubectl; first line second line) |',
     );

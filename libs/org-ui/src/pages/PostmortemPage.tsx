@@ -166,7 +166,10 @@ function ledgerStatus(r: LedgerEntry): string {
  * row beside the lane's current one, so rows are keyed by suggestion seq too.
  * Names and times read as the rest of the record does (readable record): the
  * fold resolves `suggestedBy`/`appliedBy` to names, and a recorder nobody
- * named reads as {@link UNNAMED_ACTOR}.
+ * named reads as {@link UNNAMED_ACTOR}. Who suggested a fix is printed with
+ * {@link whoLine}, the timeline's own convention, so a responder's agent's
+ * suggestion reads "Ravi IC (Claude Code)" in both sections (it read "Ravi
+ * IC's agent" here beside "Ravi IC (Claude Code) suggested a fix" there).
  */
 export function RemediationLedgerSection({ remediations }: { remediations: readonly LedgerEntry[] }): React.ReactElement | null {
   if (remediations.length === 0) return null;
@@ -194,7 +197,7 @@ export function RemediationLedgerSection({ remediations }: { remediations: reado
               </Badge>
               {r.suggestedBy && (
                 <span className="ds-muted" style={{ flexBasis: '100%' }}>
-                  Suggested by {r.suggestedBy}
+                  Suggested by {whoLine({ name: r.suggestedBy, agentLabel: r.suggestedByAgentLabel })}
                   {suggestedAt ? ` · ${suggestedAt}` : ''}
                 </span>
               )}

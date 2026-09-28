@@ -116,7 +116,8 @@ describe('<RemediationLedgerSection>', () => {
     status: 'applied-externally',
     origin: 'agent' as const,
     sourceSeq: 4,
-    suggestedBy: "Ravi IC's agent",
+    suggestedBy: 'Ravi IC',
+    suggestedByAgentLabel: 'Claude Code',
     suggestedAt: '2026-07-23T10:00:04.000Z',
     appliedBy: 'Dana Ops',
     appliedAt: '2026-07-23T10:05:00.000Z',
@@ -131,7 +132,9 @@ describe('<RemediationLedgerSection>', () => {
     expect(html).toContain('Suggested by Beacon');
     expect(html).toContain('Drain the connection pool');
     expect(html).toContain('applied outside Landfall');
-    expect(html).toContain('Suggested by Ravi IC&#x27;s agent');
+    // The timeline's who-line, never "Ravi IC's agent" (2026-09-28 merge review).
+    expect(html).toContain('Suggested by Ravi IC (Claude Code)');
+    expect(html).not.toContain('&#x27;s agent');
     expect(html).toMatch(/Recorded by Dana Ops · [^<]+: drained it with kubectl \(pool recovered in a minute\)/);
     expect(html).not.toContain('Applied by');
     // suggest-only words on a new record
@@ -150,6 +153,27 @@ describe('<RemediationLedgerSection>', () => {
 
   it('renders nothing for a record with no suggestion', () => {
     expect(renderToStaticMarkup(<RemediationLedgerSection remediations={[]} />)).toBe('');
+  });
+
+  // 2026-09-28 (merge review): one agent suggestion, named one way on the page.
+  it("names an agent's suggestion in the ledger the way its timeline row names it", () => {
+    const row = {
+      seq: 4,
+      at: agent.suggestedAt,
+      kind: 'edge-action.proposed',
+      text: 'Drain the connection pool',
+      description: 'suggested a fix',
+      actorName: 'Ravi IC',
+      agentLabel: 'Claude Code',
+    };
+    const timeline = visibleText(renderToStaticMarkup(<TimelineSection entries={[row]} />));
+    const ledger = visibleText(renderToStaticMarkup(<RemediationLedgerSection remediations={[agent]} />));
+    expect(timeline).toContain('Ravi IC (Claude Code) suggested a fix: Drain the connection pool');
+    expect(ledger).toContain('Suggested by Ravi IC (Claude Code)');
+    // Beacon stays Beacon, and a person's own suggestion is the person alone.
+    expect(visibleText(renderToStaticMarkup(<RemediationLedgerSection remediations={[beacon]} />))).toContain('Suggested by Beacon ·');
+    const member = { ...beacon, origin: 'member' as const, suggestedBy: 'Lee SRE' };
+    expect(visibleText(renderToStaticMarkup(<RemediationLedgerSection remediations={[member]} />))).toContain('Suggested by Lee SRE ·');
   });
 
   // Readable record: the ledger names people by the same rules as the rest

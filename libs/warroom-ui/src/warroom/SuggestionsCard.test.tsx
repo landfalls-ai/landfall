@@ -33,7 +33,12 @@ const mit = ev(2, 'remediation.proposed', {
   dryRunPreview: 'db',
   agentInstanceId: 'diagnosis-agent',
 });
-const agent = ev(4, 'edge.action.proposed', { description: 'Drain the connection pool', humanActorId: 'u-2', displayName: 'Ravi IC' });
+const agent = ev(4, 'edge.action.proposed', {
+  description: 'Drain the connection pool',
+  humanActorId: 'u-2',
+  displayName: 'Ravi IC',
+  edgeAgentLabel: 'Claude Code',
+});
 
 const render = (events: IncidentEvent[], props: Partial<Parameters<typeof SuggestionsCard>[0]> = {}) =>
   renderToStaticMarkup(<SuggestionsCard events={events} onMarkApplied={() => true} {...props} />);
@@ -49,7 +54,9 @@ describe('SuggestionsCard', () => {
     expect(html).toContain(`data-widget-id="${SUGGESTIONS_SECTION_ID}"`);
     expect(html).toContain('Suggestions · 1 not applied yet');
     expect(html).toContain('Drain the connection pool');
-    expect(html).toContain('Ravi IC&#x27;s agent');
+    // Named as the post-incident record names the same suggestion (2026-09-28 merge review).
+    expect(html).toContain('Ravi IC (Claude Code)');
+    expect(html).not.toContain('&#x27;s agent');
     expect(controls(html)).toBe(1);
   });
 

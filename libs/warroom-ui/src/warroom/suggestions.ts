@@ -44,7 +44,8 @@ export interface Suggestion {
   scope?: string;
   blastRadius?: string;
   undo?: string;
-  /** Who suggested it: the agent, a workflow step, a member, or a member's own agent. */
+  /** Who suggested it: the agent, a workflow step, a member, or a member's own
+   * agent ("Ravi IC (Claude Code)", {@link agentSuggesterLine}). */
   by: string;
   /** When it was suggested (the suggestion event's `occurredAt`). */
   at?: string;
@@ -61,6 +62,24 @@ export const TRACK_LABEL: Record<SuggestionTrack, string> = {
 
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v ? v : undefined;
+}
+
+/**
+ * Who suggested an agent's suggestion (`edge.action.proposed`), as the
+ * post-incident record names the same suggestion on its timeline row and its
+ * ledger line: "Ravi IC (Claude Code)", the person alone when the agent gave
+ * no label, "a teammate" when nobody was named. Never an id.
+ *
+ * 2026-09-28 (merge review): this read "Ravi IC's agent" while the record
+ * said "Ravi IC (Claude Code) suggested a fix", and fell back to the raw
+ * `humanActorId`. A bare email reads as its local part, as everywhere else.
+ */
+export function agentSuggesterLine(p: Record<string, unknown>): string {
+  const raw = str(p.displayName)?.trim();
+  const at = raw ? raw.indexOf('@') : -1;
+  const name = !raw ? 'a teammate' : at > 0 && !/\s/.test(raw) ? raw.slice(0, at) : raw;
+  const label = str(p.edgeAgentLabel)?.trim();
+  return label && label !== name ? `${name} (${label})` : name;
 }
 
 function isNoAction(p: Record<string, unknown>): boolean {
@@ -94,13 +113,12 @@ export function deriveSuggestions(
     if (e.seq == null) continue;
     const p = (e.payload ?? {}) as Record<string, unknown>;
     if (e.type === 'edge.action.proposed') {
-      const who = str(p.displayName) ?? str(p.humanActorId) ?? 'an investigator';
       const applied = appliedExternally.get(e.seq);
       edge.push({
         seq: e.seq,
         track: 'edge',
         description: str(p.description) ?? '',
-        by: `${who}'s agent`,
+        by: agentSuggesterLine(p),
         at: e.occurredAt,
         state: applied ? 'applied-externally' : 'open',
         applied,

@@ -161,7 +161,10 @@ export function ledgerLine(r: RemediationLedgerEntry): string {
     return when ? ` at ${when}` : '';
   };
   const parts: string[] = [];
-  if (r.suggestedBy) parts.push(`suggested by ${r.suggestedBy}${at(r.suggestedAt)}`);
+  // Who suggested it, as the timeline row for the same suggestion names them.
+  if (r.suggestedBy) {
+    parts.push(`suggested by ${actorLine({ actorName: r.suggestedBy, agentLabel: r.suggestedByAgentLabel })}${at(r.suggestedAt)}`);
+  }
   if (r.status === 'applied-externally') {
     const how = r.appliedAction ? `: ${r.appliedAction}` : '';
     const note = r.appliedNote ? ` (${r.appliedNote})` : '';
