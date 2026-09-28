@@ -1,7 +1,12 @@
 // suggestions.ts — the remediation SUGGESTIONS a room currently holds, derived
 // from the timeline (feature 20260903-223324, user story 1). Landfall never
-// approves or runs a remediation; the Remediation canvas widget's footer lists
-// these and carries the one "mark applied externally" control.
+// approves or runs a remediation; a person applies a suggestion outside
+// Landfall and records that here.
+//
+// 2026-09-28: the list is the canvas's own Suggestions section, which exists
+// whether or not Beacon ever ran (a room where only a responder's coding agent
+// suggested something used to have nowhere to record it), and every suggestion
+// row in the chat carries the same "record as applied" control.
 //
 // Derived here rather than imported from @landfall/dual-track: this lib has no
 // runtime dependency on the other workspace libraries (see api/warroom.ts's
@@ -12,6 +17,10 @@ import type { AppliedExternally, RemediationStatus } from './remediationStatus';
 
 /** The canvas widget id the dual-track projection upserts (libs/dual-track/src/widget.ts). */
 export const REMEDIATION_WIDGET_ID = 'w-remediation';
+
+/** The canvas Suggestions section's flash/scroll target (`data-widget-id`),
+ * what a suggestion row's "Suggestions" link points at. */
+export const SUGGESTIONS_SECTION_ID = 'suggestions';
 
 export type SuggestionTrack = 'fast-stabilization' | 'production-mitigation' | 'edge' | 'other';
 
@@ -35,8 +44,10 @@ export interface Suggestion {
   scope?: string;
   blastRadius?: string;
   undo?: string;
-  /** Who suggested it: the agent, a workflow step, a member, or a member's companion. */
+  /** Who suggested it: the agent, a workflow step, a member, or a member's own agent. */
   by: string;
+  /** When it was suggested (the suggestion event's `occurredAt`). */
+  at?: string;
   state: SuggestionState;
   applied?: AppliedExternally;
 }
@@ -44,7 +55,7 @@ export interface Suggestion {
 export const TRACK_LABEL: Record<SuggestionTrack, string> = {
   'fast-stabilization': 'fast fix',
   'production-mitigation': 'durable fix',
-  edge: 'suggested by a companion',
+  edge: 'agent suggestion',
   other: 'suggestion',
 };
 
@@ -60,6 +71,13 @@ function isNoAction(p: Record<string, unknown>): boolean {
  * The latest `remediation.proposed` per track (a lane is superseded by its next
  * proposal, exactly as the dual-track projection does), untracked proposals each
  * on their own, plus every `edge.action.proposed`, in seq order.
+ *
+ * 2026-09-28: only these are recordable. Beacon keeps one `remediationId` per
+ * lane and a re-proposal only bumps its version, so a record against a
+ * replaced version would read as applying the current one everywhere that
+ * looks records up by id (the server refuses it). A replaced version that WAS
+ * recorded as applied stays in the list, so the room keeps seeing that a
+ * person applied it.
  */
 export function deriveSuggestions(
   events: readonly IncidentEvent[],
@@ -70,6 +88,7 @@ export function deriveSuggestions(
   const ordered = [...events].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
   const byLane = new Map<string, Suggestion>();
   const edge: Suggestion[] = [];
+  const appliedEarlier: Suggestion[] = [];
 
   for (const e of ordered) {
     if (e.seq == null) continue;
@@ -82,6 +101,7 @@ export function deriveSuggestions(
         track: 'edge',
         description: str(p.description) ?? '',
         by: `${who}'s agent`,
+        at: e.occurredAt,
         state: applied ? 'applied-externally' : 'open',
         applied,
       });
@@ -102,6 +122,8 @@ export function deriveSuggestions(
     else if (stage && stage.version === version && stage.stage === 'executed') state = 'executed';
     else if (stage && stage.version === version && stage.stage === 'failed') state = 'failed';
     const lane = track === 'other' ? `other:${remediationId}` : track;
+    const replaced = byLane.get(lane);
+    if (replaced?.state === 'applied-externally') appliedEarlier.push(replaced);
     byLane.set(lane, {
       seq: e.seq,
       track,
@@ -112,10 +134,36 @@ export function deriveSuggestions(
       blastRadius: str(p.blastRadius),
       undo: str(p.undo),
       by,
+      at: e.occurredAt,
       state,
       applied,
     });
   }
 
-  return [...byLane.values(), ...edge].sort((a, b) => a.seq - b.seq);
+  return [...byLane.values(), ...appliedEarlier, ...edge].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * seq → where each suggestion the room holds stands, for the chat's rows: the
+ * "Record as applied" control goes only on an `open` one, and a lane proposal
+ * that is absent here was replaced by a newer version of that lane.
+ */
+export function suggestionStates(suggestions: readonly Suggestion[]): Map<number, SuggestionState> {
+  return new Map(suggestions.map((s) => [s.seq, s.state]));
+}
+
+/**
+ * Every suggestion's own words, keyed by its seq, including a lane proposal a
+ * later one superseded: the chat's "recorded as applied" line names the
+ * suggestion it is about instead of a sequence number nobody recognizes.
+ */
+export function suggestionDescriptions(events: readonly IncidentEvent[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const e of events) {
+    if (e.seq == null) continue;
+    if (e.type !== 'remediation.proposed' && e.type !== 'edge.action.proposed') continue;
+    const d = str((e.payload ?? {}).description);
+    if (d) out.set(e.seq, d);
+  }
+  return out;
 }

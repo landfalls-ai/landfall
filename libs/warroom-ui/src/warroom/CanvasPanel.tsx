@@ -17,8 +17,9 @@ import { warRoomHost } from '../host';
 import { askBeaconAbout } from '../widgets/WidgetMenu';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
-import { RemediationFooter } from './RemediationFooter';
-import { REMEDIATION_WIDGET_ID } from './suggestions';
+import { SuggestionsCard } from './SuggestionsCard';
+import { SUGGESTIONS_SECTION_ID } from './suggestions';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { StartInvestigation, type StartInput } from './WarRoomHeader';
 import { useHiddenWidgets } from './hooks/useHiddenWidgets';
 import { useWidgetDetail } from './hooks/useWidgetDetail';
@@ -264,10 +265,11 @@ interface CanvasPanelProps {
   pinnedWidgets?: WidgetVM[];
   onPin?: (sourceSeq: number) => void;
   onUnpin?: (sourceSeq: number) => void;
-  /** 20260903-223324 (US1): the Remediation widget's footer — whether the
-   * incident is open and how to record a suggestion as applied outside Landfall. */
+  /** 2026-09-28: the canvas Suggestions section (every suggestion, Beacon's
+   * and any agent's): whether the incident is open, and how to record a
+   * suggestion as applied outside Landfall (`useMarkApplied().record`). */
   incidentOpen?: boolean;
-  onMarkApplied?: (sourceSeq: number, remediationId?: string) => void;
+  onMarkApplied?: MarkAppliedHandler;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
   /** 20260904-130050: the window + live control row, rendered first in the wall. */
@@ -521,11 +523,6 @@ export function CanvasPanel({
             onOpenChange={(open) => setMenuOpenId(open ? w.id : (cur) => (cur === w.id ? null : cur))}
           />
         }
-        footer={
-          w.id === REMEDIATION_WIDGET_ID ? (
-            <RemediationFooter events={events} incidentOpen={incidentOpen} onMarkApplied={onMarkApplied} />
-          ) : undefined
-        }
       />
     ),
   });
@@ -715,7 +712,14 @@ export function CanvasPanel({
                     itself. */}
                 <div>
                   <div className="wr-wall-empty-title">
-                    {archived && investigation === 'idle' ? 'This incident is archived.' : 'Nothing here yet.'}
+                    {/* 2026-09-28: a room whose only content is a suggestion
+                        (the Suggestions section below) has no widgets yet,
+                        which is not the same as nothing at all. */}
+                    {archived && investigation === 'idle'
+                      ? 'This incident is archived.'
+                      : events.some((e) => e.type === 'remediation.proposed' || e.type === 'edge.action.proposed')
+                        ? 'No widgets yet.'
+                        : 'Nothing here yet.'}
                   </div>
                   {archived && investigation === 'idle' ? (
                     // #1132: a skipped guided demo lands here — say what happened
@@ -763,6 +767,16 @@ export function CanvasPanel({
           </>
         }
       >
+        {/* 2026-09-28: every suggestion the room holds, with the one control
+            that records it as applied outside Landfall. Here whether or not
+            Beacon ever ran; it used to exist only as the footer of Beacon's
+            Remediation widget. A read-only viewer sees it without the control. */}
+        <SuggestionsCard
+          events={events}
+          incidentOpen={incidentOpen ?? true}
+          onMarkApplied={isReadOnly ? undefined : onMarkApplied}
+          flash={flashWidgetId === SUGGESTIONS_SECTION_ID}
+        />
         <HypothesisCard events={events} />
         <AgentActivityCard events={events} investigation={investigation} />
       </CanvasWall>

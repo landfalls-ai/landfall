@@ -224,9 +224,10 @@ export function ClaudeCode(): React.ReactElement {
         <ul>
           <li>
             <strong>Execute or approve a remediation.</strong> <span className="mono">propose_action</span>{' '}
-            is suggest-only: a human applies the change outside Landfall and records it on the
-            Remediation widget. There is no tool that approves or executes anything, and Landfall
-            itself never does.
+            is suggest-only: your agent&apos;s suggestion shows up in the room&apos;s chat and in the
+            Suggestions list on the canvas. A person applies the change outside Landfall, and
+            someone in the room records what was done there. There is no tool that approves or
+            executes anything, and Landfall itself never does.
           </li>
           <li>
             <strong>Leak your machine.</strong> Source code, raw command output, and secrets stay

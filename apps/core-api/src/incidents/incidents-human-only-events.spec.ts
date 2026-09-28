@@ -38,6 +38,8 @@ function validPayload(type: string): Record<string, unknown> {
     case 'repo.mapping.confirmed': return { service: 'core-api', owner: 'landfalls-ai', repo: 'landfall' };
     // specs/20260921-190000-shared-canvas-wall
     case 'canvas.layout.saved': return { scope: 'shared', layout: { v: 1, order: [], size: {} } };
+    // 2026-09-28: suggestions applied externally
+    case 'remediation.applied-externally': return { sourceSeq: 4, action: 'rolled back from the deploy console' };
     default: return { status: 'resolved' };
   }
 }
@@ -88,6 +90,21 @@ describe('POST events: human-only event types', () => {
     const { controller, incidents } = build();
     await expect(
       controller.appendEvent(SLUG, INCIDENT, { type: 'chat.reaction', expectedSeq: 1, payload: { kind: 'nope' } }, reqAs(webSession)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+
+  // 2026-09-28: the record that a suggestion was applied outside Landfall has a
+  // published payload schema too, so a record naming no suggestion is a 400
+  // here and never reaches the service.
+  it.each([
+    [{ note: 'no source' }],
+    [{ sourceSeq: -1, action: 'x' }],
+    [{ sourceSeq: 3, action: '   ' }],
+  ])('a member recording remediation.applied-externally with %j gets a 400', async (payload) => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type: 'remediation.applied-externally', expectedSeq: 1, payload }, reqAs(webSession)),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(incidents.appendEvent).not.toHaveBeenCalled();
   });

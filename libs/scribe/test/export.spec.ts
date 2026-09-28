@@ -16,6 +16,7 @@
 //     not notice that the real value in production is a Postgres uuid.
 import {
   buildPostmortem,
+  ledgerLine,
   NO_ROOT_CAUSE_EXPORT_LINE,
   noRootCauseExportLine,
   noRootCauseWithFindingsText,
@@ -651,5 +652,55 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).not.toContain('No root cause established yet');
     // nobody vouched for it (gate off): "admitted at", never "admitted by"
     expect(content).toContain('- **#4** "gate-off finding" (correlation), by Dana Ops; admitted at t4');
+  });
+});
+
+// 2026-09-28: every suggestion, Beacon's and any agent's, is a ledger line that
+// says who suggested it, who applied it outside Landfall, when, and what they did.
+describe('Remediation ledger lines', () => {
+  const at = (seq: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString();
+  const events: ScribeEvent[] = [
+    {
+      seq: 1,
+      type: 'remediation.proposed',
+      occurredAt: at(1),
+      payload: { remediationId: 'rem-f', description: 'roll back origin', agentInstanceId: 'diagnosis-agent' },
+    },
+    {
+      seq: 2,
+      type: 'edge.action.proposed',
+      occurredAt: at(2),
+      payload: { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', description: 'drain the pool' },
+    },
+    {
+      seq: 3,
+      type: 'remediation.applied-externally',
+      actorId: 'u-dana',
+      occurredAt: at(3),
+      payload: { sourceSeq: 2, displayName: 'Dana Ops', action: 'drained it with kubectl', note: 'first line\nsecond line' },
+    },
+  ];
+
+  it("renders an agent's applied suggestion and Beacon's open one, in suggest-only words", () => {
+    const { content } = renderPostmortemMarkdown(buildPostmortem(INC, events, DISPLAY_ID));
+    const ledger = content.split('## Remediation ledger')[1].split('\n## ')[0];
+    expect(ledger).toContain(`- roll back origin: **suggested**, suggested by Beacon at ${at(1)}`);
+    expect(ledger).toContain(
+      `- drain the pool: **applied outside Landfall**, suggested by Ravi IC's agent at ${at(2)}; recorded by Dana Ops at ${at(3)}: drained it with kubectl (first line second line)`,
+    );
+    expect(ledger).not.toMatch(/approved|executed|—/);
+  });
+
+  it('keeps the historical approve/execute names on an older record', () => {
+    expect(
+      ledgerLine({
+        remediationId: 'rem-1',
+        description: 'restart',
+        status: 'executed',
+        approvedBy: 'Dana Ops',
+        executor: 'Ravi IC',
+        simulated: true,
+      }),
+    ).toBe('- restart: **executed** (simulated), approved by Dana Ops; executed by Ravi IC');
   });
 });

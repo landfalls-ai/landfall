@@ -20,6 +20,7 @@ import {
   isAgentOnlyEventType,
   isHumanOnlyEventType,
   ListIncidentsQuerySchema,
+  REMEDIATION_APPLIED_EVENT_PAYLOAD_SCHEMAS,
   ROOM_EVENT_PAYLOAD_SCHEMAS,
   TimelineQuerySchema,
   type AppendEvent,
@@ -306,9 +307,12 @@ function pageBackwards(
 // than into `ROOM_EVENT_PAYLOAD_SCHEMAS` itself — that map's own registry is
 // closed to the twelve types the chat-context feature added; this lookup is
 // already a bare-string probe below, so joining a second map costs it nothing.
+// 2026-09-28 (suggestions applied externally): the record that a person applied
+// a suggestion outside Landfall joins the same way, from its own map.
 const EVENT_PAYLOAD_SCHEMAS: Record<string, (typeof ROOM_EVENT_PAYLOAD_SCHEMAS)[string]> = {
   ...ROOM_EVENT_PAYLOAD_SCHEMAS,
   ...CANVAS_LAYOUT_EVENT_PAYLOAD_SCHEMAS,
+  ...REMEDIATION_APPLIED_EVENT_PAYLOAD_SCHEMAS,
 };
 
 /**

@@ -176,8 +176,9 @@ export function GettingStarted(): React.ReactElement {
           <li>It pulls what other humans and agents discovered between its own tasks.</li>
           <li>
             Remediations are suggest-only: your agent records a suggestion with what it would touch,
-            a human applies it outside Landfall, and the war room records that it was applied. Landfall
-            never approves or runs a change.
+            a person applies it outside Landfall, then someone in the room records what was done from
+            the suggestion&apos;s chat row or the Suggestions list on the canvas, and it lands in the
+            postmortem with who recorded it. Landfall never approves or runs a change.
           </li>
           <li>Source code, raw command output, and secrets stay on your machine unless you choose to share them.</li>
         </ul>

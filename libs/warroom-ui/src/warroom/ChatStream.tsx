@@ -12,7 +12,9 @@ import { renderMessage, renderQueryGroup, type RenderContext } from './messageRe
 import type { MemoryDecisionInfo, MemoryDecideInput } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
-import { deriveAppliedExternally } from './remediationStatus';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import { deriveSuggestions, suggestionDescriptions, suggestionStates as foldSuggestionStates } from './suggestions';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
 import { continuationFlags } from './authorKey';
@@ -667,6 +669,9 @@ interface ChatStreamProps {
    * opens the Context tab. Absent (or `readOnly`) renders "review" as plain
    * text, per FR-034. */
   onReviewStaged?: () => void;
+  /** 2026-09-28: record a suggestion as applied outside Landfall from its own
+   * row. Absent (or `readOnly`) drops the "Record as applied" control. */
+  onMarkApplied?: MarkAppliedHandler;
 }
 
 export function ChatStream({
@@ -693,6 +698,7 @@ export function ChatStream({
   onJudgeRelated,
   onConfirmMapping,
   onReviewStaged,
+  onMarkApplied,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -703,6 +709,14 @@ export function ChatStream({
   // Feature 20260817-095429: applied-externally records (FR-018) and
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
+  // 2026-09-28: the record line names the suggestion it is about, and only a
+  // suggestion that is still current (the canvas Suggestions list) offers
+  // "Record as applied".
+  const suggestionText = useMemo(() => suggestionDescriptions(events), [events]);
+  const suggestionStates = useMemo(
+    () => foldSuggestionStates(deriveSuggestions(events, appliedExternally, deriveRemediationStatus(events), AGENT_NAME)),
+    [events, appliedExternally],
+  );
   const answers = useMemo(() => answersFor(events), [events]);
   // 20260921-101054: threads, reactions and names are folds over the FULL
   // list too — a reply's root or a reaction's target may sit outside the
@@ -876,6 +890,11 @@ export function ChatStream({
     admittedClaimSeqs,
     admittedBy,
     onReviewStaged: !readOnly && onReviewStaged ? onReviewStaged : undefined,
+    // 2026-09-28: a suggestion row's "Record as applied" (human-only; the
+    // server refuses it from an agent or guest session regardless).
+    onMarkApplied: !readOnly && onMarkApplied ? onMarkApplied : undefined,
+    suggestionText,
+    suggestionStates,
   };
 
   /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never

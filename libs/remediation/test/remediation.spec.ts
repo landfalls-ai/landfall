@@ -52,6 +52,23 @@ describe('remediation suggestion reducer (suggest-only, constitution v2.0.0 Prin
     expect(state?.appliedExternally?.by).toBeDefined();
   });
 
+  it('a record naming an earlier version of the same remediation does not apply the current one', () => {
+    // A Beacon lane keeps one remediationId; a re-proposal only bumps the version.
+    const revised = { ...PROPOSAL, description: 'scale the affected service out' };
+    const events = [
+      evt(proposedEvent(ID, PROPOSAL, iso(0)), 'system', 10),
+      evt(proposedEvent(ID, revised, iso(1000)), 'system', 20),
+      evt(applied(ID, { sourceSeq: 10, note: 'rolled back from CI' }), 'human', 30),
+    ];
+    const state = reduceRemediation(ID, events);
+    expect(state?.status).toBe('proposed');
+    expect(state?.appliedExternally).toBeUndefined();
+    // A record naming the current version does apply it.
+    const current = reduceRemediation(ID, [...events, evt(applied(ID, { sourceSeq: 20 }), 'human', 40)]);
+    expect(current?.status).toBe('applied-externally');
+    expect(current?.appliedExternally?.sourceSeq).toBe(20);
+  });
+
   it('a re-proposal (same id, new content) is a new version back in proposed', () => {
     const revised = { ...PROPOSAL, description: 'roll back the origin deploy and drain the cache' };
     const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(proposedEvent(ID, revised, iso(1000)))];

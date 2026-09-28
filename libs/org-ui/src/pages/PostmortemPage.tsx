@@ -77,6 +77,75 @@ export function EstablishedFindingsSections({
   );
 }
 
+type LedgerEntry = Postmortem['remediations'][number];
+
+function when(iso: string | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** The ledger row's status, in suggest-only words. `executed`/`failed` only
+ * exist on a record written before Landfall stopped running fixes. */
+function ledgerStatus(r: LedgerEntry): string {
+  if (r.status === 'proposed') return 'suggested';
+  if (r.status === 'applied-externally') return 'applied outside Landfall';
+  return r.status;
+}
+
+/**
+ * The Remediation ledger (2026-09-28): every suggestion the room held, Beacon's
+ * and any responder's agent's, with who suggested it and when, and, once a
+ * person recorded it as applied outside Landfall, who recorded it, when, and
+ * what was done ("recorded by": the record may be of someone else's work).
+ * Landfall never runs a fix, so there is no "executed by" on a new record.
+ * An earlier version of a Beacon lane that was recorded as applied is its own
+ * row beside the lane's current one, so rows are keyed by suggestion seq too.
+ */
+export function RemediationLedgerSection({ remediations }: { remediations: readonly LedgerEntry[] }): React.ReactElement | null {
+  if (remediations.length === 0) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Remediation ledger{' '}
+        <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+          · suggested in the room, applied by people outside Landfall
+        </span>
+      </div>
+      <div className="doc-rows">
+        {remediations.map((r) => (
+          <div key={`${r.remediationId}:${r.sourceSeq ?? ''}`} className="doc-row" data-ledger-status={r.status}>
+            <span style={{ flex: 1, minWidth: 200 }}>{r.description ?? r.remediationId}</span>
+            <Badge
+              small
+              tone={r.status === 'failed' ? 'danger' : r.status === 'executed' || r.status === 'applied-externally' ? 'success' : 'neutral'}
+            >
+              {ledgerStatus(r)}
+              {r.simulated ? ' · simulated' : ''}
+            </Badge>
+            {r.suggestedBy && (
+              <span className="ds-muted" style={{ flexBasis: '100%' }}>
+                Suggested by {r.suggestedBy}
+                {r.suggestedAt && when(r.suggestedAt) ? ` · ${when(r.suggestedAt)}` : ''}
+              </span>
+            )}
+            {r.status === 'applied-externally' && (
+              <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                Recorded by {r.appliedBy ?? 'a member'}
+                {r.appliedAt && when(r.appliedAt) ? ` · ${when(r.appliedAt)}` : ''}
+                {r.appliedAction ? `: ${r.appliedAction}` : ''}
+                {r.appliedNote ? ` (${r.appliedNote})` : ''}
+              </span>
+            )}
+            {r.approvedBy && <span className="ds-muted">approved by {r.approvedBy}</span>}
+            {r.executor && <span className="ds-muted">executed by {r.executor}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PostmortemPage({
   slug,
   incident,
@@ -180,7 +249,7 @@ export function PostmortemPage({
           <div className="doc-meta-value">{post ? new Set(post.participants.map((pt) => pt.humanActorId)).size : '—'}</div>
         </div>
         <div className="doc-meta-cell">
-          <SectionLabel>Remediations</SectionLabel>
+          <SectionLabel>Suggested fixes</SectionLabel>
           <div className="doc-meta-value">{post?.remediations.length ?? '—'}</div>
         </div>
         <div className="doc-meta-cell">
@@ -248,28 +317,7 @@ export function PostmortemPage({
         </div>
       )}
 
-      {post && post.remediations.length > 0 && (
-        <div>
-          <div className="doc-section-title">Remediation ledger</div>
-          <div className="doc-rows">
-            {post.remediations.map((r) => (
-              <div key={r.remediationId} className="doc-row">
-                <span style={{ flex: 1, minWidth: 200 }}>{r.description ?? r.remediationId}</span>
-                <Badge
-                  small
-                  tone={r.status === 'failed' ? 'danger' : r.status === 'executed' || r.status === 'applied-externally' ? 'success' : 'neutral'}
-                >
-                  {r.status === 'proposed' ? 'suggested' : r.status === 'applied-externally' ? 'applied externally' : r.status}
-                  {r.simulated ? ' · simulated' : ''}
-                </Badge>
-                {r.appliedBy && <span className="ds-muted">by {r.appliedBy}</span>}
-                {r.approvedBy && <span className="ds-muted">approved by {r.approvedBy}</span>}
-                {r.executor && <span className="ds-muted">by {r.executor}</span>}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {post && <RemediationLedgerSection remediations={post.remediations} />}
 
       {post && post.widgets.length > 0 && (
         <div className="doc-prose">

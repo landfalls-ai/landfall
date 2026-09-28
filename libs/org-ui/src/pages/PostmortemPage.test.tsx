@@ -5,7 +5,7 @@
 // `noRootCauseWithFindingsText`, which this package cannot import at runtime,
 // so this spec pins the same words scribe's export spec pins.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { EstablishedFindingsSections, noRootCauseWithFindingsText } from './PostmortemPage';
+import { EstablishedFindingsSections, noRootCauseWithFindingsText, RemediationLedgerSection } from './PostmortemPage';
 
 const FINDING = {
   seq: 10,
@@ -57,5 +57,60 @@ describe('<EstablishedFindingsSections>', () => {
     expect(
       renderToStaticMarkup(<EstablishedFindingsSections post={{ rootCauseEstablished: false, establishedFindings: [] }} />),
     ).toBe('');
+  });
+});
+
+// 2026-09-28: every suggestion, Beacon's and any responder's agent's, is a
+// ledger row that names who suggested it and who recorded it as applied
+// outside Landfall (the record may be of someone else's work).
+describe('<RemediationLedgerSection>', () => {
+  const beacon = {
+    remediationId: 'rem-f',
+    description: 'Roll the origin back',
+    status: 'proposed',
+    origin: 'beacon' as const,
+    suggestedBy: 'Beacon',
+    suggestedAt: '2026-07-23T10:00:01.000Z',
+  };
+  const agent = {
+    remediationId: 'agent-suggestion-4',
+    description: 'Drain the connection pool',
+    status: 'applied-externally',
+    origin: 'agent' as const,
+    sourceSeq: 4,
+    suggestedBy: "Ravi IC's agent",
+    suggestedAt: '2026-07-23T10:00:04.000Z',
+    appliedBy: 'Dana Ops',
+    appliedAt: '2026-07-23T10:05:00.000Z',
+    appliedAction: 'drained it with kubectl',
+    appliedNote: 'pool recovered in a minute',
+  };
+
+  it('names who suggested each fix, and who recorded one as applied outside Landfall and what was done', () => {
+    const html = renderToStaticMarkup(<RemediationLedgerSection remediations={[beacon, agent]} />);
+    expect(html).toContain('Roll the origin back');
+    expect(html).toContain('>suggested<');
+    expect(html).toContain('Suggested by Beacon');
+    expect(html).toContain('Drain the connection pool');
+    expect(html).toContain('applied outside Landfall');
+    expect(html).toContain('Suggested by Ravi IC&#x27;s agent');
+    expect(html).toMatch(/Recorded by Dana Ops · [^<]+: drained it with kubectl \(pool recovered in a minute\)/);
+    expect(html).not.toContain('Applied by');
+    // suggest-only words on a new record
+    expect(html).not.toMatch(/approved|executed|Approve|Run now/);
+    expect(html).not.toContain('—');
+  });
+
+  it('an earlier applied version of a lane is its own row beside the current one', () => {
+    const earlier = { ...beacon, sourceSeq: 10, status: 'applied-externally', appliedBy: 'Dana Ops', appliedAction: 'rolled back from CI' };
+    const current = { ...beacon, sourceSeq: 20, description: 'Scale the affected service out' };
+    const html = renderToStaticMarkup(<RemediationLedgerSection remediations={[earlier, current]} />);
+    expect(html.indexOf('Roll the origin back')).toBeLessThan(html.indexOf('Scale the affected service out'));
+    expect((html.match(/data-ledger-status=/g) ?? []).length).toBe(2);
+    expect(html).toContain('Recorded by Dana Ops: rolled back from CI');
+  });
+
+  it('renders nothing for a record with no suggestion', () => {
+    expect(renderToStaticMarkup(<RemediationLedgerSection remediations={[]} />)).toBe('');
   });
 });

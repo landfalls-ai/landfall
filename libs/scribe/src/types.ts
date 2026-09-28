@@ -168,13 +168,41 @@ export interface ParticipantSection {
   items: string[];
 }
 
+/** Who suggested a ledger entry (2026-09-28). `beacon` is the room's own agent,
+ * `agent` a responder's own coding agent (`edge.action.proposed`), `member` a
+ * person through the suggestions route, `workflow` a configured lifecycle step. */
+export type SuggestionOrigin = 'beacon' | 'agent' | 'member' | 'workflow';
+
 export interface RemediationLedgerEntry {
+  /** Beacon's (or a member's, or a workflow's) `remediationId`. A responder's
+   * agent suggestion never had one, so its entry is keyed `agent-suggestion-<seq>`. */
   remediationId: string;
   description?: string;
   /** `proposed` (rendered "suggested") or `applied-externally` for new incidents;
    * `approved | executed | failed` only on timelines recorded before suggest-only
    * remediation (20260903-223324). */
   status: string;
+  /** Seq of the suggestion event itself: what a `remediation.applied-externally`
+   * record names (`payload.sourceSeq`). */
+  sourceSeq?: number;
+  /** Where the suggestion came from. Absent on an entry whose suggestion is not
+   * on the timeline (a historical record that starts at its approval). */
+  origin?: SuggestionOrigin;
+  /** WHO SUGGESTED IT, as a display name: "Beacon", "A workflow step", a
+   * member's name, or "<name>'s agent". Resolved against the names the timeline
+   * carries, keeping the raw id beside it, exactly like
+   * {@link RemediationLedgerEntry.approvedBy}. */
+  suggestedBy?: string;
+  /** The raw actor id behind {@link suggestedBy} for a member or a responder's agent. */
+  suggestedByActorId?: string;
+  /** When it was suggested (the suggestion event's `occurredAt`). */
+  suggestedAt?: string;
+  /** When the person recorded it as applied outside Landfall. */
+  appliedAt?: string;
+  /** What was done, in the recording person's words (the record's `action`). */
+  appliedAction?: string;
+  /** Their optional note beside it. */
+  appliedNote?: string;
   /**
    * The APPROVER'S DISPLAY NAME (Landfall Edge T186).
    *
@@ -201,9 +229,12 @@ export interface RemediationLedgerEntry {
   /** The raw actor id behind {@link RemediationLedgerEntry.executor}. */
   executorActorId?: string;
   simulated?: boolean;
-  /** The display name of the member who recorded the suggestion as applied
+  /** The display name of the member who RECORDED the suggestion as applied
    * outside Landfall (stamped on the event by the server), with the raw actor
-   * id kept beside it for the same reason as {@link RemediationLedgerEntry.approvedBy}. */
+   * id kept beside it for the same reason as {@link RemediationLedgerEntry.approvedBy}.
+   * Not necessarily who applied it: a person can record a fix someone else
+   * applied, and the server only knows who wrote the record. Render it as
+   * "recorded by", never "applied by". */
   appliedBy?: string;
   appliedByActorId?: string;
   /** feature 027: which remediation lane this entry belongs to, so the draft
