@@ -438,3 +438,33 @@ describe('ChatStream — suggestions recorded as applied outside Landfall', () =
     expect((html.match(/Record as applied/g) ?? []).length).toBe(1);
   });
 });
+
+// 2026-09-28 (room copy and declare): a freshly declared room shows who
+// declared it and still offers the first step underneath.
+describe('ChatStream — a freshly declared room', () => {
+  const declared = ev(0, 'incident.opened', { title: 'Checkout errors', severity: 'sev2', displayName: 'Dana' });
+
+  it('shows the declaration line and, below it, the empty-room hint', () => {
+    const html = render([declared], { investigation: 'idle' });
+    expect(html).toContain('Dana declared this incident');
+    expect(html).toContain('Start investigation');
+    expect(html.indexOf('declared this incident')).toBeLessThan(html.indexOf('wr-empty-stream'));
+  });
+
+  it('drops the hint once the room has a real row', () => {
+    const html = render([declared, chat(1, 'seeing 5xx on /pay')], { investigation: 'idle' });
+    expect(html).not.toContain('wr-empty-stream');
+  });
+
+  it('a room with only a bare legacy declaration reads as empty', () => {
+    const html = render([ev(0, 'incident.opened', { number: 2 })], { investigation: 'idle' });
+    expect(html).toContain('wr-empty-stream');
+    expect(html).not.toContain('declared this incident');
+  });
+
+  it('the hint names Beacon and uses no dash-joined sentences', () => {
+    const html = render([], { investigation: 'idle' });
+    expect(html).toContain('to have Beacon look into it here');
+    expect(html).not.toContain('—');
+  });
+});

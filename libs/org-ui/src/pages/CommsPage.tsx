@@ -28,6 +28,15 @@ import { useIncidentMeta } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../hooks/useOrgName';
 
+/**
+ * 2026-09-28 (room copy and declare, with comms copy): the tab strip's note.
+ * It used to say "Drafted by the Comms Agent · approval-gated"; the plain
+ * version says where the draft comes from (the room's current state: title,
+ * severity, status and admitted findings) and what the gate means to the
+ * reader. No agent mark: no agent writes this draft.
+ */
+export const COMMS_NOTE = "Drafted from the room's current state · nothing is sent until a person approves it";
+
 /** The channel the tab drafts to when the server does not name one. */
 export const DEFAULT_COMMS_CHANNEL = '#incidents';
 
@@ -234,7 +243,7 @@ export function CommsPage({
       slug={slug}
       incident={incident}
       tab="comms"
-      note={<>Drafted from the room&apos;s current state · a person approves every update</>}
+      note={COMMS_NOTE}
     >
       <div className="doc-badges">
         <Badge tone="accent">Stakeholder comms</Badge>

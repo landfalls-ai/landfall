@@ -221,6 +221,61 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       // changed.
       category: null,
       categoryConfirmed: false,
+      // 2026-09-28 (room copy and declare). Same reasoning again: a stream
+      // with no `severity.proposed` and no declared description projects
+      // `null` for all three.
+      proposedSeverity: null,
+      proposedSeverityBasis: null,
+      description: null,
+    });
+  });
+
+  // 2026-09-28 (room copy and declare): a proposal gets its own field and
+  // never becomes the severity of record; a person accepting it does.
+  describe('severity proposal vs decision', () => {
+    it('folds severity.proposed into proposedSeverity only', () => {
+      const state = projectState([
+        { type: 'incident.triggered', payload: { title: 'CloudFront 5xx', source: 'datadog' } },
+        { type: 'severity.proposed', payload: { severity: 'sev2', basis: 'datadog priority=P2' } },
+      ]);
+      expect(state.severity).toBeNull();
+      expect(state.proposedSeverity).toBe('sev2');
+      expect(state.proposedSeverityBasis).toBe('datadog priority=P2');
+    });
+
+    it('a later severity.changed is the decision; the proposal stays as it was', () => {
+      const state = projectState([
+        { type: 'incident.triggered', payload: { title: 'CloudFront 5xx' } },
+        { type: 'severity.proposed', payload: { severity: 'sev2', basis: 'x' } },
+        { type: 'severity.changed', payload: { severity: 'sev1', previous: null } },
+      ]);
+      expect(state.severity).toBe('sev1');
+      expect(state.proposedSeverity).toBe('sev2');
+    });
+
+    it('a malformed proposal leaves the prior value', () => {
+      const state = projectState([
+        { type: 'severity.proposed', payload: { severity: 'sev3', basis: 'first' } },
+        { type: 'severity.proposed', payload: { severity: 3 } },
+      ]);
+      expect(state.proposedSeverity).toBe('sev3');
+      expect(state.proposedSeverityBasis).toBe('first');
+    });
+
+    it('a declared incident carries its title, severity and description from incident.opened', () => {
+      const state = projectState([
+        {
+          type: 'incident.opened',
+          payload: { title: 'Checkout errors', severity: 'sev2', description: '5xx on /pay', displayName: 'Dana', number: 4 },
+        },
+      ]);
+      expect(state).toMatchObject({
+        title: 'Checkout errors',
+        severity: 'sev2',
+        description: '5xx on /pay',
+        status: 'open',
+        number: 4,
+      });
     });
   });
 

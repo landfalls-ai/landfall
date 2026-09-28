@@ -12,6 +12,7 @@ import { participantName } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { groupParticipantsByHuman } from '../lib/groupParticipants';
 import { friendlyTime } from '../lib/friendlyTime';
+import { mainContextStateLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
 
@@ -288,6 +289,14 @@ export function TimelineSection({ entries }: { entries: readonly TimelineRow[] }
   );
 }
 
+/**
+ * 2026-09-28 (room copy and declare): the tab strip's note. It used to credit
+ * a "Scribe Agent", as if an agent wrote the postmortem on its own; it is a
+ * draft built from the room's timeline that people edit and save. No agent
+ * mark, as on the Comms and Status tabs: no agent writes this draft.
+ */
+export const POSTMORTEM_NOTE = 'A draft built from the timeline · edit it before you share it';
+
 export function PostmortemPage({
   slug,
   incident,
@@ -332,11 +341,7 @@ export function PostmortemPage({
       slug={slug}
       incident={incident}
       tab="postmortem"
-      note={
-        <>
-          <AgentMark /> Drafted by the Scribe Agent from the timeline
-        </>
-      }
+      note={POSTMORTEM_NOTE}
       actions={
         <>
           <Button small onClick={() => exportFile.mutate()} disabled={exportFile.isPending || !post}>
@@ -826,7 +831,7 @@ export function PostmortemPage({
                     small
                     tone={e.finalState === 'in-context' ? 'success' : e.finalState === 'removed' || e.finalState === 'rejected' ? 'danger' : 'neutral'}
                   >
-                    {e.finalState}
+                    {mainContextStateLabel(e.finalState)}
                   </Badge>
                 </div>
                 <div className="ds-muted" style={{ fontSize: 12 }}>

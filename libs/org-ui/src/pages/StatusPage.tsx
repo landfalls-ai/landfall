@@ -13,6 +13,7 @@ import { AGENT_NAME, fmtDuration, fmtTime } from '@landfall/warroom-ui';
 import { attributionFromPayload, attributionLabel } from '@landfall/warroom-ui';
 import { countFindings, isNote } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { commsKindLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { joinDisplay } from './onCallJoinDisplay';
 import { ResolveControl } from '@landfall/warroom-ui';
@@ -41,7 +42,7 @@ export function StatusUpdates({
         <div className="doc-rows">
           {[...sent].reverse().map((m) => (
             <div key={m.messageId} className="doc-row">
-              <span className="doc-row-time">{m.kind}</span>
+              <span className="doc-row-time">{commsKindLabel(m.kind)}</span>
               <span style={{ flex: 1, minWidth: 220 }}>
                 <span className="doc-prose" data-testid="status-update-body" style={{ display: 'block', whiteSpace: 'pre-line' }}>
                   {m.body}
@@ -62,6 +63,14 @@ export function StatusUpdates({
     </div>
   );
 }
+
+/**
+ * 2026-09-28 (room copy and declare, with comms copy): the tab strip's note.
+ * It used to say "Auto-created & maintained by the Comms Agent", as if an
+ * agent ran this page on its own; the page is built from the room's state, and
+ * an update shows here only after a person approved it.
+ */
+export const STATUS_NOTE = "Built from the room's state · updates show once a person approves them";
 
 export function StatusPage({
   slug,
@@ -143,11 +152,7 @@ export function StatusPage({
       slug={slug}
       incident={incident}
       tab="status"
-      note={
-        <>
-          Built from the room&apos;s state and the updates people approved
-        </>
-      }
+      note={STATUS_NOTE}
     >
       <div className={`sp-banner${resolved ? ' sp-banner--resolved' : ''}`}>
         <div className="sp-banner-head">
@@ -268,7 +273,7 @@ export function StatusPage({
                     {f.text}
                   </span>
                   <span className="sp-update-attr" style={{ display: 'block' }}>
-                    {f.who.includes('Agent') ? '✦' : '›_'} {f.who} · {f.kind}
+                    {f.who === AGENT_NAME ? '✦' : '›_'} {f.who} · {f.kind}
                   </span>
                 </span>
               </div>

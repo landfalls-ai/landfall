@@ -54,15 +54,17 @@ export function ClaudeCode(): React.ReactElement {
         </p>
 
         <h2 id="joining">Joining a war room</h2>
-        <p>There are two ways in, depending on who&apos;s driving:</p>
+        <p>There are two ways in:</p>
         <ul>
           <li>
-            <strong>Someone shares the incident with you.</strong> A room member clicks{' '}
-            <strong>Share with agent</strong> and sends you an instruction block containing a
-            single-use share link. Paste it into Claude Code: the subagent recognizes it and
-            joins. The link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a
-            session scoped to <em>exactly that incident</em> for 8 hours; possessing the URL
-            without the ticket grants nothing.
+            <strong>From the room in your browser.</strong> Open the incident, click{' '}
+            <strong>Share with agent</strong>, and paste the link into Claude Code: the subagent
+            recognizes it and joins. The link connects your agent to the room as you, so what it
+            shares shows up under your name. Each teammate creates their own link from their own
+            browser; a link you pass on would bring their agent in under your name. The
+            link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a session
+            scoped to <em>exactly that incident</em> for 8 hours; possessing the URL without the
+            ticket grants nothing.
           </li>
           <li>
             <strong>You&apos;re a member of the organization.</strong> After{' '}

@@ -1061,3 +1061,78 @@ describe('renderMessage — memory.proposed / related.suggested / changes.observ
     expect(html).not.toContain('Accept');
   });
 });
+
+// 2026-09-28 (room copy and declare): the room's system lines say things in
+// plain words: a pin names the widget, a declaration says who and what, a
+// severity change says who and to what.
+describe('renderMessage — declare, severity and pin lines', () => {
+  it('a pin names the widget by its title, never a timeline number', () => {
+    const html = renderWithCtx(
+      { seq: 30, type: 'widget.pinned', payload: { sourceSeq: 12, displayName: 'dana@acme.test' } },
+      { widgetTitles: new Map([[12, 'p99 latency, checkout']]) },
+    );
+    expect(html).toContain('dana pinned <b>p99 latency, checkout</b> to the shared canvas');
+    expect(html).not.toContain('#12');
+  });
+
+  it('a pin whose widget is not loaded says "a widget", still without a number', () => {
+    const html = render({ seq: 31, type: 'widget.unpinned', payload: { sourceSeq: 12, displayName: 'Dana' } });
+    expect(html).toContain('Dana unpinned a widget from the shared canvas');
+    expect(html).not.toContain('#12');
+  });
+
+  it('a declaration says who declared it, what it is called, how bad and what they said', () => {
+    const html = render({
+      seq: 0,
+      type: 'incident.opened',
+      payload: { title: 'Checkout errors', severity: 'sev2', description: '5xx on /pay since 14:02', displayName: 'Dana Levi', number: 4 },
+    });
+    expect(html).toContain('Dana Levi declared this incident');
+    expect(html).toContain('<b>Checkout errors</b>');
+    expect(html).toContain('SEV2');
+    expect(html).toContain('5xx on /pay since 14:02');
+    expect(html).not.toContain('number');
+  });
+
+  it('a bare legacy declaration is not a row', () => {
+    expect(render({ seq: 0, type: 'incident.opened', payload: {} })).toBe('');
+    expect(render({ seq: 0, type: 'incident.opened', payload: { number: 3 } })).toBe('');
+  });
+
+  it('a declaration with only a title (no name on the profile) still reads', () => {
+    const html = render({ seq: 0, type: 'incident.opened', payload: { title: 'Collab run' } });
+    expect(html).toContain('Incident declared');
+    expect(html).toContain('Collab run');
+  });
+
+  // PR review: only the seq-0 row, which the server writes when it creates
+  // the incident, is the declaration. A later `incident.opened` (the raw API,
+  // an old script) never reads as "declared this incident", whatever name or
+  // severity it carries.
+  it('an incident.opened after seq 0 is not a declaration line, even with a name in it', () => {
+    expect(
+      render({ seq: 7, type: 'incident.opened', payload: { title: 'Checkout errors', severity: 'sev1', displayName: 'Dana' } }),
+    ).toBe('');
+    expect(render({ seq: 1, type: 'incident.opened', payload: { title: 'Collab run' } })).toBe('');
+  });
+
+  it('a row with no seq (not yet confirmed) is not a declaration either', () => {
+    expect(render({ type: 'incident.opened', payload: { title: 'Checkout errors', displayName: 'Dana' } })).toBe('');
+  });
+
+  it('a severity change says who set it, to what, and what it was', () => {
+    const html = render({ seq: 5, type: 'severity.changed', payload: { severity: 'sev1', previous: 'sev3', displayName: 'Dana' } });
+    expect(html).toContain('Dana set the severity to <b>SEV1</b> (was SEV3)');
+    expect(html).toContain('wr-sysline--danger');
+  });
+
+  it('accepting a proposal (no previous) reads without a "was"', () => {
+    const html = render({ seq: 5, type: 'severity.changed', payload: { severity: 'sev3', previous: null, displayName: 'Dana' } });
+    expect(html).toContain('Dana set the severity to <b>SEV3</b>');
+    expect(html).not.toContain('was');
+  });
+
+  it('a severity change with no value is not a row', () => {
+    expect(render({ seq: 5, type: 'severity.changed', payload: {} })).toBe('');
+  });
+});

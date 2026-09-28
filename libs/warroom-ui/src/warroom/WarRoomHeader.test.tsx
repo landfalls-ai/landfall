@@ -94,6 +94,73 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
   });
 });
 
+// 2026-09-28 (room copy and declare): the room says what the incident is and
+// how bad, instead of an untitled id with no severity.
+describe('WarRoomHeader — title and severity chip', () => {
+  it('shows the incident name beside its id, with the description as hover text', () => {
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} title="Checkout errors" description="5xx on /pay since 14:02" />,
+    );
+    expect(html).toContain('Acme 42');
+    expect(html).toContain('Checkout errors');
+    expect(html).toContain('title="Acme 42 · Checkout errors · 5xx on /pay since 14:02"');
+    // A name a person typed is content, not chrome.
+    expect(html).toMatch(/class="wr-title-name" data-content=""/);
+  });
+
+  it('an untitled incident shows only its id', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} title={null} />);
+    expect(html).not.toContain('wr-title-name');
+  });
+
+  it('shows a trigger proposal AS a proposal while nobody has set a severity', () => {
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} severity={null} proposedSeverity="sev2" proposedSeverityBasis="datadog priority=P2" />,
+    );
+    expect(html).toContain('SEV2 proposed');
+    expect(html).toContain('wr-severity-chip--proposed');
+    expect(html).toContain('datadog priority=P2');
+  });
+
+  // PR review: the hover names what opened the room, and claims no alert when
+  // the room came from somewhere else.
+  it("words a proposal's hover by the source that opened the room", () => {
+    const datadog = renderToStaticMarkup(
+      <WarRoomHeader
+        {...baseProps}
+        severity={null}
+        proposedSeverity="sev2"
+        proposedSeverityBasis="datadog priority=P2"
+        proposedSeveritySource="datadog"
+      />,
+    );
+    expect(datadog).toContain('Proposed SEV2 by the Datadog alert that opened this room (datadog priority=P2)');
+    const local = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} severity={null} proposedSeverity="sev4" proposedSeveritySource="edge-investigation" />,
+    );
+    expect(local).toContain('when a teammate&#x27;s local investigation opened this room');
+    expect(local).not.toContain('alert');
+  });
+
+  it('the severity of record wins over a proposal', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} severity="sev1" proposedSeverity="sev3" />);
+    expect(html).toContain('SEV1');
+    expect(html).not.toContain('proposed');
+    expect(html).not.toContain('SEV3');
+  });
+
+  it('shows no chip when there is neither', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
+    expect(html).not.toContain('severity-chip');
+  });
+
+  it('a severitySlot replaces the static chip', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} severity="sev2" severitySlot={<i>SEVCTL</i>} />);
+    expect(html).toContain('SEVCTL');
+    expect(html).not.toContain('data-testid="severity-chip"');
+  });
+});
+
 // 639-incident-classification (M1/FR-009/FR-010/FR-011): the classification
 // badge always renders — unlike selfMonitoring/alertSource, it is never
 // conditionally hidden (spec.md Acceptance Scenario 2.3).

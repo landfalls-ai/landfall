@@ -22,6 +22,9 @@ describe('<StatusUpdates>', () => {
     // the newlines reach the markup; pre-line is what turns them into lines
     expect(body![1]).toBe(BODY);
     expect(html).toContain('Approved by Dana Ops');
+    // the kind in plain words (room copy), never the raw `status-update`
+    expect(html).toContain('>update<');
+    expect(html).not.toContain('status-update<');
   });
 
   it('shows newest first and says when an update was recorded but not delivered', () => {
