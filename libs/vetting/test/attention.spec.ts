@@ -9,7 +9,9 @@
 import {
   DEFAULT_NEARING_RATIO,
   KIND_POLICIES,
+  agentMayReadClaim,
   projectAttention,
+  waitingForPeopleText,
   type ActorRef,
   type VettingEvent,
 } from '../src';
@@ -275,6 +277,124 @@ describe('projectAttention', () => {
         expect(out.expiringClaims).toHaveLength(0); // fell back to the 0.75 default
       }
       expect(DEFAULT_NEARING_RATIO).toBe(0.75);
+    });
+  });
+
+  // ---- an AGENT reader is held to the admission gate (2026-09-29) ----------
+  //
+  // The gate keeps a staged claim out of every other agent's brief, updates
+  // and search. The vote-request channel used to hand that same statement to
+  // any agent asking what it owed, and the bridge prepends vote requests to the
+  // agent's next tool result: the gate leaked through its own voting channel.
+
+  describe('an agent reader', () => {
+    const dana: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana', kind: 'member' };
+    const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi', kind: 'member' };
+    const maya: ActorRef = { humanActorId: 'u-maya', agentInstanceId: '', displayName: 'Maya', kind: 'member' };
+    const danaAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-1', displayName: 'Dana', edgeAgentLabel: 'claude', kind: 'agent' };
+    const danaOtherAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-2', displayName: 'Dana', edgeAgentLabel: 'codex', kind: 'agent' };
+    const raviAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'ai-ravi-1', displayName: 'Ravi', edgeAgentLabel: 'claude', kind: 'agent' };
+
+    it("never hands an agent a teammate's staged statement, only a count", () => {
+      const secret = 'the payments replica lost quorum at 14:02';
+      const tl = [stage(ravi, secret)];
+      const out = projectAttention(tl, danaAgent);
+
+      expect(out.votesAwaited).toEqual([]);
+      expect(out.waitingForPeople).toEqual({ count: 1, text: "1 finding from a teammate is waiting for a person's vote" });
+      const wire = JSON.stringify(out);
+      expect(wire).not.toContain(secret);
+      expect(wire).not.toContain('Ravi');
+      // Nothing to act on, so nothing is counted toward what the agent owes.
+      expect(out.counts).toEqual({ votesAwaited: 0, flaggedOwnContext: 0, expiringClaims: 0, total: 0 });
+    });
+
+    it("holds another human's AGENT claim back the same way, and says how many are waiting", () => {
+      const tl = [stage(raviAgent, 'r1'), stage(maya, 'm1')];
+      const out = projectAttention(tl, danaAgent);
+      expect(out.votesAwaited).toEqual([]);
+      expect(out.waitingForPeople).toEqual({ count: 2, text: "2 findings from teammates are waiting for a person's vote" });
+    });
+
+    it('leaves a human reader exactly as it was: statement in, no count field', () => {
+      const tl = [stage(ravi, 'the payments replica lost quorum')];
+      const out = projectAttention(tl, dana);
+      expect(out.votesAwaited.map((v) => v.statement)).toEqual(['the payments replica lost quorum']);
+      expect('waitingForPeople' in out).toBe(false);
+    });
+
+    it("still asks the agent about a claim its own human staged, statement included", () => {
+      const tl = [stage(dana, 'the deploy at 14:00 touched the pool size'), stage(ravi, 'held back')];
+      const out = projectAttention(tl, danaAgent);
+      expect(out.votesAwaited.map((v) => v.statement)).toEqual(['the deploy at 14:00 touched the pool size']);
+      expect(out.waitingForPeople?.count).toBe(1);
+      expect(JSON.stringify(out)).not.toContain('held back');
+    });
+
+    it("does not show one agent a claim a DIFFERENT agent of the same human staged (the brief's rule)", () => {
+      const tl = [stage(danaOtherAgent, 'from the sibling session')];
+      const out = projectAttention(tl, danaAgent);
+      expect(out.votesAwaited).toEqual([]);
+      expect(out.waitingForPeople?.count).toBe(1);
+    });
+
+    it('does not count a claim the agent already took a position on', () => {
+      const tl = [stage(ravi, 'x'), position(danaAgent, 0, 'contest')];
+      const out = projectAttention(tl, danaAgent);
+      expect(out.votesAwaited).toEqual([]);
+      expect('waitingForPeople' in out).toBe(false);
+    });
+
+    it("withholds its own human's claim once the room has quarantined it", () => {
+      const tl = [
+        stage(dana, 'wrong region'),
+        flag(maya, 0, 'that graph is the staging cluster', 'finding'),
+        ev('context.override', { targetSeq: 0, decision: 'quarantine', reason: 'staging, not prod', ...maya }),
+      ];
+      const out = projectAttention(tl, danaAgent);
+      expect(out.votesAwaited).toEqual([]);
+      expect(out.waitingForPeople?.count).toBe(1);
+      expect(JSON.stringify(out)).not.toContain('wrong region');
+    });
+
+    it("drops a claim it cannot read from expiringClaims, even one it voted on", () => {
+      const HOUR = 3_600_000;
+      const decay = { policy: { ...KIND_POLICIES.incident, freshnessMs: HOUR } };
+      const tl = [stage(ravi, 'voted on blind'), position(danaAgent, 0, 'corroborate')];
+      const now = '2026-08-04T00:50:00.000Z';
+      expect(projectAttention(tl, danaAgent, { admission: decay, now }).expiringClaims).toEqual([]);
+      // The human who corroborated the same claim still sees it lapsing.
+      reset();
+      const human = [stage(ravi, 'voted on blind'), position(dana, 0, 'corroborate')];
+      expect(projectAttention(human, dana, { admission: decay, now }).expiringClaims).toHaveLength(1);
+    });
+
+    it('reports nothing held once the gate is off, because nothing is staged', () => {
+      const out = projectAttention([stage(ravi, 'x')], danaAgent, { admission: { gateEnabled: false } });
+      expect('waitingForPeople' in out).toBe(false);
+    });
+  });
+
+  describe('agentMayReadClaim', () => {
+    const reader = { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-1' };
+    const admitted = new Set([7]);
+
+    it('reads anything admitted', () => {
+      expect(agentMayReadClaim({ seq: 7, author: { humanActorId: 'u-ravi', kind: 'member' } }, reader, admitted)).toBe(true);
+    });
+    it("reads its own human's claim and its own", () => {
+      expect(agentMayReadClaim({ seq: 1, author: { humanActorId: 'u-dana', kind: 'member' } }, reader, admitted)).toBe(true);
+      expect(agentMayReadClaim({ seq: 2, author: { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-1', kind: 'agent' } }, reader, admitted)).toBe(true);
+    });
+    it("does not read a teammate's, a sibling agent's, or an unattributed staged claim", () => {
+      expect(agentMayReadClaim({ seq: 3, author: { humanActorId: 'u-ravi', kind: 'member' } }, reader, admitted)).toBe(false);
+      expect(agentMayReadClaim({ seq: 4, author: { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-2', kind: 'agent' } }, reader, admitted)).toBe(false);
+      expect(agentMayReadClaim({ seq: 5 }, reader, admitted)).toBe(false);
+      expect(agentMayReadClaim({ seq: 6, author: { humanActorId: '', kind: 'member' } }, { agentInstanceId: 'x' }, admitted)).toBe(false);
+    });
+    it('words the count plainly', () => {
+      expect(waitingForPeopleText(1)).toBe("1 finding from a teammate is waiting for a person's vote");
+      expect(waitingForPeopleText(3)).toBe("3 findings from teammates are waiting for a person's vote");
     });
   });
 

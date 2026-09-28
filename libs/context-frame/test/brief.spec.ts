@@ -1,7 +1,7 @@
 // brief.spec.ts — feature 116, US1. assembleFrame() composes existing
 // judgments (projectVetting/projectClaims/classifyClaims/projectTracks)
 // correctly, including the gate-off trap classifyClaims itself documents.
-import { admittedEvent, stagedEvent, positionEvent, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
+import { admittedEvent, stagedEvent, positionEvent, projectAttention, withdrawnEvent, requiredForMajority, type ActorRef } from '@landfall/vetting';
 import { buildFastStabilization, trackProposedEvent } from '@landfall/dual-track';
 import { assembleFrame, renderAwaitingDecisionLine, AWAITING_DECISION_PREFIX, type AssembleFrameOptions } from '../src/brief';
 import type { FrameEvent, FrameIncidentSummary, FrameParticipant } from '../src/types';
@@ -341,6 +341,27 @@ describe('assembleFrame — an agent viewer receives only the claims it may see 
   it('a human read (no instance id) and a caller that passes no viewer are not narrowed', () => {
     expect(assembleFrame(events(), noParticipants, { ...baseOpts(true), viewer: { humanActorId: 'u-ravi' } }).brief.awaitingDecision).toHaveLength(1);
     expect(assembleFrame(events(), noParticipants, baseOpts(true)).brief.awaitingDecision).toHaveLength(1);
+  });
+
+  it('agrees with the vote requests the same agent is sent (2026-09-29)', () => {
+    // The brief and the attention projection answer "may this agent read this
+    // claim?" with one shared function; this pins that they cannot drift.
+    const raviAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi', displayName: 'Ravi IC', edgeAgentLabel: 'Codex', kind: 'agent' };
+    const all = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'dana saw the pool drain', actor: dana }, T(5))),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'ravi saw the replica lag', actor: ravi }, T(6))),
+      wrap(stagedEvent({ claimClass: 'observation', statement: 'ravi agent saw a retry storm', actor: raviAgent }, T(7))),
+    ];
+    const viewer = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana' };
+    const frame = assembleFrame(all, noParticipants, { ...baseOpts(true), viewer });
+    const attention = projectAttention(all as never, { ...danaAgent, agentInstanceId: 'ag-dana' }, { admission: { gateEnabled: true } });
+
+    expect(frame.brief.awaitingDecision.map((it) => it.seq)).toEqual([0]);
+    expect(attention.votesAwaited.map((v) => v.claimSeq)).toEqual([0]);
+    expect(attention.waitingForPeople?.count).toBe(2);
+    const agentFacing = JSON.stringify({ brief: frame.brief, attention });
+    expect(agentFacing).not.toContain('replica lag');
+    expect(agentFacing).not.toContain('retry storm');
   });
 
   it('once admitted, every agent receives it as established', () => {

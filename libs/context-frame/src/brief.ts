@@ -31,6 +31,7 @@
 // were inert for want of this — FR-019's `own-line-ruled-out` interrupt trigger
 // and ALL of FR-023's exclusionary-first ordering — are live because of it.
 import {
+  agentMayReadClaim,
   projectClaims,
   projectGovernance,
   projectVetting,
@@ -279,12 +280,11 @@ export function assembleFrame(
 
   const viewer = opts.viewer;
   const narrowed = Boolean(viewer?.agentInstanceId?.trim());
-  const ownClaim = (seq: number): boolean => {
-    const author = claimBySeq.get(seq)?.author;
-    if (!author || !viewer?.humanActorId || author.humanActorId !== viewer.humanActorId) return false;
-    return author.kind !== 'agent' || (author.agentInstanceId ?? '') === (viewer.agentInstanceId ?? '');
-  };
-  const claimVisible = (seq: number): boolean => !narrowed || confidenceInputs.admittedSeqs.has(seq) || ownClaim(seq);
+  // The SAME rule the attention projection's vote requests apply
+  // (`@landfall/vetting`'s `agentMayReadClaim`), so an agent can never be
+  // handed a statement through one surface that the other withholds.
+  const claimVisible = (seq: number): boolean =>
+    !narrowed || agentMayReadClaim({ seq, author: claimBySeq.get(seq)?.author }, viewer, confidenceInputs.admittedSeqs);
 
   const brief: FrameBrief = { established: [], workingTheory: [], disproved: [], open: [], awaitingDecision: [] };
   for (const claim of classified) {

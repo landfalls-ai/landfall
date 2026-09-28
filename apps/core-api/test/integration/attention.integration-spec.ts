@@ -301,6 +301,38 @@ describe('per-participant attention (task #250)', () => {
     expect(asAgent.votesAwaited.map((v) => v.claimSeq)).toContain(humansClaim);
   }, 120_000);
 
+  it("gives the agent a COUNT for a teammate's staged claim, never its words (2026-09-29)", async () => {
+    const id = await openIncident();
+    const instance = await joinAgent(id, 'Claude Code');
+    const secret = 'the payments replica lost quorum at 14:02';
+    // A different member's claim, still staged: the gate keeps it out of this
+    // agent's brief, updates and search, so its vote requests must too.
+    const teammates = await postEvent(id, 'claim.staged', {
+      claimClass: 'causal',
+      statement: secret,
+      humanActorId: 'u-ravi',
+      agentInstanceId: '',
+      displayName: 'Ravi',
+      kind: 'member',
+      at: new Date().toISOString(),
+    });
+
+    // The owner, a person, is asked about it in full...
+    expect((await attention(id)).votesAwaited.map((v) => v.claimSeq)).toContain(teammates);
+
+    // ...their agent is told only that people are deciding something.
+    const res = await request(server)
+      .get(`/o/${slug}/incidents/${id}/vetting/attention`)
+      .query({ agentInstanceId: instance })
+      .set(auth())
+      .expect(200);
+    const asAgent = res.body as AttentionBody & { waitingForPeople?: { count: number; text: string } };
+    expect(asAgent.votesAwaited.map((v) => v.claimSeq)).not.toContain(teammates);
+    expect(asAgent.waitingForPeople).toEqual({ count: 1, text: "1 finding from a teammate is waiting for a person's vote" });
+    expect(JSON.stringify(asAgent)).not.toContain(secret);
+    expect(JSON.stringify(asAgent)).not.toContain('Ravi');
+  }, 120_000);
+
   it('REFUSES an agentInstanceId that was never issued, rather than ignoring it', async () => {
     const id = await openIncident();
     // Silently falling back to the human would answer a question nobody asked,

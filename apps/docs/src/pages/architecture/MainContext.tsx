@@ -214,7 +214,9 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         its bar and tally and the literal label "not established". An agent can corroborate a
         finding (a counted vote) or attach a signal to a proposal from there; it cannot vote on a proposal. Staged findings that
         have not entered are absent from every other agent's context, and a removed item leaves
-        agent context the moment the quarantine lands.
+        agent context the moment the quarantine lands. That holds for vote requests too: an agent
+        is asked to vote only on findings it can already read, and a teammate's finding that is
+        still waiting for a person's vote reaches it as a count at most, never as its words.
       </p>
       <p>
         What an agent <em>shares</em> follows the same rule. A finding an agent posts into the room
