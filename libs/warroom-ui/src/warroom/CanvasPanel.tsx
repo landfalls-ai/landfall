@@ -532,6 +532,7 @@ export function CanvasPanel({
             pin={pin}
             onHide={() => {
               if (info?.widgetId === w.id) closeInfo();
+              cardLayout.noteCurated();
               hiddenApi.hide(w.id);
             }}
             onOpenChange={(open) => setMenuOpenId(open ? w.id : (cur) => (cur === w.id ? null : cur))}
@@ -544,14 +545,49 @@ export function CanvasPanel({
     id: `artifact-${a.artifactId}`,
     render: (chrome) => <ArtifactCard key={a.artifactId} artifact={a} chrome={chrome} />,
   });
+  // Pinning, unpinning, hiding and showing a card are deliberate edits to this
+  // viewer's wall, like a drag: a viewer who had never touched it owns it from
+  // then on, so the next share is offered rather than applied over it
+  // (`layoutAdoption.ts`'s `afterWallEdit`).
   const pinFor = (w: WidgetVM): { pinned: boolean; onPin?: () => void; onUnpin?: () => void } | undefined => {
     if (w.sourceSeq == null) return undefined;
     const seq = w.sourceSeq;
-    if (w.pinned) return onUnpin ? { pinned: true, onUnpin: () => onUnpin(seq) } : undefined;
-    return onPin ? { pinned: false, onPin: () => onPin(seq) } : undefined;
+    if (w.pinned) {
+      return onUnpin
+        ? {
+            pinned: true,
+            onUnpin: () => {
+              cardLayout.noteCurated();
+              onUnpin(seq);
+            },
+          }
+        : undefined;
+    }
+    return onPin
+      ? {
+          pinned: false,
+          onPin: () => {
+            cardLayout.noteCurated();
+            onPin(seq);
+          },
+        }
+      : undefined;
   };
   const visible = (list: WidgetVM[]): WidgetVM[] => list.filter((w) => !hiddenApi.hidden.has(w.id));
-  const hiddenControl = <HiddenControl hidden={hiddenApi.hidden} titles={titles} onShow={hiddenApi.show} onShowAll={hiddenApi.showAll} />;
+  const hiddenControl = (
+    <HiddenControl
+      hidden={hiddenApi.hidden}
+      titles={titles}
+      onShow={(id) => {
+        cardLayout.noteCurated();
+        hiddenApi.show(id);
+      }}
+      onShowAll={() => {
+        cardLayout.noteCurated();
+        hiddenApi.showAll();
+      }}
+    />
+  );
   // 20260921-190000: the offer a NEWER share puts in front of a viewer who has
   // their own arrangement (`state/layoutAdoption.ts`'s `own` state) — never shown
   // to `unset`/`following` viewers, who adopt silently (`useSharedLayout.ts`).
