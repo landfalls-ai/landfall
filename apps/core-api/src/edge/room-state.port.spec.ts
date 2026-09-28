@@ -272,3 +272,56 @@ describe('searchSnippet — what a query matches and what the hit shows', () => 
     expect(searchSnippet(file, 'summary.md')!.startsWith('bob-summary.md: ')).toBe(true);
   });
 });
+
+describe('RoomStateService.readDelta — a ❌ and a resolve note reach get_updates (2026-09-29)', () => {
+  const finding: DriverEvent = {
+    seq: 2,
+    type: 'edge.finding',
+    actorType: 'human',
+    actorId: 'u-dana',
+    payload: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', text: 'origin pool unhealthy on 3 hosts' },
+  };
+  const ruledOut = (seq: number, targetSeq: number): DriverEvent => ({
+    seq,
+    type: 'chat.reaction',
+    actorType: 'human',
+    actorId: 'u-maya',
+    payload: { targetSeq, kind: 'ruled_out', displayName: 'Maya' },
+  });
+
+  it('names a ruled-out finding that is older than the cursor, and carries the resolve note', async () => {
+    const events: DriverEvent[] = [
+      finding,
+      ruledOut(10, 2),
+      {
+        seq: 11,
+        type: 'status.changed',
+        actorType: 'human',
+        actorId: 'u-dana',
+        payload: { status: 'resolved', note: 'rolled back the origin deploy', displayName: 'Dana' },
+      },
+    ];
+    const svc = makeService(fakeDriver({ read: jest.fn(async () => events) }));
+    const delta = await svc.readDelta('acme', 'inc-1', 'u-ravi', undefined, 9);
+    expect(delta.items.map((i) => [i.seq, i.by, i.summary])).toEqual([
+      [10, 'Maya', 'Maya ruled out: origin pool unhealthy on 3 hosts'],
+      [11, 'Dana', 'resolved: rolled back the origin deploy'],
+    ]);
+  });
+
+  it('never names a withdrawn claim, even though the gate-off timeline still carries its row', async () => {
+    const events: DriverEvent[] = [
+      {
+        seq: 3,
+        type: 'claim.staged',
+        payload: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', kind: 'agent', claimClass: 'causal', statement: 'withdrawn words', provenance: [], contradicts: [] },
+      },
+      { seq: 4, type: 'claim.withdrawn', payload: { claimSeq: 3, humanActorId: 'u-dana', agentInstanceId: 'ag-dana', kind: 'agent' } },
+      ruledOut(10, 3),
+    ];
+    const svc = makeService(fakeDriver({ read: jest.fn(async () => events) }));
+    const delta = await svc.readDelta('acme', 'inc-1', 'u-ravi', undefined, 9);
+    expect(delta.items).toEqual([]);
+    expect(delta.routineCount).toBe(1);
+  });
+});

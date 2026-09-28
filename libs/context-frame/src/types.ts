@@ -29,6 +29,13 @@ export interface FrameIncidentSummary {
   status: string | null;
   alertSource: string | null;
   alertEntity: { kind: string; id: string } | null;
+  /** 2026-09-29: what the person who resolved the incident wrote about how it
+   * ended ("what fixed it"), present only while the latest status change is a
+   * resolution that carried a note. Folded by `assembleFrame` from the
+   * timeline, not by the caller. Untrusted text, capped at 500 characters. */
+  resolutionNote?: string;
+  /** Display name of the person who resolved it, alongside `resolutionNote`. */
+  resolvedBy?: string;
 }
 
 /** One item in the established-vs-open brief. `basis` reuses `classifyClaims`'s

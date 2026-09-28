@@ -499,6 +499,10 @@ export class RoomStateService {
     const delta = buildDelta(events, viewerActor, sinceVersion, Math.max(toVersion, sinceVersion), {
       viewerNames,
       claimStatements,
+      // 2026-09-29: a person's ❌ names the lead it rules out, which is often
+      // older than the cursor. Only rows this viewer may read, under the same
+      // hide-not-delete rule as the statements above.
+      visibleRows: visible.filter((e) => typeof e.seq !== 'number' || !hidden.has(e.seq)),
       // `ProjectAttentionOptions`: a 029 quarantine policy at the top level, a
       // NESTED 034 admission options object — the same tenant's REAL gate this
       // read already resolved, so attention can never disagree with it (#250,
