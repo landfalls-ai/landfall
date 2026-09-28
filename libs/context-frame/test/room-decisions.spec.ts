@@ -349,14 +349,77 @@ describe('assembleFrame — a ❌ never shows an agent words it may not read', (
     expect(assembleFrame(quarantined, [], opts(false)).brief.disproved).toEqual([]);
   });
 
-  it('the source row of a withdrawn claim follows the claim and is not listed', () => {
+  it('the gated source row of a withdrawn claim follows the claim: hidden from another agent, not from its author or a person', () => {
     const withdrawn = [
       danaFinding(0, 'probe result', { gated: true }),
       at(1, stagedEvent({ claimClass: 'observation', statement: 'probe result', actor: danaAgent, provenance: [{ sourceType: 'finding', sourceSeq: 0, quote: 'probe' }] }, T(1))),
       at(2, withdrawnEvent({ claimSeq: 1, actor: danaAgent }, T(2))),
       react(3, 'maya', 0),
     ];
-    expect(assembleFrame(withdrawn, [], opts(true)).brief.disproved).toEqual([]);
+    const listed = [{ seq: 0, statement: 'probe result', by: 'Maya', basis: 'ruled-out-reaction' }];
+    // Nothing admitted it, so another agent never received the row.
+    const other = assembleFrame(withdrawn, [], opts(true, asRavisAgent));
+    expect(other.brief.disproved).toEqual([]);
+    expect(JSON.stringify(other.brief)).not.toContain('probe result');
+    // The words are its own author's (get_updates hands Dana's agents the row).
+    expect(assembleFrame(withdrawn, [], opts(true, asDanasAgent)).brief.disproved).toEqual(listed);
+    // A person reads the row in the room; with the gate off every agent does.
+    expect(assembleFrame(withdrawn, [], opts(true)).brief.disproved).toEqual(listed);
+    expect(assembleFrame(withdrawn, [], opts(false, asRavisAgent)).brief.disproved).toEqual(listed);
+  });
+
+  it('a gated row with no claim yet is listed for its own author’s agent, never under anybody else’s', () => {
+    const noClaim = [danaFinding(0, 'build 4471 introduced an unindexed query', { gated: true }), react(1, 'maya', 0)];
+    expect(assembleFrame(noClaim, [], opts(true, asDanasAgent)).brief.disproved.map((i) => i.seq)).toEqual([0]);
+    // Another human's agent, and a read that names no human, stay fail closed.
+    expect(assembleFrame(noClaim, [], opts(true, asRavisAgent)).brief.disproved).toEqual([]);
+    expect(assembleFrame(noClaim, [], opts(true, { viewer: { agentInstanceId: 'ag-shared' } })).brief.disproved).toEqual([]);
+  });
+});
+
+describe('assembleFrame — a withdrawn claim never erases a person’s ❌ on a row everybody can read', () => {
+  // Beacon raises a hypothesis (not gated: nothing about it waits on the room).
+  // Maya stages a claim citing it, then withdraws her claim. Lee rules the
+  // hypothesis out. Her withdrawal is about her claim, not Beacon's row.
+  const beaconHypothesis: FrameEvent = {
+    seq: 0,
+    type: 'agent.hypothesis.raised',
+    actorType: 'system',
+    actorId: 'diagnosis-agent',
+    payload: { statement: 'DB connection pool exhausted', confidence: 0.4 },
+  };
+  const maya: ActorRef = { humanActorId: 'u-maya', agentInstanceId: '', displayName: 'Maya', kind: 'member' };
+  const events = (): FrameEvent[] => [
+    beaconHypothesis,
+    at(1, stagedEvent({ claimClass: 'causal', statement: 'the pool ran dry under the retry storm', actor: maya, provenance: [{ sourceType: 'hypothesis', sourceSeq: 0, quote: 'pool exhausted' }] }, T(1))),
+    at(2, withdrawnEvent({ claimSeq: 1, actor: maya }, T(2))),
+    react(3, 'lee', 0),
+  ];
+  const listed = [{ seq: 0, statement: 'DB connection pool exhausted', by: 'Lee', basis: 'ruled-out-reaction' }];
+
+  it('the hypothesis is listed under disproved for an agent read with the gate on, a person’s read, and with the gate off', () => {
+    expect(assembleFrame(events(), [], opts(true, asRavisAgent)).brief.disproved).toEqual(listed);
+    expect(assembleFrame(events(), [], opts(true)).brief.disproved).toEqual(listed);
+    expect(assembleFrame(events(), [], opts(false, asRavisAgent)).brief.disproved).toEqual(listed);
+  });
+
+  it('agrees with get_updates, and never shows the withdrawn claim’s own words', () => {
+    const delta = buildDelta([react(3, 'lee', 0)], raviAgent, 2, 3, { viewerNames: ['Ravi'], visibleRows: [beaconHypothesis] });
+    expect(delta.items.map((i) => i.summary)).toEqual(['Lee ruled out: DB connection pool exhausted']);
+    const frame = assembleFrame(events(), [], opts(true, asRavisAgent));
+    expect(JSON.stringify(frame.brief)).not.toContain('retry storm');
+  });
+
+  it('the same holds for a chat row a withdrawn claim cited', () => {
+    const cited = [
+      chat(0, 'I think the CDN config push did it'),
+      at(1, stagedEvent({ claimClass: 'causal', statement: 'the CDN config push caused it', actor: maya, provenance: [{ sourceType: 'chat', sourceSeq: 0, quote: 'CDN config push' }] }, T(1))),
+      at(2, withdrawnEvent({ claimSeq: 1, actor: maya }, T(2))),
+      react(3, 'ravi', 0),
+    ];
+    expect(assembleFrame(cited, [], opts(true, asDanasAgent)).brief.disproved).toEqual([
+      { seq: 0, statement: 'I think the CDN config push did it', by: 'Ravi', basis: 'ruled-out-reaction' },
+    ]);
   });
 });
 

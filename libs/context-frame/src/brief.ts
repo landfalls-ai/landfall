@@ -370,22 +370,33 @@ export function assembleFrame(
   // listed under its own words when this viewer may read them:
   //   • a claim's own row that was not listed above is hidden, withdrawn or
   //     quarantined for this viewer, so it is not listed here either;
-  //   • the source row of a withdrawn claim follows the claim (hide-not-delete);
-  //   • for an agent read with the gate on, a `gated` edge row is readable only
-  //     through a claim that entered or is its own, i.e. only via the loop above
-  //     (`admittedOnly`'s rule, fail closed when there is no such claim).
-  const withdrawnSources = new Set<number>();
-  for (const c of claimsProjection.claims) {
-    if (c.state !== 'withdrawn') continue;
-    for (const ref of c.provenance ?? []) if (typeof ref.sourceSeq === 'number') withdrawnSources.add(ref.sourceSeq);
-  }
+  //   • for an agent read with the gate on, a `gated` edge row (or a row that
+  //     follows one through `gatedSourceSeq`) is readable by its own author's
+  //     agents and otherwise only through a claim that entered, i.e. only via
+  //     the loop above: `admittedOnly`'s rule, failing closed when there is no
+  //     such claim;
+  //   • every other row is readable, including the source row of a withdrawn
+  //     claim. Withdrawing hides the CLAIM (hide-not-delete); the row it cited
+  //     stays in the room and in get_updates, and only a gated row's
+  //     visibility follows its claim, which the rule above already covers.
+  //     (Until 2026-09-29 a withdrawn claim hid every row it cited here, so an
+  //     unrelated withdrawal erased a person's ❌ on a Beacon hypothesis from
+  //     the brief while get_updates still said it.)
   const gateHidesGated = narrowed && opts.gate.gateEnabled;
+  const gatedOwner = (row: FrameEvent): string | undefined => {
+    const p = row.payload ?? {};
+    const via = p['gatedSourceSeq'];
+    const source = typeof via === 'number' ? rowBySeq.get(via)?.payload : undefined;
+    const owner = (source?.['gated'] === true ? source : p)['humanActorId'];
+    return typeof owner === 'string' && owner ? owner : undefined;
+  };
   for (const [targetSeq, ruled] of ruledOutRows) {
-    if (listedRows.has(targetSeq) || withdrawnSources.has(targetSeq)) continue;
+    if (listedRows.has(targetSeq)) continue;
     const row = rowBySeq.get(targetSeq)!;
     if (row.type === 'claim.staged') continue;
     const p = row.payload ?? {};
-    if (gateHidesGated && (p['gated'] === true || typeof p['gatedSourceSeq'] === 'number')) continue;
+    const gated = p['gated'] === true || typeof p['gatedSourceSeq'] === 'number';
+    if (gateHidesGated && gated && (!viewer?.humanActorId || gatedOwner(row) !== viewer.humanActorId)) continue;
     const statement = leadTextOf(row);
     if (!statement) continue;
     reactionDisproved.push({ seq: targetSeq, statement, by: ruled.by.join(', '), basis: 'ruled-out-reaction' });
