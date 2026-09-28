@@ -592,14 +592,47 @@ export function buildTools(ctx, ports) {
     },
   });
 
+  // 2026-09-29: this is the ONLY source of the fixes the war room is shown as
+  // Beacon's suggestions. core-api puts a suggestion into its remediation lane
+  // only when it rests on the hypothesis raised before it and that hypothesis
+  // cites evidence the run actually got (apps/core-api remediation-widget.ts);
+  // the lanes used to be filled from keywords in finding text instead. A quick,
+  // temporary action is marked `temporary` and must say its blast radius and
+  // how to undo it (feature 027 FR-003), or it is not recorded at all: a fast
+  // fix with its risk left out is not one a person can weigh.
   const propose_remediation = tool({
     name: 'propose_remediation',
-    description: 'Suggest a remediation and what it would touch. SUGGESTION ONLY — a human applies it outside Landfall; nothing is approved or run here, and you cannot execute anything.',
-    inputSchema: z.object({ description: z.string(), dryRunPreview: z.string() }),
+    description:
+      'Suggest a remediation and what it would touch. SUGGESTION ONLY: a human applies it outside Landfall; nothing is approved or run here, and you cannot execute anything. ' +
+      'Base it on your hypothesis: a suggestion is shown to the room only once you have raised a hypothesis that cites evidence you actually read. ' +
+      'For the durable fix to the root cause, leave temporary out. For a quick, temporary action that stops the impact while the durable fix is made ' +
+      '(for example going back to the previous release, adding capacity, or turning a feature flag off), set temporary to true and give its blastRadius and undo. ' +
+      'You may suggest one of each.',
+    inputSchema: z.object({
+      description: z.string(),
+      dryRunPreview: z.string(),
+      temporary: z
+        .boolean()
+        .optional()
+        .describe('true only for a quick, temporary action that stops the impact now; leave it out for the durable fix'),
+      blastRadius: z.string().optional().describe('with temporary: what the action affects while it is in place'),
+      undo: z.string().optional().describe('with temporary: how to reverse it'),
+    }),
     callback: (i) => {
       step('propose_remediation', i);
-      ports.proposal({ description: i.description, dryRunPreview: i.dryRunPreview, status: 'proposed' });
-      return 'suggested — a human applies it outside Landfall; nothing was run.';
+      const temporary = i.temporary === true;
+      const blastRadius = (i.blastRadius ?? '').trim();
+      const undo = (i.undo ?? '').trim();
+      if (temporary && (!blastRadius || !undo)) {
+        return 'not recorded: a temporary action needs both blastRadius and undo. Add them, or leave temporary out if this is the durable fix.';
+      }
+      ports.proposal({
+        description: i.description,
+        dryRunPreview: i.dryRunPreview,
+        status: 'proposed',
+        ...(temporary ? { temporary: true, blastRadius, undo } : {}),
+      });
+      return 'suggested: a human applies it outside Landfall; nothing was run.';
     },
   });
 

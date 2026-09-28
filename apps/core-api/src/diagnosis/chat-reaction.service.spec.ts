@@ -45,18 +45,21 @@ interface FakeEvent {
   seq: number;
   type: string;
   payload: Record<string, unknown>;
+  actorType?: string;
+  actorId?: string;
 }
 
 function makeFakeIncidents() {
   const events: FakeEvent[] = [];
   const incidents = {
     getTimeline: jest.fn(async () => events.map((e) => ({ ...e }))),
-    appendSystemEvent: jest.fn(async (_slug: string, _id: string, dto: { type: string; expectedSeq: number; payload: Record<string, unknown> }) => {
+    appendSystemEvent: jest.fn(async (_slug: string, _id: string, dto: { type: string; expectedSeq: number; payload: Record<string, unknown> }, actorId: string) => {
       if (events.some((e) => e.seq === dto.expectedSeq)) {
         const { ConflictException } = await import('@nestjs/common');
         throw new ConflictException('seq taken');
       }
-      events.push({ seq: dto.expectedSeq, type: dto.type, payload: dto.payload });
+      // The system actor, as `IncidentsService.appendSystemEvent` records it.
+      events.push({ seq: dto.expectedSeq, type: dto.type, payload: dto.payload, actorType: 'system', actorId });
       return { seq: dto.expectedSeq, type: dto.type, payload: dto.payload };
     }),
     getState: jest.fn(async () => ({ state: { status: 'open' } })),
@@ -460,5 +463,180 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
       await (svc as unknown as Svc).onEvent(directed);
       expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// 2026-09-29: a chat turn posts or refreshes a remediation suggestion only when
+// the engine suggested a fix THIS turn resting on an evidence-backed
+// hypothesis. Every turn used to run the refresh, and a keyword ("5xx",
+// "error", "deploy") in any finding produced a canned "Roll the origin back to
+// the last known-good release to stop the bleed now." fast fix.
+describe('ChatReactionService: remediation suggestions come only from Beacon\'s own evidence-backed output', () => {
+  type Svc = { onEvent(e: DomainEvent): Promise<void> };
+  const ROOT_CAUSE = 'Release v2.3.1 of web-edge exhausted the origin connection pool.';
+  const DURABLE = 'Raise the origin pool limit in the web-edge config.';
+
+  const suggestionsIn = (events: FakeEvent[]) => events.filter((e) => e.type === 'remediation.proposed');
+  const remediationWidgetIn = (events: FakeEvent[]) =>
+    events.filter((e) => e.type.startsWith('agent.widget.') && e.payload.widgetId === 'w-remediation');
+
+  beforeEach(() => {
+    mockAnswerDirectedMessage.mockReset();
+    orgRow.chatQuestionGraceMs = null;
+  });
+
+  it('a turn that only posts a finding full of the old keywords posts no suggestion and leaves the widget alone', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.finding({ text: '5xx error spike right after the deploy, likely a regression.', resource: 'cloudfront/5xxErrorRate' });
+      return { text: 'The 5xx rate jumped right after the 14:02 deploy.', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what happened at 14:02?', 0));
+
+    expect(events.find((e) => e.type === 'agent.message')).toBeDefined();
+    expect(suggestionsIn(events)).toEqual([]);
+    expect(remediationWidgetIn(events)).toEqual([]);
+    expect(JSON.stringify(events)).not.toMatch(/Roll the origin back/);
+  });
+
+  it('a turn that raises a hypothesis without suggesting a fix posts no suggestion', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
+      return { text: 'Most likely the pool.', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what is the cause?', 0));
+
+    expect(events.find((e) => e.type === 'agent.hypothesis.raised')).toBeDefined();
+    expect(suggestionsIn(events)).toEqual([]);
+    expect(remediationWidgetIn(events)).toEqual([]);
+  });
+
+  it('a fix Beacon suggests on an evidence-backed hypothesis becomes the durable suggestion, and its claim reads as the hypothesis', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'query', source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'origin/p99' });
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
+      ports.proposal({ description: DURABLE, dryRunPreview: 'Touches the web-edge service config.', status: 'proposed' });
+      return { text: 'I suggested raising the pool limit.', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what should we do?', 0));
+
+    const hyp = events.find((e) => e.type === 'agent.hypothesis.raised')!;
+    const raw = events.find((e) => e.type === 'agent.remediation.proposed')!;
+    // The suggestion lands after the hypothesis it rests on.
+    expect(raw.seq).toBeGreaterThan(hyp.seq);
+
+    const lanes = suggestionsIn(events);
+    expect(lanes).toHaveLength(1); // only the new suggestion, no "nothing to suggest yet" line
+    expect(lanes[0].payload).toMatchObject({ track: 'production-mitigation', kind: 'action', description: DURABLE, rootCause: ROOT_CAUSE });
+
+    const claim = events.find((e) => e.type === 'claim.staged')!;
+    expect(claim.payload.statement).toBe(ROOT_CAUSE);
+    expect(String(claim.payload.statement)).not.toMatch(/seq/i);
+    expect(claim.payload.provenance).toEqual([{ sourceType: 'hypothesis', sourceSeq: hyp.seq, quote: ROOT_CAUSE }]);
+    // The suggestion cites the claim, as the admission gate reads it.
+    expect(lanes[0].payload.provenance).toEqual([{ sourceType: 'hypothesis', sourceSeq: claim.seq, quote: ROOT_CAUSE }]);
+    expect(remediationWidgetIn(events).map((e) => e.type)).toEqual(['agent.widget.requested', 'agent.widget.executed']);
+  });
+
+  it('a temporary action Beacon suggests with its blast radius and undo becomes the fast fix, in its own words', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
+      ports.proposal({
+        description: 'Go back to web-edge v2.3.0.',
+        dryRunPreview: 'Touches the web-edge deployment.',
+        status: 'proposed',
+        temporary: true,
+        blastRadius: 'Checkout traffic for about a minute.',
+        undo: 'Deploy v2.3.1 again.',
+      });
+      return { text: 'Going back to v2.3.0 would stop it now.', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, how do we stop the errors now?', 0));
+
+    const lanes = suggestionsIn(events);
+    expect(lanes).toHaveLength(1);
+    expect(lanes[0].payload).toMatchObject({
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Go back to web-edge v2.3.0.',
+      blastRadius: 'Checkout traffic for about a minute.',
+      undo: 'Deploy v2.3.1 again.',
+      temporary: true,
+    });
+  });
+
+  it('a fix resting on a hypothesis whose evidence is a query that just failed is not suggested', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'query-failed', source: 'aws', operation: 'describeServices', resource: 'ecs/service', error: 'not emulated' });
+      ports.hypothesis({ statement: 'the ECS service is the root cause', confidence: 0.6, evidence: ['ecs/service'] });
+      ports.proposal({ description: 'Restart the ECS service.', dryRunPreview: 'Touches the ECS service.', status: 'proposed' });
+      return { text: 'Maybe restart it.', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what should we do?', 0));
+
+    expect(events.find((e) => e.type === 'agent.remediation.proposed')).toBeDefined();
+    expect(suggestionsIn(events)).toEqual([]);
+    expect(remediationWidgetIn(events)).toEqual([]);
+  });
+
+  it('#1032 parity: a hypothesis citing only a refused read is marked unsupported, and a fix on it is not suggested', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.narrate({ kind: 'denied', source: 'cloudwatch', operation: 'describeAlarms', resource: 'cloudwatch/alarms' });
+      ports.hypothesis({ statement: 'an alarm misfired', confidence: 0.5, evidence: ['cloudwatch/alarms'] });
+      ports.proposal({ description: 'Silence the alarm.', dryRunPreview: 'Touches the alarm.', status: 'proposed' });
+      return { text: 'Possibly the alarm.', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what now?', 0));
+
+    const hyp = events.find((e) => e.type === 'agent.hypothesis.raised')!;
+    expect(hyp.payload).toMatchObject({ evidence: [], evidenceDenied: ['cloudwatch/alarms'], unsupported: true });
+    expect(suggestionsIn(events)).toEqual([]);
+  });
+
+  it('a suggestion someone posted under Beacon\'s event type is not Beacon\'s: the next Beacon turn does not promote it', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      // Beacon does suggest something this turn, so the refresh runs...
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
+      ports.proposal({ description: DURABLE, dryRunPreview: 'Touches the web-edge config.', status: 'proposed' });
+      return { text: 'ok', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+    // ...after Dana posted a "temporary" suggestion through the public route.
+    events.push({
+      seq: 0,
+      type: 'agent.remediation.proposed',
+      actorType: 'human',
+      actorId: 'user-dana',
+      payload: { description: 'Delete the cache cluster.', dryRunPreview: 'x', temporary: true, blastRadius: 'all', undo: 'none' },
+    });
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what should we do?', 1));
+
+    const lanes = suggestionsIn(events);
+    expect(lanes.map((e) => e.payload.track)).toEqual(['production-mitigation']);
+    expect(JSON.stringify(lanes)).not.toMatch(/Delete the cache cluster/);
+  });
+
+  it('a failed turn posts an honest miss and no remediation refresh', async () => {
+    mockAnswerDirectedMessage.mockRejectedValue(new Error('model unavailable'));
+    const { svc, events } = makeDeps();
+    events.push({ seq: 0, type: 'agent.finding', actorType: 'system', actorId: 'diagnosis-agent', payload: { text: '5xx after deploy', resource: 'cloudfront/5xxErrorRate' } });
+
+    await (svc as unknown as Svc).onEvent(humanChatEvent('Beacon, what is going on?', 1));
+
+    expect(events.find((e) => e.type === 'agent.message')?.payload.disclosedAsTemplated).toBe(true);
+    expect(suggestionsIn(events)).toEqual([]);
+    expect(remediationWidgetIn(events)).toEqual([]);
   });
 });

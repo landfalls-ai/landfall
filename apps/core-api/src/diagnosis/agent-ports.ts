@@ -143,6 +143,12 @@ export type AgentProposal = {
   description: string;
   dryRunPreview: string;
   status: 'proposed';
+  /** A quick, temporary action (the fast-fix lane); absent for the durable fix. */
+  temporary?: boolean;
+  /** Present with `temporary`: what the action affects while it is in place. */
+  blastRadius?: string;
+  /** Present with `temporary`: how to reverse it. */
+  undo?: string;
 };
 
 export type AgentTimeWindow = { lookback: string } | { from: string; to: string };

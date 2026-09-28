@@ -559,8 +559,9 @@ export class DiagnosisService {
     // this environment; it then falls through to `agent.run.gaveup`).
     // feature 027: maintain BOTH remediation tracks (fast-stabilization +
     // production-mitigation) in a single always-live w-remediation widget. Emitted
-    // from the current timeline (findings/hypotheses); a track is only re-proposed
-    // when its content changed (idempotent supersession, preserves history).
+    // from the current timeline (the fixes the engine suggested, each resting on
+    // an evidence-backed hypothesis); a track is only re-proposed when its content
+    // changed (idempotent supersession, preserves history).
     const emitRemediation = () => enqueueTask(() => this.refreshRemediation(slug, incidentId));
 
     emitStatus();
@@ -921,7 +922,7 @@ export class DiagnosisService {
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
-        emitRemediation(); // re-derive both tracks from the findings/hypotheses just produced
+        emitRemediation(); // re-derive both tracks from the suggestions and hypotheses just produced
       } catch (e) {
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
         status.phase = 'gave up';
@@ -956,8 +957,10 @@ export class DiagnosisService {
   /**
    * feature 027: (re)emit both remediation tracks + refresh the w-remediation
    * widget from the current timeline. Proposals are event-sourced `remediation.proposed`
-   * events carrying a `track` tag, so approval/execute are reused unchanged; only a
-   * changed track is re-proposed (idempotent supersession). Propose-only — nothing
+   * events carrying a `track` tag; only a changed track is re-proposed
+   * (idempotent supersession). A lane carries a fix only when Beacon's engine
+   * suggested one resting on an evidence-backed hypothesis (remediation-widget.ts);
+   * otherwise it says there is nothing to suggest yet. Suggest-only: nothing
    * executes here.
    */
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
@@ -986,7 +989,7 @@ export class DiagnosisService {
 
     for (const ev of plan.proposals) await this.append(slug, incidentId, ev.type, ev.payload);
     if (plan.widgetRequested) await this.append(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
-    await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
+    if (plan.widgetExecuted) await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
   /**

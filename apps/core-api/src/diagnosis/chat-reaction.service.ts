@@ -31,6 +31,7 @@ import {
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { hypothesisClaimEvent } from './hypothesis-claim';
+import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { projectClaims, type VettingEvent } from '@landfall/vetting';
 import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
@@ -249,14 +250,12 @@ export class ChatReactionService implements OnModuleInit {
             // trust the marker's presence rather than re-deriving it.
             disclosedAsTemplated: true,
           }).catch(() => undefined);
-          // The human turn that failed to get an answer may still have changed
-          // the situation (a finding posted just before the question, FR-010):
-          // the remediation tracks are recomputed from the timeline, not from
-          // the model, so refresh them here too. Before this, a model failure
-          // left the w-remediation widget on the pre-finding proposal.
-          await this.refreshRemediation(slug, incidentId).catch((e) =>
-            this.logger.warn(`remediation refresh after a failed reaction: ${(e as Error).message}`),
-          );
+          // 2026-09-29: no remediation refresh here. A failed turn suggested
+          // nothing, and the lanes now carry only fixes Beacon suggested on
+          // evidence (remediation-widget.ts), so a finding posted before the
+          // question has nothing to change in them. This used to refresh
+          // anyway, which is how a finding's keywords alone became a posted
+          // "fast fix".
         }
       } finally {
         this.inFlight.delete(incidentId);
@@ -534,6 +533,23 @@ export class ChatReactionService implements OnModuleInit {
     // "Most recent, not monotonic" — a resource that fails then later
     // succeeds in the SAME run is no longer tainted.
     const erroredResources = new Set<string>();
+    // #1032 parity with the full run: a resource this turn was refused can
+    // never stand as a hypothesis's evidence (hypothesis-evidence.ts). Whether
+    // a hypothesis is evidence-backed decides whether a fix resting on it is
+    // ever suggested to the room (remediation-widget.ts).
+    const deniedResources = new Set<string>();
+    // 2026-09-29: this turn's own writes. A hypothesis and a suggestion land
+    // in the order the engine made them (a suggestion rests on the hypothesis
+    // raised before it), and every write has landed before the reply, the
+    // status widget and the remediation refresh below read the timeline back.
+    // They used to be fire-and-forget, so a refresh could run before the
+    // suggestion it was meant to show had been appended.
+    let ordered: Promise<unknown> = Promise.resolve();
+    const inOrder = (write: () => Promise<unknown>): Promise<unknown> => (ordered = ordered.then(write, write));
+    const pending: Array<Promise<unknown>> = [];
+    // Whether the engine suggested a fix this turn (its propose_remediation
+    // tool). Only such a turn may refresh the remediation lanes.
+    let suggested = false;
     const ports: AgentPorts = {
       data: { query: live.query },
       ...(live.discover ? { discover: live.discover } : {}),
@@ -570,6 +586,7 @@ export class ChatReactionService implements OnModuleInit {
         if (e.kind === 'query' && e.resource && !toolProvenance.includes(e.resource)) toolProvenance.push(e.resource);
         if (e.kind === 'query' && e.resource) erroredResources.delete(e.resource);
         if (e.kind === 'query-failed' && e.resource) erroredResources.add(e.resource);
+        if (e.kind === 'denied' && e.resource) deniedResources.add(e.resource);
         this.appendOcc(slug, incidentId, 'agent.query', {
           source: e.source,
           operation: e.operation,
@@ -592,7 +609,7 @@ export class ChatReactionService implements OnModuleInit {
         // investigation — also gets a dedicated codeFinding canvas widget,
         // the SAME shortcut (no codegen pipeline) diagnosis.service.ts's
         // own finding port and edge.service.ts's contribute() both use.
-        this.appendOcc(slug, incidentId, 'agent.finding', payload)
+        const write = this.appendOcc(slug, incidentId, 'agent.finding', payload)
           .then((findingSeq) => {
             const codeRef = payload['codeRef'] as Record<string, unknown> | undefined;
             const snippet = payload['snippet'] as Record<string, unknown> | undefined;
@@ -604,6 +621,7 @@ export class ChatReactionService implements OnModuleInit {
             );
           })
           .catch((err: Error) => this.logger.warn(`agent.finding/codeFinding-widget append failed: ${err.message}`));
+        pending.push(write);
       },
       // A directed chat turn intentionally does NOT run the full codegen →
       // validate → sign → sandbox-execute pipeline `DiagnosisService.
@@ -630,14 +648,23 @@ export class ChatReactionService implements OnModuleInit {
             return { ok: false, stage: 'build' as const, error: err.message };
           }),
       hypothesis: (h: Record<string, unknown>) => {
+        // #1032: a refused read is stripped from the cited evidence (and the
+        // hypothesis marked `unsupported` if nothing is left), as in the full run.
+        const sanitized = sanitizeHypothesisEvidence(h, deniedResources);
         // Feature 20260920-132909 (US1): same flag as the finding port above,
         // applied to a hypothesis's own cited evidence resources.
-        const evidenceHadToolError = Array.isArray(h.evidence) && (h.evidence as unknown[]).some((e) => typeof e === 'string' && erroredResources.has(e));
-        const payload = evidenceHadToolError ? { ...h, toolError: true } : h;
-        this.appendOcc(slug, incidentId, 'agent.hypothesis.raised', payload).catch((err: Error) => this.logger.warn(`agent.hypothesis.raised append failed: ${err.message}`));
+        const evidenceHadToolError =
+          Array.isArray(sanitized.evidence) && (sanitized.evidence as unknown[]).some((e) => typeof e === 'string' && erroredResources.has(e));
+        const payload = evidenceHadToolError ? { ...sanitized, toolError: true } : sanitized;
+        inOrder(() => this.appendOcc(slug, incidentId, 'agent.hypothesis.raised', payload)).catch((err: Error) =>
+          this.logger.warn(`agent.hypothesis.raised append failed: ${err.message}`),
+        );
       },
       proposal: (pr: Record<string, unknown>) => {
-        this.appendOcc(slug, incidentId, 'agent.remediation.proposed', pr).catch((err: Error) => this.logger.warn(`agent.remediation.proposed append failed: ${err.message}`));
+        suggested = true;
+        inOrder(() => this.appendOcc(slug, incidentId, 'agent.remediation.proposed', pr)).catch((err: Error) =>
+          this.logger.warn(`agent.remediation.proposed append failed: ${err.message}`),
+        );
       },
     };
 
@@ -652,6 +679,9 @@ export class ChatReactionService implements OnModuleInit {
       this.config.diagnosisRunTimeoutMs,
       deadline,
     );
+    // Every write this turn made has landed (or failed and been logged)
+    // before anything below reads the timeline back.
+    await Promise.all([...pending, ordered.catch(() => undefined)]);
 
     if (text) {
       // FR-001/FR-006: a genuine, model-synthesized reply — synthesized:true
@@ -689,22 +719,29 @@ export class ChatReactionService implements OnModuleInit {
       proposal,
     });
 
-    // feature 027: the investigation advanced (this human turn may have added a
-    // finding/hypothesis), so recompute both remediation tracks and re-upsert the
-    // w-remediation widget. A track is superseded only when its content changed
-    // (event-sourced, preserves history). This path runs ONLY for a human question
-    // in an OPEN incident (shouldReact gate), so tracks freeze once it's closed.
-    await this.refreshRemediation(slug, incidentId);
+    // feature 027, narrowed 2026-09-29: the remediation lanes change only when
+    // Beacon suggested a fix THIS turn, and then only to carry that fix when it
+    // rests on an evidence-backed hypothesis (remediation-widget.ts). A turn
+    // that answered a question, posted a finding or raised a hypothesis without
+    // suggesting anything posts no suggestion and leaves the widget as it was.
+    // Every turn used to run this, and a keyword in any finding was enough to
+    // post a canned rollback. This path runs ONLY for a human question in an
+    // OPEN incident (shouldReact gate), so tracks freeze once it's closed.
+    if (suggested) await this.refreshRemediation(slug, incidentId);
   }
 
   /**
-   * feature 027: (re)emit both remediation tracks + refresh the w-remediation
-   * widget from the current timeline. Suggest-only: Landfall never approves or
-   * runs a remediation (constitution v2.0.0, Principle V).
+   * feature 027: put a fix Beacon just suggested on evidence into its lane and
+   * refresh the w-remediation widget. Called only after a turn in which the
+   * engine suggested something. Suggest-only: Landfall never approves or runs a
+   * remediation (constitution v2.0.0, Principle V).
    */
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
-    const plan = planRemediationRefresh(tl, incidentId);
+    // Only a NEW evidence-backed suggestion is planned; nothing new, nothing
+    // appended (no "nothing to suggest yet" line, no widget re-render).
+    const plan = planRemediationRefresh(tl, incidentId, AGENT_ACTOR, { suggestionsOnly: true });
+    if (!plan.widgetExecuted) return;
 
     // Feature 20260812-010632 (US2, T023): the SAME structural claim-staging
     // this feature adds to diagnosis.service.ts's own refreshRemediation() —
