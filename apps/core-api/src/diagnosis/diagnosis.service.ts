@@ -33,7 +33,8 @@ import type { AgentContext, AgentPorts } from './agent-ports';
 import { loadDiagnosisEngine, type RunScope } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
+import { hypothesisClaimEvent } from './hypothesis-claim';
+import { projectClaims, type VettingEvent } from '@landfall/vetting';
 import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
@@ -991,7 +992,7 @@ export class DiagnosisService {
   /**
    * Stage a `claim.staged` citing this hypothesis, idempotently (a re-proposal
    * on an unchanged hypothesis reuses the already-staged claim rather than
-   * duplicating it). Appended directly via `stagedEvent()` — the same pure
+   * duplicating it). Built by `hypothesisClaimEvent()` over `stagedEvent()` — the same pure
    * builder `AdmissionService.stage()` uses — rather than through that
    * service's HTTP-shaped `stage()` call, because `ParticipantActorService`
    * deliberately requires an `agentInstanceId` to be verified against a real
@@ -1015,15 +1016,9 @@ export class DiagnosisService {
     );
     if (existing) return existing.seq;
 
-    const ev = stagedEvent(
-      {
-        claimClass: 'causal',
-        statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`.trim(),
-        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }],
-        actor: { humanActorId: '', agentInstanceId: AGENT_ACTOR, displayName: 'Diagnosis Agent', kind: 'agent' },
-      },
-      new Date().toISOString(),
-    );
+    // The hypothesis in its own words; the link to it is the provenance ref
+    // (hypothesis-claim.ts has why the old `Hypothesis (seq N):` prefix went).
+    const ev = hypothesisClaimEvent(tl, hypothesisSeq, quote, new Date().toISOString());
     return this.append(slug, incidentId, ev.type, ev.payload);
   }
 

@@ -30,7 +30,8 @@ import {
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
+import { hypothesisClaimEvent } from './hypothesis-claim';
+import { projectClaims, type VettingEvent } from '@landfall/vetting';
 import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
@@ -735,15 +736,9 @@ export class ChatReactionService implements OnModuleInit {
     );
     if (existing) return existing.seq;
 
-    const ev = stagedEvent(
-      {
-        claimClass: 'causal',
-        statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`.trim(),
-        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }],
-        actor: { humanActorId: '', agentInstanceId: AGENT_ACTOR, displayName: 'Diagnosis Agent', kind: 'agent' },
-      },
-      new Date().toISOString(),
-    );
+    // The hypothesis in its own words; the link to it is the provenance ref
+    // (hypothesis-claim.ts has why the old `Hypothesis (seq N):` prefix went).
+    const ev = hypothesisClaimEvent(tl, hypothesisSeq, quote, new Date().toISOString());
     // appendOcc() (unlike diagnosis.service.ts's append()) returns void, not
     // the landed seq — retry the same OCC loop locally so the caller gets the
     // claim's actual seq to redirect the proposal's provenance at.
