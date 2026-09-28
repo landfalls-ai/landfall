@@ -355,3 +355,76 @@ describe('DiagnosisService run start (T040/T047/T048, engine mocked)', () => {
     return calls.map((c) => c[2]).find((d) => d.type === 'agent.run.started')!;
   }
 });
+
+// 2026-09-29: the full run's Investigation status card names a fix only when
+// the remediation lanes would carry it: Beacon's latest suggestion resting on
+// a hypothesis that cites a resource Beacon actually read (beacon-suggestions.ts).
+// It used to show every description the engine passed to the proposal port.
+describe('DiagnosisService run: the status card names only a fix Beacon suggested on evidence it read', () => {
+  const ROOT_CAUSE = 'Release v2.3.1 of web-edge exhausted the origin connection pool.';
+  const DURABLE = 'Raise the origin pool limit in the web-edge config.';
+  type Ports = {
+    narrate: (e: Record<string, unknown>) => void;
+    hypothesis: (h: Record<string, unknown>) => void;
+    proposal: (p: Record<string, unknown>) => void;
+  };
+  type Row = { seq: number; type: string; payload: Record<string, unknown> };
+
+  const statusCards = (events: Row[]) =>
+    events
+      .filter((e) => e.type === 'agent.widget.executed' && e.payload.widgetId === 'w-status')
+      .map((e) => ({ lines: (e.payload.data as { lines: Array<{ message: string }> }).lines.map((l) => l.message), sourceSeqs: e.payload.sourceSeqs as number[] }));
+  const lanes = (events: Row[]) => events.filter((e) => e.type === 'remediation.proposed' && e.payload.kind === 'action');
+
+  const runWith = async (drive: (ports: Ports) => void) => {
+    mockRunInvestigation.mockImplementationOnce(async (_ctx, ports) => {
+      drive(ports as Ports);
+      return { result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeRun([{ seq: 0, type: 'incident.triggered', payload: { title: 'Checkout errors' } }]);
+    await svc.executeRun('org', 'inc-1', 'user-1');
+    return events as Row[];
+  };
+
+  it('a fix resting on a hypothesis that cites a read Beacon made is on the last card, with the hypothesis it rests on as a source', async () => {
+    const events = await runWith((ports) => {
+      ports.narrate({ kind: 'query', source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'origin/p99' });
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.7, evidence: ['origin/p99'] });
+      ports.proposal({ description: DURABLE, dryRunPreview: 'Touches the web-edge config.', status: 'proposed' });
+    });
+
+    const hyp = events.find((e) => e.type === 'agent.hypothesis.raised')!;
+    const last = statusCards(events).at(-1)!;
+    expect(last.lines).toContain('Phase: concluded');
+    expect(last.lines).toContain(`Suggested fix (apply outside Landfall): ${DURABLE}`);
+    expect(last.sourceSeqs).toEqual([hyp.seq]);
+    expect(lanes(events).map((e) => e.payload.description)).toEqual([DURABLE]);
+  });
+
+  it.each([
+    ['cites a resource Beacon never read', (ports: Ports) => {
+      ports.narrate({ kind: 'query', source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'origin/p99' });
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.8, evidence: ['deploy/changes'] });
+    }],
+    ['cites a read that just failed', (ports: Ports) => {
+      ports.narrate({ kind: 'query-failed', source: 'aws', operation: 'describeServices', resource: 'ecs/service', error: 'not emulated' });
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.6, evidence: ['ecs/service'] });
+    }],
+    ['cites only a refused read', (ports: Ports) => {
+      ports.narrate({ kind: 'denied', source: 'cloudwatch', operation: 'describeAlarms', resource: 'cloudwatch/alarms' });
+      ports.hypothesis({ statement: ROOT_CAUSE, confidence: 0.5, evidence: ['cloudwatch/alarms'] });
+    }],
+  ])('a fix resting on a hypothesis that %s is on no card and in no lane', async (_label, before) => {
+    const events = await runWith((ports) => {
+      before(ports);
+      ports.proposal({ description: DURABLE, dryRunPreview: 'Touches the web-edge config.', status: 'proposed' });
+    });
+
+    // Recorded as what the engine did, never shown as Beacon's suggestion.
+    expect(events.find((e) => e.type === 'agent.remediation.proposed')).toBeDefined();
+    const cards = statusCards(events);
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) expect(card.lines.some((l) => l.startsWith('Suggested fix'))).toBe(false);
+    expect(lanes(events)).toEqual([]);
+  });
+});

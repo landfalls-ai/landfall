@@ -59,7 +59,9 @@ describe('postmortem headline requires admission (20260904-095747 D4)', () => {
     const res = await request(server)
       .post(`/o/${org}/incidents/${incidentId}/claims`)
       .set(bearer(t))
-      .send({ claimClass: 'causal', statement: `Hypothesis (seq ${hypothesisSeq}): ${statement}`, provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: statement }] })
+      // The hypothesis in its own words; the link to it is the provenance ref
+      // (the old `Hypothesis (seq N):` prefix is gone, hypothesis-claim.ts).
+      .send({ claimClass: 'causal', statement, provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: statement }] })
       .expect(202);
     return res.body.claimSeq as number;
   }
