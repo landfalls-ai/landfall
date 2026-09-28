@@ -711,12 +711,14 @@ export class McpIncidentReader implements IncidentReader {
 
   /**
    * The incident-scoped catalog. The dispatcher has already pinned `incident`
-   * to the session's own and required it to be ongoing, so this is the plain
-   * per-organization listing (`SignalsService.listPlugins`): one entry per
-   * connected source with its `kinds` and advertised operations.
+   * to the session's own and required it to be ongoing, so this is the
+   * organization's listing narrowed to the sources the room attached, the
+   * same catalog an Edge or CLI agent gets from `GET …/incidents/:id/plugins`
+   * (`SignalsService.incidentCatalog`): one entry per connected source with
+   * its `kinds` and advertised operations.
    */
-  async signalCatalog(scope: SessionScope, _incident: ResolvedIncident): Promise<SignalCatalogView> {
-    const plugins = await this.signals.listPlugins(scope.tenantId);
+  async signalCatalog(scope: SessionScope, incident: ResolvedIncident): Promise<SignalCatalogView> {
+    const plugins = await this.signals.incidentCatalog(scope.tenantId, incident.incidentId);
     return {
       sources: plugins.map((p) => ({
         source: p.source,
@@ -739,12 +741,15 @@ export class McpIncidentReader implements IncidentReader {
   /**
    * One proxied read, refused BEFORE any provider is touched when the catalog
    * does not advertise `operation` for `source` (the same guard the
-   * investigator agent applies to its own tool calls): the refusal is
-   * recorded through `SignalsService.recordDenied` so it lands beside every
-   * other denied proxied call, and the caller gets a `SignalQueryRefusal`.
-   * An advertised operation goes through `SignalsService.invoke`, which
-   * audits the call under `mcp-grant:<grantId>` with the human as metadata,
-   * and returns the provider's envelope verbatim, `partial` included.
+   * investigator agent applies to its own tool calls), or when `source` is
+   * connected but outside the sources the room attached (the same check the
+   * incident-scoped invoke route makes, `SignalsService.checkIncidentRead`):
+   * the refusal is recorded through `SignalsService.recordDenied` so it lands
+   * beside every other denied proxied call, and the caller gets a
+   * `SignalQueryRefusal`. An advertised, in-scope operation goes through
+   * `SignalsService.invoke`, which audits the call under `mcp-grant:<grantId>`
+   * with the human as metadata, and returns the provider's envelope verbatim,
+   * `partial` included.
    */
   async querySignals(
     scope: SessionScope,
@@ -754,15 +759,20 @@ export class McpIncidentReader implements IncidentReader {
     const ctx = { tenantId: scope.tenantId, actorId: scope.sub };
     const params = args.params ?? {};
     const attribution = this.signalsAttribution(scope);
-    const catalog = await this.signals.listPlugins(scope.tenantId);
-    const entries = catalog.filter(
-      (p) => p.source === args.source && (!args.connection || p.connectionId === args.connection),
-    );
-    const refuse = async (reason: SignalQueryRefusal['reason']): Promise<SignalQueryRefusal> => {
+    const refuse = async (reason: SignalQueryRefusal['reason'], detail?: string): Promise<SignalQueryRefusal> => {
       await this.signals.recordDenied(ctx, args.source, args.operation, params, reason, incident.incidentId, attribution);
-      return { refused: true, reason };
+      return { refused: true, reason, ...(detail ? { detail } : {}) };
     };
-    if (entries.length === 0) return refuse('unknown-source');
+    const catalog = await this.signals.listPlugins(scope.tenantId);
+    // Not connected at all: say so before talking about the room's scope,
+    // which would otherwise suggest attaching a source nobody can attach.
+    if (!catalog.some((p) => p.source === args.source && (!args.connection || p.connectionId === args.connection))) {
+      return refuse('unknown-source');
+    }
+    const scoped = await this.signals.checkIncidentRead(scope.tenantId, incident.incidentId, args.source, args.connection);
+    if (!scoped.allowed) return refuse(scoped.code, scoped.reason);
+    const connection = scoped.connectionId;
+    const entries = catalog.filter((p) => p.source === args.source && (!connection || p.connectionId === connection));
     if (!entries.some((p) => p.operations.some((o) => o.operation === args.operation))) {
       return refuse('unknown-operation');
     }
@@ -772,7 +782,7 @@ export class McpIncidentReader implements IncidentReader {
       params,
       {
         ...ctx,
-        ...(args.connection ? { connectionId: args.connection } : {}),
+        ...(connection ? { connectionId: connection } : {}),
         ...(args.account ? { accountId: args.account } : {}),
       },
       incident.incidentId,

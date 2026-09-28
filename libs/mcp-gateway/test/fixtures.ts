@@ -283,6 +283,13 @@ export class SpyReader implements IncidentReader {
   ): Promise<SignalQueryView | SignalQueryRefusal> {
     this.calls.push(`querySignals:${i.incidentId}:${args.source}.${args.operation}`);
     if (args.operation === 'deleteEverything') return { refused: true, reason: 'unknown-operation' };
+    if (args.source === 'datadog') {
+      return {
+        refused: true,
+        reason: 'outside-room-scope',
+        detail: 'outside-room-scope: datadog is not one of the sources attached to this room (Loki). get_signal_catalog lists only those.',
+      };
+    }
     return {
       source: args.source,
       operation: args.operation,

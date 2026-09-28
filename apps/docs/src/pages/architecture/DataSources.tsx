@@ -84,7 +84,7 @@ export function DataSourcesArchitectureDoc(): React.ReactElement {
           connection appears in it with no code change anywhere.
         </p>
         <p>
-          Three readers see the same catalog, byte for byte: Beacon, the platform's own
+          Three readers see the same catalog: Beacon, the platform's own
           investigator; an agent that joins the war room from a terminal through Landfall Edge (and
           the <span className="mono">landfall</span> CLI); and an agent that joins through the
           hosted manager connector. The joining agents read it through{' '}
@@ -93,6 +93,16 @@ export function DataSourcesArchitectureDoc(): React.ReactElement {
           routes under the joining agent's grant. A read is refused with the same reasons the
           routes give: no grant, resolved incident, source not connected, operation not
           advertised, source not installed.
+        </p>
+        <p>
+          When people in the room attach a source (the composer&apos;s <strong>+</strong> menu,
+          then <strong>Source</strong>), a joining agent&apos;s catalog narrows to it. An
+          attachment names a connection, such as <em>AWS web-edge</em>, so the catalog keeps every
+          source that connection serves (CloudWatch, GuardDuty, Security Hub and WAF for AWS) and
+          drops the organization&apos;s other connections. A read of a source outside the room&apos;s
+          attachments is refused with a reason that says which sources are attached. Attaching a
+          connection that serves no signals, such as Slack, leaves the catalog whole. Beacon is told
+          which sources are attached in its brief.
         </p>
         <div className="flow">
           <div className="flow-node">

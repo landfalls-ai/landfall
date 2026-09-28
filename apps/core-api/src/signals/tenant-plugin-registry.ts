@@ -124,6 +124,18 @@ export class TenantPluginRegistry extends PluginRegistry {
   }
 
   /**
+   * Source id → integration id over the factories THIS registry's resolver was
+   * given (never the default-registry-only `SOURCE_TO_INTEGRATION`, for the same
+   * reason `TenantCredentialResolver.invalidate` uses its own map). Names only.
+   * The room's catalog scope reads it: a `source` attachment names an
+   * integration (`aws`) while each catalog entry names a plugin source
+   * (`cloudwatch`), so the two are only comparable through this map.
+   */
+  sourceToIntegration(): Record<string, string> {
+    return this.resolver.factories.sourceToIntegration();
+  }
+
+  /**
    * Feature 20260818-202035 (US5, T035): the per-connection hint. pluggable-core US4
    * moved the per-source text into each source factory's optional `contextHint`
    * (GitHub's service→repository mapping, Buzz's channel scope, the MCP source's

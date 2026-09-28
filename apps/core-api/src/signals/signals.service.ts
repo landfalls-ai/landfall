@@ -13,26 +13,128 @@ import {
 import { projectAttachments, type FrameEvent } from '@landfall/context-frame';
 import { IncidentsService } from '../incidents/incidents.service';
 import type { TenantPluginRegistry } from './tenant-plugin-registry';
+import { SOURCE_TO_INTEGRATION } from './tenant-credential-resolver';
 import { errorMessage } from '../common/error-message';
 
 /**
+ * One live `source` attachment, as the room recorded it.
+ *
+ * The composer's '+' > Source entries are the organization's integration
+ * connections (`integrationConfig` rows, `RoomContextService.integrations`),
+ * so the attachment ref's `source` field is an INTEGRATION id (`aws`), never a
+ * plugin source (`cloudwatch`). Several plugin sources can share one
+ * integration (`cloudwatch`/`guardduty`/`securityhub`/`wafv2` all read through
+ * `aws`), which is why the scope is kept in integration terms and every
+ * catalog entry is mapped to its integration before it is compared.
+ */
+export interface AttachedSource {
+  integrationId: string;
+  /** The one connection the attachment names; absent means every connection of the integration. */
+  connectionId?: string;
+  /** The chip's label ("AWS web-edge"), used to say what IS attached when a read is refused. */
+  label: string;
+}
+
+/**
  * specs/20260921-101054-war-room-chat-context (T041, research R8, FR-024):
- * what the room has pinned that narrows a signal read — the attached `source`
- * ids and the live time window. `null` when the room has attached neither.
+ * what the room has pinned that narrows a signal read — the attached sources
+ * and the live time window. `null` when the room has attached neither.
  */
 export interface CatalogScope {
-  /** The `source` ids of every live `source` attachment; absent when none. */
-  sources?: Set<string>;
+  /** Every live `source` attachment whose integration serves signals; absent when none. */
+  sources?: AttachedSource[];
   /** The live `window` attachment (at most one, per `projectAttachments`). */
   window?: { since: string; until: string };
 }
 
-/** The scoped view of a catalog: the entries whose `source` is attached when
- * any source is, the whole catalog otherwise (an incident with only a window
- * pinned still sees every source). Pure; exported for the controller spec. */
-export function applyCatalogScope(plugins: ConnectedPlugin[], scope: CatalogScope | null): ConnectedPlugin[] {
-  if (!scope?.sources?.size) return plugins;
-  return plugins.filter((p) => scope.sources!.has(p.source));
+/** Maps a plugin source id (`cloudwatch`) to the integration serving it (`aws`). */
+export type IntegrationOf = (source: string) => string;
+
+/** The shipped source factories' own mapping. A source no factory names is
+ * treated as its own integration. */
+export const defaultIntegrationOf: IntegrationOf = (source) => SOURCE_TO_INTEGRATION[source] ?? source;
+
+function covers(attached: AttachedSource, source: string, connectionId: string | undefined, integrationOf: IntegrationOf): boolean {
+  if (integrationOf(source) !== attached.integrationId) return false;
+  return attached.connectionId === undefined || attached.connectionId === connectionId;
+}
+
+/** "A", "A and B", "A, B and C" (or "or"). */
+function plainList(items: readonly string[], conjunction: 'and' | 'or' = 'and'): string {
+  const unique = [...new Set(items)];
+  if (unique.length <= 1) return unique[0] ?? '';
+  return `${unique.slice(0, -1).join(', ')} ${conjunction} ${unique[unique.length - 1]}`;
+}
+
+/** The scoped view of a catalog: when any source is attached, the entries
+ * whose integration is attached (and, when the attachment names a connection,
+ * only that connection's entries, member-account fan-out included); the whole
+ * catalog otherwise (an incident with only a window pinned still sees every
+ * source). An attached connection the organization has since removed leaves
+ * nothing for that attachment, not a fallback to everything: the chip is still
+ * on the room. Pure; exported for the specs. */
+export function applyCatalogScope(
+  plugins: ConnectedPlugin[],
+  scope: CatalogScope | null,
+  integrationOf: IntegrationOf = defaultIntegrationOf,
+): ConnectedPlugin[] {
+  const attached = scope?.sources;
+  if (!attached?.length) return plugins;
+  return plugins.filter((p) => attached.some((a) => covers(a, p.source, p.connectionId, integrationOf)));
+}
+
+/** Whether one read of `source` falls inside the room's scope. `connectionId`
+ * on an allowed read is the connection to read: the caller's own, or the one
+ * connection the room attached for that integration when the caller named
+ * none. A refusal's `reason` is agent-facing copy in the `code: words` form the
+ * credential resolver's own refusals use. */
+export type ScopedRead =
+  | { allowed: true; connectionId?: string }
+  | { allowed: false; code: 'outside-room-scope' | 'ambiguous'; reason: string };
+
+/** The read-side twin of {@link applyCatalogScope}: a read is in scope exactly
+ * when the catalog entry it would reach survives the filter. Pure. */
+export function checkScopedRead(
+  scope: CatalogScope | null,
+  source: string,
+  connectionId: string | undefined,
+  integrationOf: IntegrationOf = defaultIntegrationOf,
+): ScopedRead {
+  const passThrough: ScopedRead = { allowed: true, ...(connectionId ? { connectionId } : {}) };
+  const attached = scope?.sources;
+  if (!attached?.length) return passThrough;
+  const integration = integrationOf(source);
+  const matching = attached.filter((a) => a.integrationId === integration);
+  if (!matching.length) {
+    return {
+      allowed: false,
+      code: 'outside-room-scope',
+      reason:
+        `outside-room-scope: ${source} is not one of the sources attached to this room (${plainList(attached.map((a) => a.label))}). ` +
+        `get_signal_catalog lists only those. Query one of them, or ask someone in the room to attach ${source} if you need it.`,
+    };
+  }
+  if (matching.some((a) => a.connectionId === undefined)) return passThrough;
+  const connections = [...new Set(matching.map((a) => a.connectionId!))];
+  const labels = plainList(matching.map((a) => a.label));
+  if (connectionId) {
+    if (connections.includes(connectionId)) return passThrough;
+    const several = connections.length > 1;
+    return {
+      allowed: false,
+      code: 'outside-room-scope',
+      reason:
+        `outside-room-scope: the ${connectionId} connection is not attached to this room. For ${source} the room attached ${labels}, ` +
+        `and get_signal_catalog lists only ${several ? 'those' : 'that'}. Query ${several ? 'one of them' : 'it'}, ` +
+        `or ask someone in the room to attach ${connectionId} if you need it.`,
+    };
+  }
+  if (connections.length === 1) return { allowed: true, connectionId: connections[0] };
+  return {
+    allowed: false,
+    code: 'ambiguous',
+    reason: `ambiguous: this room attached more than one connection for ${source} (${labels}). Name one as the connection: ${plainList(connections, 'or')}.`,
+  };
 }
 
 /** The resolved caller/entity context a plugin invocation for an incident runs under. */
@@ -108,14 +210,35 @@ export class SignalsService {
   }
 
   /**
+   * Source id → integration id over the factories the per-tenant registry
+   * resolves with (the same map `TenantCredentialResolver` keys its cache and
+   * invalidation by). A plain registry, as some unit and integration tests
+   * bind, answers from the shipped factories' map.
+   */
+  private sourceToIntegration(): Readonly<Record<string, string>> {
+    const registry = this.registry as Partial<TenantPluginRegistry>;
+    return typeof registry.sourceToIntegration === 'function' ? registry.sourceToIntegration() : SOURCE_TO_INTEGRATION;
+  }
+
+  /** {@link IntegrationOf} over {@link sourceToIntegration}, built once per call site. */
+  private integrationOf(): IntegrationOf {
+    const map = this.sourceToIntegration();
+    return (source) => map[source] ?? source;
+  }
+
+  /**
    * specs/20260921-101054-war-room-chat-context (T041): the room's catalog
    * scope, folded by `projectAttachments` over the incident's own
    * `context.attached` / `context.detached` rows (a type-filtered read, the
    * push-down `getTimelineByTenant` already offers). `null` when nothing that
    * narrows a read is attached, so a caller can tell "unscoped" from "scoped
-   * to nothing". A `source` attachment that names a connection still scopes
-   * by source id: the catalog lists one entry per connection and the agent
-   * picks the connection on the invoke, as before.
+   * to nothing".
+   *
+   * A `source` attachment is kept in integration terms (see
+   * {@link AttachedSource}). One whose integration serves no signal source at
+   * all (Slack, PagerDuty: the '+' menu lists every configured integration)
+   * does not narrow the catalog: attaching it tells people and agents what the
+   * room is about, and must not take every telemetry source away with it.
    */
   async scopeFor(tenantId: string, incidentId: string): Promise<CatalogScope | null> {
     const rows = (await this.incidents.getTimelineByTenant(tenantId, incidentId, undefined, [
@@ -123,14 +246,45 @@ export class SignalsService {
       'context.detached',
     ])) as unknown as FrameEvent[];
     const attachments = projectAttachments(rows);
-    const sources = new Set<string>();
+    const signalIntegrations = new Set(Object.values(this.sourceToIntegration()));
+    const sources: AttachedSource[] = [];
     let window: CatalogScope['window'];
     for (const a of attachments) {
-      if (a.kind === 'source' && a.ref['source']) sources.add(a.ref['source']);
+      const integrationId = a.kind === 'source' ? a.ref['source'] : undefined;
+      if (integrationId && signalIntegrations.has(integrationId)) {
+        const connectionId = a.ref['connection'];
+        sources.push({ integrationId, ...(connectionId ? { connectionId } : {}), label: a.label || integrationId });
+      }
       if (a.kind === 'window' && a.ref['since'] && a.ref['until']) window = { since: a.ref['since'], until: a.ref['until'] };
     }
-    if (!sources.size && !window) return null;
-    return { ...(sources.size ? { sources } : {}), ...(window ? { window } : {}) };
+    if (!sources.length && !window) return null;
+    return { ...(sources.length ? { sources } : {}), ...(window ? { window } : {}) };
+  }
+
+  /**
+   * The catalog a joining agent sees for this incident: the organization's
+   * connected plugins narrowed to the room's attached sources (see
+   * {@link applyCatalogScope}). The org-level `listPlugins` is never scoped.
+   */
+  async incidentCatalog(tenantId: string, incidentId: string): Promise<ConnectedPlugin[]> {
+    const [plugins, scope] = await Promise.all([this.listPlugins(tenantId), this.scopeFor(tenantId, incidentId)]);
+    return applyCatalogScope(plugins, scope, this.integrationOf());
+  }
+
+  /**
+   * Whether an agent's read of `source` for this incident falls inside the
+   * room's scope, and which connection to read when the room pinned one. The
+   * incident-scoped invoke route and the hosted connector's `query_signals`
+   * both ask this, so a source the catalog does not list cannot be read by
+   * naming it anyway (see {@link checkScopedRead}).
+   */
+  async checkIncidentRead(
+    tenantId: string,
+    incidentId: string,
+    source: string,
+    connectionId?: string,
+  ): Promise<ScopedRead> {
+    return checkScopedRead(await this.scopeFor(tenantId, incidentId), source, connectionId, this.integrationOf());
   }
 
   /**
