@@ -717,7 +717,12 @@ export interface SignalQueryArgs {
  * NOT this shape (it is a `SignalQueryView` with `partial: true`). */
 export interface SignalQueryRefusal {
   refused: true;
-  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account';
+  /** `outside-room-scope`: the source is connected, but the people in the
+   * room attached other sources, so the incident's catalog does not list it. */
+  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account' | 'outside-room-scope';
+  /** Plain words for the agent, when the reason alone does not say what to do
+   * next (which sources ARE attached, which connection to name). */
+  detail?: string;
 }
 
 /** `query_signals` result: the provider's `RawResult` envelope, verbatim.

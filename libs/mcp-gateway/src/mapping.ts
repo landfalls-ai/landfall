@@ -346,7 +346,7 @@ export async function dispatchTool(
       /* istanbul ignore next: parsed above; the guard keeps the narrowing honest. */
       if (!signalQuery || !signalQuery.ok) return err('query_signals needs a source and an operation (see get_signal_catalog)');
       const view = await reader.querySignals(scope, incident, signalQuery.args);
-      if ('refused' in view) return err(`not permitted: ${view.reason}`);
+      if ('refused' in view) return err(`not permitted: ${view.detail ?? view.reason}`);
       return ok({ ...maskRawIdentifiers(view), ...assumedNote });
     }
     case 'acknowledge_incident': {
