@@ -20,6 +20,7 @@
 // use (matching PrometheusIntegrationAdapter.verify()'s own precedent of calling a real API
 // endpoint, not a bare readiness probe).
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import { ALLOW_PLAIN_HTTP_PRIVATE_FIELD } from './plain-http-private';
 
 export class LokiIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'loki';
@@ -63,6 +64,7 @@ export class LokiIntegrationAdapter implements IntegrationAdapter {
         required: false,
         help: 'Paired with the basic auth username above.',
       },
+      ALLOW_PLAIN_HTTP_PRIVATE_FIELD,
     ],
   };
 

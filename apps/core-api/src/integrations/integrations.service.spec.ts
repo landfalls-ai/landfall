@@ -322,3 +322,75 @@ describe('IntegrationsService — validateReferences wiring (senior design revie
     expect(view.nonSecrets.escalationPolicyIds).toBe('PDEFAULT'); // default policy: completely unaffected
   });
 });
+
+// The per-connection `allowPlainHttpPrivate` opt-in: production's only path to a
+// plain-http self-hosted Prometheus/Loki/Grafana/remote source. `allowInsecureUrls`
+// stays OFF in every case below, which is what production looks like.
+describe('IntegrationsService.checkUrlFields — allowPlainHttpPrivate (per-connection opt-in)', () => {
+  it('refuses plain http to a private address by default, as today', async () => {
+    const { service } = build({ allowInsecureUrls: false });
+    expect(await service.checkUrlFields('prometheus', { baseUrl: 'http://10.0.1.60:9090' })).toEqual({
+      error: 'url_refused',
+      field: 'baseUrl',
+      reason: 'scheme_not_https',
+    });
+  });
+
+  it.each([
+    ['prometheus', { baseUrl: 'http://10.0.1.60:9090' }],
+    ['loki', { baseUrl: 'http://192.168.10.4:3100' }],
+    ['grafana', { baseUrl: 'http://172.20.0.3:3000', serviceAccountToken: 'x' }],
+    ['remote-source', { baseUrl: 'http://[fd00::60]:8080', transport: 'http' }],
+  ])('allows plain http to a private address for %s with the opt-in (boolean or form string)', async (id, config) => {
+    const { service } = build({ allowInsecureUrls: false });
+    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: true })).toBeUndefined();
+    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: 'true' })).toBeUndefined();
+    expect(await service.checkUrlFields(id, { ...config, allowPlainHttpPrivate: 'false' })).toMatchObject({
+      reason: 'scheme_not_https',
+    });
+  });
+
+  it.each([
+    ['http://8.8.8.8:9090', 'scheme_not_https'],
+    ['http://100.64.0.1:9090', 'scheme_not_https'],
+    ['http://127.0.0.1:9090', 'loopback'],
+    ['http://169.254.169.254/', 'link-local'],
+  ])('still refuses %s over plain http with the opt-in (reason %s)', async (baseUrl, reason) => {
+    const { service } = build({ allowInsecureUrls: false });
+    expect(await service.checkUrlFields('prometheus', { baseUrl, allowPlainHttpPrivate: true })).toEqual({
+      error: 'url_refused',
+      field: 'baseUrl',
+      reason,
+    });
+  });
+
+  it('has no effect on a strict-tier provider (AWS endpoint): no private address is reachable there at all', async () => {
+    const { service } = build({ allowInsecureUrls: false });
+    expect(
+      await service.checkUrlFields('aws', { endpoint: 'http://10.0.0.5/', allowPlainHttpPrivate: true }),
+    ).toMatchObject({ error: 'url_refused', field: 'endpoint' });
+  });
+
+  it('patchConfig judges the stored opt-in and the patched URL together', async () => {
+    const { service, stored } = build({ allowInsecureUrls: false });
+    const row = {
+      tenantId: 'tenant-1',
+      integrationId: 'prometheus',
+      connectionId: 'default',
+      configured: true,
+      nonSecrets: { baseUrl: 'https://prometheus.example.com', allowPlainHttpPrivate: true },
+      secretKeys: [],
+      secrets: {},
+      configuredAt: new Date().toISOString(),
+    };
+    stored.set('tenant-1:prometheus:default', row);
+    // The stored opt-in covers a patch that only moves the URL to a private http address.
+    const view = await service.patchConfig('landfall', 'prometheus', 'default', { baseUrl: 'http://10.0.1.60:9090' });
+    expect(view.nonSecrets).toMatchObject({ baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: true });
+    // Turning the opt-in off while the URL is plain http is refused, never persisted.
+    const refused = await refusal(() =>
+      service.patchConfig('landfall', 'prometheus', 'default', { allowPlainHttpPrivate: false }),
+    );
+    expect(refused).toEqual({ error: 'url_refused', field: 'baseUrl', reason: 'scheme_not_https' });
+  });
+});

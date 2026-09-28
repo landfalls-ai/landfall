@@ -29,6 +29,8 @@ export {
   safeFetch,
   safeFetchJson,
   resolveAndValidate,
+  isPlainHttpPrivateAddress,
+  PLAIN_HTTP_PRIVATE_HINT,
   SafeFetchError,
   DEFAULTS,
   SIZE_CAPS,

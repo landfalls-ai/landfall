@@ -122,15 +122,34 @@ export function ProviderDetail({
           )}
         </div>
         <div className="integ-form">
-          {provider.configSchema.fields.map((f) => (
-            <label key={f.key}>
-              <span className="ds-field-label">
-                {f.label}
-                {f.required ? ' *' : ''}
-              </span>
-              {field(f)}
-            </label>
-          ))}
+          {provider.configSchema.fields.map((f) =>
+            f.type === 'boolean' ? (
+              // A checkbox setting, e.g. the self-hosted providers' "allow plain http
+              // to a private address". Unlike text fields it shows the STORED value,
+              // since an unchecked box would otherwise misstate a setting that is on.
+              // The whole integrations surface is admin-only (the listing route is
+              // admin-gated), so only an org admin ever sees or changes it.
+              <label key={f.key} className="integ-check">
+                <input
+                  type="checkbox"
+                  checked={isChecked(values[f.key] ?? provider.nonSecrets?.[f.key])}
+                  onChange={(e) => setField(f.key, e.target.checked ? 'true' : 'false')}
+                />
+                <span>
+                  <span className="ds-field-label">{f.label}</span>
+                  {f.help && <span className="integ-check-help">{f.help}</span>}
+                </span>
+              </label>
+            ) : (
+              <label key={f.key}>
+                <span className="ds-field-label">
+                  {f.label}
+                  {f.required ? ' *' : ''}
+                </span>
+                {field(f)}
+              </label>
+            ),
+          )}
         </div>
       </div>
 
@@ -177,6 +196,11 @@ export function ProviderDetail({
       </div>
     </aside>
   );
+}
+
+/** A stored or form value for a `boolean` field: on only for `true`/`'true'`. */
+function isChecked(v: unknown): boolean {
+  return v === true || v === 'true';
 }
 
 /** The docs site's origin, from the host (P3a) — `VITE_DOCS_BASE` on the

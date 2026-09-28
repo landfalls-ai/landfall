@@ -147,6 +147,7 @@ export function LokiDoc(): React.ReactElement {
             <li>Confirm the base URL is reachable FROM wherever core-api runs, not just from your own browser/laptop. The two are frequently on different networks.</li>
             <li>A 401/403 usually means a missing or wrong tenant id. Most self-hosted and every Grafana Cloud Loki run multi-tenant by default.</li>
             <li>If your Loki requires auth, confirm you've set exactly one of bearer token OR basic auth. A bearer token takes precedence when both are present.</li>
+            <li>A plain <span className="mono">http://</span> URL is refused unless an org admin ticks <strong>Allow plain http to a private address</strong> on this connection. It then works only when the host resolves to a private address (10.x, 172.16 to 31.x, 192.168.x or fc00::/7); loopback, link-local, shared and public addresses still need https. Use https wherever your Loki has it.</li>
             <li>The base URL should be the origin only (e.g. <span className="mono">http://loki.internal:3100</span>). Landfall appends <span className="mono">/loki/api/v1/…</span> itself.</li>
           </ul>
         </div>

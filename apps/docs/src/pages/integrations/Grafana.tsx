@@ -193,6 +193,7 @@ export function GrafanaDoc(): React.ReactElement {
               browser/laptop. The two are frequently on different networks.
             </li>
             <li>A 401/403 usually means the token was revoked, expired, or mistyped.</li>
+            <li>A plain <span className="mono">http://</span> URL is refused unless an org admin ticks <strong>Allow plain http to a private address</strong> on this connection. It then works only when the host resolves to a private address (10.x, 172.16 to 31.x, 192.168.x or fc00::/7); loopback, link-local, shared and public addresses still need https. Use https wherever your Grafana has it.</li>
             <li>
               The base URL should be the origin only (e.g.{' '}
               <span className="mono">http://grafana.internal:3000</span>). Landfall appends{' '}

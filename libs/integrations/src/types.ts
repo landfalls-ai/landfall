@@ -14,7 +14,8 @@ export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-rea
 export interface ConfigField {
   key: string;
   label: string;
-  type: 'text' | 'secret' | 'url' | 'select';
+  /** `boolean` renders as a checkbox; its value is sent as `true`/`'true'` (on) or absent/false (off). */
+  type: 'text' | 'secret' | 'url' | 'select' | 'boolean';
   required?: boolean;
   help?: string;
   options?: string[]; // for type 'select'

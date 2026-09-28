@@ -378,3 +378,141 @@ describe('resolveAndValidate — DNS rebinding (FR-034)', () => {
     ).rejects.toMatchObject({ reason: 'dns_failure' });
   });
 });
+
+describe('resolveAndValidate — allowPlainHttpToPrivate (per-connection private-network http opt-in)', () => {
+  const lax = { addressPolicy: 'allow-private' as const };
+
+  it('refuses plain http by default, and the refusal names the setting for a self-hosted provider', async () => {
+    const err = await resolveAndValidate('http://10.0.1.60:9090/', lax).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SafeFetchError);
+    expect(err).toMatchObject({ reason: 'scheme_not_https' });
+    expect((err as Error).message).toContain('only https is permitted for provider URLs');
+    expect((err as Error).message).toContain('an org admin can allow plain http to a private address on this connection');
+  });
+
+  it('does not mention the setting on a strict (public-only) caller, where no such setting exists', async () => {
+    const err = await resolveAndValidate('http://example.test/').catch((e: unknown) => e);
+    expect(err).toMatchObject({ reason: 'scheme_not_https' });
+    expect((err as Error).message).not.toContain('org admin');
+  });
+
+  it.each([
+    ['http://10.0.1.60:9090/api/v1/query', '10.0.1.60'],
+    ['http://172.16.4.2:3000/', '172.16.4.2'],
+    ['http://192.168.1.20:3100/', '192.168.1.20'],
+    ['http://[fd00::1]:9090/', 'fd00::1'],
+    ['http://[::ffff:10.0.0.9]/', '::ffff:a00:9'], // WHATWG URL normalizes the mapped form,
+  ])('allows %s with the opt-in', async (url, address) => {
+    const resolved = await resolveAndValidate(url, { ...lax, allowPlainHttpToPrivate: true });
+    expect(resolved.address).toBe(address);
+  });
+
+  it.each([
+    ['http://127.0.0.1:9090/'],
+    ['http://[::1]:9090/'],
+    ['http://169.254.169.254/latest/meta-data/'],
+    ['http://[::ffff:169.254.169.254]/'],
+    ['http://[fe80::1]/'],
+    ['http://100.64.0.1/'],
+    ['http://93.184.216.34/'],
+    ['http://8.8.8.8/'],
+  ])('still refuses %s with the opt-in', async (url) => {
+    await expect(
+      resolveAndValidate(url, { ...lax, allowPlainHttpToPrivate: true }),
+    ).rejects.toBeInstanceOf(SafeFetchError);
+  });
+
+  it('refuses CGNAT over plain http even though the allow-private tier permits it over https', async () => {
+    await expect(resolveAndValidate('https://100.64.0.1/', lax)).resolves.toMatchObject({ address: '100.64.0.1' });
+    await expect(
+      resolveAndValidate('http://100.64.0.1/', { ...lax, allowPlainHttpToPrivate: true }),
+    ).rejects.toMatchObject({ reason: 'scheme_not_https' });
+  });
+
+  it('refuses a public address over plain http with the opt-in, naming the private-only rule', async () => {
+    const err = await resolveAndValidate('http://93.184.216.34/', { ...lax, allowPlainHttpToPrivate: true }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toMatchObject({ reason: 'scheme_not_https' });
+    expect((err as Error).message).toContain('only to a private address');
+  });
+
+  it('never permits a non-http scheme', async () => {
+    for (const url of ['file:///etc/passwd', 'gopher://10.0.0.1/', 'ftp://10.0.0.1/']) {
+      await expect(
+        resolveAndValidate(url, { ...lax, allowPlainHttpToPrivate: true }),
+      ).rejects.toMatchObject({ reason: 'scheme_not_https' });
+    }
+  });
+
+  describe('over DNS', () => {
+    const dns = require('node:dns') as typeof import('node:dns');
+    const original = dns.promises.lookup;
+    afterEach(() => {
+      (dns.promises as { lookup: unknown }).lookup = original;
+    });
+
+    it('allows a self-hosted name (http://prometheus:9090) that resolves only to private addresses', async () => {
+      (dns.promises as { lookup: unknown }).lookup = async () => [
+        { address: '10.0.1.60', family: 4 },
+        { address: 'fd12:3456::60', family: 6 },
+      ];
+      const resolved = await resolveAndValidate('http://prometheus:9090/', { ...lax, allowPlainHttpToPrivate: true });
+      expect(resolved.address).toBe('10.0.1.60');
+    });
+
+    it('refuses a name answering with one private and one CGNAT address over plain http', async () => {
+      (dns.promises as { lookup: unknown }).lookup = async () => [
+        { address: '10.0.1.60', family: 4 },
+        { address: '100.64.1.1', family: 4 },
+      ];
+      await expect(
+        resolveAndValidate('http://grafana.internal:3000/', { ...lax, allowPlainHttpToPrivate: true }),
+      ).rejects.toMatchObject({ reason: 'scheme_not_https' });
+    });
+
+    it('refuses a name resolving to a public address over plain http', async () => {
+      (dns.promises as { lookup: unknown }).lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+      await expect(
+        resolveAndValidate('http://loki.example.com:3100/', { ...lax, allowPlainHttpToPrivate: true }),
+      ).rejects.toMatchObject({ reason: 'scheme_not_https' });
+    });
+  });
+});
+
+describe('safeFetch — allowPlainHttpToPrivate judges with the real classifier', () => {
+  let server: Server;
+  let port: number;
+
+  beforeAll(async () => {
+    server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    port = await listen(server);
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  // A test process can only listen on loopback, so a successful end-to-end
+  // plain-http fetch to a private address cannot be staged here; the allowed
+  // cases are proven through resolveAndValidate above, which is exactly what
+  // safeFetch calls afresh on the first request AND on every redirect hop.
+  // What CAN be proven end to end is that the private-only rule is never
+  // loosened by the classifier test seam: an override that lets the tier pass
+  // loopback still does not let plain http connect to it.
+  it('refuses loopback over plain http without connecting, even when an override passes the tier', async () => {
+    const rec = recorder();
+    await expect(
+      safeFetch(`http://127.0.0.1:${port}/`, {
+        addressPolicy: 'allow-private',
+        allowPlainHttpToPrivate: true,
+        onConnect: rec.onConnect,
+        ...allowOwnListener,
+      }),
+    ).rejects.toMatchObject({ reason: 'scheme_not_https' });
+    expect(rec.connections).toHaveLength(0);
+  });
+});

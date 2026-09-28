@@ -47,6 +47,7 @@ import {
   // are public) — registered unconditionally, unlike the dev-gated fake source above.
   VendorStatusIntegrationAdapter,
   findUrlFields,
+  allowsPlainHttpToPrivate,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -352,7 +353,14 @@ export class IntegrationsService {
     // production, the same gate Buzz's http relay uses above; a production connection is https/grpcs.
     this.registry.register(
       new RemoteSourceIntegrationAdapter((connection, ctx) =>
-        probeRemoteSource({ ...connection, insecure: this.config.nodeEnv !== 'production', fetchImpl: ctx.fetchImpl }),
+        probeRemoteSource({
+          ...connection,
+          // Also plaintext when the connection's admin-set private-network opt-in is on
+          // (http transport only). `checkUrlFields` has already required every resolved
+          // address to be private/unique-local before any verify reaches this probe.
+          insecure: this.config.nodeEnv !== 'production' || connection.allowPlainHttpPrivate === true,
+          fetchImpl: ctx.fetchImpl,
+        }),
       ),
     );
   }
@@ -414,6 +422,13 @@ export class IntegrationsService {
     // closed to the strict default (no insecure http) rather than throwing.
     const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
     const addressPolicy = addressPolicyForProvider(id);
+    // The connection's own admin-set opt-in (`allowPlainHttpPrivate`, a non-secret
+    // field on the self-hosted providers only): plain http is then accepted in any
+    // environment, but only when every resolved address is RFC 1918 private or IPv6
+    // unique-local. Loopback, link-local/metadata, CGNAT and public stay refused over
+    // http. Read from the SAME config being checked (for `patchConfig`, the merged
+    // stored+partial config), so the setting and the URL are judged together.
+    const allowPlainHttpToPrivate = addressPolicy === 'allow-private' && allowsPlainHttpToPrivate(config);
     // R6: widen loopback/private/CGNAT/unique-local ONLY in the local-dev/CI
     // escape hatch — composed with, never a replacement for, the per-provider
     // AddressPolicy tier above (link-local/cloud-metadata is refused by
@@ -427,6 +442,7 @@ export class IntegrationsService {
       try {
         await resolveAndValidate(String(raw), {
           allowInsecureHttp,
+          allowPlainHttpToPrivate,
           addressPolicy,
           classifyAddressOverride,
           classifyHostnameOverride,

@@ -59,7 +59,7 @@ describe('IntegrationsService, remote source (20260906-204144-data-source-sdk)',
     const { service } = build();
     const listed = (await service.listProviders('acme')).providers.find((p) => p.id === 'remote-source');
     expect(listed).toBeDefined();
-    expect(listed!.configSchema.fields.map((f) => f.key)).toEqual(['baseUrl', 'transport', 'bearerToken', 'clientCert', 'clientKey']);
+    expect(listed!.configSchema.fields.map((f) => f.key)).toEqual(['baseUrl', 'transport', 'bearerToken', 'clientCert', 'clientKey', 'allowPlainHttpPrivate']);
   });
 
   it('configure verifies before save and stores the captured capabilities in nonSecrets', async () => {
