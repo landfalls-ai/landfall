@@ -137,8 +137,17 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * removed or renamed and no verb moves between modes; join_war_room's only
  * schema change is a description on `shareUrl`. The Minimum-tier counts below
  * are unchanged and were re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-09-29 to c2a25a3 (landfall-cli v0.8.14: #35 and #36, the CLI halves
+ * of monorepo #2284 and #2285): the Stop hook informs instead of blocking, Codex gets
+ * room news with the person's next message, refused shares are reported, widget
+ * payloads are checked locally, suggest-only wording, the status line names the room
+ * and shows votes awaited, a readable signal catalog, bounded query_signals output,
+ * and room news treated as information. No tool is added, removed or renamed and no
+ * verb moves between modes; the Minimum-tier counts are unchanged and were
+ * re-verified against this pin, not assumed.
  */
-export const CLI_PINNED_COMMIT = 'a355ef0d655d11e38f00a21101c2bc03c18d28dc';
+export const CLI_PINNED_COMMIT = 'c2a25a393ce30fbef8a445f63b12d6706f3cc66d';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
