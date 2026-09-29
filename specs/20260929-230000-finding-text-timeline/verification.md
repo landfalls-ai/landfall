@@ -97,7 +97,7 @@ What checks it now (SC-007):
 
 - `stripLayout.test.ts`: every rule (FR-014a to FR-014f) on 15 timelines (the new 12-statement
   `timeline.fixture.json` gallery plus the regression set's 3) at 240, 320, 480 and 720px, with no
-  line and then each line in turn being read. 162 tests.
+  line and then each line in turn being read. 156 tests.
 - Each check was broken on purpose and caught:
 
   | Deliberate breakage | Tests failing |
