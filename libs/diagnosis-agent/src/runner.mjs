@@ -120,7 +120,7 @@ export function withRunbookResources(ctx, runbooks) {
  * @param {Pick<RunInvestigationOptions, 'focus' | 'scope' | 'runbooks'>} [extras]
  */
 export function buildOpeningPrompt(ctx, extras = {}) {
-  const scopeLine = renderScope(ctx);
+  const scopeLine = `${renderClock(ctx)}${renderScope(ctx)}`;
   const sections = [renderFocus(extras.focus), renderRunScope(extras.scope), renderRunbooks(extras.runbooks)].filter(Boolean);
   const tail = sections.length ? `\n\n${sections.join('\n\n')}` : '';
 
@@ -173,6 +173,21 @@ export function renderWidgetCatalog(ctx) {
     'place name, groupBy "Region"), plus the same read as a "chart"; ' +
     '(3) the health of the dependent component the incident names (a load balancer\'s healthy host count, a pool size, a queue depth) ' +
     'as a "stat". A canvas with only the status card is not finished.'
+  );
+}
+
+/**
+ * The date and time, from the server's clock (TRUSTED). Without it the model knew the times
+ * of day in the findings but not the date, and wrote widget windows in 2024 that read nothing.
+ * Empty when the run carries no clock (the fixture path), so that prompt is unchanged.
+ * @param {import('./ports.d.mts').AgentContext} ctx
+ */
+export function renderClock(ctx) {
+  if (!ctx.now) return '';
+  const opened = ctx.openedAt ? ` The incident opened at ${ctx.openedAt}.` : '';
+  return (
+    `It is now ${ctx.now} (UTC).${opened} Give every widget window either as a lookback ` +
+    `(e.g. "3h") or as full UTC timestamps on this date. `
   );
 }
 

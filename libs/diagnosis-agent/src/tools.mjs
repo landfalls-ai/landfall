@@ -148,6 +148,19 @@ export function buildTools(ctx, ports) {
   };
   const scopeList = () => `Scope resources: ${ctx.scope.resources.join(', ')}.`;
 
+  // Every read that answered this run. A widget re-runs the read it shows, so one that names
+  // a read's params but not its operation takes that read's operation, not its type's default.
+  /** @type {Array<{ source: string; operation: string; resource: string; connection?: string; params?: Record<string, unknown> }>} */
+  const reads = [];
+  const TIME_KEYS = new Set(['StartTime', 'EndTime', 'startTime', 'endTime', 'start', 'end', 'from', 'to']);
+  /** A read's params without its time bounds (the widget's window supplies those). @param {unknown} p */
+  const withoutTime = (p) =>
+    JSON.stringify(
+      Object.entries(p && typeof p === 'object' ? /** @type {Record<string, unknown>} */ (p) : {})
+        .filter(([k]) => !TIME_KEYS.has(k))
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+
   // specs/20260921-101054-war-room-chat-context (T024, research.md R5): narrate
   // one `step` line before a tool does its real work. Fire-and-forget and
   // fail-safe: a host whose narrate throws must never turn a read into a tool
@@ -317,6 +330,7 @@ export function buildTools(ctx, ports) {
       const error = raw && typeof raw === 'object' && 'error' in raw ? raw.error : undefined;
       const failed = Boolean(error);
       ports.narrate?.({ kind: failed ? 'query-failed' : 'query', ...i, ...(failed ? { error: String(error) } : {}) });
+      if (!failed) reads.push({ source: i.source, operation: i.operation, resource: i.resource, connection: i.connection, params: i.params });
       return JSON.stringify(raw);
     },
   });
@@ -463,7 +477,10 @@ export function buildTools(ctx, ports) {
       widgetType: z.enum(buildableTypes),
       title: z.string().describe('a short, specific card title (e.g. "5xx rate by region")'),
       source: z.string().optional().describe('the source you read from (defaults to the resource\'s capability)'),
-      operation: z.string().optional().describe('the operation you read with (defaults by widget type)'),
+      operation: z
+        .string()
+        .optional()
+        .describe('the operation you read with in query_metric. Pass it: left out, it is taken from a matching read this run, else refused on a read slot'),
       resource: z
         .string()
         .optional()
@@ -487,6 +504,29 @@ export function buildTools(ctx, ports) {
     // refuses to keep retrying a widget that structurally cannot ever resolve.
     callback: (i) => {
       step('add_widget', i);
+      // A window far from now reads nothing. Without the date, Beacon wrote 2024 windows
+      // (2026-09-29). Checked only when the run carries the server's clock (the live path).
+      const nowMs = ctx.now ? Date.parse(ctx.now) : NaN;
+      if (Number.isFinite(nowMs) && i.window && 'from' in i.window) {
+        const from = Date.parse(i.window.from);
+        const to = Date.parse(i.window.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to > nowMs + 3_600_000 || from < nowMs - 30 * 86_400_000) {
+          return `REJECTED: the window ${i.window.from} to ${i.window.to} is not near now (${ctx.now}). Use a lookback such as {"lookback": "3h"}, or omit window for the incident window.`;
+        }
+      }
+      // Left without an operation, a widget fell to its type's default (a metrics chart reads
+      // getMetricStatistics), which with getMetricData's params failed at every render
+      // ("'NoneType' object is not iterable", 2026-09-29).
+      if (!isPlatformBuilt(i.widgetType) && !i.operation) {
+        const read = [...reads]
+          .reverse()
+          .find((r) => r.resource === i.resource && (!i.source || r.source === i.source) && withoutTime(r.params) === withoutTime(i.params));
+        if (read) {
+          i = { ...i, source: i.source ?? read.source, operation: read.operation, connection: i.connection ?? read.connection };
+        } else if (isSlot(i.resource)) {
+          return 'REJECTED: pass `operation`, the one you read these params with in query_metric, so the widget re-runs the same read.';
+        }
+      }
       // A platform-built widget reads Landfall's own tenant-scoped records, not a
       // telemetry source, so the scope guard has nothing to check; it names a subject.
       if (isPlatformBuilt(i.widgetType)) {

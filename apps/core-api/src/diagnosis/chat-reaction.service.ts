@@ -47,6 +47,13 @@ import { withTimeout } from '../common/with-timeout';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
+/** `{ openedAt }` from the timeline's `incident.opened`, as ISO UTC; `{}` when it has none. */
+export function openedAtOf(timeline: ReadonlyArray<{ type?: string; occurredAt?: unknown }>): { openedAt?: string } {
+  const at = timeline.find((e) => e.type === 'incident.opened')?.occurredAt;
+  const ms = at instanceof Date ? at.getTime() : typeof at === 'string' ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? { openedAt: new Date(ms).toISOString() } : {};
+}
+
 
 /** A loose "has this happened before"-style question (FR-009) — deliberately
  * generous rather than a narrow keyword match, since a missed match just means
@@ -525,6 +532,9 @@ export class ChatReactionService implements OnModuleInit {
       },
       // Feature 20260904-130050: same catalog as the full investigation's ctx.
       widgetCatalog: catalogForAgents(),
+      // The date as well as the time of day: without it Beacon wrote widget windows in 2024.
+      now: new Date().toISOString(),
+      ...openedAtOf(timeline),
     };
 
     // Every tool call the model makes narrates to the SAME agent.query timeline
