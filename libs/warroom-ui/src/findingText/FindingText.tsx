@@ -48,13 +48,14 @@ function lineParts(l: BriefLine): { label: string | null; body: string } {
   return { label: null, body: l.text };
 }
 
-// Layout effects run before paint in a browser; on a server there is nothing
-// to measure, and React warns about useLayoutEffect there.
-const useIsoLayoutEffect = typeof window === 'undefined' ? React.useEffect : React.useLayoutEffect;
+// A layout effect measures before paint in a browser. Without a DOM (a server,
+// a string render in tests, where `window` may be a stub) React warns about
+// it and there is nothing to measure, so use a plain effect there.
+const useIsoLayoutEffect = typeof document === 'undefined' ? React.useEffect : React.useLayoutEffect;
 
-/** The plot's width in pixels, kept current as the panel resizes. */
-function usePlotWidth(ref: React.RefObject<HTMLElement>): number {
-  const [width, setWidth] = React.useState(520);
+/** An element's width in pixels, kept current as the panel resizes. */
+function useWidth(ref: React.RefObject<HTMLElement>, fallback: number): number {
+  const [width, setWidth] = React.useState(fallback);
   useIsoLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
@@ -70,13 +71,15 @@ function usePlotWidth(ref: React.RefObject<HTMLElement>): number {
   return width;
 }
 
-/** Text width in the plot's own font, so labels are placed where they will
- * actually be drawn. Falls back to an estimate outside a browser. */
-function useTextMeasure(ref: React.RefObject<HTMLElement>): Measure {
+/** Text width in the strip's own fonts (the plot's mono, the body's sans), so
+ * words are placed where they will actually be drawn. Falls back to an
+ * estimate outside a browser. */
+function useTextMeasure(plot: React.RefObject<HTMLElement>, root: React.RefObject<HTMLElement>): Measure {
   const [measure, setMeasure] = React.useState<Measure>(() => estimate);
   useIsoLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || typeof document === 'undefined') return;
+    const p = plot.current;
+    const r = root.current;
+    if (!p || !r || typeof document === 'undefined') return;
     let ctx: CanvasRenderingContext2D | null = null;
     try {
       ctx = document.createElement('canvas').getContext('2d');
@@ -84,22 +87,25 @@ function useTextMeasure(ref: React.RefObject<HTMLElement>): Measure {
       ctx = null;
     }
     if (!ctx) return;
-    const family = getComputedStyle(el).fontFamily;
+    const faces = { mono: getComputedStyle(p).fontFamily, sans: getComputedStyle(r).fontFamily };
     const cache = new Map<string, number>();
     const c = ctx;
-    setMeasure(() => (text: string, px: number) => {
-      const key = px + '|' + text;
+    setMeasure(() => (text: string, px: number, face: 'mono' | 'sans' = 'mono') => {
+      const key = face + px + '|' + text;
       let w = cache.get(key);
       if (w == null) {
-        c.font = `${px}px ${family}`;
+        c.font = `${px}px ${faces[face]}`;
         w = c.measureText(text).width;
         cache.set(key, w);
       }
       return w;
     });
-  }, [ref]);
+  }, [plot, root]);
   return measure;
 }
+
+/** The phone layout is for a strip this narrow (the prototype's phone rules). */
+const COMPACT_BELOW = 440;
 
 function Timeline({
   steps,
@@ -115,19 +121,44 @@ function Timeline({
   onLane: (i: number) => void;
 }): React.ReactElement {
   const [all, setAll] = React.useState(false);
+  const stripRef = React.useRef<HTMLDivElement>(null);
   const plotRef = React.useRef<HTMLDivElement>(null);
-  const width = usePlotWidth(plotRef);
-  const measure = useTextMeasure(plotRef);
+  const titleRef = React.useRef<HTMLSpanElement>(null);
+  const rangeRef = React.useRef<HTMLSpanElement>(null);
+  const stripWidth = useWidth(stripRef, 720);
+  const width = useWidth(plotRef, 520);
+  const measure = useTextMeasure(plotRef, stripRef);
+  const compact = stripWidth < COMPACT_BELOW;
+  const [head, setHead] = React.useState({ title: 0, range: 0, column: 0 });
+  useIsoLayoutEffect(() => {
+    const t = titleRef.current?.offsetWidth ?? 0;
+    const r = rangeRef.current?.offsetWidth ?? 0;
+    const col = plotRef.current && stripRef.current ? plotRef.current.getBoundingClientRect().left - stripRef.current.getBoundingClientRect().left : 0;
+    if (t !== head.title || r !== head.range || Math.round(col) !== head.column) setHead({ title: t, range: r, column: Math.round(col) });
+  });
   const timed = React.useMemo(() => steps.filter((s) => s.events.length > 0), [steps]);
   const shown = React.useMemo(() => (all ? timed : timed.slice(0, MAX_LANES)), [all, timed]);
-  const L = React.useMemo(() => layoutStrip({ steps: shown, scale, width, active, measure }), [shown, scale, width, active, measure]);
-  const x = (t: number) => L.x0 + (pos(scale, t) / 100) * (L.x1 - L.x0);
+  const L = React.useMemo(
+    () => layoutStrip({ steps: shown, scale, width, active, measure, compact, rangeWidth: compact ? 0 : head.range }),
+    [shown, scale, width, active, measure, compact, head.range],
+  );
+  const x = (t: number) => (pos(scale, t) / 100) * L.width;
   const S = STRIP;
+  // The title gives way to the chip where they would meet (a narrow strip).
+  const titleHidden = !!L.cursor && head.title > 0 && L.cursor.chip.x + head.column < head.title + 8;
+  const reading = !!L.cursor;
   return (
-    <div className="ft-strip" data-testid="finding-timeline" aria-label="When it happened, UTC">
+    <div
+      ref={stripRef}
+      className={`ft-strip${compact ? ' ft-strip--compact' : ''}${reading ? ' ft-strip--reading' : ''}`}
+      data-testid="finding-timeline"
+      aria-label="When it happened, UTC"
+    >
       <div className="ft-strip-h">
-        <span>When it happened, UTC</span>
-        <span className="ft-strip-r">
+        <span ref={titleRef} className="ft-strip-t" style={titleHidden ? { visibility: 'hidden' } : undefined}>
+          When it happened, UTC
+        </span>
+        <span ref={rangeRef} className="ft-strip-r" style={L.rangeHidden ? { visibility: 'hidden' } : undefined}>
           {clock(scale.lo)} to {clock(scale.hi)}
         </span>
       </div>
@@ -135,16 +166,15 @@ function Timeline({
         <div className="ft-labels">
           {L.lanes.map((lane) => {
             const s = shown.find((st) => st.index === lane.index)!;
-            const times = lane.marks.map((m) => m.title).join('; ');
             return (
               <button
                 key={lane.index}
                 type="button"
                 className={`ft-lab${lane.index === active ? ' ft-on' : ''}`}
-                style={{ height: lane.h, paddingTop: lane.tracks[0] - lane.top - 11 }}
+                style={{ height: lane.h }}
                 data-lane={lane.index}
                 title={`Go to line ${lane.index + 1}`}
-                aria-label={`Line ${lane.index + 1}, ${s.name}: ${times}`}
+                aria-label={`Line ${lane.index + 1}, ${s.name}: ${lane.marks.map((m) => m.title).join('; ')}`}
                 onClick={() => onLane(lane.index)}
               >
                 <span className={`ft-num${s.tone ? ' ft-t-' + s.tone : ''}`}>{lane.index + 1}</span>
@@ -154,82 +184,77 @@ function Timeline({
           })}
         </div>
         <div className="ft-plot" ref={plotRef}>
-          <svg className="ft-svg" width={L.width} height={L.height} viewBox={`0 0 ${L.width} ${L.height}`} aria-hidden="true" data-width={L.width}>
+          <svg
+            className="ft-svg"
+            width={L.width}
+            height={L.height}
+            viewBox={`0 0 ${L.width} ${L.height}`}
+            style={{ marginTop: -S.band }}
+            aria-hidden="true"
+            data-width={L.width}
+            data-lanes-top={L.lanesTop}
+            data-lanes-bottom={L.lanesBottom}
+          >
             {L.ticks.map((t) => (
-              <line key={'g' + t.t} className="ft-gl" x1={t.x} x2={t.x} y1={0} y2={L.axisY} data-t={t.t} />
+              <line key={'g' + t.t} className="ft-gl" x1={t.x} x2={t.x} y1={L.lanesTop} y2={L.lanesBottom} data-t={t.t} />
             ))}
+            {L.lanes.map((lane) => {
+              const on = lane.index === active;
+              return (
+                <g
+                  key={lane.index}
+                  className={`ft-lane${lane.tone ? ' ft-t-' + lane.tone : ''}${on ? ' ft-on' : ''}${lane.solo ? ' ft-lane--solo' : ''}`}
+                  data-lane={lane.index}
+                  onClick={() => onLane(lane.index)}
+                >
+                  <rect className="ft-hit" x={0} y={lane.top} width={L.width} height={lane.h} />
+                  <line className="ft-guide" x1={0} x2={L.width} y1={lane.cy} y2={lane.cy} />
+                  {lane.marks.map((m, i) => {
+                    if (m.kind !== 'span') return null;
+                    const h = on ? S.barHActive : S.barH;
+                    return (
+                      <rect key={'s' + i} className="ft-bar" x={m.x1} y={m.cy - h / 2} width={m.x2 - m.x1} height={h} rx={h / 2} data-a={m.a} data-b={m.b}>
+                        <title>{m.title}</title>
+                      </rect>
+                    );
+                  })}
+                  {lane.marks.map((m, i) =>
+                    m.kind === 'dot' ? (
+                      <circle key={'c' + i} className="ft-dotm" cx={m.x} cy={m.cy} r={on ? S.dotR * 1.25 : S.dotR} data-t={m.t}>
+                        <title>{m.title}</title>
+                      </circle>
+                    ) : null,
+                  )}
+                  {lane.marks.map((m, i) =>
+                    m.label ? (
+                      <text key={'l' + i} className={`ft-w ft-w--${m.label.kind}`} x={m.label.x} y={m.label.y + m.label.h / 2} dominantBaseline="central">
+                        {m.label.text}
+                      </text>
+                    ) : null,
+                  )}
+                </g>
+              );
+            })}
             {hover ? (
-              hover.b != null ? (
-                <rect className="ft-hv" x={x(hover.a)} y={0} width={Math.max(1, x(hover.b) - x(hover.a))} height={L.axisY} />
-              ) : (
-                <line className="ft-hv" x1={x(hover.a)} x2={x(hover.a)} y1={0} y2={L.axisY} />
-              )
+              <g className="ft-hv">
+                {hover.b != null ? <rect x={x(hover.a)} y={L.lanesTop - 2} width={Math.max(0, x(hover.b) - x(hover.a))} height={L.lanesBottom - L.lanesTop + 4} /> : null}
+                <line x1={x(hover.a)} x2={x(hover.a)} y1={L.lanesTop - 2} y2={L.lanesBottom + 2} />
+                {hover.b != null ? <line x1={x(hover.b)} x2={x(hover.b)} y1={L.lanesTop - 2} y2={L.lanesBottom + 2} /> : null}
+              </g>
             ) : null}
-            {L.lanes.map((lane) => (
-              <g
-                key={lane.index}
-                className={`ft-lane${lane.tone ? ' ft-t-' + lane.tone : ''}${lane.index === active ? ' ft-on' : ''}`}
-                data-lane={lane.index}
-                onClick={() => onLane(lane.index)}
-              >
-                <rect className="ft-hit" x={0} y={lane.top} width={L.width} height={lane.h} />
-                {lane.tracks.map((cy) => (
-                  <line key={cy} className="ft-guide" x1={0} x2={L.width} y1={cy} y2={cy} />
-                ))}
-                {lane.index === active
-                  ? lane.marks.map((m, i) => {
-                      const mx = m.kind === 'dot' ? m.x : m.x1;
-                      return <line key={'d' + i} className="ft-drop" x1={mx} x2={mx} y1={m.cy + (m.kind === 'dot' ? S.dotR : m.h / 2)} y2={L.axisY} />;
-                    })
-                  : null}
-                {lane.marks.map((m, i) =>
-                  m.kind !== 'span' ? null : m.short ? (
-                    // Too short for a bar: a bracket |-| that cannot be mistaken for a moment.
-                    <g key={'s' + i} className="ft-brk" data-a={m.a} data-b={m.b}>
-                      <title>{m.title}</title>
-                      <rect className="ft-bar" x={m.x1} y={m.cy - 1.5} width={m.x2 - m.x1} height={3} data-a={m.a} data-b={m.b} />
-                      <line x1={m.x1} x2={m.x1} y1={m.cy - m.h / 2} y2={m.cy + m.h / 2} />
-                      <line x1={m.x2} x2={m.x2} y1={m.cy - m.h / 2} y2={m.cy + m.h / 2} />
-                    </g>
-                  ) : (
-                    <rect key={'s' + i} className="ft-bar" x={m.x1} y={m.cy - m.h / 2} width={m.x2 - m.x1} height={m.h} rx={Math.min(m.h, m.x2 - m.x1) / 2} data-a={m.a} data-b={m.b}>
-                      <title>{m.title}</title>
-                    </rect>
-                  ),
-                )}
-                {lane.marks.map((m, i) =>
-                  m.kind === 'dot' ? (
-                    <circle key={'c' + i} className="ft-dotm" cx={m.x} cy={m.cy} r={S.dotR} data-t={m.t}>
-                      <title>{m.title}</title>
-                    </circle>
-                  ) : null,
-                )}
-                {lane.marks.map((m, i) =>
-                  m.label ? (
-                    <text key={'l' + i} className={`ft-lbl${m.label.inside ? ' ft-lbl--in' : ''}`} x={m.label.x} y={m.label.y + m.label.h / 2} dominantBaseline="central">
-                      {m.label.text}
-                    </text>
-                  ) : null,
-                )}
-              </g>
-            ))}
-            <line className="ft-base" x1={0} x2={L.width} y1={L.axisY} y2={L.axisY} />
-            {L.ticks.map((t) => (
-              <g key={'t' + t.t} className="ft-tick">
-                <line x1={t.x} x2={t.x} y1={L.axisY} y2={L.axisY + 4} />
-                {t.label ? (
-                  <text x={t.label.x} y={t.label.y + t.label.h / 2} dominantBaseline="central">
-                    {t.label.text}
-                  </text>
-                ) : null}
-              </g>
-            ))}
+            {L.ticks.map((t) =>
+              t.label ? (
+                <text key={'t' + t.t} className="ft-axis" x={t.label.x} y={t.label.y + t.label.h / 2} dominantBaseline="central" data-t={t.t}>
+                  {t.label.text}
+                </text>
+              ) : null,
+            )}
             {L.cursor ? (
               <g className="ft-cursor">
-                <line x1={L.cursor.x} x2={L.cursor.x} y1={0} y2={L.cursor.label.y} />
-                <rect x={L.cursor.label.x} y={L.cursor.label.y} width={L.cursor.label.w} height={L.cursor.label.h} rx={3} />
-                <text x={L.cursor.label.x + L.cursor.label.w / 2} y={L.cursor.label.y + L.cursor.label.h / 2} textAnchor="middle" dominantBaseline="central">
-                  {L.cursor.label.text}
+                <line x1={L.cursor.x} x2={L.cursor.x} y1={L.cursor.y1} y2={L.cursor.y2} />
+                <rect x={L.cursor.chip.x} y={L.cursor.chip.y} width={L.cursor.chip.w} height={L.cursor.chip.h} rx={3} />
+                <text x={L.cursor.chip.x + L.cursor.chip.w / 2} y={L.cursor.chip.y + L.cursor.chip.h / 2} textAnchor="middle" dominantBaseline="central">
+                  {L.cursor.chip.text}
                 </text>
               </g>
             ) : null}

@@ -132,3 +132,54 @@ invalidation, after which app.landfalls.ai served the new bundle. Live on Landfa
 tab: every circle and bar carries its time, gridlines meet the axis times, lane names show at this
 width, and scrolling lights line 5 with 09:24:40 on the axis under a solid pinned strip. The Edge
 desktop app picks the change up in its next build; it was not rebuilt here.
+## Revision 2026-09-30, second pass: like the plan
+
+The operator rejected the rebuild ("still not good enough ... so it will be like the plan") and
+suggested a more capable model. Fable 5.1 reviewed the plan, the prototype that drew it, and both
+builds, measured the plan in pixels, and wrote the visual spec this pass implements (plan.md,
+"second pass"). It then validated the result independently.
+
+Fable's validation, measured on the plan-vs-ours pairs at 2x (`plan/compare.py`):
+
+- reading line 3: matches. Lane pitch 44/44/44 in both. Every mark is within 2px at 1x of the
+  plan's x.
+  - Chip: 52x15 in the header row (plan 53x16).
+  - Faded grey bar (193) vs (202); faded red bar (233,179,176) identical.
+  - Active ring (191,38,29) vs (192,39,30).
+  - Gridlines 100% visible (the plan's 75%).
+- reading line 2: matches (active bar 82 vs 90; cursor within 3px).
+- hover over a range: matches (band 1281..1447 vs 1282..1451).
+- phone, dark: matches once the width difference is accounted for.
+- the one lane: matches the plan's construction.
+- the gallery: in the plan's language at every width and theme.
+
+It found two things to fix before shipping, both fixed with tests:
+- lane names kept a preposition in the middle ("Rollout paused at by …", "Rollback ran from 5x…");
+- while its line is read, the cursor ran through the one lane's words.
+
+Also fixed:
+- a kv label leaked into the one lane's words;
+- "2 h 0 min" now reads "2 h";
+- three test gaps from its checklist: names and range visible at the Context tab's widths, the chip
+  never over the header's title or range, and the plan's lane pitch and chip row asserted in the
+  browser.
+
+Checks now:
+- `stripLayout.test.ts`, with the plan's measurements pinned as numbers.
+- Browser geometry for 12 gallery timelines × 3 widths × 2 themes, with each line in turn being read,
+  names and range visible, and the chip never over the header.
+- The plan's five states, drawn at 2x.
+- A 1x pixel test: every gridline is at least 95% visible pixels from the first lane to the last,
+  and the active ring, the active centre, the faded bars and the chip are the plan's colours.
+
+Deliberate breakages, each caught:
+
+| Breakage | Failing tests |
+|---|---|
+| circles 2px off their time | 14 |
+| axis times below the lanes | 15 |
+| durations on marks | 10 |
+| overlapping spans on one row | 1 |
+| 26px lanes | 1 |
+| gridlines as faint and dashed as the first build | pixel test |
+| hollow active circle | pixel test |

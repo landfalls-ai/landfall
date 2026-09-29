@@ -55,6 +55,17 @@ its end). Tests were requested by the spec (FR-004, SC-002, SC-004), so each sto
 - [x] T030 Browser geometry checks with real fonts for the gallery (3 widths, 2 themes) and review screenshots in `apps/web/test/e2e/governance.e2e.ts`
 - [x] T031 Deploy from this machine and look at Landfall 166 again
 
+## Phase 8: Revision 2026-09-30, second pass: like the plan
+
+- [x] T032 Senior design review of the plan against both builds, with a measured visual spec (Fable 5.1)
+- [x] T033 [P] The approved screenshots stored with the spec in `specs/20260929-230000-finding-text-timeline/plan/`, and `plan/compare.py` to pair them with the product's captures
+- [x] T034 Layout redrawn to the plan (lanes, bars, rings, durations, chip in the header row, continuous gridlines, overlap rows, clause words) in `libs/warroom-ui/src/findingText/stripLayout.ts` and `lanes.ts`
+- [x] T035 Timeline drawn as the plan, names kept down to 440px, neutral strip numbers, solid strip, in `FindingText.tsx` and `findingText.css`
+- [x] T036 Layout tests against the plan's numbers and rules in `stripLayout.test.ts`; five deliberate breakages each caught
+- [x] T037 Browser checks: the plan's five states at 2x, the gallery, and a 1x pixel test for gridlines and colours in `apps/web/test/e2e/governance.e2e.ts`; two deliberate breakages each caught
+- [x] T038 Independent validation of the result against the plan (Fable 5.1)
+- [ ] T039 Merge, deploy from this machine, and look at Landfall 166 on a laptop-width Context tab
+
 ## Dependencies
 
 T001 → T002-T005 → T006-T011 (MVP) → T012-T015 → T016-T019 → T020-T024. US4 does not depend on US1

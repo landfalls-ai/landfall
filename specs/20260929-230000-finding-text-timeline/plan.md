@@ -139,6 +139,27 @@ the picture.
   writes a screenshot of each for review. Each check was shown to fail when its rule is broken on
   purpose (five mutations, `verification.md`).
 
+## Revision 2026-09-30, second pass: like the plan
+
+The operator rejected the rebuild above too ("still not good enough ... so it will be like the plan")
+and suggested a more capable model. A senior design review (Fable 5.1) compared the approved
+screenshots, the prototype that drew them (`app2.js`, `page2.css`), the first build and the rebuild,
+measured the plan in pixels, and found the root cause of the first complaint: the first build had
+copied the prototype's phone rules and fired them below 560px, so the Context tab on a laptop showed
+17px lanes with no names and no range, and its only link from an axis time to a circle, the gridline,
+was an 11px dash in 8% grey that stopped short of the axis. The rebuild answered the symptom with
+labels everywhere and left the plan behind.
+
+This pass draws the plan's picture from the same pure layout (`stripLayout.ts`) and keeps what was
+right: one coordinate system, the measured width and font, and the geometry checks. It fixes two of
+the plan's own defects (dashed gridlines, a duration spilling onto the lane above's marks). The spec
+now states the plan as FR-014a to FR-014f, and SC-007 makes "like the plan" checkable:
+- the product draws the plan's five states at the plan's size (`governance.e2e.ts`, "against the plan");
+- `plan/compare.py` pairs each with its approved screenshot;
+- a 1x pixel test samples every gridline and the plan's colours;
+- the layout tests pin the plan's measurements as numbers;
+- each check was broken on purpose and caught.
+
 ## Senior design review
 
 Run 2026-09-29 by a more capable model than the plan's author (Fable 5.1), against the live worktree

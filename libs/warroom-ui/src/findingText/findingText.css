@@ -113,14 +113,14 @@
   background: var(--ft-amber-dim);
 }
 
-/* ---- the timeline, pinned inside its item ---- */
+/* ---- the timeline, pinned inside its item (the plan: spec plan/ screenshots) ---- */
 .ft-strip {
   z-index: 3;
   /* Solid: text scrolling under a pinned strip must not show through it. */
   background: var(--sf);
   border: 1px solid var(--hair);
   border-radius: 10px;
-  padding: 8px 12px 4px;
+  padding: 9px 12px 4px;
   box-shadow: 0 6px 14px -12px rgba(0, 0, 0, 0.25);
 }
 /* Pinned flush with the scrolling area's top edge. Sticky stops at the
@@ -136,20 +136,26 @@
 .wr-stream .ft {
   --ft-sticky-top: -16px;
 }
+/* The header row is exactly the plot's chip band (STRIP.band). */
 .ft-strip-h {
   display: flex;
   justify-content: space-between;
-  font-size: 10.5px;
+  align-items: center;
+  height: 18px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--t3);
-  margin-bottom: 4px;
+  white-space: nowrap;
+}
+.ft-strip-r {
+  font-variant-numeric: tabular-nums;
 }
 .ft-strip-g {
   display: grid;
-  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 0 12px;
 }
 .ft-labels {
   display: flex;
@@ -163,17 +169,19 @@
   padding: 0;
   cursor: pointer;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 7px;
-  font-size: 12px;
-  line-height: 22px;
+  font-size: 13px;
   color: var(--t2);
   min-width: 0;
   text-align: left;
-  box-sizing: border-box;
+  transition: opacity 0.2s;
 }
+/* In the strip the numbers are neutral, as in the plan; the brief's own
+ * numbers carry the line's colour. */
 .ft-lab .ft-num {
-  margin-top: 2.5px;
+  color: var(--t2);
+  background: var(--acdim);
 }
 .ft-lab .ft-nm {
   overflow: hidden;
@@ -191,10 +199,10 @@
 .ft-more {
   font: inherit;
   font-size: 11.5px;
-  color: var(--t2);
+  color: var(--t3);
   background: none;
   border: 0;
-  padding: 4px 0 0;
+  padding: 4px 0 2px;
   cursor: pointer;
   text-align: left;
 }
@@ -208,101 +216,81 @@
   font-family: var(--mono);
 }
 
-/* The plot: one SVG, one coordinate system (stripLayout.ts). */
+/* The plot: one SVG drawn from one layout (stripLayout.ts). */
 .ft-svg {
   display: block;
   width: 100%;
   height: auto;
   overflow: visible;
-  font: 10px var(--mono);
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
+/* Every gridline runs unbroken from the first lane to the last, so each axis
+ * time reaches the circles above it. */
 .ft-gl {
   stroke: var(--hair);
   stroke-width: 1;
   shape-rendering: crispEdges;
 }
-.ft-base {
-  stroke: var(--bd);
-  stroke-width: 1;
-  shape-rendering: crispEdges;
-}
-.ft-tick line {
-  stroke: var(--t3);
-  stroke-width: 1;
-  shape-rendering: crispEdges;
-}
-.ft-tick text {
+.ft-axis {
+  font-size: 10.5px;
   fill: var(--t3);
 }
 .ft-lane {
   --ft-c: var(--t2);
-  --ft-cdim: var(--acdim);
   cursor: pointer;
   transition: opacity 0.2s;
 }
 .ft-lane.ft-t-err {
   --ft-c: var(--rd);
-  --ft-cdim: var(--rddim);
 }
 .ft-lane.ft-t-warn {
   --ft-c: var(--ft-amber);
-  --ft-cdim: var(--ft-amber-dim);
 }
 .ft-hit {
   fill: transparent;
 }
-.ft-lane:hover .ft-hit {
-  fill: var(--acdim);
-}
 .ft-guide {
   stroke: var(--hair);
   stroke-width: 1;
-  stroke-dasharray: 1 3;
+  shape-rendering: crispEdges;
 }
 .ft-bar {
-  fill: var(--ft-cdim);
-  stroke: var(--ft-c);
-  stroke-width: 1;
+  fill: var(--ft-c);
 }
-.ft-brk line {
-  stroke: var(--ft-c);
-  stroke-width: 1.5;
-}
+/* A ring's fill is the strip's surface, so a moment on a bar punches through it. */
 .ft-dotm {
   fill: var(--sf);
   stroke: var(--ft-c);
   stroke-width: 2;
 }
-.ft-lbl {
-  fill: var(--t2);
-}
-.ft-lbl--in {
-  fill: var(--ft-c);
-  font-weight: 600;
-}
-.ft-drop {
-  stroke: var(--ft-c);
-  stroke-width: 1;
-  stroke-dasharray: 2 3;
-}
-.ft-lane.ft-on .ft-bar {
-  stroke-width: 1.5;
-}
 .ft-lane.ft-on .ft-dotm {
-  stroke-width: 2.5;
-}
-.ft-lane.ft-on .ft-lbl {
   fill: var(--t1);
 }
-.ft-lane.ft-on .ft-lbl--in {
-  fill: var(--ft-c);
+.ft-w--duration {
+  font-size: 10px;
+  fill: var(--t3);
 }
-.ft-hv {
+.ft-strip--compact .ft-w--duration {
+  font-size: 9px;
+}
+.ft-w--solo {
+  font-family: var(--font-body);
+  font-size: 11px;
+  fill: var(--t2);
+}
+.ft-strip--compact .ft-w--solo {
+  font-size: 10px;
+}
+.ft-hv rect {
   fill: var(--acdim);
+}
+.ft-hv line {
   stroke: var(--t1);
   stroke-width: 1;
   stroke-dasharray: 3 3;
+}
+.ft-hv {
   pointer-events: none;
 }
 .ft-cursor {
@@ -316,13 +304,16 @@
   fill: var(--t1);
 }
 .ft-cursor text {
-  fill: var(--on-ac, var(--bg));
+  font-size: 9.5px;
   font-weight: 700;
+  fill: var(--on-ac, var(--bg));
 }
 /* reading: the line in view at full strength, the rest stepped back */
-.ft:has(.ft-cursor) .ft-lane:not(.ft-on),
-.ft:has(.ft-cursor) .ft-lab:not(.ft-on) {
-  opacity: 0.38;
+.ft-strip--reading .ft-lane:not(.ft-on):not(.ft-lane--solo) {
+  opacity: 0.35;
+}
+.ft-strip--reading .ft-lab:not(.ft-on) {
+  opacity: 0.5;
 }
 
 /* ---- the brief ---- */
@@ -584,17 +575,31 @@ a.ft-tk--url {
   cursor: pointer;
 }
 
-/* ---- narrow: the Edge panel, a phone ---- */
+/* ---- narrower widths ----
+ * The Context tab and the Edge panel keep lane names (the first build hid
+ * them below 560px, which is how the operator got the phone layout on a
+ * laptop). Names narrow between 440 and 700; only a phone-width strip shows
+ * numbers alone (Timeline's COMPACT_BELOW is the same 440). */
+@container (max-width: 700px) {
+  .ft-strip-g {
+    grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
+  }
+}
 @container (max-width: 560px) {
+  .ft-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 439px) {
+  .ft-strip {
+    padding: 7px 10px 2px;
+  }
   .ft-strip-g {
     grid-template-columns: 26px minmax(0, 1fr);
   }
   .ft-lab .ft-nm,
   .ft-strip-r {
     display: none;
-  }
-  .ft-kv {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 .ft {

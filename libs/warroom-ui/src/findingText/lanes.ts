@@ -55,7 +55,12 @@ export function toneOf(kind: Step['kind'], words: string, logLevel?: string | nu
 
 /** The clause before a time, up to five words ("web-edge-origin-3 and -4 joined"). */
 export function clauseBefore(before: string): string {
-  let seg = before.split(/[;:.]\s+|\(|,\s(?=\d)/).pop() ?? '';
+  // The last clause that has words: "First edge error: 09:23:37" keeps its label.
+  const segs = before.split(/[;:.]\s+|\(|,\s(?=\d)/);
+  let seg = [...segs].reverse().find((x) => x.trim()) ?? '';
+  // Words after the last earlier time only: "paused at 09:33 and recovery
+  // finished at" names the second moment "and recovery finished", not "09:33 …".
+  seg = seg.replace(/^.*\b\d{1,2}:\d{2}(?::\d{2})?Z?\b\s*/, '').replace(/^(and|then|,)\s+/i, '');
   seg = seg.replace(/\b(at|from|since|until|by|to|between|on|around|about)\s*$/i, '').replace(/[\s,]+$/, '').trim();
   const w = seg.split(/\s+/).filter(Boolean);
   if (!w.length) return '';
@@ -65,10 +70,17 @@ export function clauseBefore(before: string): string {
 function nameOf(kind: Step['kind'], label: string | null, text: string): string {
   if (kind === 'lead') return 'Headline';
   const base = (label ?? text).replace(/,?\s*verbatim$/, '');
-  const words = tokenize(base)
-    .filter((t) => t.kind !== 'time' && t.kind !== 'range')
-    .map((t) => t.text)
-    .join('')
+  // The words without their times: a removed time takes the word that
+  // introduced it ("Rollout paused at 09:33 by the bot" is "Rollout paused by
+  // the bot", never "Rollout paused at by"). Then the first clause only
+  // ("Rollback ran from 09:41 to 09:52; 5xx back …" is "Rollback ran").
+  let told = '';
+  for (const t of tokenize(base)) {
+    if (t.kind === 'time' || t.kind === 'range') told = told.replace(/\s*\b(from|at|to|until|since|by|between|on|around|about)\s*$/i, '');
+    else told += t.text;
+  }
+  const clause = told.split(/[;]\s*|\.\s+|\.$|:\s+/).find((x) => x.trim()) ?? told;
+  const words = clause
     .replace(/^\s*(From|At|Until|Between)\s+(and\s+)?/i, '')
     .replace(/[\s,:;]+/g, ' ')
     // The times are gone; so is what introduced them ("errors from 08:58 to
@@ -108,7 +120,8 @@ export function stepsOf(brief: Brief): Step[] {
     ),
   ];
   const steps = rows.map((r, index) => {
-    const words = (r.label ? r.label + ' ' : '') + r.text;
+    // Label and value as two clauses, so a moment's words never borrow the label.
+    const words = (r.label ? r.label + ': ' : '') + r.text;
     return { index, kind: r.kind, name: nameOf(r.kind, r.label, r.text), tone: toneOf(r.kind, words, r.level), events: eventsOf(words), first: null as number | null };
   });
   // A spread over twelve hours means the text crossed midnight: move the
@@ -176,7 +189,7 @@ export function duration(a: number, b: number): string {
   const s = Math.max(0, Math.round(b - a));
   if (s < 60) return s + ' s';
   const m = Math.round(s / 60);
-  return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
 }
 
 /** Lanes shown before "+N more" (FR-014). */

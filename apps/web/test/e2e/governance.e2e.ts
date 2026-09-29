@@ -451,10 +451,10 @@ function checkStrip(svg: SVGSVGElement): string[] {
   const t0 = num(g0, 'data-t');
   const t1 = num(g1, 'data-t');
   const xAt = (t: number) => num(g0, 'x1') + ((t - t0) / (t1 - t0)) * (num(g1, 'x1') - num(g0, 'x1'));
-  const base = svg.querySelector('line.ft-base')!;
-  const axisY = num(base, 'y1');
+  const lanesTop = Number(svg.getAttribute('data-lanes-top'));
+  const lanesBottom = Number(svg.getAttribute('data-lanes-bottom'));
   for (const g of grid) {
-    if (num(g, 'y1') !== 0 || num(g, 'y2') !== axisY) bad.push(`gridline at ${g.getAttribute('data-t')} does not run from the first lane to the axis`);
+    if (num(g, 'y1') !== lanesTop || num(g, 'y2') !== lanesBottom) bad.push(`gridline at ${g.getAttribute('data-t')} does not run unbroken from the first lane to the last`);
   }
   const rel = (r: DOMRect) => ({ x: r.x - box.x, y: r.y - box.y, w: r.width, h: r.height });
   // Circles and bars sit at their times.
@@ -469,15 +469,17 @@ function checkStrip(svg: SVGSVGElement): string[] {
     const want = xAt(num(b, 'data-a'));
     if (Math.abs(r.x - want) > 1.5) bad.push(`bar for ${b.getAttribute('data-a')} starts at ${r.x}, axis says ${want}`);
   }
-  // Every axis time sits under its gridline and tick.
-  for (const t of svg.querySelectorAll('g.ft-tick')) {
-    const tick = t.querySelector('line')!;
-    const text = t.querySelector('text');
-    if (num(tick, 'y1') !== axisY) bad.push('a tick mark is not on the axis');
-    if (!text) continue;
+  // Every axis time sits under its own gridline, just below the last lane.
+  for (const text of svg.querySelectorAll('text.ft-axis')) {
+    const g = grid.find((l) => l.getAttribute('data-t') === text.getAttribute('data-t'));
+    if (!g) {
+      bad.push(`axis time ${text.textContent} has no gridline`);
+      continue;
+    }
     const r = rel(text.getBoundingClientRect());
     const edge = r.x < 1 || r.x + r.w > width - 1;
-    if (!edge && Math.abs(r.x + r.w / 2 - num(tick, 'x1')) > 1.5) bad.push(`axis time ${text.textContent} is ${r.x + r.w / 2 - num(tick, 'x1')}px off its gridline`);
+    if (!edge && Math.abs(r.x + r.w / 2 - num(g, 'x1')) > 1.5) bad.push(`axis time ${text.textContent} is ${r.x + r.w / 2 - num(g, 'x1')}px off its gridline`);
+    if (r.y < lanesBottom - 1 || r.y > lanesBottom + 6) bad.push(`axis time ${text.textContent} is not just below the last lane`);
   }
   // No text touches other text, a circle or a bar it does not belong to, and
   // none leaves the strip.
@@ -491,10 +493,9 @@ function checkStrip(svg: SVGSVGElement): string[] {
       const sameChip = a.el.closest('.ft-cursor') && a.el.closest('.ft-cursor') === b.el.closest('.ft-cursor');
       if (!sameChip && hit(a.r, b.r)) bad.push(`"${a.el.textContent}" touches "${b.el.textContent}"`);
     }
-    if (a.el.closest('.ft-cursor') || a.el.closest('.ft-tick')) continue;
+    if (a.el.closest('.ft-cursor') || a.el.classList.contains('ft-axis')) continue;
     for (const m of marks) {
-      const inside = a.el.classList.contains('ft-lbl--in') && m.el.tagName === 'rect' && m.el.parentElement === a.el.parentElement && a.r.x >= m.r.x && a.r.x + a.r.w <= m.r.x + m.r.w;
-      if (!inside && hit(a.r, m.r)) bad.push(`"${a.el.textContent}" covers a ${m.el.tagName}`);
+      if (hit(a.r, m.r)) bad.push(`"${a.el.textContent}" covers a ${m.el.tagName}`);
     }
   }
   return bad;
@@ -527,12 +528,35 @@ test.describe('The finding timeline', () => {
           const svg = strip.locator('svg.ft-svg');
           // Wait for the plot to measure itself.
           await expect.poll(() => svg.evaluate((el) => Math.abs(el.getBoundingClientRect().width - Number(el.getAttribute('data-width'))))).toBeLessThanOrEqual(1);
+          // Names and the range at the Context tab's and the Edge panel's widths (the
+          // first build hid them there, which is how the plan was lost); numbers alone on a phone.
+          const name = strip.locator('.ft-lab .ft-nm').first();
+          if (label === 'phone') await expect(name).toBeHidden();
+          else {
+            await expect(name).toBeVisible();
+            expect((await name.textContent())?.trim().length).toBeGreaterThan(0);
+            await expect(strip.locator('.ft-strip-r')).toHaveText(/\d\d:\d\d to \d\d:\d\d/);
+          }
           const lanes = await strip.locator('.ft-lab[data-lane]').all();
           const states = [-1, ...(await Promise.all(lanes.map(async (l) => Number(await l.getAttribute('data-lane')))))];
           for (const s of states) {
             if (s >= 0) await strip.locator(`.ft-lab[data-lane="${s}"]`).click();
             const problems = await svg.evaluate(checkStrip);
             expect(problems, `${g.name} ${theme} ${label} ${w}px, line ${s + 1} being read`).toEqual([]);
+            // The chip never sits over the header's title or range: they give way.
+            const covered = await strip.evaluate((el) => {
+              const chip = el.querySelector('g.ft-cursor rect');
+              if (!chip) return [];
+              const c = chip.getBoundingClientRect();
+              return [...el.querySelectorAll('.ft-strip-t, .ft-strip-r')]
+                .filter((h) => getComputedStyle(h).visibility !== 'hidden' && getComputedStyle(h).display !== 'none')
+                .filter((h) => {
+                  const r = h.getBoundingClientRect();
+                  return r.width > 0 && c.left < r.right && r.left < c.right && c.top < r.bottom && r.top < c.bottom;
+                })
+                .map((h) => h.textContent);
+            });
+            expect(covered, `${g.name} ${label}: the chip covers the header`).toEqual([]);
             if (s === -1 || s === states[1]) {
               await strip.screenshot({ path: `${SHOTS}/timeline/${g.name}-${label}-${theme}${s >= 0 ? '-reading' : ''}.png` });
             }
@@ -541,4 +565,130 @@ test.describe('The finding timeline', () => {
       });
     }
   }
+});
+
+// The plan's own states, drawn by the product at the plan's size (2x, a strip
+// about 995px wide, and a 400px phone), for a side-by-side with the approved
+// screenshots in specs/20260929-230000-finding-text-timeline/plan/.
+test.describe('The finding timeline against the plan', () => {
+  test.use({ deviceScaleFactor: 2 });
+  const CRASH = (corpus as Array<{ statement: string }>)[1].statement;
+  const shots: Array<{ name: string; text: string; width: number; theme: 'light' | 'dark'; lane?: number; hover?: boolean }> = [
+    { name: 'reading-line2', text: LONG, width: 1950, theme: 'light', lane: 1 },
+    { name: 'reading-line3', text: LONG, width: 1950, theme: 'light', lane: 2 },
+    { name: 'hover-range', text: LONG, width: 1950, theme: 'light', lane: 2, hover: true },
+    { name: 'crash', text: CRASH, width: 1950, theme: 'light' },
+    { name: 'phone-dark', text: LONG, width: 400, theme: 'dark', lane: 3 },
+  ];
+  for (const s of shots) {
+    test(`draws the plan's "${s.name}" state`, async ({ page }) => {
+      await stubApi(page, { longStatement: s.text });
+      await page.addInitScript((t) => {
+        window.localStorage.setItem('landfall.accessToken', 'e2e-governance-token');
+        window.localStorage.setItem('landfall.theme', t);
+      }, s.theme);
+      await page.emulateMedia({ colorScheme: s.theme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: s.width, height: s.width < 600 ? 2400 : 1200 });
+      await page.goto(`${contextUrl}&item=finding-25`);
+      const strip = row(page, 'finding:25').getByTestId('finding-timeline');
+      await expect(strip).toBeVisible();
+      const svg = strip.locator('svg.ft-svg');
+      await expect.poll(() => svg.evaluate((el) => Math.abs(el.getBoundingClientRect().width - Number(el.getAttribute('data-width'))))).toBeLessThanOrEqual(1);
+      if (s.lane != null) await strip.locator(`.ft-lab[data-lane="${s.lane}"]`).click();
+      if (s.hover) await row(page, 'finding:25').locator('[data-ft-step="3"] .ft-tk--range').first().hover();
+      await page.mouse.move(0, 0, { steps: 1 }).catch(() => undefined);
+      if (s.hover) await row(page, 'finding:25').locator('[data-ft-step="3"] .ft-tk--range').first().hover();
+      const problems = await svg.evaluate(checkStrip);
+      expect(problems).toEqual([]);
+      // The plan's geometry: 22px lanes (17 on a phone, 58 for the one lane),
+      // the chip in the header row above the first lane.
+      const geo = await svg.evaluate((el) => {
+        const ys = [...el.querySelectorAll('line.ft-guide')].map((l) => Number(l.getAttribute('y1')));
+        const top = Number(el.getAttribute('data-lanes-top'));
+        const chip = el.querySelector('g.ft-cursor rect');
+        return { pitch: ys.slice(1).map((y, i) => y - ys[i]), top, chipBottom: chip ? Number(chip.getAttribute('y')) + Number(chip.getAttribute('height')) : null };
+      });
+      const want = s.width < 600 ? 17 : 22;
+      for (const p of geo.pitch) expect(p).toBe(want);
+      if (geo.chipBottom != null) expect(geo.chipBottom).toBeLessThanOrEqual(geo.top - 3);
+      await strip.screenshot({ path: `${SHOTS}/plan/${s.name}.png` });
+    });
+  }
+});
+
+// At 1x, where the first build failed: every gridline must be an unbroken run
+// of visible pixels from the first lane to the last (the axis time reaches its
+// circles), and the colours must be the plan's (values measured from the
+// approved screenshots: active ring red with a dark centre, faded grey and
+// faded red bars, a dark chip).
+test.describe('The finding timeline in pixels', () => {
+  test.use({ deviceScaleFactor: 1 });
+  test("each gridline reaches every lane, and the marks are the plan's colours", async ({ page }) => {
+    await stubApi(page, { longStatement: LONG });
+    await signIn(page);
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1950, height: 1200 });
+    await page.goto(`${contextUrl}&item=finding-25`);
+    const strip = row(page, 'finding:25').getByTestId('finding-timeline');
+    await expect(strip).toBeVisible();
+    await strip.locator('.ft-lab[data-lane="2"]').click();
+    await page.mouse.move(0, 0);
+    const png = (await strip.screenshot()).toString('base64');
+    const report = await strip.evaluate(async (el, data) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      const px = (x: number, y: number) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3));
+      const lum = (p: number[]) => 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+      const box = el.getBoundingClientRect();
+      const svg = el.querySelector('svg.ft-svg')!;
+      const sb = svg.getBoundingClientRect();
+      const ox = sb.left - box.left;
+      const oy = sb.top - box.top;
+      const top = Number(svg.getAttribute('data-lanes-top'));
+      const bottom = Number(svg.getAttribute('data-lanes-bottom'));
+      const bg = px(ox + 4, oy + top + 3);
+      const grid = [...svg.querySelectorAll('line.ft-gl')].map((l) => {
+        const x = ox + Number(l.getAttribute('x1'));
+        let visible = 0;
+        let total = 0;
+        for (let y = oy + top + 1; y < oy + bottom - 1; y++) {
+          total += 1;
+          // crispEdges puts a 1px line on one column; take the darker of the two.
+          const d = Math.max(lum(bg) - lum(px(Math.floor(x), y)), lum(bg) - lum(px(Math.ceil(x), y)));
+          if (d >= 4) visible += 1;
+        }
+        return visible / total;
+      });
+      const centre = (sel: string) => {
+        const e = svg.querySelector(sel)!.getBoundingClientRect();
+        return { x: e.left - box.left + e.width / 2, y: e.top - box.top + e.height / 2, w: e.width, h: e.height };
+      };
+      const active = centre('g.ft-lane.ft-on circle.ft-dotm');
+      const greyBar = centre('g.ft-lane[data-lane="1"] rect.ft-bar');
+      const redBar = centre('g.ft-lane[data-lane="3"] rect.ft-bar');
+      const chip = centre('g.ft-cursor rect');
+      return {
+        grid,
+        activeCentre: px(active.x, active.y),
+        activeRing: px(active.x + active.w / 2 - 1.2, active.y),
+        greyBar: px(greyBar.x, greyBar.y),
+        redBar: px(redBar.x, redBar.y),
+        chip: px(chip.x - chip.w / 2 + 2, chip.y),
+      };
+    }, png);
+    // Unbroken: at least 95% of each gridline's pixels, first lane to last, are visible.
+    for (const [i, share] of report.grid.entries()) expect(share, `gridline ${i + 1}`).toBeGreaterThanOrEqual(0.95);
+    const near = (got: number[], want: number[], tol: number) => got.every((v, i) => Math.abs(v - want[i]) <= tol);
+    expect(near(report.activeCentre, [20, 20, 20], 24), `active centre ${report.activeCentre}`).toBe(true);
+    expect(report.activeRing[0] - report.activeRing[1], `active ring ${report.activeRing}`).toBeGreaterThan(90);
+    expect(near(report.greyBar, [201, 201, 201], 24), `faded grey bar ${report.greyBar}`).toBe(true);
+    expect(near(report.redBar, [233, 179, 176], 24), `faded red bar ${report.redBar}`).toBe(true);
+    expect(near(report.chip, [20, 20, 20], 24), `chip ${report.chip}`).toBe(true);
+  });
 });
