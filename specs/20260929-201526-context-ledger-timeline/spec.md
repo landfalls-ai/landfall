@@ -46,8 +46,8 @@ word and a shape, its statement, its proposer, its voters and (when decided) the
 1. **Given** a room whose items were proposed at 09:41, 09:47 and 09:54, **When** the tab opens,
    **Then** the rows appear in that order, oldest first, each at its proposal time.
 2. **Given** an item a Codex agent acting for pickjonathan proposed and jhonny confirmed at 10:01,
-   **When** the tab opens, **Then** its collapsed row shows the Codex agent (as an agent, "for
-   pickjonathan"), jhonny with a vote-for mark, and "accepted 10:01".
+   **When** the tab opens, **Then** its collapsed row shows the Codex agent (as an agent, "
+   pickjonathan's Codex"), jhonny with a vote-for mark, and "accepted 10:01".
 3. **Given** an item that entered at 09:49 and was removed at 10:06, **When** the tab opens,
    **Then** it appears as one row marked Removed with "removed 10:06", not as two rows.
 4. **Given** a stage change to Mitigating at 10:05, **When** the tab opens, **Then** a divider
@@ -244,8 +244,10 @@ open and in view.
   a vote trail reading left to right: the proposer, then each person who voted (a mark for, a mark
   against), then the outcome ("accepted HH:MM", "removed HH:MM", "you" when the viewer's vote is
   needed, or a tool-error tag).
-- **FR-003**: People MUST be drawn as circles and agents as outlined squares, and every agent MUST
-  be named "<agent> for <person>" wherever it is named, never as "<person> (agent)".
+- **FR-003**: People and agents MUST be drawn and named the way the war-room chat already draws
+  them: a person as round initials in their participant colour; Beacon as a square mark; any other
+  agent as a square in its owner's colour, named "<owner>'s <agent>" (for example "pickjonathan's
+  Codex"). An agent is never named "<person> (agent)" or "<agent> (agent) via <person>".
 - **FR-004**: "Incident declared" and each stage change MUST render as a divider line carrying the
   stage name and clock time; pinned chat rows and withdrawals MUST render as one thin line each; a
   gap of 10 minutes or more between consecutive rows MUST render as "N min quiet".
@@ -295,14 +297,18 @@ open and in view.
 - **FR-016**: An item in context MUST show "Challenge…" instead of always-visible controls. Choosing
   it MUST reveal a required reason with "Start a removal vote" and, for findings only, "Mark invalid
   now"; each MUST stay disabled until a reason is typed, and each MUST explain in one sentence what it
-  does (a removal vote asks the room and leaves the item in context until it passes; mark invalid
-  removes it at once on the viewer's word).
+  does (a removal vote asks the room and leaves the item in context until enough people agree; mark
+  invalid removes it at once on the viewer's word). Starting a removal vote MUST record both the
+  challenge and the challenger's own vote to remove, because a challenge alone is not counted as a
+  vote. On an item the viewer (or their agent) posted, the choice MUST read "Retract it" and say that
+  it removes the item at once, because an author's own challenge is a self-retraction.
 - **FR-017**: While an item in context has an open challenge, its open row MUST say who challenged
   it, when and why, and MUST offer "Keep" and "Vote to remove" (reason required) to other people.
 - **FR-018**: A removed item MUST offer "Restore…", revealing a required reason and a Restore button
   (people only).
-- **FR-019**: An open row MUST offer "Copy link", which copies a link that opens the Context tab on
-  that item.
+- **FR-019**: Where the host has a shareable web address for the room (the web app), an open row
+  MUST offer "Copy link", which copies a link that opens the Context tab on that item. A host
+  without one (Landfall Edge) omits the control.
 - **FR-020**: Every action MUST send the same request it sends today; when the viewer may not vote,
   every control MUST be disabled with a tooltip saying why; while an action is in flight its
   controls MUST be disabled.
@@ -320,8 +326,8 @@ open and in view.
 - **FR-023**: The "since you last looked" notice MUST keep its current behaviour (what entered, was
   removed or started waiting since the viewer's last review; dismissible; opening the tab marks it
   seen) and the tab badge MUST keep its current counts.
-- **FR-024**: A "Needs your vote" strip MUST list the waiting items the viewer's vote can decide (the
-  same set the tab badge counts), each with its statement, proposer, what is still needed, inline
+- **FR-024**: A "Needs your vote" strip MUST list the waiting findings awaiting the viewer's position
+  (the same set the tab badge counts) and the waiting proposals the viewer has not voted on, each with its statement, proposer, what is still needed, inline
   vote buttons and a control that scrolls to and opens its row. When the set is empty the strip MUST
   not render.
 - **FR-025**: Filter chips All / In context / Waiting / Removed, each with its count, MUST replace the
@@ -332,7 +338,7 @@ open and in view.
 - **FR-027**: J and K MUST move focus between item rows, Enter MUST open or close the focused row,
   and E MUST expand or collapse all, except while typing in a text field.
 - **FR-028**: Chat's "review" link on a staged claim MUST open the Context tab scrolled to that item
-  with its row open (today's selection hand-off), and a copied item link MUST do the same.
+  with its row open (today it only switches tabs), and a copied item link MUST do the same.
 - **FR-029**: Loading, error and empty states MUST each render a single clear line; a data refresh
   MUST NOT close an open row or clear text being typed.
 - **FR-030**: The same Context tab MUST render in the web app and in Landfall Edge, and MUST work at
