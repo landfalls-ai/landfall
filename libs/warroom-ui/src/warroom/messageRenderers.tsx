@@ -894,9 +894,9 @@ export interface RenderContext {
   admittedClaimSeqs?: Set<number>;
   /** A claim's own seq → the admitter's display name, from `claim.admitted`. */
   admittedBy?: Map<number, string>;
-  /** The `StagedPlaceholder`'s "review" control — opens the Context tab.
-   * Undefined renders "review" as plain text (FR-034). */
-  onReviewStaged?: () => void;
+  /** The `StagedPlaceholder`'s "review" control: opens the Context tab on
+   * that claim. Undefined renders "review" as plain text (FR-034). */
+  onReviewStaged?: (claimSeq?: number) => void;
   /** 2026-09-28 (room copy and declare): an `edge.widget` event's seq → its
    * title, so a pin line names the widget instead of a timeline number. */
   widgetTitles?: ReadonlyMap<number, string>;
@@ -1236,7 +1236,12 @@ export function renderMessage(
           ? AGENT_NAME
           : externalIdentity(p as Record<string, unknown>).owner;
         return (
-          <StagedPlaceholder key={key} agentName={agentName} time={time} onReview={ctx.onReviewStaged} />
+          <StagedPlaceholder
+            key={key}
+            agentName={agentName}
+            time={time}
+            onReview={ctx.onReviewStaged ? () => ctx.onReviewStaged?.(e.seq ?? undefined) : undefined}
+          />
         );
       }
       const admittedByName = e.seq != null ? ctx.admittedBy?.get(e.seq) : undefined;

@@ -685,9 +685,10 @@ interface ChatStreamProps {
    * `ChangeCard`. */
   onConfirmMapping?: (input: ConfirmMappingInput) => void;
   /** 20260921-101054 (FR-031): the `StagedPlaceholder`'s "review" control —
-   * opens the Context tab. Absent (or `readOnly`) renders "review" as plain
-   * text, per FR-034. */
-  onReviewStaged?: () => void;
+   * opens the Context tab, on the claim when its seq is known (spec
+   * 20260929-201526, FR-028). Absent (or `readOnly`) renders "review" as
+   * plain text, per FR-034. */
+  onReviewStaged?: (claimSeq?: number) => void;
   /** 2026-09-28: record a suggestion as applied outside Landfall from its own
    * row. Absent (or `readOnly`) drops the "Record as applied" control. */
   onMarkApplied?: MarkAppliedHandler;
@@ -970,9 +971,9 @@ export function ChatStream({
 
   /** The Context tab, where the claim's votes and record live. Plain text
    * for a read-only viewer (FR-034), as the old placeholder's "review" was. */
-  const reviewLink = (label: string): React.ReactElement =>
+  const reviewLink = (label: string, claimSeq?: number): React.ReactElement =>
     !readOnly && onReviewStaged ? (
-      <button type="button" className="wr-staged-review" data-testid="claim-review" onClick={onReviewStaged} title="Open the Context tab">
+      <button type="button" className="wr-staged-review" data-testid="claim-review" onClick={() => onReviewStaged(claimSeq)} title="Open it on the Context tab">
         {label}
       </button>
     ) : (
@@ -1003,7 +1004,7 @@ export function ChatStream({
             className="wr-shadow-badge"
             data-testid="admitted-chip"
             style={{ borderStyle: 'solid' }}
-            title="The room admitted this to the main context; every agent in the room now receives it."
+            title="The room admitted this to the shared context; every agent in the room now receives it."
           >
             admitted
           </span>{' '}
@@ -1013,7 +1014,7 @@ export function ChatStream({
             </span>
           ) : null}
           {' · '}
-          {reviewLink('Context tab')}
+          {reviewLink('Context tab', claim.claimSeq)}
         </span>
       );
     }
@@ -1030,13 +1031,13 @@ export function ChatStream({
           data-testid="staged-badge"
           title={
             ownAgent
-              ? 'Your agent proposed this to the main context, which counts as your vote. It needs a vote from someone other than you on the Context tab.'
-              : 'Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab.'
+              ? 'Your agent proposed this to the shared context, which counts as your vote. It needs a vote from someone other than you on the Context tab.'
+              : 'Proposed to the shared context; other agents receive it once the room admits it. Vote on the Context tab.'
           }
         >
           {ownAgent ? 'your vote counted · waiting for someone else' : 'waiting for the room'}
         </span>{' '}
-        {reviewLink('review')}
+        {reviewLink('review', claim?.claimSeq)}
       </span>
     );
   };

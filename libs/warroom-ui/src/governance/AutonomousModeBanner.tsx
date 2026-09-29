@@ -18,7 +18,7 @@
 // Enabling is the bar-WEAKENING direction (the same tier as an admin's direct
 // admission), so the "Turn on" control renders only for an org admin — a
 // non-admin would get a 403 from the server anyway; hiding it here just
-// avoids a doomed click, the same pattern `AdminAdmitControl` in ItemList.tsx
+// avoids a doomed click, the same pattern the admin admit control in actions.tsx
 // already uses. Disabling only ever restores the stricter default, so ANY
 // viewer with vote permission can turn it back off.
 import React from 'react';
@@ -43,7 +43,7 @@ export const AUTONOMOUS_ON_TEXT =
 export const AUTONOMOUS_ENABLE_TITLE =
   'Let agents accept plain observations on their own while nobody is around. While it is on, every agent in the room is shown the plain observations waiting for a vote so they can agree on them. You can turn it off at any time, and everyone in the room sees that it is on.';
 export const AUTONOMOUS_OFF_TEXT =
-  'Off: nothing enters the main context until people in the room corroborate it.';
+  'Off: nothing enters the shared context until people in the room corroborate it.';
 
 /** Everyone sees this while autonomous mode is on; nothing while it is off. */
 export function AutonomousModeBanner({ isAutonomousModeOn, canVote = true, onDisable }: AutonomousModeBannerProps): React.ReactElement | null {

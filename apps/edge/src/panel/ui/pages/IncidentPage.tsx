@@ -375,7 +375,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           // 20260921-101054 (FR-031, 2026-09-21 review BLOCKING 1): same
           // callback-navigation seam `onOpenAttention` already uses above —
           // the panel has no address bar of its own.
-          onReviewStaged={() => onNavigateTab('context')}
+          onReviewStaged={(claimSeq?: number) => {
+            // Spec 20260929-201526 (FR-028): open the Context tab on that claim.
+            if (claimSeq !== undefined) useWarroomStore.getState().setSelectedGovernanceRef({ kind: 'finding', seq: claimSeq });
+            onNavigateTab('context');
+          }}
           onMarkApplied={markApplied.record}
         />
         {tab !== 'canvas' ? (

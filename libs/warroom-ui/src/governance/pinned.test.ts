@@ -24,10 +24,10 @@ describe('projectPinned / pinnedEntries', () => {
     expect(pinned).toHaveLength(1);
     expect(pinned[0]).toMatchObject({ targetSeq: 0, pinSeq: 1, pinnedBy: 'Maya', at: '2026-09-21T10:11:00.000Z' });
     const [entry] = pinnedEntries(events, '2026-09-21T11:00:00.000Z');
-    expect(entry.kind).toBe('pinned');
+    expect(entry.kind).toBe('pin');
     expect(entry.key).toBe('pinned:0');
     expect(entry.seq).toBe(1);
-    expect(entry.label).toBe('Pinned by Maya: Dana — “Origin rollback at 10:02 fixed it”');
+    expect(entry.label).toBe('Maya pinned Dana’s message: “Origin rollback at 10:02 fixed it”');
   });
 
   it('an un-pin removes the entry; a second pinner keeps it', () => {
@@ -60,7 +60,7 @@ describe('projectPinned / pinnedEntries', () => {
   it('names Beacon for an agent row and shortens long text', () => {
     const finding: IncidentEvent = { seq: 0, type: 'agent.finding', payload: { text: 'a'.repeat(200) } };
     const [entry] = pinnedEntries([finding, pin(1, 0, 'u-maya', 'Maya')], '2026-09-21T11:00:00.000Z');
-    expect(entry.label).toContain('Beacon — ');
+    expect(entry.label).toContain('Beacon’s message');
     expect(pinnedText(finding).length).toBe(120);
     expect(pinnedText(finding).endsWith('…')).toBe(true);
   });
@@ -82,7 +82,7 @@ describe('projectPinned / pinnedEntries', () => {
       expect(pinned[0].gated).toBe(true);
       const [entry] = pinnedEntries(events, '2026-09-21T11:00:00.000Z');
       expect(entry.label).not.toContain('the origin pool is misconfigured');
-      expect(entry.label).toContain('Pinned by Maya');
+      expect(entry.label).toContain('Maya pinned');
       expect(entry.label).toContain('gated finding');
     });
 

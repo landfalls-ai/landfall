@@ -197,7 +197,7 @@ describe('admin admit — POST …/claims/:seq/admit and its setting (T023, US2)
       expect(entry!.entry!.overriddenBy).not.toBe(ownerSub);
 
       const { content } = renderPostmortemMarkdown(draft as never);
-      const section = content.slice(content.indexOf('## Main context'));
+      const section = content.slice(content.indexOf('## Shared context'));
       expect(section).toContain(`admitted by ${entry!.entry!.overriddenBy}: ${REASON}`);
       expect(content).not.toContain(ownerSub);
     });

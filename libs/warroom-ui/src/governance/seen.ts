@@ -125,7 +125,7 @@ export function unseenText(u: UnseenSummary): string {
   const parts: string[] = [];
   if (u.waiting)
     parts.push(`${u.waiting} new item${u.waiting === 1 ? '' : 's'} waiting for a vote`);
-  if (u.entered) parts.push(`${u.entered} entered the main context`);
+  if (u.entered) parts.push(`${u.entered} accepted into the shared context`);
   if (u.removed) parts.push(`${u.removed} removed`);
   return parts.join(' · ');
 }

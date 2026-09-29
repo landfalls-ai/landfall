@@ -29,7 +29,7 @@ export function StakeholdersDoc(): React.ReactElement {
         monitoring, resolved), the findings the room has admitted, and when the next update is due.
         It quotes a finding only when the room treats it as established, the same rule an
         agent&apos;s brief uses. When the organization&apos;s{' '}
-        <a href="/architecture/main-context#gate">admission gate</a> is off or in shadow mode,
+        <a href="/architecture/shared-context#gate">admission gate</a> is off or in shadow mode,
         nothing has been checked by anyone other than its author, so the draft quotes no finding
         and no finding moves its status to identified. The person approving it can write the cause
         in themselves.
@@ -64,9 +64,9 @@ export function StakeholdersDoc(): React.ReactElement {
       <p>
         The postmortem is a deterministic fold of the timeline. No model writes it. The root cause
         comes from admitted findings only: a hypothesis headlines as the root cause when the claim
-        that proposed it was admitted to the main context and not later removed. When nothing was
+        that proposed it was admitted to the shared context and not later removed. When nothing was
         admitted, the record says that no root cause was established, and the leading hypothesis
-        is labelled unsupported. See <a href="/architecture/main-context">The main context</a>.
+        is labelled unsupported. See <a href="/architecture/shared-context">Shared context</a>.
       </p>
       <p>
         Below the headline: the participants, the decisions the room took, the remediation ledger

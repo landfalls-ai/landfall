@@ -120,7 +120,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
   '/architecture/stakeholders': () => <StakeholdersDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
-  '/architecture/main-context': () => <MainContextArchitectureDoc />,
+  '/architecture/shared-context': () => <MainContextArchitectureDoc />,
   '/architecture/war-room-chat': () => <WarRoomChatArchitectureDoc />,
   '/architecture/investigation-context': () => <InvestigationContextArchitectureDoc />,
   '/architecture/investigator-terminal': () => <InvestigatorTerminalArchitectureDoc />,
@@ -146,8 +146,23 @@ interface AppProps {
   path?: string;
 }
 
+/**
+ * Pages that moved, old path to new. A link to the old address renders the new
+ * page and rewrites the address bar, so the canonical, the sidebar and the
+ * analytics route all name the new path (spec 20260929-201526, FR-033).
+ */
+const MOVED: Record<string, string> = {
+  '/architecture/main-context': '/architecture/shared-context',
+};
+
 export function App({ path: pathProp }: AppProps = {}): React.ReactElement {
-  const path = pathProp ?? (window.location.pathname.replace(/\/+$/, '') || '/');
+  const requested = pathProp ?? (window.location.pathname.replace(/\/+$/, '') || '/');
+  const path = MOVED[requested] ?? requested;
+  React.useEffect(() => {
+    if (path !== requested && typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `${path}${window.location.search}${window.location.hash}`);
+    }
+  }, [path, requested]);
   const Page = ROUTES[path] ?? ROUTES['/'];
 
   // Feature 102 (FR-018): record the ROUTE PATTERN, never `window.location`.

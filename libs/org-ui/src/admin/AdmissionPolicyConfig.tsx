@@ -27,7 +27,7 @@ const KIND: EngagementKind = 'incident'; // the only kind reachable in 034
 export const GATE_MODE_OPTIONS: Array<{ id: GateMode; label: string; help: string }> = [
   { id: 'on', label: 'Enforcing (default)', help: 'Findings and proposals wait in the main-context widget until they earn admission.' },
   { id: 'shadow', label: 'Report-only', help: 'Nothing is held; the widget shows what the gate would have held, so you can judge the friction first.' },
-  { id: 'off', label: 'Off', help: 'Every claim enters the main context immediately, labeled "gate off" in its history.' },
+  { id: 'off', label: 'Off', help: 'Every claim enters the shared context immediately, labeled "gate off" in its history.' },
 ];
 
 export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactElement {
@@ -81,7 +81,7 @@ export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactEl
       <h1>Admission gate</h1>
       <p className="muted">
         <b>Claims</b> — findings, hypotheses, causal claims and directives, never ordinary chat — are staged by
-        default and enter the main context only once they have earned admission. Enforcing is the default for every
+        default and enter the shared context only once they have earned admission. Enforcing is the default for every
         organization. Claims made before the gate was switched on stay where they are; nothing disappears.
       </p>
 

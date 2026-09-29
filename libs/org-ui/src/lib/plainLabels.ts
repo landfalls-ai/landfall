@@ -27,7 +27,7 @@ export function commsKindLabel(kind: string): string {
 export function mainContextStateLabel(state: string): string {
   switch (state) {
     case 'in-context':
-      return 'in main context';
+      return 'in shared context';
     case 'waiting':
       return 'waiting for a vote';
     default:
