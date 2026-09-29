@@ -40,7 +40,7 @@ import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
 import { ContextStrip } from './ContextStrip';
-import { RoomBar } from './RoomBar';
+import { RoomBar, mentionRoster } from './RoomBar';
 import { lastSeqOf, mergeEvents, nextExpectedSeq } from './hooks/eventsPolling';
 import { isSeqConflict, useAppendRoomEvent } from './hooks/useAppendRoomEvent';
 import type { ComposerSendInput } from './hooks/useComposer';
@@ -254,6 +254,7 @@ export function RoomPanel({
   const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
   // FR-016: the viewer's own actorId, for the "mine" state on a pill.
   const viewer = React.useMemo(() => viewerId ?? tokenSubjectOf(warRoomHost().getAccessToken()) ?? undefined, [viewerId]);
+  const mentionable = React.useMemo(() => mentionRoster(presence, viewer), [presence, viewer]);
   // FR-015: the row being replied to; the composer shows and forwards it.
   const [replyTo, setReplyTo] = React.useState<ComposerReplyTo | null>(null);
   // FR-016: reactions are cheap human events appended at the cached tail.
@@ -465,6 +466,8 @@ export function RoomPanel({
             replyTo={replyTo ?? undefined}
             onCancelReply={() => setReplyTo(null)}
             context={contextEntities}
+            people={mentionable.people}
+            agents={mentionable.agents}
             onAttach={onAttach}
             error={roomError}
           />
