@@ -68,7 +68,7 @@ async function resolveActorDisplayName(prisma: PrismaService, sub: string, issue
         // subject as a primary key.
         await prisma.user.findUnique({ where: { id: sub } }).catch(() => null);
   const displayName = user?.displayName?.trim();
-  return displayName || user?.email || sub;
+  return displayName || user?.email?.split('@')[0] || sub;
 }
 
 @Controller('o/:slug/memory')
