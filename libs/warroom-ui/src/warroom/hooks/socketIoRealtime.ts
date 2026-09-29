@@ -24,15 +24,44 @@ import { warRoomHost, type RealtimeConnection, type RealtimeEvent } from '../../
 const wsBase = (): string => warRoomHost().wsBase ?? apiBase();
 const wsPath = (): string | undefined => warRoomHost().wsPath;
 
+/** How long to wait before reconnecting after the Nth refused handshake: 1 s doubling to
+ * 30 s, with 20% jitter so every tab of a restarted gateway does not come back at once. */
+export function refusedReconnectDelayMs(attempt: number, random: () => number = Math.random): number {
+  return Math.min(30_000, 1_000 * 2 ** attempt) * (0.8 + random() * 0.4);
+}
+
 export async function socketIoRealtime(opts: { slug: string; incidentId: string }): Promise<RealtimeConnection> {
   const { io } = await import('socket.io-client');
   const socket = io(`${wsBase()}/realtime`, {
     transports: ['websocket'],
-    auth: { token: warRoomHost().getAccessToken() ?? '', slug: opts.slug },
+    // A callback, not a value: every handshake, reconnects included, presents the token
+    // the host holds NOW. As a value it was the token from when the room opened, so a
+    // tab open longer than the token's hour sent an expired one the next time the
+    // gateway restarted, was refused, and never came back.
+    auth: (cb: (data: object) => void) => cb({ token: warRoomHost().getAccessToken() ?? '', slug: opts.slug }),
     ...((): { path?: string } => {
       const p = wsPath();
       return p ? { path: p } : {};
     })(),
+  });
+  // Socket.IO reconnects on its own after a dropped connection, but not after the
+  // server's middleware refused the handshake (`authentication_failed`): the socket
+  // goes inactive and stays that way, and the room falls back to polling every query
+  // until someone reloads. Seen on app.landfalls.ai (2026-09-29): one tab polled about
+  // 50 requests per 10 s for twenty minutes after a deploy restarted the gateway.
+  // Try again with backoff; the auth callback above supplies the refreshed token.
+  let closed = false;
+  let refused = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  socket.on('connect', () => {
+    refused = 0;
+  });
+  socket.on('connect_error', () => {
+    if (closed || socket.active) return; // Socket.IO's own reconnect is still running
+    clearTimeout(retry);
+    retry = setTimeout(() => {
+      if (!closed) socket.connect();
+    }, refusedReconnectDelayMs(refused++));
   });
   return {
     on(event: RealtimeEvent, handler: (payload: unknown) => void): void {
@@ -60,6 +89,8 @@ export async function socketIoRealtime(opts: { slug: string; incidentId: string 
       socket.emit(event, payload);
     },
     close(): void {
+      closed = true;
+      clearTimeout(retry);
       socket.removeAllListeners();
       socket.disconnect();
     },
