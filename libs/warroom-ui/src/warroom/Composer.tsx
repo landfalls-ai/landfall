@@ -339,8 +339,11 @@ interface ComposerProps {
   context?: ContextEntities;
   /** FR-022: a menu choice or an entity mention attaches this to the room. */
   onAttach?: (input: ContextAttachInput) => void;
-  /** An error from the send path (`useComposer().error`), shown inline. */
+  /** Another room error (a reaction, a steer, a mapping), shown inline. */
   error?: string | null;
+  /** The send path's own error (`useComposer().error`): shown inline, and a
+   * send that ends with it puts its text back. */
+  sendError?: string | null;
 }
 
 /** Rows for the textarea: one per line of the draft, clamped to the max (FR-013). */
@@ -424,6 +427,30 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /** Truncates a reply preview to one short line. */
+/** What a send carried, kept until it settles so a refused one can be put back. */
+export interface LastSend {
+  text: string;
+  attachments: ComposerAttachment[];
+}
+
+/**
+ * After a send this composer started has settled: what to put back in the box,
+ * or null. Only when it failed and the person has not started typing again.
+ * The draft used to be cleared the moment Enter was pressed, so a refused send
+ * (the edge's rate limit, a dropped connection) took the message with it and
+ * nothing said so.
+ */
+export function draftToRestore(
+  wasSending: boolean,
+  sending: boolean,
+  sendError: string | null | undefined,
+  draft: string,
+  last: LastSend | null,
+): LastSend | null {
+  if (!wasSending || sending || !sendError || !last) return null;
+  return draft.trim() === '' ? last : null;
+}
+
 export function replyPreview(text: string, max = 80): string {
   const one = text.replace(/\s+/g, ' ').trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
@@ -449,6 +476,7 @@ export function Composer({
   context,
   onAttach,
   error,
+  sendError,
 }: ComposerProps): React.ReactElement | null {
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
@@ -461,6 +489,8 @@ export function Composer({
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const uploadKey = useRef(0);
+  const lastSend = useRef<LastSend | null>(null);
+  const wasSending = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachRef = useRef<HTMLDivElement>(null);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -528,6 +558,22 @@ export function Composer({
     if (replyTo) textareaRef.current?.focus();
   }, [replyTo?.seq]);
 
+  // A send that ends refused puts its text and attachments back.
+  useEffect(() => {
+    if (sending) {
+      wasSending.current = true;
+      return;
+    }
+    const back = draftToRestore(wasSending.current, sending, sendError, draft, lastSend.current);
+    wasSending.current = false;
+    lastSend.current = null;
+    if (!back) return;
+    setDraft(back.text);
+    setCaret(back.text.length);
+    setAttachments(back.attachments);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a send settles, not on each keystroke
+  }, [sending, sendError]);
+
   const canSend = !sending && uploads.length === 0 && (draft.trim().length > 0 || attachments.length > 0);
 
   const submit = (): void => {
@@ -538,6 +584,7 @@ export function Composer({
     if (attachments.length > 0) input.attachments = attachments;
     const active = activeMentions(text, placedMentions);
     if (active.length > 0) input.mentions = active;
+    lastSend.current = { text, attachments };
     onSend(input);
     setDraft('');
     setCaret(0);
@@ -646,7 +693,7 @@ export function Composer({
 
   if (readOnly) return null;
 
-  const inlineError = pasteError ?? error ?? null;
+  const inlineError = pasteError ?? sendError ?? error ?? null;
 
   return (
     <div className="wr-composer">

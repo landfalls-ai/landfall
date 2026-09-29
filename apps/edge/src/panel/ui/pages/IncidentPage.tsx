@@ -359,6 +359,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
           incidentOpen={!closedLike}
           onShowWidget={showWidget}
           onSend={composer.send}
+          sendError={composer.error}
           sending={composer.sending}
           quarantinedSeqs={vetting.quarantinedSeqs}
           onFlag={onFlag}
