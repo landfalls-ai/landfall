@@ -45,6 +45,14 @@ export interface ContextItemVetting {
   tally: ConfidenceTally;
   flags: Array<{ reason: string; actor: VettingActor; selfRetraction: boolean; at: string }>;
   rejectionReason?: string;
+  /** The active votes behind `tally`, one per voter. The server has always
+   * sent these (`libs/vetting` `ContextItemVetting.votes`); declared here for
+   * the Context tab's open-challenge counts and the viewer's own stance (spec
+   * 20260929-201526, review finding 1). */
+  votes?: Array<{ stance: VoteStance; actor: VettingActor; at: string; reason?: string }>;
+  /** Ordered state transitions; a `restored` entry closes every challenge
+   * raised before it. */
+  history?: Array<{ state: VettingState; trigger: string; at: string; seq?: number; reason?: string }>;
 }
 
 export interface VettingProjection {

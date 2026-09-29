@@ -75,6 +75,18 @@ export interface GovernanceCalls {
    * above (029). Human-only server-side, no admin relation required — any
    * member may demote, unlike `adminAdmit`. */
   demoteClaim: (seq: number, reason: string) => Promise<void>;
+  /** Start a removal vote (spec 20260929-201526, FR-016; research R2): the
+   * flag, then the challenger's own vote to remove with the same reason,
+   * because a flag alone is not counted as a vote. `selfRetract` (the
+   * viewer's own finding) sends the flag only: the server removes a finding
+   * its poster flags at once. */
+  challenge: (anchorSeq: number, kind: ContextItemKind, reason: string, opts: { selfRetract: boolean }) => Promise<void>;
+}
+
+/** The message when the flag landed but the vote did not (review finding 11). */
+export function halfChallengeMessage(err: unknown): string {
+  const m = err instanceof Error ? err.message.trim() : typeof err === 'string' ? err.trim() : '';
+  return `Challenge recorded; your vote to remove was not${m ? `: ${m}` : '.'}`;
 }
 
 /** The action → route mapping, with no React in it. The hook wraps each of
@@ -93,6 +105,15 @@ export function governanceCalls(slug: string, incident: string): GovernanceCalls
     keepItem: (anchorSeq) => voteContext(slug, incident, { targetSeq: anchorSeq, stance: 'dissent' }),
     restoreItem: (anchorSeq, reason) => restoreContext(slug, incident, { targetSeq: anchorSeq, reason }),
     stage: (statement, claimClass, confidence) => stageClaim(slug, incident, { statement, claimClass, ...(confidence === undefined ? {} : { confidence }) }),
+    challenge: async (anchorSeq, kind, reason, opts) => {
+      await flagContext(slug, incident, { targetSeq: anchorSeq, targetKind: flagKindFor(kind), reason });
+      if (opts.selfRetract) return;
+      try {
+        await voteContext(slug, incident, { targetSeq: anchorSeq, stance: 'concur', reason });
+      } catch (err) {
+        throw new Error(halfChallengeMessage(err));
+      }
+    },
   };
 }
 
@@ -119,6 +140,8 @@ export interface UseGovernance {
   stage: (statement: string, claimClass: ClaimClass, confidence?: number) => void;
   adminAdmit: (seq: number, reason: string) => void;
   demoteClaim: (seq: number, reason: string) => void;
+  /** Returns the call's promise so the control can show a refusal inline. */
+  challenge: (anchorSeq: number, kind: ContextItemKind, reason: string, opts: { selfRetract: boolean }) => Promise<void>;
 }
 
 export function useGovernance(slug: string, incident: string): UseGovernance {
@@ -160,5 +183,6 @@ export function useGovernance(slug: string, incident: string): UseGovernance {
     stage: (statement, claimClass, confidence) => action.mutate(() => calls.stage(statement, claimClass, confidence)),
     adminAdmit: (seq, reason) => action.mutate(() => calls.adminAdmit(seq, reason)),
     demoteClaim: (seq, reason) => action.mutate(() => calls.demoteClaim(seq, reason)),
+    challenge: (anchorSeq, kind, reason, opts) => action.mutateAsync(() => calls.challenge(anchorSeq, kind, reason, opts)),
   };
 }

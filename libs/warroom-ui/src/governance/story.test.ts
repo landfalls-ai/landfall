@@ -1,8 +1,7 @@
 // story.test.ts — one item's whole history, in order (spec 20260929-201526,
 // FR-010, FR-011, FR-012).
 import { buildItemStory, entrySentence, ruleSentence } from './story';
-import { beacon, dana, finding, inContextFinding, inContextProposal, removedFinding, waitingFinding, waitingProposal, rejectedProposal } from './fixtures';
-import type { ContextItemVetting } from '../api/vetting';
+import { beacon, dana, demotedFinding, finding, inContextFinding, inContextProposal, removedFinding, restoredFinding, transitions, vic, waitingFinding, waitingProposal, rejectedProposal } from './fixtures';
 
 describe('buildItemStory', () => {
   it('tells an accepted finding in time order, each vote once (FR-010, FR-011)', () => {
@@ -30,11 +29,36 @@ describe('buildItemStory', () => {
     expect(ev?.detail).toContain('3 artifacts examined');
   });
 
-  it('keeps a removed-then-restored item’s whole story in one list', () => {
-    const kinds = buildItemStory(removedFinding).map((s) => s.kind);
+  it('keeps a removed-then-restored item’s whole story in one list, with the restore reason', () => {
+    const kinds = buildItemStory(restoredFinding).map((s) => s.kind);
     expect(kinds).toEqual(['proposed', 'accepted', 'vote', 'synced', 'challenged', 'removal-vote', 'removal-vote', 'removed', 'restored']);
-    const removed = buildItemStory(removedFinding).find((s) => s.kind === 'removed');
+    const removed = buildItemStory(restoredFinding).find((s) => s.kind === 'removed');
     expect(removed?.detail).toBe('wrong context');
+    expect(buildItemStory(restoredFinding).find((s) => s.kind === 'restored')).toEqual(expect.objectContaining({ detail: 'partially right after all', actor: dana }));
+  });
+
+  it('shows a finding marked invalid after it entered (review finding 4)', () => {
+    const steps = buildItemStory(demotedFinding, { transitions });
+    expect(steps.map((s) => s.kind)).toEqual(['proposed', 'vote', 'accepted', 'marked-invalid', 'still-needed']);
+    // Without the transitions the item would read as never having left.
+    expect(buildItemStory(demotedFinding).some((s) => s.kind === 'marked-invalid')).toBe(false);
+  });
+
+  it('shows each removal only its own votes, each once (review finding 6)', () => {
+    const early = { by: vic, stance: 'concur' as const, reason: 'old round', at: '2026-09-03T09:00:00.000Z' };
+    const f = { ...restoredFinding, removals: [{ ...restoredFinding.removals[0], votes: [early, ...restoredFinding.removals[0].votes] }] };
+    const votes = buildItemStory(f).filter((s) => s.kind === 'removal-vote');
+    expect(votes.map((v) => v.detail)).toEqual(['timestamps disagree', 'same']);
+  });
+
+  it('names each agent that received it by its roster label (review finding 7)', () => {
+    const synced = buildItemStory(inContextFinding, { agentLabels: new Map([['ai-1', 'Claude Code'], ['ai-2', 'Codex']]) }).find((s) => s.kind === 'synced');
+    expect(synced?.syncs?.map((x) => x.agentLabel)).toEqual(['Claude Code', 'Codex']);
+  });
+
+  it('says whose vote the author’s posting counts as, naming the owner of an agent', () => {
+    const posting = buildItemStory(removedFinding).find((s) => s.kind === 'posting');
+    expect(posting?.text).toBe('Posting it counts as Vic Guest’s vote');
   });
 
   it('ends a waiting item with what is still needed, as a sentence (FR-012)', () => {
@@ -54,15 +78,7 @@ describe('buildItemStory', () => {
   });
 
   it('shows an open challenge on an item still in context (research R1)', () => {
-    const challenge: ContextItemVetting = {
-      targetSeq: 25,
-      targetKind: 'finding' as ContextItemVetting['targetKind'],
-      poster: { humanActorId: 'h-dana', agentInstanceId: '' },
-      state: 'flagged',
-      tally: { targetSeq: 25, concur: 1, dissent: 0, net: 1 } as ContextItemVetting['tally'],
-      flags: [{ reason: 'origin-b resolves now', actor: { humanActorId: 'h-vic', agentInstanceId: '', displayName: 'Vic Guest', kind: 'guest' }, selfRetraction: false, at: '2026-09-03T10:55:00.000Z' }],
-    };
-    const step = buildItemStory(inContextFinding, challenge).find((s) => s.kind === 'challenged');
+    const step = buildItemStory(inContextFinding, { openFlags: [{ by: vic, at: '2026-09-03T10:55:00.000Z', reason: 'origin-b resolves now' }] }).find((s) => s.kind === 'challenged');
     expect(step).toEqual(expect.objectContaining({ detail: 'origin-b resolves now', actor: expect.objectContaining({ displayName: 'Vic Guest' }) }));
   });
 

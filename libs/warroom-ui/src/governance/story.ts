@@ -7,8 +7,9 @@
 // (which listed the same votes a second time). Each vote appears once, each
 // step names who and when, agent evidence is marked as not counted, and the
 // rules are sentences. Pure: no React.
-import type { ActorDisplay, ContextItem, EntryTrail, FindingBar, PullChannel, ProposalBar } from '../api/governance';
-import type { ContextItemVetting, VettingActor } from '../api/vetting';
+import type { ActorDisplay, ContextItem, EntryTrail, FindingBar, PullChannel, ProposalBar, Transition } from '../api/governance';
+import type { VettingActor } from '../api/vetting';
+import { ownerName, refKey } from './format';
 
 export type StoryKind =
   | 'proposed'
@@ -20,6 +21,7 @@ export type StoryKind =
   | 'challenged'
   | 'removal-vote'
   | 'removed'
+  | 'marked-invalid'
   | 'restored'
   | 'synced'
   | 'still-needed';
@@ -28,6 +30,8 @@ export interface StorySync {
   member: ActorDisplay;
   channel: PullChannel;
   at: string;
+  /** The agent's label from the roster, when known. */
+  agentLabel?: string;
 }
 
 export interface StoryStep {
@@ -63,6 +67,7 @@ const ORDER: Record<StoryKind, number> = {
   challenged: 6,
   'removal-vote': 7,
   removed: 8,
+  'marked-invalid': 8,
   restored: 9,
   synced: 10,
   'still-needed': 11,
@@ -126,10 +131,7 @@ export function entrySentence(entry: EntryTrail, item?: Pick<ContextItem, 'posit
 /** The person an item is attributed to: the human behind an agent, or the
  * human themselves. Used for "other than <author>" in the rule. */
 export function authorPerson(a: ActorDisplay): string | undefined {
-  if (a.kind !== 'agent') return a.displayName;
-  if (a.viaAgent) return a.viaAgent;
-  if (a.agentLabel && a.displayName && a.agentLabel !== a.displayName) return a.displayName;
-  return undefined;
+  return ownerName(a);
 }
 
 function voteText(item: ContextItem, stance: 'support' | 'oppose'): string {
@@ -137,18 +139,34 @@ function voteText(item: ContextItem, stance: 'support' | 'oppose'): string {
   return stance === 'support' ? 'confirmed it' : 'said it is not relevant';
 }
 
-/**
- * Build the story. `challenge` is the room's vetting entry for this item
- * (`targetSeq === item.anchorSeq`) when the item is in context and a challenge
- * is open (research R1); its flags are shown until they turn into a removal.
- */
-export function buildItemStory(item: ContextItem, challenge?: ContextItemVetting | null): StoryStep[] {
+/** An open challenge's flags, already windowed to after the latest restore
+ * (`needs.ts` `openChallenge`). */
+export interface StoryChallengeFlag {
+  by: ActorDisplay;
+  at: string;
+  reason?: string;
+}
+
+export interface StoryOptions {
+  /** This room's transitions; the ones about this item add what the item's
+   * own fields cannot say (a finding marked invalid, review finding 4). */
+  transitions?: readonly Transition[];
+  /** `agentInstanceId` → label, from the roster (review finding 7). */
+  agentLabels?: ReadonlyMap<string, string>;
+  /** Flags of a challenge that has not removed the item (research R1). */
+  openFlags?: readonly StoryChallengeFlag[];
+}
+
+/** Build the story of one item. */
+export function buildItemStory(item: ContextItem, opts: StoryOptions = {}): StoryStep[] {
   const steps: StoryStep[] = [];
+  const key = refKey(item.ref);
   steps.push({ key: 'proposed', kind: 'proposed', at: item.proposedAt, actor: item.proposer, text: item.kind === 'proposal' ? 'proposed a decision' : 'proposed it' });
 
   item.positions.forEach((p, i) => {
     if (p.byPosting) {
-      steps.push({ key: `pos-${i}`, kind: 'posting', at: p.at, actor: p.by, stance: 'for', text: 'Posting it counts as their vote', counts: true });
+      const owner = ownerName(p.by);
+      steps.push({ key: `pos-${i}`, kind: 'posting', at: p.at, stance: 'for', text: owner ? `Posting it counts as ${owner}’s vote` : 'Posting it counts as a vote', counts: true });
       return;
     }
     steps.push({
@@ -193,9 +211,19 @@ export function buildItemStory(item: ContextItem, challenge?: ContextItemVetting
     steps.push({ key: 'entry', kind: 'accepted', at: item.entry.at, text: 'Accepted into context', detail: entrySentence(item.entry, item) });
   }
 
+  // `RemovalTrail.votes` is the item's whole vote list on every removal
+  // (review finding 6): show each removal only the votes cast between its flag
+  // and its removal, and never the same vote twice.
+  const shownVotes = new Set<string>();
   item.removals.forEach((r, i) => {
     steps.push({ key: `rem-${i}-flag`, kind: 'challenged', at: r.flaggedAt, actor: r.flaggedBy, text: 'challenged it', detail: r.flagReason || undefined });
+    const from = Date.parse(r.flaggedAt);
+    const to = Date.parse(r.quarantinedAt);
     r.votes.forEach((v, j) => {
+      const t = Date.parse(v.at);
+      const vk = `${v.by.humanActorId}|${v.by.kind}|${v.at}`;
+      if (shownVotes.has(vk) || (Number.isFinite(from) && t < from) || (Number.isFinite(to) && t > to)) return;
+      shownVotes.add(vk);
       steps.push({
         key: `rem-${i}-v-${j}`,
         kind: 'removal-vote',
@@ -213,17 +241,19 @@ export function buildItemStory(item: ContextItem, challenge?: ContextItemVetting
     }
   });
 
+  // A finding marked invalid (or decayed) goes back to waiting with its entry
+  // intact and no removal record; its only trace is a `removed` transition
+  // that matches no removal (review finding 4).
+  const removalSeqs = new Set(item.removals.map((r) => r.quarantinedAtSeq));
+  for (const t of opts.transitions ?? []) {
+    if (t.kind !== 'removed' || !t.item || refKey(t.item) !== key || removalSeqs.has(t.seq)) continue;
+    steps.push({ key: `invalid-${t.seq}`, kind: 'marked-invalid', at: t.at, text: 'Marked invalid, back to waiting' });
+  }
+
   // An open challenge that has not removed the item yet (research R1).
-  if (challenge && challenge.state === 'flagged' && item.state === 'in-context') {
-    challenge.flags.forEach((f, i) => {
-      steps.push({
-        key: `open-flag-${i}`,
-        kind: 'challenged',
-        at: f.at,
-        actor: vettingActorDisplay(f.actor),
-        text: 'challenged it',
-        detail: f.reason || undefined,
-      });
+  if (item.state === 'in-context') {
+    (opts.openFlags ?? []).forEach((f, i) => {
+      steps.push({ key: `open-flag-${i}`, kind: 'challenged', at: f.at, actor: f.by, text: 'challenged it', detail: f.reason || undefined });
     });
   }
 
@@ -232,7 +262,8 @@ export function buildItemStory(item: ContextItem, challenge?: ContextItemVetting
     for (const p of item.pulls) {
       const k = `${p.member.humanActorId}|${p.channel}`;
       const cur = latest.get(k);
-      if (!cur || Date.parse(p.at) > Date.parse(cur.at)) latest.set(k, { member: p.member, channel: p.channel, at: p.at });
+      const agentLabel = opts.agentLabels?.get(p.agentInstanceId);
+      if (!cur || Date.parse(p.at) > Date.parse(cur.at)) latest.set(k, { member: p.member, channel: p.channel, at: p.at, ...(agentLabel ? { agentLabel } : {}) });
     }
     const syncs = [...latest.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     steps.push({ key: 'synced', kind: 'synced', at: syncs[0].at, text: 'Reached the agents', syncs });

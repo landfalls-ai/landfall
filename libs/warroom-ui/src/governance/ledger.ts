@@ -52,11 +52,16 @@ function ms(iso: string): number {
  */
 export function buildLedger(view: Pick<GovernanceProjection, 'items' | 'transitions'>, pins: readonly PinLine[] = []): LedgerLine[] {
   const lines: Array<Exclude<LedgerLine, { kind: 'quiet' }>> = [];
+  // The withdrawal's own time and seq live on its transition, not the item
+  // (review finding 12).
+  const withdrawnAt = new Map<string, { at: string; seq: number }>();
+  for (const t of view.transitions) if (t.kind === 'withdrawn' && t.item) withdrawnAt.set(refKey(t.item), { at: t.at, seq: t.seq });
   for (const item of view.items) {
     const key = refKey(item.ref);
     if (item.state === 'withdrawn') {
       // FR-005: a withdrawn item shows no content, only who withdrew it and when.
-      lines.push({ kind: 'withdrawn', key, at: item.proposedAt, seq: item.anchorSeq, by: item.proposer });
+      const w = withdrawnAt.get(key);
+      lines.push({ kind: 'withdrawn', key, at: w?.at ?? item.proposedAt, seq: w?.seq ?? item.anchorSeq, by: item.proposer });
     } else {
       lines.push({ kind: 'item', key, at: item.proposedAt, seq: item.anchorSeq, item });
     }
