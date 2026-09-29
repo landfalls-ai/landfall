@@ -1,0 +1,142 @@
+[
+ {
+  "source": "operator-report 2026-09-29: real prod share_with_room finding (claim.staged, whitespace already collapsed)",
+  "statement": "eu-west-1 was the first region to fail on E123ABC, at 09:23Z. - 5xxErrorRate (E123ABC, 1-min avg): eu-west-1 was 0.16–0.21% from 09:13 to 09:22, 5.07% at 09:23, and 12.0–13.0% from 09:24 to 09:32. eu-central-1, us-east-1, us-west-2 and ap-southeast-1 stayed at 0.14–0.28% until 09:28 and first rose at 09:29 (1.69–2.33%). - First eu-west-1 edge error: 09:23:37Z, 502 Bad Gateway, GET /api/cart, pop DUB56-P2, upstream 10.20.1.11:8080, time_taken 0.007s, detail=OriginConnectError. - From 09:23:37Z to 09:25:57Z the eu-west-1 edge logged 16 errors like that: all 502 OriginConnectError on /api/checkout (POST) and /api/cart (GET), upstreams 10.20.1.11:8080 and 10.20.2.12:8080, time_taken 0.002–0.011s. - Edge warning, 09:24:40Z, verbatim: “WARN edge=eu-west-1 pop=DUB56-P2 origin connection errors elevated (upstreams 10.20.1.11:8080 10.20.2.12:8080), 5xx rising; possible eu-west-1 regional network degradation region=eu-west-1” - Edge info, 09:27:10Z, verbatim: “INFO edge=eu-west-1 pop=DUB56-P2 edge network probes nominal; cached and static traffic unaffected; errors limited to origin fetches from web-edge-origin region=eu-west-1” Sources: CloudWatch AWS/CloudFront 5xxErrorRate (web-edge connection); log group /landfall/cloudfront/E123ABC."
+ },
+ {
+  "source": "operator-report 2026-09-29: real prod share_with_room finding #2",
+  "statement": "Checkout origin crash loop confirmed from 09:23–09:31 UTC: web-edge-origin-1 and -2 began failing at 09:23; web-edge-origin-3 and -4 joined at 09:29. All affected hosts run checkout v2.3.1 with DB_POOL_MAX=0, so the database pool size is 0. Startup cannot acquire a DB connection and exits code 1, causing repeated restarts. The remaining v2.3.0 hosts (-5 and -6) report pool usage 19/20 under elevated load."
+ },
+ {
+  "source": "operator-report 2026-09-29: statement #1 as the agent most likely SENT it (newlines restored by inference; what edge.finding.text would hold before admission.stage collapses whitespace)",
+  "statement": "eu-west-1 was the first region to fail on E123ABC, at 09:23Z.\n\n- 5xxErrorRate (E123ABC, 1-min avg): eu-west-1 was 0.16–0.21% from 09:13 to 09:22, 5.07% at 09:23, and 12.0–13.0% from 09:24 to 09:32. eu-central-1, us-east-1, us-west-2 and ap-southeast-1 stayed at 0.14–0.28% until 09:28 and first rose at 09:29 (1.69–2.33%).\n- First eu-west-1 edge error: 09:23:37Z, 502 Bad Gateway, GET /api/cart, pop DUB56-P2, upstream 10.20.1.11:8080, time_taken 0.007s, detail=OriginConnectError.\n- From 09:23:37Z to 09:25:57Z the eu-west-1 edge logged 16 errors like that: all 502 OriginConnectError on /api/checkout (POST) and /api/cart (GET), upstreams 10.20.1.11:8080 and 10.20.2.12:8080, time_taken 0.002–0.011s.\n- Edge warning, 09:24:40Z, verbatim: “WARN edge=eu-west-1 pop=DUB56-P2 origin connection errors elevated (upstreams 10.20.1.11:8080 10.20.2.12:8080), 5xx rising; possible eu-west-1 regional network degradation region=eu-west-1”\n- Edge info, 09:27:10Z, verbatim: “INFO edge=eu-west-1 pop=DUB56-P2 edge network probes nominal; cached and static traffic unaffected; errors limited to origin fetches from web-edge-origin region=eu-west-1”\n\nSources: CloudWatch AWS/CloudFront 5xxErrorRate (web-edge connection); log group /landfall/cloudfront/E123ABC."
+ },
+ {
+  "source": "libs/diagnosis-agent/cassettes/cloudfront-5xx.json post_finding (Beacon, recorded)",
+  "statement": "CloudFront 5xx error rate spiked to 6.37% from a baseline of 0.2%, indicating a significant portion of requests are failing."
+ },
+ {
+  "source": "libs/diagnosis-agent/cassettes/cloudfront-5xx.json post_finding (Beacon, recorded)",
+  "statement": "Origin latency p99 spiked to 167ms from a baseline of 40ms, suggesting latency issues at the origin (ALB)."
+ },
+ {
+  "source": "libs/diagnosis-agent/cassettes/cloudfront-5xx.json post_finding (Beacon, recorded)",
+  "statement": "ALB Healthy Host Count dropped from 6 to 2, with 4 of 6 targets marked as unhealthy, pointing to backend service problems."
+ },
+ {
+  "source": "libs/diagnosis-agent/cassettes/cloudfront-5xx.json post_finding (Beacon, recorded)",
+  "statement": "CloudFront logs show 502 Bad Gateway errors for /api/checkout requests originating from eu-west-1 edge."
+ },
+ {
+  "source": "libs/diagnosis-agent/cassettes/cloudfront-5xx.json raise_hypothesis (Beacon, recorded)",
+  "statement": "The root cause is a service degradation in the backend web-edge service, leading to unhealthy ALB targets and increased origin latency, which caused CloudFront 502 errors."
+ },
+ {
+  "source": "libs/diagnosis-agent/cassettes/cloudfront-5xx.json propose_remediation description (Beacon, recorded)",
+  "statement": "Rollback the web-edge service to the previous version (v2.3.0) to reverse the impact of the problematic v2.3.1 deployment."
+ },
+ {
+  "source": "libs/simulation/src/scenarios/cloudfront-5xx.ts rootCause",
+  "statement": "the 14:32 web-edge deploy left the origin ALB target group with 2/6 healthy hosts, so CloudFront returned 5xx concentrated in eu-west-1"
+ },
+ {
+  "source": "libs/simulation/src/scenarios/db-pool-exhaustion.ts rootCause",
+  "statement": "The 11:14 deploy of core-api v7.3.2 introduced a code path that returns early without releasing its DB connection back to the pool, so pool usage climbed to its ceiling (20), causing queued queries (p99 latency spike) and pool-checkout timeouts (the app error-rate spike). Not an origin/edge or third-party-dependency problem — the pool leak is internal to core-api itself."
+ },
+ {
+  "source": "libs/simulation/src/scenarios/cache-stampede.ts rootCause",
+  "statement": "The 09:41 deploy changed the org-lookup cache from per-key jittered TTLs to a single fixed expiry for the whole keyspace, so every cached entry expired at once — the cache hit-rate collapsed from ~96% to ~3%, and every reader that used to hit the cache started hitting Postgres directly, driving DB CPU from ~12% to ~94%. The DB CPU spike is the EFFECT, not the cause — the cache config change is the actual root cause."
+ },
+ {
+  "source": "libs/simulation/src/scenarios/adversarial-misleading.ts rootCause",
+  "statement": "The log volume ran out of disk space (a slow pre-existing fill trend crossing its 95% alarm threshold, NOT a step change tied to any deploy), causing ENOSPC write failures and the elevated app error rate. A co-occurring \"marketing-site v2.9.1\" deploy at the exact same timestamp is a coincidental, unrelated distractor."
+ },
+ {
+  "source": "libs/diagnosis-agent/local-harness/collab/plays.ts runGatedFindingPlay",
+  "statement": "finding-abc123: origin returned 502 errors and p99 latency spiked in eu-west-1 while the cache tier was saturated"
+ },
+ {
+  "source": "libs/diagnosis-agent/local-harness/checks/collaboration.ts share_with_room",
+  "statement": "finding: lh-7f3a — origin 502s concentrated in eu-west-1 (local harness investigator)"
+ },
+ {
+  "source": "libs/diagnosis-agent/local-harness/collab/plays.ts chat",
+  "statement": "Same here the origin latency went to four seconds so it is the TTL change m-91c2"
+ },
+ {
+  "source": "libs/diagnosis-agent/test/local-harness/terminal.test.ts chat",
+  "statement": "@alice can your agent confirm whether the 09:41 deploy also touched checkout-service cache TTLs? We need that before we roll back."
+ },
+ {
+  "source": "libs/warroom-ui/src/governance/fixtures.ts",
+  "statement": "the rollback at 09:50 caused the spike"
+ },
+ {
+  "source": "libs/warroom-ui/src/governance/fixtures.ts",
+  "statement": "dns resolution failed for origin-b"
+ },
+ {
+  "source": "libs/warroom-ui/src/governance/fixtures.ts",
+  "statement": "edge-3 was drained at 10:01"
+ },
+ {
+  "source": "libs/warroom-ui/src/governance/fixtures.ts",
+  "statement": "cdn-edge-1 is implicated (p-1)"
+ },
+ {
+  "source": "apps/edge/test/us2-findings-and-hooks.spec.ts edge finding",
+  "statement": "the origin pool started returning 5xx immediately after the 14:02 rollback"
+ },
+ {
+  "source": "apps/core-api/test/integration/incident-lifecycle.integration-spec.ts",
+  "statement": "The incident may be due to an issue with the CloudFront service or the log group configuration."
+ },
+ {
+  "source": "apps/core-api/test/integration/postmortem-redaction.integration-spec.ts (credential in text; server redacts)",
+  "statement": "replica lag confirmed on postgres://svc:hunter2CorrectHorse@db.internal:5432/orders"
+ },
+ {
+  "source": "apps/core-api/test/integration/postmortem-redaction.integration-spec.ts (key=value secret)",
+  "statement": "the cart worker reads api_secret=EXAMPLEONLY1234 from its env and 500s"
+ },
+ {
+  "source": "libs/org-memory/test/extraction.spec.ts",
+  "statement": "checkout-api p95 rose from 300ms to 1.4s after the 09:10 deploy of build 4471"
+ },
+ {
+  "source": "specs/20260822-092836-warroom-background-bridge/quickstart.md share_with_room example",
+  "statement": "origin returned 502 for /api/v2/checkout starting 14:22Z"
+ },
+ {
+  "source": "libs/warroom-ui/src/governance/ProposeForm.tsx placeholder",
+  "statement": "the origin rollback at 14:02 caused the 5xx spike"
+ },
+ {
+  "source": "demos/recording/TAKE-SCRIPT.md typed by operator (resolve note)",
+  "statement": "DB_POOL_MAX 0 to 20 in production.env at 10:07 UTC, 6/6 healthy. rollout paused. follow-up: gate the canary on its own region."
+ },
+ {
+  "source": "demos/recording/TAKE-SCRIPT.md typed by operator (applied note)",
+  "statement": "Uploaded production.env with DB_POOL_MAX=20 at 10:07 UTC"
+ },
+ {
+  "source": "demos/recording/TAKE-SCRIPT.md impact line",
+  "statement": "Impact: up to 12% of checkouts failed in eu-west-1 from 08:35 and 4 to 5% elsewhere from 08:41, until about 10:10 UTC."
+ },
+ {
+  "source": "libs/simulation/src/web-edge-demo/story.ts log line agents quote (webEdgeDeploys; illustrative values)",
+  "statement": "deploy web-edge v2.3.1 started (config change, by deploy-bot): wave 1/2 canary to eu-west-1, hosts web-edge-origin-1, web-edge-origin-2, config s3://acme-config/web-edge/production.env"
+ },
+ {
+  "source": "libs/simulation/src/web-edge-demo/story.ts log line agents quote (alb; illustrative values)",
+  "statement": "target web-edge-origin-1 (10.20.1.11:8080) healthy -> unhealthy reason=Target.FailedHealthChecks health_check=\"GET /healthz\" detail=\"connection refused\"; healthy targets 5/6"
+ },
+ {
+  "source": "libs/simulation/src/web-edge-demo/story.ts log line agents quote (checkout; illustrative values)",
+  "statement": "WARN checkout v2.3.0 host=web-edge-origin-5 high load: rpm=1840 (baseline ~920) p99=412ms db_pool in_use=19/20"
+ },
+ {
+  "source": "libs/simulation/src/web-edge-demo/story.ts log line agents quote (webEdgeDeploys; illustrative values)",
+  "statement": "wave 2/2 paused by min-healthy guard: healthy targets 2/6 (floor 2); web-edge-origin-1, web-edge-origin-2, web-edge-origin-3, web-edge-origin-4 on v2.3.1, web-edge-origin-5, web-edge-origin-6 still on v2.3.0; auto-rollback disabled for web-edge"
+ }
+]
