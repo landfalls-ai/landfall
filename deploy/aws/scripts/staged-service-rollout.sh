@@ -25,6 +25,14 @@
 # fail the rollout at once. core-api and sandbox-worker have no healthcheck:
 # core-api is ready when Nest logs its start line, sandbox-worker when it has
 # stayed Up for 20s.
+#
+# The core-api log check reads the whole log with `grep -c`, never `grep -q`.
+# Under pipefail, `logs | grep -q` fails exactly when it matches early: grep
+# exits on the first hit, `docker compose logs` is still writing and dies of
+# SIGPIPE (141), and pipefail reports the pipeline as failed. A quiet core-api
+# fits in the pipe buffer and got through; a chatty one never became "ready".
+# That stopped PR #2288's deploy on 2026-09-29 after core-api, up in 20s,
+# timed out at 180s, leaving the three workers on the previous image.
 set -euo pipefail
 
 for svc in "$@"; do
@@ -45,7 +53,7 @@ for svc in "$@"; do
         break
         ;;
     esac
-    if [ "$svc" = core-api ] && docker compose logs --tail 300 core-api 2>&1 | grep -q "Nest application successfully started"; then
+    if [ "$svc" = core-api ] && docker compose logs core-api 2>&1 | grep -c "Nest application successfully started" >/dev/null; then
       ok=1
       break
     fi
