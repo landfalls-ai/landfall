@@ -183,6 +183,10 @@ interface RoomPanelProps {
    * the composer always sends the object form (a reply carries
    * `inReplyToSeq`). */
   onSend(input: string | ComposerSendInput): void;
+  /** `useComposer().error`. A refused send shows it in the composer and puts
+   * the text back; before this, hosts passed `send` without it and a refused
+   * message disappeared without a word. */
+  sendError?: string | null;
   sending: boolean;
   /** Feature 029: quarantined seqs hidden from the feed + a flag handler. */
   quarantinedSeqs?: Set<number>;
@@ -229,6 +233,7 @@ export function RoomPanel({
   archived = false,
   incidentOpen,
   onSend,
+  sendError,
   sending,
   quarantinedSeqs,
   onFlag,
@@ -470,6 +475,7 @@ export function RoomPanel({
             agents={mentionable.agents}
             onAttach={onAttach}
             error={roomError}
+            sendError={sendError}
           />
         </div>
       )}
