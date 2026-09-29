@@ -57,6 +57,10 @@ export function isDirectedAddress(text: string, mention = '@agent'): boolean {
   const t = String(text ?? '').trim();
   if (!t) return false;
   if (t.toLowerCase().includes(mention.toLowerCase())) return true;
+  // 2026-09-29: the room tells people to "Mention @Beacon to ask", and its
+  // mention picker inserts "@Beacon", so that is an address too, wherever it
+  // appears, alongside the configured mention and a leading "Beacon,".
+  if (/(^|[^\w@])@beacon\b/i.test(t)) return true;
   return /^beacon\s*[:,]?\s+/i.test(t) || /^beacon$/i.test(t);
 }
 
