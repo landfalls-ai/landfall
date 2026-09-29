@@ -68,6 +68,7 @@
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.0",
     "stripe": "^17.0.0",
+    "wabt": "^1.0.39",
     "zod": "^3.25.76"
   },
   "devDependencies": {

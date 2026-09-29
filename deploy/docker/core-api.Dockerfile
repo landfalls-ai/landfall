@@ -92,6 +92,13 @@ COPY --from=builder /app/dist/diagnosis-agent-runtime ./node_modules/@landfall/d
 COPY deploy/docker/verify-diagnosis-engine.mjs ./verify-diagnosis-engine.mjs
 RUN node verify-diagnosis-engine.mjs
 
+# Same idea for everything else the bundles load: every third-party import is external
+# (webpack.config.js), so each require("<package>") in main.js and the three other
+# entrypoints must resolve from this tree. Nx's generated package.json misses a package
+# loaded any way it cannot see (wabt, 2026-09-29: every Beacon widget failed to build).
+COPY deploy/docker/verify-runtime-requires.mjs ./verify-runtime-requires.mjs
+RUN node verify-runtime-requires.mjs
+
 # 038: apply pending migrations before the app starts — see entrypoint script for why
 # this is safe to run unconditionally on every boot. `prisma` is a real (non-dev)
 # dependency of @landfall/persistence, so it's already present in this image's
