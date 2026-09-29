@@ -213,8 +213,10 @@ open and in view.
 - **Pin of a still-staged claim**: the pin line never shows the claim's text (today's gating holds).
 - **Tool-error taint**: visible on the collapsed row as a tag, and the story says it cannot be
   accepted while that stands.
-- **Rejected or expired waiting item**: one row with state word "Not accepted" and the reason, if
-  any.
+- **Rejected proposal**: one row with state word "Not accepted". (An expired finding carries no
+  signal in the room's view today and reads as Waiting until it disappears; recorded, not solved.)
+- **Finding marked invalid after it was accepted**: it returns to Waiting; its row's outcome reads
+  "returned HH:MM" and its story shows it was accepted and then marked invalid.
 - **Restored item**: one row marked In context; its story shows the removal and the restore.
 - **An item proposed before the incident's first stage divider**: sits above that divider.
 - **Proposal (majority vote)**: the rule reads "N of M people in the room agreed"; voters are shown
@@ -223,7 +225,10 @@ open and in view.
 - **Narrow width (Edge panel, phone)**: the vote trail wraps under the statement; the statement may
   take two lines; nothing scrolls sideways.
 - **Viewer unknown to the host** (no viewer id): nothing reads as "you"; the needs-your-vote strip is
-  empty; votes still work.
+  not shown; votes still work.
+- **Challenge that the room keeps**: a challenge is never formally closed by Keep votes; the row keeps
+  showing it with its counts until a removal or a restore. After a restore, only challenges raised
+  since the restore count as open.
 - **Data refresh while a row is open or a reason is being typed**: the row stays open and the typed
   text is kept.
 - **Clock times**: shown in UTC with the relative time in a tooltip; the header marks times as UTC
@@ -272,9 +277,10 @@ open and in view.
   marked "not counted"; each verification and its outcome; "Accepted into context" with the entry
   reason as a sentence (bar met, majority with counts, admitted by an admin with their reason, accepted
   by agents in autonomous mode, entered while the gate was off or report-only, entered before the gate
-  existed); each challenge (flag) with its reason; each removal vote; "Removed from context" with the
-  rule or reason; "Restored" with who and why; and one folded step naming which person's agent
-  received the item, through which channel, and when. For a waiting item the last step MUST say what
+  existed); each challenge (flag) with its reason; each removal vote, once; "Removed from context" with
+  the rule or reason; "Marked invalid" when a finding was returned to waiting; "Restored" with who and
+  why; and one folded step naming which person's agent (by its label) received the item, through
+  which channel, and when. For a waiting item the last step MUST say what
   is still needed.
 - **FR-011**: Each vote MUST appear exactly once in the open row; the separate positions list and the
   nested "Positions, evidence and history" disclosure MUST be removed. No part of the open row may
@@ -300,8 +306,12 @@ open and in view.
   does (a removal vote asks the room and leaves the item in context until enough people agree; mark
   invalid removes it at once on the viewer's word). Starting a removal vote MUST record both the
   challenge and the challenger's own vote to remove, because a challenge alone is not counted as a
-  vote. On an item the viewer (or their agent) posted, the choice MUST read "Retract it" and say that
-  it removes the item at once, because an author's own challenge is a self-retraction.
+  vote. On a **finding** the viewer (or their agent) posted, the choice MUST read "Retract it" and
+  say that it removes the finding at once, because an author's own challenge of a finding is a
+  self-retraction. A proposal's author has no such shortcut (the server never treats it as a
+  self-retraction), so an own proposal gets the ordinary "Start a removal vote". A reason MUST be
+  checked before sending (non-empty after trimming, at most 500 characters, the server's limits);
+  if the challenge is recorded but the vote is refused, the message MUST say exactly that.
 - **FR-017**: While an item in context has an open challenge, its open row MUST say who challenged
   it, when and why, and MUST offer "Keep" and "Vote to remove" (reason required) to other people.
 - **FR-018**: A removed item MUST offer "Restore…", revealing a required reason and a Restore button
@@ -327,7 +337,8 @@ open and in view.
   removed or started waiting since the viewer's last review; dismissible; opening the tab marks it
   seen) and the tab badge MUST keep its current counts.
 - **FR-024**: A "Needs your vote" strip MUST list the waiting findings awaiting the viewer's position
-  (the same set the tab badge counts) and the waiting proposals the viewer has not voted on, each with its statement, proposer, what is still needed, inline
+  (the same set the tab badge counts) and the waiting proposals the viewer has not voted on, shown
+  only when the host knows who the viewer is, each with its statement, proposer, what is still needed, inline
   vote buttons and a control that scrolls to and opens its row. When the set is empty the strip MUST
   not render.
 - **FR-025**: Filter chips All / In context / Waiting / Removed, each with its count, MUST replace the
@@ -396,9 +407,12 @@ open and in view.
 
 - The room's governance view already carries every field the ledger needs (items with positions,
   signals, verifications, entry and removal trails, pulls; transitions; roster; status), verified in
-  the review; no server API or database change is expected beyond one refusal message.
-- Whether an in-context item has an open (not yet decided) challenge is available to the client
-  from the existing vetting state the room already loads; the plan confirms the source.
+  the review. No route, event or database change: beyond the one refusal message, the only server
+  side change is that the pure vetting projection now carries a restore's stated reason, which the
+  events already held (senior review finding 5).
+- Whether an in-context item has an open challenge, who raised it, and each person's current vote on
+  it come from the vetting view the room already loads (its items carry flags, per-voter votes and
+  history; the web client's type simply did not declare the last two).
 - "Start a removal vote" is the existing flag action with a reason; "Vote to remove" and "Keep" are
   the existing concur and dissent votes; "Mark invalid now" is the existing demote override.
 - Voting semantics, admission rules, the admission gate, autonomous mode and the seen marker are

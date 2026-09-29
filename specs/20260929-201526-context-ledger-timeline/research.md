@@ -164,3 +164,71 @@ summary), `vote-effect`, `vote-error`, `admin-admit`, `removal-summary` (the rem
 `--gn`, `--rd`, `--hair`, `--bd`, `--sf2`, `--acdim`, `--mono`) inside `governance.css`; no new
 tokens. Layout width follows `--page-pad-x` like `.wr-context`. The review artifact's mockup CSS is
 the reference, not copied wholesale.
+
+## Revision after the senior design review (2026-09-29)
+
+The review (a more capable model, run against the live source) raised 5 must-fix and 11 other
+findings. Every one was checked and folded in; nothing is deferred silently.
+
+1. **Open challenge (R1, must-fix).** `state === 'flagged'` is wrong: the vetting fold sets
+   `flagged` only from `clean` (`libs/vetting/src/vetting.ts`), a restored item stays `restored`
+   when flagged again, `flags[]` keeps every pre-removal flag, and Keep votes never clear a flag.
+   **Now:** an in-context item has an open challenge when its vetting entry is not `quarantined`
+   and has flags raised after the latest `history[]` entry with `state === 'restored'` (or after the
+   latest removal); only those flags are shown. Counts come from `votes` since that point (the
+   vetting route already returns `votes` and `history`; the web client's `ContextItemVetting` type
+   gains both as optional fields). A challenge the room keeps stays visible with its counts.
+2. **Self-retraction (R2, must-fix).** A proposal's anchor (`proposal.decided`) carries no
+   `humanActorId`, so a proposer's flag is never a self-retraction. **Now:** "Retract it" (flag
+   only) is offered on the viewer's own **findings** only; an own proposal uses the ordinary flag
+   plus vote. FR-016 amended.
+3. **Actor names (R5, must-fix).** The server's `displayOf` (`libs/vetting/src/governance.ts`)
+   always sets `agentLabel` for agents and never `viaAgent`; Beacon's claims are stamped
+   `displayName: 'Diagnosis Agent'` with no `humanActorId`; connector agents carry the owner's name
+   as both `displayName` and label. **Now:** `actorLabel`: Beacon when `kind === 'agent'` and
+   (no `humanActorId` or `displayName` ∈ {Diagnosis Agent, diagnosis-agent, Beacon}), mirroring
+   `isCentralAgentClaim` (`warroom/authorKey.ts`) → "Beacon"; another agent → "<displayName>'s
+   <agentLabel>", or "<displayName>'s agent" when the label is missing, equals the name, or is
+   `agent`; a person → `displayName`. The `viaAgent` branch is dropped and the fixture's Beacon is
+   made realistic. The author's implied vote on an agent's claim names the owner (`displayName`).
+4. **Marked invalid (R6/R7, must-fix).** A demoted (or decayed) finding comes back as `'waiting'`
+   with `entry` still set and no `removals[]`; the only record is a `transitions[]` row of kind
+   `removed` whose seq matches no `removals[].quarantinedAtSeq`. **Now:** `buildItemStory` takes the
+   item's own transitions; such a row becomes a "Marked invalid, back to waiting" step, and the trail
+   reads "returned HH:MM". An expired finding has no signal in the projection; the spec's "Not
+   accepted" case is narrowed to proposals and the gap recorded.
+5. **Restore reason (must-fix).** `removalsFor` hard-coded `restored.reason: ''` because
+   `QuarantineDecision` had no reason, although `context.restored` / `context.override` carry one.
+   **Now:** `QuarantineDecision.reason?` is set from the event in `projectVetting` and read by
+   `removalsFor`. A pure-lib change; no route, event or migration. Covered by
+   `libs/vetting/test/governance.spec.ts`.
+6. **Removal votes repeated (should-fix).** `RemovalTrail.votes` is the item's whole vote list on
+   every removal. **Now:** each removal shows only votes cast between its flag and its removal, and
+   a vote already shown is not shown again.
+7. **Synced step labels (should-fix).** `PullSummary` has no agent label. **Now:** the story takes a
+   `agentInstanceId → label` map built from `roster[].agents[]`.
+8. **Viewer unknown (should-fix).** `votesAwaited` is computed for the session subject regardless of
+   `viewerHumanActorId`. **Now:** the strip renders only when the host passes a viewer id; the edge
+   case in the spec says so.
+9. **More literals (should-fix).** Added to the rename: `governance/seen.ts` (banner text and its
+   test), `governance/status.ts`, `governance/PullRoster.tsx`, `libs/scribe/src/{export,postmortem,
+   types}.ts` (the postmortem export's "Main context" heading and sentences), and the docs quote
+   in `OrgMemory.tsx`, which follows scribe's string. Agent-facing text stays.
+10. **Tests (should-fix).** `apps/web/test/e2e/governance.e2e.ts` (not in CI, the deployed
+    walkthrough's script) is rewritten with the tab; `status.ts` stops importing `ItemSection` from
+    `ItemList`; the roster keeps `gov-roster-row` and its agent line so `PullRoster.test.tsx` holds.
+11. **Half-done challenge (should-fix).** Client-side reason check against the server's rules
+    (non-empty after trim, 500 characters); a refused second call reads "Challenge recorded; your
+    vote to remove was not: <server message>".
+12. **Withdrawal time (should-fix).** The withdrawn line uses the `withdrawn` transition's time, not
+    the proposal time.
+13. **Hand-off constraints (note).** Read `item` in a state initializer like `pendingWidget`; make
+    the scroll-and-open effect depend on both the selected ref and the view, so a ref set before the
+    view loads still resolves. Edge also exposes `webBase()`, but its routes are panel routes; Copy
+    link stays web-only (FR-019 permits omission).
+14. **Restored outcome and agent voters (note).** A restored in-context item's trail reads
+    "restored HH:MM". Other people's agents' positions show in the trail as agent marks.
+15. **Need text (note).** "Needs N more" is `bar.corroborators` minus distinct supporters other than
+    the author; open contests are named ("1 said not relevant").
+16. **Process (note).** The rename (US6) landed during the review in commit 6171a067; plan.md
+    records it. Constitution is v2.2.1.

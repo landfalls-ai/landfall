@@ -124,6 +124,9 @@ export interface QuarantineDecision {
   at: string;
   /** Timeline seq of the deciding event (for ordering/history). */
   seq?: number;
+  /** The person's stated reason, for a restore or an override (spec
+   * 20260929-201526, FR-010: the story says who restored an item and why). */
+  reason?: string;
 }
 
 /** The per-item projection result. */

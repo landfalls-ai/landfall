@@ -774,7 +774,7 @@ function removalsFor(v: ContextItemVetting | undefined, everIn: boolean, bySeq: 
       trigger: h.trigger,
       rejectionReason: v.rejectionReason ?? flag?.reason ?? '',
       ...(restore
-        ? { restored: { by: displayOf(restore.decidedBy), reason: '', at: restore.at, atSeq: restore.seq ?? seqFor(restore.at, [VETTING_EVENT_TYPES.restored]) } }
+        ? { restored: { by: displayOf(restore.decidedBy), reason: restore.reason ?? '', at: restore.at, atSeq: restore.seq ?? seqFor(restore.at, [VETTING_EVENT_TYPES.restored]) } }
         : {}),
     });
   }

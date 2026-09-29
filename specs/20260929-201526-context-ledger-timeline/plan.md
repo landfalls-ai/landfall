@@ -40,7 +40,7 @@ files rewritten, ~15 files touched for the rename, 2 host call sites
 | I. Buy/adopt over build | PASS | No infra. Reuses the existing projections and hooks (`useGovernance`, `useVetting`, `useAttention`, `pinnedEntries`, `seen.ts`), the chat's avatar anatomy (`messageRenderers.tsx`, `agentColor.ts`) and the design tokens (`ds/tokens.css`). New code is presentation only (research R5 to R7). |
 | II. Security & tenant isolation | PASS | No new route, table or secret. Pins of un-admitted claims stay gated through `pinnedEntries(..., admission.admittedSeqs)` (research R7). Withdrawn items still show no content (FR-005). "Admit now…" stays behind `isAdminRole` + the org setting read from the admin-only route, as in `ContextView.tsx` today. |
 | III. Stateless & N-up safe | PASS | No background path. Client state only. |
-| IV. Event-sourced truth & provenance | PASS | No events appended beyond today's (flag, vote, restore, override, stage, position). The story is a fold over existing projections (`story.ts`, research R6); each step keeps its actor, time, channel and reason, and agent evidence stays marked as not counted. |
+| IV. Event-sourced truth & provenance | PASS | No new event types; the challenge sends today's flag and vote events. The only projection change reads a reason `context.restored`/`context.override` already carry (`libs/vetting/src/vetting.ts` `reasonOf`), omitted when absent so old replays compare equal. The story is a fold over existing projections (`story.ts`, research R6); each step keeps its actor, time, channel and reason, and agent evidence stays marked as not counted. |
 | V. Suggest only, one approval | PASS | No execute surface. Governance votes are unchanged in meaning; "Start a removal vote" is the existing flag + concur vote (research R2). |
 | VI. Monorepo & NestJS | PASS | All code in `libs/warroom-ui`, `libs/org-ui`, `apps/web`, `apps/edge`, `apps/docs`, `apps/core-api`. The CLI wording is a separate PR in `landfalls-ai/landfall-cli` (FR-034), the established two-PR rhythm. |
 | VII. Spec-driven, test-backed | PASS | UI contract in `contracts/ui-contract.md`. Pure folds (`ledger.ts`, `story.ts`, `actorLabel`) unit-tested against `governance/fixtures.ts`; component tests for every inventory behaviour (SC-005); server message covered by `vetting.service.spec.ts`. |
@@ -48,9 +48,12 @@ files rewritten, ~15 files touched for the rename, 2 host call sites
 **Integration Definition of Done**: not applicable; no externally-facing integration is added or
 changed.
 
-**Post-design re-check (after Phase 1)**: unchanged. Two findings from reading the source moved the
-design, both recorded in research.md: a flag is not a removal vote (R2), and the chat hand-off
-carries no item today (R4).
+**Post-design re-check (after Phase 1 and the senior review)**: still PASS on every row. Moved:
+a flag is not a removal vote (R2); the chat hand-off carries no item today (R4); the review's five
+must-fix corrections (research.md revision). Principle IV note: `QuarantineDecision` gains an
+optional `reason` read from events that already carried it, so replays of old timelines compare
+equal (the field is omitted when absent). The rename (US6) landed early, in commit 6171a067.
+Constitution version checked: v2.2.1.
 
 **Mandatory senior design review** (constitution v1.3.0): see the section at the end of this file.
 
@@ -167,5 +170,11 @@ None.
 
 ## Senior design review
 
-Not yet run. To be run by a more capable model than this plan's author before `/speckit-tasks`,
-checking every reuse and mechanism claim in this plan and research.md against the live source.
+Run 2026-09-29 by a more capable model (Fable 5.1) than this plan's author (Opus 5.5), against the
+live source. 16 findings: 5 must-fix, 7 should-fix, 4 notes. **All fixed or folded into the design;
+none deferred.** Details and the decision for each: research.md, "Revision after the senior design
+review". The ones that changed the design: open-challenge detection windowed by the latest restore
+(1), "Retract it" for findings only (2), `actorLabel` mirroring `isCentralAgentClaim` (3), the story
+reading an item's own transitions so "marked invalid" is not lost (4), and the restore reason
+threaded through the pure vetting projection (5), which is the one server-side code change besides
+the refusal message.

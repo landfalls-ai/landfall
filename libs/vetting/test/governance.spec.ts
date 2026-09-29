@@ -226,6 +226,7 @@ describe('removal after entry (FR-019, FR-020, R2)', () => {
     expect(f.state).toBe('in-context');
     expect(f.removals[0].restored?.by.displayName).toBe('Dana Ops');
     expect(f.removals[0].restored?.atSeq).toBe(17);
+    expect(f.removals[0].restored?.reason).toBe('appealed');
     expect(g.transitions.map((t) => t.kind)).toEqual(['declared', 'entered', 'removed', 'restored']);
   });
 });
