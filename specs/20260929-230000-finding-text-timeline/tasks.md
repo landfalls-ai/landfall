@@ -64,7 +64,7 @@ its end). Tests were requested by the spec (FR-004, SC-002, SC-004), so each sto
 - [x] T036 Layout tests against the plan's numbers and rules in `stripLayout.test.ts`; five deliberate breakages each caught
 - [x] T037 Browser checks: the plan's five states at 2x, the gallery, and a 1x pixel test for gridlines and colours in `apps/web/test/e2e/governance.e2e.ts`; two deliberate breakages each caught
 - [x] T038 Independent validation of the result against the plan (Fable 5.1)
-- [ ] T039 Merge, deploy from this machine, and look at Landfall 166 on a laptop-width Context tab
+- [x] T039 Merge, deploy from this machine, and look at Landfall 166 on a laptop-width Context tab
 
 ## Dependencies
 
