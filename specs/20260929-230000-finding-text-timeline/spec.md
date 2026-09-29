@@ -125,18 +125,18 @@ use keeps reading the flattened copy. When the flattened copy is cut, it ends wi
 makes it exact for everything staged from now on, at no risk to other uses.
 
 **Independent Test**: Stage "Line one.\n\n- A: 1\n- B: 2" through the claims route: the stored event
-carries the flattened `statement` exactly as before and a `text` with the line breaks; the Context tab
+carries the flattened `statement` exactly as before and a `statementText` with the line breaks; the Context tab
 shows two rows from the line breaks.
 
 **Acceptance Scenarios**:
 
 1. **Given** a statement with line breaks, **When** it is staged, **Then** `statement` is unchanged
-   from today's behaviour and `text` holds the version with line breaks.
-2. **Given** a one-line statement under 2,000 characters, **When** it is staged, **Then** no `text` is
+   from today's behaviour and `statementText` holds the version with line breaks.
+2. **Given** a one-line statement under 2,000 characters, **When** it is staged, **Then** no `statementText` is
    stored.
 3. **Given** a 3,000-character statement, **Then** `statement` is the first 1,999 characters plus "…"
-   and `text` holds all 3,000.
-4. **Given** a withdrawn claim, **Then** neither `statement` nor `text` shows any content.
+   and `statementText` holds all 3,000.
+4. **Given** a withdrawn claim, **Then** neither `statement` nor `statementText` shows any content.
 
 ### Edge Cases
 
@@ -185,8 +185,8 @@ shows two rows from the line breaks.
 
 **The timeline**
 
-- **FR-008**: A timeline MUST show above the brief only when the statement has at least two distinct
-  times or at least one time span; it MUST have one numbered lane per line that has a time, one
+- **FR-008**: A timeline MUST show above the brief only when the statement has at least one numbered
+  line and, across its lines, at least two distinct times or at least one time span; it MUST have one numbered lane per line that has a time, one
   shared axis with round-minute ticks, spans as bars with their duration, moments as dots.
 - **FR-009**: When only one lane has times, each of its moments MUST be labelled with the words that
   precede it in its clause.
@@ -206,28 +206,37 @@ shows two rows from the line breaks.
 
 - **FR-015**: The Context tab's opened item MUST render its statement with this component (the
   collapsed row keeps its one-line statement).
-- **FR-016**: A chat finding whose text qualifies (a recovered list of two or more points, or a
-  timeline) MUST render its headline and chips as today and this component inside its fold; other
-  findings MUST render exactly as today.
+- **FR-016**: A chat finding, claim or hypothesis whose text qualifies MUST keep its headline (the
+  recovered first sentence) and chips in the row and open this component from a "show more" fold whose
+  summary adds the line count and time range ("show more · 6 lines · 09:12 to 09:32 UTC"); other
+  findings, every chat answer and every edge note MUST render exactly as today. A text qualifies when
+  it has no block markdown (fences, headings) and it has two or more marked points (bullets, numbers
+  or inline " - " items), or a "Label: value" or quoted log line, or a timeline (FR-008). Plain
+  paragraphs are never points.
 - **FR-017**: A postmortem established finding that qualifies MUST render with this component; other
   findings MUST render as today.
 
 **Keeping what was written**
 
-- **FR-018**: Staging a claim MUST store, next to the unchanged flattened `statement`, a `text` holding
-  the statement with its line breaks kept (control characters other than line breaks and tabs
-  removed), up to 4,000 characters, only when it differs from the flattened statement.
+- **FR-018**: Staging a claim MUST store, next to the unchanged flattened `statement`, a
+  `statementText` holding the statement with its line breaks kept (control characters other than line
+  breaks and tabs removed), up to 4,000 characters, only when it differs from the flattened statement.
+  Both MUST be produced by the one event builder every writer of `claim.staged` uses, so Beacon's
+  hypothesis claims get the same contract as claims staged through the route. The field is not named
+  `text`: several readers, two of them agent-facing, already prefer `text` over `statement`.
 - **FR-019**: When the flattened `statement` is cut, it MUST end with "…" and be at most 2,000
   characters.
 - **FR-020**: The claim fold, the governance view and the postmortem's established findings MUST carry
-  `text` when present, blank it for a withdrawn claim, and every existing single-line use MUST keep
+  `statementText` when present, blank it for a withdrawn claim, and every existing single-line use MUST keep
   reading `statement`.
-- **FR-021**: `text` MUST be subject to exactly the gating and redaction `statement` has today: no
-  agent-facing surface MUST expose it in this feature.
+- **FR-021**: `statementText` MUST be subject to exactly the gating and redaction `statement` has
+  today. Gating is per row, so it reaches exactly the readers that already receive the row's
+  `statement` (including whole-row agent deliveries); no reader that picks one text field, human or
+  agent, MUST switch to it except the three surfaces in FR-015 to FR-017.
 
 ### Key Entities
 
-- **Statement text**: the stored `statement` (flattened, at most 2,000) and optional `text` (as
+- **Statement text**: the stored `statement` (flattened, at most 2,000) and optional `statementText` (as
   written, at most 4,000) of a claim. Untrusted display data.
 - **Recovered brief**: headline, ordered lines (label and value, log line and level, or text),
   sources. Derived, never stored.
@@ -255,5 +264,5 @@ shows two rows from the line breaks.
 - Recognition stays in the browser; there is no model and no server enrichment in this feature.
 - Linking tokens to Landfall entities (a host to its resource page), filter-by-value actions, an
   optional structured envelope on `share_with_room`, and the agent writing convention are later work.
-- `text` is added to `claim.staged` payloads as an optional field; old events are unaffected and
+- `statementText` is added to `claim.staged` payloads as an optional field; old events are unaffected and
   replays compare equal.

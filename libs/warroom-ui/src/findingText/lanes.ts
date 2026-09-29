@@ -176,11 +176,5 @@ export function duration(a: number, b: number): string {
   return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
 }
 
-/** Whether a text is worth the full component (FR-016, FR-017): a recovered
- * list of two or more lines, or a timeline. */
-export function qualifies(brief: Brief, steps: readonly Step[]): boolean {
-  return brief.lines.length >= 2 || scaleOf(steps) !== null;
-}
-
 /** Lanes shown before "+N more" (FR-014). */
 export const MAX_LANES = 8;

@@ -6,6 +6,7 @@ import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { exportPostmortem, getPostmortem, savePostmortem, type Postmortem } from '../api';
 import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '@landfall/warroom-ui';
+import { FindingText, isRichFinding } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { participantName } from '@landfall/warroom-ui';
@@ -119,10 +120,15 @@ export function EstablishedFindingsSections({
               timeline), the class reads as a word and the time as a time. */}
           {findings.map((f) => {
             const when = friendlyTime(f.at);
+            // Spec 20260929-230000 (FR-017): a list-shaped or timed finding reads
+            // as the same brief and timeline as in the room; a short one stays a
+            // quoted sentence.
+            const words = f.statementText || f.statement;
+            const rich = isRichFinding(words);
             return (
               <div key={f.seq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }} title={`Timeline entry #${f.seq}`}>
                 <span style={{ flex: 1, minWidth: 200 }}>
-                  “{f.statement}”
+                  {rich ? <FindingText text={words} dateHint={f.at} /> : <>“{f.statement}”</>}
                   <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
                     {' '}
                     by {f.by} · {claimClassLabel(f.claimClass)}

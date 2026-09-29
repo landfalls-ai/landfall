@@ -28,6 +28,7 @@ import type {
   WithdrawInput,
 } from './types';
 import { CLAIM_CLASSES } from './types';
+import { splitStatement } from './statement';
 
 export const VETTING_EVENT_TYPES = {
   flagged: 'context.flagged',
@@ -190,12 +191,16 @@ export const VERIFICATION_ACTOR: ActorRef = {
 /** `claim.staged` — an assertion enters STAGING, not the shared context. */
 export function stagedEvent(input: StageInput, at: string): BuiltEvent {
   const cls = CLAIM_CLASSES.includes(input.claimClass) ? input.claimClass : 'causal';
+  // Spec 20260929-230000: the one-line statement every reader relies on, and
+  // the as-written text only when it differs (statement.ts).
+  const { statement, statementText } = splitStatement(input.statement);
   return {
     type: CLAIM_EVENT_TYPES.staged,
     payload: {
       ...base(input.actor, at),
       claimClass: cls,
-      statement: String(input.statement ?? ''),
+      statement,
+      ...(statementText ? { statementText } : {}),
       provenance: input.provenance ?? [],
       ...(input.descriptorRef ? { descriptorRef: String(input.descriptorRef) } : {}),
       contradicts: (input.contradicts ?? []).filter((n) => Number.isFinite(n)),

@@ -19,7 +19,7 @@ import React from 'react';
 
 import { LogLine, Marked } from './Tokens';
 import { clock, duration, MAX_LANES, pos, scaleOf, stepsOf, type Scale, type Step } from './lanes';
-import { structure, type Brief, type BriefLine } from './structure';
+import { hasBlockMarkdown, structure, type Brief, type BriefLine } from './structure';
 import './findingText.css';
 
 export interface FindingTextProps {
@@ -242,7 +242,9 @@ function BriefLines({
 export function FindingText({ text, original, showLead = true, sticky = true, dateHint, initialActive = -1, initialShowOriginal = false, className }: FindingTextProps): React.ReactElement {
   const brief = React.useMemo(() => structure(text), [text]);
   const steps = React.useMemo(() => stepsOf(brief), [brief]);
-  const scale = React.useMemo(() => scaleOf(steps), [steps]);
+  // A timeline needs more than one sentence: a lone sentence with two times
+  // reads fine with its chips (FR-008).
+  const scale = React.useMemo(() => (brief.lines.length > 0 ? scaleOf(steps) : null), [brief, steps]);
   const [raw, setRaw] = React.useState(initialShowOriginal);
   const [active, setActive] = React.useState(initialActive);
   const [hover, setHover] = React.useState<{ a: number; b?: number } | null>(null);
@@ -271,7 +273,10 @@ export function FindingText({ text, original, showLead = true, sticky = true, da
 
   const onLane = React.useCallback((i: number) => {
     const row = rootRef.current?.querySelector<HTMLElement>(`[data-ft-step="${i}"]`);
-    if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Scroll the item's own container, whichever it is (the war room's panel,
+    // the chat list, a page); no motion for people who asked for none.
+    const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (row) row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     setActive(i);
   }, []);
 
@@ -303,17 +308,24 @@ export function FindingText({ text, original, showLead = true, sticky = true, da
  * simpler rendering (chat, postmortem): a list of two or more points, or a
  * timeline. Short findings keep their current look. */
 export function isRichFinding(text: string): boolean {
+  if (!text || hasBlockMarkdown(text)) return false;
   const b = structure(text);
-  if (b.lines.length >= 2) return true;
-  return scaleOf(stepsOf(b)) !== null;
+  if (b.marked && b.lines.length >= 2) return true;
+  if (b.lines.some((l) => l.kind === 'kv' || l.kind === 'log')) return true;
+  return b.lines.length > 0 && scaleOf(stepsOf(b)) !== null;
 }
 
 /** "5 lines · 09:12 to 09:32", for a fold's summary. */
 export function findingSummary(text: string): string {
   const b = structure(text);
-  const sc = scaleOf(stepsOf(b));
+  const sc = b.lines.length > 0 ? scaleOf(stepsOf(b)) : null;
   const parts: string[] = [];
   if (b.lines.length) parts.push(`${b.lines.length + 1} lines`);
   if (sc) parts.push(`${clock(sc.lo)} to ${clock(sc.hi)} UTC`);
   return parts.join(' · ');
+}
+
+/** The headline a host shows above a folded brief (the chat). */
+export function findingLead(text: string): string {
+  return structure(text).lead;
 }

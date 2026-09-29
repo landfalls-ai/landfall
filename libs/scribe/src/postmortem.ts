@@ -354,6 +354,10 @@ function toEstablishedFinding(c: Claim, names: ReadonlyMap<string, string>): Est
   return {
     seq: c.seq,
     statement: c.statement,
+    // Spec 20260929-230000: the words as written, for the page's brief; the
+    // record's sentences keep reading `statement`. Redacted with the rest of
+    // the record (scribe.service.ts serializeCapture).
+    ...(c.statementText ? { statementText: c.statementText } : {}),
     claimClass: c.class,
     by: nameOf(c.author),
     admittedBy,

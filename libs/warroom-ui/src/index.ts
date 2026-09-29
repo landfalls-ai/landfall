@@ -110,6 +110,9 @@ export { SeverityControl, type SeverityControlProps } from './warroom/SeverityCo
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
+// A finding as a brief with a linked timeline (spec 20260929-230000), shared by
+// the Context tab, the chat and the postmortem.
+export { FindingText, isRichFinding, findingSummary, type FindingTextProps } from './findingText/FindingText';
 // The Context tab (Main-Context Governance, feature 20260903-101046; redesigned
 // as a Ledger in spec 20260929-201526) and the pure pieces it is built from.
 export { ContextView, type ContextViewProps } from './governance/ContextView';

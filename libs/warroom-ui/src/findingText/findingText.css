@@ -632,3 +632,12 @@ a.ft-tk--url {
     transition: none;
   }
 }
+
+/* the chat fold's summary: "show more · 6 lines · 09:12 to 09:32 UTC" */
+.wr-fold-meta {
+  color: var(--t3);
+  font-weight: 400;
+}
+.wr-finding-detail > .ft {
+  margin-top: 8px;
+}

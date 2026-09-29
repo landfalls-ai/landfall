@@ -11,9 +11,10 @@ implementation, ported to TypeScript here.
 One pure recognition module (structure + tokens + lanes) and one React component, `FindingText`,
 in `libs/warroom-ui/src/findingText/`, used by the Context tab's opened item, the chat's long
 findings (inside the existing fold) and the postmortem's established findings. Server side, one
-additive field: `claim.staged` keeps its flattened `statement` and gains an optional `text` with
-the line breaks the author wrote (up to 4,000), carried by the claim fold, the governance view and
-the postmortem draft. No route, migration, agent-facing or CLI change.
+additive field: `claim.staged` keeps its flattened `statement` and gains an optional `statementText`
+with the line breaks the author wrote (up to 4,000), set inside the one event builder every writer
+uses and carried by the claim fold, the governance view and the postmortem draft. No route, migration
+or CLI change, and no single-text reader (human or agent) switches to it.
 
 ## Technical Context
 
@@ -35,7 +36,7 @@ types
 | Principle | Status | Evidence |
 |---|---|---|
 | I. Buy/adopt over build | PASS | No infra. Considered `linkifyjs` (URLs only; every other detector would still be custom) and markdown+`mdast-util-find-and-replace` (the text is not markdown after flattening); research page §3. The chat's `renderMarkdown` stays for non-qualifying findings. |
-| II. Security & tenant isolation | PASS | No new route or table. `text` rides the same `claim.staged` row, so the row-level agent gating (`context-filter.ts`) and the postmortem's single redaction pass (`serializeCapture` over the whole record, `scribe.service.ts`) cover it; no agent-facing projection reads it (FR-021). Rendering uses text nodes only; links only for `https:`. |
+| II. Security & tenant isolation | PASS | No new route or table. `statementText` rides the same `claim.staged` row, so the row-level agent gating (`context-filter.ts`) and the postmortem's single redaction pass (`serializeCapture` over the whole record, `scribe.service.ts`) cover it; no reader that picks one text field chains on it (named to avoid the existing `text ?? statement` chains; FR-021). Rendering uses text nodes only; links only for `https:`. |
 | III. Stateless & N-up safe | PASS | No background path. |
 | IV. Event-sourced truth & provenance | PASS | One optional payload key set at genesis (`stagedEvent`), omitted when equal to `statement`, so replays of old timelines compare equal. The flattened `statement` is unchanged except for an ellipsis on a cut. |
 | V. Suggest only, one approval | PASS | Display only. |
@@ -46,12 +47,15 @@ types
 
 ## Design decisions
 
-1. **Additive `text`, not a changed `statement`** (spec default). `sanitizeText` keeps flattening
-   `statement` for every single-line use (CLI brief line, stakeholder update Cause line, on-call bridge,
-   postmortem export sentences). A new `keepLines` sanitiser builds `text`: strip control characters
-   except `\n` and `\t`, collapse runs of spaces and tabs within a line, collapse three or more line
-   breaks to two, trim, cut at 4,000 with "…". `text` is stored only when it differs from
-   `statement`. `statement` cut: 1,999 characters plus "…".
+1. **Additive `statementText`, not a changed `statement`** (spec default). `libs/vetting/src/statement.ts`
+   holds `flattenStatement` (the old `sanitizeText(…, 2000)` behaviour plus a "…" on a cut, 1,999 + 1),
+   `keepLines` (strip control characters except `\n` and `\t`, collapse spaces and tabs within a
+   line, at most one blank line in a row, trim, cut at 4,000 with "…") and `splitStatement`, which
+   returns `statementText` only when it differs from `statement`. `stagedEvent` calls it, so both
+   writers of `claim.staged` (`AdmissionService.stage()` and Beacon's `hypothesis-claim.ts`) get the
+   same contract. `stage()` still flattens first for its own check, `reuseIfStaged` and `inferClass`,
+   then hands the raw words to `stagedEvent`. `sanitizeText` itself is unchanged, so reasons,
+   descriptor refs and quotes keep their plain cut.
 2. **Recognition is one ordered pass.** Ported from the prototype: detectors in priority order, a
    claimed-range array so later detectors never match inside earlier tokens, trailing punctuation
    trimmed from a token, guards for time validity and IP octets. Structure: line breaks when present;
@@ -69,11 +73,16 @@ types
 5. **Pinning.** `position: sticky; top: 0` on the timeline inside the component's own box, so it is
    bounded by its item and never covers another item. Frames up the tree must not set `overflow:
    hidden` (the ledger's open row does not; checked in the e2e).
-6. **Fold in chat.** `FindingBody` keeps its headline and chips; when `qualifies(text)` it renders the
-   component (without the headline, which is already shown) inside the same `<details>` fold the chat
-   uses today, summary "show the detail · N lines · 09:12 to 09:32".
-7. **Qualifies** = a recovered list of two or more points, or a timeline (FR-008 rule). Otherwise the
-   caller's existing rendering stays (SC-004).
+6. **Fold in chat.** `FindingBody` takes an opt-in `structured` flag (findings, admitted claims,
+   hypotheses; never `agent.message`, never an edge note). When the text qualifies it renders the
+   recovered headline and the chips in the row, then a `<details class="wr-fold-more">` whose summary
+   keeps "show more" / "show less" and adds "· N lines · 09:12 to 09:32 UTC" as a secondary span, with
+   the component (no headline) inside. `splitHeadline` could not be reused: it splits on a blank line,
+   and a flattened claim or a single-newline edge finding has none.
+7. **Qualifies** (`isRichFinding`): no block markdown (fences, headings), and two or more marked points
+   (bullets, numbers, inline " - "), or any "Label: value" or log line, or a timeline. Plain
+   paragraphs are not points, so a multi-paragraph prose finding keeps `renderMarkdown`. Inline
+   markdown (`**`, `__`, backticks, `[t](https…)`) is stripped before recognition.
 
 ## Project Structure
 
@@ -89,11 +98,12 @@ libs/warroom-ui/src/findingText/
 libs/warroom-ui/src/governance/ItemPanel.tsx           uses FindingText
 libs/warroom-ui/src/warroom/messageRenderers.tsx       FindingBody uses FindingText in its fold
 libs/org-ui/src/pages/PostmortemPage.tsx               established findings use FindingText
-libs/vetting/src/{events,claims,types,governance}.ts   optional `text`
-libs/scribe/src/{types,postmortem}.ts                  EstablishedFinding.text
-apps/core-api/src/vetting/admission.service.ts         keepLines + ellipsis
-libs/warroom-ui/src/api/governance.ts                  ContextItem.text
-apps/edge/src/panel/ui/main.tsx                        imports findingText.css (Edge loads css per module)
+libs/vetting/src/statement.ts                          flattenStatement, keepLines, splitStatement (+ test/statement.spec.ts)
+libs/vetting/src/{events,claims,types,governance}.ts   stagedEvent splits; optional `statementText`
+libs/scribe/src/{types,postmortem}.ts                  EstablishedFinding.statementText
+apps/core-api/src/vetting/admission.service.ts         flattens for its checks, passes the raw words on
+libs/warroom-ui/src/api/governance.ts                  ContextItem.statementText
+apps/edge/src/panel/ui/main.tsx                        imports findingText.css next to the other room sheets
 apps/web/test/e2e/governance.e2e.ts                    linking e2e
 ```
 
@@ -101,11 +111,29 @@ apps/web/test/e2e/governance.e2e.ts                    linking e2e
 
 1. Recognition module + regression set (pure, tests first).
 2. `FindingText` component + CSS; Context tab uses it (MVP, US1+US2).
-3. Stored `text` end to end (US4).
+3. Stored `statementText` end to end (US4).
 4. Chat and postmortem (US3).
 5. Verify: suites, e2e with scrolling, screenshots in both themes and at 400px, then deploy and look
    at Landfall 166.
 
 ## Senior design review
 
-Not yet run.
+Run 2026-09-29 by a more capable model than the plan's author (Fable 5.1), against the live worktree
+source and the prototype. Verdict: not ready until findings 1, 2 and 5 were fixed. All thirteen are
+resolved below; the plan above already reads as revised.
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| 1 | must-fix | A field named `text` would flip five readers that take `text ?? statement`, two agent-facing (Beacon's room updates in `diagnosis.service.ts`, the CLI delta in `context-frame/delta.ts`), plus the pinned pill and the status page. | Renamed to `statementText`; FR-021 rewritten to say it follows the row's gating and rides whole-row deliveries exactly as `statement` does. |
+| 2 | must-fix | Beacon's hypothesis claims call `stagedEvent` directly and bypass `stage()`, so a helper in the service would leave them on another contract. | `splitStatement` lives in `libs/vetting` and runs inside `stagedEvent`; `statement.spec.ts` asserts it for a direct `stagedEvent` call. |
+| 3 | note | Gating is row-level (`context-filter.ts`), so the new key inherits `statement`'s exposure. | Recorded in FR-021 and the constitution check. |
+| 4 | note | Postmortem redaction runs over the whole record, so the new key is covered. | No change needed. |
+| 5 | must-fix | `splitHeadline` finds no fold in a flattened or single-newline text, and the fold's "show more" label is asserted by existing tests. | Headline comes from the recognition module; the fold keeps "show more"/"show less" with a secondary summary span (decision 6, FR-016). |
+| 6 | should-fix | Counting paragraphs as points would turn prose into numbered lines and break an existing chat test. | `marked` flag on the brief; only marked points, labelled rows, log lines or a timeline qualify (decision 7). |
+| 7 | should-fix | Beacon findings are markdown; text-node rendering would show `**` and backticks. | Inline markdown stripped before recognition; block markdown never qualifies. |
+| 8 | should-fix | `502s` read as a duration and `502 errors` as a count; lookbehind breaks Safari before 16.4. | Status-plural rule before duration and count; both lookbehinds rewritten as capture groups. Corpus tests cover the four statements. |
+| 9 | should-fix | The prototype's lane click scrolled the window; the real scroll areas are nested. | `scrollIntoView({ block: 'center' })`, with no animation under reduced motion. |
+| 10 | note | Sticky and the observer check out for web; confirm the Edge panel's scroll container. | Result recorded in `verification.md`. |
+| 11 | note | Import the CSS from the component, and create the observer only in an effect. | `FindingText.tsx` imports `findingText.css`; both observers are created in `useEffect`. |
+| 12 | note | `sanitizeText` is shared with reasons and refs; keep the ellipsis to the statement. | Only `flattenStatement` adds the ellipsis; `sanitizeText` is untouched. |
+| 13 | note | Local-time hover needs a date; memoise recognition. | The claim's time is passed as `dateHint`; `structure`, `stepsOf` and `scaleOf` are memoised on the text. |

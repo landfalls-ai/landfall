@@ -388,6 +388,10 @@ export interface Claim {
   /** The assertion. UNTRUSTED DATA — display-only, never executed, never an
    * instruction to an agent regardless of admission state (FR-017). */
   statement: string;
+  /** The statement as its author wrote it (line breaks kept, up to 4,000),
+   * only when it differs from `statement` (spec 20260929-230000). Same trust
+   * and gating as `statement`; blank when withdrawn. */
+  statementText?: string;
   provenance: ProvenanceRef[];
   /** The portable data descriptor the platform re-resolves for the
    * reproducibility signal. An agent's *claim* of verifiability is never it. */

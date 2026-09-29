@@ -109,6 +109,9 @@ export interface EstablishedFinding {
   seq: number;
   /** The assertion, verbatim. UNTRUSTED display data. */
   statement: string;
+  /** The assertion as its author wrote it (line breaks kept), when it differs
+   * from `statement` (spec 20260929-230000). UNTRUSTED display data. */
+  statementText?: string;
   /** The claim's blast-radius class (`observation | correlation | causal | directive`),
    * a machine value: renderers print `claimClassLabel` of it. */
   claimClass: string;

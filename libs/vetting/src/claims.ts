@@ -111,6 +111,7 @@ interface Acc {
   class: ClaimClass;
   author: ActorRef;
   statement: string;
+  statementText?: string;
   provenance: ProvenanceRef[];
   descriptorRef?: string;
   contradicts: number[];
@@ -169,6 +170,7 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
           class: asClass(p['claimClass']),
           author: resolveActor(e),
           statement: String(p['statement'] ?? ''),
+          ...(typeof p['statementText'] === 'string' && p['statementText'] ? { statementText: p['statementText'] as string } : {}),
           provenance: asProvenance(p['provenance']),
           ...(p['descriptorRef'] ? { descriptorRef: String(p['descriptorRef']) } : {}),
           contradicts: Array.isArray(p['contradicts']) ? (p['contradicts'] as unknown[]).map(Number).filter((n) => Number.isFinite(n)) : [],
@@ -450,6 +452,7 @@ function toClaim(acc: Acc, state: Claim['state']): Claim {
     // A withdrawn claim's CONTENT is hidden, but the event is never deleted
     // (hide-not-delete, exactly as 029's quarantine — invariant 4).
     statement: state === 'withdrawn' ? '' : acc.statement,
+    ...(acc.statementText && state !== 'withdrawn' ? { statementText: acc.statementText } : {}),
     provenance: acc.provenance,
     ...(acc.descriptorRef ? { descriptorRef: acc.descriptorRef } : {}),
     state,

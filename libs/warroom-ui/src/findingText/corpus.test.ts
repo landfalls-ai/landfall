@@ -3,7 +3,8 @@
 // runs, the harness, tests and the demo scripts. Every one must render with
 // no lost characters and no word split into a bullet.
 import corpus from './corpus.fixture.json';
-import { qualifies, scaleOf, stepsOf } from './lanes';
+import { isRichFinding } from './FindingText';
+import { scaleOf, stepsOf } from './lanes';
 import { structure, type BriefLine } from './structure';
 import { tokenize } from './tokenize';
 
@@ -89,10 +90,10 @@ describe('the production statements', () => {
     expect(steps.slice(1).every((s) => s.events.length === 0)).toBe(true);
   });
 
-  it('qualifies for the full component, and a one-liner does not', () => {
-    const b = structure(s0);
-    expect(qualifies(b, stepsOf(b))).toBe(true);
-    const one = structure('the rollback at 09:50 caused the spike');
-    expect(qualifies(one, stepsOf(one))).toBe(false);
+  it('qualifies for the full component; a one-liner and plain paragraphs do not', () => {
+    expect(isRichFinding(s0)).toBe(true);
+    expect(isRichFinding('the rollback at 09:50 caused the spike')).toBe(false);
+    const prose = 'The headline sentence.\n\n' + Array.from({ length: 5 }, (_, i) => `Paragraph ${i} explains more.`).join('\n\n');
+    expect(isRichFinding(prose)).toBe(false);
   });
 });

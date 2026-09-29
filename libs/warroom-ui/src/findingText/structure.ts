@@ -19,6 +19,25 @@ export interface Brief {
   sources: string | null;
   /** The shape came from real line breaks rather than inline separators. */
   fromLineBreaks: boolean;
+  /** The author marked the points: bullets, numbers or inline " - "
+   * separators. Plain paragraphs and sentences are not points (senior review
+   * finding 6), so they never make a finding "list-shaped" on their own. */
+  marked: boolean;
+}
+
+/** Inline markdown an agent may use, reduced to its words: the brief shows
+ * text, never markup (senior review finding 7). */
+export function plainInline(text: string): string {
+  return text
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)');
+}
+
+/** Block markdown (fences, headings) is left to the markdown renderer. */
+export function hasBlockMarkdown(text: string): boolean {
+  return /^\s*(```|~~~|#{1,6}\s)/m.test(text);
 }
 
 const LEVEL = /^(TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|ERR|CRITICAL|FATAL)\b/;
@@ -110,11 +129,11 @@ function fromLines(statement: string): Brief | null {
   }
   if (!items.length && lead.length < 2) return null;
   const head = lead.shift() ?? '';
-  return { lead: head, lines: [...lead, ...items].map(parseLine), sources, fromLineBreaks: true };
+  return { lead: head, lines: [...lead, ...items].map(parseLine), sources, fromLineBreaks: true, marked: items.length > 0 };
 }
 
 export function structure(statement: string): Brief {
-  const src = (statement ?? '').trim();
+  const src = plainInline(statement ?? '').trim();
   if (/\n/.test(src)) {
     const nl = fromLines(src);
     if (nl) return nl;
@@ -123,9 +142,9 @@ export function structure(statement: string): Brief {
   const { body, sources } = splitSources(text);
   const segs = splitInlineList(body);
   const lead = (segs.shift() ?? '').trim();
-  if (segs.length >= 2) return { lead, lines: segs.map(parseLine), sources, fromLineBreaks: false };
-  if (segs.length === 1) return { lead, lines: [parseLine(segs[0])], sources, fromLineBreaks: false };
+  if (segs.length >= 2) return { lead, lines: segs.map(parseLine), sources, fromLineBreaks: false, marked: true };
+  if (segs.length === 1) return { lead, lines: [parseLine(segs[0])], sources, fromLineBreaks: false, marked: true };
   const ss = sentences(lead);
-  if (ss.length > 2) return { lead: ss[0], lines: ss.slice(1).map((t) => ({ kind: 'text', text: t })), sources, fromLineBreaks: false };
-  return { lead, lines: [], sources, fromLineBreaks: false };
+  if (ss.length > 2) return { lead: ss[0], lines: ss.slice(1).map((t) => ({ kind: 'text', text: t })), sources, fromLineBreaks: false, marked: false };
+  return { lead, lines: [], sources, fromLineBreaks: false, marked: false };
 }
