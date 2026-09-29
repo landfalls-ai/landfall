@@ -202,6 +202,25 @@ shows two rows from the line breaks.
   the text MUST shade that moment or span on the timeline.
 - **FR-014**: More than 8 lanes MUST fold the rest behind "+N more", which opens them.
 
+**Reading the timeline** (revision 2026-09-30: the operator found the first strip hard to read;
+times did not reach their circles)
+
+- **FR-014a**: Every circle and bar MUST sit exactly at its time on the axis, and every gridline MUST
+  run from the first lane to the axis and meet its tick and time.
+- **FR-014b**: Every mark MUST carry its time as text when there is room: a moment's time beside its
+  circle; a span's range (with its duration when it fits) inside or beside its bar, the range before
+  a bare duration. From 320px wide every lane MUST show at least one time, and at the Context tab's
+  width at least 90% of marks MUST.
+- **FR-014c**: No text MAY touch other text or cover a mark it does not label, and no text MAY leave
+  the strip or its own lane; a label that cannot be placed is left out (its time stays in the mark's
+  tooltip and the lane's accessible name), never overlapped.
+- **FR-014d**: Two spans at once, or moments inside a span, MUST stack on rows within their lane;
+  nothing else may add a row. Moments too close to tell apart MUST share one row and one label
+  ("4× 14:02:11–14:02:23"). A span too short for a bar MUST be drawn as a bracket, never an oval.
+- **FR-014e**: The time of the line being read MUST sit on the axis, and axis times it would touch
+  MUST step aside. The pinned strip MUST be opaque.
+- **FR-014f**: Lane names MUST NOT keep the word that introduced a removed time ("errors from .").
+
 **Where it is used**
 
 - **FR-015**: The Context tab's opened item MUST render its statement with this component (the
@@ -256,6 +275,12 @@ shows two rows from the line breaks.
 - **SC-005**: No existing single-line consumer of `statement` (CLI brief, postmortem export text,
   stakeholder update, on-call bridge) changes its output for a statement without line breaks.
 - **SC-006**: Opening a finding with 50 tokens renders within one frame of perceived delay.
+- **SC-007**: FR-014a to FR-014f hold for every timeline in the regression set and in a 12-statement
+  timeline gallery (rollout waves, second-level bursts, midnight, hours, overlapping spans, spans only,
+  near-simultaneous lanes, under a minute, ten lanes, a flattened claim, one lane, long names): checked
+  on the layout at 240, 320, 480 and 720px with every line in turn being read, and again in a browser
+  with real fonts at three widths in both themes. Each rule's check MUST fail when that rule is
+  deliberately broken.
 
 ## Assumptions
 

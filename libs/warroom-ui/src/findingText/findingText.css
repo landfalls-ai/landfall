@@ -116,8 +116,8 @@
 /* ---- the timeline, pinned inside its item ---- */
 .ft-strip {
   z-index: 3;
-  background: color-mix(in srgb, var(--sf) 94%, transparent);
-  backdrop-filter: blur(6px);
+  /* Solid: text scrolling under a pinned strip must not show through it. */
+  background: var(--sf);
   border: 1px solid var(--hair);
   border-radius: 10px;
   padding: 8px 12px 4px;
@@ -162,17 +162,18 @@
   border: 0;
   padding: 0;
   cursor: pointer;
-  height: 22px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
   font-size: 12px;
+  line-height: 22px;
   color: var(--t2);
   min-width: 0;
   text-align: left;
+  box-sizing: border-box;
 }
-.ft-lab--tall {
-  height: 58px;
+.ft-lab .ft-num {
+  margin-top: 2.5px;
 }
 .ft-lab .ft-nm {
   overflow: hidden;
@@ -188,161 +189,140 @@
   color: var(--on-ac, var(--bg));
 }
 .ft-more {
-  color: var(--t3);
+  font: inherit;
   font-size: 11.5px;
+  color: var(--t2);
+  background: none;
+  border: 0;
+  padding: 4px 0 0;
+  cursor: pointer;
+  text-align: left;
+}
+.ft-more:hover {
+  color: var(--t1);
+  text-decoration: underline;
 }
 .ft-plot {
   position: relative;
   min-width: 0;
+  font-family: var(--mono);
 }
-.ft-lane-row {
-  cursor: pointer;
-}
-.ft-lane-row--more {
-  height: 22px;
-}
-.ft-ln {
-  position: relative;
-  height: 22px;
-}
-.ft-ln--tall {
-  height: 58px;
-}
-.ft-ln::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-  background: var(--hair);
-}
-.ft-grid {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  width: 1px;
-  background: var(--hair);
-}
-.ft-span {
-  position: absolute;
-  top: 50%;
-  height: 6px;
-  margin-top: -3px;
-  border-radius: 3px;
-  background: var(--t2);
-  transition: height 0.2s, margin 0.2s;
-}
-.ft-span em {
-  position: absolute;
-  left: 50%;
-  top: -15px;
-  transform: translateX(-50%);
+
+/* The plot: one SVG, one coordinate system (stripLayout.ts). */
+.ft-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
   font: 10px var(--mono);
-  font-style: normal;
-  color: var(--t3);
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.ft-dot {
-  position: absolute;
-  top: 50%;
-  width: 9px;
-  height: 9px;
-  margin: -4.5px 0 0 -4.5px;
-  border-radius: 50%;
-  background: var(--sf);
-  border: 2px solid var(--t2);
-  box-sizing: border-box;
-  transition: transform 0.2s;
+.ft-gl {
+  stroke: var(--hair);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
 }
-.ft-t-err .ft-span {
-  background: var(--rd);
+.ft-base {
+  stroke: var(--bd);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
 }
-.ft-t-err .ft-dot {
-  border-color: var(--rd);
+.ft-tick line {
+  stroke: var(--t3);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
 }
-.ft-t-warn .ft-span {
-  background: var(--ft-amber);
+.ft-tick text {
+  fill: var(--t3);
 }
-.ft-t-warn .ft-dot {
-  border-color: var(--ft-amber);
+.ft-lane {
+  --ft-c: var(--t2);
+  --ft-cdim: var(--acdim);
+  cursor: pointer;
+  transition: opacity 0.2s;
 }
-.ft-evl {
-  position: absolute;
-  font-size: 11px;
-  color: var(--t2);
-  white-space: nowrap;
-  transform: translateX(-50%);
+.ft-lane.ft-t-err {
+  --ft-c: var(--rd);
+  --ft-cdim: var(--rddim);
+}
+.ft-lane.ft-t-warn {
+  --ft-c: var(--ft-amber);
+  --ft-cdim: var(--ft-amber-dim);
+}
+.ft-hit {
+  fill: transparent;
+}
+.ft-lane:hover .ft-hit {
+  fill: var(--acdim);
+}
+.ft-guide {
+  stroke: var(--hair);
+  stroke-width: 1;
+  stroke-dasharray: 1 3;
+}
+.ft-bar {
+  fill: var(--ft-cdim);
+  stroke: var(--ft-c);
+  stroke-width: 1;
+}
+.ft-brk line {
+  stroke: var(--ft-c);
+  stroke-width: 1.5;
+}
+.ft-dotm {
+  fill: var(--sf);
+  stroke: var(--ft-c);
+  stroke-width: 2;
+}
+.ft-lbl {
+  fill: var(--t2);
+}
+.ft-lbl--in {
+  fill: var(--ft-c);
+  font-weight: 600;
+}
+.ft-drop {
+  stroke: var(--ft-c);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.ft-lane.ft-on .ft-bar {
+  stroke-width: 1.5;
+}
+.ft-lane.ft-on .ft-dotm {
+  stroke-width: 2.5;
+}
+.ft-lane.ft-on .ft-lbl {
+  fill: var(--t1);
+}
+.ft-lane.ft-on .ft-lbl--in {
+  fill: var(--ft-c);
+}
+.ft-hv {
+  fill: var(--acdim);
+  stroke: var(--t1);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
   pointer-events: none;
-}
-.ft-evl--above {
-  top: 2px;
-}
-.ft-evl--end {
-  transform: translateX(-100%);
-}
-.ft-evl--below {
-  bottom: 1px;
-  transform: none;
-  color: var(--t3);
-}
-.ft-axis {
-  position: relative;
-  height: 16px;
-  font: 10.5px var(--mono);
-  color: var(--t3);
-}
-.ft-axis span {
-  position: absolute;
-  transform: translateX(-50%);
-  white-space: nowrap;
 }
 .ft-cursor {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  width: 0;
-  border-left: 1.5px solid var(--t1);
-  z-index: 2;
   pointer-events: none;
-  transition: left 0.25s ease;
 }
-.ft-cursor b {
-  position: absolute;
-  top: -15px;
-  left: 0;
-  transform: translateX(-50%);
-  font: 700 9.5px/1 var(--mono);
-  background: var(--t1);
-  color: var(--on-ac, var(--bg));
-  padding: 2px 4px;
-  border-radius: 3px;
-  white-space: nowrap;
+.ft-cursor line {
+  stroke: var(--t1);
+  stroke-width: 1.5;
 }
-.ft-hover {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  border-left: 1px dashed var(--t1);
-  border-right: 1px dashed var(--t1);
-  background: var(--acdim);
-  z-index: 1;
-  pointer-events: none;
+.ft-cursor rect {
+  fill: var(--t1);
+}
+.ft-cursor text {
+  fill: var(--on-ac, var(--bg));
+  font-weight: 700;
 }
 /* reading: the line in view at full strength, the rest stepped back */
-.ft:has(.ft-cursor) .ft-lane-row:not(.ft-on),
-.ft:has(.ft-cursor) .ft-lab:not(.ft-on):not(.ft-more) {
+.ft:has(.ft-cursor) .ft-lane:not(.ft-on),
+.ft:has(.ft-cursor) .ft-lab:not(.ft-on) {
   opacity: 0.38;
-}
-.ft-lane-row.ft-on .ft-span {
-  height: 8px;
-  margin-top: -4px;
-}
-.ft-lane-row.ft-on .ft-dot {
-  transform: scale(1.25);
-}
-.ft-ln--tall {
-  opacity: 1 !important;
 }
 
 /* ---- the brief ---- */
@@ -613,19 +593,8 @@ a.ft-tk--url {
   .ft-strip-r {
     display: none;
   }
-  .ft-lab,
-  .ft-ln {
-    height: 17px;
-  }
-  .ft-lab--tall,
-  .ft-ln--tall {
-    height: 52px;
-  }
   .ft-kv {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .ft-evl {
-    font-size: 10px;
   }
 }
 .ft {
@@ -633,10 +602,8 @@ a.ft-tk--url {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ft-cursor,
+  .ft-lane,
   .ft-row,
-  .ft-span,
-  .ft-dot,
   .ft-toggle-box::after {
     transition: none;
   }

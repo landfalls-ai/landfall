@@ -7,7 +7,8 @@
 // ("Label: value" as a labelled row, quoted log lines as log blocks), sources
 // as chips, every token marked (Tokens.tsx). The timeline, when the text has
 // two distinct times or a span: one numbered lane per line on a shared axis,
-// pinned at the top of this item while it is on screen. The line crossing
+// pinned at the top of this item while it is on screen, drawn from one layout
+// (stripLayout.ts) so every circle, bar, gridline and time agree. The line crossing
 // about 40% of the visible height is "being read": its lane is at full
 // strength, a cursor marks its first time. Clicking a lane brings its line
 // there; hovering a time in the text shades it on the axis.
@@ -18,7 +19,8 @@
 import React from 'react';
 
 import { LogLine, Marked } from './Tokens';
-import { clock, duration, MAX_LANES, pos, scaleOf, stepsOf, type Scale, type Step } from './lanes';
+import { clock, MAX_LANES, pos, scaleOf, stepsOf, type Scale, type Step } from './lanes';
+import { estimate, layoutStrip, STRIP, type Measure } from './stripLayout';
 import { hasBlockMarkdown, structure, type Brief, type BriefLine } from './structure';
 import './findingText.css';
 
@@ -46,37 +48,57 @@ function lineParts(l: BriefLine): { label: string | null; body: string } {
   return { label: null, body: l.text };
 }
 
-function Lane({ step, scale, labelled }: { step: Step; scale: Scale; labelled: boolean }): React.ReactElement {
-  return (
-    <div className={`ft-ln${labelled ? ' ft-ln--tall' : ''}${step.tone ? ' ft-t-' + step.tone : ''}`}>
-      {scale.ticks.map((t) => (
-        <i key={t} className="ft-grid" style={{ left: `${pos(scale, t)}%` }} />
-      ))}
-      {step.events.map((e, i) =>
-        e.b != null ? (
-          <React.Fragment key={i}>
-            <span className="ft-span" style={{ left: `${pos(scale, e.a)}%`, width: `${Math.max(0.9, pos(scale, e.b) - pos(scale, e.a))}%` }} title={`${e.text} (${duration(e.a, e.b)})`}>
-              {!labelled && pos(scale, e.b) - pos(scale, e.a) > 14 ? <em>{duration(e.a, e.b)}</em> : null}
-            </span>
-            {labelled && e.label ? (
-              <span className="ft-evl ft-evl--below" style={{ left: `${pos(scale, e.a)}%` }}>
-                {e.label} · {duration(e.a, e.b)}
-              </span>
-            ) : null}
-          </React.Fragment>
-        ) : (
-          <React.Fragment key={i}>
-            <span className="ft-dot" style={{ left: `${pos(scale, e.a)}%` }} title={e.text} />
-            {labelled && e.label ? (
-              <span className={`ft-evl ft-evl--above${pos(scale, e.a) > 70 ? ' ft-evl--end' : ''}`} style={{ left: `${pos(scale, e.a)}%` }}>
-                {e.label}
-              </span>
-            ) : null}
-          </React.Fragment>
-        ),
-      )}
-    </div>
-  );
+// Layout effects run before paint in a browser; on a server there is nothing
+// to measure, and React warns about useLayoutEffect there.
+const useIsoLayoutEffect = typeof window === 'undefined' ? React.useEffect : React.useLayoutEffect;
+
+/** The plot's width in pixels, kept current as the panel resizes. */
+function usePlotWidth(ref: React.RefObject<HTMLElement>): number {
+  const [width, setWidth] = React.useState(520);
+  useIsoLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const read = () => {
+      if (el.clientWidth > 0) setWidth(el.clientWidth);
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return width;
+}
+
+/** Text width in the plot's own font, so labels are placed where they will
+ * actually be drawn. Falls back to an estimate outside a browser. */
+function useTextMeasure(ref: React.RefObject<HTMLElement>): Measure {
+  const [measure, setMeasure] = React.useState<Measure>(() => estimate);
+  useIsoLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof document === 'undefined') return;
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = document.createElement('canvas').getContext('2d');
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) return;
+    const family = getComputedStyle(el).fontFamily;
+    const cache = new Map<string, number>();
+    const c = ctx;
+    setMeasure(() => (text: string, px: number) => {
+      const key = px + '|' + text;
+      let w = cache.get(key);
+      if (w == null) {
+        c.font = `${px}px ${family}`;
+        w = c.measureText(text).width;
+        cache.set(key, w);
+      }
+      return w;
+    });
+  }, [ref]);
+  return measure;
 }
 
 function Timeline({
@@ -93,10 +115,14 @@ function Timeline({
   onLane: (i: number) => void;
 }): React.ReactElement {
   const [all, setAll] = React.useState(false);
-  const timed = steps.filter((s) => s.events.length > 0);
-  const shown = all ? timed : timed.slice(0, MAX_LANES);
-  const labelled = timed.length === 1;
-  const cur = active >= 0 ? steps[active] : undefined;
+  const plotRef = React.useRef<HTMLDivElement>(null);
+  const width = usePlotWidth(plotRef);
+  const measure = useTextMeasure(plotRef);
+  const timed = React.useMemo(() => steps.filter((s) => s.events.length > 0), [steps]);
+  const shown = React.useMemo(() => (all ? timed : timed.slice(0, MAX_LANES)), [all, timed]);
+  const L = React.useMemo(() => layoutStrip({ steps: shown, scale, width, active, measure }), [shown, scale, width, active, measure]);
+  const x = (t: number) => L.x0 + (pos(scale, t) / 100) * (L.x1 - L.x0);
+  const S = STRIP;
   return (
     <div className="ft-strip" data-testid="finding-timeline" aria-label="When it happened, UTC">
       <div className="ft-strip-h">
@@ -107,56 +133,114 @@ function Timeline({
       </div>
       <div className="ft-strip-g">
         <div className="ft-labels">
-          {shown.map((s) => (
-            <button
-              key={s.index}
-              type="button"
-              className={`ft-lab${labelled ? ' ft-lab--tall' : ''}${s.index === active ? ' ft-on' : ''}`}
-              data-lane={s.index}
-              title={`Go to line ${s.index + 1}`}
-              onClick={() => onLane(s.index)}
-            >
-              <span className={`ft-num${s.tone ? ' ft-t-' + s.tone : ''}`}>{s.index + 1}</span>
-              <span className="ft-nm">{s.name}</span>
-            </button>
-          ))}
-          {!all && timed.length > MAX_LANES ? (
-            <button type="button" className="ft-lab ft-more" onClick={() => setAll(true)}>
-              +{timed.length - MAX_LANES} more
-            </button>
-          ) : null}
+          {L.lanes.map((lane) => {
+            const s = shown.find((st) => st.index === lane.index)!;
+            const times = lane.marks.map((m) => m.title).join('; ');
+            return (
+              <button
+                key={lane.index}
+                type="button"
+                className={`ft-lab${lane.index === active ? ' ft-on' : ''}`}
+                style={{ height: lane.h, paddingTop: lane.tracks[0] - lane.top - 11 }}
+                data-lane={lane.index}
+                title={`Go to line ${lane.index + 1}`}
+                aria-label={`Line ${lane.index + 1}, ${s.name}: ${times}`}
+                onClick={() => onLane(lane.index)}
+              >
+                <span className={`ft-num${s.tone ? ' ft-t-' + s.tone : ''}`}>{lane.index + 1}</span>
+                <span className="ft-nm">{s.name}</span>
+              </button>
+            );
+          })}
         </div>
-        <div className="ft-plot">
-          {shown.map((s) => (
-            <div key={s.index} className={`ft-lane-row${s.index === active ? ' ft-on' : ''}`} onClick={() => onLane(s.index)} data-lane={s.index}>
-              <Lane step={s} scale={scale} labelled={labelled} />
-            </div>
-          ))}
-          {!all && timed.length > MAX_LANES ? <div className="ft-lane-row ft-lane-row--more" /> : null}
-          {cur && cur.first != null ? (
-            <div className="ft-cursor" style={{ left: `${pos(scale, cur.first)}%` }} aria-hidden="true">
-              <b>{clock(cur.first, true)}</b>
-            </div>
-          ) : null}
-          {hover ? (
-            <div
-              className="ft-hover"
-              aria-hidden="true"
-              style={{ left: `${pos(scale, hover.a)}%`, width: hover.b != null ? `${Math.max(0, pos(scale, hover.b) - pos(scale, hover.a))}%` : 0 }}
-            />
-          ) : null}
+        <div className="ft-plot" ref={plotRef}>
+          <svg className="ft-svg" width={L.width} height={L.height} viewBox={`0 0 ${L.width} ${L.height}`} aria-hidden="true" data-width={L.width}>
+            {L.ticks.map((t) => (
+              <line key={'g' + t.t} className="ft-gl" x1={t.x} x2={t.x} y1={0} y2={L.axisY} data-t={t.t} />
+            ))}
+            {hover ? (
+              hover.b != null ? (
+                <rect className="ft-hv" x={x(hover.a)} y={0} width={Math.max(1, x(hover.b) - x(hover.a))} height={L.axisY} />
+              ) : (
+                <line className="ft-hv" x1={x(hover.a)} x2={x(hover.a)} y1={0} y2={L.axisY} />
+              )
+            ) : null}
+            {L.lanes.map((lane) => (
+              <g
+                key={lane.index}
+                className={`ft-lane${lane.tone ? ' ft-t-' + lane.tone : ''}${lane.index === active ? ' ft-on' : ''}`}
+                data-lane={lane.index}
+                onClick={() => onLane(lane.index)}
+              >
+                <rect className="ft-hit" x={0} y={lane.top} width={L.width} height={lane.h} />
+                {lane.tracks.map((cy) => (
+                  <line key={cy} className="ft-guide" x1={0} x2={L.width} y1={cy} y2={cy} />
+                ))}
+                {lane.index === active
+                  ? lane.marks.map((m, i) => {
+                      const mx = m.kind === 'dot' ? m.x : m.x1;
+                      return <line key={'d' + i} className="ft-drop" x1={mx} x2={mx} y1={m.cy + (m.kind === 'dot' ? S.dotR : m.h / 2)} y2={L.axisY} />;
+                    })
+                  : null}
+                {lane.marks.map((m, i) =>
+                  m.kind !== 'span' ? null : m.short ? (
+                    // Too short for a bar: a bracket |-| that cannot be mistaken for a moment.
+                    <g key={'s' + i} className="ft-brk" data-a={m.a} data-b={m.b}>
+                      <title>{m.title}</title>
+                      <rect className="ft-bar" x={m.x1} y={m.cy - 1.5} width={m.x2 - m.x1} height={3} data-a={m.a} data-b={m.b} />
+                      <line x1={m.x1} x2={m.x1} y1={m.cy - m.h / 2} y2={m.cy + m.h / 2} />
+                      <line x1={m.x2} x2={m.x2} y1={m.cy - m.h / 2} y2={m.cy + m.h / 2} />
+                    </g>
+                  ) : (
+                    <rect key={'s' + i} className="ft-bar" x={m.x1} y={m.cy - m.h / 2} width={m.x2 - m.x1} height={m.h} rx={Math.min(m.h, m.x2 - m.x1) / 2} data-a={m.a} data-b={m.b}>
+                      <title>{m.title}</title>
+                    </rect>
+                  ),
+                )}
+                {lane.marks.map((m, i) =>
+                  m.kind === 'dot' ? (
+                    <circle key={'c' + i} className="ft-dotm" cx={m.x} cy={m.cy} r={S.dotR} data-t={m.t}>
+                      <title>{m.title}</title>
+                    </circle>
+                  ) : null,
+                )}
+                {lane.marks.map((m, i) =>
+                  m.label ? (
+                    <text key={'l' + i} className={`ft-lbl${m.label.inside ? ' ft-lbl--in' : ''}`} x={m.label.x} y={m.label.y + m.label.h / 2} dominantBaseline="central">
+                      {m.label.text}
+                    </text>
+                  ) : null,
+                )}
+              </g>
+            ))}
+            <line className="ft-base" x1={0} x2={L.width} y1={L.axisY} y2={L.axisY} />
+            {L.ticks.map((t) => (
+              <g key={'t' + t.t} className="ft-tick">
+                <line x1={t.x} x2={t.x} y1={L.axisY} y2={L.axisY + 4} />
+                {t.label ? (
+                  <text x={t.label.x} y={t.label.y + t.label.h / 2} dominantBaseline="central">
+                    {t.label.text}
+                  </text>
+                ) : null}
+              </g>
+            ))}
+            {L.cursor ? (
+              <g className="ft-cursor">
+                <line x1={L.cursor.x} x2={L.cursor.x} y1={0} y2={L.cursor.label.y} />
+                <rect x={L.cursor.label.x} y={L.cursor.label.y} width={L.cursor.label.w} height={L.cursor.label.h} rx={3} />
+                <text x={L.cursor.label.x + L.cursor.label.w / 2} y={L.cursor.label.y + L.cursor.label.h / 2} textAnchor="middle" dominantBaseline="central">
+                  {L.cursor.label.text}
+                </text>
+              </g>
+            ) : null}
+          </svg>
         </div>
       </div>
-      <div className="ft-strip-g">
-        <span />
-        <div className="ft-axis" aria-hidden="true">
-          {scale.ticks.map((t) => (
-            <span key={t} style={{ left: `${pos(scale, t)}%` }}>
-              {clock(t)}
-            </span>
-          ))}
-        </div>
-      </div>
+      {!all && timed.length > MAX_LANES ? (
+        <button type="button" className="ft-more" onClick={() => setAll(true)}>
+          +{timed.length - MAX_LANES} more {timed.length - MAX_LANES === 1 ? 'line' : 'lines'} with times
+        </button>
+      ) : null}
     </div>
   );
 }

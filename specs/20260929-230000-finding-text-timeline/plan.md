@@ -116,6 +116,29 @@ apps/web/test/e2e/governance.e2e.ts                    linking e2e
 5. Verify: suites, e2e with scrolling, screenshots in both themes and at 400px, then deploy and look
    at Landfall 166.
 
+## Revision 2026-09-30: the timeline strip
+
+The operator found the first strip hard to read: times did not reach their circles, gridlines were
+short dashes that stopped above the axis, a bar's duration sat in the lane above it, and the cursor's
+time covered the header. The cause was structural: each lane was its own HTML box with its own
+gridline pieces and percentage offsets, so nothing tied a mark to the axis, and no test looked at
+the picture.
+
+- **One layout, one coordinate system.** `stripLayout.ts` is pure: given the lanes, the scale, a width
+  and a text-measuring function, it returns every gridline, mark, label, tick and the cursor in
+  pixels. The component draws exactly that as one SVG, measuring its own width (`ResizeObserver`)
+  and the real font (a canvas `measureText`); tests use an estimate.
+- **Placement rules** (FR-014a to FR-014f): labels try positions in order (inside a bar, beside it,
+  above or below for the one-lane case) and keep the first that fits and touches nothing; spans
+  stack on rows only when they overlap something; bursts of moments cluster; short spans are
+  brackets; the plot keeps room at its ends for the first and last times.
+- **Validation** (SC-007): `stripLayout.test.ts` checks every rule on 15 timelines (12 in the new
+  `timeline.fixture.json` gallery plus the 3 in the regression set that have a timeline) at four
+  widths with every line in turn being read. The same rules are then measured in the real page
+  (`governance.e2e.ts`, "The finding timeline": 12 timelines x 3 widths x 2 themes), which also
+  writes a screenshot of each for review. Each check was shown to fail when its rule is broken on
+  purpose (five mutations, `verification.md`).
+
 ## Senior design review
 
 Run 2026-09-29 by a more capable model than the plan's author (Fable 5.1), against the live worktree

@@ -36,23 +36,33 @@ describe('<FindingText>', () => {
   it('draws a timeline with a numbered, coloured lane per timed line (FR-008, FR-010)', () => {
     const html = render({ text: LONG });
     expect(html).toContain('data-testid="finding-timeline"');
-    expect((html.match(/class="ft-lane-row/g) ?? []).length).toBe(6);
-    expect(html).toContain('ft-ln ft-t-err');
-    expect(html).toContain('ft-ln ft-t-warn');
-    expect(html).toMatch(/class="ft-axis"[^]*09:15/);
+    expect((html.match(/<g class="ft-lane/g) ?? []).length).toBe(6);
+    expect(html).toContain('class="ft-lane ft-t-err"');
+    expect(html).toContain('class="ft-lane ft-t-warn"');
+    // Gridlines run from the first lane to the axis, and each meets its time.
+    expect(html).toMatch(/class="ft-gl"[^>]*y1="0"/);
+    expect(html).toMatch(/class="ft-tick"[^]*>09:15</);
+  });
+
+  it("writes each moment's time next to its circle, and a span's range on its bar", () => {
+    const html = render({ text: LONG });
+    // 09:23:37 (first edge error) and 09:24:40 (edge warning) are their own lanes.
+    expect(html).toMatch(/<text class="ft-lbl"[^>]*>09:23:37<\/text>/);
+    expect(html).toMatch(/<text class="ft-lbl"[^>]*>09:24:40<\/text>/);
+    expect(html).toMatch(/>09:13–09:22[^<]*<\/text>/);
   });
 
   it('marks the line being read and puts the cursor at its first time (FR-012)', () => {
     const html = render({ text: LONG, initialActive: 2 });
     expect(html).toMatch(/ft-row ft-row--kv ft-on" data-ft-step="2"/);
-    expect(html).toContain('class="ft-cursor"');
-    expect(html).toContain('<b>09:23:37</b>');
+    // The cursor's time sits on the axis, where the reader looks for times.
+    expect(html).toMatch(/<g class="ft-cursor">[^]*>09:23:37<\/text>/);
     expect(html).toContain('ft-reading');
   });
 
   it('labels each moment when one sentence holds all the times (FR-009)', () => {
     const html = render({ text: CRASH });
-    expect(html).toContain('ft-ln--tall');
+    expect((html.match(/<g class="ft-lane/g) ?? []).length).toBe(1);
     expect(html).toContain('web-edge-origin-3 and -4 joined');
   });
 
