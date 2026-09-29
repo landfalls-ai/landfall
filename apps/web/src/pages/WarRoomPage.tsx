@@ -586,6 +586,7 @@ export function WarRoomPage({
             incidentOpen={!closedLike}
             onShowWidget={showWidget}
             onSend={composer.send}
+            sendError={composer.error}
             sending={composer.sending}
             quarantinedSeqs={vetting.quarantinedSeqs}
             onFlag={onFlag}

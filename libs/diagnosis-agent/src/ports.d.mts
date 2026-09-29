@@ -93,6 +93,13 @@ export type AgentContext = {
   scope: AgentScope;
   /** The widget types the model may build (add_widget's enum, describe_widget_types). Absent on the fixture path. */
   widgetCatalog?: AgentWidgetCatalogEntry[];
+  /**
+   * The server's clock when the run starts (ISO, UTC), and when the incident opened. TRUSTED.
+   * Live path only: without them the model knows times of day from the findings but not the
+   * date, and wrote widget windows in 2024. Absent, the prompt is the fixture's, unchanged.
+   */
+  now?: string;
+  openedAt?: string;
 };
 
 // ---------------------------------------------------------------------------

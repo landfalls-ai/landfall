@@ -160,6 +160,12 @@ describe('isDirectedAddress (mirrors reaction-policy.spec.ts)', () => {
   it('matches an explicit @agent mention anywhere', () => {
     expect(isDirectedAddress('can @agent take a look?')).toBe(true);
   });
+  it('matches "@Beacon", as the room tells people to write it, but not an email or a longer name', () => {
+    expect(isDirectedAddress('@Beacon put 5xx by region on the canvas')).toBe(true);
+    expect(isDirectedAddress('can you check this @beacon?')).toBe(true);
+    expect(isDirectedAddress('mail dana@beacon.example')).toBe(false);
+    expect(isDirectedAddress('@Beaconish is not the name')).toBe(false);
+  });
   it('does NOT match a mid-sentence "Beacon"', () => {
     expect(isDirectedAddress('I think Beacon already covers this')).toBe(false);
   });

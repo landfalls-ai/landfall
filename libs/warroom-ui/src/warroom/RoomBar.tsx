@@ -141,6 +141,24 @@ export interface ClusterAvatar {
   agent: boolean;
 }
 
+/**
+ * Who `@` can name (FR-012): the people and agents in the room, from the same
+ * presence the bar folds, minus the viewer. The composer always offered this
+ * picker, but the room never gave it anyone, so typing "@maya" found nobody
+ * and a person could only be named by typing their name out.
+ */
+export function mentionRoster(
+  presence: readonly Presence[],
+  viewerId?: string,
+): { people: Array<{ id: string; name: string }>; agents: Array<{ id: string; name: string }> } {
+  return {
+    people: foldPeople(presence)
+      .filter((p) => p.humanActorId !== viewerId)
+      .map((p) => ({ id: p.humanActorId, name: p.name })),
+    agents: foldAgents(presence).map((a) => ({ id: a.key, name: a.label })),
+  };
+}
+
 /** The cluster: present people first, then agents, `MAX_AVATARS` at most with
  * the remainder folded into "+N". */
 export function clusterAvatars(people: readonly RosterPerson[], agents: readonly RosterAgent[]): {

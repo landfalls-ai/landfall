@@ -122,6 +122,45 @@ export function buildTools(ctx, ports) {
   /** @param {string} s @param {string} o @param {string} r */
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
 
+  // A live source's scope entry is one read slot, `<source>/query`: the thing read
+  // (metric, dimensions, log group, query text) travels in `params`, and the slot is
+  // only the guard's and provenance's key. Nothing told the model that, so on
+  // app.landfalls.ai (2026-09-29) Beacon named the thing itself as the resource
+  // ("E123ABC", "web-edge-origin") on every read, all seven were denied, and it
+  // answered from the room's findings instead of the data. The guard is unchanged;
+  // these only say which scope entry a refused read should have used.
+  /** @param {string} source */
+  const slotOf = (source) => `${source}/query`;
+  /** @param {string | undefined} resource */
+  const isSlot = (resource) =>
+    Boolean(resource) && (ctx.scope.capabilities ?? []).some((c) => slotOf(c.source) === resource) && ctx.scope.resources.includes(/** @type {string} */ (resource));
+  /** Why a (source, operation, resource) read was refused, and what to send instead.
+   * @param {string} source @param {string} operation @param {string} resource */
+  const deniedHint = (source, operation, resource) => {
+    const slot = slotOf(source);
+    if (resource !== slot && inScope(source, operation, slot)) {
+      return ` For a ${source} read, pass resource "${slot}" and put what you are reading (metric, dimensions, log group, query) in params.`;
+    }
+    if (ctx.scope.resources.includes(slot) && !inScope(source, operation, slot)) {
+      return ` ${source} does not advertise ${operation}; use one of the operations listed under ${source}.`;
+    }
+    return '';
+  };
+  const scopeList = () => `Scope resources: ${ctx.scope.resources.join(', ')}.`;
+
+  // Every read that answered this run. A widget re-runs the read it shows, so one that names
+  // a read's params but not its operation takes that read's operation, not its type's default.
+  /** @type {Array<{ source: string; operation: string; resource: string; connection?: string; params?: Record<string, unknown> }>} */
+  const reads = [];
+  const TIME_KEYS = new Set(['StartTime', 'EndTime', 'startTime', 'endTime', 'start', 'end', 'from', 'to']);
+  /** A read's params without its time bounds (the widget's window supplies those). @param {unknown} p */
+  const withoutTime = (p) =>
+    JSON.stringify(
+      Object.entries(p && typeof p === 'object' ? /** @type {Record<string, unknown>} */ (p) : {})
+        .filter(([k]) => !TIME_KEYS.has(k))
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+
   // specs/20260921-101054-war-room-chat-context (T024, research.md R5): narrate
   // one `step` line before a tool does its real work. Fire-and-forget and
   // fail-safe: a host whose narrate throws must never turn a read into a tool
@@ -142,6 +181,10 @@ export function buildTools(ctx, ports) {
   // of the resource, so they're 1:1; research.md R2a's S10 correction).
   const widgetAttempts = new Map();
   const widgetStatus = new Map();
+  // resource → the attempt key of the latest widget on it, so check_widget_status by
+  // resource still answers when attempts are keyed per card under a shared slot.
+  /** @type {Map<string, string>} */
+  const latestOnResource = new Map();
   // 20260904-130050: widgetId → resource. Attempts stay keyed by RESOURCE (the
   // retry cap is about not looping on one read); ids are no longer derived from
   // the resource, so check_widget_status(widgetId) maps back through this.
@@ -259,7 +302,9 @@ export function buildTools(ctx, ports) {
     inputSchema: z.object({
       source: z.string().describe('one of your scope sources'),
       operation: z.string().describe('an operation the named source advertises in your capability list'),
-      resource: z.string().describe('one of the scope resources'),
+      resource: z
+        .string()
+        .describe('one of the scope resources, verbatim (for a live source, its "<source>/query" slot; what you read goes in params)'),
       connection: z.string().optional().describe("which of the source's connections to read, when it has more than one"),
       account: z.string().optional().describe('member account id, only under a management connection that declares it'),
       params: z.record(z.string(), z.unknown()).optional().describe("free-form request params, shaped per the source's own capability docs"),
@@ -272,7 +317,7 @@ export function buildTools(ctx, ports) {
         // all three, which is what makes a denial diagnosable from the
         // timeline alone.
         ports.narrate?.({ kind: 'denied', ...i });
-        return `DENIED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope.`;
+        return `DENIED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope.${deniedHint(i.source, i.operation, i.resource)}`;
       }
       const raw = await ports.data.query(ctx, i);
       // #1103: a permitted query can still come back a failure — either the
@@ -285,6 +330,7 @@ export function buildTools(ctx, ports) {
       const error = raw && typeof raw === 'object' && 'error' in raw ? raw.error : undefined;
       const failed = Boolean(error);
       ports.narrate?.({ kind: failed ? 'query-failed' : 'query', ...i, ...(failed ? { error: String(error) } : {}) });
+      if (!failed) reads.push({ source: i.source, operation: i.operation, resource: i.resource, connection: i.connection, params: i.params });
       return JSON.stringify(raw);
     },
   });
@@ -308,7 +354,7 @@ export function buildTools(ctx, ports) {
       'the conversation.',
     inputSchema: z.object({
       text: z.string(),
-      resource: z.string().describe('the scope resource this finding is based on'),
+      resource: z.string().describe('the scope resource this finding is based on, verbatim (the one you queried with)'),
       codeRef: z
         .object({
           owner: z.string().describe('the GitHub org/owner, from the github tool call you just made'),
@@ -331,7 +377,7 @@ export function buildTools(ctx, ports) {
     }),
     callback: (i) => {
       step('post_finding', i);
-      if (!isScopedResource(ctx, i.resource)) return 'REJECTED: finding must cite a real queried resource.';
+      if (!isScopedResource(ctx, i.resource)) return `REJECTED: finding must cite a real queried resource. ${scopeList()}`;
       if (!i.codeRef !== !i.snippet) {
         // both or neither — a codeRef with no snippet (or vice versa) can't
         // render a widget, so reject rather than silently posting a
@@ -431,7 +477,10 @@ export function buildTools(ctx, ports) {
       widgetType: z.enum(buildableTypes),
       title: z.string().describe('a short, specific card title (e.g. "5xx rate by region")'),
       source: z.string().optional().describe('the source you read from (defaults to the resource\'s capability)'),
-      operation: z.string().optional().describe('the operation you read with (defaults by widget type)'),
+      operation: z
+        .string()
+        .optional()
+        .describe('the operation you read with in query_metric. Pass it: left out, it is taken from a matching read this run, else refused on a read slot'),
       resource: z
         .string()
         .optional()
@@ -455,19 +504,45 @@ export function buildTools(ctx, ports) {
     // refuses to keep retrying a widget that structurally cannot ever resolve.
     callback: (i) => {
       step('add_widget', i);
+      // A window far from now reads nothing. Without the date, Beacon wrote 2024 windows
+      // (2026-09-29). Checked only when the run carries the server's clock (the live path).
+      const nowMs = ctx.now ? Date.parse(ctx.now) : NaN;
+      if (Number.isFinite(nowMs) && i.window && 'from' in i.window) {
+        const from = Date.parse(i.window.from);
+        const to = Date.parse(i.window.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to > nowMs + 3_600_000 || from < nowMs - 30 * 86_400_000) {
+          return `REJECTED: the window ${i.window.from} to ${i.window.to} is not near now (${ctx.now}). Use a lookback such as {"lookback": "3h"}, or omit window for the incident window.`;
+        }
+      }
+      // Left without an operation, a widget fell to its type's default (a metrics chart reads
+      // getMetricStatistics), which with getMetricData's params failed at every render
+      // ("'NoneType' object is not iterable", 2026-09-29).
+      if (!isPlatformBuilt(i.widgetType) && !i.operation) {
+        const read = [...reads]
+          .reverse()
+          .find((r) => r.resource === i.resource && (!i.source || r.source === i.source) && withoutTime(r.params) === withoutTime(i.params));
+        if (read) {
+          i = { ...i, source: i.source ?? read.source, operation: read.operation, connection: i.connection ?? read.connection };
+        } else if (isSlot(i.resource)) {
+          return 'REJECTED: pass `operation`, the one you read these params with in query_metric, so the widget re-runs the same read.';
+        }
+      }
       // A platform-built widget reads Landfall's own tenant-scoped records, not a
       // telemetry source, so the scope guard has nothing to check; it names a subject.
       if (isPlatformBuilt(i.widgetType)) {
         if (!i.subject) return 'REJECTED: a platform-built widget must name a subject, as "kind:id" (e.g. "service:checkout").';
       } else if (!i.resource || !isScopedResource(ctx, i.resource)) {
-        return 'REJECTED: widget must visualize a scoped resource.';
+        return `REJECTED: widget must visualize a scoped resource. ${scopeList()}`;
       }
       // The EFFECTIVE triple is checked — the defaults `buildWidgetSpec` fills in
       // count, so omitting `source` or `operation` cannot slip an out-of-scope
       // pairing into a signed, periodically executed read (senior review of PR #2180).
       // Attempts are keyed by what the widget is ABOUT: a resource for a queried
       // widget, the subject for a platform-built one. Both are 1:1 with the widget id.
-      const attemptKey = /** @type {string} */ (i.resource ?? i.subject);
+      // A slot is shared by every read of its source, so there the budget is per card
+      // (slot and title); keyed by the slot alone, a run could build only three
+      // widgets from a source in total.
+      const attemptKey = /** @type {string} */ (isSlot(i.resource) ? `${i.resource}#${i.title}` : (i.resource ?? i.subject));
       const prior = widgetAttempts.get(attemptKey);
       if (prior?.stage === 'scope') {
         return 'REJECTED: this resource has no possible widget rendering — do not retry it.';
@@ -489,12 +564,13 @@ export function buildTools(ctx, ports) {
       // (source, operation, resource) triple to check against the incident's scope:
       // it reads Landfall's own tenant-scoped records, never a telemetry source.
       if (q && !inScope(q.source, q.operation, q.resource)) {
-        return `REJECTED: ${q.source}/${q.operation}/${q.resource} is outside this incident's scope (the source must advertise the operation).`;
+        return `REJECTED: ${q.source}/${q.operation}/${q.resource} is outside this incident's scope (the source must advertise the operation).${deniedHint(q.source, q.operation, q.resource)}`;
       }
 
       const count = (prior?.count ?? 0) + 1;
       const lastParams = { widgetType: i.widgetType, transform: i.transform, window: i.window, groupBy: i.groupBy, params: i.params };
       widgetAttempts.set(attemptKey, { count, stage: 'pending', widgetId: spec.widgetId, lastParams });
+      if (i.resource) latestOnResource.set(i.resource, attemptKey);
       // Per-widget outcome: several widgets can be built from ONE resource (a chart
       // and a map from the same read), and check_widget_status(widgetId) must answer
       // for that widget, not the resource's latest (senior review of PR #2180).
@@ -508,7 +584,7 @@ export function buildTools(ctx, ports) {
       Promise.resolve(ports.widget(spec)).then(
         (outcome) => {
           if (!outcome) return; // fixture path, or a logged-and-swallowed error upstream
-          widgetAttempts.set(i.resource, {
+          widgetAttempts.set(attemptKey, {
             count,
             stage: outcome.ok ? 'ok' : (outcome.stage ?? 'build'),
             lastError: outcome.ok ? undefined : outcome.error,
@@ -520,7 +596,7 @@ export function buildTools(ctx, ports) {
         () => {
           // already logged by the port itself; record SOMETHING so check_widget_status
           // doesn't report 'pending' forever for a request that actually errored.
-          widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', widgetId: spec.widgetId, lastParams });
+          widgetAttempts.set(attemptKey, { count, stage: 'build', lastError: 'widget task failed', widgetId: spec.widgetId, lastParams });
           widgetStatus.set(spec.widgetId, { stage: 'build', lastError: 'widget task failed', resource: i.resource, count });
         },
       );
@@ -542,7 +618,11 @@ export function buildTools(ctx, ports) {
     }),
     callback: (i) => {
       // By widgetId: that widget's own outcome. By resource: the latest widget on it.
-      const attempt = i.widgetId ? widgetStatus.get(i.widgetId) : i.resource ? widgetAttempts.get(i.resource) : undefined;
+      const attempt = i.widgetId
+        ? widgetStatus.get(i.widgetId)
+        : i.resource
+          ? widgetAttempts.get(latestOnResource.get(i.resource) ?? i.resource)
+          : undefined;
       const id = i.widgetId ?? attempt?.widgetId;
       if (!attempt) return JSON.stringify({ status: 'never-attempted', attempts: 0 });
       const status = attempt.stage === 'pending' ? 'pending' : attempt.stage === 'ok' ? 'ok' : 'failed';

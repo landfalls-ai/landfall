@@ -128,7 +128,7 @@ export class EscalationApprovalService {
     const user = await this.prisma.user
       .findUnique({ where: { id: actorUserId }, select: { displayName: true, email: true } })
       .catch(() => null);
-    return user?.displayName?.trim() || user?.email || actorUserId;
+    return user?.displayName?.trim() || user?.email?.split('@')[0] || actorUserId;
   }
 
   private async requireTenantId(slug: string): Promise<string> {

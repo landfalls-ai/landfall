@@ -87,6 +87,14 @@ describe('reaction-policy — loop-safe gate (feature 026, narrowed by 20260818-
     expect(isDirectedAddress('')).toBe(false);
   });
 
+  it('isDirectedAddress: "@Beacon", as the room tells people to write it, addresses Beacon (2026-09-29)', () => {
+    expect(isDirectedAddress('@Beacon put 5xx by region on the canvas')).toBe(true);
+    expect(isDirectedAddress('can you check this @beacon?')).toBe(true);
+    expect(isDirectedAddress('ping @Beacon', '@agent')).toBe(true);
+    expect(isDirectedAddress('mail dana@beacon.example')).toBe(false); // an email, not a mention
+    expect(isDirectedAddress('@Beaconish is not the name')).toBe(false);
+  });
+
   it('isQuestionOrMention: unchanged, still exported and correct — just no longer the gate', () => {
     expect(isIncidentOpen('open')).toBe(true);
     expect(isIncidentOpen('resolved')).toBe(false);

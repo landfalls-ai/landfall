@@ -160,7 +160,7 @@ describe('IncidentsService.create — the declaration event (FR-021)', () => {
     );
   });
 
-  it('falls back to the email when the declarer has no display name, and omits empty fields', async () => {
+  it('falls back to the email local part when the declarer has no display name, and omits empty fields', async () => {
     const findUnique = jest.fn(async () => ({ displayName: '  ', email: 'dana@acme.test' }));
     const { service, appendEventInTx } = build({ user: { findUnique } });
     await service.create(SLUG, ACTOR, undefined, 'manual', { title: 'Checkout errors' });
@@ -168,7 +168,7 @@ describe('IncidentsService.create — the declaration event (FR-021)', () => {
       expect.anything(),
       TENANT,
       INCIDENT,
-      { type: 'incident.opened', expectedSeq: 0, payload: { title: 'Checkout errors', displayName: 'dana@acme.test' } },
+      { type: 'incident.opened', expectedSeq: 0, payload: { title: 'Checkout errors', displayName: 'dana' } },
       'human',
       ACTOR,
     );

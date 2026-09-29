@@ -132,7 +132,7 @@ export class InstructionsService {
         select: { id: true, displayName: true, email: true },
       });
       for (const u of users) {
-        const name = u.displayName?.trim() || u.email?.trim();
+        const name = u.displayName?.trim() || u.email?.trim().split('@')[0];
         if (name) out.set(u.id, name);
       }
     } catch {
