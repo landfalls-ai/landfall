@@ -278,6 +278,9 @@ importers:
       stripe:
         specifier: ^17.0.0
         version: 17.7.0
+      wabt:
+        specifier: ^1.0.39
+        version: 1.0.39
       zod:
         specifier: ^3.25.76
         version: 3.25.76
