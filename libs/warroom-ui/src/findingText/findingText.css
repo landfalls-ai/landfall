@@ -123,9 +123,18 @@
   padding: 8px 12px 4px;
   box-shadow: 0 6px 14px -12px rgba(0, 0, 0, 0.25);
 }
+/* Pinned flush with the scrolling area's top edge. Sticky stops at the
+ * area's padding, so a host with top padding passes it back as a negative
+ * offset; otherwise text shows through that band above the strip. */
 .ft--sticky .ft-strip {
   position: sticky;
-  top: 0;
+  top: var(--ft-sticky-top, 0px);
+}
+.wr-context .ft {
+  --ft-sticky-top: calc(-1 * var(--page-pad-y, 0px));
+}
+.wr-stream .ft {
+  --ft-sticky-top: -16px;
 }
 .ft-strip-h {
   display: flex;

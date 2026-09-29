@@ -15,11 +15,14 @@
 //   - filter chips narrow the ledger to one kind of item
 //   - an item link opens the tab on that row
 //   - the canvas carries no governance row; the header chip leads here
+//   - a long statement opens as a brief with a pinned timeline, and scrolling
+//     or clicking a lane marks the line being read (spec 20260929-230000)
 //
 // Run:  pnpm exec playwright test --config apps/web/playwright.config.ts governance
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { view } from '../../../../libs/warroom-ui/src/governance/fixtures';
+import corpus from '../../../../libs/warroom-ui/src/findingText/corpus.fixture.json';
 
 const SHOTS = path.join(__dirname, '__screenshots__');
 const SLUG = 'acme';
@@ -77,6 +80,20 @@ interface Stub {
 interface StubOptions {
   role?: 'owner' | 'admin' | 'member';
   adminAdmitEnabled?: boolean;
+  /** Give finding 25 a long, line-broken statement (spec 20260929-230000). */
+  longStatement?: boolean;
+}
+
+/** Landfall 166's first finding as its author wrote it: a headline, five
+ * points with times, two quoted log lines and sources. */
+const LONG = (corpus as Array<{ statement: string }>)[2].statement;
+
+function withLongStatement(v: typeof view): typeof view {
+  const flat = LONG.replace(/\s+/g, ' ').trim();
+  return {
+    ...v,
+    items: v.items.map((i) => (i.ref.kind === 'finding' && i.ref.seq === 25 ? { ...i, statement: flat, statementText: LONG } : i)),
+  };
 }
 
 /** The fixture view after the admin admits finding 7 directly: entered by
@@ -110,7 +127,7 @@ function adminAdmittedView(reason: string): typeof view {
 
 async function stubApi(page: Page, opts: StubOptions = {}): Promise<Stub> {
   const stub: Stub = { votes: [], admits: [], settingsReads: 0 };
-  let governance: typeof view = view;
+  let governance: typeof view = opts.longStatement ? withLongStatement(view) : view;
   await page.route('**/localhost:3001/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -334,6 +351,68 @@ test.describe('The Context tab as a Ledger', () => {
 
   // FR-030: the same tab works in a narrow column (the Edge panel's width),
   // in the dark theme, without scrolling sideways.
+  test('a long statement opens as a brief whose timeline follows the reading', async ({ page }) => {
+    await stubApi(page, { longStatement: true });
+    await signIn(page);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${contextUrl}&item=finding-25`);
+    const detail = row(page, 'finding:25').getByTestId('row-detail');
+    const text = detail.getByTestId('finding-text');
+    await expect(text).toBeVisible();
+    // The brief: numbered lines, labelled values, the two log lines, sources.
+    await expect(text.locator('[data-ft-step]')).toHaveCount(6);
+    await expect(text.locator('.ft-term')).toHaveCount(2);
+    await expect(text.locator('.ft-tk--status').first()).toHaveText('502 Bad Gateway');
+    const timeline = text.getByTestId('finding-timeline');
+    await expect(timeline).toContainText('09:12 to 09:32');
+    await page.screenshot({ path: `${SHOTS}/16-finding-brief.png` });
+
+    // Clicking a lane brings its line to the reading position and marks it.
+    await timeline.locator('.ft-lab[data-lane="4"]').click();
+    await expect(text.locator('[data-ft-step="4"]')).toHaveClass(/ft-on/);
+    await expect(timeline.locator('.ft-cursor')).toBeVisible();
+    // The line scrolls to the reading position (a smooth scroll, so wait for
+    // it to settle) while the timeline stays pinned at the top of the area.
+    const pinned = () =>
+      timeline.evaluate((el) => {
+        let p = el.parentElement;
+        while (p && !/auto|scroll/.test(getComputedStyle(p).overflowY)) p = p.parentElement;
+        if (!p || p.scrollTop === 0) return 'not scrolled';
+        return Math.abs(el.getBoundingClientRect().top - p.getBoundingClientRect().top) <= 2 ? 'pinned' : 'moved';
+      });
+    await expect.poll(pinned, { timeout: 3000 }).toBe('pinned');
+    await page.screenshot({ path: `${SHOTS}/17-finding-reading.png` });
+
+    // Scrolling the other way marks an earlier line.
+    await text.locator('[data-ft-step="1"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expect(text.locator('[data-ft-step="1"]')).toHaveClass(/ft-on/);
+
+    // "Show original text" gives the stored words back, and hides the timeline.
+    await text.getByRole('switch', { name: 'Show original text' }).click();
+    await expect(text.locator('.ft-raw')).toContainText('verbatim: “WARN edge=eu-west-1');
+    await expect(text.getByTestId('finding-timeline')).toHaveCount(0);
+  });
+
+  test('a long statement fits a narrow dark panel without scrolling sideways', async ({ page }) => {
+    await stubApi(page, { longStatement: true });
+    await page.addInitScript(() => {
+      window.localStorage.setItem('landfall.accessToken', 'e2e-governance-token');
+      window.localStorage.setItem('landfall.theme', 'dark');
+    });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 400, height: 900 });
+    await page.goto(`${contextUrl}&item=finding-25`);
+    const text = row(page, 'finding:25').getByTestId('finding-text');
+    await expect(text).toBeVisible();
+    const tab = page.getByTestId('context-view');
+    const overflow = await tab.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    // The phone layout stacks chat above the tab; picture the tab alone.
+    await page.setViewportSize({ width: 400, height: 2200 });
+    await text.getByTestId('finding-timeline').scrollIntoViewIfNeeded();
+    await tab.screenshot({ path: `${SHOTS}/18-finding-narrow-dark.png` });
+  });
+
   test('works at a narrow width in the dark theme without scrolling sideways', async ({ page }) => {
     await stubApi(page);
     await page.addInitScript(() => {

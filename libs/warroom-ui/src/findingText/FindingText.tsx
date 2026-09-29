@@ -239,6 +239,18 @@ function BriefLines({
   );
 }
 
+/** The element that scrolls this item: the war room's panel, the chat list,
+ * or none (the page itself). */
+function scrollArea(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
+/** Where a line counts as being read: this percentage down the scrolling area. */
+const READ_AT = 40;
+
 export function FindingText({ text, original, showLead = true, sticky = true, dateHint, initialActive = -1, initialShowOriginal = false, className }: FindingTextProps): React.ReactElement {
   const brief = React.useMemo(() => structure(text), [text]);
   const steps = React.useMemo(() => stepsOf(brief), [brief]);
@@ -250,13 +262,13 @@ export function FindingText({ text, original, showLead = true, sticky = true, da
   const [hover, setHover] = React.useState<{ a: number; b?: number } | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
 
-  // The reading position (FR-012): a 1% band at 40% of the visible height.
-  // Measured against the viewport after every scroll container's clipping, so
-  // it works in the war room's panel, the chat list and a plain page alike.
+  // The reading position (FR-012): a 1% band 40% down the area that scrolls
+  // this item (the war room's panel, the chat list, or the page), so the band
+  // and a lane click's target are the same place.
   React.useEffect(() => {
     const root = rootRef.current;
     if (!root || raw || !scale || typeof IntersectionObserver === 'undefined') return undefined;
-    const band = { rootMargin: '-40% 0px -59% 0px' };
+    const band = { root: scrollArea(root), rootMargin: `-${READ_AT}% 0px -${99 - READ_AT}% 0px` };
     const rows = new IntersectionObserver((entries) => {
       for (const e of entries) if (e.isIntersecting) setActive(Number(e.target.getAttribute('data-ft-step')));
     }, band);
@@ -273,11 +285,16 @@ export function FindingText({ text, original, showLead = true, sticky = true, da
 
   const onLane = React.useCallback((i: number) => {
     const row = rootRef.current?.querySelector<HTMLElement>(`[data-ft-step="${i}"]`);
-    // Scroll the item's own container, whichever it is (the war room's panel,
-    // the chat list, a page); no motion for people who asked for none.
-    const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (row) row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     setActive(i);
+    if (!row) return;
+    // Bring the line's top just above the reading band of its own scrolling
+    // area; no motion for people who asked for none.
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const area = scrollArea(row);
+    const top = area ? area.getBoundingClientRect().top : 0;
+    const height = area ? area.clientHeight : window.innerHeight;
+    const by = row.getBoundingClientRect().top - (top + (height * READ_AT) / 100) + 8;
+    (area ?? window).scrollBy({ top: by, behavior: still ? 'auto' : 'smooth' });
   }, []);
 
   const onTime = React.useCallback((s: { a: number; b?: number } | null) => setHover(s), []);
