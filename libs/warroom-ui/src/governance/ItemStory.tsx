@@ -57,12 +57,13 @@ function StepBody({ s }: { s: StoryStep }): React.ReactElement {
   );
 }
 
-export function Story({ steps, now }: { steps: readonly StoryStep[]; now: string }): React.ReactElement {
+export function Story({ steps }: { steps: readonly StoryStep[]; now?: string }): React.ReactElement {
   return (
     <ol className="gov-story" data-testid="item-story">
       {steps.map((s) => (
         <li key={s.key} className={stepClass(s)} data-step={s.kind}>
-          <span className="gov-time">{hhmm(s.at ?? now)}</span>
+          {/* A step with no time (what is still needed) is not an event. */}
+          <span className="gov-time">{s.at ? hhmm(s.at) : ''}</span>
           <span className="gov-step-dot-cell" aria-hidden="true">
             <span className={dotClass(s)} />
           </span>

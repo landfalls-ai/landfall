@@ -195,7 +195,7 @@ test.describe('The Context tab as a Ledger', () => {
     // Same shell as the canvas: the incident header and the chat panel.
     await expect(page.getByText('Acme 42')).toBeVisible();
     await expect(page.getByRole('button', { name: /waiting on you/ })).toBeVisible();
-    await expect(page.getByPlaceholder(/Ask Beacon/)).toBeVisible();
+    await expect(page.getByPlaceholder(/@Beacon to ask/)).toBeVisible();
     await expect(page.getByTestId('context-tab')).toBeVisible();
     await expect(page.getByTestId('governance-status')).toContainText('3 in context · 3 waiting · 1 removed');
     await expect(page.getByTestId('sync-pill')).toHaveText(/1 of 2 agents up to date/);
@@ -326,9 +326,28 @@ test.describe('The Context tab as a Ledger', () => {
     await signIn(page);
     await page.goto(`/?postmortem=1&slug=${SLUG}&incident=${INCIDENT}`);
     await expect(page.getByText('Acme 42').first()).toBeVisible();
-    await expect(page.getByPlaceholder(/Ask Beacon/)).toBeVisible();
+    await expect(page.getByPlaceholder(/@Beacon to ask/)).toBeVisible();
     await expect(page.getByTestId('postmortem-tab')).toBeVisible();
     await expect(page.locator('.wr-subtabs').getByText(/A draft built from the timeline/)).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/12-postmortem-in-shell.png` });
+  });
+
+  // FR-030: the same tab works in a narrow column (the Edge panel's width),
+  // in the dark theme, without scrolling sideways.
+  test('works at a narrow width in the dark theme without scrolling sideways', async ({ page }) => {
+    await stubApi(page);
+    await page.addInitScript(() => {
+      window.localStorage.setItem('landfall.accessToken', 'e2e-governance-token');
+      window.localStorage.setItem('landfall.theme', 'dark');
+    });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 420, height: 900 });
+    await page.goto(`${contextUrl}&item=finding-3`);
+    const tab = page.getByTestId('context-view');
+    await expect(tab).toBeVisible();
+    await expect(rowButton(page, 'finding:3')).toHaveAttribute('aria-expanded', 'true');
+    const overflow = await tab.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    await tab.screenshot({ path: `${SHOTS}/15-context-narrow-dark.png` });
   });
 });

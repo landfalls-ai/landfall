@@ -28,26 +28,43 @@ export function ContextHeader({
 }): React.ReactElement {
   const [open, setOpen] = React.useState<'roster' | 'propose' | null>(initialOpen ?? null);
   const sync = syncSummary(roster);
-  const toggle = (which: 'roster' | 'propose'): void => setOpen((cur) => (cur === which ? null : which));
+  const toggle = (which: 'roster' | 'propose'): void =>
+    setOpen((cur) => (cur === which ? null : which));
   return (
     <>
       <div className="gov-head">
         <div className="gov-status" data-testid="governance-status">
           <span>
-            <b>{status.inContext}</b> in context · <b>{status.waiting}</b> waiting · <b>{status.removed}</b> removed
+            <b>{status.inContext}</b> in context · <b>{status.waiting}</b> waiting ·{' '}
+            <b>{status.removed}</b> removed
           </span>
-          <span className="gov-utc">{status.lastChangeAt ? `changed ${relativeTime(status.lastChangeAt, now)} · ` : ''}times in UTC</span>
+          <span className="gov-utc">
+            {status.lastChangeAt ? `changed ${relativeTime(status.lastChangeAt, now)} · ` : ''}times
+            in UTC
+          </span>
         </div>
-        <span className="gov-head-grow" />
-        <button type="button" className="gov-pill" aria-expanded={open === 'roster'} data-testid="sync-pill" onClick={() => toggle('roster')}>
-          <span className={`gov-pill-dot${sync.current < sync.total ? ' gov-pill-dot--behind' : ''}`} aria-hidden="true" />
-          {sync.total === 0 ? 'No agents joined' : `${sync.current} of ${sync.total} agents up to date`}
-        </button>
-        {canPropose && (
-          <Button small aria-expanded={open === 'propose'} onClick={() => toggle('propose')}>
-            + Propose
-          </Button>
-        )}
+        <span className="gov-head-actions">
+          <button
+            type="button"
+            className="gov-pill"
+            aria-expanded={open === 'roster'}
+            data-testid="sync-pill"
+            onClick={() => toggle('roster')}
+          >
+            <span
+              className={`gov-pill-dot${sync.total === 0 || sync.current < sync.total ? ' gov-pill-dot--behind' : ''}`}
+              aria-hidden="true"
+            />
+            {sync.total === 0
+              ? 'No agents joined'
+              : `${sync.current} of ${sync.total} agents up to date`}
+          </button>
+          {canPropose && (
+            <Button small aria-expanded={open === 'propose'} onClick={() => toggle('propose')}>
+              + Propose
+            </Button>
+          )}
+        </span>
       </div>
       {open === 'roster' && (
         <div data-testid="context-people">
