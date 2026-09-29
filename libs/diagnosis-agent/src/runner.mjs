@@ -179,8 +179,17 @@ export function renderWidgetCatalog(ctx) {
 /** @param {import('./ports.d.mts').AgentContext} ctx */
 export function renderScope(ctx) {
   const caps = ctx.scope.capabilities ?? [];
+  // A live source's entry is a read slot, `<source>/query`, never the name of the
+  // thing read. Said only when the scope has one, so the fixture scope's prompt
+  // (named resources) is unchanged.
+  const hasSlot = caps.some((c) => ctx.scope.resources.includes(`${c.source}/query`));
   const resourcesLine =
     `Scope resources for provenance: ${ctx.scope.resources.join(', ')}. ` +
+    (hasSlot
+      ? 'Each "<source>/query" entry is that source\'s read slot: pass it verbatim as `resource` on every ' +
+        'read, finding and widget from that source, and put what you are reading in `params`: the metric ' +
+        'and its dimensions, the log group, or the query. Add `connection` when the source lists more than one. '
+      : '') +
     `Query them, post findings with provenance, then raise one root-cause hypothesis.`;
 
   if (caps.length === 0) {
